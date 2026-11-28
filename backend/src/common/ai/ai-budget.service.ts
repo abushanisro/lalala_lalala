@@ -13,6 +13,8 @@ export const AI_MAX_TOKENS = {
   copilot: 4_096,
   /** One step of the copilot's tool loop in Deep dive or Plan mode: every cost line of a part, or a numbered plan, written out in full. */
   copilot_detailed: 8_192,
+  /** One model call of the chat beside a part (modules/cost-studio): a few sentences, or a tool call with its inputs. Metered with the chat assistant. */
+  copilot_studio: 6_000,
   /** One drawing's reading: a JSON object of a part's form, holes and notes, with room to think (the reader's thinking is always on). */
   drawing_extraction: 16_000,
   /** One answer to a question on the intake page ("Ask"), about a drawing or about making a part: a few paragraphs, with room to think. */

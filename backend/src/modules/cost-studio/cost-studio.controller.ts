@@ -1,13 +1,60 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 
 import { CostChangeService, type CheckpointView, type CostChangeResult } from './cost-change.service';
+import { CostStudioService } from './cost-studio.service';
 import { CostChangeDto, RestoreCheckpointDto } from './dto/cost-change.dto';
+import { StudioTurnDto } from './dto/studio-turn.dto';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
+import { SpendsAi } from '../../common/throttling/throttlers';
+
+import type { StudioEvent } from './studio-turn';
+import type { Response } from 'express';
+
+/** How often a line is written while a tool runs and nothing is said: a silent stream is cut by the proxies in front of the API. */
+const PING_MS = 15_000;
+
+/**
+ * One turn of the chat beside a part, as a stream of events (text/event-stream): the model's words as they are written, each tool
+ * as a step, a change with the stored cost before and after, a question for the person, then `done` or `error`. Written straight to
+ * the response, so the global response wrapper does not touch it. What can fail with a normal status (a bad body, a part that is not
+ * the caller's, AI off or over budget) is raised before the stream opens. It spends the caller's AI budget.
+ */
+@ApiTags('Cost studio')
+@ApiBearerAuth()
+@OrgRole('member')
+@UseGuards(OrganizationContextGuard)
+@Controller({ path: 'cost-studio-turns', version: '1' })
+export class CostStudioTurnsController {
+  constructor(private readonly studio: CostStudioService) {}
+
+  @Post()
+  @HttpCode(200)
+  @SpendsAi() // each turn runs up to six model calls on the server's key
+  @ApiOperation({ summary: "One turn of the chat beside a part: answers about its cost and changes its cost's inputs (event stream)." })
+  async turn(
+    @Body() dto: StudioTurnDto, @CurrentUser() user: { id: string }, @AccessToken() token: string, @CurrentOrganization() organizationId: string, @Res() res: Response,
+  ): Promise<void> {
+    const prepared = await this.studio.prepare(dto, { userId: user.id, organizationId, accessToken: token });
+    const abort = new AbortController();
+    const emit = (event: StudioEvent) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+    const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, PING_MS);
+    try {
+      res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.flushHeaders();
+      res.on('close', () => { if (!res.writableFinished) abort.abort(); });
+      await this.studio.stream(dto, prepared, emit, abort.signal);
+    } finally {
+      clearInterval(ping);
+      prepared.session.close();   // stream() closes it too; this covers a failure before it ran
+      res.end();
+    }
+  }
+}
 
 /**
  * A change to the inputs of a part's cost, made from the chat beside the part: the inputs are kept as a checkpoint, written through
