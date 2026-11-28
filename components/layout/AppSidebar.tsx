@@ -2,9 +2,11 @@
 
 import { usePathname } from 'next/navigation';
 import { useRouter } from 'next/navigation';
+import { Fragment } from 'react';
 
 import { EmithranMark } from '@/components/brand/EmithranLogo';
 import { NavLink } from '@/components/common/nav-link';
+import { ChatList } from '@/components/features/intake/ChatList';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -25,6 +27,7 @@ import {
   DuoInfo,
   DuoLightbulb,
   DuoLogOut,
+  DuoNew,
   DuoPreferences,
   DuoProjects,
   DuoSettings,
@@ -48,6 +51,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { useProfile } from '@/lib/api/hooks/useProfile';
+import { intakeChats } from '@/lib/intake/draft';
 import { useAuth } from '@/lib/providers/auth';
 
 
@@ -63,6 +67,7 @@ export const navGroups: { label: string; items: NavItem[] }[] = [
   {
     label: 'Work',
     items: [
+      { title: 'New', url: '/new', icon: DuoNew },
       { title: 'Dashboard', url: '/', icon: DuoDashboard, exact: true },
       { title: 'Projects', url: '/projects', icon: DuoProjects },
     ],
@@ -130,7 +135,8 @@ export function AppSidebar() {
           tooltip={item.title}
           className="data-[active=true]:[&>svg]:text-primary"
         >
-          <NavLink to={item.url} end={!!item.exact}>
+          {/* New is a new chat each time: the chat that was open stays in the list under it (not while it is busy: then New leads to it). */}
+          <NavLink to={item.url} end={!!item.exact} {...(item.url === '/new' ? { onClick: () => { intakeChats.startNew(); } } : {})}>
             <item.icon />
             <span>{item.title}</span>
           </NavLink>
@@ -164,13 +170,17 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        {navGroups.map((group) => (
-          <SidebarGroup key={group.label}>
-            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>{group.items.map(navItem)}</SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+        {navGroups.map((group, index) => (
+          <Fragment key={group.label}>
+            <SidebarGroup>
+              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>{group.items.map(navItem)}</SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+            {/* The person's chats, under Work where New is. */}
+            {index === 0 && <ChatList />}
+          </Fragment>
         ))}
       </SidebarContent>
 

@@ -737,6 +737,65 @@ def measure_geometry(
             cleanup_files(step_path)
 
 
+@app.post("/simulate/fill")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def simulate_fill(
+    request: Request,
+    file: UploadFile = File(...),
+    params: str = Form("{}"),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    Injection fill simulation of one part (injection_molding/FILL_SIMULATION.md). `params` is JSON (FillRequest): without
+    `gate_mm` the answer is the fill mesh alone, to show the engineer where a gate can go; with a gate, a fill time, a melt
+    temperature and the grade's Cross-WLF constants it is the mesh and the fill: fill time, pressure, melt-front velocity,
+    weld lines, end-of-fill points and the issues. Coordinates are part-centred millimetres, the 3D viewer's frame.
+    """
+    from pydantic import ValidationError
+
+    from injection_molding.fill_simulation import FillRequest, simulate
+
+    if not config.fill_simulation_enabled:   # 404, not 503: the backend's circuit breaker reads a 5xx as an engine outage
+        raise HTTPException(status_code=404, detail="Fill simulation is switched off on this server")
+    try:
+        fill_request = FillRequest.model_validate_json(params)
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail="; ".join(f"{'.'.join(str(p) for p in err['loc']) or 'params'}: {err['msg']}" for err in e.errors()))
+    file_validator: FileValidator = request.app.state.file_validator
+    file_ext, content = read_checked_upload(file, file_validator)
+    paths: List[str] = []
+
+    def load_shape():   # only run when this file has not been meshed yet
+        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
+            paths.append(temp_step.name)
+            temp_step.write(content)
+        try:
+            file_validator.validate_file(paths[0], file.filename)
+        except FileValidationError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if file_ext == '.sldprt':
+            try:
+                paths.append(sldprt_converter.convert(paths[0], config.temp_dir))
+            except RuntimeError as e:
+                raise HTTPException(status_code=422, detail=str(e))
+        try:
+            return StepReader().read(paths[-1])
+        except Exception:
+            raise _internal_error("Reading the STEP file", status_code=422)
+
+    try:
+        return simulate(load_shape, hashlib.sha256(content).hexdigest(), fill_request)
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception:
+        raise _internal_error("Fill simulation")
+    finally:
+        cleanup_files(*paths)
+
+
 def _stage_step_uploads(request: Request, files: List[UploadFile], paths: List[str]) -> List[tuple]:
     """Writes the uploaded STEP files to temp files (their paths are appended to `paths` for cleanup) and validates them."""
     if len(files) > MAX_ASSEMBLY_FILES:
@@ -756,6 +815,67 @@ def _stage_step_uploads(request: Request, files: List[UploadFile], paths: List[s
             raise HTTPException(status_code=400, detail=str(e))
         named.append((upload.filename, tmp.name))
     return named
+
+
+@app.post("/build/drawing-solid")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def build_drawing_solid(request: Request, body: Dict[str, Any], _auth: None = Security(require_api_key)) -> Dict[str, Any]:
+    """
+    A simple solid from what a drawing states (shared/drawing_solid.py): the overall form (block, sheet or turned part) and its
+    holes, as a STEP file in base64 with its measurements. For a part that has a 2D drawing and no model: the stand-in the same
+    analysis and cost engines can take. Holes that do not fit the form are left out and counted in `holes_left_out`.
+    """
+    import base64
+
+    from pydantic import ValidationError
+
+    from shared.drawing_solid import DrawingSolidRequest, build, step_bytes
+    from shared.solid_measures import measure_solid
+
+    try:
+        solid, placed, left_out = build(DrawingSolidRequest.model_validate(body))
+    except (ValidationError, ValueError) as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    measured = measure_solid(solid)
+    return {
+        "step_base64": base64.b64encode(step_bytes(solid)).decode("ascii"),
+        "volume_mm3": round(float(measured["volume"]), 4),
+        "surface_area_mm2": round(float(measured["surface_area"]), 4),
+        "bounding_box": measured["bounding_box"],
+        "holes_placed": placed,
+        "holes_left_out": left_out,
+    }
+
+
+@app.post("/build/part-program")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def build_part_program(request: Request, body: Dict[str, Any], _auth: None = Security(require_api_key)) -> Dict[str, Any]:
+    """
+    A solid from a part recipe (shared/part_program.py): the overall size with the body's draft, rounding, domed top and hollow, as a
+    STEP file in base64 with its measurements. For a moulded or cast part known from a picture, which a plain box misrepresents.
+    `stages` says what became of each stage: applied, adjusted (with the value used) or left out (with the reason).
+    """
+    import base64
+
+    from pydantic import ValidationError
+
+    from shared.drawing_solid import step_bytes
+    from shared.part_program import PartProgram, build, extents
+    from shared.solid_measures import measure_solid
+
+    try:
+        solid, stages = build(PartProgram.model_validate(body))
+    except (ValidationError, ValueError) as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    measured = measure_solid(solid)
+    return {
+        "step_base64": base64.b64encode(step_bytes(solid)).decode("ascii"),
+        "volume_mm3": round(float(measured["volume"]), 4),
+        "surface_area_mm2": round(float(measured["surface_area"]), 4),
+        "bounding_box": measured["bounding_box"],
+        "extent_mm": [round(side, 4) for side in extents(solid)],
+        "stages": stages,
+    }
 
 
 @app.post("/analyze/assembly")

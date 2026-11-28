@@ -7,6 +7,8 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { useState, useEffect, useMemo } from 'react';
 
 import { StatusBadge } from '@/components/common/status-badge';
+import { ProjectPicture } from '@/components/features/projects/project-visuals';
+import { ProjectCard } from '@/components/features/projects/ProjectCard';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
@@ -19,20 +21,23 @@ import {
   Plus,
   FolderKanban,
   Clock,
-  CheckCircle2,
   Trash2,
   ArrowRight,
-  Pause,
-  XCircle,
   Pencil,
   Settings,
+  CheckCircle2,
+  Pause,
+  XCircle,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { TableSkeleton } from '@/components/ui/loading-skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { useProfile } from '@/lib/api/hooks/useProfile';
 import { useProjects, useCreateProject, useUpdateProject, useDeleteProject } from '@/lib/api/hooks/useProjects';
 import { formatProjectMoney, projectCostCurrency, projectSavings } from '@/lib/costing/project-costs';
 import { cn } from '@/lib/utils';
@@ -48,6 +53,7 @@ const PROJECT_STATUSES = [
 export default function Projects() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const { data: profile } = useProfile();
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -503,17 +509,18 @@ export default function Projects() {
         </Card>
       </div>
 
-      {/* Projects table */}
+      {/* Projects: the table, as it was, or cards with a picture each */}
       <Card className="overflow-hidden rounded-xl shadow-sm">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b px-6 py-4">
-          <CardTitle className="text-lg font-semibold">All Projects</CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="p-6">
-              <TableSkeleton rows={5} columns={5} label="Loading projects..." />
-            </div>
-          ) : projects.length === 0 ? (
+        <Tabs defaultValue="table">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b px-6 py-4">
+            <CardTitle className="text-lg font-semibold">All Projects</CardTitle>
+            <TabsList>
+              <TabsTrigger value="table">Table</TabsTrigger>
+              <TabsTrigger value="cards">Cards</TabsTrigger>
+            </TabsList>
+          </CardHeader>
+          <CardContent className="p-0">
+            {!isLoading && projects.length === 0 ? (
             <div className="p-6">
               <EmptyState
                 icon={FolderKanban}
@@ -527,7 +534,14 @@ export default function Projects() {
                 </Button>
               </EmptyState>
             </div>
-          ) : (
+            ) : (
+              <>
+                <TabsContent value="table" className="mt-0">
+                  {isLoading ? (
+                    <div className="p-6">
+                      <TableSkeleton rows={5} columns={5} label="Loading projects..." />
+                    </div>
+                  ) : (
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
@@ -556,7 +570,20 @@ export default function Projects() {
                       className="cursor-pointer"
                       onClick={() => router.push(`/projects/${project.id}`)}
                     >
-                      <TableCell className="max-w-80 py-4 pl-6">
+                      <TableCell className="max-w-96 py-3 pl-6">
+                        <div className="flex items-center gap-3">
+                          <Link
+                            href={`/projects/${project.id}`}
+                            aria-label={`Open ${project.name}`}
+                            tabIndex={-1}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                            }}
+                            className="flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded bg-gradient-to-br from-muted/70 to-muted/20"
+                          >
+                            <ProjectPicture thumbnailUrl={project.thumbnailUrl} compact />
+                          </Link>
+                          <div className="min-w-0">
                         <Link
                           href={`/projects/${project.id}`}
                           onClick={(e) => {
@@ -572,6 +599,8 @@ export default function Projects() {
                         <p className="truncate text-xs capitalize text-muted-foreground" title={location}>
                           {meta || '-'}
                         </p>
+                      </div>
+                        </div>
                       </TableCell>
                       <TableCell>{renderStatusBadge(project.status)}</TableCell>
                       <TableCell data-numeric>{project.bomCount ?? 0}</TableCell>
@@ -658,8 +687,41 @@ export default function Projects() {
                 })}
               </TableBody>
             </Table>
-          )}
-        </CardContent>
+                  )}
+                </TabsContent>
+                <TabsContent value="cards" className="mt-0">
+                  {isLoading ? (
+            <div className="grid gap-x-6 gap-y-8 p-6 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-busy="true" aria-label="Loading projects...">
+              {Array.from({ length: 6 }, (_, i) => (
+                <div key={i} className="space-y-3">
+                  <Skeleton className="aspect-[16/10] w-full rounded-2xl" />
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="h-9 w-9 rounded-full" />
+                    <div className="flex-1 space-y-2"><Skeleton className="h-4 w-2/3" /><Skeleton className="h-3 w-1/3" /></div>
+                  </div>
+                </div>
+              ))}
+            </div>
+                  ) : (
+            <div className="grid gap-x-6 gap-y-8 p-6 sm:grid-cols-2 xl:grid-cols-3">
+              {projects.map((project) => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    ownerAvatarUrl={project.ownerId && project.ownerId === profile?.userId ? (profile.avatarUrl ?? undefined) : undefined}
+                    statusBadge={renderStatusBadge(project.status)}
+                    onOpen={() => { router.push(`/projects/${project.id}`); }}
+                    onEdit={() => { handleEditOpen(project); }}
+                    onDelete={() => { setProjectToDelete(project); setDeleteOpen(true); }}
+                  />
+              ))}
+            </div>
+                  )}
+                </TabsContent>
+              </>
+            )}
+          </CardContent>
+        </Tabs>
       </Card>
 
       {/* Create Project Dialog */}

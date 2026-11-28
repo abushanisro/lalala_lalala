@@ -1,0 +1,90 @@
+import { BadGatewayException, BadRequestException, Injectable } from '@nestjs/common';
+
+import { drawingBlock } from './drawing-readings.service';
+import { INTAKE_ANSWER_SYSTEM, IntakeQuestionError, answerFrom, questionFrom } from './intake-answer';
+import { INTAKE_TOOLS, IntakeToolRunner } from './intake-tools';
+import { AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
+import { CalculatorsServiceV2 } from '../calculators/calculators.service';
+import { MHRService } from '../mhr/mhr.service';
+import { ProcessesService } from '../processes/processes.service';
+import { RawMaterialsService } from '../raw-materials/raw-materials.service';
+import { VendorsService } from '../vendors/vendors.service';
+
+import type Anthropic from '@anthropic-ai/sdk';
+
+/** A question is answered by the model the rest of the app's assistants use; the dimensions a cost is built from are read by the drawing reader. */
+export const INTAKE_ANSWER_MODEL = 'claude-sonnet-5-5';
+
+/** `lookups`: what was looked up in the Master Data to answer, one line each, in the order it was looked up. */
+export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[] }
+
+/** How many times the model may go back for more lookups before it must answer: a question needs one or two, a comparison a few. */
+export const MAX_LOOKUP_ROUNDS = 6;
+
+/**
+ * Answers one question, about the attached drawing or picture when there is one, through AiBudgetService like every other AI call:
+ * the caller's budget pays for it. The model may look things up in the organization's Master Data (intake-tools.ts), as the person
+ * who asked: each round it either answers or asks for lookups, whose results go back to it. Nothing is saved and nothing is created.
+ */
+@Injectable()
+export class IntakeAnswersService {
+  constructor(
+    private readonly ai: AiBudgetService,
+    private readonly materials: RawMaterialsService,
+    private readonly rates: MHRService,
+    private readonly vendors: VendorsService,
+    private readonly processes: ProcessesService,
+    private readonly calculators: CalculatorsServiceV2,
+  ) {}
+
+  async ask(rawQuestion: unknown, file: { buffer: Buffer; originalname: string } | undefined, caller: AiCaller): Promise<IntakeAnswer> {
+    let question: string;
+    try {
+      question = questionFrom(rawQuestion);
+    } catch (error) {
+      if (error instanceof IntakeQuestionError) throw new BadRequestException({ code: 'bad_question', message: error.message });
+      throw error;
+    }
+    // Refused here, before any AI is spent, when the file is not a drawing the model can take.
+    const drawing = file ? drawingBlock(file.buffer) : null;
+
+    const tools = new IntakeToolRunner(
+      { materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators },
+      { userId: caller.userId, accessToken: caller.accessToken },
+    );
+    const messages: Anthropic.MessageParam[] = [{ role: 'user', content: drawing ? [drawing, { type: 'text', text: question }] : question }];
+    const lookups: string[] = [];
+    const session = await this.ai.open(caller, 'drawing_question');
+    try {
+      for (let round = 0; ; round++) {
+        const message = await session.create({
+          model: INTAKE_ANSWER_MODEL,
+          // The instruction and the tools are the same in every request, so they are cached as one prefix.
+          system: [{ type: 'text', text: INTAKE_ANSWER_SYSTEM, cache_control: { type: 'ephemeral' } }],
+          output_config: { effort: 'medium' },
+          tools: INTAKE_TOOLS,
+          // The last round has no tools to ask for: the model answers from what it has.
+          ...(round === MAX_LOOKUP_ROUNDS ? { tool_choice: { type: 'none' as const } } : {}),
+          messages,
+        }, { timeout: 120_000, maxRetries: 1 });
+        if (message.stop_reason === 'refusal') throw new BadGatewayException('The AI service declined to answer this question.');
+        if (message.stop_reason !== 'tool_use') {
+          const answer = answerFrom(message.content);
+          if (answer === null) throw new BadGatewayException('The AI service did not return an answer. Ask again, or ask a narrower question.');
+          return { answer, model: INTAKE_ANSWER_MODEL, fileName: file?.originalname ?? null, lookups };
+        }
+        // Thinking blocks must go back unchanged, so the whole content is appended; every lookup asked for is answered.
+        messages.push({ role: 'assistant', content: message.content });
+        const calls = message.content.filter((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use');
+        const results = await Promise.all(calls.map(async call => {
+          const outcome = await tools.run(call.name, call.input);
+          return { looked: outcome.looked, result: { type: 'tool_result' as const, tool_use_id: call.id, content: outcome.content, ...(outcome.isError ? { is_error: true } : {}) } };
+        }));
+        lookups.push(...results.map(r => r.looked));
+        messages.push({ role: 'user', content: results.map(r => r.result) });
+      }
+    } finally {
+      session.close();
+    }
+  }
+}

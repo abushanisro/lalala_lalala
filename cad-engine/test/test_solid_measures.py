@@ -26,3 +26,27 @@ def test_a_through_hole_takes_its_volume_and_adds_its_wall():
     assert m["volume"] == pytest.approx(50 * 40 * 20 - math.pi * 25 * 20, rel=1e-6)
     assert m["surface_area"] == pytest.approx(2 * (50 * 40 + 50 * 20 + 40 * 20) - 2 * math.pi * 25 + 2 * math.pi * 5 * 20, rel=1e-6)
     assert m["bounding_box"]["length"] == 50.0
+
+
+def _domed_block():
+    """A 250 x 120 x 90 block whose top is part of a large sphere: the form of a moulded cover."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeSphere
+
+    box = BRepPrimAPI_MakeBox(gp_Pnt(-125, -60, 0), 250.0, 120.0, 90.0).Shape()
+    return BRepAlgoAPI_Common(box, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 90 - 719.0), 719.0).Shape()).Shape()
+
+
+def test_a_domed_part_is_measured_on_its_true_surfaces_not_on_the_reach_of_its_sphere():
+    m = measure_solid(_domed_block())
+    assert [m["bounding_box"][k] for k in ("length", "width", "height")] == pytest.approx([250.0, 120.0, 90.0], abs=1e-3)
+
+
+def test_the_size_is_the_same_whether_or_not_the_shape_was_meshed_first():
+    from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh
+
+    shape = _domed_block()
+    BRepMesh_IncrementalMesh(shape, 0.1, False, 0.5, True).Perform()
+    m = measure_solid(shape)
+    assert [m["bounding_box"][k] for k in ("length", "width", "height")] == pytest.approx([250.0, 120.0, 90.0], abs=1e-3)
+

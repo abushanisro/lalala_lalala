@@ -11,8 +11,18 @@ import { DatabaseService } from '../database/database.service';
 export const AI_MAX_TOKENS = {
   /** One step of the copilot's tool loop (low effort; a short answer or a few tool calls). */
   copilot: 4_096,
-  /** A drawing's structured brief (JSON, no thinking). */
-  drawing_extraction: 8_192,
+  /** One step of the copilot's tool loop in Deep dive or Plan mode: every cost line of a part, or a numbered plan, written out in full. */
+  copilot_detailed: 8_192,
+  /** One drawing's reading: a JSON object of a part's form, holes and notes, with room to think (the reader's thinking is always on). */
+  drawing_extraction: 16_000,
+  /** One answer to a question on the intake page ("Ask"), about a drawing or about making a part: a few paragraphs, with room to think. */
+  drawing_question: 4_096,
+  /** One pick from a list on the intake page (a likely material, or the answer a person's words mean): up to three names and a sentence each. */
+  drawing_pick: 2_048,
+  /** The two-word name of a chat on the intake page. */
+  drawing_title: 512,
+  /** What the person's own words state that a cost needs (a quantity, a place, a size): a handful of values. */
+  drawing_brief: 1_024,
   /** Benchmark VAVE insights: one JSON object with a handful of short lists. */
   vave_bom_analysis: 6_000,
   /** Affinity groups, focus areas and a QFD matrix for the top 30 parts. */
@@ -24,6 +34,18 @@ export const AI_MAX_TOKENS = {
 } as const;
 
 export type AiUseCase = keyof typeof AI_MAX_TOKENS;
+
+/** What the app shows AI usage by: each use above belongs to one feature ('other' is usage recorded before features were named). */
+export const AI_FEATURES = ['copilot', 'drawing_reading', 'vave', 'other'] as const;
+export type AiFeature = (typeof AI_FEATURES)[number];
+
+/** The feature a use's tokens are counted under (migration 1166). By the use's name, so a new use of a feature needs no entry here. */
+export function aiFeatureOf(useCase: string): AiFeature {
+  if (useCase.startsWith('copilot')) return 'copilot';
+  if (useCase.startsWith('vave')) return 'vave';
+  if (useCase.startsWith('drawing')) return 'drawing_reading';
+  return 'other';
+}
 
 /** Who pays for a call: the signed-in user, in the organization the request acts for (OrganizationContextGuard). */
 export interface AiCaller {
@@ -133,6 +155,11 @@ export class AiBudgetService {
     return new AiSession(this, this.client, caller, useCase);
   }
 
+  /** The tokens one user and one organization may spend per UTC day, as this server is configured. */
+  dailyLimits(): { userTokens: number; organizationTokens: number } {
+    return { userTokens: this.limits.userDailyTokens, organizationTokens: this.limits.orgDailyTokens };
+  }
+
   /** @internal AiSession */
   release(userId: string): void {
     const running = (this.running.get(userId) ?? 1) - 1;
@@ -163,8 +190,8 @@ export class AiBudgetService {
   }
 
   /**
-   * @internal AiSession: adds one response's usage to today's counters. A failure fails the request: an unrecorded call would be
-   * spend the budget never sees.
+   * @internal AiSession: adds one response's usage to today's counters, under the feature the use belongs to. A failure fails the
+   * request: an unrecorded call would be spend the budget never sees.
    */
   async record(caller: AiCaller, useCase: AiUseCase, usage: Anthropic.Usage): Promise<void> {
     const input = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
@@ -173,6 +200,7 @@ export class AiBudgetService {
       p_organization_id: caller.organizationId,
       p_input_tokens: input,
       p_output_tokens: output,
+      p_feature: aiFeatureOf(useCase),
     });
     this.logger.log(`ai usage user=${caller.userId} org=${caller.organizationId} use=${useCase} in=${input} out=${output}`);
     if (error) {

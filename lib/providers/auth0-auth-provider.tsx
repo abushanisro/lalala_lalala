@@ -9,6 +9,7 @@ import { signOutForInactivity } from '@/lib/auth/session-idle/browser'
 import { isSessionIdleBody } from '@/lib/auth/session-idle/policy'
 import { sessionSource } from '@/lib/auth/session-source'
 import { appReadiness } from '@/lib/core/app-readiness'
+import { intakeChats } from '@/lib/intake/draft'
 import { AuthContext, type AuthContextType, type AuthUser, type OrganizationRole } from '@/lib/providers/auth-context'
 
 type Me =
@@ -89,7 +90,8 @@ export function Auth0AuthProvider({ children }: { children: React.ReactNode }) {
     [me, auth0User],
   )
 
-  const signOut = useCallback(async () => { await sessionSource.signOutThisDevice() }, [])
+  // The person's chats on the New page (text, files, conversations) are theirs: signing out removes them from this browser.
+  const signOut = useCallback(async () => { await intakeChats.forget(); await sessionSource.signOutThisDevice() }, [])
 
   const value: AuthContextType = {
     user,

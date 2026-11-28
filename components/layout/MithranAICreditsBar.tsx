@@ -1,11 +1,19 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
-import { useAuth } from '@/lib/providers/auth';
-import { useBenchmarkSessions } from '@/lib/api/hooks/useBenchmarkSessions';
-import { useVaveProjects } from '@/lib/api/hooks/useVave';
+
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+  cacheReadShare, featureRows, historyTotals, resetDay, resetsIn, shareLabel, shareUsed, tokenCount, tokenShort, usageLevel, usd, usdLimit, wholePercent,
+  type UsageLevel,
+} from '@/lib/ai/usage';
+import { useAiAccount, useAiUsage } from '@/lib/api/hooks/useAiUsage';
+import { useCostAnalytics } from '@/lib/api/hooks/useCostAnalytics';
 import { useProjects } from '@/lib/api/hooks/useProjects';
-import type { BenchmarkSession } from '@/lib/api/benchmark-sessions';
+import { money, percent } from '@/lib/dashboard/cost-analytics';
+import { projectCosts, savingsFigure } from '@/lib/dashboard/project-costs';
+import { useAuth } from '@/lib/providers/auth';
 
 // ─── Org name from email domain ────────────────────────────────────────────────
 
@@ -23,16 +31,49 @@ function orgFromEmail(email: string): string {
   return company.charAt(0).toUpperCase() + company.slice(1);
 }
 
-// ─── Credit weights per action ────────────────────────────────────────────────
+// ─── How full an allowance is, in colour ───────────────────────────────────────
 
-const CR_PER_SESSION    = 150;
-const CR_PER_VAVE       = 200;
-const CR_PER_PROJECT    = 50;
-const CR_PER_BOM        = 10;
-const PLAN_CREDITS      = 10_000;
+const LEVEL_FILL: Record<UsageLevel, string> = {
+  ok: 'linear-gradient(90deg, hsl(var(--primary)), hsl(173 66% 50%))',
+  high: 'hsl(38 92% 50%)',
+  critical: 'hsl(0 72% 51%)',
+};
+
+const calls = (n: number) => `${tokenCount(n)} ${n === 1 ? 'call' : 'calls'}`;
+const requests = (n: number) => `${tokenCount(n)} ${n === 1 ? 'request' : 'requests'}`;
+
+/** One figure in a compact tile: what it is, the figure, and what it is of. */
+function AccountTile({ label, value, note, title, share = null }: { label: string; value: string; note: string; title?: string; share?: number | null }) {
+  return (
+    <div className="bg-card px-3 py-2" title={title}>
+      <p className="truncate text-[9px] uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className="mt-0.5 text-base font-semibold tabular-nums leading-tight text-foreground">{value}</p>
+      <p className="text-[10px] leading-snug text-muted-foreground">{note}</p>
+      {share !== null && (
+        <div className="mt-1 h-0.5 overflow-hidden rounded-full bg-muted">
+          {/* A trace of spend is still drawn, so "some" never looks like "none". */}
+          <div className="h-full rounded-full" style={{ width: `${share > 0 ? Math.max(share, 1.5) : 0}%`, background: LEVEL_FILL[usageLevel(share)] }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Four tiles in one box, split by hairlines. */
+const TILE_GRID = 'grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-4';
+const HEADING = 'mb-1.5 text-[9px] font-medium uppercase tracking-widest text-muted-foreground';
 
 // ─── Component ─────────────────────────────────────────────────────────────────
 
+/**
+ * The organization's AI usage, in the tokens the Claude API reported for each call (GET /ai-usage-totals): today against the daily
+ * allowance, by feature, and over the last 30 days. Nothing here is estimated or converted.
+ *
+ * Above that, the Anthropic account's own figures, as the Claude Console shows them (GET /ai-account-totals): the spend this month
+ * against the account's limit, and the last seven days' tokens, cache share and models. They are the whole account's, every
+ * organization together, and every signed-in person sees them (owner's decision, 2026-11-28). They are Anthropic's reports, a few
+ * hours behind at most; with no Admin API key on the server the bar shows the organization's tokens alone.
+ */
 export function MithranAICreditsBar() {
   const [expanded, setExpanded] = useState(false);
   const { user } = useAuth();
@@ -44,150 +85,187 @@ export function MithranAICreditsBar() {
     : '—';
 
   // ── Real data ────────────────────────────────────────────────────────────────
-  const { data: sessionsRaw }  = useBenchmarkSessions();
-  const { data: vaveRaw }      = useVaveProjects();
-  const { data: projectsData } = useProjects();
-
-  const sessions     = (sessionsRaw  as BenchmarkSession[] | undefined) ?? [];
-  const vaveProjects = (vaveRaw      as any[] | undefined) ?? [];
-  const projects     = (projectsData as any)?.projects ?? [];
+  const { data: usage, isError } = useAiUsage();
+  const { data: account, isError: accountError } = useAiAccount();
+  /** The Claude account's figures, once the server has an Admin API key to read them with. */
+  const claude = account?.configured ? account : null;
+  const spendShare = claude?.month.limitUsd ? shareUsed(claude.month.spendUsd, claude.month.limitUsd) : null;
+  const cacheShare = claude ? cacheReadShare(claude.week) : null;
+  // Cost savings as the dashboard reads them: read only while the panel is open, so the top bar adds no load to every page.
+  const analytics = useCostAnalytics({ enabled: expanded });
+  const projectList = useProjects({ limit: 100 }, { enabled: expanded });
+  const saving = analytics.data && projectList.data
+    ? savingsFigure(analytics.data, projectCosts(analytics.data, projectList.data.projects))
+    : null;
+  const savingMoney = (v: number) => money(v, analytics.data?.currency ?? 'USD', true);
 
   // ── Derived numbers ──────────────────────────────────────────────────────────
-  const totalBoms     = sessions.reduce((s, x) => s + (x.bomCount ?? 0), 0);
-  const totalSavingsL = vaveProjects.reduce((s: number, p: any) => s + Number(p.totalSavings ?? 0), 0) / 100_000;
-
-  const crBenchmark = sessions.length     * CR_PER_SESSION;
-  const crVave      = vaveProjects.length * CR_PER_VAVE;
-  const crProjects  = projects.length     * CR_PER_PROJECT;
-  const crBom       = totalBoms           * CR_PER_BOM;
-  const usedCredits = crBenchmark + crVave + crProjects + crBom;
-  const pct         = Math.min(Math.round((usedCredits / PLAN_CREDITS) * 100), 100);
-  const remaining   = Math.max(PLAN_CREDITS - usedCredits, 0);
-
-  // ── Breakdown rows ───────────────────────────────────────────────────────────
-  const breakdown = [
-    { label: 'Benchmark Analysis',  credits: crBenchmark, count: sessions.length,     unit: 'sessions'  },
-    { label: 'VAVE Intelligence',   credits: crVave,      count: vaveProjects.length, unit: 'projects'  },
-    { label: 'Cost Intelligence',   credits: crProjects,  count: projects.length,     unit: 'projects'  },
-    { label: 'BOM Processing',      credits: crBom,       count: totalBoms,           unit: 'BOMs'      },
-  ];
+  const used      = usage?.organization.tokens ?? 0;
+  const limit     = usage?.organization.dailyLimit ?? 0;
+  const share     = usage ? shareUsed(used, limit) : 0;
+  const level     = usageLevel(share);
+  const remaining = Math.max(limit - used, 0);
+  const features  = usage ? featureRows(usage) : [];
+  const month     = usage ? historyTotals(usage) : null;
+  const ownShare  = usage ? shareUsed(usage.user.tokensEverywhere, usage.user.dailyLimit) : 0;
 
   return (
-    <div className="relative w-full" style={{ zIndex: 30 }}>
-      {/* ── Collapsed bar — full row is the click target ───────────────────────── */}
+    <Popover open={expanded} onOpenChange={setExpanded}>
+      {/* ── Collapsed: a chip in the top bar; the whole chip is the click target ── */}
+      <PopoverTrigger asChild>
       <button
-        onClick={() => setExpanded(v => !v)}
-        className="w-full flex items-center justify-between px-4 h-9 gap-6 border-b cursor-pointer bg-card border-border hover:bg-muted/30 transition-colors"
+        type="button"
+        aria-expanded={expanded}
+        className="flex h-8 items-center gap-3 rounded-md px-2 cursor-pointer hover:bg-muted transition-colors"
       >
         {/* Brand */}
         <div className="flex items-center gap-2.5 shrink-0">
           <span className="text-[10px] font-bold tracking-[0.18em] uppercase text-primary">
             EMITHRAN AI
           </span>
-          <span className="text-[10px] text-muted-foreground/40">·</span>
-          <span className="text-[10px] text-muted-foreground">{orgName}</span>
+          <span className="hidden 2xl:inline text-[10px] text-muted-foreground/40">·</span>
+          <span className="hidden 2xl:inline text-[10px] text-muted-foreground">{orgName}</span>
         </div>
 
-        {/* Credit progress bar */}
-        <div className="hidden md:flex items-center gap-2.5 flex-1 max-w-xs">
-          <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-muted">
-            <div
-              className="h-full rounded-full transition-all duration-700"
-              style={{
-                width: `${pct}%`,
-                background: pct > 85 ? 'hsl(0 72% 51%)' : pct > 65 ? 'hsl(38 92% 50%)' : 'linear-gradient(90deg, hsl(var(--primary)), hsl(173 66% 50%))',
-              }}
-            />
+        {/* The Claude account's spend this month against its limit; until the server can read it, today's tokens against the daily allowance. */}
+        {claude ? (
+          <div className="hidden lg:flex items-center gap-2.5 w-52">
+            <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-muted">
+              <div
+                className="h-full rounded-full transition-all duration-700"
+                style={{ width: `${spendShare !== null && claude.month.spendUsd > 0 ? Math.max(spendShare, 1.5) : 0}%`, background: LEVEL_FILL[usageLevel(spendShare ?? 0)] }}
+              />
+            </div>
+            <span className="text-[10px] tabular-nums text-muted-foreground whitespace-nowrap">
+              {claude.month.limitUsd ? `${usd(claude.month.spendUsd)} / ${usdLimit(claude.month.limitUsd)} this month` : `${usd(claude.month.spendUsd)} this month`}
+            </span>
           </div>
-          <span className="text-[10px] tabular-nums text-muted-foreground whitespace-nowrap">
-            {usedCredits.toLocaleString('en-IN')} / {PLAN_CREDITS.toLocaleString('en-IN')} credits
-          </span>
-        </div>
+        ) : (
+          <div className="hidden lg:flex items-center gap-2.5 w-52">
+            <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-muted">
+              <div
+                className="h-full rounded-full transition-all duration-700"
+                // A trace of usage is still drawn, so "some" never looks like "none".
+                style={{ width: `${used > 0 ? Math.max(share, 1.5) : 0}%`, background: LEVEL_FILL[level] }}
+              />
+            </div>
+            <span className="text-[10px] tabular-nums text-muted-foreground whitespace-nowrap">
+              {usage
+                ? `${tokenCount(used)} / ${tokenShort(limit)} tokens today`
+                : isError ? 'Token usage not available' : 'Reading token usage…'}
+            </span>
+          </div>
+        )}
 
         {/* Right side */}
         <div className="flex items-center gap-3 shrink-0">
-          {totalSavingsL > 0 && (
-            <span className="hidden sm:block text-[10px] font-semibold tabular-nums text-green-500">
-              ${totalSavingsL.toFixed(1)}L identified
-            </span>
-          )}
           <span className="text-[10px] text-muted-foreground/50 select-none">
             {expanded ? '▴' : '▾'}
           </span>
         </div>
       </button>
+      </PopoverTrigger>
 
-      {/* ── Expanded dropdown ── */}
-      {expanded && (
-        <div
-          className="absolute left-0 right-0 top-full border-b border-border bg-card shadow-2xl"
-          style={{ zIndex: 30 }}
-        >
-          <div className="px-6 py-5">
+      {/* ── Expanded: drops down under the chip ── */}
+      <PopoverContent
+        align="end"
+        sideOffset={6}
+        className="w-[min(36rem,calc(100vw-1rem))] max-h-[calc(100vh-5rem)] space-y-3 overflow-y-auto rounded-lg border-border bg-card p-3 shadow-xl"
+      >
+        {/* The Claude account, as the Claude Console shows it. Not shown at all while the server has no Admin API key to read it with
+            (GET /ai-account-totals answers configured: false), nor before the first answer. */}
+        {(claude !== null || accountError) && (
+          <section aria-label="Claude account">
+            <p className={HEADING}>Claude account · every organization</p>
+            {claude ? (
+              <div className={TILE_GRID}>
+                <AccountTile label="Spend this month" value={usd(claude.month.spendUsd)} share={spendShare}
+                  note={claude.month.limitUsd && spendShare !== null
+                    ? `${wholePercent(spendShare)} of ${usdLimit(claude.month.limitUsd)} · resets ${resetDay(claude.month.resetsAt)}`
+                    : `No limit known · resets ${resetDay(claude.month.resetsAt)}`} />
+                <AccountTile label="Tokens, 7 days" value={tokenShort(claude.week.tokens)} note={requests(claude.week.requests)} />
+                <AccountTile label="Prompt caching" value={cacheShare === null ? '—' : wholePercent(cacheShare)} note="input read from cache · 7 days" />
+                <AccountTile label="Spend, 7 days" value={usd(claude.week.spendUsd)} note={`${tokenShort(claude.week.outputTokens)} output tokens`} />
+              </div>
+            ) : (
+              <p className="rounded-md border border-border px-3 py-2 text-[11px] text-muted-foreground">
+                The Claude account's figures are not available right now. They are tried again every few minutes.
+              </p>
+            )}
+          </section>
+        )}
 
-            {/* Module-wise credit breakdown */}
-            <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50 mb-3">
-              Credit Usage by Module
-            </p>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-0 border border-border rounded-lg overflow-hidden">
-              {breakdown.map(({ label, credits, count, unit }, i) => (
-                <div
-                  key={label}
-                  className={`px-4 py-3 space-y-1 bg-muted/40 ${i < breakdown.length - 1 ? 'border-r border-border' : ''}`}
-                >
-                  <p className="text-[9px] uppercase tracking-wider text-muted-foreground/50">{label}</p>
-                  <p className="text-xl font-bold tabular-nums leading-none text-primary">
-                    {credits.toLocaleString('en-IN')}
-                    <span className="text-[10px] font-normal text-muted-foreground ml-1">credits</span>
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">{count} {unit}</p>
-
-                  {/* Mini bar showing this module's share */}
-                  {usedCredits > 0 && (
-                    <div className="h-1 rounded-full mt-1 overflow-hidden bg-muted">
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${Math.round((credits / usedCredits) * 100)}%`,
-                          background: 'hsl(var(--primary) / 0.6)',
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Summary strip */}
-            <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="space-y-0.5">
-                <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50">Total Used</p>
-                <p className="text-base font-bold tabular-nums">
-                  {usedCredits.toLocaleString('en-IN')}
-                  <span className="text-[10px] font-normal text-muted-foreground ml-1">credits · {pct}%</span>
-                </p>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50">Remaining</p>
-                <p className="text-base font-bold tabular-nums" style={{ color: pct > 85 ? 'hsl(0 72% 51%)' : pct > 65 ? 'hsl(38 92% 50%)' : 'hsl(140 60% 50%)' }}>
-                  {remaining.toLocaleString('en-IN')}
-                  <span className="text-[10px] font-normal text-muted-foreground ml-1">credits</span>
-                </p>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50">Cost Savings</p>
-                <p className="text-base font-bold tabular-nums" style={{ color: 'hsl(140 60% 50%)' }}>
-                  {totalSavingsL > 0 ? `$${totalSavingsL.toFixed(1)}L` : '—'}
-                </p>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50">Organisation</p>
-                <p className="text-base font-bold">{orgName}</p>
-              </div>
-            </div>
+        {/* Today, the organization's and your own */}
+        <section aria-label="Tokens">
+          <p className={HEADING}>Tokens{user ? ` · ${orgName}` : ''}</p>
+          <div className={TILE_GRID}>
+            <AccountTile label="Used today" value={usage ? tokenCount(used) : '—'} share={usage ? share : null}
+              note={usage ? `${shareLabel(share)} of ${tokenShort(limit)} · ${calls(usage.organization.calls)}` : 'tokens'}
+              {...(usage && { title: `${tokenCount(usage.organization.inputTokens)} in · ${tokenCount(usage.organization.outputTokens)} out` })} />
+            <AccountTile label="Remaining today" value={usage ? tokenCount(remaining) : '—'}
+              note={usage ? `resets ${resetsIn(usage.resetsAt, new Date())}` : 'tokens'} title="The daily allowance starts again at 00:00 UTC" />
+            <AccountTile label="Your own today" value={usage ? tokenCount(usage.user.tokensEverywhere) : '—'} share={usage ? ownShare : null}
+              note={usage ? `${shareLabel(ownShare)} of ${tokenShort(usage.user.dailyLimit)}` : 'tokens'} />
+            <AccountTile label="Last 30 days" value={month ? tokenCount(month.tokens) : '—'} note={month ? calls(month.calls) : 'tokens'} />
           </div>
-        </div>
-      )}
-    </div>
+        </section>
+
+        {/* Today's tokens by feature, one line each */}
+        <section aria-label="Tokens today by feature">
+          <p className={HEADING}>Today by feature</p>
+          {usage ? (
+            <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
+              {features.map(({ feature, label, tokens, calls: featureCalls, share: featureShare }) => (
+                <li key={feature} className="flex items-center gap-3 px-3 py-1.5 text-[11px]">
+                  <span className="w-28 shrink-0 text-foreground sm:w-40">{label}</span>
+                  <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+                    <span className="block h-full rounded-full bg-primary/60" style={{ width: `${used > 0 ? Math.round(featureShare) : 0}%` }} />
+                  </span>
+                  <span className="w-16 shrink-0 text-right tabular-nums text-foreground">{tokenCount(tokens)}</span>
+                  <span className="w-14 shrink-0 text-right tabular-nums text-muted-foreground">{calls(featureCalls)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="rounded-md border border-border px-3 py-2 text-[11px] text-muted-foreground">
+              {isError ? 'Token usage could not be read. It is tried again every few seconds.' : 'Reading token usage…'}
+            </p>
+          )}
+        </section>
+
+        {/* Cost savings, as the dashboard's Cost Savings tile reads them */}
+        <section aria-label="Cost savings" className="flex items-center gap-3 rounded-md border border-border px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-[9px] uppercase tracking-wider text-muted-foreground">Cost savings</p>
+            {saving?.kind === 'target' ? (
+              <p className="text-[11px] text-muted-foreground">
+                <span className={`mr-1.5 text-base font-semibold tabular-nums ${saving.amount >= 0 ? 'text-success' : 'text-destructive'}`}>
+                  {saving.amount >= 0 ? '+' : '−'}{savingMoney(Math.abs(saving.amount))}
+                </span>
+                {saving.share != null && `${percent(Math.abs(saving.share), 1)} ${saving.amount >= 0 ? 'under' : 'over'} target · `}
+                {saving.projects} {saving.projects === 1 ? 'project' : 'projects'}
+              </p>
+            ) : saving?.kind === 'ask' ? (
+              <p className="text-[11px] text-muted-foreground">
+                <span className="mr-1.5 text-base font-semibold tabular-nums text-success">{savingMoney(saving.amount)}</span>
+                a year, ask prices above should-cost · {saving.parts} {saving.parts === 1 ? 'part' : 'parts'}
+              </p>
+            ) : saving?.kind === 'none' ? (
+              <p className="text-[11px] text-muted-foreground">
+                <span className="mr-1.5 text-base font-semibold text-muted-foreground">Not set</span>
+                Should-cost {savingMoney(saving.shouldCost)} a set. Add a target or ask prices.
+              </p>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                {analytics.isError || projectList.isError ? 'Cost savings could not be read.' : 'Reading cost savings…'}
+              </p>
+            )}
+          </div>
+          <Link href="/" onClick={() => { setExpanded(false); }} className="shrink-0 text-[11px] font-medium text-primary hover:underline">
+            Dashboard
+          </Link>
+        </section>
+      </PopoverContent>
+    </Popover>
   );
 }

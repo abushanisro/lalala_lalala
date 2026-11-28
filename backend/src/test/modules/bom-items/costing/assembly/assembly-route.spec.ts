@@ -3,7 +3,7 @@ import { buildAssemblyCostSummary } from '../../../../../modules/bom-items/costi
 import { finishedAssembly } from '../../../../../modules/bom-items/costing/assembly/assembly-cost.service';
 import { componentOf, deriveJoints, mergeJoints, threadedHolesOf, type AssemblyComponent, type AssemblyJoint } from '../../../../../modules/bom-items/costing/assembly/assembly-joints';
 import {
-  buildAssemblyRoutes, chooseAssemblyRoute, loadRow, migRow, passesRow, type AssemblyRoute, type AssemblyRouteInput,
+  buildAssemblyRoutes, chooseAssemblyRoute, loadRow, mechanicalOperationTimes, migRow, passesRow, type AssemblyRoute, type AssemblyRouteInput,
 } from '../../../../../modules/bom-items/costing/assembly/assembly-route';
 import { assemblyRouteFor } from '../../../../../modules/bom-items/costing/assembly/assembly-route-comparison';
 import { assemblyCalculatorsByName, loadAssemblyCalculatorSpec } from '../../../../../modules/bom-items/costing/assembly/calculators/assembly-calculator-spec';
@@ -38,6 +38,11 @@ const routeOf = (key: string, over: Partial<AssemblyRouteInput> = {}): AssemblyR
 };
 const sec = (l: ProcessLineCost) => l.cycleTimeMin * 60;
 const gapsOf = (r: AssemblyRoute) => r.lines.filter((l) => l.physicsGap).map((l) => `${l.process}: ${(l.physicsGap as { reason?: string }).reason}`);
+const mechanicalLine = (r: AssemblyRoute): ProcessLineCost => {
+  const line = r.lines.find((l) => l.process === 'Mechanical Assembly');
+  if (!line) throw new Error('no Mechanical Assembly line');
+  return line;
+};
 
 describe('the assembly\'s components and joints', () => {
   it('reads a child\'s threaded holes from its feature graph, at the root or under machining_features', () => {
@@ -108,6 +113,16 @@ describe('an assembly\'s routes', () => {
     expect(JSON.stringify(pick[1].calculationTrace)).toContain('1.044 kg');
   });
 
+  it('names the parts each component row and each joint row concerns, for the assembly view to highlight', () => {
+    const ops = routeOf('manual', { joints: [...deriveJoints(COMPONENTS), weld({ componentId: 'bracket' })] }).lines.flatMap((l) => l.featureBreakdown ?? []);
+    const ofType = (type: string) => ops.filter((o) => o.featureType === type);
+    expect(ofType('AssemblyComponent').map((o) => o.componentIds)).toEqual(expect.arrayContaining([['housing'], ['bracket']]));
+    expect(ofType('AssemblyJointDerived').length).toBeGreaterThan(0);
+    expect(ofType('AssemblyJointDerived').every((o) => o.componentIds?.[0] === 'housing')).toBe(true);
+    expect(ofType('AssemblyJoint').map((o) => o.componentIds)).toEqual([['bracket']]);
+    expect(ofType('Assembly').every((o) => o.componentIds === undefined)).toBe(true);
+  });
+
   it('a machine is set up once per batch: the unload line on the pick and place station charges no second setup', () => {
     const pick = routeOf('manual').lines.filter((l) => l.process === 'Pick and Place');
     expect(pick[1].setupCost).toBe(0);
@@ -119,6 +134,49 @@ describe('an assembly\'s routes', () => {
     expect(sec(mech)).toBeCloseTo(4 * 9.8, 1);
     expect(mech.featureBreakdown![0]).toMatchObject({ featureType: 'AssemblyJointDerived', count: 4, featureIds: ['SimpleHole-threaded_d3.2_c4'] });
     expect(mech.calculationTrace).toBeDefined();
+  });
+
+  it('names every Mechanical Assembly operation of memory/Assembly with the time the fastening table gives it, and none where it has none', () => {
+    const times = Object.fromEntries(mechanicalOperationTimes(ref).map((t) => [t.operation, t.timeS]));
+    expect(times).toEqual({
+      'Screw Tighten - Manual': 9.8, 'Nut Insert': 9.13, 'Snap Fit': 6.95,
+      'Screw Tighten - Power': null, 'Press Fit': null, Rivet: null, 'Tab Bend': null, 'User-Defined Operation': null,
+    });
+    expect(mechanicalOperationTimes(null).every((t) => t.timeS === null)).toBe(true);
+  });
+
+  it('a press fit is costed by the time set on it: three bushes at 12 s each on the assembly bench', () => {
+    const joints = mergeJoints([], [{ id: 'p', process: 'Mechanical Assembly', operation: 'Press Fit', count: 3, timeS: 12, label: 'Bush into housing' }]).joints;
+    const r = routeOf('manual', { joints });
+    const line = mechanicalLine(r);
+    expect(sec(line)).toBeCloseTo(3 * 12, 1);
+    expect(line.featureBreakdown?.[0]).toMatchObject({ name: 'Bush into housing', featureType: 'AssemblyJoint', count: 3 });
+    expect(r.complete).toBe(true);
+  });
+
+  it('a press fit with no time is a named gap (the table has none for it), never a guessed time', () => {
+    const joints = mergeJoints([], [{ id: 'p', process: 'Mechanical Assembly', operation: 'Press Fit', count: 3 }]).joints;
+    const r = routeOf('manual', { joints });
+    expect(r.complete).toBe(false);
+    expect(gapsOf(r)).toEqual(['Mechanical Assembly: Press Fit 1: Press Fit has no verified DFA time in assembly_tblDfaOperationTimes: enter its time per joint']);
+  });
+
+  it('a plant\'s own staged press fit time is used when the joint sets none', () => {
+    // The same reference with one more row in the fastening time table, as a plant's own time study would stage it.
+    const staged = Object.assign(Object.create(ref) as typeof ref, {
+      table: (name: string) => (name === 'assembly_tblDfaOperationTimes' ? [...ref.table(name), { Operation: 'Press Fit', 'Total Time (s)': 7 }] : ref.table(name)),
+    });
+    const joints = mergeJoints([], [{ id: 'p', process: 'Mechanical Assembly', operation: 'Press Fit', count: 3 }]).joints;
+    expect(sec(mechanicalLine(routeOf('manual', { ref: staged, joints })))).toBeCloseTo(3 * 7, 1);
+    expect(mechanicalOperationTimes(staged).find((t) => t.operation === 'Press Fit')?.timeS).toBe(7);
+  });
+
+  it('the engineer\'s own operation (memory\'s User-Defined Operation) is read from the joint table and costed by its time', () => {
+    const own = mergeJoints([], [{ id: 'u', process: 'Mechanical Assembly', operation: 'User-Defined Operation', count: 2, timeS: 30 }]).joints;
+    expect(own[0]).toMatchObject({ operation: 'User-Defined Operation', label: 'User-Defined Operation 1' });
+    expect(sec(mechanicalLine(routeOf('manual', { joints: own })))).toBeCloseTo(60, 1);
+    const untimed = mergeJoints([], [{ id: 'u', process: 'Mechanical Assembly', operation: 'User-Defined Operation', count: 2 }]).joints;
+    expect(gapsOf(routeOf('manual', { joints: untimed }))[0]).toContain('its time per joint');
   });
 
   it('a manual MIG weld, worked by hand: 500 mm, 4 mm throat, steel in argon (one pass at 3.95 mm/s), over the 0.45 efficiency, with its consumables', () => {
@@ -256,3 +314,77 @@ describe('the assembly\'s Cost Summary and route comparison', () => {
     expect(manual.capability.warnings[0]).toContain('Pick and Place: the load time of Nut cap: its weight');
   });
 });
+
+// Technical first: a machine must be able to hold the assembly before its cost is compared. The limits are the machines' own
+// (memory/Assembly/Machines: the electron beam welders' working chamber and load, the ultrasonic welders' tables).
+describe('the assembly must fit the machine that welds it', () => {
+  const sized = (maxDimensionMm: number | null, massKg: number | null = 1) => ({ assembly: { massKg, maxDimensionMm, sizeSource: 'test' } });
+  const lineOf = (r: AssemblyRoute, process: string) => r.lines.find((l) => l.process === process)!;
+  const ebwJoint = mergeJoints([], [{ id: 'e', process: 'Electron Beam Welding', lengthMm: 200, depthMm: 5 }]).joints;
+  const usJoint = mergeJoints([], [{ id: 'u', process: 'Ultrasonic Welding', count: 2 }]).joints;
+  const welders = machines['electron_beam_welding']!;
+  const longest = (m: (typeof welders)[number]) => Math.max(...['working_length_mm', 'working_width_mm', 'working_height_mm'].map((k) => machineValue(m, k)!));
+
+  it('an electron beam weld is made in a chamber that takes the assembly: the smaller chambers are not capable', () => {
+    const small = lineOf(routeOf('manual', { joints: ebwJoint, ...sized(200) }), 'Electron Beam Welding').machineChoice!;
+    expect(small.criteria).toContain('A chamber that takes the 200 mm assembly and carries its 1 kg');
+    expect(small.capableCount).toBe(welders.filter((m) => longest(m) >= 200).length);
+    const big = lineOf(routeOf('manual', { joints: ebwJoint, ...sized(1500) }), 'Electron Beam Welding');
+    const chosen = welders.find((m) => m.name === big.machineName)!;
+    expect(longest(chosen)).toBeGreaterThanOrEqual(1500);
+    expect(big.machineChoice!.capableCount).toBe(welders.filter((m) => longest(m) >= 1500).length);
+    expect(big.machineChoice!.capableCount).toBeLessThan(small.capableCount);
+  });
+
+  it('an assembly longer than every chamber, or heavier than every welder carries, is a named gap', () => {
+    const tooLong = lineOf(routeOf('manual', { joints: ebwJoint, ...sized(Math.max(...welders.map(longest)) + 1) }), 'Electron Beam Welding');
+    expect((tooLong.physicsGap as { reason: string }).reason).toMatch(/the assembly is \d+ mm long, its chamber takes \d+ mm/);
+    const tooHeavy = lineOf(routeOf('manual', { joints: ebwJoint, ...sized(100, 1e6) }), 'Electron Beam Welding');
+    expect((tooHeavy.physicsGap as { reason: string }).reason).toMatch(/the assembly weighs 1000000 kg, it carries \d+ kg/);
+  });
+
+  it('with no size on file the chamber is not checked, and the line says so', () => {
+    const line = lineOf(routeOf('manual', { joints: ebwJoint, ...sized(null, null) }), 'Electron Beam Welding');
+    expect(line.physicsGap).toBeUndefined();
+    expect(line.machineChoice!.criteria).toContain('Its chamber is not checked: the size of the assembly is not known');
+  });
+
+  it('an ultrasonic welder must take the assembly on its table: a bench table by its longer side, a rotary one by its diameter', () => {
+    const us = machines['assembly_ultrasonic_welding']!;
+    const table = (m: (typeof us)[number]) => (String(m.specs['table_configuration']).toLowerCase() === 'rotary'
+      ? machineValue(m, 'max_table_diameter_mm')! : Math.max(machineValue(m, 'max_bench_table_length_mm') ?? 0, machineValue(m, 'max_bench_table_width_mm') ?? 0));
+    const fits = (size: number) => us.filter((m) => table(m) >= size).length;
+    const small = lineOf(routeOf('manual', { joints: usJoint, ...sized(100) }), 'Ultrasonic Welding').machineChoice!;
+    expect(small.capableCount).toBe(fits(100));
+    // 600 mm: no bench table takes it (the longest is under 400 mm), the larger rotary tables do.
+    const wide = lineOf(routeOf('manual', { joints: usJoint, ...sized(600) }), 'Ultrasonic Welding');
+    expect(wide.machineChoice!.capableCount).toBe(fits(600));
+    expect(fits(600)).toBeLessThan(fits(100));
+    expect(String(us.find((m) => m.name === wide.machineName)!.specs['table_configuration']).toLowerCase()).toBe('rotary');
+    const none = lineOf(routeOf('manual', { joints: usJoint, ...sized(5000) }), 'Ultrasonic Welding');
+    expect((none.physicsGap as { reason: string }).reason).toMatch(/the assembly is 5000 mm long, its (rotary|bench) table takes \d+ mm/);
+  });
+});
+
+// The Assembly folder's own order (variables preferVirtualMachines = true: "first try to select a virtual machine, if present and
+// feasible"): each welding class has one virtual machine, the "Default" one, beside the named welders.
+describe('of the machines that can do a joint, the virtual one comes first', () => {
+  const mig = (over: Partial<AssemblyRouteInput> = {}) => routeOf('manual', { joints: [weld()], ...over }).lines.find((l) => l.process === 'Manual MIG Welding')!;
+
+  it('a manual MIG weld is costed on the virtual welder, though a named welder costs less an hour; every capable welder stays counted', () => {
+    expect(ref.flag('preferVirtualMachines')).toBe(true);
+    const line = mig();
+    expect(line.machineName).toBe('Default Mig Weld');
+    const choice = line.machineChoice!;
+    expect(choice.rule).toContain('of them the virtual machines (preferVirtualMachines)');
+    expect(choice.capableCount).toBe(machines['manual_mig_welding']!.length);
+    expect(choice.candidates[1]!.reasons).toEqual(['capable, not a virtual machine (preferVirtualMachines)']);
+  });
+
+  it('with the switch off the cheapest capable welder is taken', () => {
+    const off = mig({ ref: ref.withOverrides(new Map([['preferVirtualMachines', 'false']])) });
+    expect(off.machineChoice!.rule).not.toContain('virtual');
+    expect(off.totalCost).toBeLessThanOrEqual(mig().totalCost);
+  });
+});
+

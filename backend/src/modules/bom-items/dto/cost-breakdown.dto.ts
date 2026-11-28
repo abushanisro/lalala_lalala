@@ -85,6 +85,8 @@ export interface FeatureOp {
   occurrenceRefs?: Array<{ featureId: string; occurrenceIndex: number }>;
   /** CAD faces (face_map ids) the entry acts on when no feature lists them (the faces meeting at the sharp edges deburred). */
   faceIds?: number[];
+  /** An assembly row: the BOM items (parts, or sub-assemblies) it concerns, which the assembly view highlights: a component row's own, a joint's part. */
+  componentIds?: string[];
   /**
    * Why this feature is machined after the primary process (secondary-machining-cost.ts): the requirement, where it was read, and what the primary process
    * holds instead. Absent on every other entry.
@@ -976,6 +978,11 @@ export interface AssemblyBreakdown {
     weldMaterial: string | null; gas: string | null; position: string | null; wireDiameterMm: number | null; timeS: number | null;
     prep: boolean; cleanUp: boolean; cycleSec: number | null; consumablesCost: number | null; reason: string | null;
   }>;
+  /**
+   * Each Mechanical Assembly operation (press fit, snap fit, ...) and the time the fastening time table gives it (s per joint); null where the
+   * table has none, so a joint of it is costed by the time set on it. Absent when the reference data could not be read.
+   */
+  operationTimes?: { operation: string; timeS: number | null }[];
   /** The weld consumables on the weld lines (summary currency), and the adhesive the bonds take (kg, reported: memory/Assembly gives no price). */
   consumablesCost: number;
   adhesiveKg: number;

@@ -27,8 +27,12 @@ def measure_solid(shape: Any) -> Dict[str, Any]:
     brepgprop.VolumeProperties(shape, volume_props)
     brepgprop.SurfaceProperties(shape, surface_props)
 
+    # The box of the true surfaces (AddOptimal, without the mesh and without the shape's tolerance). The plain Add takes, for each
+    # face, the box of its whole parametric patch: a domed top trimmed to a 250 x 120 outline read as 277 x 277, the reach of its
+    # sphere. Once the shape is meshed it takes the mesh's box widened by the mesh's deflection, about a millimetre too large on a
+    # curved part. Neither is the part's size, and tooling and machines are chosen from it.
     bbox = Bnd_Box()
-    brepbndlib.Add(shape, bbox)
+    brepbndlib.AddOptimal(shape, bbox, False, False)
     xmin, ymin, zmin, xmax, ymax, zmax = bbox.Get()
     extents = sorted([round(xmax - xmin, 4), round(ymax - ymin, 4), round(zmax - zmin, 4)], reverse=True)
     return {
