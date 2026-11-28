@@ -19,6 +19,8 @@ export interface MiniOperation {
   group: string;
   machine: string;
   cycleSec: number | null;
+  /** One cycle of the machine, where it makes several parts and so is not the time per part (a mold of several cavities). Else null. */
+  machineCycleSec: number | null;
   /** Per part: the operation's process cost and its amortized setup. Null when the record states neither. */
   cost: number | null;
   /** Why the row needs a look ("This operation carries no cost."), or null. */
@@ -53,6 +55,13 @@ const SPLIT: readonly { key: MiniSplit["key"]; column: string; label: string }[]
   { key: "other", column: "otherDirect", label: "Procured" },
 ];
 
+/** One cycle of the operation's machine as its calculator stored it, when that is not the operation's time per part. */
+function machineCycle(row: CostRow, perPart: number | null): number | null {
+  const cell = row.edits?.laborTimeSec;
+  const own = cell?.kind === "calculator" ? cell.fieldSeconds ?? null : null;
+  return own !== null && perPart !== null && Math.abs(own - perPart) > 1e-6 * Math.max(1, perPart) ? own : null;
+}
+
 /** The panel's content from the stored cost table. Null while there is no table (still loading, or the part is gone). */
 export function miniMiFrom(table: CostTable | null | undefined): MiniMi | null {
   const part = table?.rows.find(r => r.kind === "part");
@@ -70,9 +79,9 @@ export function miniMiFrom(table: CostTable | null | undefined): MiniMi | null {
     materialUnitCost: num(part.values.materialUnitCost),
     finishMassKg: num(part.values.finishMassKg),
     operations: table.rows.filter(r => r.kind === "process").map(r => {
-      const process = num(r.values.processCost), setup = num(r.values.amortizedBatchSetup);
+      const process = num(r.values.processCost), setup = num(r.values.amortizedBatchSetup), cycleSec = num(r.values.laborTimeSec);
       return {
-        id: r.id, name: r.name, group: groupOf.get(r.id) ?? "", machine: words(r.values.machineName), cycleSec: num(r.values.laborTimeSec),
+        id: r.id, name: r.name, group: groupOf.get(r.id) ?? "", machine: words(r.values.machineName), cycleSec, machineCycleSec: machineCycle(r, cycleSec),
         cost: process === null && setup === null ? null : (process ?? 0) + (setup ?? 0),
         attention: r.status === "attention" ? r.statusNote ?? "This operation needs a look." : null,
         phases: (children.get(r.id) ?? []).flatMap(ph => { const seconds = num(ph.values.laborTimeSec); return ph.kind === "phase" && seconds !== null ? [{ name: ph.name, seconds }] : []; }),

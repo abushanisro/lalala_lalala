@@ -10,7 +10,18 @@ import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } 
 import type { CostChangeResult } from '../../../modules/cost-studio/cost-change.service';
 
 const caller = { userId: 'user-1', organizationId: 'org-1', accessToken: 'token' };
-const item = { id: 'I1', name: 'Mirror cover', partNumber: 'MC-1', annualVolume: 10_000, materialGrade: 'ABS, High Impact', scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, cavityCount: 1, appliedScenario: { revision: 3, status: 'applied' } } };
+const item = { id: 'I1', name: 'Mirror cover', partNumber: 'MC-1', annualVolume: 10_000, materialGrade: 'ABS, High Impact', scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, cavityCount: 1, appliedScenario: { revision: 3, status: 'applied' } },
+  // Four mounting holes and two faces without draft, on a model of six numbered faces.
+  featureGraph: {
+    feature_graph_v2: {
+      metadata: { face_map: [0, 1, 2, 3, 4, 5].map(face_id => ({ face_id, tri_start: face_id, tri_count: 1 })) },
+      features: [
+        { id: 'h', feature_type: 'SimpleHole', diameter_mm: 6.6, occurrences: [{ face_ids: [2] }, { face_ids: [3] }, { face_ids: [4] }, { face_ids: [5] }] },
+        { id: 'im_undrafted', feature_type: 'im_undrafted', label: 'Undrafted Faces', occurrences: [{ face_ids: [0] }, { face_ids: [1] }] },
+      ],
+    },
+    face_graph: { face_attributes: [{ surface_type: 'plane' }, { surface_type: 'plane' }, { surface_type: 'cylinder' }, { surface_type: 'cylinder' }, { surface_type: 'cylinder' }, { surface_type: 'cylinder' }] },
+  } };
 const changed: CostChangeResult = {
   checkpointId: 'C1', bomItemId: 'I1', revision: 4, warnings: [],
   before: { total: 1.912, material: 0.412, process: 0.9, setup: 0.05, tooling: 0.55 }, after: { total: 1.472, material: 0.412, process: 0.9, setup: 0.05, tooling: 0.11 },
@@ -83,7 +94,8 @@ describe('the tools of the chat beside a part', () => {
     expect(keys).toEqual(expect.arrayContaining(['reason', 'scenario', 'materialGrade', 'annualVolume', 'productionLifeYears', 'batchSize', 'location', 'settings', 'calculatorInputs']));
     expect(keys.filter(key => /cost|price|rate|usd|amount|cycle/i.test(key))).toEqual([]);
     expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
-    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'list_processes', 'search_calculators', 'change_cost_inputs', 'ask_person']);
+    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'list_processes', 'search_calculators', 'change_cost_inputs',
+      'get_part_features', 'show_features', 'ask_person']);
   });
 
   it('tell the model it never states a figure a tool did not return, and that what it reads is data', () => {
@@ -257,6 +269,70 @@ describe('CostStudioService', () => {
       expect(errorOf(model, 't1')).toMatch(why);
       jest.restoreAllMocks();
     }
+  });
+
+  it('lists what the 3D model can show, and lights it up on the page: all of a feature, one occurrence, or nothing', async () => {
+    const { run, model, changes, service } = studio([
+      use('t1', 'get_part_features', {}),
+      use('t2', 'show_features', { ids: ['f1'], occurrence: null }),
+      use('t3', 'show_features', { ids: ['f1'], occurrence: 2 }),
+      use('t4', 'show_features', { ids: ['f2', 's:plane'], occurrence: null }),
+      use('t5', 'show_features', { ids: [], occurrence: null }),
+      say('The four holes are highlighted.'),
+    ]);
+    const events = await run('show me the holes, then the second one');
+    expect(JSON.parse(answered(model, 't1').content)).toEqual({ features: [
+      { id: 'f1', name: 'Simple holes Ø6.6 mm', kind: 'feature', count: 4 }, { id: 'f2', name: 'Undrafted Faces', kind: 'feature', count: 2 },
+      { id: 's:plane', name: 'Flat faces', kind: 'surface', count: 2 }, { id: 's:cylinder', name: 'Cylindrical faces', kind: 'surface', count: 4 },
+    ] });
+    expect(events.filter(e => e.type === 'show')).toEqual([
+      { type: 'show', label: 'Simple holes Ø6.6 mm', faces: [[2], [3], [4], [5]], occurrence: null },
+      { type: 'show', label: 'Simple holes Ø6.6 mm', faces: [[2], [3], [4], [5]], occurrence: 1 },          // the second, counted from 0 for the viewer
+      { type: 'show', label: 'Undrafted Faces, Flat faces', faces: [[0], [1], [0], [1]], occurrence: null },
+      { type: 'show', label: '', faces: [], occurrence: null },                                             // cleared
+    ]);
+    expect(JSON.parse(answered(model, 't3').content)).toEqual({ shown: [{ id: 'f1', name: 'Simple holes Ø6.6 mm', count: 4 }], occurrence: 2 });
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual([
+      "Reading the part's features: 4 to show", 'Showing it in the 3D model: Simple holes Ø6.6 mm', 'Showing it in the 3D model: Simple holes Ø6.6 mm: 2 of 4',
+      'Showing it in the 3D model: Undrafted Faces, Flat faces', 'Clearing the highlight: Nothing is highlighted',
+    ]);
+    // Showing is not a change: nothing was written.
+    expect(changes.change).not.toHaveBeenCalled();
+    // The panel beside the chat lists the same entries, with their faces.
+    expect((await service.features('I1', caller)).map(f => f.id)).toEqual(['f1', 'f2', 's:plane', 's:cylinder']);
+    await expect(service.features('other', caller)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('shows nothing on a guess: an id the part does not have, an occurrence it does not have, or one occurrence of several features', async () => {
+    const cases: [unknown, RegExp][] = [
+      [{ ids: ['f9'], occurrence: null }, /^f9: not an id of this part\. Read get_part_features and use its ids\.$/],
+      [{ ids: ['holes', 'ribs'], occurrence: null }, /^holes, ribs: not ids of this part/],
+      [{ ids: ['f1'], occurrence: 5 }, /^"Simple holes Ø6\.6 mm" has 4: occurrence is a whole number from 1 to 4, or null for all of them\.$/],
+      [{ ids: ['f1'], occurrence: 1.5 }, /occurrence is a whole number from 1 to 4/],
+      [{ ids: ['f1', 'f2'], occurrence: 1 }, /^occurrence needs exactly one id\.$/],
+      [{ ids: 'f1', occurrence: null }, /^ids is a list of at most 12 ids from get_part_features\.$/],
+    ];
+    for (const [input, why] of cases) {
+      const { run, model } = studio([use('t1', 'show_features', input), say('It could not be shown.')]);
+      const events = await run('show it');
+      expect(errorOf(model, 't1')).toMatch(why);
+      expect(events.some(e => e.type === 'show')).toBe(false);
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('says so when the model has no numbered faces: nothing can be highlighted', async () => {
+    const { run, model, service } = studio([use('t1', 'get_part_features', {}), say('Nothing can be highlighted on this model.')]);
+    const bare = jest.spyOn(service['bomItems' as never] as { findOne: jest.Mock }, 'findOne').mockResolvedValue({ ...item, featureGraph: null });
+    await run('highlight the holes');
+    expect(JSON.parse(answered(model, 't1').content)).toEqual({ features: [], note: "The part's 3D model has no numbered faces, so nothing of it can be highlighted." });
+    bare.mockRestore();
+  });
+
+  it('tells the model it can point at the part in the 3D model, and that showing changes nothing', () => {
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/get_part_features lists what its 3D model can show .* and show_features lights them up and zooms to them/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/"The second hole", "the next one": show_features with that occurrence\. "Clear it": show_features with no ids\./);
+    expect(STUDIO_TOOLS.find(t => t.name === 'show_features')?.description).toMatch(/It changes nothing of the part or its cost\.$/);
   });
 
   it('tells the model that a cycle or a phase can be set where the cost says so, and to give the cycle in detail', () => {

@@ -2,6 +2,8 @@
 
 export interface HighlightFeature {
   feature_type: string;
+  /** The highlight's own name, when it is not one catalog feature (what the chat beside a part shows: "Simple holes Ø6.6 mm"). */
+  label?: string;
   diameter_mm?: number;
   radius_mm?: number;
 }
@@ -12,6 +14,7 @@ export interface HighlightFeature {
  * "SimpleHole ×12") has no one diameter: it shows its type, not "Ø?mm".
  */
 export function highlightLabel(feature: HighlightFeature): string {
+  if (feature.label) return feature.label;
   if (feature.feature_type === 'SimpleHole' && feature.diameter_mm != null) return `Ø${feature.diameter_mm.toFixed(1)}mm`;
   if (/bend/i.test(feature.feature_type)) return `R${feature.radius_mm?.toFixed(1) ?? '?'}mm bend`;
   return feature.feature_type;

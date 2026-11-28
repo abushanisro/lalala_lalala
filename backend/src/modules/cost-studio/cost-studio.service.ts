@@ -14,6 +14,7 @@ import { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import { VendorsService } from '../vendors/vendors.service';
 
 import { CostChangeService } from './cost-change.service';
+import { partFeatures, type PartFeature } from './part-features';
 import { STUDIO_SYSTEM_PROMPT, studioPartCard } from './studio-prompt';
 import { STUDIO_TOOLS, TOOL_TITLES, StudioToolRunner, type StudioToolOutcome } from './studio-tools';
 import { MAX_ROUNDS, type StudioErrorCode, type StudioEvent, type StudioUsage } from './studio-turn';
@@ -62,6 +63,12 @@ export class CostStudioService {
     const item = await this.bomItems.findOne(dto.bomItemId, caller.userId, caller.accessToken);
     const session = await this.ai.open(caller, 'copilot_studio');
     return { item, session };
+  }
+
+  /** What of a part its 3D model can show (the panel beside the chat lists it): read as the caller, so another organization's part is not found. */
+  async features(bomItemId: string, caller: { userId: string; accessToken: string }): Promise<PartFeature[]> {
+    const item = await this.bomItems.findOne(bomItemId, caller.userId, caller.accessToken);
+    return partFeatures(item.featureGraph);
   }
 
   async stream(dto: StudioTurnDto, prepared: PreparedTurn, emit: (event: StudioEvent) => void, signal: AbortSignal): Promise<void> {
@@ -134,6 +141,7 @@ export class CostStudioService {
     emit({ type: 'step', id, tool: call.name, title: outcome.title, state: outcome.isError ? 'failed' : 'done', ...(outcome.detail ? { detail: outcome.detail } : {}) });
     if (outcome.change) emit({ type: 'change', ...outcome.change });
     if (outcome.question) emit({ type: 'question', ...outcome.question });
+    if (outcome.show) emit({ type: 'show', ...outcome.show });
     return outcome;
   }
 }

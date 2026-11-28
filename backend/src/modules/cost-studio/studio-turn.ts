@@ -16,9 +16,16 @@ export type StudioEvent =
   | { type: 'step'; id: string; tool: string; title: string; state: 'running' | 'done' | 'failed'; detail?: string }
   | ({ type: 'change'; summary: string } & CostChangeResult)
   | { type: 'question'; text: string; options: string[] }
+  | ({ type: 'show' } & ShownFeatures)
   | { type: 'usage'; usage: StudioUsage }
   | { type: 'done'; usage: StudioUsage }
   | { type: 'error'; code: StudioErrorCode };
+
+/**
+ * What the 3D model beside the chat is to light up and zoom to: the faces of each occurrence, as the model numbers them, under one
+ * name. `occurrence` (counted from 0) is the one to zoom in on, or null for all of them. No faces: the highlight is cleared.
+ */
+export interface ShownFeatures { label: string; faces: number[][]; occurrence: number | null }
 
 export const MAX_ROUNDS = 6;
 export const MAX_CHANGES_PER_TURN = 2;

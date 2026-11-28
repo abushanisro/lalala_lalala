@@ -14,7 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, FileText, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Pencil, Plus, Square, Upload, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { costStudioTurnsApi } from '@/lib/api/cost-studio-turns';
+import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { drawingReadingsApi } from '@/lib/api/drawing-readings';
 import { useFactories } from '@/lib/api/hooks/useFx';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
@@ -112,6 +112,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const parts = useMemo(() => workspaceParts(thread), [thread]);
   const [chosenPart, setChosenPart] = useState<string | null>(null);
   const part = shownPart(parts, chosenPart);
+  /** What the 3D model beside the chat lights up, and of which part. `at` is when the chat last set it (a press in the preview keeps it). */
+  const [shownIn, setShownIn] = useState<{ itemId: string; shown: ShownFeatures; at: number } | null>(null);
   /** A message typed now is about the part that was made: no file is being added, no question of the build is open, no plan waits. */
   const aboutPart = part !== null && files.length === 0 && !open && plan === null;
   const [typedWhy, setTypedWhy] = useState<string | null>(null);
@@ -188,6 +190,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     changed: itemId => {
       for (const key of [['bom-items', 'detail', itemId], ['bom-items', itemId], ['projects'], ['cost-analytics']]) void queryClient.invalidateQueries({ queryKey: key });
     },
+    show: (itemId, shown) => { setShownIn(shown.faces.length > 0 ? { itemId, shown, at: Date.now() } : null); },
   });
   const toAgent = (said: string) => { if (part) void sendToAgent(said, part, agentDeps()); };
   const undo = (id: number, force: boolean): Promise<UndoRefusal> => undoChange(id, agentDeps(), force);
@@ -404,7 +407,14 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     );
     // Once a part is made, its Manufacturing Intelligence is beside the conversation, and the full page is one click away in a new tab.
     return part
-      ? <CostWorkspace chat={conversation} preview={<MiniMI key={part.itemId} part={part} {...(parts.length > 1 ? { others: <PartSwitcher parts={parts} shown={part.itemId} onChoose={setChosenPart} /> } : {})} />} />
+      ? (
+        <CostWorkspace chat={conversation} previewAt={shownIn?.itemId === part.itemId ? shownIn.at : 0}
+          preview={(
+            <MiniMI key={part.itemId} part={part} shown={shownIn?.itemId === part.itemId ? shownIn.shown : null}
+              onShown={shown => { setShownIn(was => (shown ? { itemId: part.itemId, shown, at: was?.itemId === part.itemId ? was.at : 0 } : null)); }}
+              {...(parts.length > 1 ? { others: <PartSwitcher parts={parts} shown={part.itemId} onChoose={setChosenPart} /> } : {})} />
+          )} />
+      )
       : conversation;
   }
   return (

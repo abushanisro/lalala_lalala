@@ -4,7 +4,8 @@ import { validate, type ValidationError } from 'class-validator';
 
 import { CHANGE_SETTINGS, appliedRevision, type CostChange } from './cost-change';
 import { CostChangeBodyDto } from './dto/cost-change.dto';
-import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded } from './studio-turn';
+import { partFeatures, type PartFeature } from './part-features';
+import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
 import { fitToBudget } from '../copilot/copilot.tools';
 import { INTAKE_TOOLS, type IntakeToolRunner } from '../drawing-readings/intake-tools';
@@ -83,6 +84,18 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
     }, ['reason']),
   },
   {
+    name: 'get_part_features',
+    description:
+      "What of the part can be shown in its 3D model beside the chat: the features its analysis recognised (holes, pockets, bends, faces without draft, ...) and its faces by kind of surface, each with an id, its name and how many there are.",
+    input_schema: object({}),
+  },
+  {
+    name: 'show_features',
+    description:
+      "Light up features in the 3D model beside the chat and zoom to them. `ids` are ids from get_part_features (at most 12); an empty list clears the highlight. `occurrence` zooms in on one of them, counted from 1 (the second hole is 2), and needs exactly one id; null shows them all. It changes nothing of the part or its cost.",
+    input_schema: object({ ids: { type: 'array', items: { type: 'string' } }, occurrence: { type: ['integer', 'null'] } }, ['ids', 'occurrence']),
+  },
+  {
     name: 'ask_person',
     description: 'Ask the person one question when something they must decide is not said (a number, which grade, which field). Up to five short options. It ends your turn: their answer comes as the next message.',
     input_schema: object({ question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } } }, ['question', 'options']),
@@ -102,6 +115,8 @@ export interface StudioToolOutcome {
   detail?: string;
   change?: CostChangeResult & { summary: string };
   question?: { text: string; options: string[] };
+  /** What the 3D model beside the chat is to light up. */
+  show?: ShownFeatures;
 }
 
 type Row = Record<string, unknown>;
@@ -124,6 +139,7 @@ const refusal = (title: string, why: string): StudioToolOutcome => ({ content: J
 export const TOOL_TITLES: Record<string, string> = {
   get_part: 'Reading the part', get_applied_cost: 'Reading the applied cost', search_raw_materials: 'Looking up Raw Materials', search_machine_rates: 'Looking up HR Rates',
   search_calculators: 'Looking up Calculators', list_processes: 'Looking up Process', change_cost_inputs: 'Changing the cost inputs', ask_person: 'Asking you',
+  get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model',
 };
 
 /** Runs the tool calls of one turn for one part, as the person who is chatting. */
@@ -191,8 +207,47 @@ export class StudioToolRunner {
       if (text === '') return refusal(title, 'A question needs its words.');
       return { title, detail: text, content: JSON.stringify({ asked: true }), question: { text, options } };
     }
+    if (name === 'get_part_features') {
+      const features = await this.features();
+      if (features.length === 0) return { title, detail: 'Nothing to show', content: JSON.stringify({ features: [], note: "The part's 3D model has no numbered faces, so nothing of it can be highlighted." }) };
+      return {
+        title, detail: `${features.length} to show`,
+        content: fitToBudget({ features: features.map(f => ({ id: f.id, name: f.label, kind: f.kind, count: f.occurrences.length })) }),
+      };
+    }
+    if (name === 'show_features') return this.show(input, title);
     if (name === 'change_cost_inputs') return this.change(input, title);
     return refusal(title, `There is no tool called ${name}.`);
+  }
+
+  /** What of the part its 3D model can show, read from the part's stored analysis. */
+  private async features(): Promise<PartFeature[]> {
+    const item = await this.services.bomItems.findOne(this.bomItemId, this.caller.userId, this.caller.accessToken) as unknown as { featureGraph?: unknown };
+    return partFeatures(item.featureGraph);
+  }
+
+  /** Lights up features of the part in the 3D model beside the chat. Every id must be one the part has: nothing is shown on a guess. */
+  private async show(input: Row, title: string): Promise<StudioToolOutcome> {
+    const refused = (why: string): StudioToolOutcome => ({ content: JSON.stringify({ shown: false, error: why }), isError: true, title, detail: why });
+    const ids = Array.isArray(input['ids']) ? [...new Set(input['ids'].map(id => words(id, 40)).filter(id => id !== ''))] : null;
+    if (ids === null || ids.length > 12) return refused('ids is a list of at most 12 ids from get_part_features.');
+    if (ids.length === 0) return { title: 'Clearing the highlight', detail: 'Nothing is highlighted', content: JSON.stringify({ shown: [] }), show: { label: '', faces: [], occurrence: null } };
+    const features = await this.features();
+    const wanted = ids.map(id => features.find(f => f.id === id));
+    const unknown = ids.filter((_, index) => !wanted[index]);
+    const found = wanted.filter((f): f is PartFeature => f !== undefined);
+    if (unknown.length > 0) return refused(`${unknown.join(', ')}: not ${unknown.length === 1 ? 'an id' : 'ids'} of this part. Read get_part_features and use its ids.`);
+    const faces = found.flatMap(f => f.occurrences);
+    const nth = input['occurrence'] === null || input['occurrence'] === undefined ? null : input['occurrence'];
+    if (nth !== null && (found.length !== 1 || !Number.isInteger(nth) || (nth as number) < 1 || (nth as number) > faces.length)) {
+      return refused(found.length !== 1 ? 'occurrence needs exactly one id.' : `"${found[0]?.label ?? ''}" has ${faces.length}: occurrence is a whole number from 1 to ${faces.length}, or null for all of them.`);
+    }
+    const label = found.map(f => f.label).join(', ');
+    return {
+      title, detail: nth === null ? label : `${label}: ${nth as number} of ${faces.length}`,
+      content: JSON.stringify({ shown: found.map(f => ({ id: f.id, name: f.label, count: f.occurrences.length })), ...(nth === null ? {} : { occurrence: nth }) }),
+      show: { label, faces, occurrence: nth === null ? null : (nth as number) - 1 },
+    };
   }
 
   private async change(input: Row, title: string): Promise<StudioToolOutcome> {
