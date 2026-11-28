@@ -67,7 +67,7 @@ export class CostChangeService {
 
     const kept = await this.inputsOf(item, caller.token);
     const before = await this.costTables.forItem(bomItemId, caller.token);
-    const checkpointId = await this.store.insert({ bomItemId, organizationId: caller.organizationId, userId: caller.userId, summary: change.reason, revisionBefore: revision, snapshot: kept });
+    const checkpointId = await this.store.insert({ bomItemId, organizationId: caller.organizationId, userId: caller.userId, summary: change.reason, revisionBefore: revision, snapshot: kept }, caller.token);
     const request = { bomItemId, userId: caller.userId, organizationId: caller.organizationId, token: caller.token };
     try {
       for (const input of change.calculatorInputs ?? []) {
@@ -85,7 +85,7 @@ export class CostChangeService {
         },
       });
       const after = await this.costTables.forItem(bomItemId, caller.token);
-      await this.store.finish(checkpointId, applied.scenario.revision);
+      await this.store.finish(checkpointId, applied.scenario.revision, caller.token);
       await this.audit.recordBestEffort({
         action: 'cost_studio.change_applied', targetType: 'bom_item', targetId: bomItemId, organizationId: caller.organizationId,
         meta: { checkpointId, revision: applied.scenario.revision, fields: changedFields(change).join(', ').slice(0, 400), reason: change.reason },
@@ -95,7 +95,7 @@ export class CostChangeService {
       // The change did not go through: the inputs go back to what was kept, and there is then nothing to undo.
       try {
         await this.putBack(bomItemId, kept, caller);
-        await this.store.discard(checkpointId);
+        await this.store.discard(checkpointId, caller.token);
       } catch (restoreError) {
         this.logger.error(`cost change on ${bomItemId} failed and its inputs could not be put back (checkpoint ${checkpointId} is kept): ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`);
       }
@@ -118,7 +118,7 @@ export class CostChangeService {
     const before = await this.costTables.forItem(bomItemId, caller.token);
     const applied = await this.putBack(bomItemId, checkpoint.snapshot, caller);
     const after = await this.costTables.forItem(bomItemId, caller.token);
-    await this.store.markRestoredFrom(bomItemId, checkpoint.createdAt, caller.userId);
+    await this.store.markRestoredFrom(bomItemId, checkpoint.createdAt, caller.userId, caller.token);
     await this.audit.recordBestEffort({
       action: 'cost_studio.checkpoint_restored', targetType: 'bom_item', targetId: bomItemId, organizationId: caller.organizationId,
       meta: { checkpointId, revision: applied.revision, forced: force },
