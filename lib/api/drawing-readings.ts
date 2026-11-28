@@ -51,9 +51,9 @@ export interface IntakeAnswer { answer: string; model: string; fileName: string 
 
 /** A choice the model picked from a list it was given, and why (backend intake-pick.ts). Always one of the choices sent. */
 export interface IntakePick { choice: string; why: string }
-/** What a pick is asked for: the likely material grades of a part, or the listed answer a person's own words mean. */
+/** What a pick is asked for: the likely material grades of a part, its likely wall thickness, or the listed answer a person's own words mean. */
 export type IntakePickRequest =
-  | { purpose: "material"; choices: string[]; part: { name: string; processGroup: string; materialRead: string; seen: string; note: string } }
+  | { purpose: "material" | "wall"; choices: string[]; part: { name: string; processGroup: string; materialRead: string; seen: string; note: string; size?: string } }
   | { purpose: "answer"; choices: string[]; question: string; said: string };
 
 export const drawingReadingsApi = {

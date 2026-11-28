@@ -16,7 +16,7 @@ const answer = (over: Record<string, unknown> = {}) => ({ purpose: 'answer', cho
 describe('a pick request', () => {
   it('takes a material request with what is known of the part, each field on one line and "" when not given', () => {
     expect(pickRequestFrom(material({ part: { name: '  Mirror\n cover ', processGroup: 'Plastic Molding', materialRead: 7, seen: ' A thin shell. ' } }))).toEqual({
-      purpose: 'material', choices: GRADES, part: { name: 'Mirror cover', processGroup: 'Plastic Molding', materialRead: '', seen: 'A thin shell.', note: '' },
+      purpose: 'material', choices: GRADES, part: { name: 'Mirror cover', processGroup: 'Plastic Molding', materialRead: '', seen: 'A thin shell.', note: '', size: '' },
     });
   });
 
@@ -47,6 +47,16 @@ describe('what the model is given and told', () => {
       '', 'Material grades to choose from', ...GRADES,
     ].join('\n'));
     expect(pickPrompt(pickRequestFrom(material({ part: { name: 'Bracket', materialRead: 'AL 6061-T6' } })))).toContain('- Material on the drawing: AL 6061-T6\n\nMaterial grades');
+  });
+
+  it('gives the size and the wall thicknesses for a wall, and tells the model a cover is a shell and Solid needs a reason', () => {
+    const walls = ['1.5 mm', '2 mm', '2.5 mm', '3 mm', 'Solid'];
+    const request = pickRequestFrom({ purpose: 'wall', choices: walls, part: { name: 'Mirror cover', processGroup: 'Plastic Molding', size: '200 × 150 × 100 mm' } });
+    expect(request).toMatchObject({ purpose: 'wall', part: { size: '200 × 150 × 100 mm' } });
+    expect(pickPrompt(request)).toBe(['What is known about the part', '- Name: Mirror cover', '- Process: Plastic Molding', '- Overall size: 200 × 150 × 100 mm', '- Material on the drawing: none stated', '', 'Wall thicknesses to choose from', ...walls].join('\n'));
+    expect(INTAKE_PICK_SYSTEM.wall).toMatch(/covers, caps, housings, cases, panels and bezels are thin-walled shells/);
+    expect(INTAKE_PICK_SYSTEM.wall).toMatch(/Choose "Solid" only when what is known shows a solid body\./);
+    expect(picksFrom({ picks: [{ choice: '2.5 mm', why: 'An exterior cover.' }, { choice: '3 mm', why: '' }, { choice: '2 mm', why: '' }] }, request).map(p => p.choice)).toEqual(['2.5 mm', '3 mm']);
   });
 
   it('gives the question, the words said and the answers for an answer', () => {
