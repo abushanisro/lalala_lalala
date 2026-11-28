@@ -39,7 +39,19 @@ describe('programFromForm', () => {
   it('opens a hollow part underneath when its top was seen closed, and says so when the picture does not show the open side', () => {
     expect(programFromForm(shell, { ...NONE, top: 'domed' })).toMatchObject({ program: { shell: { open: 'bottom' } }, assumptions: expect.arrayContaining(['Open at the bottom (the picture does not show which side is open).']) as string[] });
     expect(programFromForm(shell, { ...NONE, corners: 'rounded' })?.assumptions).toContain('Open at the top (the picture does not show which side is open).');
-    expect(programFromForm(shell, { ...NONE, top: 'domed', open: 'top' })).toMatchObject({ program: { shell: { open: 'top' } } });
+    expect(programFromForm(shell, { ...NONE, top: 'domed', open: 'top' })).toMatchObject({ program: { shell: { open: 'top' }, crown_mm: 0 } });
+  });
+
+  it('gives no dome and no rounded top edge to a hollow body that is open at the top: its top is the opening', () => {
+    const tray = programFromForm(shell, { corners: 'rounded', top: 'domed', topEdge: 'rounded', taper: 'slight', open: 'top' });
+    expect(tray?.program).toMatchObject({ crown_mm: 0, rounding: { vertical_mm: 14.4, top_mm: 0 }, draft_deg: 2, shell: { wall_mm: 2.5, open: 'top' } });
+    expect(tray?.assumptions).toEqual([
+      'Corners rounded at 14.4 mm (the picture shows rounded corners; the radius is assumed).',
+      'Walls leaning in by 2 degrees (the picture shows tapered walls; the angle is assumed).',
+    ]);
+    // A solid body has its top whichever side the reader named, and a cover open underneath keeps its dome.
+    expect(programFromForm(block, { ...NONE, top: 'domed', open: 'top' })?.program.crown_mm).toBe(13.5);
+    expect(programFromForm(shell, { ...NONE, top: 'domed', open: 'bottom' })?.program.crown_mm).toBe(13.5);
   });
 
   it('rounds the top edge by the narrower side when the corners are square, and never by more than a third of the height', () => {

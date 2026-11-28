@@ -200,6 +200,19 @@ describe('buildCostTable — the cells that can be set', () => {
     expect(row(t, 'phase:im:1').edits?.laborTimeSec).toMatchObject({ field: 'Cooling Time', secondsPerUnit: 60 });
   });
 
+  it('states the field\'s own value in seconds, so a cycle that makes several parts shows as the machine\'s cycle beside the time per part', () => {
+    // Two cavities: the calculator's cycle is one shot, 28.35 s, and the line's time per part is half of it.
+    const valued = { trace: [{ kind: 'calculated', fieldName: 'Fill Time', unit: 's', value: 0.63 }, { kind: 'calculated', fieldName: 'Cooling Time', unit: 'min', value: '0.35' },
+      { kind: 'calculated', fieldName: 'Cycle Time', unit: 's', value: 28.35 }] };
+    const t = buildCostTable(input({ processes: [molding({ cycle_time: '14.175', calculator_run: valued }) as never] }));
+    expect(row(t, 'process:im').values.laborTimeSec).toBe(14.175);
+    expect(row(t, 'process:im').edits?.laborTimeSec).toEqual({ kind: 'calculator', calculator: 'Injection Molding - Cycle Time', field: 'Cycle Time', secondsPerUnit: 1, fieldSeconds: 28.35 });
+    expect(row(t, 'phase:im:0').edits?.laborTimeSec).toMatchObject({ field: 'Fill Time', fieldSeconds: 0.63 });
+    expect(row(t, 'phase:im:1').edits?.laborTimeSec).toMatchObject({ field: 'Cooling Time', secondsPerUnit: 60, fieldSeconds: 21 });
+    // A run that states no value for the field states no seconds: nothing is assumed.
+    expect(row(buildCostTable(input({ processes: [molding() as never] })), 'process:im').edits?.laborTimeSec).not.toHaveProperty('fieldSeconds');
+  });
+
   it('offers no cycle edit where the value would never be read: another group\'s engine, a line with no stored calculator, or a run naming no cycle', () => {
     const sheet = buildCostTable(input({ processes: [molding({ process_group: 'Sheet Metal' }) as never] }));
     expect(row(sheet, 'process:im').edits?.laborTimeSec).toBeUndefined();

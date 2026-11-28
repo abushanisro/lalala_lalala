@@ -13,9 +13,21 @@ import { QueryRawMaterialsDto } from '../raw-materials/dto/raw-materials.dto';
 import type { CostChangeResult, CostChangeService } from './cost-change.service';
 import type { DatabaseService } from '../../common/database/database.service';
 import type { BOMItemsService } from '../bom-items/bom-items.service';
+import type { CostRow } from '../bom-items/costing/shared/cost-table';
 import type { CostTableService } from '../bom-items/services/cost-table.service';
 import type { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import type Anthropic from '@anthropic-ai/sdk';
+
+/**
+ * One cycle of an operation's machine, in seconds, where it is not the operation's time per part: the cycle makes several parts (a mold of
+ * several cavities), so the stored time per part is the cycle over them. Read from the stored run, never worked out. Null when they are one.
+ */
+function machineCycle(row: CostRow): number | null {
+  const cell = row.edits?.laborTimeSec;
+  if (row.kind !== 'process' || cell?.kind !== 'calculator' || typeof cell.fieldSeconds !== 'number') return null;
+  const perPart = Number(row.values.laborTimeSec);
+  return Number.isFinite(perPart) && Math.abs(cell.fieldSeconds - perPart) > 1e-6 * Math.max(1, perPart) ? cell.fieldSeconds : null;
+}
 
 /**
  * The tools of the chat beside a part. Reads call the services the pages call, as the person who is chatting. The one write tool,
@@ -38,14 +50,14 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_applied_cost',
     description:
-      "The part's applied cost as the cost engines stored it, in USD: the cost per part and what it is made of, each operation with its machine, cycle time in seconds and cost per part, the material, and each tool with its investment and its cost per part. The only source of cost figures you may state.",
+      "The part's applied cost as the cost engines stored it, in USD: the cost per part and what it is made of, each operation with its machine, cycle time in seconds and cost per part, the phases of its cycle, the material, and each tool with its investment and its cost per part. cycleSeconds is the time per part. machineCycleSeconds, where an operation gives it, is one cycle of the machine, which makes more than one part (one shot of a mold of several cavities): the phases are parts of that cycle. The only source of cost figures you may state.",
     input_schema: object({}),
   },
   ...INTAKE_TOOLS.filter(tool => LOOKUPS.includes(tool.name)),
   {
     name: 'change_cost_inputs',
     description:
-      "Change inputs of the part's cost and have the cost engines compute it again (one costing per call; everything asked for goes in one call). It holds inputs only: a cost, a price, a rate or a cycle time cannot be set. A number must be one the person wrote or one a record states. A material grade must be written exactly as Raw Materials writes it. The result gives the cost per part before and after, as stored. The change can be undone by the person.",
+      "Change inputs of the part's cost and have the cost engines compute it again (one costing per call; everything asked for goes in one call). It holds inputs only: a cost, a price or a rate cannot be set. A number must be one the person wrote or one a record states. A material grade must be written exactly as Raw Materials writes it. The result gives the cost per part before and after, as stored, and every operation's cycle with its phases after the change. The change can be undone by the person.",
     input_schema: object({
       reason: { type: 'string', description: "Why, in the person's own words (3 to 300 characters)." },
       scenario: object({
@@ -59,8 +71,13 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
         type: 'array', description: 'Process settings to set. null returns one to the engine\'s own.',
         items: object({ key: { type: 'string', enum: [...CHANGE_SETTINGS] }, value: { type: ['number', 'string', 'boolean', 'null'] } }, ['key', 'value']),
       },
+      times: {
+        type: 'array',
+        description: "Set the cycle time of an operation, or of one phase of its cycle, in seconds: only where get_applied_cost marks that operation or phase canSetTime. `operation` and `phase` are the names get_applied_cost gives; phase null is the operation's whole cycle, which is one cycle of the machine (for a mold, one shot of all its cavities). seconds null returns the time to its calculator.",
+        items: object({ operation: { type: 'string' }, phase: { type: ['string', 'null'] }, seconds: { type: ['number', 'null'] } }, ['operation', 'phase', 'seconds']),
+      },
       calculatorInputs: {
-        type: 'array', description: "The part's own value for a field of a stored calculator (for example the cooling time of an injection cycle). null returns the field to its calculator.",
+        type: 'array', description: "The part's own value for another field of a stored calculator, in the field's own unit. null returns the field to its calculator. For a cycle or phase time use `times`.",
         items: object({ calculator: { type: 'string' }, field: { type: 'string' }, value: { type: ['number', 'null'] } }, ['calculator', 'field', 'value']),
       },
     }, ['reason']),
@@ -151,7 +168,7 @@ export class StudioToolRunner {
     }
     if (name === 'get_applied_cost') {
       const table = await this.services.costTables.forItem(this.bomItemId, accessToken);
-      const rows = table.rows.filter(r => r.kind !== 'group').map(r => ({
+      const rows = table.rows.filter(r => r.kind !== 'group').map(r => ({ row: r, machine: machineCycle(r) })).map(({ row: r, machine }) => ({
         kind: r.kind, name: r.name,
         ...Object.fromEntries(Object.entries({
           costPerPart: r.kind === 'phase' ? null : usd(r.values.pieceCost), material: r.kind === 'part' ? usd(r.values.materialCost) : null, process: r.kind === 'part' ? usd(r.values.processCost) : null,
@@ -159,6 +176,8 @@ export class StudioToolRunner {
           machine: r.values.machineName, machineRatePerHour: usd(r.values.machineRate), partsPerCycle: r.values.partsPerCycle, quantityAYear: r.values.annualVolume,
           massKg: r.values.finishMassKg, materialPerKg: usd(r.values.materialUnitCost),
         }).filter(([, value]) => value !== null && value !== undefined && value !== '')),
+        ...(machine !== null ? { machineCycleSeconds: machine } : {}),
+        ...(r.edits?.laborTimeSec?.kind === 'calculator' ? { canSetTime: true } : {}),
         ...(r.status === 'attention' && r.statusNote ? { note: r.statusNote } : {}),
       }));
       return { title, detail: `${rows.filter(r => r.kind === 'process').length} operations`, content: fitToBudget({ currency: 'USD', unit: 'every cost is per part unless it says investment or per hour or per kg', rows }) };
@@ -178,8 +197,13 @@ export class StudioToolRunner {
 
   private async change(input: Row, title: string): Promise<StudioToolOutcome> {
     if (this.changes >= MAX_CHANGES_PER_TURN) return refusal(title, `At most ${MAX_CHANGES_PER_TURN} changes are made in one turn. Tell the person what was done and ask before going on.`);
+    // A cycle or phase time is one field of the calculator that computed the operation: found in the stored cost table, never guessed.
+    const { times, ...rest } = input;
+    const timed = await this.timeInputs(times);
+    if ('error' in timed) return refusal(title, timed.error);
+    const merged = timed.inputs.length > 0 ? { ...rest, calculatorInputs: [...(Array.isArray(rest['calculatorInputs']) ? rest['calculatorInputs'] as unknown[] : []), ...timed.inputs] } : rest;
     // The same checks as the route: only the fields a change has, each a value of its kind. A cost field does not exist.
-    const change = plainToInstance(CostChangeBodyDto, input);
+    const change = plainToInstance(CostChangeBodyDto, merged);
     const problems = await validate(change, { whitelist: true, forbidNonWhitelisted: true });
     if (problems.length > 0) return refusal(title, `The change is not one that can be made: ${reasonsOf(problems).slice(0, 4).join('; ')}.`);
     const invented = ungrounded(change as CostChange, this.given);
@@ -199,9 +223,58 @@ export class StudioToolRunner {
       content: JSON.stringify({
         applied: true, currency: 'USD', costPerPartBefore: moneyOf(result.before), costPerPartAfter: moneyOf(result.after),
         changedRows: result.rows.map(r => ({ kind: r.kind, name: r.name, before: usd(r.before), after: usd(r.after) })), warnings: result.warnings,
+        cyclesAfter: await this.cycles(),
       }),
       change: { ...result, summary: change.reason },
     };
+  }
+
+  /**
+   * The calculator fields behind the times a change sets, each with its value in the field's own unit (a field kept in minutes takes
+   * seconds / 60: worked out here, never by the model). A time is set only where the stored cost table says its cell can be, which
+   * is where the operation's engine reads a part's own calculator values. The seconds must be a number someone gave.
+   */
+  private async timeInputs(raw: unknown): Promise<{ inputs: { calculator: string; field: string; value: number | null }[] } | { error: string }> {
+    if (raw === undefined || raw === null) return { inputs: [] };
+    if (!Array.isArray(raw) || raw.length > 20) return { error: 'times is a list of at most 20 entries, each an operation, a phase or null, and seconds.' };
+    if (raw.length === 0) return { inputs: [] };
+    const table = await this.services.costTables.forItem(this.bomItemId, this.caller.accessToken);
+    const operations = table.rows.filter(r => r.kind === 'process');
+    const named = <T extends { name: string }>(rows: T[], name: string): T[] => {
+      const wanted = name.trim().toLowerCase(), exact = rows.filter(r => r.name.trim().toLowerCase() === wanted);
+      return exact.length > 0 ? exact : rows.filter(r => r.name.toLowerCase().includes(wanted));
+    };
+    const inputs: { calculator: string; field: string; value: number | null }[] = [];
+    for (const entry of raw as Row[]) {
+      const operation = words(entry['operation'], 200), phase = entry['phase'] === null || entry['phase'] === undefined ? null : words(entry['phase'], 200);
+      const seconds = entry['seconds'] === null ? null : typeof entry['seconds'] === 'number' && Number.isFinite(entry['seconds']) && entry['seconds'] > 0 ? entry['seconds'] : undefined;
+      if (operation === '' || seconds === undefined) return { error: 'Each time names an operation and gives seconds above zero, or null to return it to its calculator.' };
+      const found = named(operations, operation);
+      if (found.length !== 1) return { error: found.length === 0 ? `There is no operation called "${operation}". The operations are: ${operations.map(o => o.name).join('; ')}.` : `Several operations match "${operation}": ${found.map(o => o.name).join('; ')}. Name one exactly.` };
+      const line = found[0];
+      if (!line) return { error: `There is no operation called "${operation}".` };
+      const phases = table.rows.filter(r => r.kind === 'phase' && r.parentId === line.id);
+      const target = phase === null ? [line] : named(phases, phase);
+      const row = target[0];
+      if (target.length !== 1 || !row) return { error: `"${line.name}" has ${phases.length === 0 ? 'no phases on file' : `these phases: ${phases.map(p => p.name).join('; ')}`}. Name one exactly, or give null for the whole cycle.` };
+      const cell = row.edits?.laborTimeSec;
+      if (cell?.kind !== 'calculator') return { error: `The time of "${row.name}" cannot be set by hand: it is not a field of a calculator that takes a part's own value. Offer what drives it instead (the machine, the quantity, the part's features).` };
+      if (seconds !== null && !this.given.some(g => Math.abs(g - seconds) <= 1e-9 * Math.max(1, seconds))) return { error: `${seconds} seconds for "${row.name}": not a number the person wrote or a record states. Ask the person for it with ask_person.` };
+      const value = seconds === null ? null : Math.round((seconds / cell.secondsPerUnit) * 1e6) / 1e6;
+      if (value !== null) this.given.push(value);          // the same time in the field's own unit: given, as its seconds were
+      inputs.push({ calculator: cell.calculator, field: cell.field, value });
+    }
+    return { inputs };
+  }
+
+  /** Every operation's cycle and its phases as the cost engines stored them, in seconds: what a time change is answered with. */
+  private async cycles(): Promise<{ operation: string; cycleSeconds: unknown; machineCycleSeconds?: number; phases: { phase: string; seconds: unknown }[] }[]> {
+    const table = await this.services.costTables.forItem(this.bomItemId, this.caller.accessToken);
+    return table.rows.filter(r => r.kind === 'process').map(line => ({ line, machine: machineCycle(line) })).map(({ line, machine }) => ({
+      operation: line.name, cycleSeconds: line.values.laborTimeSec ?? null,
+      ...(machine !== null ? { machineCycleSeconds: machine } : {}),
+      phases: table.rows.filter(r => r.kind === 'phase' && r.parentId === line.id).map(p => ({ phase: p.name, seconds: p.values.laborTimeSec ?? null })),
+    }));
   }
 
   /** The grade in Raw Materials' own spelling, or what to tell the model when there is none of that name. */
