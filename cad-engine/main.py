@@ -847,6 +847,37 @@ def build_drawing_solid(request: Request, body: Dict[str, Any], _auth: None = Se
     }
 
 
+@app.post("/build/part-program")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def build_part_program(request: Request, body: Dict[str, Any], _auth: None = Security(require_api_key)) -> Dict[str, Any]:
+    """
+    A solid from a part recipe (shared/part_program.py): the overall size with the body's draft, rounding, domed top and hollow, as a
+    STEP file in base64 with its measurements. For a moulded or cast part known from a picture, which a plain box misrepresents.
+    `stages` says what became of each stage: applied, adjusted (with the value used) or left out (with the reason).
+    """
+    import base64
+
+    from pydantic import ValidationError
+
+    from shared.drawing_solid import step_bytes
+    from shared.part_program import PartProgram, build, extents
+    from shared.solid_measures import measure_solid
+
+    try:
+        solid, stages = build(PartProgram.model_validate(body))
+    except (ValidationError, ValueError) as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    measured = measure_solid(solid)
+    return {
+        "step_base64": base64.b64encode(step_bytes(solid)).decode("ascii"),
+        "volume_mm3": round(float(measured["volume"]), 4),
+        "surface_area_mm2": round(float(measured["surface_area"]), 4),
+        "bounding_box": measured["bounding_box"],
+        "extent_mm": [round(side, 4) for side in extents(solid)],
+        "stages": stages,
+    }
+
+
 @app.post("/analyze/assembly")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 def analyze_assembly(

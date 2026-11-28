@@ -8,6 +8,8 @@
  * Pure: no model call, no database.
  */
 
+import { CORNERS, NOT_SHOWN, OPEN_SIDES, TAPERS, TOPS, TOP_EDGES, outerFormFrom, type OuterForm } from './part-program';
+
 export const PROCESS_FAMILIES = ['machining', 'sheet_metal', 'casting', 'forging', 'plastic_molding', 'other'] as const;
 export type ProcessFamily = (typeof PROCESS_FAMILIES)[number];
 
@@ -39,6 +41,8 @@ export interface DrawingReading {
   /** The process the drawing itself indicates, with the evidence for it. */
   process: { family: ProcessFamily; reason: string } | null;
   shape: DrawingShape | null;
+  /** How the outside of a moulded or cast body looks, as far as the picture shows it (part-program.ts). Null: nothing a box does not say. */
+  outerForm: OuterForm | null;
   holes: DrawingHole[];
   /** The narrowest tolerance band on any dimension (a dimension of ±0.05 has a band of 0.1). */
   tightestToleranceMm: number | null;
@@ -101,6 +105,12 @@ export const DRAWING_READING_SCHEMA = object({
       { type: 'null' },
     ],
   },
+  // Each field has its own word for "not shown" and none is nullable: an answer form takes only a few fields that may be absent
+  // (16 across the whole schema), and the reading already has 13.
+  outerForm: object({
+    corners: { type: 'string', enum: [...CORNERS, NOT_SHOWN] }, top: { type: 'string', enum: [...TOPS, NOT_SHOWN] }, topEdge: { type: 'string', enum: [...TOP_EDGES, NOT_SHOWN] },
+    taper: { type: 'string', enum: [...TAPERS, NOT_SHOWN] }, open: { type: 'string', enum: [...OPEN_SIDES, NOT_SHOWN] },
+  }),
   holes: list(object({ diameterMm: number, depthMm: orNull(number), count: number, thread: orNull(text) })),
   tightestToleranceMm: orNull(number),
   surfaceFinishRaUm: orNull(number),
@@ -118,6 +128,13 @@ Rules:
   - "turned": a part of revolution. Its diameter steps in order along the axis, each with its own length; boreDiameterMm when an axial hole runs through it, otherwise null.
   - "sheet": a flat or bent sheet part. The flat length and width, and the sheet thickness.
   If the overall size is not fully dimensioned, shape is null and unsure says which dimension is missing.
+- outerForm is how the outside of a moulded, cast or formed body looks, only as far as the file shows it. Each of its fields is "cannot_tell" when it cannot be seen, and every field is "cannot_tell" for a prismatic machined part, a turned part and a sheet part; never guess one:
+  - corners: the upright edges seen from above. "sharp", "rounded" for a visible radius, "very_rounded" when the outline is nearer an oval than a rectangle.
+  - top: "flat" or "domed".
+  - topEdge: the edge around the top, "sharp" or "rounded".
+  - taper: whether the walls lean in toward the top: "none", "slight" or "strong".
+  - open: the side a hollow part is open on: "bottom" for a cover or a cap, "top" for a tray, a box or a housing.
+  It gives no size: sizes are in shape only.
 - holes: one entry per distinct hole specification, with how many holes have it. depthMm null means a through hole. thread is the callout as written (M6x1, 1/4-20 UNC) or null. Do not list the axial bore of a turned part again.
 - process.family is what the drawing itself indicates (a note, the title block, the form of the part), and reason is one short sentence naming that evidence. process is null when nothing indicates it.
 - tightestToleranceMm is the narrowest tolerance band on any dimension (a dimension of ±0.05 has a band of 0.1). null when no dimension carries its own tolerance.
@@ -179,7 +196,7 @@ export function readingFromAi(raw: unknown): DrawingReading {
   if (!isRecord(raw) || typeof raw.isDrawing !== 'boolean') throw new DrawingReadingError('The AI answer is not a drawing reading.');
   const unsure = words(raw.unsure);
   if (!raw.isDrawing) {
-    return { isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null,
+    return { isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null, outerForm: null,
       holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure };
   }
   const shape = shapeFrom(raw.shape);
@@ -193,7 +210,7 @@ export function readingFromAi(raw: unknown): DrawingReading {
     isDrawing: true,
     partName: word(raw.partName), partNumber: word(raw.partNumber, 80), revision: word(raw.revision, 20), material: word(raw.material),
     units: raw.units === 'mm' || raw.units === 'inch' ? raw.units : null,
-    quantity, process, shape, holes,
+    quantity, process, shape, outerForm: outerFormFrom(raw.outerForm), holes,
     tightestToleranceMm: size(raw.tightestToleranceMm, 100), surfaceFinishRaUm: size(raw.surfaceFinishRaUm, 1000),
     notes: words(raw.notes), unsure,
   };

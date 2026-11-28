@@ -59,8 +59,8 @@ export class DrawingSolidsController {
   @Post()
   @HttpCode(200) // a model, answered in full: nothing is created
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @ApiOperation({ summary: "Build a simple solid (STEP) from a drawing reading's overall form and holes, to upload as the part's 3D model." })
-  build(@Body() body: { shape?: unknown; holes?: unknown; name?: unknown }): Promise<DrawingSolid> {
+  @ApiOperation({ summary: "Build a solid (STEP) from a drawing reading's overall form, how its outside looks and its holes, to upload as the part's 3D model." })
+  build(@Body() body: { shape?: unknown; holes?: unknown; name?: unknown; form?: unknown }): Promise<DrawingSolid> {
     return this.solids.build(body);
   }
 }

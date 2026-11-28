@@ -1,7 +1,7 @@
 import { BadGatewayException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 
 import {
-  DRAWING_READING_SCHEMA, DrawingReadingError, drawingFileKind, readingFromAi, shapeFrom,
+  DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, readingFromAi, shapeFrom,
 } from '../../../modules/drawing-readings/drawing-reading';
 import { DRAWING_READING_MODEL, DrawingReadingsService } from '../../../modules/drawing-readings/drawing-readings.service';
 
@@ -36,7 +36,21 @@ describe('the schema the model answers in', () => {
       Object.values(schema).forEach(walk);
     };
     walk(DRAWING_READING_SCHEMA);
-    expect(objects).toBe(7);          // the reading, the process, three shapes, a turned segment, a hole
+    expect(objects).toBe(8);          // the reading, the process, three shapes, a turned segment, the outer form, a hole
+  });
+
+  it('keeps to the number of fields that may be absent an answer form takes (16): more is refused by the model\'s API', () => {
+    let unions = 0;
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) { node.forEach(walk); return; }
+      if (typeof node !== 'object' || node === null) return;
+      const schema = node as Record<string, unknown>;
+      if (Array.isArray(schema.anyOf) || Array.isArray(schema.type)) unions++;
+      Object.values(schema).forEach(walk);
+    };
+    walk(DRAWING_READING_SCHEMA);
+    expect(unions).toBe(13);
+    expect(unions).toBeLessThanOrEqual(16);
   });
 });
 
@@ -91,9 +105,25 @@ describe('readingFromAi', () => {
 
   it('reads nothing off a file that is not a drawing', () => {
     expect(readingFromAi(bracket({ isDrawing: false, unsure: ['A photograph of a cat.'] }))).toEqual({
-      isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null,
+      isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null, outerForm: null,
       holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure: ['A photograph of a cat.'],
     });
+  });
+
+  it('takes how the outside of a body looks in words only, and nothing when it says no more than a box', () => {
+    const cover = { corners: 'rounded', top: 'domed', topEdge: 'rounded', taper: 'slight', open: null };
+    expect(readingFromAi(bracket({ outerForm: { ...cover, open: 'cannot_tell' } })).outerForm).toEqual(cover);   // the reader's word for "not shown" is read as null
+    expect(readingFromAi(bracket({ outerForm: { corners: 'cannot_tell', top: 'cannot_tell', topEdge: 'cannot_tell', taper: 'cannot_tell', open: 'cannot_tell' } })).outerForm).toBeNull();
+    expect(readingFromAi(bracket({ outerForm: cover })).outerForm).toEqual(cover);
+    expect(readingFromAi(bracket({ outerForm: { ...cover, corners: 'wavy', top: 12, radiusMm: 40 } })).outerForm).toEqual({ ...cover, corners: null, top: null });
+    expect(readingFromAi(bracket()).outerForm).toBeNull();
+    expect(readingFromAi(bracket({ outerForm: { corners: 'sharp', top: 'flat', topEdge: null, taper: 'none', open: 'top' } })).outerForm).toBeNull();
+  });
+
+  it('tells the reader the outer form holds no size and is never guessed', () => {
+    expect(DRAWING_READING_SYSTEM).toMatch(/outerForm is how the outside of a moulded, cast or formed body looks, only as far as the file shows it\./);
+    expect(DRAWING_READING_SYSTEM).toMatch(/Each of its fields is "cannot_tell" when it cannot be seen, and every field is "cannot_tell" for a prismatic machined part, a turned part and a sheet part; never guess one/);
+    expect(DRAWING_READING_SYSTEM).toMatch(/It gives no size: sizes are in shape only\./);
   });
 
   it('refuses an answer that is not a reading at all', () => {

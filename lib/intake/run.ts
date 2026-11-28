@@ -1,7 +1,7 @@
 // Carries an intake plan out: the project, its BOM, then each part (the record, the model built from its drawing, the files, the
 // analysis, the cost), then the CAD files. Every step goes through an existing endpoint, given here as `api` so the order can be
 // tested without a server. One part failing does not stop the others; the project or the BOM failing stops everything.
-import type { DrawingHole, DrawingShape, DrawingSolid } from "@/lib/api/drawing-readings";
+import type { DrawingHole, DrawingShape, DrawingSolid, OuterForm } from "@/lib/api/drawing-readings";
 
 import { costable, type IntakePlan, type PlanPart } from "./plan";
 
@@ -9,7 +9,7 @@ export interface IntakeApi {
   createProject(name: string): Promise<{ id: string }>;
   createBom(projectId: string, name: string): Promise<{ id: string }>;
   createItem(item: { bomId: string; name: string; partNumber: string; quantity: number; annualVolume?: number; material?: string; materialGrade?: string }): Promise<{ id: string }>;
-  buildSolid(body: { shape: DrawingShape; holes: DrawingHole[]; name: string }): Promise<DrawingSolid>;
+  buildSolid(body: { shape: DrawingShape; holes: DrawingHole[]; name: string; form?: OuterForm }): Promise<DrawingSolid>;
   uploadFiles(itemId: string, files: { file2d?: File; file3d?: File }): Promise<unknown>;
   setProcessGroup(itemId: string, processGroup: string): Promise<unknown>;
   /** Makes the part's analysis current; ready is false while something is still missing. */
@@ -92,10 +92,12 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       goOn();
       doing = "building the 3D model";
       say("running", "Building the 3D model from the drawing");
-      const { shape, holes } = part;
-      const solid = await patiently(() => api.buildSolid({ shape, holes, name: part.partNumber.trim() }), wait);
+      const { shape, holes, form } = part;
+      const solid = await patiently(() => api.buildSolid({ shape, holes, name: part.partNumber.trim(), ...(form ? { form } : {}) }), wait);
       model = stepFile(solid);
-      if (solid.holesLeftOut > 0) note = ` ${solid.holesLeftOut} ${solid.holesLeftOut === 1 ? "hole does" : "holes do"} not fit the model and ${solid.holesLeftOut === 1 ? "is" : "are"} not in the cost.`;
+      // A body built from how the picture looks: what was assumed for it is said, as none of it was measured.
+      if (solid.form) note = ` Built as the picture shows it, with these assumed: ${[...solid.form.assumptions, ...solid.form.notes].join(" ")}`;
+      if (solid.holesLeftOut > 0) note += ` ${solid.holesLeftOut} ${solid.holesLeftOut === 1 ? "hole does" : "holes do"} not fit the model and ${solid.holesLeftOut === 1 ? "is" : "are"} not in the cost.`;
     }
     if (drawing || model) {
       goOn();
