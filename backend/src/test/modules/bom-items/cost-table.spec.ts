@@ -177,3 +177,42 @@ describe('buildCostTable — cycle phases', () => {
     expect(buildCostTable(input({ processes: [process({ id: 'x', cycle_phases: 'not a list' }) as never] })).rows.some((r) => r.kind === 'phase')).toBe(false);
   });
 });
+
+describe('buildCostTable — the cells that can be set', () => {
+  const run = { trace: [{ kind: 'input', fieldName: 'Nominal Wall Thickness', unit: 'mm' }, { kind: 'calculated', fieldName: 'Fill Time', unit: 's' },
+    { kind: 'calculated', fieldName: 'Cooling Time', unit: 'min' }, { kind: 'calculated', fieldName: 'Cycle Time', unit: 's' }] };
+  const molding = (over: Record<string, unknown> = {}) => process({
+    id: 'im', operation: 'Injection Molding', process_group: 'Plastic Molding', cycle_time: '28.12', calculator_name: 'Injection Molding - Cycle Time', calculator_run: run,
+    cycle_phases: [{ name: 'Fill Time', seconds: 1.2 }, { name: 'Cooling Time', seconds: 21.2 }], ...over,
+  });
+
+  it('the part\'s annual volume and every operation\'s batch are scenario inputs of the part', () => {
+    const t = buildCostTable(input());
+    expect(row(t, 'part:i1').edits).toEqual({ annualVolume: { kind: 'scenario', field: 'annualVolume' } });
+    expect(row(t, 'process:a').edits?.batchSize).toEqual({ kind: 'scenario', field: 'batchSize' });
+  });
+
+  it('an operation whose engine takes own values sets its cycle, and each phase, as a field of its stored calculator', () => {
+    const t = buildCostTable(input({ processes: [molding() as never] }));
+    expect(row(t, 'process:im').edits?.laborTimeSec).toEqual({ kind: 'calculator', calculator: 'Injection Molding - Cycle Time', field: 'Cycle Time', secondsPerUnit: 1 });
+    expect(row(t, 'phase:im:0').edits?.laborTimeSec).toEqual({ kind: 'calculator', calculator: 'Injection Molding - Cycle Time', field: 'Fill Time', secondsPerUnit: 1 });
+    // A field kept in minutes says so: the cell shows seconds, the value is set in minutes.
+    expect(row(t, 'phase:im:1').edits?.laborTimeSec).toMatchObject({ field: 'Cooling Time', secondsPerUnit: 60 });
+  });
+
+  it('offers no cycle edit where the value would never be read: another group\'s engine, a line with no stored calculator, or a run naming no cycle', () => {
+    const sheet = buildCostTable(input({ processes: [molding({ process_group: 'Sheet Metal' }) as never] }));
+    expect(row(sheet, 'process:im').edits?.laborTimeSec).toBeUndefined();
+    expect(row(sheet, 'phase:im:0').edits).toBeUndefined();
+    const typed = buildCostTable(input({ processes: [molding({ calculator_name: null }) as never] }));
+    expect(row(typed, 'process:im').edits?.laborTimeSec).toBeUndefined();
+    const noCycle = buildCostTable(input({ processes: [molding({ calculator_run: { trace: [] } }) as never] }));
+    expect(row(noCycle, 'process:im').edits?.laborTimeSec).toBeUndefined();
+  });
+
+  it('money, rates and sums are the engines\' results: no cell of them can be set', () => {
+    const t = buildCostTable(input({ processes: [molding() as never] }));
+    for (const r of t.rows) for (const key of ['materialCost', 'processCost', 'pieceCost', 'machineRate', 'laborRate'] as const) expect(r.edits?.[key]).toBeUndefined();
+    expect(row(t, 'group:Plastic Molding').edits).toBeUndefined();
+  });
+});

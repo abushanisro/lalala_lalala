@@ -19,6 +19,14 @@ export interface CostColumn {
 /** "phase": a part of an operation's cycle, as its calculator gave it: a time, never money. */
 export type CostRowKind = "part" | "material" | "group" | "process" | "phase" | "logistics" | "procured" | "tooling";
 
+/**
+ * A cell that can be set, as the backend states it (cost-table.ts CellEdit): a scenario input of the part, or the part's own value for one field of
+ * the calculator that computed the line, kept in that field's unit (`secondsPerUnit`: the cell shows seconds).
+ */
+export type CellEdit =
+  | { kind: "scenario"; field: "annualVolume" | "batchSize" }
+  | { kind: "calculator"; calculator: string; field: string; secondsPerUnit: number };
+
 export interface CostRow {
   id: string;
   parentId: string | null;
@@ -29,6 +37,8 @@ export interface CostRow {
   /** Where the row's cost came from, when on file (a tooling item's catalog row). */
   note?: string;
   values: Record<string, number | string | null | undefined>;
+  /** The cells of this row that can be set, by column key. */
+  edits?: Record<string, CellEdit | undefined>;
 }
 
 export interface CostTable {
@@ -106,4 +116,33 @@ export function formatCell(value: number | string | null | undefined, column: Co
 /** The columns the dialog says it cannot fill, with why: one line each, for its legend. */
 export function notModelled(table: CostTable): { label: string; note: string }[] {
   return table.columns.filter((c) => !c.modelled).map((c) => ({ label: c.label, note: c.note ?? "Not modelled." }));
+}
+
+/** The inputs of one cost change (POST cost-studio-changes): never a cost; the engines compute the cost from them. */
+export interface CellChange {
+  scenario?: { annualVolume?: number; batchSize?: number };
+  calculatorInputs?: { calculator: string; field: string; value: number }[];
+}
+
+/**
+ * What the person typed in a cell, read as the cell's input: a number above zero (a whole one for a volume or a batch), in the cell's own unit.
+ * An error says why it cannot be used.
+ */
+export function readCellInput(text: string, edit: CellEdit): { ok: true; value: number } | { ok: false; error: string } {
+  const n = Number(text.replace(/,/g, "").trim());
+  if (text.trim() === "" || !Number.isFinite(n)) return { ok: false, error: "Enter a number." };
+  if (n <= 0) return { ok: false, error: "Enter a number above zero." };
+  if (edit.kind === "scenario" && !Number.isInteger(n)) return { ok: false, error: "Enter a whole number." };
+  return { ok: true, value: n };
+}
+
+/** The change that sets a cell: the scenario input, or the calculator field in its own unit (the cell's seconds divided by the unit's). */
+export function cellChange(edit: CellEdit, value: number): CellChange {
+  if (edit.kind === "scenario") return { scenario: { [edit.field]: value } };
+  return { calculatorInputs: [{ calculator: edit.calculator, field: edit.field, value: value / edit.secondsPerUnit }] };
+}
+
+/** Why the change was made, as it is kept with the change and the audit event: the row and the column, from the Excel view. */
+export function cellChangeReason(row: Pick<CostRow, "name">, column: Pick<CostColumn, "label">, text: string): string {
+  return `Set ${column.label} of ${row.name} to ${text.trim()} in the Excel view`.slice(0, 300);
 }

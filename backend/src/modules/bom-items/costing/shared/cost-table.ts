@@ -67,6 +67,23 @@ export const COST_COLUMNS: readonly CostColumn[] = [
 export type CostRowKind = 'part' | 'material' | 'group' | 'process' | 'phase' | 'logistics' | 'procured' | 'tooling';
 export type CostValue = number | string | null;
 
+/**
+ * What a cell can be set to and where that is kept, so it lasts through every Apply: a scenario input of the part, or the part's own value for one
+ * field of the calculator that computed the line (calculator_field_overrides). The page sets it with one cost change (POST cost-studio-changes),
+ * which writes the input and has the cost engines compute the cost again. A cell without one is the engines' result and is not set by hand.
+ */
+export type CellEdit =
+  | { kind: 'scenario'; field: 'annualVolume' | 'batchSize' }
+  /** `secondsPerUnit`: the cell shows seconds; the field is kept in its own unit (1 for s, 60 for min), so a value is divided by it when it is set. */
+  | { kind: 'calculator'; calculator: string; field: string; secondsPerUnit: number };
+
+/**
+ * The process groups whose engines lay a part's own calculator values over their calculators on every costing (forPart / withFieldOverrides: the
+ * machining calculators in bom-item-costing.service.ts resolveMachiningCalculators, and the plastic molding engines). A value set for another
+ * group's calculator would be kept but never read, so its cells offer no edit.
+ */
+export const OWN_VALUE_GROUPS: ReadonlySet<string> = new Set(['Machining', 'Plastic Molding']);
+
 export interface CostRow {
   id: string;
   parentId: string | null;
@@ -78,6 +95,8 @@ export interface CostRow {
   /** Where the row's cost came from, when that is on file (a tooling item's catalog row). */
   note?: string;
   values: Partial<Record<CostColumnKey, CostValue>>;
+  /** The cells of this row that can be set, and how (see CellEdit). */
+  edits?: Partial<Record<CostColumnKey, CellEdit>>;
 }
 
 /** A tooling row's price source: its catalog row (dataset:table:row, numbered from 1 as the table shows it), or a custom item. Older rows have none. */
@@ -98,7 +117,12 @@ type Num = number | string | null | undefined;
 export interface ProcessRecord { id: string; operation: string | null; process_name: string | null; process_group: string | null; machine_name: string | null; cycle_time: Num; setup_cost_per_part: Num; total_cost_per_part: Num; op_nbr: Num; created_at: string;
   parts_per_cycle?: Num; scrap?: Num; setup_time?: Num; batch_size?: Num; machine_rate?: Num; labor_rate?: Num; timing_source?: string | null; setup_time_source?: string | null; machine_cost_per_part?: Num; labor_cost_per_part?: Num;
   /** Migration 1009: [{name, seconds}] as the stored calculator gave them; null when the line has no calculator cycle. */
-  cycle_phases?: unknown }
+  cycle_phases?: unknown;
+  /** The name of the stored calculator that computed the cycle (calculators.name by calculator_id); null when the cycle is not a calculator's. */
+  calculator_id?: string | null;
+  calculator_name?: string | null;
+  /** Migration 1097: {trace, lookupMatches} of that calculator's run. */
+  calculator_run?: unknown }
 export interface MaterialRecord { id: string; material_name: string | null; unit_cost: Num; net_usage: Num; total_cost: Num; material_utilization_rate: Num }
 export interface LogisticsRecord { id: string; cost_name: string | null; total_cost: Num }
 export interface ProcuredRecord { id: string; part_name: string | null; total_cost: Num }
@@ -129,14 +153,41 @@ function withTotals(values: CostRow['values']): CostRow['values'] {
   return { ...values, totalVariable: total, pieceCost: total };
 }
 
-/** An operation's cycle phases as its children: each a time, no money. A record without a valid list has none. */
+/** The calculator a line's own values go to: its stored calculator, when the line's engine reads a part's own values; else none. */
+function ownValueCalculator(p: ProcessRecord): string | null {
+  return p.calculator_name && OWN_VALUE_GROUPS.has(p.process_group?.trim() ?? '') ? p.calculator_name : null;
+}
+
+type TraceStep = { kind?: unknown; fieldName?: unknown; unit?: unknown };
+const traceOf = (run: unknown): TraceStep[] => {
+  const trace = (run as { trace?: unknown } | null)?.trace;
+  return Array.isArray(trace) ? (trace as TraceStep[]) : [];
+};
+const SECONDS_PER: Record<string, number> = { s: 1, sec: 1, min: 60 };
+
+/** The edit of one time field of a line's calculator, in the unit the run states for it; none when the run does not state the field as a time. */
+function timeFieldEdit(calculator: string, run: unknown, field: string): CellEdit | null {
+  const step = [...traceOf(run)].reverse().find((s) => s.fieldName === field);
+  const secondsPerUnit = SECONDS_PER[String(step?.unit ?? '').trim().toLowerCase()];
+  return secondsPerUnit ? { kind: 'calculator', calculator, field, secondsPerUnit } : null;
+}
+
+/** The field of the calculator's run that is the line's cycle (Cycle Time or Total Time), as the run states it; null when it states none. */
+function cycleField(run: unknown): string | null {
+  const step = [...traceOf(run)].reverse().find((s) => s.kind === 'calculated' && (s.fieldName === 'Cycle Time' || s.fieldName === 'Total Time'));
+  return typeof step?.fieldName === 'string' ? step.fieldName : null;
+}
+
+/** An operation's cycle phases as its children: each a time, no money. A record without a valid list has none. A phase is a field of the line's
+ *  calculator (cycle-phases.ts names it after the field), so where the line takes own values, its time can be set. */
 function phaseRows(p: ProcessRecord): CostRow[] {
   if (!Array.isArray(p.cycle_phases)) return [];
+  const calculator = ownValueCalculator(p);
   return p.cycle_phases.flatMap((ph: unknown, i): CostRow[] => {
     const { name, seconds } = (ph ?? {}) as { name?: unknown; seconds?: unknown };
-    return typeof name === 'string' && typeof seconds === 'number' && Number.isFinite(seconds)
-      ? [{ id: `phase:${p.id}:${i}`, parentId: `process:${p.id}`, kind: 'phase', name, status: 'ok', values: { laborTimeSec: seconds } }]
-      : [];
+    if (typeof name !== 'string' || typeof seconds !== 'number' || !Number.isFinite(seconds)) return [];
+    const edit = calculator ? timeFieldEdit(calculator, p.calculator_run, name) : null;
+    return [{ id: `phase:${p.id}:${i}`, parentId: `process:${p.id}`, kind: 'phase', name, status: 'ok', values: { laborTimeSec: seconds }, ...(edit ? { edits: { laborTimeSec: edit } } : {}) }];
   });
 }
 
@@ -175,6 +226,9 @@ export function buildCostTable(input: CostTableInput): CostTable {
       const total = num(p.total_cost_per_part);
       const setup = num(p.setup_cost_per_part) ?? 0;
       const seconds = num(p.cycle_time);
+      const calculator = ownValueCalculator(p);
+      const cycleName = calculator ? cycleField(p.calculator_run) : null;
+      const cycle = calculator && cycleName ? timeFieldEdit(calculator, p.calculator_run, cycleName) : null;
       return {
         id: `process:${p.id}`, parentId: groupId, kind: 'process',
         name: p.operation || p.process_name || 'Process', status: (total ?? 0) > 0 ? 'ok' : 'attention',
@@ -190,6 +244,11 @@ export function buildCostTable(input: CostTableInput): CostTable {
           setupTimeMin: num(p.setup_time), batchSize: num(p.batch_size), machineRate: num(p.machine_rate), laborRate: num(p.labor_rate),
           timingSource: p.timing_source || null, setupTimeSource: p.setup_time_source || null,
         }),
+        // The batch is the part's (one for every operation); the cycle is the calculator's field, where the line takes own values.
+        edits: {
+          batchSize: { kind: 'scenario', field: 'batchSize' },
+          ...(cycle && seconds !== null ? { laborTimeSec: cycle } : {}),
+        },
       };
     });
     children.push({ id: groupId, parentId: partId, kind: 'group', name: group, status: rows.some((r) => r.status === 'attention') ? 'attention' : 'ok', values: sumOf(rows) });
@@ -218,6 +277,7 @@ export function buildCostTable(input: CostTableInput): CostTable {
     id: partId, parentId: null, kind: 'part', name: input.part.name,
     status: leaves.length === 0 || leaves.some((r) => r.status === 'attention') ? 'attention' : 'ok',
     ...(leaves.length === 0 ? { statusNote: 'No cost has been applied yet.' } : {}),
+    edits: { annualVolume: { kind: 'scenario', field: 'annualVolume' } },
     values: {
       ...partValues,
       annualVolume: input.part.annualVolume,

@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight } from '@/components/ui/icons';
-import { columnGroups, columnsFor, formatCell, visibleRows, type ColumnSet, type CostTable as CostTableData, type Display } from "@/lib/costing/cost-table";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, Pencil } from '@/components/ui/icons';
+import {
+  columnGroups, columnsFor, formatCell, readCellInput, visibleRows,
+  type CellEdit, type ColumnSet, type CostColumn, type CostRow, type CostTable as CostTableData, type Display,
+} from "@/lib/costing/cost-table";
 import { cn } from "@/lib/utils";
 
 /**
@@ -11,7 +14,10 @@ import { cn } from "@/lib/utils";
  * compact table (`columns="basic"`) and the dialog's full one (`columns="all"`), so there is one data path and one layout. A column the cost model has no
  * data for stays in the full table, empty, with the reason on its header.
  */
-export function CostTable({ table, columns, display }: { table: CostTableData; columns: ColumnSet; display: Display }) {
+/** Sets one cell: the change is made and the cost applied again; resolves to null when done, else to why it was not. */
+export type EditCell = (row: CostRow, column: CostColumn, edit: CellEdit, value: number, text: string) => Promise<string | null>;
+
+export function CostTable({ table, columns, display, onEditCell }: { table: CostTableData; columns: ColumnSet; display: Display; onEditCell?: EditCell }) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const cols = columnsFor(table, columns);
   const rows = visibleRows(table.rows, collapsed);
@@ -63,17 +69,74 @@ export function CostTable({ table, columns, display }: { table: CostTableData; c
                 {r.note && <span className="truncate text-[10px] font-normal text-muted-foreground">{r.note}</span>}
               </div>
             </td>
-            {cols.map((c) => (
-              <td
-                key={c.key}
-                className={cn("whitespace-nowrap border-b border-l border-border/40 px-2 py-1 tabular-nums", c.unit === "text" ? "text-left" : "text-right", !c.modelled && "text-muted-foreground/40")}
-              >
-                {formatCell(r.values[c.key], c, display)}
-              </td>
-            ))}
+            {cols.map((c) => {
+              const edit = onEditCell ? r.edits?.[c.key] : undefined;
+              return (
+                <td
+                  key={c.key}
+                  className={cn("whitespace-nowrap border-b border-l border-border/40 px-2 py-1 tabular-nums", c.unit === "text" ? "text-left" : "text-right", !c.modelled && "text-muted-foreground/40")}
+                >
+                  {edit && onEditCell
+                    ? <EditableCell row={r} column={c} edit={edit} display={display} onEdit={onEditCell} />
+                    : formatCell(r.values[c.key], c, display)}
+                </td>
+              );
+            })}
           </tr>
         ))}
       </tbody>
     </table>
+  );
+}
+
+/**
+ * A cell that can be set: its value with a pencil; the pencil (or a double click) opens it as a field. Enter sets it, Escape leaves it. Setting it
+ * changes the part's input and applies the cost again, which takes a few seconds; the field stays open, with a spinner, until it is done.
+ */
+function EditableCell({ row, column, edit, display, onEdit }: { row: CostRow; column: CostColumn; edit: CellEdit; display: Display; onEdit: EditCell }) {
+  const current = row.values[column.key];
+  const [text, setText] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const open = () => { if (!saving) { setText(current == null || current === "" ? "" : String(current)); setError(null); } };
+  const close = () => { setText(null); setError(null); };
+  const save = async () => {
+    if (text === null) return;
+    const read = readCellInput(text, edit);
+    if (!read.ok) { setError(read.error); return; }
+    if (Number(current) === read.value) { close(); return; }
+    setSaving(true);
+    const failed = await onEdit(row, column, edit, read.value, text);
+    setSaving(false);
+    if (failed) setError(failed); else close();
+  };
+  const label = `${column.label} of ${row.name}`;
+
+  if (text === null) {
+    return (
+      <span className="group/cell inline-flex w-full items-center justify-end gap-1.5" onDoubleClick={open}>
+        <button type="button" onClick={open} aria-label={`Edit ${label}`} title={`Edit ${label}`}
+          className="rounded p-0.5 text-muted-foreground/60 hover:bg-primary/10 hover:text-primary focus-visible:text-primary">
+          <Pencil className="h-3 w-3" />
+        </button>
+        {formatCell(current, column, display)}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex flex-col items-end gap-0.5">
+      <span className="inline-flex items-center gap-1">
+        {saving && <Loader2 className="h-3 w-3 animate-spin text-primary" aria-label="Recalculating the cost" />}
+        <input
+          autoFocus aria-label={label} inputMode="decimal" value={text} disabled={saving}
+          onChange={(e) => { setText(e.target.value); setError(null); }}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } else if (e.key === "Escape") { e.preventDefault(); close(); } }}
+          className={cn("w-24 rounded border bg-background px-1.5 py-0.5 text-right text-xs tabular-nums outline-none focus:ring-1 focus:ring-primary", error ? "border-destructive" : "border-primary/60")}
+        />
+      </span>
+      {error
+        ? <span role="alert" className="max-w-[16rem] whitespace-normal text-left text-[10px] text-destructive">{error}</span>
+        : <span className="text-[10px] text-muted-foreground">{saving ? "Recalculating…" : "Enter to set · Esc to cancel"}</span>}
+    </span>
   );
 }
