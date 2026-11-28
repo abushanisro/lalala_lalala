@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { columnGroups, columnsFor, formatCell, notModelled, visibleRows, type CostColumn, type CostRow, type CostTable } from "@/lib/costing/cost-table";
+import { cellChange, cellChangeReason, columnGroups, columnsFor, formatCell, notModelled, readCellInput, visibleRows, type CellEdit, type CostColumn, type CostRow, type CostTable } from "@/lib/costing/cost-table";
 
 const col = (key: string, group: string, over: Partial<CostColumn> = {}): CostColumn => ({ key, label: key, group, unit: "usd", modelled: true, basic: false, ...over });
 const row = (id: string, parentId: string | null, over: Partial<CostRow> = {}): CostRow => ({ id, parentId, kind: "process", name: id, status: "ok", values: {}, ...over });
@@ -68,5 +68,31 @@ describe("formatCell", () => {
 
   it("never shows a zero for a number that is not one", () => {
     expect(formatCell("abc", col("m"), display)).toBe("—");
+  });
+});
+
+describe("setting a cell", () => {
+  const volume: CellEdit = { kind: "scenario", field: "annualVolume" };
+  const fill: CellEdit = { kind: "calculator", calculator: "Injection Molding - Cycle Time", field: "Fill Time", secondsPerUnit: 1 };
+  const cooling: CellEdit = { kind: "calculator", calculator: "Injection Molding - Cycle Time", field: "Cooling Time", secondsPerUnit: 60 };
+
+  it("reads a number above zero, with thousands separators; a volume or a batch must be whole", () => {
+    expect(readCellInput("12,000", volume)).toEqual({ ok: true, value: 12000 });
+    expect(readCellInput("2.5", fill)).toEqual({ ok: true, value: 2.5 });
+    expect(readCellInput("2.5", volume)).toEqual({ ok: false, error: "Enter a whole number." });
+    expect(readCellInput("0", fill)).toEqual({ ok: false, error: "Enter a number above zero." });
+    expect(readCellInput("abc", fill)).toEqual({ ok: false, error: "Enter a number." });
+    expect(readCellInput(" ", fill)).toEqual({ ok: false, error: "Enter a number." });
+  });
+
+  it("a scenario cell sets the part's input; a calculator cell sets its field in the field's own unit", () => {
+    expect(cellChange(volume, 12000)).toEqual({ scenario: { annualVolume: 12000 } });
+    expect(cellChange({ kind: "scenario", field: "batchSize" }, 500)).toEqual({ scenario: { batchSize: 500 } });
+    expect(cellChange(fill, 1.5)).toEqual({ calculatorInputs: [{ calculator: "Injection Molding - Cycle Time", field: "Fill Time", value: 1.5 }] });
+    expect(cellChange(cooling, 90)).toEqual({ calculatorInputs: [{ calculator: "Injection Molding - Cycle Time", field: "Cooling Time", value: 1.5 }] });
+  });
+
+  it("says why, with the row, the column and the value", () => {
+    expect(cellChangeReason({ name: "Fill Time" }, { label: "Labor Time (s)" }, " 1.5 ")).toBe("Set Labor Time (s) of Fill Time to 1.5 in the Excel view");
   });
 });
