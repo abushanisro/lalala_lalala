@@ -1,9 +1,13 @@
 // The New page prompt's state that outlives the page: what is typed and added, the conversation so far, and a build that is under
 // way. It lives outside the page, so it is all still there when the person goes elsewhere in the app and comes back, and a build
-// that is running or waiting for an answer goes on. It is also kept by the browser for the person in the tab (`keepIn`, given
+// that is running or waiting for an answer goes on. It is also kept by the browser for the person (`keepIn`, given
 // draft-storage.ts by the page; the text in session storage as well, so it is there at the first paint), so a reload brings it
 // back: the text, the files, the conversation and an open question. Work that was under way when the page was reloaded cannot go
 // on, and the conversation says so (`settled`).
+//
+// Each conversation is kept as a chat of its own. The tab has one open (the draft below); `intakeChats` is the list of the
+// person's kept chats, to go back to one or start a new one. The build's functions write to the open chat, so a chat is not left
+// while it is busy.
 import type { ProcessFamily } from "@/lib/api/drawing-readings";
 
 import type { Entry } from "./conversation";
@@ -30,13 +34,34 @@ export interface IntakeDraft {
   stopping: boolean;
 }
 
-/** The draft as the browser keeps it for the tab. */
-export interface SavedDraft { note: string; files: File[]; thread: Entry[]; build: BuildState | null; working: boolean; savedAt: number }
+/** A chat as the browser keeps it. `title` is what the list calls it. */
+export interface SavedDraft { title: string; note: string; files: File[]; thread: Entry[]; build: BuildState | null; working: boolean; savedAt: number }
+/** A kept chat in the list: only chats in which something was sent are listed. */
+export interface ChatSummary { id: string; title: string; updatedAt: number }
 export interface DraftStorage {
-  /** The tab's saved draft, if it has one. */
+  /** The id of the chat this tab has open. */
+  readonly open: string;
+  /** The open chat as it was kept, if it was. */
   load(): Promise<SavedDraft | null>;
-  /** Keeps the draft (the latest given wins); a draft with nothing in it removes what was kept. */
+  /** Keeps the open chat (the latest given wins); a chat with nothing in it removes what was kept. */
   save(draft: Omit<SavedDraft, "savedAt">): void;
+  /** The person's kept chats, the newest first. */
+  chats(): Promise<ChatSummary[]>;
+  /** Makes another kept chat the open one, and gives it as it was kept. */
+  turnTo(chat: string): Promise<SavedDraft | null>;
+  /** Opens a new, empty chat: what the tab had stays kept. */
+  fresh(): void;
+  remove(chat: string): Promise<void>;
+  /** Removes every chat of the person from this browser. */
+  forget(): Promise<void>;
+}
+
+/** What the list calls a chat: the first line of what was first sent, else the first file sent, else "New chat". */
+export function chatTitle(thread: readonly Entry[]): string {
+  const sent = thread.find(e => e.kind === "user");
+  const line = sent?.kind === "user" ? sent.text.trim().split("\n")[0] ?? "" : "";
+  if (line !== "") return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
+  return (sent?.kind === "user" ? sent.files[0]?.name : undefined) ?? "New chat";
 }
 
 const INTERRUPTED = "Interrupted: the page was reloaded";
@@ -84,6 +109,13 @@ const listeners = new Set<() => void>();
 /** Where every change is kept, once what the tab had before has been read from it. */
 let storage: DraftStorage | null = null;
 let restoring: Promise<void> | null = null;
+/** The person's kept chats, the newest first: the same array until the list changes. */
+let chats: ChatSummary[] = [];
+const chatListeners = new Set<() => void>();
+function setChats(next: ChatSummary[]): void {
+  chats = next;
+  for (const listener of chatListeners) listener();
+}
 type Change<T> = T | ((current: T) => T);
 const applied = <T>(change: Change<T>, current: T): T => (typeof change === "function" ? (change as (current: T) => T)(current) : change);
 
@@ -92,7 +124,14 @@ function update(change: (current: IntakeDraft) => IntakeDraft): void {
   draft = change(before);
   if (draft.note !== before.note) saveNote(draft.note);
   const { note, files, thread, build, working } = draft;
-  storage?.save({ note, files, thread, build, working });
+  if (storage) {
+    const title = chatTitle(thread);
+    storage.save({ title, note, files, thread, build, working });
+    // The open chat is in the list once something was sent in it, at the top, under its title.
+    const open = storage.open, listed = chats.find(c => c.id === open);
+    if (thread.length === 0) { if (listed) setChats(chats.filter(c => c.id !== open)); }
+    else if (thread !== before.thread || !listed) setChats([{ id: open, title, updatedAt: Date.now() }, ...chats.filter(c => c.id !== open)]);
+  }
   for (const listener of listeners) listener();
 }
 
@@ -109,8 +148,9 @@ export const intakeDraft = {
    * Keeps the draft in `kept` from now on, after taking back what it holds: once, and only into a draft the person has not begun
    * again in the meantime (their newer text, files or conversation win).
    */
-  keepIn: (kept: DraftStorage): Promise<void> => (restoring ??= kept.load().catch(() => null).then(saved => {
+  keepIn: (kept: DraftStorage): Promise<void> => (restoring ??= Promise.all([kept.load().catch(() => null), kept.chats().catch((): ChatSummary[] => [])]).then(([saved, listed]) => {
     storage = kept;
+    setChats(listed);
     const now = intakeDraft.get();
     if (!saved || now.files.length > 0 || now.thread.length > 0) return;
     const back = settled(saved);
@@ -125,4 +165,51 @@ export const intakeDraft = {
   /** What was typed and added has been sent or used: the conversation stays. */
   clearInputs: (): void => { update(d => ({ ...d, note: "", files: [] })); },
   clear: (): void => { update(() => EMPTY); },
+};
+
+/**
+ * The person's kept chats, for the list beside the page, and going from one to another. A chat is left only while it is not busy
+ * (a build under way writes to the open chat): `startNew` and `open` say false when it is, and nothing changes.
+ */
+export const intakeChats = {
+  none: [] as ChatSummary[],
+  /** The kept chats, the newest first. */
+  get: (): ChatSummary[] => chats,
+  subscribe: (listener: () => void): (() => void) => {
+    chatListeners.add(listener);
+    return () => { chatListeners.delete(listener); };
+  },
+  /** The id of the chat that is open, once the browser's storage is in use. */
+  openId: (): string | null => storage?.open ?? null,
+  /** A new, empty chat. What was open stays in the list, to go back to. */
+  startNew: (): boolean => {
+    if (intakeDraft.get().working) return false;
+    storage?.fresh();
+    update(() => EMPTY);
+    return true;
+  },
+  /** Goes back to a kept chat: its text, files and conversation, and its question if one was open. */
+  open: async (chat: string): Promise<boolean> => {
+    const kept = storage;
+    if (!kept || intakeDraft.get().working) return false;
+    if (kept.open === chat) return true;
+    const saved = await kept.turnTo(chat);
+    update(() => (saved ? settled(saved) : EMPTY));
+    return true;
+  },
+  /** Deletes a kept chat. The open one is replaced by a new, empty chat. */
+  remove: async (chat: string): Promise<void> => {
+    const kept = storage;
+    if (!kept) return;
+    if (kept.open === chat) { if (!intakeChats.startNew()) return; }
+    await kept.remove(chat);
+    setChats(chats.filter(c => c.id !== chat));
+  },
+  /** Signing out: nothing of the person's chats stays in this browser. */
+  forget: async (): Promise<void> => {
+    const kept = storage;
+    update(() => EMPTY);
+    setChats([]);
+    await kept?.forget();
+  },
 };
