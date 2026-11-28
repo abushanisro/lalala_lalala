@@ -261,8 +261,11 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
   return null;
 }
 
-/** Ask: the question goes to the model with the drawing or picture added, if there is one, and its answer joins the conversation. Nothing is created. */
-export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File) => Promise<string>, title?: BuildDeps["title"]): Promise<void> {
+/**
+ * Ask: the question goes to the model with the drawing or picture added, if there is one, and its answer joins the conversation,
+ * under a line for each thing it looked up in the Master Data to give it. Nothing is created.
+ */
+export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File) => Promise<{ answer: string; lookups: string[] }>, title?: BuildDeps["title"]): Promise<void> {
   const run = newId(), mine = stops;
   push({ kind: "user", id: run, text: question, files: drawing ? [drawing] : [] });
   if (title) nameChat(title, question, drawing ? drawing.name : "");
@@ -271,9 +274,10 @@ export async function askQuestion(question: string, drawing: File | undefined, a
   const key = `ask:${run}`;
   step(key, "Answering", "running", "");
   try {
-    const answer = await ask(question, drawing);
+    const { answer, lookups } = await ask(question, drawing);
     if (stops !== mine) return;
     dropStep(key);
+    lookups.forEach((looked, i) => { step(`looked:${run}:${i}`, `Looked up ${looked}`, "done", ""); });
     say(answer);
   } catch (error) {
     if (stops !== mine) return;

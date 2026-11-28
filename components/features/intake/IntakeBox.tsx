@@ -234,7 +234,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     setRefused([]);
     setTypedWhy(null);
     if (mode === 'ask') {
-      void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), async (question, drawing) => (await drawingReadingsApi.ask(question, drawing)).answer, buildDeps().title);
+      void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), (question, drawing) => drawingReadingsApi.ask(question, drawing), buildDeps().title);
     } else if (mode === 'plan') {
       void read();
     } else if (open) {

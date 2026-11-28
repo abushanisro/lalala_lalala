@@ -331,7 +331,7 @@ describe("a question in the conversation", () => {
   beforeEach(() => { intakeDraft.clear(); });
 
   it("shows the question with its picture, then the answer in its place", async () => {
-    const ask = vi.fn(() => Promise.resolve("It is a machined bracket."));
+    const ask = vi.fn(() => Promise.resolve({ answer: "It is a machined bracket.", lookups: [] }));
     intakeDraft.setNote("What is this part?");
     await askQuestion("What is this part?", file("a.png"), ask);
     expect(ask).toHaveBeenCalledWith("What is this part?", expect.any(File));
@@ -339,11 +339,21 @@ describe("a question in the conversation", () => {
     expect(intakeDraft.get()).toMatchObject({ note: "", working: false });
   });
 
+  it("shows what was looked up in the Master Data, one line each, above the answer", async () => {
+    const lookups = ['Raw Materials: "ABS", 3 of 31 records', 'HR Rates: "injection" in India, 2 records'];
+    await askQuestion("What does ABS cost, and an injection machine per hour in India?", undefined, () => Promise.resolve({ answer: "Generic ABS is stored at 2.31 USD per kg.", lookups }));
+    expect(thread().slice(1)).toMatchObject([
+      { kind: "step", state: "done", title: 'Looked up Raw Materials: "ABS", 3 of 31 records' },
+      { kind: "step", state: "done", title: 'Looked up HR Rates: "injection" in India, 2 records' },
+      { kind: "say", text: "Generic ABS is stored at 2.31 USD per kg." },
+    ]);
+  });
+
   it("stops waiting for an answer: the answer that comes later is left out", async () => {
-    let finish: (answer: string) => void = () => undefined;
+    let finish: (answer: { answer: string; lookups: string[] }) => void = () => undefined;
     const asking = askQuestion("Which process fits?", undefined, () => new Promise(resolve => { finish = resolve; }));
     stopBuild();
-    finish("Machining.");
+    finish({ answer: "Machining.", lookups: [] });
     await asking;
     expect(kinds()).toEqual(["user", "step", "say"]);
     expect(thread()[1]).toMatchObject({ title: "Answering", state: "failed", detail: "Stopped" });

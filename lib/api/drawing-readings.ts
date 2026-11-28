@@ -46,8 +46,11 @@ export interface DrawingSolid {
   holesLeftOut: number;
 }
 
-/** One answer to a question asked on the New page (backend intake-answers.service.ts). It holds no cost figure. */
-export interface IntakeAnswer { answer: string; model: string; fileName: string | null }
+/**
+ * One answer to a question asked on the New page (backend intake-answers.service.ts). `lookups` is what was looked up in the
+ * organization's Master Data to answer, one line each. A figure in the answer is one a lookup returned; it never works out a part's cost.
+ */
+export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[] }
 
 /** A choice the model picked from a list it was given, and why (backend intake-pick.ts). Always one of the choices sent. */
 export interface IntakePick { choice: string; why: string }
