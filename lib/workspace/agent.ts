@@ -1,0 +1,143 @@
+// The chat beside a part that was made: a message goes to the agent with what was said so far, and what the agent says and does
+// joins the conversation as it happens (its words, each step, a change with the stored cost before and after, a question). A fixed
+// order of work, outside React like the build (lib/intake/build.ts), so it goes on while the page is not on screen. What it calls is
+// given as `deps`, so it is tested without a server.
+import type { StudioErrorCode, StudioEvent, StudioMessage, TurnCostChange } from "@/lib/api/cost-studio-turns";
+import type { Entry } from "@/lib/intake/conversation";
+import { intakeDraft } from "@/lib/intake/draft";
+
+import { money } from "./mini-mi";
+
+import type { WorkspacePart } from "./workspace";
+
+export interface AgentDeps {
+  turn(body: { bomItemId: string; messages: StudioMessage[] }, onEvent: (event: StudioEvent) => void, signal: AbortSignal): Promise<void>;
+  restore(checkpointId: string, force?: boolean): Promise<TurnCostChange>;
+  /** The part's cost was changed on the server: what shows it reads it again. */
+  changed(itemId: string): void;
+}
+
+export const MAX_MESSAGES = 12;
+export const MAX_MESSAGE_CHARS = 4000;
+
+const WHY: Record<StudioErrorCode, string> = {
+  rate_limited: "The AI is busy just now. Try again in a moment.",
+  budget_exhausted: "The AI allowance for today is used up.",
+  upstream_unavailable: "The AI could not be reached. Try again in a moment.",
+  refused: "The AI declined to answer that.",
+  tool_limit: "That took more steps than one message may. What was done so far is kept: say what to do next.",
+  internal: "Something went wrong while answering. Nothing more was changed.",
+};
+
+let lastId = 0;
+const newId = (): number => (lastId = Math.max(lastId + 1, Date.now()));
+const push = (entry: Entry): void => { intakeDraft.setThread(thread => [...thread, entry]); };
+const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The chat could not be reached.");
+
+/**
+ * What was said, as the agent is given it: the person's messages and the agent's own words, questions and changes, oldest first,
+ * the newest twelve. What the build said while it read the drawing is included, as it says what the part is. Words only.
+ */
+export function historyOf(thread: readonly Entry[]): StudioMessage[] {
+  const said = thread.flatMap((entry): StudioMessage[] => {
+    if (entry.kind === "user") return entry.text.trim() ? [{ role: "user", content: entry.text.trim() }] : [];
+    if (entry.kind === "agent" || entry.kind === "say") return entry.text.trim() ? [{ role: "assistant", content: entry.text.trim() }] : [];
+    if (entry.kind === "ask") return [{ role: "assistant", content: entry.text }];
+    if (entry.kind === "change") return [{ role: "assistant", content: `(A change was made: ${entry.summary}${entry.undone ? ". It was undone since." : "."})` }];
+    return [];
+  });
+  return said.slice(-MAX_MESSAGES).map(m => ({ ...m, content: m.content.slice(0, MAX_MESSAGE_CHARS) }));
+}
+
+/** The turn under way, if any: Stop ends it. */
+let running: AbortController | null = null;
+
+/** True while the chat beside a part is answering. */
+export const agentBusy = (): boolean => running !== null;
+
+/**
+ * Stop, pressed while the agent answers: the stream is ended. A change that was already being written on the server finishes there,
+ * so the preview reads the part again. Returns false when no turn was under way (the build's own Stop is then the one meant).
+ */
+export function stopAgent(): boolean {
+  if (!running) return false;
+  running.abort();
+  return true;
+}
+
+/** Sends the person's message about the part to the agent, and lets what comes back join the conversation. */
+export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemId">, deps: AgentDeps): Promise<void> {
+  const said = text.trim();
+  if (said === "" || running || intakeDraft.get().working) return;
+  const run = newId();
+  // A question the agent asked is answered by this message, whatever way it was sent.
+  intakeDraft.setThread(thread => thread.map(e => (e.kind === "ask" && !e.answered ? { ...e, answered: true } : e)));
+  push({ kind: "user", id: run, text: said, files: [], agent: true });
+  intakeDraft.setNote("");
+  intakeDraft.setWorking(true);
+  const stop = new AbortController();
+  running = stop;
+  let words: number | null = null;       // the entry the agent's words are being written into
+  const onEvent = (event: StudioEvent): void => {
+    if (event.type === "text") {
+      if (words === null) { const id = newId(); words = id; push({ kind: "agent", id, text: event.delta, streaming: true }); return; }
+      const at = words;
+      intakeDraft.setThread(thread => thread.map(e => (e.kind === "agent" && e.id === at ? { ...e, text: e.text + event.delta } : e)));
+    } else if (event.type === "step") {
+      const key = `agent:${run}:${event.id}`, detail = event.detail ?? "", { title, state } = event;
+      intakeDraft.setThread(thread => (thread.some(e => e.kind === "step" && e.key === key)
+        ? thread.map(e => (e.kind === "step" && e.key === key ? { ...e, title, state, detail } : e))
+        : [...thread, { kind: "step", id: newId(), key, title, state, detail }]));
+      words = null;                       // what is said after a step is a new paragraph of its own
+    } else if (event.type === "change") {
+      const { type: _type, bomItemId, ...change } = event;
+      push({ kind: "change", id: newId(), itemId: bomItemId, ...change });
+      deps.changed(bomItemId);
+      words = null;
+    } else if (event.type === "question") {
+      push({ kind: "ask", id: newId(), text: event.text, options: event.options });
+    } else if (event.type === "error") {
+      push({ kind: "say", id: newId(), text: WHY[event.code] });
+    }
+  };
+  try {
+    await deps.turn({ bomItemId: part.itemId, messages: historyOf(intakeDraft.get().thread) }, onEvent, stop.signal);
+  } catch (error) {
+    if (!stop.signal.aborted) push({ kind: "say", id: newId(), text: messageOf(error) });
+  } finally {
+    const stopped = stop.signal.aborted;
+    running = null;
+    // Whatever was being written or done ended with the stream: nothing stays "running" on the page.
+    intakeDraft.setThread(thread => thread.map(e => (e.kind === "agent" && e.streaming ? { ...e, streaming: false }
+      : e.kind === "step" && e.key.startsWith(`agent:${run}:`) && e.state === "running" ? { ...e, state: "failed", detail: "Stopped" } : e)));
+    if (stopped) {
+      push({ kind: "say", id: newId(), text: "Stopped. If a change was being made, it may have been applied: the preview shows the part as it is now." });
+      deps.changed(part.itemId);
+    }
+    intakeDraft.setWorking(false);
+  }
+}
+
+/**
+ * Undo, pressed on a change: the inputs go back to what they were before it (and before every later change of that part), and the
+ * cost engines compute the cost again. Returns why it could not be done (the page then offers to undo anyway when the part was
+ * changed elsewhere since), or null when it was.
+ */
+export async function undoChange(entryId: number, deps: AgentDeps, force = false): Promise<{ why: string; canForce: boolean } | null> {
+  const entry = intakeDraft.get().thread.find(e => e.kind === "change" && e.id === entryId);
+  if (entry?.kind !== "change" || entry.undone || intakeDraft.get().working) return null;
+  intakeDraft.setWorking(true);
+  try {
+    const undone = await deps.restore(entry.checkpointId, force);
+    // The checkpoint's change and every later change of the same part are no longer in the part.
+    intakeDraft.setThread(thread => thread.map(e => (e.kind === "change" && e.itemId === entry.itemId && e.id >= entry.id ? { ...e, undone: true } : e)));
+    push({ kind: "say", id: newId(), text: `Undone: "${entry.summary}". The cost per part is ${money(undone.after.total)} again.${undone.warnings.length > 0 ? ` ${undone.warnings.join(" ")}` : ""}` });
+    deps.changed(entry.itemId);
+    return null;
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    return { why: messageOf(error), canForce: code === "checkpoint_superseded" };
+  } finally {
+    intakeDraft.setWorking(false);
+  }
+}
