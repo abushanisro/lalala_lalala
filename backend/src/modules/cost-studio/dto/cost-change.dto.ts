@@ -1,0 +1,78 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested,
+} from 'class-validator';
+
+import { LOCATION_INFO } from '../../bom-items/costing/shared/core/default-rates.constants';
+import { CHANGE_SETTINGS, type ChangeSetting, type SettingValue } from '../cost-change';
+
+const SUPPORTED_LOCATIONS = Object.keys(LOCATION_INFO);
+
+/** The scenario fields a change may set. Each is an input of the cost; none is a cost. */
+export class ScenarioChangeDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MinLength(1) @MaxLength(300)
+  materialGrade?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(1) @Type(() => Number)
+  annualVolume?: number;
+
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0.1) @Max(100) @Type(() => Number)
+  productionLifeYears?: number;
+
+  @ApiPropertyOptional({ nullable: true, description: 'A number fixes the batch size; null returns it to the one derived from the annual volume.' })
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsInt() @Min(1) @Type(() => Number)
+  batchSize?: number | null;
+
+  @ApiPropertyOptional() @IsOptional() @IsIn(SUPPORTED_LOCATIONS)
+  location?: string;
+}
+
+export class SettingChangeDto {
+  @ApiProperty({ enum: CHANGE_SETTINGS }) @IsIn(CHANGE_SETTINGS)
+  key!: ChangeSetting;
+
+  @ApiProperty({ nullable: true, description: 'A number, a word or true / false; null returns the setting to the engine\'s own.' })
+  @ValidateIf((_o, v) => v !== null && typeof v !== 'boolean' && typeof v !== 'number') @IsString() @MaxLength(100)
+  value!: SettingValue;
+}
+
+export class CalculatorInputChangeDto {
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(200)
+  calculator!: string;
+
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(200)
+  field!: string;
+
+  @ApiProperty({ nullable: true, description: 'The part\'s own value for the field; null returns the field to its calculator.' })
+  @ValidateIf((_o, v) => v !== null) @IsNumber() @IsPositive()
+  value!: number | null;
+}
+
+/** A change to the inputs of one part's cost. It has no cost, price or rate in it. */
+export class CostChangeDto {
+  @ApiProperty() @IsUUID()
+  bomItemId!: string;
+
+  @ApiProperty({ description: 'Why, in the person\'s words.' }) @IsString() @MinLength(3) @MaxLength(300)
+  reason!: string;
+
+  @ApiPropertyOptional({ type: ScenarioChangeDto }) @IsOptional() @ValidateNested() @Type(() => ScenarioChangeDto)
+  scenario?: ScenarioChangeDto;
+
+  @ApiPropertyOptional({ type: [SettingChangeDto] }) @IsOptional() @IsArray() @ArrayMaxSize(CHANGE_SETTINGS.length) @ValidateNested({ each: true }) @Type(() => SettingChangeDto)
+  settings?: SettingChangeDto[];
+
+  @ApiPropertyOptional({ type: [CalculatorInputChangeDto] }) @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => CalculatorInputChangeDto)
+  calculatorInputs?: CalculatorInputChangeDto[];
+
+  @ApiPropertyOptional({ description: 'The revision of the applied cost the caller read. When it has moved since, the change is refused (409 scenario_revision_conflict).' })
+  @IsOptional() @IsInt() @Min(0)
+  expectedRevision?: number;
+}
+
+export class RestoreCheckpointDto {
+  @ApiPropertyOptional({ description: 'Restore although the part was changed since the checkpoint\'s own change: that later change is discarded too.' })
+  @IsOptional() @IsBoolean()
+  force?: boolean;
+}

@@ -834,6 +834,27 @@
         ],
         "type": "object"
       },
+      "CalculatorInputChangeDto": {
+        "properties": {
+          "calculator": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "description": "The part's own value for the field; null returns the field to its calculator.",
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "calculator",
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
       "CalculatorInputsRequestDto": {
         "properties": {
           "batchSize": {
@@ -1078,6 +1099,41 @@
       },
       "CopilotChatDto": {
         "properties": {},
+        "type": "object"
+      },
+      "CostChangeDto": {
+        "properties": {
+          "bomItemId": {
+            "type": "string"
+          },
+          "calculatorInputs": {
+            "items": {
+              "$ref": "#/components/schemas/CalculatorInputChangeDto"
+            },
+            "type": "array"
+          },
+          "expectedRevision": {
+            "description": "The revision of the applied cost the caller read. When it has moved since, the change is refused (409 scenario_revision_conflict).",
+            "type": "number"
+          },
+          "reason": {
+            "description": "Why, in the person's words.",
+            "type": "string"
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/ScenarioChangeDto"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChangeDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "bomItemId",
+          "reason"
+        ],
         "type": "object"
       },
       "CostCompetencyAnalysisDto": {
@@ -7527,6 +7583,15 @@
         ],
         "type": "object"
       },
+      "RestoreCheckpointDto": {
+        "properties": {
+          "force": {
+            "description": "Restore although the part was changed since the checkpoint's own change: that later change is discarded too.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "ReviewSandSnapshotDto": {
         "properties": {
           "decision": {
@@ -8056,6 +8121,28 @@
         ],
         "type": "object"
       },
+      "ScenarioChangeDto": {
+        "properties": {
+          "annualVolume": {
+            "type": "number"
+          },
+          "batchSize": {
+            "description": "A number fixes the batch size; null returns it to the one derived from the annual volume.",
+            "nullable": true,
+            "type": "object"
+          },
+          "location": {
+            "type": "string"
+          },
+          "materialGrade": {
+            "type": "string"
+          },
+          "productionLifeYears": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "ScenarioMachineOverrideDto": {
         "properties": {
           "mhrRecordId": {
@@ -8271,6 +8358,36 @@
         "required": [
           "value",
           "reason"
+        ],
+        "type": "object"
+      },
+      "SettingChangeDto": {
+        "properties": {
+          "key": {
+            "enum": [
+              "cavityCount",
+              "sheetThicknessMm",
+              "stockForm",
+              "stockAllowanceMm",
+              "stockSnap",
+              "stockRemnantMm",
+              "stockScrapCredit",
+              "stockRoughingTechnique",
+              "requiresSecondaryMachining",
+              "moldingInsertPullTest",
+              "moldingWeightCheck"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "A number, a word or true / false; null returns the setting to the engine's own.",
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "key",
+          "value"
         ],
         "type": "object"
       },
@@ -17741,6 +17858,107 @@
         "summary": "The organization's should-cost: coverage, cost elements and drivers, annual spend, parts, processes, machines, materials, BOMs, and the gap to each part's ask price.",
         "tags": [
           "Cost analytics"
+        ]
+      }
+    },
+    "/api/v1/cost-studio-changes": {
+      "post": {
+        "operationId": "CostStudioChangesController_change_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostChangeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The checkpoint to undo it by, the applied revision, and the cost before and after as stored"
+          },
+          "409": {
+            "description": "analysis_not_ready, scenario_revision_conflict or scenario_apply_in_progress"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change inputs of a part's cost (material, quantity, life, batch, place, process settings, own calculator values) and apply once; undoable.",
+        "tags": [
+          "Cost studio"
+        ]
+      }
+    },
+    "/api/v1/cost-studio-checkpoints": {
+      "get": {
+        "operationId": "CostStudioCheckpointsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "bomItemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A part's changes made from the chat, the newest first (at most 20, kept 30 days).",
+        "tags": [
+          "Cost studio"
+        ]
+      }
+    },
+    "/api/v1/cost-studio-checkpoints/{id}/restorations": {
+      "post": {
+        "operationId": "CostStudioCheckpointsController_restore_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreCheckpointDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "409": {
+            "description": "checkpoint_superseded (the part was changed since; send force to discard that too) or checkpoint_already_restored"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Undo a change: write the inputs its checkpoint kept back and apply once. Every later change of the part is undone with it.",
+        "tags": [
+          "Cost studio"
         ]
       }
     },
