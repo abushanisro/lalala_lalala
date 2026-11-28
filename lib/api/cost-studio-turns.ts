@@ -18,6 +18,8 @@ export interface TurnCostChange {
   after: TurnCostTotals;
   rows: TurnCostRowChange[];
   warnings: string[];
+  /** Set when the change built the part's 3D model again: its measured size, what was assumed for it, and what could not be built as asked. */
+  model?: { sizeMm: { length: number; width: number; height: number }; assumptions: string[]; notes: string[]; holesLeftOut: number };
 }
 
 /** What of a part its 3D model can show (backend cost-studio/part-features.ts): a recognised feature or a kind of surface, with the faces of each occurrence. */

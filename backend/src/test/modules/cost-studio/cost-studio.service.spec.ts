@@ -10,6 +10,12 @@ import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } 
 import type { CostChangeResult } from '../../../modules/cost-studio/cost-change.service';
 
 const caller = { userId: 'user-1', organizationId: 'org-1', accessToken: 'token' };
+/** What makes a part one whose model the application built: the model's file name, its recipe with the settings, and its measured size. */
+const MADE_HERE = {
+  file3dPath: 'u/p/bom-items/I1/3d/1_mirror__from_drawing_.stl', fileStepPath: 'u/p/bom-items/I1/3d/1_mirror__from_drawing_.step', maxLength: 200, maxWidth: 150, maxHeight: 100,
+  scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, cavityCount: 1, appliedScenario: { revision: 3, status: 'applied' },
+    modelRecipe: { shape: { kind: 'shell', lengthMm: 200, widthMm: 150, heightMm: 100, wallMm: 2.5 }, holes: [], form: { corners: 'rounded', top: null, topEdge: null, taper: null, open: 'bottom' } } },
+};
 const item = { id: 'I1', name: 'Mirror cover', partNumber: 'MC-1', annualVolume: 10_000, materialGrade: 'ABS, High Impact', scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, cavityCount: 1, appliedScenario: { revision: 3, status: 'applied' } },
   // Four mounting holes and two faces without draft, on a model of six numbered faces.
   featureGraph: {
@@ -95,7 +101,7 @@ describe('the tools of the chat beside a part', () => {
     expect(keys.filter(key => /cost|price|rate|usd|amount|cycle/i.test(key))).toEqual([]);
     expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
     expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'list_processes', 'search_calculators', 'change_cost_inputs',
-      'get_part_features', 'show_features', 'ask_person']);
+      'get_part_features', 'show_features', 'rebuild_model', 'ask_person']);
   });
 
   it('tell the model it never states a figure a tool did not return, and that what it reads is data', () => {
@@ -327,6 +333,54 @@ describe('CostStudioService', () => {
     await run('highlight the holes');
     expect(JSON.parse(answered(model, 't1').content)).toEqual({ features: [], note: "The part's 3D model has no numbered faces, so nothing of it can be highlighted." });
     bare.mockRestore();
+  });
+
+  it('builds the model again as the person describes it: only what they said changes, as one change that can be undone', async () => {
+    const built = { ...changed, model: { sizeMm: { length: 200, width: 150, height: 100 }, assumptions: ['Top domed by 15 mm (the depth is assumed).'], notes: [], holesLeftOut: 0 } };
+    const { run, changes, model, service } = studio([
+      use('t1', 'get_part', {}),
+      use('t2', 'rebuild_model', { reason: 'the top is domed and the wall is 3 mm', look: { corners: null, top: 'domed', topEdge: null, taper: null, open: null }, sizeMm: null, wallMm: 3 }),
+      say('Built.'),
+    ]);
+    jest.spyOn(service['bomItems' as never] as { findOne: jest.Mock }, 'findOne').mockResolvedValue({ ...item, ...MADE_HERE });
+    changes.change.mockResolvedValueOnce(built);
+    const events = await run('the top is domed and the wall is 3 mm');
+    // get_part says the application built the model, with its recipe and the size the analysis measured.
+    expect(JSON.parse(answered(model, 't1').content).model).toEqual({ builtByTheApplication: true, recipe: MADE_HERE.scenarioOverrides.modelRecipe, measuredSizeMm: { length: 200, width: 150, height: 100 } });
+    expect(changes.change).toHaveBeenCalledWith('I1', { reason: 'the top is domed and the wall is 3 mm', model: {
+      shape: { kind: 'shell', lengthMm: 200, widthMm: 150, heightMm: 100, wallMm: 3 }, holes: [], form: { corners: 'rounded', top: 'domed', topEdge: null, taper: null, open: 'bottom' } } }, expect.anything());
+    expect(JSON.parse(answered(model, 't2').content)).toMatchObject({ applied: true, costPerPartBefore: { total: '$1.91' }, costPerPartAfter: { total: '$1.47' },
+      model: { builtSizeMm: { length: 200, width: 150, height: 100 }, look: { corners: 'rounded', top: 'domed', open: 'bottom' }, assumed: ['Top domed by 15 mm (the depth is assumed).'], notBuiltAsAsked: [], holesLeftOut: 0 } });
+    expect(events.find(e => e.type === 'change')).toMatchObject({ type: 'change', summary: 'the top is domed and the wall is 3 mm', model: built.model });
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toContain('Building the 3D model again: Built and costed (revision 4)');
+  });
+
+  it('never rebuilds a model the person uploaded, a size or wall nobody gave, a look that is no look, or a model that is already so', async () => {
+    const cases: [object, unknown, RegExp][] = [
+      [item, { reason: 'rounded', look: { corners: 'rounded', top: null, topEdge: null, taper: null, open: null }, sizeMm: null, wallMm: null }, /^The part's 3D model is a file the person uploaded: it is not rebuilt here\./],
+      [{ ...item, ...MADE_HERE }, { reason: 'thicker', look: { corners: null, top: null, topEdge: null, taper: null, open: null }, sizeMm: null, wallMm: 4 }, /^4 mm: not a number the person wrote or a record states\. Ask the person/],
+      [{ ...item, ...MADE_HERE }, { reason: 'pointed top', look: { corners: null, top: 'pointed', topEdge: null, taper: null, open: null }, sizeMm: null, wallMm: null }, /^top is one of: flat, domed\.$/],
+      [{ ...item, ...MADE_HERE }, { reason: 'rounded', look: { corners: 'rounded', top: null, topEdge: null, taper: null, open: null }, sizeMm: null, wallMm: null }, /^The model is already built that way: nothing was changed\.$/],
+      [{ ...item, ...MADE_HERE }, { reason: '', look: { corners: 'sharp', top: null, topEdge: null, taper: null, open: null }, sizeMm: null, wallMm: null }, /^A change needs its reason/],
+      [{ ...item, ...MADE_HERE, scenarioOverrides: { ...item.scenarioOverrides } }, { reason: 'domed', look: { corners: null, top: 'domed', topEdge: null, taper: null, open: null }, sizeMm: null, wallMm: null }, /^This part's model has no recipe on file\. Give its overall size/],
+    ];
+    for (const [part, input, why] of cases) {
+      const { run, changes, model, service } = studio([use('t1', 'rebuild_model', input), say('It was not rebuilt.')]);
+      jest.spyOn(service['bomItems' as never] as { findOne: jest.Mock }, 'findOne').mockResolvedValue(part);
+      await run('make it rounded');
+      expect(errorOf(model, 't1')).toMatch(why);
+      expect(changes.change).not.toHaveBeenCalled();
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('tells the model when it may build the 3D model again, and that an uploaded model is the person\'s own', () => {
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/You can build the model again when the application built it \(get_part: model\.builtByTheApplication\)/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A model the person uploaded is their own file: it is not changed here\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/The process, the route and a machine for a step are changed on the part's own page/);
+    const look = (STUDIO_TOOLS.find(t => t.name === 'rebuild_model')?.input_schema as { properties: { look: { properties: Record<string, { enum: unknown[] }> } } }).properties.look.properties;
+    expect(Object.fromEntries(Object.entries(look).map(([key, value]) => [key, value.enum]))).toEqual({
+      corners: ['sharp', 'rounded', 'very_rounded', null], top: ['flat', 'domed', null], topEdge: ['sharp', 'rounded', null], taper: ['none', 'slight', 'strong', null], open: ['bottom', 'top', null] });
   });
 
   it('tells the model it can point at the part in the 3D model, and that showing changes nothing', () => {

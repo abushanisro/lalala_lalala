@@ -9,9 +9,11 @@ import { ScenarioApplicationService } from '../bom-items/services/scenario-appli
 
 import { CheckpointStore, type Checkpoint } from './checkpoint.store';
 import {
-  appliedRevision, changedFields, changedRows, isEmpty, keptScenario, restorePlan, totalsOf,
+  appliedRevision, changedFields, changedRows, isEmpty, keptScenario, modelMoved, restorePlan, totalsOf,
   type CostChange, type CostInputs, type CostRowChange, type CostTotals,
 } from './cost-change';
+import { MODEL_RECIPE_KEY } from './model-recipe';
+import { PartModelService, type RebuiltModel } from './part-model.service';
 
 export interface Caller { userId: string; organizationId: string; token: string }
 
@@ -25,6 +27,8 @@ export interface CostChangeResult {
   after: CostTotals;
   rows: CostRowChange[];
   warnings: string[];
+  /** Set when the change built the part's 3D model again: what was built. */
+  model?: RebuiltModel;
 }
 
 /** A checkpoint as the page lists it: what can be undone, without the kept inputs. */
@@ -36,8 +40,9 @@ const count = (value: unknown): number | null => (typeof value === 'number' && N
 /**
  * Changes the inputs of a part's cost from the chat beside it, and undoes such a change.
  *
- * Every write goes through the service that owns it, as the caller: the part's own calculator values (CalculatorFieldOverridesService)
- * and one Apply (ScenarioApplicationService), which writes the scenario and has the cost engines compute the cost. Before the first
+ * Every write goes through the service that owns it, as the caller: the part's own calculator values (CalculatorFieldOverridesService),
+ * its 3D model when the change builds it again (PartModelService: built, stored and analysed before the Apply), and one Apply
+ * (ScenarioApplicationService), which writes the scenario and has the cost engines compute the cost. Before the first
  * write the inputs are kept as a checkpoint; undoing writes those inputs back the same way and runs one Apply. A cost is never
  * written or copied: before and after are read from the stored cost table.
  */
@@ -53,6 +58,7 @@ export class CostChangeService {
     private readonly store: CheckpointStore,
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
+    private readonly models: PartModelService,
   ) {}
 
   async change(bomItemId: string, change: CostChange, caller: Caller, expectedRevision?: number): Promise<CostChangeResult> {
@@ -70,18 +76,24 @@ export class CostChangeService {
     const checkpointId = await this.store.insert({ bomItemId, organizationId: caller.organizationId, userId: caller.userId, summary: change.reason, revisionBefore: revision, snapshot: kept }, caller.token);
     const request = { bomItemId, userId: caller.userId, organizationId: caller.organizationId, token: caller.token };
     try {
+      // The model first: the Apply costs the part from its analysis, which must be that of the new model.
+      const model = change.model ? await this.models.rebuild(bomItemId, change.model, caller) : undefined;
       for (const input of change.calculatorInputs ?? []) {
         if (input.value === null) await this.fields.clear(request, input.calculator, input.field);
         else await this.fields.set(request, input.calculator, input.field, input.value, change.reason);
       }
-      const { materialGrade, annualVolume, productionLifeYears, batchSize } = change.scenario ?? {};
+      const { annualVolume, productionLifeYears, batchSize } = change.scenario ?? {};
+      // A model built again weighs something else. The Apply writes the material record when it is given a grade, so it is given the
+      // part's own: the grade and where it came from stay as they are, and the material cost is that of the new model.
+      const materialGrade = change.scenario?.materialGrade ?? (model ? text(item.materialGrade) || undefined : undefined);
       const applied = await this.scenarios.apply({
         ...request,
         request: {
           location, expectedRevision: revision, route: { mode: 'keep' },
           ...(materialGrade !== undefined ? { materialGrade } : {}), ...(annualVolume !== undefined ? { annualVolume } : {}),
           ...(productionLifeYears !== undefined ? { productionLifeYears } : {}), ...(batchSize !== undefined ? { batchSize } : {}),
-          scenarioPatch: Object.fromEntries((change.settings ?? []).map(s => [s.key, s.value])),
+          // The recipe is kept with the settings: the next change of the model starts from it, and a checkpoint keeps it.
+          scenarioPatch: { ...Object.fromEntries((change.settings ?? []).map(s => [s.key, s.value])), ...(change.model ? { [MODEL_RECIPE_KEY]: change.model } : {}) },
         },
       });
       const after = await this.costTables.forItem(bomItemId, caller.token);
@@ -90,7 +102,10 @@ export class CostChangeService {
         action: 'cost_studio.change_applied', targetType: 'bom_item', targetId: bomItemId, organizationId: caller.organizationId,
         meta: { checkpointId, revision: applied.scenario.revision, fields: changedFields(change).join(', ').slice(0, 400), reason: change.reason },
       });
-      return { checkpointId, bomItemId, revision: applied.scenario.revision, before: totalsOf(before), after: totalsOf(after), rows: changedRows(before, after), warnings: applied.warnings };
+      return {
+        checkpointId, bomItemId, revision: applied.scenario.revision, before: totalsOf(before), after: totalsOf(after), rows: changedRows(before, after), warnings: applied.warnings,
+        ...(model ? { model } : {}),
+      };
     } catch (error) {
       // The change did not go through: the inputs go back to what was kept, and there is then nothing to undo.
       try {
@@ -133,12 +148,16 @@ export class CostChangeService {
   }
 
   /** The inputs the part's cost is applied with, as they are now. */
-  private async inputsOf(item: { id: string; annualVolume?: number | null; materialGrade?: string | null; materialSource?: string | null; scenarioOverrides?: Record<string, unknown> | null }, token: string): Promise<CostInputs> {
+  private async inputsOf(item: {
+    id: string; annualVolume?: number | null; materialGrade?: string | null; materialSource?: string | null; scenarioOverrides?: Record<string, unknown> | null;
+    file3dPath?: string | null; fileStepPath?: string | null;
+  }, token: string): Promise<CostInputs> {
     const rows = await CalculatorFieldOverridesService.rows(this.database.getUserClient(token), item.id);
     return {
       annualVolume: item.annualVolume ?? null, materialGrade: text(item.materialGrade) || null, materialSource: text(item.materialSource) || null,
       scenario: keptScenario(item.scenarioOverrides),
       calculatorValues: rows.map(r => ({ calculator: r.calculator_name, field: r.field_name, value: Number(r.value), reason: r.reason })),
+      model: { file3dPath: item.file3dPath ?? null, fileStepPath: item.fileStepPath ?? null },
     };
   }
 
@@ -151,7 +170,10 @@ export class CostChangeService {
     const now = await this.inputsOf(item, caller.token);
     const plan = restorePlan(kept, now);
     const revision = appliedRevision(item.scenarioOverrides);
-    if (!plan.changed) return { revision, warnings: [] };
+    const moved = modelMoved(kept, now);
+    if (!plan.changed && !moved) return { revision, warnings: [] };
+    // The model the part had: its files are still in the store, so they are made the part's model again and analysed, before the Apply.
+    if (moved && kept.model) await this.models.use(bomItemId, kept.model, caller);
     const request = { bomItemId, userId: caller.userId, organizationId: caller.organizationId, token: caller.token };
     for (const value of plan.clearValues) await this.fields.clear(request, value.calculator, value.field);
     for (const value of plan.setValues) await this.fields.set(request, value.calculator, value.field, value.value, value.reason);
@@ -169,7 +191,8 @@ export class CostChangeService {
       ...request,
       request: {
         location, expectedRevision: revision, route: { mode: 'keep' },
-        ...(kept.materialGrade && kept.materialGrade !== now.materialGrade ? { materialGrade: kept.materialGrade } : {}),
+        // The grade when it was another one, and also when the model is the earlier one again: its material record is written anew.
+        ...(kept.materialGrade && (kept.materialGrade !== now.materialGrade || moved) ? { materialGrade: kept.materialGrade } : {}),
         ...(kept.annualVolume !== null ? { annualVolume: kept.annualVolume } : {}),
         batchSize, ...(life !== null ? { productionLifeYears: life } : {}),
         // The settings as they were: one that was added since is removed (null). The Apply's own fields above come last in its merge.

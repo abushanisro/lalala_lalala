@@ -129,7 +129,9 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     doing = "costing";
     say("running", `Costing in ${plan.location}`);
     await patiently(() => api.applyScenario(item, {
-      location: plan.location, route: { mode: "auto" }, materialGrade: grade, scenarioPatch: {},
+      // The recipe the model was built from is kept with the part's settings: the chat beside the part builds the model again from it.
+      location: plan.location, route: { mode: "auto" }, materialGrade: grade,
+      scenarioPatch: part.shape ? { modelRecipe: { shape: part.shape, holes: part.holes, form: part.form ?? null } } : {},
       ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
       ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
       ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),

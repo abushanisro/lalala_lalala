@@ -7,6 +7,7 @@
  *
  * Pure: no database, no engine.
  */
+import type { ModelRecipe } from './model-recipe';
 import type { CostRow, CostTable } from '../bom-items/costing/shared/cost-table';
 
 /**
@@ -28,6 +29,11 @@ export interface CostChange {
   settings?: { key: ChangeSetting; value: SettingValue }[];
   /** null returns a field to its calculator. */
   calculatorInputs?: { calculator: string; field: string; value: number | null }[];
+  /**
+   * The recipe the part's 3D model is built again from (model-recipe.ts). Only the chat sets it, and only for a model the
+   * application built: it is not a field of the route's body.
+   */
+  model?: ModelRecipe;
 }
 
 /** One of the part's own calculator values, as it is kept and written back. */
@@ -41,6 +47,8 @@ export interface CostInputs {
   /** The scenario settings, without the applied state (the Apply owns that). */
   scenario: Record<string, unknown>;
   calculatorValues: KeptCalculatorValue[];
+  /** The files the part's 3D model is kept in. Absent in a checkpoint made before a model could be changed. */
+  model?: { file3dPath: string | null; fileStepPath: string | null };
 }
 
 /** The key of the applied state inside the scenario settings: never kept, never written back. */
@@ -58,9 +66,15 @@ export function appliedRevision(overrides: Record<string, unknown> | null | unde
   return typeof revision === 'number' && Number.isInteger(revision) && revision >= 0 ? revision : 0;
 }
 
-/** True when the change changes nothing: no scenario field, no setting, no calculator value. */
+/** True when the change changes nothing: no scenario field, no setting, no calculator value, no model. */
 export function isEmpty(change: CostChange): boolean {
-  return Object.values(change.scenario ?? {}).every(v => v === undefined) && (change.settings ?? []).length === 0 && (change.calculatorInputs ?? []).length === 0;
+  return Object.values(change.scenario ?? {}).every(v => v === undefined) && (change.settings ?? []).length === 0 && (change.calculatorInputs ?? []).length === 0
+    && change.model === undefined;
+}
+
+/** True when the kept model files are not the part's model files now: the model was built again since. */
+export function modelMoved(kept: CostInputs, now: CostInputs): boolean {
+  return kept.model !== undefined && (kept.model.file3dPath !== (now.model?.file3dPath ?? null) || kept.model.fileStepPath !== (now.model?.fileStepPath ?? null));
 }
 
 /** What the change sets, by name, for the audit event: names only, no values. */
@@ -69,6 +83,7 @@ export function changedFields(change: CostChange): string[] {
     ...Object.entries(change.scenario ?? {}).flatMap(([key, value]) => (value === undefined ? [] : [key])),
     ...(change.settings ?? []).map(s => s.key),
     ...(change.calculatorInputs ?? []).map(c => `${c.calculator}.${c.field}`),
+    ...(change.model ? ['3D model'] : []),
   ];
 }
 

@@ -53,6 +53,13 @@ export function ChangeCard({ entry, busy, onUndo }: { entry: Change; busy: boole
             {more > 0 && <li className="text-xs text-muted-foreground">and {more} more {more === 1 ? 'row' : 'rows'}</li>}
           </ul>
         )}
+        {entry.model && (
+          <div className="mt-2 text-xs text-muted-foreground">
+            <p className="text-foreground">3D model built again: {[entry.model.sizeMm.length, entry.model.sizeMm.width, entry.model.sizeMm.height].map(size => size.toLocaleString('en-US', { maximumFractionDigits: 1 })).join(' × ')} mm</p>
+            {[...entry.model.assumptions, ...entry.model.notes].map(line => <p key={line} className="mt-0.5 break-words">{line}</p>)}
+            {entry.model.holesLeftOut > 0 && <p className="mt-0.5">{entry.model.holesLeftOut} {entry.model.holesLeftOut === 1 ? 'hole does' : 'holes do'} not fit the model and {entry.model.holesLeftOut === 1 ? 'is' : 'are'} not in the cost.</p>}
+          </div>
+        )}
         {entry.warnings.map(warning => (
           <p key={warning} className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" /> {warning}</p>
         ))}

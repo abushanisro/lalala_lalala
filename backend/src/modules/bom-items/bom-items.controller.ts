@@ -58,6 +58,7 @@ import { CurrentOrganization } from '../../common/decorators/current-organizatio
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 import { FileStorageService } from './services/file-storage.service';
 import { StepConverterService } from './services/step-converter.service';
+import { PartModelFileService } from './services/part-model-file.service';
 import { CADAnalysisService } from './services/cad-analysis.service';
 import { AutoFillService } from './services/auto-fill.service';
 import { SecondaryProcessService } from './services/secondary-process.service';
@@ -120,6 +121,7 @@ export class BOMItemsController {
     private readonly overrides: CostOverridesService,
     private readonly fileStorageService: FileStorageService,
     private readonly stepConverterService: StepConverterService,
+    private readonly modelFiles: PartModelFileService,
     private readonly cadAnalysisService: CADAnalysisService,
     private readonly autoFillService: AutoFillService,
     private readonly reanalysis: BomItemReanalysisService,
@@ -849,67 +851,11 @@ export class BOMItemsController {
     // Upload 3D file if provided
     if (files.file3d?.[0]) {
       const file3d = files.file3d[0];
-
-      // Upload original file
-      const uploadResult = await this.fileStorageService.uploadFile(
-        {
-          fieldname: file3d.fieldname,
-          originalname: file3d.originalname,
-          encoding: file3d.encoding,
-          mimetype: file3d.mimetype,
-          size: file3d.size,
-          buffer: file3d.buffer,
-        },
-        '3d',
-        user.id,
-        projectId,
-        id,
-      );
-
-      // Check if this is a STEP file that needs conversion
-      if (this.stepConverterService.isStepFile(file3d.originalname)) {
-        try {
-          // Convert STEP to STL for browser viewing
-          const stlBuffer = await this.stepConverterService.convertStepToStl(
-            file3d.buffer,
-            file3d.originalname,
-          );
-
-          // Upload converted STL file
-          const stlFilename = file3d.originalname.replace(/\.(step|stp|iges|igs|sldprt)$/i, '.stl');
-          const stlUploadResult = await this.fileStorageService.uploadFile(
-            {
-              fieldname: 'file3d_converted',
-              originalname: stlFilename,
-              encoding: file3d.encoding,
-              mimetype: 'model/stl',
-              size: stlBuffer.length,
-              buffer: stlBuffer,
-            },
-            '3d',
-            user.id,
-            projectId,
-            id,
-          );
-
-          // STL for browser viewing; preserve original STEP for reanalysis
-          updateData.file3dPath = stlUploadResult.storagePath;
-          updateData.fileStepPath = uploadResult.storagePath;
-
-          // Pre-warm the CAD engine geometry cache now while the user fills in BOM
-          // details. Fire-and-forget — the result lands in the disk cache so the
-          // subsequent analyze-for-autofill call returns in < 1 s instead of 30–70 s.
-          this.cadAnalysisService.prewarmCache(file3d.buffer, file3d.originalname);
-        } catch (error) {
-          // Conversion failed — keep original STEP as the viewable file; it's also the analysis source
-          this.logger.warn(`Auto-conversion failed for ${file3d.originalname}, keeping original file`);
-          updateData.file3dPath = uploadResult.storagePath;
-          updateData.fileStepPath = uploadResult.storagePath;
-        }
-      } else {
-        // Not a STEP file - use original upload
-        updateData.file3dPath = uploadResult.storagePath;
-      }
+      // The file, and for a STEP file the STL the browser shows (the STEP is kept for the analysis): PartModelFileService.
+      Object.assign(updateData, await this.modelFiles.store(
+        { fieldname: file3d.fieldname, originalname: file3d.originalname, encoding: file3d.encoding, mimetype: file3d.mimetype, size: file3d.size, buffer: file3d.buffer },
+        user.id, projectId, id,
+      ));
     }
 
     // Upload DXF/DWG file if provided (stored in fileDxfPath, independent of file2dPath)

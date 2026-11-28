@@ -54,6 +54,17 @@ describe("runIntake", () => {
     expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "done", detail: "Costed from a model built from the drawing (approximate)." });
   });
 
+  it("keeps the recipe the model was built from with the part's settings, so the chat beside the part can build it again", async () => {
+    const s = server();
+    const applied: Record<string, unknown>[] = [];
+    const apply = s.api.applyScenario;
+    s.api.applyScenario = (id, request) => { applied.push(request.scenarioPatch); return apply(id, request); };
+    const p = plan();
+    await run(p, s);
+    const made = p.parts.find(part => part.shape);
+    expect(applied).toEqual([{ modelRecipe: { shape: made?.shape, holes: made?.holes, form: made?.form ?? null } }]);
+  });
+
   it("creates a part it cannot cost with its drawing, and does not analyse or cost it", async () => {
     const s = server();
     const { result } = await run(plan({ parts: [part("a.png", { shape: null }), part("b.png", { grade: null })] }), s);
