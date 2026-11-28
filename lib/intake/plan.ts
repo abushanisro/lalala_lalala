@@ -1,6 +1,6 @@
 // The intake box's plan: what each dropped file is, what a drawing reading becomes as a part to create, and what is still missing
 // before the project can be created. Pure: the box renders this and lib/intake/run.ts carries it out.
-import type { DrawingHole, DrawingReading, DrawingShape, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { DrawingHole, DrawingReading, DrawingShape, OuterForm, ProcessFamily } from "@/lib/api/drawing-readings";
 
 export type IntakeFileKind = "drawing" | "cad";
 
@@ -41,6 +41,8 @@ export interface PlanPart {
   processGroup: string | null;
   processReason: string | null;
   shape: DrawingShape | null;
+  /** How the body's outside looks in the picture: a block or a shell is then built rounded, domed or tapered, not as a plain box. */
+  form?: OuterForm | null;
   holes: DrawingHole[];
   /** What the reader could not read clearly, in its own words. */
   unsure: string[];
@@ -119,6 +121,7 @@ export function planPart(file: string, reading: DrawingReading, groups: readonly
     processGroup: processGroupFor(reading.process?.family, groups),
     processReason: reading.process?.reason ?? null,
     shape: reading.shape,
+    ...(reading.outerForm ? { form: reading.outerForm } : {}),
     holes: reading.holes,
     unsure: reading.unsure,
   };

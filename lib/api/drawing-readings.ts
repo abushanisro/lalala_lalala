@@ -14,6 +14,18 @@ export type DrawingShape =
 /** One hole specification and how many holes have it. depthMm null is a through hole. */
 export interface DrawingHole { diameterMm: number; depthMm: number | null; count: number; thread: string | null }
 
+/**
+ * How the outside of a moulded or cast body looks, as far as the picture shows it (backend part-program.ts): what a box of the same
+ * overall size does not say. A field the picture does not show is null. It holds no size.
+ */
+export interface OuterForm {
+  corners: "sharp" | "rounded" | "very_rounded" | null;
+  top: "flat" | "domed" | null;
+  topEdge: "sharp" | "rounded" | null;
+  taper: "none" | "slight" | "strong" | null;
+  open: "bottom" | "top" | null;
+}
+
 /** What the vision model read off a drawing (backend drawing-reading.ts). A value the drawing does not state is null. */
 export interface DrawingReading {
   isDrawing: boolean;
@@ -25,6 +37,8 @@ export interface DrawingReading {
   quantity: number | null;
   process: { family: ProcessFamily; reason: string } | null;
   shape: DrawingShape | null;
+  /** Absent in a reading kept from before it existed. */
+  outerForm?: OuterForm | null;
   holes: DrawingHole[];
   tightestToleranceMm: number | null;
   surfaceFinishRaUm: number | null;
@@ -44,6 +58,11 @@ export interface DrawingSolid {
   boundingBox: { length: number; width: number; height: number; diagonal: number };
   holesPlaced: number;
   holesLeftOut: number;
+  /**
+   * Set when the body was built from how the picture looks (rounded, domed, tapered) and not as a plain box: what was assumed for it
+   * (every radius, crown and angle), and what could not be built as asked.
+   */
+  form?: { assumptions: string[]; notes: string[] };
 }
 
 /**
@@ -91,6 +110,6 @@ export const drawingReadingsApi = {
   title: (body: { said: string; about: string }) =>
     spendingAi(apiClient.post<{ title: string; model: string }>("/intake-titles", body, { timeout: 40_000, retry: false })),
   /** POST /drawing-solids: the STEP of the solid a reading describes. */
-  solid: (body: { shape: DrawingShape; holes: DrawingHole[]; name: string }) =>
+  solid: (body: { shape: DrawingShape; holes: DrawingHole[]; name: string; form?: OuterForm }) =>
     apiClient.post<DrawingSolid>("/drawing-solids", body, { timeout: 90_000, retry: false }),
 };

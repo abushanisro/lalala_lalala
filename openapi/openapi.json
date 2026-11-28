@@ -17797,7 +17797,7 @@
             "bearer": []
           }
         ],
-        "summary": "Build a simple solid (STEP) from a drawing reading's overall form and holes, to upload as the part's 3D model.",
+        "summary": "Build a solid (STEP) from a drawing reading's overall form, how its outside looks and its holes, to upload as the part's 3D model.",
         "tags": [
           "Drawing readings"
         ]

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 
 import { holesFrom, shapeFrom, type DrawingHole, type DrawingShape } from './drawing-reading';
+import { flatTopped, hollowBuilt, measuresAsStated, outerFormFrom, programFromForm, stageNotes, type EnginePartProgram, type EngineStage } from './part-program';
 import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
 import { cadEngineHttp } from '../../common/resilience/engine-http';
 
@@ -14,6 +15,11 @@ export interface DrawingSolid {
   holesPlaced: number;
   /** Holes the form has no room for: they are not in the model, so not in its cost. */
   holesLeftOut: number;
+  /**
+   * Set when the body was built from how the picture looks (rounded, domed, tapered) and not as a plain box: every radius, crown
+   * and angle that was assumed for it, and what could not be built as asked. Absent: the plain form.
+   */
+  form?: { assumptions: string[]; notes: string[] };
 }
 
 /** What the CAD engine's /build/drawing-solid takes (cad-engine/shared/drawing_solid.py). */
@@ -61,16 +67,29 @@ export class DrawingSolidsService {
   private readonly cadEngineUrl = fromEnv('CAD_ENGINE_URL', DEFAULT_CAD_ENGINE_URL);
   private readonly cadEngineApiKey = fromEnv('CAD_ENGINE_API_KEY', '');
 
-  async build(body: { shape?: unknown; holes?: unknown; name?: unknown }): Promise<DrawingSolid> {
+  async build(body: { shape?: unknown; holes?: unknown; name?: unknown; form?: unknown }): Promise<DrawingSolid> {
     const shape = shapeFrom(body.shape);
     if (!shape) throw new BadRequestException({ code: 'no_shape', message: 'A solid needs the overall form of the part: a block, a sheet, a turned part or a shell, with every size given.' });
     const { holes, dropped } = holesFrom(body.holes);
     if (dropped > 0) throw new BadRequestException({ code: 'bad_holes', message: `${dropped} of the holes are not holes: each needs a diameter and a whole count.` });
+    const headers: Record<string, string> = this.cadEngineApiKey ? { 'X-API-Key': this.cadEngineApiKey } : {};
+    const options = { headers, timeout: 60_000 };
+    // A body whose picture shows more than a box is built from that look. A block with holes stays plain: the recipe places no holes
+    // yet, and a hole costs more than a rounded corner saves. The body is tried as the picture shows it, then with a flat top, and
+    // when neither can be used the plain form is built, as before.
+    const recipe = shape.kind === 'block' && holes.length > 0 ? null : programFromForm(shape, outerFormFrom(body.form));
+    for (const attempt of recipe ? [recipe, flatTopped(recipe)] : []) {
+      const shaped = attempt ? await this.shaped(attempt.program, options) : null;
+      if (attempt && shaped) {
+        return {
+          fileName: solidFileName(body.name), stepBase64: shaped.step_base64, volumeMm3: shaped.volume_mm3, surfaceAreaMm2: shaped.surface_area_mm2,
+          boundingBox: shaped.bounding_box, holesPlaced: 0, holesLeftOut: holes.reduce((sum, h) => sum + h.count, 0),
+          form: { assumptions: attempt.assumptions, notes: [...attempt.notes, ...stageNotes(shaped.stages)] },
+        };
+      }
+    }
     try {
-      const { data } = await cadEngineHttp.post<EngineSolid>(`${this.cadEngineUrl}/build/drawing-solid`, engineSolidRequest(shape, holes), {
-        headers: this.cadEngineApiKey ? { 'X-API-Key': this.cadEngineApiKey } : {},
-        timeout: 60_000,
-      });
+      const { data } = await cadEngineHttp.post<EngineSolid>(`${this.cadEngineUrl}/build/drawing-solid`, engineSolidRequest(shape, holes), options);
       return {
         fileName: solidFileName(body.name), stepBase64: data.step_base64, volumeMm3: data.volume_mm3, surfaceAreaMm2: data.surface_area_mm2,
         boundingBox: data.bounding_box, holesPlaced: data.holes_placed, holesLeftOut: data.holes_left_out,
@@ -82,6 +101,30 @@ export class DrawingSolidsService {
         throw new ServiceUnavailableException('The CAD engine did not answer, so the model was not built. Try again in a moment.');
       }
       throw new UnprocessableEntityException(`The model could not be built from these sizes: ${detail}`);
+    }
+  }
+
+  /**
+   * The body built from its recipe, or null when it is not to be used: the engine did not answer or refused the recipe, it could not
+   * make the hollow that was asked for (a solid body in place of a shell would be costed many times too heavy), or the cost analysis
+   * would not measure the body as its stated size.
+   */
+  private async shaped(program: EnginePartProgram, options: { headers: Record<string, string>; timeout: number }): Promise<(EngineSolid & { stages: EngineStage[] }) | null> {
+    try {
+      const { data } = await cadEngineHttp.post<EngineSolid & { stages?: EngineStage[] }>(`${this.cadEngineUrl}/build/part-program`, program, options);
+      const stages = Array.isArray(data.stages) ? data.stages : [];
+      if (!hollowBuilt(program, stages)) {
+        this.logger.warn(`part program built without its hollow: ${stageNotes(stages).join(' ')}`);
+        return null;
+      }
+      if (!measuresAsStated(program, data.bounding_box)) {
+        this.logger.warn(`part program measures ${data.bounding_box.length} x ${data.bounding_box.width} x ${data.bounding_box.height}, stated ${program.envelope_mm.join(' x ')}: not used`);
+        return null;
+      }
+      return { ...data, stages };
+    } catch (error) {
+      this.logger.warn(`part program not built, the plain form is built instead: ${engineFailure(error).detail}`);
+      return null;
     }
   }
 }

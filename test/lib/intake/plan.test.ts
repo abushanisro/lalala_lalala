@@ -80,6 +80,13 @@ describe("planPart", () => {
       .toMatchObject({ name: "flange rev2", partNumber: "flange rev2", quantity: 1, processGroup: null, processReason: null });
     expect(planPart("cat.jpg", { ...bracket, isDrawing: false }, GROUPS)).toBeNull();
   });
+
+  it("keeps how the body's outside looks in the picture, for the model that is built, and carries nothing when the reading has none", () => {
+    const cover = { corners: "rounded", top: "domed", topEdge: "rounded", taper: "slight", open: null } as const;
+    expect(planPart("cover.png", { ...bracket, outerForm: cover }, GROUPS)?.form).toEqual(cover);
+    expect(planPart("bracket.png", { ...bracket, outerForm: null }, GROUPS)).not.toHaveProperty("form");
+    expect(planPart("bracket.png", bracket, GROUPS)).not.toHaveProperty("form");
+  });
 });
 
 describe("what a plan still needs", () => {

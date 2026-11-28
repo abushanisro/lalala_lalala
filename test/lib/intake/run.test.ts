@@ -24,8 +24,9 @@ function server(fail?: (call: string) => string | null, analysis: boolean[] = [t
     createProject: name => say(`project ${name}`, { id: "P" }),
     createBom: (projectId, name) => say(`bom ${projectId} ${name}`, { id: "B" }),
     createItem: dto => say(`item ${dto.partNumber} qty ${dto.quantity} vol ${dto.annualVolume ?? "-"} grade ${dto.materialGrade ?? "-"}`, { id: `I${++item}` }),
-    buildSolid: body => say(`solid ${body.name}`, { fileName: `${body.name} (from drawing).step`, stepBase64: btoa("ISO-10303-21;"), volumeMm3: 1, surfaceAreaMm2: 1,
-      boundingBox: { length: 1, width: 1, height: 1, diagonal: 1 }, holesPlaced: 0, holesLeftOut: body.name.includes("tight") ? 2 : 0 }),
+    buildSolid: body => say(`solid ${body.name}${body.form ? ` as ${[body.form.corners, body.form.top].join("+")}` : ""}`, { fileName: `${body.name} (from drawing).step`, stepBase64: btoa("ISO-10303-21;"), volumeMm3: 1, surfaceAreaMm2: 1,
+      boundingBox: { length: 1, width: 1, height: 1, diagonal: 1 }, holesPlaced: 0, holesLeftOut: body.name.includes("tight") ? 2 : 0,
+      ...(body.form ? { form: { assumptions: ["Corners rounded at 14.4 mm (the picture shows rounded corners; the radius is assumed)."], notes: ["Rounded at 2.9 mm: 5.8 mm does not fit this body."] } } : {}) }),
     uploadFiles: (id, files) => say(`upload ${id} ${[files.file2d?.name, files.file3d?.name].filter(Boolean).join(" + ")}`, null),
     setProcessGroup: (id, group) => say(`group ${id} ${group}`, null),
     analyse: id => say(`analyse ${id}`, { status: { ready: analysis[Math.min(checks++, analysis.length - 1)] ?? true, missing: ["cad_features"] } }),
@@ -192,5 +193,18 @@ describe("stepFile", () => {
     const none = server();
     await run(plan(), none);
     expect(none.calls.find(c => c.startsWith("apply "))).toMatch(/ vol 5000 batch -$/);
+  });
+
+  it("builds a body as its picture shows it, and says what was assumed for it; a part with no such look is built as before", async () => {
+    const s = server();
+    const cover = part("cover.png", { form: { corners: "rounded", top: "domed", topEdge: null, taper: null, open: null } });
+    const { result, events } = await run(plan({ parts: [cover, part("tight.png", { form: { corners: "rounded", top: "flat", topEdge: null, taper: null, open: null } }), part("a.png")] }), s, ["cover.png", "tight.png", "a.png"]);
+    expect(s.calls.filter(c => c.startsWith("solid "))).toEqual(["solid PN-cover.png as rounded+domed", "solid PN-tight.png as rounded+flat", "solid PN-a.png"]);
+    expect(result.parts.map(p => p.detail)).toEqual([
+      "Built as the picture shows it, with these assumed: Corners rounded at 14.4 mm (the picture shows rounded corners; the radius is assumed). Rounded at 2.9 mm: 5.8 mm does not fit this body.",
+      "Built as the picture shows it, with these assumed: Corners rounded at 14.4 mm (the picture shows rounded corners; the radius is assumed). Rounded at 2.9 mm: 5.8 mm does not fit this body. 2 holes do not fit the model and are not in the cost.",
+      "",
+    ]);
+    expect(events.filter(e => e.state === "done" && e.key.includes("cover")).at(-1)?.detail).toMatch(/^Costed from a model built from the drawing \(approximate\)\. Built as the picture shows it, with these assumed: Corners rounded at 14\.4 mm/);
   });
 });
