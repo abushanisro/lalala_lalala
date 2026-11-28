@@ -14,7 +14,7 @@ const PROJECT: Project = {
 
 const render = (project: Partial<Project> = {}, props: Partial<ProjectCardProps> = {}) =>
   renderToStaticMarkup(createElement(ProjectCard, {
-    project: { ...PROJECT, ...project }, statusBadge: 'Draft', actualCost: 'USD 5,644', savings: null, onEdit: () => undefined, onDelete: () => undefined, onOpen: () => undefined, ...props,
+    project: { ...PROJECT, ...project }, statusBadge: 'Draft', onEdit: () => undefined, onDelete: () => undefined, onOpen: () => undefined, ...props,
   }));
 
 describe('ProjectCard', () => {
@@ -30,16 +30,10 @@ describe('ProjectCard', () => {
     expect(render()).not.toContain('<img');
   });
 
-  it("stands the owner's initials in for a photo, and keeps every figure the table row held", () => {
+  it("stands the owner's initials in for a photo, and shows no description, location or figures", () => {
     const html = render();
     expect(html).toContain('>BF<');
-    for (const text of ['BOMs', '>5<', 'Items', '>21<', '10,000', 'USD 0.18', 'USD 5,644', 'Savings', 'Created', 'Nov 27, 2026']) expect(html).toContain(text);
-  });
-
-  it('offers Set up for a project with no target BOM cost, and the savings when there are some', () => {
-    expect(render({ targetBomCost: undefined, targetBomCostCurrency: undefined })).toContain('Set up');
-    expect(render({}, { savings: '12.5%' })).toContain('12.5%');
-    expect(render()).not.toContain('Set up');
+    for (const text of ['Drawing and CAD in', 'automotive', 'California', 'BOMs', 'Annual volume', 'Target BOM cost', 'Actual cost', 'Savings', 'Set up']) expect(html).not.toContain(text);
   });
 
   it('keeps the actions: the menu for the project', () => {

@@ -1,13 +1,18 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
-  cacheReadShare, completeTo, featureRows, historyTotals, modelName, resetDay, resetsIn, shareLabel, shareUsed, tokenCount, tokenShort, usageLevel, usd, usdLimit, wholePercent,
+  cacheReadShare, featureRows, historyTotals, resetDay, resetsIn, shareLabel, shareUsed, tokenCount, tokenShort, usageLevel, usd, usdLimit, wholePercent,
   type UsageLevel,
 } from '@/lib/ai/usage';
 import { useAiAccount, useAiUsage } from '@/lib/api/hooks/useAiUsage';
-import { useVaveProjects } from '@/lib/api/hooks/useVave';
+import { useCostAnalytics } from '@/lib/api/hooks/useCostAnalytics';
+import { useProjects } from '@/lib/api/hooks/useProjects';
+import { money, percent } from '@/lib/dashboard/cost-analytics';
+import { projectCosts, savingsFigure } from '@/lib/dashboard/project-costs';
 import { useAuth } from '@/lib/providers/auth';
 
 // ─── Org name from email domain ────────────────────────────────────────────────
@@ -33,20 +38,19 @@ const LEVEL_FILL: Record<UsageLevel, string> = {
   high: 'hsl(38 92% 50%)',
   critical: 'hsl(0 72% 51%)',
 };
-const LEVEL_TEXT: Record<UsageLevel, string> = { ok: 'hsl(140 60% 50%)', high: 'hsl(38 92% 50%)', critical: 'hsl(0 72% 51%)' };
 
 const calls = (n: number) => `${tokenCount(n)} ${n === 1 ? 'call' : 'calls'}`;
 const requests = (n: number) => `${tokenCount(n)} ${n === 1 ? 'request' : 'requests'}`;
 
-/** One figure of the Claude account, as a card of the Claude Console: what it is, the figure, and what it is of. */
-function AccountTile({ label, value, note, share = null }: { label: string; value: string; note: string; share?: number | null }) {
+/** One figure in a compact tile: what it is, the figure, and what it is of. */
+function AccountTile({ label, value, note, title, share = null }: { label: string; value: string; note: string; title?: string; share?: number | null }) {
   return (
-    <div className="space-y-1 border-b border-r border-border bg-muted/40 px-4 py-3 last:border-r-0 xl:border-b-0">
-      <p className="text-[9px] uppercase tracking-wider text-muted-foreground/50">{label}</p>
-      <p className="text-xl font-bold tabular-nums leading-none text-primary">{value}</p>
-      <p className="text-[10px] text-muted-foreground">{note}</p>
+    <div className="bg-card px-3 py-2" title={title}>
+      <p className="truncate text-[9px] uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className="mt-0.5 text-base font-semibold tabular-nums leading-tight text-foreground">{value}</p>
+      <p className="text-[10px] leading-snug text-muted-foreground">{note}</p>
       {share !== null && (
-        <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
+        <div className="mt-1 h-0.5 overflow-hidden rounded-full bg-muted">
           {/* A trace of spend is still drawn, so "some" never looks like "none". */}
           <div className="h-full rounded-full" style={{ width: `${share > 0 ? Math.max(share, 1.5) : 0}%`, background: LEVEL_FILL[usageLevel(share)] }} />
         </div>
@@ -54,6 +58,10 @@ function AccountTile({ label, value, note, share = null }: { label: string; valu
     </div>
   );
 }
+
+/** Four tiles in one box, split by hairlines. */
+const TILE_GRID = 'grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-4';
+const HEADING = 'mb-1.5 text-[9px] font-medium uppercase tracking-widest text-muted-foreground';
 
 // ─── Component ─────────────────────────────────────────────────────────────────
 
@@ -83,11 +91,13 @@ export function MithranAICreditsBar() {
   const claude = account?.configured ? account : null;
   const spendShare = claude?.month.limitUsd ? shareUsed(claude.month.spendUsd, claude.month.limitUsd) : null;
   const cacheShare = claude ? cacheReadShare(claude.week) : null;
-  const complete = claude ? completeTo(claude.asOf, new Date()) : null;
-  const { data: vaveRaw } = useVaveProjects();
-
-  const vaveProjects  = (vaveRaw as any[] | undefined) ?? [];
-  const totalSavingsL = vaveProjects.reduce((s: number, p: any) => s + Number(p.totalSavings ?? 0), 0) / 100_000;
+  // Cost savings as the dashboard reads them: read only while the panel is open, so the top bar adds no load to every page.
+  const analytics = useCostAnalytics({ enabled: expanded });
+  const projectList = useProjects({ limit: 100 }, { enabled: expanded });
+  const saving = analytics.data && projectList.data
+    ? savingsFigure(analytics.data, projectCosts(analytics.data, projectList.data.projects))
+    : null;
+  const savingMoney = (v: number) => money(v, analytics.data?.currency ?? 'USD', true);
 
   // ── Derived numbers ──────────────────────────────────────────────────────────
   const used      = usage?.organization.tokens ?? 0;
@@ -100,25 +110,26 @@ export function MithranAICreditsBar() {
   const ownShare  = usage ? shareUsed(usage.user.tokensEverywhere, usage.user.dailyLimit) : 0;
 
   return (
-    <div className="relative w-full" style={{ zIndex: 30 }}>
-      {/* ── Collapsed bar — full row is the click target ───────────────────────── */}
+    <Popover open={expanded} onOpenChange={setExpanded}>
+      {/* ── Collapsed: a chip in the top bar; the whole chip is the click target ── */}
+      <PopoverTrigger asChild>
       <button
-        onClick={() => setExpanded(v => !v)}
+        type="button"
         aria-expanded={expanded}
-        className="w-full flex items-center justify-between px-4 h-9 gap-6 border-b cursor-pointer bg-card border-border hover:bg-muted/30 transition-colors"
+        className="flex h-8 items-center gap-3 rounded-md px-2 cursor-pointer hover:bg-muted transition-colors"
       >
         {/* Brand */}
         <div className="flex items-center gap-2.5 shrink-0">
           <span className="text-[10px] font-bold tracking-[0.18em] uppercase text-primary">
             EMITHRAN AI
           </span>
-          <span className="text-[10px] text-muted-foreground/40">·</span>
-          <span className="text-[10px] text-muted-foreground">{orgName}</span>
+          <span className="hidden 2xl:inline text-[10px] text-muted-foreground/40">·</span>
+          <span className="hidden 2xl:inline text-[10px] text-muted-foreground">{orgName}</span>
         </div>
 
         {/* The Claude account's spend this month against its limit; until the server can read it, today's tokens against the daily allowance. */}
         {claude ? (
-          <div className="hidden md:flex items-center gap-2.5 flex-1 max-w-xs">
+          <div className="hidden lg:flex items-center gap-2.5 w-52">
             <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-muted">
               <div
                 className="h-full rounded-full transition-all duration-700"
@@ -130,7 +141,7 @@ export function MithranAICreditsBar() {
             </span>
           </div>
         ) : (
-          <div className="hidden md:flex items-center gap-2.5 flex-1 max-w-xs">
+          <div className="hidden lg:flex items-center gap-2.5 w-52">
             <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-muted">
               <div
                 className="h-full rounded-full transition-all duration-700"
@@ -148,168 +159,113 @@ export function MithranAICreditsBar() {
 
         {/* Right side */}
         <div className="flex items-center gap-3 shrink-0">
-          {totalSavingsL > 0 && (
-            <span className="hidden sm:block text-[10px] font-semibold tabular-nums text-green-500">
-              ${totalSavingsL.toFixed(1)}L identified
-            </span>
-          )}
           <span className="text-[10px] text-muted-foreground/50 select-none">
             {expanded ? '▴' : '▾'}
           </span>
         </div>
       </button>
+      </PopoverTrigger>
 
-      {/* ── Expanded dropdown ── */}
-      {expanded && (
-        <div
-          className="absolute left-0 right-0 top-full border-b border-border bg-card shadow-2xl"
-          style={{ zIndex: 30 }}
-        >
-          <div className="px-6 py-5">
-
-            {/* The Claude account, as the Claude Console shows it. Not shown at all while the server has no Admin API key to read it with
-                (GET /ai-account-totals answers configured: false), nor before the first answer. */}
-            {(claude !== null || accountError) && (
-              <section aria-label="Claude account" className="mb-5">
-                <p className="mb-3 text-[9px] uppercase tracking-widest text-muted-foreground/50">Claude account · every organization together</p>
-                {claude ? (
-                  <>
-                    <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-border xl:grid-cols-4">
-                      <AccountTile label="Spend this month" value={usd(claude.month.spendUsd)} share={spendShare}
-                        note={claude.month.limitUsd && spendShare !== null
-                          ? `${wholePercent(spendShare)} of ${usdLimit(claude.month.limitUsd)} limit · resets ${resetDay(claude.month.resetsAt)}`
-                          : `No spend limit known · resets ${resetDay(claude.month.resetsAt)}`} />
-                      <AccountTile label="Token volume" value={tokenShort(claude.week.tokens)} note={`last 7 days · ${requests(claude.week.requests)}`} />
-                      <AccountTile label="Prompt caching" value={cacheShare === null ? '—' : wholePercent(cacheShare)} note="of input tokens read from the cache · last 7 days" />
-                      <AccountTile label="Spend, last 7 days" value={usd(claude.week.spendUsd)} note={`${tokenCount(claude.week.outputTokens)} output tokens`} />
-                    </div>
-                    {claude.week.models.length > 0 && (
-                      <table className="mt-3 w-full text-[11px] tabular-nums">
-                        <caption className="sr-only">The last 7 days by model</caption>
-                        <thead>
-                          <tr className="text-left text-[9px] uppercase tracking-wider text-muted-foreground/50">
-                            <th scope="col" className="py-1 font-normal">Model · last 7 days</th>
-                            <th scope="col" className="py-1 text-right font-normal">Tokens</th>
-                            <th scope="col" className="py-1 text-right font-normal">Requests</th>
-                            <th scope="col" className="py-1 text-right font-normal">Spend</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {claude.week.models.map(model => (
-                            <tr key={model.model} className="border-t border-border">
-                              <th scope="row" className="py-1.5 text-left font-medium text-foreground">{modelName(model.model)}</th>
-                              <td className="py-1.5 text-right text-muted-foreground">{tokenCount(model.tokens)}</td>
-                              <td className="py-1.5 text-right text-muted-foreground">{tokenCount(model.requests)}</td>
-                              <td className="py-1.5 text-right text-foreground">{usd(model.spendUsd)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                    <p className="mt-3 text-[10px] text-muted-foreground/70">
-                      From Anthropic's own usage and cost reports for the whole account{complete ? `, complete to ${complete}` : ''}. They run up to a few hours behind, and show spend before credits.
-                    </p>
-                  </>
-                ) : (
-                  <p className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-[11px] text-muted-foreground">
-                    The Claude account's figures are not available right now. They are tried again every few minutes.
-                  </p>
-                )}
-              </section>
-            )}
-
-            {/* Today's tokens by feature */}
-            <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50 mb-3">
-              Tokens today by feature
-            </p>
-            {usage ? (
-              <div className={`grid grid-cols-2 ${features.length > 3 ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-0 border border-border rounded-lg overflow-hidden`}>
-                {features.map(({ feature, label, tokens, calls: featureCalls, share: featureShare }, i) => (
-                  <div
-                    key={feature}
-                    className={`px-4 py-3 space-y-1 bg-muted/40 ${i < features.length - 1 ? 'border-r border-border' : ''} ${features.length % 2 === 1 && i === features.length - 1 ? 'col-span-2 md:col-span-1' : ''}`}
-                  >
-                    <p className="text-[9px] uppercase tracking-wider text-muted-foreground/50">{label}</p>
-                    <p className="text-xl font-bold tabular-nums leading-none text-primary">
-                      {tokenCount(tokens)}
-                      <span className="text-[10px] font-normal text-muted-foreground ml-1">tokens</span>
-                    </p>
-                    <p className="text-[10px] text-muted-foreground">{calls(featureCalls)}</p>
-
-                    {/* Mini bar showing this feature's share of today */}
-                    {used > 0 && (
-                      <div className="h-1 rounded-full mt-1 overflow-hidden bg-muted">
-                        <div
-                          className="h-full rounded-full"
-                          style={{ width: `${Math.round(featureShare)}%`, background: 'hsl(var(--primary) / 0.6)' }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                ))}
+      {/* ── Expanded: drops down under the chip ── */}
+      <PopoverContent
+        align="end"
+        sideOffset={6}
+        className="w-[min(36rem,calc(100vw-1rem))] max-h-[calc(100vh-5rem)] space-y-3 overflow-y-auto rounded-lg border-border bg-card p-3 shadow-xl"
+      >
+        {/* The Claude account, as the Claude Console shows it. Not shown at all while the server has no Admin API key to read it with
+            (GET /ai-account-totals answers configured: false), nor before the first answer. */}
+        {(claude !== null || accountError) && (
+          <section aria-label="Claude account">
+            <p className={HEADING}>Claude account · every organization</p>
+            {claude ? (
+              <div className={TILE_GRID}>
+                <AccountTile label="Spend this month" value={usd(claude.month.spendUsd)} share={spendShare}
+                  note={claude.month.limitUsd && spendShare !== null
+                    ? `${wholePercent(spendShare)} of ${usdLimit(claude.month.limitUsd)} · resets ${resetDay(claude.month.resetsAt)}`
+                    : `No limit known · resets ${resetDay(claude.month.resetsAt)}`} />
+                <AccountTile label="Tokens, 7 days" value={tokenShort(claude.week.tokens)} note={requests(claude.week.requests)} />
+                <AccountTile label="Prompt caching" value={cacheShare === null ? '—' : wholePercent(cacheShare)} note="input read from cache · 7 days" />
+                <AccountTile label="Spend, 7 days" value={usd(claude.week.spendUsd)} note={`${tokenShort(claude.week.outputTokens)} output tokens`} />
               </div>
             ) : (
-              <p className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-[11px] text-muted-foreground">
-                {isError ? 'Token usage could not be read. It is tried again every few seconds.' : 'Reading token usage…'}
+              <p className="rounded-md border border-border px-3 py-2 text-[11px] text-muted-foreground">
+                The Claude account's figures are not available right now. They are tried again every few minutes.
               </p>
             )}
+          </section>
+        )}
 
-            {/* Summary strip */}
-            <div className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-              <div className="space-y-0.5">
-                <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50">Used today</p>
-                <p className="text-base font-bold tabular-nums">
-                  {usage ? tokenCount(used) : '—'}
-                  <span className="text-[10px] font-normal text-muted-foreground ml-1">tokens{usage ? ` · ${shareLabel(share)}` : ''}</span>
-                </p>
-                {usage && (
-                  <p className="text-[10px] tabular-nums text-muted-foreground">
-                    {tokenCount(usage.organization.inputTokens)} in · {tokenCount(usage.organization.outputTokens)} out · {calls(usage.organization.calls)}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50">Remaining today</p>
-                <p className="text-base font-bold tabular-nums" style={{ color: LEVEL_TEXT[level] }}>
-                  {usage ? tokenCount(remaining) : '—'}
-                  <span className="text-[10px] font-normal text-muted-foreground ml-1">tokens</span>
-                </p>
-                {usage && <p className="text-[10px] text-muted-foreground">Starts again {resetsIn(usage.resetsAt, new Date())} (00:00 UTC)</p>}
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50">Your own today</p>
-                <p className="text-base font-bold tabular-nums">
-                  {usage ? tokenCount(usage.user.tokensEverywhere) : '—'}
-                  <span className="text-[10px] font-normal text-muted-foreground ml-1">
-                    {usage ? `of ${tokenShort(usage.user.dailyLimit)} · ${shareLabel(ownShare)}` : 'tokens'}
-                  </span>
-                </p>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50">Last 30 days</p>
-                <p className="text-base font-bold tabular-nums">
-                  {month ? tokenCount(month.tokens) : '—'}
-                  <span className="text-[10px] font-normal text-muted-foreground ml-1">tokens{month ? ` · ${calls(month.calls)}` : ''}</span>
-                </p>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50">Cost Savings</p>
-                <p className="text-base font-bold tabular-nums" style={{ color: 'hsl(140 60% 50%)' }}>
-                  {totalSavingsL > 0 ? `$${totalSavingsL.toFixed(1)}L` : '—'}
-                </p>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-[9px] uppercase tracking-widest text-muted-foreground/50">Organisation</p>
-                <p className="text-base font-bold">{orgName}</p>
-              </div>
-            </div>
-
-            <p className="mt-4 text-[10px] text-muted-foreground/70">
-              Counted from the usage the Claude API reports for each call, input and output together. Updated after every AI answer.
-            </p>
+        {/* Today, the organization's and your own */}
+        <section aria-label="Tokens">
+          <p className={HEADING}>Tokens{user ? ` · ${orgName}` : ''}</p>
+          <div className={TILE_GRID}>
+            <AccountTile label="Used today" value={usage ? tokenCount(used) : '—'} share={usage ? share : null}
+              note={usage ? `${shareLabel(share)} of ${tokenShort(limit)} · ${calls(usage.organization.calls)}` : 'tokens'}
+              {...(usage && { title: `${tokenCount(usage.organization.inputTokens)} in · ${tokenCount(usage.organization.outputTokens)} out` })} />
+            <AccountTile label="Remaining today" value={usage ? tokenCount(remaining) : '—'}
+              note={usage ? `resets ${resetsIn(usage.resetsAt, new Date())}` : 'tokens'} title="The daily allowance starts again at 00:00 UTC" />
+            <AccountTile label="Your own today" value={usage ? tokenCount(usage.user.tokensEverywhere) : '—'} share={usage ? ownShare : null}
+              note={usage ? `${shareLabel(ownShare)} of ${tokenShort(usage.user.dailyLimit)}` : 'tokens'} />
+            <AccountTile label="Last 30 days" value={month ? tokenCount(month.tokens) : '—'} note={month ? calls(month.calls) : 'tokens'} />
           </div>
-        </div>
-      )}
-    </div>
+        </section>
+
+        {/* Today's tokens by feature, one line each */}
+        <section aria-label="Tokens today by feature">
+          <p className={HEADING}>Today by feature</p>
+          {usage ? (
+            <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
+              {features.map(({ feature, label, tokens, calls: featureCalls, share: featureShare }) => (
+                <li key={feature} className="flex items-center gap-3 px-3 py-1.5 text-[11px]">
+                  <span className="w-28 shrink-0 text-foreground sm:w-40">{label}</span>
+                  <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+                    <span className="block h-full rounded-full bg-primary/60" style={{ width: `${used > 0 ? Math.round(featureShare) : 0}%` }} />
+                  </span>
+                  <span className="w-16 shrink-0 text-right tabular-nums text-foreground">{tokenCount(tokens)}</span>
+                  <span className="w-14 shrink-0 text-right tabular-nums text-muted-foreground">{calls(featureCalls)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="rounded-md border border-border px-3 py-2 text-[11px] text-muted-foreground">
+              {isError ? 'Token usage could not be read. It is tried again every few seconds.' : 'Reading token usage…'}
+            </p>
+          )}
+        </section>
+
+        {/* Cost savings, as the dashboard's Cost Savings tile reads them */}
+        <section aria-label="Cost savings" className="flex items-center gap-3 rounded-md border border-border px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-[9px] uppercase tracking-wider text-muted-foreground">Cost savings</p>
+            {saving?.kind === 'target' ? (
+              <p className="text-[11px] text-muted-foreground">
+                <span className={`mr-1.5 text-base font-semibold tabular-nums ${saving.amount >= 0 ? 'text-success' : 'text-destructive'}`}>
+                  {saving.amount >= 0 ? '+' : '−'}{savingMoney(Math.abs(saving.amount))}
+                </span>
+                {saving.share != null && `${percent(Math.abs(saving.share), 1)} ${saving.amount >= 0 ? 'under' : 'over'} target · `}
+                {saving.projects} {saving.projects === 1 ? 'project' : 'projects'}
+              </p>
+            ) : saving?.kind === 'ask' ? (
+              <p className="text-[11px] text-muted-foreground">
+                <span className="mr-1.5 text-base font-semibold tabular-nums text-success">{savingMoney(saving.amount)}</span>
+                a year, ask prices above should-cost · {saving.parts} {saving.parts === 1 ? 'part' : 'parts'}
+              </p>
+            ) : saving?.kind === 'none' ? (
+              <p className="text-[11px] text-muted-foreground">
+                <span className="mr-1.5 text-base font-semibold text-muted-foreground">Not set</span>
+                Should-cost {savingMoney(saving.shouldCost)} a set. Add a target or ask prices.
+              </p>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                {analytics.isError || projectList.isError ? 'Cost savings could not be read.' : 'Reading cost savings…'}
+              </p>
+            )}
+          </div>
+          <Link href="/" onClick={() => { setExpanded(false); }} className="shrink-0 text-[11px] font-medium text-primary hover:underline">
+            Dashboard
+          </Link>
+        </section>
+      </PopoverContent>
+    </Popover>
   );
 }

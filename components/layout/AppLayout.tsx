@@ -139,6 +139,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                   </div>
 
                   <div className="flex items-center gap-1.5">
+                    <MithranAICreditsBar />
                     <CommandSearch />
                     <SessionCountdown />
                     <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground relative">
@@ -199,7 +200,6 @@ export function AppLayout({ children }: AppLayoutProps) {
                     </DropdownMenu>
                   </div>
                 </header>
-                <MithranAICreditsBar />
                 <main className="flex-1 min-w-0 p-4 sm:p-8 overflow-auto overflow-x-hidden">
                   {children}
                 </main>

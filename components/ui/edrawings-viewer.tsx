@@ -4226,7 +4226,8 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
             </svg>
           </div>
 
-          <div className="absolute top-4 left-4 bg-[#3f3f3f]/90 backdrop-blur-xs border border-[#555555] rounded-lg px-2 py-1">
+          {/* The file's name, out of the way in the bottom-right corner (beside the Properties panel when it is open). */}
+          <div className={`pointer-events-none absolute bottom-4 bg-[#3f3f3f]/90 backdrop-blur-xs border border-[#555555] rounded-lg px-2 py-1 transition-[right] duration-300 ${showSidebar ? 'right-[17rem]' : 'right-4'}`}>
             <p className="text-[10px] text-white font-medium">{fileName}</p>
           </div>
 

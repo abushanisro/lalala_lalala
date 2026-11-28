@@ -13,20 +13,14 @@ export interface ProjectCardProps {
   /** The owner's photo. Only the signed-in user's own is available (a photo is signed for its owner alone); others show initials. */
   ownerAvatarUrl?: string | undefined;
   statusBadge: React.ReactNode;
-  /** Already formatted, in the project's currency. */
-  actualCost: string;
-  /** Already formatted ("12.5%"); null when there is nothing to compare with. */
-  savings: string | null;
   onEdit: () => void;
   onDelete: () => void;
   onOpen: () => void;
 }
 
-/** One project as a card: its picture, who owns it and when it was last edited, and the figures the table row held. */
-export function ProjectCard({ project, ownerAvatarUrl, statusBadge, actualCost, savings, onEdit, onDelete, onOpen }: ProjectCardProps) {
+/** One project as a card: its picture, who owns it and when it was last edited. */
+export function ProjectCard({ project, ownerAvatarUrl, statusBadge, onEdit, onDelete, onOpen }: ProjectCardProps) {
   const href = `/projects/${project.id}`;
-  const location = [project.city, project.state, project.country].filter(Boolean).join(', ');
-  const meta = [project.industry?.replace('-', ' '), location].filter(Boolean).join(' · ');
 
   return (
     <article className="group flex flex-col gap-3">
@@ -73,37 +67,6 @@ export function ProjectCard({ project, ownerAvatarUrl, statusBadge, actualCost, 
           </p>
         </div>
       </div>
-
-      {(Boolean(project.description) || meta !== '') && (
-        <div className="space-y-0.5 text-sm text-muted-foreground">
-          {project.description && <p className="line-clamp-1">{project.description}</p>}
-          {meta && <p className="truncate text-xs capitalize" title={location}>{meta}</p>}
-        </div>
-      )}
-
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t pt-3 text-xs">
-        <Fact label="BOMs" value={String(project.bomCount ?? 0)} />
-        <Fact label="Items" value={String(project.bomItemCount ?? 0)} />
-        <Fact label="Annual volume" value={project.estimatedAnnualVolume ? project.estimatedAnnualVolume.toLocaleString() : '-'} />
-        <Fact
-          label="Target BOM cost"
-          value={project.targetBomCost && project.targetBomCostCurrency
-            ? `${project.targetBomCostCurrency} ${project.targetBomCost.toLocaleString()}`
-            : <Button variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={onEdit}>Set up</Button>}
-        />
-        <Fact label="Actual cost" value={actualCost} />
-        <Fact label="Savings" value={savings ?? '—'} valueClassName={savings ? 'text-success' : undefined} />
-        <Fact label="Created" value={format(new Date(project.createdAt), 'MMM d, yyyy')} />
-      </dl>
     </article>
-  );
-}
-
-function Fact({ label, value, valueClassName }: { label: string; value: React.ReactNode; valueClassName?: string | undefined }) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className={`font-medium tabular-nums ${valueClassName ?? 'text-foreground'}`}>{value}</dd>
-    </div>
   );
 }

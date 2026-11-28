@@ -74,14 +74,14 @@ export default function NewPage() {
   const firstName = profile?.displayName?.trim().split(/\s+/)[0];
   const projects = projectsData?.projects ?? [];
   // A conversation is open (it is kept outside the page, lib/intake/draft.ts): the page is then the conversation alone, like a chat
-  // page. It fills the screen below the header and the credits bar (5.75rem), over the layout's padding, and scrolls inside itself, so
+  // page. It fills the screen below the header (3.5rem), over the layout's padding, and scrolls inside itself, so
   // the prompt stays at the foot. The box is the same one in both, so what is typed and being built carries across.
   const chatting = useSyncExternalStore(intakeDraft.subscribe, () => intakeDraft.get().thread.length > 0, () => false);
 
   return (
-    // The start: at least as tall as the screen below the header and the credits bar, less the layout's padding, so the backdrop reaches
+    // The start: at least as tall as the screen below the header, less the layout's padding, so the backdrop reaches
     // the foot of the screen when there are few projects.
-    <div className={chatting ? 'relative isolate -m-4 h-[calc(100dvh-5.75rem)] animate-fade-in sm:-m-8' : 'relative isolate min-h-[calc(100dvh-7.75rem)] space-y-8 animate-fade-in sm:min-h-[calc(100dvh-9.75rem)]'}>
+    <div className={chatting ? 'relative isolate -m-4 h-[calc(100dvh-3.5rem)] animate-fade-in sm:-m-8' : 'relative isolate min-h-[calc(100dvh-5.5rem)] space-y-8 animate-fade-in sm:min-h-[calc(100dvh-7.5rem)]'}>
       <div className={chatting ? 'h-full' : 'pb-8 pt-6 sm:pb-12 sm:pt-12'}>
         <IntakeBox title={<>What do you want to <span className="text-primary">cost</span>{firstName ? `, ${firstName}` : ''}?</>} />
       </div>

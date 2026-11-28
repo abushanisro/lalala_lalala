@@ -1,7 +1,6 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 
@@ -32,7 +31,7 @@ import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib
 import {
   carriesFiles, costable, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
-import { bomPath, partPath, runIntake, type IntakeResult } from '@/lib/intake/run';
+import { runIntake } from '@/lib/intake/run';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
 import { shownPart, workspaceParts } from '@/lib/workspace/workspace';
 
@@ -367,14 +366,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
               </ChatMenu>
             )}
           </div>
-          <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5 rounded-full" disabled={working}
-            title={working ? 'Stop this chat first' : 'Start a new chat. This one stays in the list.'} onClick={reset}>
-            <Plus className="h-4 w-4" /> New chat
-          </Button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
-            <Conversation thread={thread} onAnswer={answer} onClear={reset} />
+            <Conversation thread={thread} onAnswer={answer} />
             {planCard}
             <div ref={foot} />
           </div>
@@ -382,10 +377,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         <div className="mx-auto w-full max-w-3xl shrink-0 space-y-2 px-4 pb-4">
           {prompt}
           {notices}
-          <div className="flex items-center justify-between gap-3 px-2 text-xs text-muted-foreground">
-            <p>Every cost comes from the cost engines, never from the AI's words.</p>
-            {thread.at(-1)?.kind !== 'result' && <button type="button" className="shrink-0 font-medium hover:text-foreground disabled:opacity-50" disabled={working} onClick={reset}>Start over</button>}
-          </div>
+          {thread.at(-1)?.kind !== 'result' && (
+            <div className="flex justify-end px-2 text-xs text-muted-foreground">
+              <button type="button" className="font-medium hover:text-foreground disabled:opacity-50" disabled={working} onClick={reset}>Start over</button>
+            </div>
+          )}
         </div>
       </section>
     );
@@ -412,24 +408,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   );
 }
 
-/** Where to go from what was made: the part's Manufacturing Intelligence page, its BOM, or another start. Null: nothing was made. */
-function ResultActions({ result, onAnother }: { result: IntakeResult | null; onAnother: () => void }) {
-  const part = result && partPath(result);
-  return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-      {part && <Button asChild><Link href={part}>Open Manufacturing Intelligence</Link></Button>}
-      {result && <Button asChild variant={part ? 'outline' : 'default'}><Link href={bomPath(result)}>Open the BOM</Link></Button>}
-      <Button variant="outline" onClick={onAnother}>Start another</Button>
-      {result && <p className="text-sm text-muted-foreground">{result.parts.filter(p => p.costed).length} of {result.parts.length} parts costed.</p>}
-    </div>
-  );
-}
-
 /**
  * The conversation: what the person sent, what the build did and said, its questions, and what it made. It is written straight on
  * the page, not in a box: the person's words in a tinted bubble on the right, the rest down the left; the newest is at the foot.
  */
-function Conversation({ thread, onAnswer, onClear }: { thread: Entry[]; onAnswer: (id: number, answer: Answer) => Promise<string | null>; onClear: () => void }) {
+function Conversation({ thread, onAnswer }: { thread: Entry[]; onAnswer: (id: number, answer: Answer) => Promise<string | null> }) {
   return (
     <div aria-label="Conversation" className="space-y-5">
       {thread.map(entry => {
@@ -453,7 +436,7 @@ function Conversation({ thread, onAnswer, onClear }: { thread: Entry[]; onAnswer
         if (entry.kind === 'step') return <Line key={entry.id} state={entry.state} title={entry.title} detail={entry.detail} />;
         if (entry.kind === 'say') return <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
         if (entry.kind === 'question') return <QuestionCard key={entry.id} entry={entry} onAnswer={given => onAnswer(entry.id, given)} />;
-        return <ResultActions key={entry.id} result={entry.result} onAnother={onClear} />;
+        return null;
       })}
     </div>
   );

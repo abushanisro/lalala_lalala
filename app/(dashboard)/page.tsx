@@ -25,6 +25,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useProjects, useVendors, useRawMaterials, useMHRRecords, useLHRCount } from '@/lib/api/hooks';
 import { useCostAnalytics } from '@/lib/api/hooks/useCostAnalytics';
 import { formatProjectMoney, projectCostCurrency, projectSavings, summarizeProjectCosts } from '@/lib/costing/project-costs';
+import { money, percent } from '@/lib/dashboard/cost-analytics';
+import { projectCosts } from '@/lib/dashboard/project-costs';
 
 // Lazy load heavy chart components
 const CostChart = dynamic(() => import('@/components/features/dashboard/charts').then(mod => ({ default: mod.CostChart })), {
@@ -53,6 +55,16 @@ const CostSavingsChart = dynamic(() => import('@/components/features/dashboard/c
 });
 
 const CostAnalyticsSection = dynamic(() => import('@/components/features/dashboard/cost-analytics').then(mod => ({ default: mod.CostAnalyticsSection })), {
+  loading: () => <ChartSkeleton />,
+  ssr: false,
+});
+
+const ProjectCostPanel = dynamic(() => import('@/components/features/dashboard/project-cost-panels').then(mod => ({ default: mod.ProjectCostPanel })), {
+  loading: () => <ChartSkeleton />,
+  ssr: false,
+});
+
+const ProjectSavingsPanel = dynamic(() => import('@/components/features/dashboard/project-cost-panels').then(mod => ({ default: mod.ProjectSavingsPanel })), {
   loading: () => <ChartSkeleton />,
   ssr: false,
 });
@@ -175,6 +187,11 @@ export default function DashboardPage() {
   const { target: totalTarget, actual: totalActual, savings, savingsPercent } = summarizeProjectCosts(projects);
   const savingsLabel = savingsPercent == null ? '—' : `${savingsPercent.toFixed(1)}%`;
   const totalBomItems = projects.reduce((sum, p) => sum + (Number(p.bomItemCount) || 0), 0);
+  // Per-project should-cost from the saved cost records (the analytics endpoint), so a project shows its cost even while
+  // one part's cached total is out of date; the cached project totals above are the fallback when analytics cannot load.
+  const analytics = costAnalytics.data;
+  const projectCost = analytics ? projectCosts(analytics, projects) : null;
+  const analyticsMoney = (v: number | null) => money(v, analytics?.currency ?? 'USD', true);
 
   // System efficiency — reflects how thoroughly the manufacturing data is populated.
   // Components:
@@ -182,10 +199,14 @@ export default function DashboardPage() {
   //   30% Resource readiness — vendors + raw materials + MHR + LHR data present (max 30)
   //   30% Project maturity   — draft=0.1, active=0.6, completed=1.0 weighted average
   const totalBomItemsForEff = totalBomItems; // already computed above
-  const itemsWithCost = projects.reduce((s, p) => s + Math.min(Number(p.bomItemCount) || 0, (Number(p.actualCost) || 0) > 0 ? Number(p.bomItemCount) : 0), 0);
-  const costCoverage = totalBomItemsForEff > 0
-    ? Math.min(100, (itemsWithCost / totalBomItemsForEff) * 100) * 0.4
-    : (totalBomItemsForEff === 0 && projects.length > 0 ? 0 : 0);
+  // Costed items: from the analytics coverage (parts with saved cost records) when it has loaded.
+  const itemsWithCost = analytics
+    ? analytics.coverage.costed
+    : projects.reduce((s, p) => s + Math.min(Number(p.bomItemCount) || 0, (Number(p.actualCost) || 0) > 0 ? Number(p.bomItemCount) : 0), 0);
+  const itemsForCoverage = analytics ? analytics.coverage.parts : totalBomItemsForEff;
+  const costCoverage = itemsForCoverage > 0
+    ? Math.min(100, (itemsWithCost / itemsForCoverage) * 100) * 0.4
+    : 0;
 
   const resourceScore = Math.min(30,
     (vendors.length > 0 ? 8 : 0) +
@@ -341,13 +362,41 @@ export default function DashboardPage() {
               <p className="text-sm font-medium text-muted-foreground">Cost Savings</p>
               <PiggyBank className="h-4 w-4 text-muted-foreground" />
             </div>
-            <div className="mt-3 flex items-baseline gap-2">
-              <p className="text-3xl font-bold tabular-nums tracking-tight text-success">
-                {savings != null && savings >= 0 ? '+' : ''}{formatProjectMoney(savings)}
-              </p>
-              <p className="text-sm font-medium tabular-nums text-success">{savingsLabel}</p>
-            </div>
-            <p className="mt-3 text-xs text-muted-foreground">Target vs Actual BOM Cost</p>
+            {analytics && projectCost ? (
+              projectCost.gap != null ? (
+                <>
+                  <div className="mt-3 flex items-baseline gap-2">
+                    <p className={`text-3xl font-bold tabular-nums tracking-tight ${projectCost.gap >= 0 ? 'text-success' : 'text-destructive'}`}>
+                      {projectCost.gap >= 0 ? '+' : '−'}{analyticsMoney(Math.abs(projectCost.gap))}
+                    </p>
+                    <p className={`text-sm font-medium tabular-nums ${projectCost.gap >= 0 ? 'text-success' : 'text-destructive'}`}>{percent(projectCost.gapShare, 1)}</p>
+                  </div>
+                  <p className="mt-3 text-xs text-muted-foreground">Target BOM cost less should-cost, {projectCost.targeted} {projectCost.targeted === 1 ? 'project' : 'projects'}</p>
+                </>
+              ) : analytics.savings.parts > 0 ? (
+                <>
+                  <p className="mt-3 text-3xl font-bold tabular-nums tracking-tight text-success">{analyticsMoney(analytics.savings.opportunityAnnual)}</p>
+                  <p className="mt-3 text-xs text-muted-foreground">A year, ask prices above should-cost ({analytics.savings.partsAboveShouldCost} parts)</p>
+                </>
+              ) : (
+                <>
+                  <p className="mt-3 text-3xl font-semibold tracking-tight text-muted-foreground">Not set</p>
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Should-cost {analyticsMoney(projectCost.shouldCost)} a set. Add a project target or ask prices to see savings.
+                  </p>
+                </>
+              )
+            ) : (
+              <>
+                <div className="mt-3 flex items-baseline gap-2">
+                  <p className="text-3xl font-bold tabular-nums tracking-tight text-success">
+                    {savings != null && savings >= 0 ? '+' : ''}{formatProjectMoney(savings)}
+                  </p>
+                  <p className="text-sm font-medium tabular-nums text-success">{savingsLabel}</p>
+                </div>
+                <p className="mt-3 text-xs text-muted-foreground">Target vs Actual BOM Cost</p>
+              </>
+            )}
         </div>
       </div>
       </Card>
@@ -381,9 +430,13 @@ export default function DashboardPage() {
 
           <TabsContent value="cost" className="mt-0 p-6">
             <p className="mb-4 text-sm text-muted-foreground">
-              Target BOM cost vs actual BOM cost derived from process-planned items
+              Should-cost of each project from its parts' saved cost records{analytics ? ` (${analytics.currency})` : ''}, against its target BOM cost
             </p>
-              {projects.length > 0 ? (
+              {costAnalytics.isPending && projects.length > 0 ? (
+                <ChartSkeleton />
+              ) : analytics && projectCost && projects.length > 0 ? (
+                <ProjectCostPanel a={analytics} summary={projectCost} />
+              ) : projects.length > 0 ? (
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 divide-y rounded-lg border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
                     <div className="p-4">
@@ -432,8 +485,10 @@ export default function DashboardPage() {
           </TabsContent>
 
           <TabsContent value="savings" className="mt-0 p-6">
-            <p className="mb-4 text-sm text-muted-foreground">Target BOM cost vs actual BOM cost, by project</p>
-            <CostSavingsChart projects={projectsForCharts} />
+            <p className="mb-4 text-sm text-muted-foreground">Where cost can come out: the gap to each project's target, and to the prices suppliers ask</p>
+            {analytics && projectCost
+              ? <ProjectSavingsPanel a={analytics} summary={projectCost} />
+              : <CostSavingsChart projects={projectsForCharts} />}
           </TabsContent>
 
           <TabsContent value="modules" className="mt-0 p-6">
@@ -442,7 +497,9 @@ export default function DashboardPage() {
               <div className="flex items-center gap-2">
                 <Badge variant="secondary">{manufacturingModules.length} Active Modules</Badge>
                 <Badge variant="outline">
-                  {totalTarget == null ? '—' : `${(totalTarget / 1000).toFixed(0)}K`} Portfolio Value
+                  {projectCost
+                    ? `${analyticsMoney(projectCost.target ?? projectCost.shouldCost)} ${projectCost.target != null ? 'Target' : 'Should-cost'} Portfolio`
+                    : `${totalTarget == null ? '—' : `${(totalTarget / 1000).toFixed(0)}K`} Portfolio Value`}
                 </Badge>
               </div>
             </div>
@@ -450,7 +507,13 @@ export default function DashboardPage() {
           </TabsContent>
         </Tabs>
 
-        {projectsForCharts.length < projects.length && (
+        {projectCost ? (
+          projectCost.targetUnconverted > 0 && (
+            <p className="border-t border-border px-6 py-3 text-xs text-muted-foreground">
+              {projectCost.targetUnconverted} project {projectCost.targetUnconverted === 1 ? 'target is' : 'targets are'} in a currency with no exchange rate on file, so left out of the gap.
+            </p>
+          )
+        ) : projectsForCharts.length < projects.length && (
           <p className="border-t border-border px-6 py-3 text-xs text-muted-foreground">Cost charts exclude projects with unresolved costs or non-comparable currencies.</p>
         )}
       </Card>

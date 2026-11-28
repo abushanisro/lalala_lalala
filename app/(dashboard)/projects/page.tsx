@@ -704,23 +704,17 @@ export default function Projects() {
             </div>
                   ) : (
             <div className="grid gap-x-6 gap-y-8 p-6 sm:grid-cols-2 xl:grid-cols-3">
-              {projects.map((project) => {
-                const target = project.targetBomCost ?? 0;
-                const saved = projectSavings(project);
-                return (
+              {projects.map((project) => (
                   <ProjectCard
                     key={project.id}
                     project={project}
                     ownerAvatarUrl={project.ownerId && project.ownerId === profile?.userId ? (profile.avatarUrl ?? undefined) : undefined}
                     statusBadge={renderStatusBadge(project.status)}
-                    actualCost={formatProjectMoney(project.actualCost, projectCostCurrency(project))}
-                    savings={target > 0 && saved != null ? `${(saved / target * 100).toFixed(1)}%` : null}
                     onOpen={() => { router.push(`/projects/${project.id}`); }}
                     onEdit={() => { handleEditOpen(project); }}
                     onDelete={() => { setProjectToDelete(project); setDeleteOpen(true); }}
                   />
-                );
-              })}
+              ))}
             </div>
                   )}
                 </TabsContent>
