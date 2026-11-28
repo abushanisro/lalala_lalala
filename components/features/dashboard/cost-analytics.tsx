@@ -23,7 +23,7 @@ import { AXIS_TICK, TOOLTIP_STYLE } from './charts';
 import type { ReactNode } from 'react';
 
 // The workspace's chart colours, in the order that keeps neighbours apart for colour-blind readers; every mark also carries its value in text.
-const ELEMENT_COLOUR: Record<CostElement, string> = {
+export const ELEMENT_COLOUR: Record<CostElement, string> = {
   rawMaterial: 'hsl(var(--chart-4))',
   process: 'hsl(var(--chart-1))',
   tooling: 'hsl(var(--chart-3))',
@@ -104,7 +104,7 @@ export function CostAnalyticsSection({ data, isLoading, isError, now }: Props) {
   const converted = Object.entries(a.fxRates).map(([from, rate]) => `1 ${from} = ${money(rate, a.currency)}`).join(', ');
 
   return (
-    <section aria-label="Should-cost analytics" className="space-y-6">
+    <section id="should-cost-analytics" aria-label="Should-cost analytics" className="scroll-mt-20 space-y-6">
       <Card className="rounded-xl shadow-sm">
         <CardHeader className="border-b border-border p-6 pb-4">
           <CardTitle className="text-lg font-semibold">Should-cost analytics</CardTitle>
@@ -267,20 +267,20 @@ export function CostAnalyticsSection({ data, isLoading, isError, now }: Props) {
   );
 }
 
-function Tile({ icon: Icon, label, value, note, tone }: { icon: typeof Coins; label: string; value: string; note: string; tone?: 'success' }) {
+export function Tile({ icon: Icon, label, value, note, tone }: { icon: typeof Coins; label: string; value: string; note: string; tone?: 'success' | 'destructive' | 'muted' | undefined }) {
   return (
     <div className="bg-card p-6">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm font-medium text-muted-foreground">{label}</p>
         <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
       </div>
-      <p className={`mt-3 text-2xl font-semibold tabular-nums tracking-tight ${tone === 'success' ? 'text-success' : 'text-primary'}`}>{value}</p>
+      <p className={`mt-3 text-2xl font-semibold tabular-nums tracking-tight ${tone === 'success' ? 'text-success' : tone === 'destructive' ? 'text-destructive' : tone === 'muted' ? 'text-muted-foreground' : 'text-primary'}`}>{value}</p>
       <p className="mt-2 text-xs text-muted-foreground">{note}</p>
     </div>
   );
 }
 
-const Swatch = ({ colour }: { colour: string }) => <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: colour }} aria-hidden="true" />;
+export const Swatch = ({ colour }: { colour: string }) => <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: colour }} aria-hidden="true" />;
 
 /** A chart with its title and the question it answers. With `missing`, it says what data is not there, and where to enter it. */
 function ChartCard({ title, question, missing, legend, className, children }: {
@@ -308,10 +308,10 @@ function ChartCard({ title, question, missing, legend, className, children }: {
   );
 }
 
-interface BarRow { key: string; name: string; note?: string; value: number; label: string; detail?: string; title: string; colour?: string }
+export interface BarRow { key: string; name: string; note?: string; value: number; label: string; detail?: string; title: string; colour?: string }
 
 /** One bar a row, under its whole name: a name is never cut short, it wraps. The value and one detail stand at the right. */
-function BarList({ rows, max }: { rows: BarRow[]; max?: number }) {
+export function BarList({ rows, max }: { rows: BarRow[]; max?: number }) {
   const scale = max ?? Math.max(...rows.map(row => row.value), 0);
   return (
     <ul className="space-y-3.5">
