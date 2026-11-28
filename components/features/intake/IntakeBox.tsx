@@ -8,10 +8,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, FileText, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Plus, Square, Upload, X } from '@/components/ui/icons';
+import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, FileText, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Pencil, Plus, Square, Upload, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { drawingReadingsApi, type DrawingReading } from '@/lib/api/drawing-readings';
+import { drawingReadingsApi } from '@/lib/api/drawing-readings';
 import { useFactories } from '@/lib/api/hooks/useFx';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
 import { rawMaterialsListQuery, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
@@ -19,7 +19,7 @@ import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-
 import { processGroupOptionsFrom } from '@/lib/features/process-group';
 import { useDictation } from '@/lib/hooks/useDictation';
 import { intakeApi } from '@/lib/intake/api';
-import { answerQuestion, askQuestion, startBuild, stopBuild, type BuildDeps } from '@/lib/intake/build';
+import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, type BuildDeps } from '@/lib/intake/build';
 import type { Answer, Entry, Option } from '@/lib/intake/conversation';
 import { withDictation } from '@/lib/intake/dictation';
 import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
@@ -27,16 +27,12 @@ import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_
 import { pastedNames, pasteIsOfFiles } from '@/lib/intake/paste';
 import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
 import {
-  carriesFiles, costable, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart,
+  carriesFiles, costable, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
-import { bomPath, partPath, runIntake, type IntakeEvent, type IntakeResult } from '@/lib/intake/run';
+import { bomPath, partPath, runIntake, type IntakeResult } from '@/lib/intake/run';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
 
 import { ChatMenu, ChatTitleEdit } from './ChatMenu';
-
-type Phase = 'compose' | 'reading' | 'plan' | 'creating' | 'done';
-/** What became of one dropped drawing: being read, read, not a drawing of a part, or not readable (with the server's reason). */
-type Read = { state: 'reading' } | { state: 'read'; reading: DrawingReading } | { state: 'failed'; why: string };
 
 const SELECT = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground disabled:opacity-60';
 /**
@@ -69,22 +65,24 @@ const modeNow = () => intakeModeFrom(modeChoice.now());
 // The draft's setters are the store's own, so what is typed and added outlives the page (lib/intake/draft.ts).
 const { setNote, setFiles } = intakeDraft;
 const ANSWER_PLACEHOLDER = 'Type your answer, or choose above';
-const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : 'The server did not answer.');
+const PLAN_PLACEHOLDER = 'Check the plan above, then click Create project';
 const wholeNumber = (text: string): number | null => { const n = Number(text.replace(/,/g, '')); return text.trim() !== '' && Number.isInteger(n) && n > 0 ? n : null; };
+/** A production life in years as the cost request takes it (0.1 to 100); anything else is "not stated". */
+const yearsOf = (text: string): number | null => { const n = Number(text); return text.trim() !== '' && n >= 0.1 && n <= 100 ? n : null; };
 
 /**
- * The dashboard's intake: drop drawings, pictures of parts, STEP files or a zip, and say what the job is. Each drawing is read by the
- * vision model; the box then shows the plan (project, BOM, each part with its material, size and process) to check and correct, and
- * one click creates it all, builds a model from each drawing and costs it with the existing engines. The mode menu changes what the
- * prompt does: Plan is the above. Build is a conversation (lib/intake/build.ts): it says what it read, asks for what a cost still
- * needs one question at a time, then creates and costs. Ask answers a question and creates nothing.
+ * The New page's intake: drop drawings, pictures of parts, STEP files or a zip, and say what the job is. It is a conversation
+ * (lib/intake/build.ts): each drawing is read by the vision model, what the person's own words already state is taken, and what a
+ * cost still needs is asked one question at a time, each with the likeliest answers for this part (one recommended), the person's
+ * own answer, and Next. The mode menu changes what happens then. Build creates the project and costs the parts at once. Plan shows
+ * the plan (project, BOM, each part with its material, size and process) to check and correct, and one click creates it. Ask
+ * answers a question and creates nothing. Every cost comes from the existing engines.
  */
 export function IntakeBox({ title = 'What do you want to cost?' }: { title?: ReactNode }) {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const [phase, setPhase] = useState<Phase>('compose');
   // Kept outside the page: still there after a visit elsewhere in the app. The server and the first paint show an empty prompt.
-  const { note, files, thread, working, stopping } = useSyncExternalStore(intakeDraft.subscribe, intakeDraft.get, () => intakeDraft.empty);
+  const { note, files, thread, working, stopping, build } = useSyncExternalStore(intakeDraft.subscribe, intakeDraft.get, () => intakeDraft.empty);
   // The browser keeps the signed-in person's chats, so a reload brings back what was typed, added and said.
   const kept = useKeptChats();
   // "Open in new tab" on a chat leads here with the chat named in the address: it is opened, and the address goes back to /new.
@@ -96,24 +94,21 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const chats = useSyncExternalStore(intakeChats.subscribe, intakeChats.get, () => intakeChats.none);
   const listed = chats.find(c => c.id === intakeChats.openId());
   const [renaming, setRenaming] = useState(false);
-  /** The prompt takes input: nothing of the plan is open and the conversation is not busy. */
-  const idle = phase === 'compose' && !working;
+  /** Plan mode's plan, once everything was asked: the person's to check and correct before anything is created. */
+  const plan = build?.review === 'ready' ? build.plan : null;
+  /** The prompt takes input: no plan is waiting to be checked and the conversation is not busy. */
+  const idle = plan === null && !working;
   /** The question the build is waiting on, if any. */
   const open = thread.find((e): e is Extract<Entry, { kind: 'question' }> => e.kind === 'question' && e.answer === null);
   const [typedWhy, setTypedWhy] = useState<string | null>(null);
   const [refused, setRefused] = useState<string[]>([]);
-  const [reads, setReads] = useState<Record<string, Read>>({});
-  const [plan, setPlan] = useState<IntakePlan | null>(null);
-  const [events, setEvents] = useState<IntakeEvent[]>([]);
-  const [result, setResult] = useState<IntakeResult | null>(null);
-  const [fatal, setFatal] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
 
   const { data: factories } = useFactories();
   // Known only in the browser (its storage): the server renders the menus with no choice, and the page shows the remembered ones.
   const mode = useSyncExternalStore(modeChoice.subscribe, modeNow, () => DEFAULT_INTAKE_MODE);
-  const stillPlaceholder = mode === 'ask' ? ASK_PLACEHOLDER : open && mode === 'build' ? ANSWER_PLACEHOLDER : STILL_PLACEHOLDER;
+  const stillPlaceholder = plan ? PLAN_PLACEHOLDER : mode === 'ask' ? ASK_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : STILL_PLACEHOLDER;
   useTypedPlaceholder(textarea, idle && note === '' && mode !== 'ask' && thread.length === 0, stillPlaceholder);
   const { data: catalog } = useProcessCalculatorMappings({ limit: 1000 });
   const groups = useMemo(() => processGroupOptionsFrom(catalog?.mappings), [catalog]);
@@ -148,7 +143,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   // when only CAD files were imported). Only as it is made, with this page on screen: a result that was already in the conversation
   // when the page opened is shown with its buttons, or coming back here would lead straight away again.
   const last = thread.at(-1);
-  const made = result ?? (last?.kind === 'result' && !last.restored ? last.result : null);
+  const made = last?.kind === 'result' && !last.restored ? last.result : null;
   const opened = useRef(made);
   useEffect(() => {
     if (!made || made === opened.current) return;
@@ -170,6 +165,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       return [...new Set(list.items.map(m => m.material))].sort((a, b) => a.localeCompare(b));
     },
     madeIn: madeInChoice.now(),
+    brief: async (said, places) => (await drawingReadingsApi.brief({ said, places })).brief,
     pick: async request => (await drawingReadingsApi.pick(request)).picks,
     title: async (said, about) => (await drawingReadingsApi.title({ said, about })).title,
     create: async (made, byName, onEvent, stopped) => {
@@ -184,77 +180,34 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   });
   const answer = (id: number, given: Answer) => answerQuestion(id, given, buildDeps());
 
-  const read = async () => {
-    const drawings = files.filter(file => intakeFileKind(file.name) === 'drawing');
-    setPhase('reading');
-    setRefused([]);
-    setReads(Object.fromEntries(drawings.map(file => [file.name, { state: 'reading' }])));
-    const done: Record<string, Read> = {};
-    for (const file of drawings) {                    // one at a time: a person may run only a few AI requests at once
-      try {
-        done[file.name] = { state: 'read', reading: (await drawingReadingsApi.read(file, note)).reading };
-      } catch (error) {
-        done[file.name] = { state: 'failed', why: messageOf(error) };
-      }
-      setReads(current => ({ ...current, [file.name]: done[file.name] ?? { state: 'reading' } }));
-    }
-    const parts = drawings.flatMap(file => { const r = done[file.name]; return r?.state === 'read' ? planPart(file.name, r.reading, groups) ?? [] : []; });
-    const firstLine = note.trim().split('\n')[0] ?? '';
-    setPlan({
-      projectName: firstLine.length > 0 && firstLine.length <= 60 ? firstLine : parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, '') ?? '',
-      bomName: parts.length > 0 ? 'Parts from drawings' : 'Imported parts',
-      location: madeInChoice.now(), annualVolume: null, batchSize: null, parts,
-      cadFiles: files.filter(file => intakeFileKind(file.name) === 'cad').map(file => file.name),
-    });
-    setPhase('plan');
-  };
-
-  const create = async () => {
-    if (!plan) return;
-    if (plan.location) madeInChoice.choose(plan.location);
-    setPhase('creating');
-    setEvents([]);
-    setFatal(null);
-    try {
-      const made = await runIntake(plan, new Map(files.map(file => [file.name, file])), intakeApi,
-        event => { setEvents(current => [...current.filter(e => e.key !== event.key), event]); });
-      setResult(made);
-      intakeDraft.clearInputs();                      // used: coming back to this page must not offer the same files again
-    } catch (error) {
-      setFatal(messageOf(error));
-    }
-    setPhase('done');
-    void queryClient.invalidateQueries({ queryKey: ['projects'] });
-    void queryClient.invalidateQueries({ queryKey: ['cost-analytics'] });
-  };
-
-  /** What the send button does: in Build, start the conversation or answer its open question; in Ask, ask; in Plan, read for the plan. */
+  /** What the send button does: in Ask, ask; else answer the open question, or start the conversation (Build creates at its end, Plan shows the plan). */
   const send = () => {
     dictation.cancel();                               // the box is emptied now: what is still being heard must not fill it again
     setRefused([]);
     setTypedWhy(null);
     if (mode === 'ask') {
       void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), (question, drawing) => drawingReadingsApi.ask(question, drawing), buildDeps().title);
-    } else if (mode === 'plan') {
-      void read();
     } else if (open) {
       void answer(open.id, { action: 'accept', value: note }).then(why => { if (why) setTypedWhy(why); else setNote(''); });
     } else {
-      void startBuild(note, files, buildDeps());
+      void startBuild(note, files, buildDeps(), mode);
     }
   };
   const canSend = idle && (mode === 'ask' ? note.trim() !== ''
-    : open ? mode === 'build' && note.trim() !== '' && files.length === 0   // a question is open: the box answers it, and nothing else starts
+    : open ? note.trim() !== '' && files.length === 0   // a question is open: the box answers it, and nothing else starts
       : files.length > 0);
-  const sendTitle = !idle ? INTAKE_SEND[mode] : mode === 'ask' ? (canSend ? 'Ask' : 'Type a question first')
-    : open ? (mode === 'build' ? 'Answer the question' : 'Answer the question above first, or skip it')
-      : canSend ? INTAKE_SEND[mode] : 'Add a file first';
+  const sendTitle = plan ? 'Check the plan above first' : !idle ? INTAKE_SEND[mode] : mode === 'ask' ? (canSend ? 'Ask' : 'Type a question first')
+    : open ? 'Answer the question' : canSend ? INTAKE_SEND[mode] : 'Add a file first';
 
   /** A new chat: the page goes back to its start, and the chat that was open stays in the list to go back to. */
-  const reset = () => { setPhase('compose'); intakeChats.startNew(); setRefused([]); setTypedWhy(null); setReads({}); setPlan(null); setEvents([]); setResult(null); setFatal(null); };
-  const setPart = (file: string, change: Partial<PlanPart>) => { setPlan(current => current && { ...current, parts: current.parts.map(p => (p.file === file ? { ...p, ...change } : p)) }); };
+  const reset = () => { intakeChats.startNew(); setRefused([]); setTypedWhy(null); };
+  /** A correction to the plan being checked. It is the conversation's own plan, so what is created is what is shown. */
+  const setPlan = (change: (current: IntakePlan) => IntakePlan) => {
+    const now = intakeDraft.get().build;
+    if (now?.review === 'ready') intakeDraft.setBuild({ ...now, plan: change(now.plan) });
+  };
+  const setPart = (file: string, change: Partial<PlanPart>) => { setPlan(current => ({ ...current, parts: current.parts.map(p => (p.file === file ? { ...p, ...change } : p)) })); };
   const blockers = plan ? planBlockers(plan) : [];
-  const skipped = Object.entries(reads).flatMap(([name, r]) => (r.state === 'failed' ? [{ name, why: r.why }] : r.state === 'read' && !r.reading.isDrawing ? [{ name, why: 'Not a drawing or a picture of a part.' }] : []));
 
   /** A conversation is open: the page is the conversation, with the prompt at its foot. Else it is the start, with the prompt in its middle. */
   const chat = thread.length > 0;
@@ -340,9 +293,9 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
               {stopping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-3.5 w-3.5 fill-current" />}
             </Button>
           ) : (
-            <Button type="button" size="icon" aria-label={open && mode === 'build' ? 'Answer' : INTAKE_SEND[mode]} title={sendTitle}
+            <Button type="button" size="icon" aria-label={open && mode !== 'ask' ? 'Answer' : INTAKE_SEND[mode]} title={sendTitle}
               disabled={!canSend} onClick={send} className="h-9 w-9 rounded-full">
-              {phase === 'reading' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+              <ArrowUp className="h-4 w-4" />
             </Button>
           )}
         </div>
@@ -360,75 +313,45 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       {typedWhy && <p className="text-center text-xs text-destructive" role="alert">{typedWhy}</p>}
     </>
   );
-  /** Plan's own steps: the files being read, the plan to check, and what is being created. */
-  const cards = (
-    <>
-      {phase === 'reading' && (
-        <Card className="mx-auto max-w-3xl rounded-xl shadow-sm">
-          <CardContent className="space-y-2 p-5">
-            {Object.entries(reads).map(([name, r]) => (
-              <Line key={name} state={r.state === 'reading' ? 'running' : r.state === 'failed' ? 'failed' : 'done'} title={name}
-                detail={r.state === 'reading' ? 'Reading the drawing (about a quarter of a minute)' : r.state === 'failed' ? r.why : 'Read'} />
-            ))}
-            {Object.keys(reads).length === 0 && <Line state="running" title="Preparing the plan" detail="No drawing to read: the CAD files are imported as they are." />}
-          </CardContent>
-        </Card>
-      )}
+  /** Plan mode's plan, under the conversation that led to it: every field can be corrected, and one click creates it. */
+  const planCard = plan && (
+    <Card className="rounded-2xl shadow-sm">
+      <CardHeader className="border-b border-border p-5 pb-4">
+        <CardTitle className="text-lg font-semibold">Check the plan</CardTitle>
+        <p className="text-sm text-muted-foreground">This is what was read and what you answered. Correct anything that is wrong; nothing is created until you click Create project.</p>
+      </CardHeader>
+      <CardContent className="space-y-5 p-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Project"><Input value={plan.projectName} onChange={event => { setPlan(current => ({ ...current, projectName: event.target.value })); }} /></Field>
+          <Field label="BOM"><Input value={plan.bomName} onChange={event => { setPlan(current => ({ ...current, bomName: event.target.value })); }} /></Field>
+        </div>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <Field label="Made in">
+            <select aria-label="Made in" className={SELECT} value={plan.location} onChange={event => { setPlan(current => ({ ...current, location: event.target.value })); }}>
+              <option value="">Choose a location</option>
+              {(factories ?? []).map(f => <option key={f.location} value={f.location}>{f.location} ({f.code})</option>)}
+            </select>
+          </Field>
+          <Field label="Annual volume"><Input inputMode="numeric" placeholder="Not stated" defaultValue={plan.annualVolume ?? ''} onChange={event => { setPlan(current => ({ ...current, annualVolume: wholeNumber(event.target.value) })); }} /></Field>
+          <Field label="Production life (years)"><Input inputMode="decimal" placeholder="Engine's own" defaultValue={plan.productionLifeYears ?? ''} onChange={event => { setPlan(current => ({ ...current, productionLifeYears: yearsOf(event.target.value) })); }} /></Field>
+          <Field label="Batch size"><Input inputMode="numeric" placeholder="Engine's own" defaultValue={plan.batchSize ?? ''} onChange={event => { setPlan(current => ({ ...current, batchSize: wholeNumber(event.target.value) })); }} /></Field>
+        </div>
 
-      {phase === 'plan' && plan && (
-        <Card className="rounded-xl shadow-sm">
-          <CardHeader className="border-b border-border p-6 pb-4">
-            <CardTitle className="text-lg font-semibold">Check the plan</CardTitle>
-            <p className="text-sm text-muted-foreground">This is what was read. Correct anything that is wrong; nothing is created until you click Create.</p>
-          </CardHeader>
-          <CardContent className="space-y-6 p-6">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
-              <Field label="Project" className="xl:col-span-2"><Input value={plan.projectName} onChange={event => { setPlan({ ...plan, projectName: event.target.value }); }} /></Field>
-              <Field label="BOM"><Input value={plan.bomName} onChange={event => { setPlan({ ...plan, bomName: event.target.value }); }} /></Field>
-              <Field label="Made in">
-                <select aria-label="Made in" className={SELECT} value={plan.location} onChange={event => { setPlan({ ...plan, location: event.target.value }); }}>
-                  <option value="">Choose a location</option>
-                  {(factories ?? []).map(f => <option key={f.location} value={f.location}>{f.location} ({f.code})</option>)}
-                </select>
-              </Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Annual volume"><Input inputMode="numeric" placeholder="Not stated" defaultValue="" onChange={event => { setPlan({ ...plan, annualVolume: wholeNumber(event.target.value) }); }} /></Field>
-                <Field label="Batch size"><Input inputMode="numeric" placeholder="Engine's own" defaultValue="" onChange={event => { setPlan({ ...plan, batchSize: wholeNumber(event.target.value) }); }} /></Field>
-              </div>
-            </div>
-
-            {plan.parts.length > 0 && (
-              <ul className="divide-y divide-border rounded-lg border border-border">
-                {plan.parts.map(part => <PartRow key={part.file} part={part} groups={groups} onChange={change => { setPart(part.file, change); }} />)}
-              </ul>
-            )}
-            {plan.cadFiles.length > 0 && (
-              <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">Imported as they are:</span> {plan.cadFiles.join(', ')}. Their parts appear in the BOM when the import finishes.</p>
-            )}
-            {skipped.length > 0 && (
-              <ul className="space-y-1 text-sm text-muted-foreground">
-                {skipped.map(s => <li key={s.name}><span className="font-medium text-foreground">{s.name}</span> is left out. {s.why}</li>)}
-              </ul>
-            )}
-            <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-              <Button onClick={() => { void create(); }} disabled={blockers.length > 0}>Create project</Button>
-              <Button variant="outline" onClick={reset}>Start over</Button>
-              {blockers.length > 0 && <p className="text-sm text-muted-foreground" role="status">{blockers[0]}</p>}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {(phase === 'creating' || phase === 'done') && (
-        <Card className="mx-auto max-w-3xl rounded-xl shadow-sm">
-          <CardContent className="space-y-2 p-5">
-            {events.map(event => <Line key={event.key} state={event.state} title={event.title} detail={event.detail} />)}
-            {fatal && <p className="pt-1 text-sm text-destructive" role="alert">Stopped: {fatal}</p>}
-            {phase === 'done' && <ResultActions result={result} onAnother={reset} />}
-          </CardContent>
-        </Card>
-      )}
-    </>
+        {plan.parts.length > 0 && (
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {plan.parts.map(part => <PartRow key={part.file} part={part} groups={groups} onChange={change => { setPart(part.file, change); }} />)}
+          </ul>
+        )}
+        {plan.cadFiles.length > 0 && (
+          <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">Imported as they are:</span> {plan.cadFiles.join(', ')}. Their parts appear in the BOM when the import finishes.</p>
+        )}
+        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+          <Button onClick={() => { void createPlanned(buildDeps()); }} disabled={blockers.length > 0}>Create project</Button>
+          <Button variant="outline" onClick={reset}>Start over</Button>
+          {blockers.length > 0 && <p className="text-sm text-muted-foreground" role="status">{blockers[0]}</p>}
+        </div>
+      </CardContent>
+    </Card>
   );
 
   if (chat) {
@@ -454,7 +377,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
             <Conversation thread={thread} onAnswer={answer} onClear={reset} />
-            {cards}
+            {planCard}
             <div ref={foot} />
           </div>
         </div>
@@ -477,15 +400,12 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           <p className="mt-2 text-sm text-muted-foreground">Drop a drawing, a picture of a part, STEP files or a zip. The project, the BOM and the parts are made for you.</p>
         </div>
         {prompt}
-        {phase === 'compose' && (
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-full" onClick={() => picker.current?.click()}><ImageIcon className="h-4 w-4" /> Drawing or picture</Button>
-            <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-full" onClick={() => picker.current?.click()}><Upload className="h-4 w-4" /> STEP files or a zip</Button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-full" onClick={() => picker.current?.click()}><ImageIcon className="h-4 w-4" /> Drawing or picture</Button>
+          <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-full" onClick={() => picker.current?.click()}><Upload className="h-4 w-4" /> STEP files or a zip</Button>
+        </div>
         {notices}
       </div>
-      {cards}
     </section>
   );
 }
@@ -538,8 +458,9 @@ function Conversation({ thread, onAnswer, onClear }: { thread: Entry[]; onAnswer
 }
 
 /**
- * A question the build asks: a few likely answers (the one the drawing supports is marked), the person's own words, and Skip. While
- * the person types, the answers their words match are offered. Once answered it is one line.
+ * A question the conversation asks, as a card: up to five answers that fit this part, the likeliest first and marked Recommended,
+ * each with why; a line for the person's own answer; Skip and Next. While the person types, the answers their words match are
+ * offered. Once answered it is one line.
  */
 function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'question' }>; onAnswer: (answer: Answer) => Promise<string | null> }) {
   const { question, answer } = entry;
@@ -558,8 +479,9 @@ function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'ques
   // What is typed searches the answers; words that find none leave the question's own offers in place (the build may have put there
   // the answers those words could mean).
   const words = own.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const found = words.length > 0 ? question.choices.filter(choice => words.every(word => choice.toLowerCase().includes(word))).slice(0, 6) : [];
+  const found = words.length > 0 ? question.choices.filter(choice => words.every(word => choice.toLowerCase().includes(word))).slice(0, 5) : [];
   const offered: Option[] = found.length > 0 ? found.map(value => ({ value })) : question.options;
+  const typed = chosen === null && own.trim() !== '';
   const value = chosen ?? own.trim();
   const submit = async (given: Answer) => {
     setSending(true);
@@ -568,32 +490,42 @@ function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'ques
     setSending(false);
     if (refused) setWhy(refused);
   };
+  const ROW = 'flex items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition-colors';
+  const MARK = 'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-xs font-medium tabular-nums';
   return (
     <form aria-label={question.text} className="rounded-2xl border border-border bg-card shadow-sm" onSubmit={event => { event.preventDefault(); if (value !== '') void submit({ action: 'accept', value }); }}>
-      <div className="border-b border-border px-4 py-3">
+      <div className="px-4 pt-4">
         <p className="font-medium text-foreground">{question.text}</p>
         <p className="mt-0.5 text-sm text-muted-foreground">{question.hint}</p>
       </div>
-      <div className="space-y-1 p-3">
-        {offered.map(option => (
-          <label key={option.value} className={`flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 text-sm ${chosen === option.value ? 'bg-muted' : 'hover:bg-muted/60'}`}>
-            <input type="radio" name={`question-${entry.id}`} className="mt-1 accent-primary" checked={chosen === option.value} onChange={() => { setChosen(option.value); }} />
-            <span className="min-w-0">
-              <span className="font-medium text-foreground">{option.value}</span>
-              {question.pick === option.value && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary">EMITHRAN's pick</span>}
-              {option.why && <span className="block text-muted-foreground">{option.why}</span>}
-            </span>
-          </label>
-        ))}
-        <Input value={own} aria-label="Your own answer" placeholder={question.choices.length > 0 ? 'Type to search, or write your own' : 'Write your own'}
-          onChange={event => { setOwn(event.target.value); setChosen(null); }} />
-        {why && <p className="px-1 text-sm text-destructive" role="alert">{why}</p>}
+      <div className="space-y-1 p-2 pt-3">
+        {offered.map((option, i) => {
+          const on = chosen === option.value;
+          return (
+            <label key={option.value} className={`${ROW} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${on ? 'border-primary bg-primary/5' : 'border-transparent hover:bg-muted/60'}`}>
+              <input type="radio" name={`question-${entry.id}`} className="sr-only" checked={on} onChange={() => { setChosen(option.value); }} />
+              <span aria-hidden className={`${MARK} ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`}>{i + 1}</span>
+              <span className="min-w-0">
+                <span className="font-medium text-foreground">{option.value}</span>
+                {question.pick === option.value && <span className="ml-2 text-xs font-medium text-primary">Recommended</span>}
+                {option.why && <span className="block text-muted-foreground">{option.why}</span>}
+              </span>
+            </label>
+          );
+        })}
+        <div className={`${ROW} items-center py-1.5 focus-within:border-primary ${typed ? 'border-primary bg-primary/5' : 'border-transparent'}`}>
+          <span aria-hidden className={`${MARK} mt-0 ${typed ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`}><Pencil className="h-3 w-3" /></span>
+          <Input value={own} aria-label="Your own answer" placeholder={question.choices.length > 0 ? 'Something else: type to search, or write your own' : 'Type your answer'}
+            className="h-8 border-none bg-transparent px-0 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+            onChange={event => { setOwn(event.target.value); setChosen(null); }} />
+        </div>
+        {why && <p className="px-3 text-sm text-destructive" role="alert">{why}</p>}
       </div>
       <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
         <p className="text-xs text-muted-foreground">{question.skip}</p>
         <div className="flex shrink-0 items-center gap-2">
-          <Button type="button" variant="ghost" disabled={sending} onClick={() => { void submit({ action: 'skip' }); }}>Skip</Button>
-          <Button type="submit" disabled={sending || value === ''}>Submit</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={sending} onClick={() => { void submit({ action: 'skip' }); }}>Skip</Button>
+          <Button type="submit" size="sm" disabled={sending || value === ''}>Next</Button>
         </div>
       </div>
     </form>
@@ -734,7 +666,7 @@ function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[];
 
   return (
     <li className="space-y-3 p-4">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Part name"><Input value={part.name} onChange={event => { onChange({ name: event.target.value }); }} /></Field>
         <Field label="Part number"><Input value={part.partNumber} onChange={event => { onChange({ partNumber: event.target.value }); }} /></Field>
         <Field label="Process">
@@ -750,12 +682,12 @@ function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[];
           </select>
         </Field>
       </div>
-      <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm md:grid-cols-2">
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">From</dt><dd className="break-all text-foreground">{part.file}</dd></div>
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Model</dt><dd className="text-foreground">{shapeSummary(part.shape, part.holes)}</dd></div>
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Material on the drawing</dt><dd className="text-foreground">{part.materialRead ?? 'Not stated'}</dd></div>
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Quantity</dt><dd className="tabular-nums text-foreground">{part.quantity}</dd></div>
-        {part.processReason && <div className="flex gap-2 md:col-span-2"><dt className="shrink-0 text-muted-foreground">Why this process</dt><dd className="text-foreground">{part.processReason}</dd></div>}
+        {part.processReason && <div className="flex gap-2 sm:col-span-2"><dt className="shrink-0 text-muted-foreground">Why this process</dt><dd className="text-foreground">{part.processReason}</dd></div>}
       </dl>
       {part.unsure.length > 0 && (
         <details className="rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm">

@@ -18025,6 +18025,26 @@
         ]
       }
     },
+    "/api/v1/intake-briefs": {
+      "post": {
+        "operationId": "IntakeBriefsController_read_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read what a cost needs out of the person's own words: yearly quantity, production life, place, wall and size, each only when stated.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
     "/api/v1/intake-picks": {
       "post": {
         "operationId": "IntakePicksController_pick_v1",

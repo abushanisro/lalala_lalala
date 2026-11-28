@@ -1,13 +1,13 @@
 // The New page's conversation in Build mode: what is said and done, as a list of entries, and the questions the build asks the person
 // when a cost needs something only they can say. A question is a small form with one answer (an option, or their own words) that
 // the person submits or skips. Everything here is pure: lib/intake/build.ts carries the conversation out.
-import type { DrawingReading, DrawingShape, IntakePick, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { DrawingReading, DrawingShape, IntakeBrief, IntakePick, ProcessFamily } from "@/lib/api/drawing-readings";
 
 import { gradeFor, processGroupFor, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeResult, StepState } from "./run";
 
-export type NeedKind = "process" | "size" | "wall" | "grade" | "location";
+export type NeedKind = "process" | "size" | "wall" | "grade" | "location" | "volume" | "life";
 /** Something a cost needs that only the person can say: about one part (its drawing's file name), or about the whole job (null). */
 export interface Need { kind: NeedKind; part: string | null }
 export const needKey = (need: Need): string => `${need.kind}:${need.part ?? ""}`;
@@ -46,7 +46,8 @@ const NEEDED_FOR_A_COST: readonly NeedKind[] = ["process", "size", "grade"];
  * The next thing to ask, in the order a cost needs them: for each part its process, its size when the drawing gives none, whether it
  * is hollow when it is moulded or cast and known only as a block, and its material grade; then where the parts are made. `closed` are
  * the questions already skipped or settled without changing the plan: a part with a skipped process, size or grade is created without
- * a cost, so nothing more is asked about it. Null: nothing left to ask.
+ * a cost, so nothing more is asked about it. Once a part can be costed, the job's own questions follow: how many are made a year and
+ * for how many years, as the cost of one part follows from both. Null: nothing left to ask.
  */
 export function nextNeed(plan: IntakePlan, closed: readonly string[]): Need | null {
   for (const part of plan.parts) {
@@ -57,16 +58,26 @@ export function nextNeed(plan: IntakePlan, closed: readonly string[]): Need | nu
     if (part.shape.kind === "block" && hollowProne(part.processGroup) && !closed.includes(needKey(wall))) return wall;
     if (!part.grade) return { kind: "grade", part: part.file };
   }
-  const location: Need = { kind: "location", part: null };
-  const anyCostable = plan.parts.some(p => p.shape && p.processGroup && p.grade);
-  return anyCostable && !plan.location && !closed.includes(needKey(location)) ? location : null;
+  if (!plan.parts.some(p => p.shape && p.processGroup && p.grade)) return null;
+  const job = (kind: NeedKind): Need => ({ kind, part: null });
+  const left = (kind: NeedKind): boolean => !closed.includes(needKey(job(kind)));
+  // With no place there is no cost at all, so a skipped place ends the questions.
+  if (!plan.location) return left("location") ? job("location") : null;
+  if (plan.annualVolume == null && left("volume")) return job("volume");
+  if (plan.productionLifeYears == null && left("life")) return job("life");
+  return null;
 }
 
 const FAMILY_GROUPS: Partial<Record<ProcessFamily, RegExp>> = {
   machining: /machining/i, sheet_metal: /^sheet metal/i, casting: /casting/i, forging: /forging/i, plastic_molding: /mold/i,
 };
 const COMMON_GROUPS = ["Machining", "Sheet Metal", "Plastic Molding", "Die Casting", "Sand Casting", "Forging"];
-const OFFERED = 6;
+/** How many answers a question offers at once: the likeliest first, the rest found by typing. */
+const OFFERED = 5;
+/** The yearly quantities and the production lives a suggestion is made from; any other is typed. */
+export const VOLUMES = ["1", "10", "100", "500", "1,000", "5,000", "10,000", "50,000", "100,000", "500,000", "1,000,000"];
+export const LIVES = ["1 year", "2 years", "3 years", "5 years", "7 years", "10 years"];
+const USUAL = { volume: ["1,000", "10,000", "50,000", "100,000", "500,000"], life: ["1 year", "3 years", "5 years", "7 years", "10 years"] } as const;
 const NO_COST = "Skip, and the part is created without a cost.";
 /** The answer that says a part is not hollow. */
 export const SOLID = "Solid";
@@ -89,12 +100,18 @@ export function questionFor(need: Need, plan: IntakePlan, lists: Lists, read?: {
   if (need.kind === "process") {
     const pattern = read?.family ? FAMILY_GROUPS[read.family] : undefined;
     const likely = pattern ? lists.groups.filter(g => pattern.test(g)) : [];
-    const offered = (likely.length > 0 ? likely : COMMON_GROUPS.filter(g => lists.groups.includes(g))).slice(0, OFFERED);
-    const pick = processGroupFor(read?.family, lists.groups);
+    // The process the drawing itself supports first, then the ones suggested for this part, then the rest of the drawing's family.
+    const ranked = suggested.filter(s => lists.groups.includes(s.choice));
+    const drawn = processGroupFor(read?.family, lists.groups);
+    const known = [...new Set([...(drawn ? [drawn] : []), ...ranked.map(s => s.choice), ...likely])];
+    const offered = (known.length > 0 ? known : COMMON_GROUPS.filter(g => lists.groups.includes(g))).slice(0, OFFERED);
+    const pick = drawn ?? ranked[0]?.choice ?? null;
+    const whyOf = (value: string): string | undefined => (value === drawn && read?.reason ? read.reason : ranked.find(s => s.choice === value)?.why);
     return {
       need, text: `Which process makes ${name}?`,
-      hint: likely.length > 1 ? "The drawing points to this family of processes. Choose the one that is used." : "Choose one, or type another process.",
-      options: offered.map(value => ({ value, ...(value === pick && read?.reason ? { why: read.reason } : {}) })),
+      hint: ranked.length > 0 ? "These fit what the part is, the likeliest first. Choose the one that is used, or type another process."
+        : likely.length > 1 ? "The drawing points to this family of processes. Choose the one that is used." : "Choose one, or type another process.",
+      options: offered.map(value => { const why = whyOf(value); return { value, ...(why ? { why } : {}) }; }),
       pick: pick && offered.includes(pick) ? pick : null, choices: [...lists.groups], skip: NO_COST,
     };
   }
@@ -147,6 +164,23 @@ export function questionFor(need: Need, plan: IntakePlan, lists: Lists, read?: {
       skip: "Skip, and it is costed as a solid block.",
     };
   }
+  if (need.kind === "volume" || need.kind === "life") {
+    // What is suggested for this part, the likeliest first and picked; with no suggestion, the usual ones and nothing picked.
+    const ladder = need.kind === "volume" ? VOLUMES : LIVES;
+    const likely = suggested.filter(s => ladder.includes(s.choice)).slice(0, OFFERED);
+    const offered: Option[] = likely.length > 0 ? likely.map(s => ({ value: s.choice, ...(s.why ? { why: s.why } : {}) })) : USUAL[need.kind].map(value => ({ value }));
+    return need.kind === "volume" ? {
+      need, text: "How many are made in a year?",
+      hint: "The cost of one part follows from it: the batch size, the tooling and how the tooling is spread. Choose a quantity, or type the number.",
+      options: offered, pick: likely[0]?.choice ?? null, choices: [...ladder],
+      skip: "Skip, and it is costed with no yearly quantity: as a batch of one.",
+    } : {
+      need, text: "For how many years are they made?",
+      hint: "The tooling is spread over the whole production life. Choose it, or type the number of years.",
+      options: offered, pick: likely[0]?.choice ?? null, choices: [...ladder],
+      skip: "Skip, and the engine's own production life is used.",
+    };
+  }
   // The place of the person's last parts is offered first and picked: one press of Submit when it is the same again.
   const last = suggested.find(s => lists.locations.includes(s.choice));
   const places = [...new Set([...(last ? [last.choice] : []), ...lists.locations])].slice(0, OFFERED);
@@ -195,12 +229,47 @@ export function sizeFrom(typed: string, processGroup: string | null): DrawingSha
 }
 
 /** A question whose answers are a list, where words that match none by spelling may still mean one of them (asked of the model). */
-export const answeredFromList = (question: Question): boolean => question.need.kind !== "wall" && question.choices.length > 0;
+export const answeredFromList = (question: Question): boolean => ["process", "grade", "location"].includes(question.need.kind) && question.choices.length > 0;
 /** Typed words that are no listed answer and part of none: the case another spelling or an abbreviation makes ("aluminium", "PP"). */
 export const matchesNone = (typed: string, choices: readonly string[]): boolean => {
   const words = typed.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return words.length > 0 && !choices.some(c => words.every(w => c.toLowerCase().includes(w)));
 };
+
+const TIMES: Record<string, number> = { k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, million: 1e6, mn: 1e6, m: 1e6, crore: 1e7, crores: 1e7 };
+/** A quantity as people write it: "10000", "10,000", "10k", "1.5 lakh", "2 million". Null when the words hold no number of parts. */
+export function quantityFrom(typed: string): number | null {
+  const found = /(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|lakhs?|lacs?|million|mn|m|crores?)?(?![a-z])/i.exec(typed);
+  if (!found) return null;
+  const quantity = Number((found[1] ?? "").replace(/,/g, "")) * (TIMES[(found[2] ?? "").toLowerCase()] ?? 1);
+  return Number.isFinite(quantity) && quantity >= 1 && quantity <= 1e9 ? Math.round(quantity) : null;
+}
+
+const yearsSaid = (years: number): string => `${years} ${years === 1 ? "year" : "years"}`;
+
+/**
+ * The plan with what the person's own words state about the whole job (where it is made, how many a year, for how many years), and
+ * each thing taken, in words. What is stated is not asked for again. A place is taken only when it is one the parts can be made in.
+ */
+export function withBrief(plan: IntakePlan, brief: IntakeBrief, locations: readonly string[]): { plan: IntakePlan; taken: string[] } {
+  const location = brief.location !== null && locations.includes(brief.location) ? brief.location : null;
+  const { annualVolume, productionLifeYears } = brief;
+  return {
+    plan: { ...plan, ...(location ? { location } : {}), ...(annualVolume !== null ? { annualVolume } : {}), ...(productionLifeYears !== null ? { productionLifeYears } : {}) },
+    taken: [
+      ...(location ? [`made in ${location}`] : []),
+      ...(annualVolume !== null ? [`${annualVolume.toLocaleString("en-US")} a year`] : []),
+      ...(productionLifeYears !== null ? [`made for ${yearsSaid(productionLifeYears)}`] : []),
+    ],
+  };
+}
+
+/** The size or the wall the person's own words state, as an answer to that question. Null: they state none. */
+export function statedAnswer(kind: NeedKind, brief: IntakeBrief | undefined): string | null {
+  if (kind === "size" && brief?.sizeMm) return `${brief.sizeMm.join(" × ")} mm`;
+  if (kind === "wall" && brief?.wallMm != null) return `${brief.wallMm} mm`;
+  return null;
+}
 
 /** The plan with the person's answer in it, or why the answer cannot be used. */
 export function applyAnswer(plan: IntakePlan, question: Question, value: string): { plan: IntakePlan; said: string } | { error: string } {
@@ -221,6 +290,17 @@ export function applyAnswer(plan: IntakePlan, question: Question, value: string)
     const shell: DrawingShape = { kind: "shell", lengthMm: shape.lengthMm, widthMm: shape.widthMm, heightMm: shape.heightMm, wallMm };
     // The part's holes stay with it: the shell's builder places none, and says so in the cost's note.
     return { plan: setPart({ shape: shell }), said: shapeSummary(shell, []) };
+  }
+  if (need.kind === "volume") {
+    const annualVolume = quantityFrom(value);
+    if (annualVolume === null) return { error: "Type how many are made in a year as a number, like 10000, 10k or 1 lakh." };
+    return { plan: { ...plan, annualVolume }, said: `${annualVolume.toLocaleString("en-US")} a year` };
+  }
+  if (need.kind === "life") {
+    const number = Number(/\d+(?:\.\d+)?/.exec(value)?.[0] ?? NaN);
+    const years = /month/i.test(value) ? Math.round((number / 12) * 100) / 100 : number;   // "18 months" is a year and a half
+    if (!(years >= 0.1 && years <= 100)) return { error: "Type the number of years it is made for, between 0.1 and 100." };
+    return { plan: { ...plan, productionLifeYears: years }, said: yearsSaid(years) };
   }
   const matched = matchChoice(value, question.choices);
   if ("error" in matched) return matched;

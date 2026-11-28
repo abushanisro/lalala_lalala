@@ -14,7 +14,9 @@ export interface IntakeApi {
   setProcessGroup(itemId: string, processGroup: string): Promise<unknown>;
   /** Makes the part's analysis current; ready is false while something is still missing. */
   analyse(itemId: string): Promise<{ status: { ready: boolean; missing: string[] } }>;
-  applyScenario(itemId: string, request: { location: string; route: { mode: "auto" }; materialGrade: string; annualVolume?: number; batchSize?: number; scenarioPatch: Record<string, unknown> }): Promise<unknown>;
+  applyScenario(itemId: string, request: {
+    location: string; route: { mode: "auto" }; materialGrade: string; annualVolume?: number; productionLifeYears?: number; batchSize?: number; scenarioPatch: Record<string, unknown>;
+  }): Promise<unknown>;
   importCad(bomId: string, file: File): Promise<unknown>;
 }
 
@@ -127,6 +129,7 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     await patiently(() => api.applyScenario(item, {
       location: plan.location, route: { mode: "auto" }, materialGrade: grade, scenarioPatch: {},
       ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
+      ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
       ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
     }), wait);
     say("done", `Costed from a model built from the drawing (approximate).${note}`);

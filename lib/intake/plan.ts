@@ -130,6 +130,8 @@ export interface IntakePlan {
   /** Where the parts are made: the scenario every part is costed in. */
   location: string;
   annualVolume: number | null;
+  /** For how many years the parts are made: tooling is spread over it. Left out or null: the engine's own. */
+  productionLifeYears?: number | null;
   batchSize: number | null;
   parts: PlanPart[];
   /** STEP files and zips, imported into the BOM as they are. */

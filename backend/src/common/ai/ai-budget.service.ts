@@ -21,6 +21,8 @@ export const AI_MAX_TOKENS = {
   drawing_pick: 2_048,
   /** The two-word name of a chat on the intake page. */
   drawing_title: 512,
+  /** What the person's own words state that a cost needs (a quantity, a place, a size): a handful of values. */
+  drawing_brief: 1_024,
   /** Benchmark VAVE insights: one JSON object with a handful of short lists. */
   vave_bom_analysis: 6_000,
   /** Affinity groups, focus areas and a QFD matrix for the top 30 parts. */

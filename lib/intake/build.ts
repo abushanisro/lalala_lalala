@@ -3,11 +3,14 @@
 // what is created is decided by the rules in conversation.ts and plan.ts, never by generated text. Everything it learns goes into the
 // draft (lib/intake/draft.ts), so it carries on while the page is not on screen. What it calls is given as `deps`, so the order can
 // be tested without a server.
-import type { DrawingReading, IntakePick, IntakePickRequest } from "@/lib/api/drawing-readings";
+import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
 
-import { answeredFromList, applyAnswer, matchesNone, narrative, needKey, nextNeed, questionFor, sizeOf, SOLID, WALLS, type Answer, type Entry } from "./conversation";
+import {
+  answeredFromList, applyAnswer, LIVES, matchesNone, narrative, needKey, nextNeed, questionFor, sizeOf, SOLID, statedAnswer, VOLUMES, WALLS, withBrief,
+  type Answer, type Entry,
+} from "./conversation";
 import { intakeChats, intakeDraft } from "./draft";
-import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, type IntakePlan, type PlanPart } from "./plan";
+import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeEvent, IntakeResult, StepState } from "./run";
 
@@ -22,7 +25,9 @@ export interface BuildDeps {
   madeIn: string;
   /** Two words that name the chat, from what was sent and what the drawing shows. */
   title: (said: string, about: string) => Promise<string>;
-  /** The model's picks from a list: likely material grades for a part, or the listed answer the person's own words mean. */
+  /** What the person's own words state that a cost needs (how many, for how long, where, a wall, a size): each only when stated. */
+  brief(said: string, places: string[]): Promise<IntakeBrief>;
+  /** The model's picks from a list: what is likely for a part (its process, material, wall, quantity, life), or the listed answer the person's own words mean. */
   pick(request: IntakePickRequest): Promise<IntakePick[]>;
   /** `stopped` says whether the person has asked to stop: what is being made then ends after the step in hand. */
   create(plan: IntakePlan, files: ReadonlyMap<string, File>, onEvent: (event: IntakeEvent) => void, stopped: () => boolean): Promise<IntakeResult>;
@@ -74,8 +79,12 @@ function nameChat(title: BuildDeps["title"], said: string, about: string): void 
   void title(said, about).then(name => intakeChats.rename(chat, name)).catch(() => undefined);
 }
 
-/** Build: the person's message goes into the conversation, each drawing is read, and the build goes as far as it can by itself. */
-export async function startBuild(note: string, files: File[], deps: BuildDeps): Promise<void> {
+/**
+ * Build: the person's message goes into the conversation, each drawing is read, what their words already state is taken, and the
+ * build goes as far as it can by itself. In Plan mode ("plan") the same is asked, and then the plan waits for the person to check
+ * it: nothing is created until they say so (createPlanned).
+ */
+export async function startBuild(note: string, files: File[], deps: BuildDeps, mode: "build" | "plan" = "build"): Promise<void> {
   const run = newId(), mine = stops;
   push({ kind: "user", id: run, text: note.trim(), files });
   intakeDraft.clearInputs();
@@ -106,16 +115,32 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps): 
     intakeDraft.setWorking(false);
     return;
   }
+  // What the person's own words state (how many a year, for how long, where, a wall, a size) is taken, so it is not asked again.
+  let stated: IntakeBrief = NO_BRIEF;
+  if (parts.length > 0 && note.trim() !== "") {
+    const key = `brief:${run}`;
+    step(key, "Reading what you wrote", "running", "");
+    stated = await deps.brief(note.trim(), [...deps.locations]).catch((): IntakeBrief => NO_BRIEF);
+    if (stops !== mine) return;
+    dropStep(key);
+  }
   const firstLine = note.trim().split("\n")[0] ?? "";
-  intakeDraft.setBuild({
-    plan: {
-      projectName: firstLine.length > 0 && firstLine.length <= 60 ? firstLine : parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "",
-      bomName: parts.length > 0 ? "Parts from drawings" : "Imported parts",
-      location: "", annualVolume: null, batchSize: null, parts, cadFiles,
-    },
-    files, reads, closed: [],
-  });
+  const { plan, taken } = withBrief({
+    projectName: firstLine.length > 0 && firstLine.length <= 60 ? firstLine : parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "",
+    bomName: parts.length > 0 ? "Parts from drawings" : "Imported parts",
+    location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
+  }, stated, deps.locations);
+  if (taken.length > 0) say(`From what you wrote: ${taken.join(", ")}.`);
+  intakeDraft.setBuild({ plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}) });
   await advance(deps);
+}
+
+/** Plan mode's Create: the person has checked the plan, and it is made as it now stands. */
+export async function createPlanned(deps: BuildDeps): Promise<void> {
+  const { build, working } = intakeDraft.get();
+  if (build?.review !== "ready" || working) return;
+  intakeDraft.setBuild({ ...build, review: "asking" });
+  await create(deps);
 }
 
 /** Asks the next thing only the person can say and stops for their answer; when nothing is left to ask, creates the project. */
@@ -130,6 +155,31 @@ async function advance(deps: BuildDeps): Promise<void> {
     const read = need.part ? build.reads[need.part] : null;
     let grades: string[] = [];
     let suggested: IntakePick[] = [];
+    // A size or a wall the person's own words give is taken as said. Only with one part: with several, the words do not say which.
+    const given = build.plan.parts.length === 1 ? statedAnswer(need.kind, build.stated) : null;
+    if (given !== null) {
+      const taken = applyAnswer(build.plan, questionFor(need, build.plan, { groups: deps.groups, grades, locations: deps.locations }, read), given);
+      if (!("error" in taken) && taken.plan !== build.plan) {
+        intakeDraft.setBuild({ ...build, plan: taken.plan });
+        say(`${need.kind === "size" ? "Size" : "Wall"} of ${part?.name ?? "the part"}: ${taken.said}, as you wrote.`);
+        continue;
+      }
+    }
+    if (need.kind === "process" && part) {
+      suggested = await suggest(deps, "process", `Looking for the process that makes ${part.name}`, [...deps.groups], part, read?.reason ?? "");
+      if (stops !== mine) return;
+    }
+    if (need.kind === "volume" || need.kind === "life") {
+      // Asked of the first part that can be costed: what it is says how many are likely made, and for how long.
+      const subject = build.plan.parts.find(p => p.shape && p.processGroup && p.grade);
+      if (subject) {
+        const seen = `${build.reads[subject.file]?.reason ?? ""} Material: ${subject.grade ?? ""}.${build.plan.location ? ` Made in ${build.plan.location}.` : ""}`.trim();
+        suggested = need.kind === "volume"
+          ? await suggest(deps, "volume", "Looking at how many are likely made a year", VOLUMES, subject, seen)
+          : await suggest(deps, "life", "Looking at how long it is likely made", LIVES, subject, `${seen}${build.plan.annualVolume != null ? ` ${build.plan.annualVolume.toLocaleString("en-US")} are made a year.` : ""}`);
+        if (stops !== mine) return;
+      }
+    }
     if (need.kind === "grade" && part?.processGroup) {
       grades = await deps.grades(part.processGroup).catch((): string[] => []);
       if (stops !== mine) return;
@@ -153,7 +203,31 @@ async function advance(deps: BuildDeps): Promise<void> {
     intakeDraft.setWorking(false);                    // the person's turn
     return;
   }
+  const build = intakeDraft.get().build;
+  if (build?.review) {                                // Plan mode: the plan is the person's to check before anything is created
+    intakeDraft.setBuild({ ...build, review: "ready" });
+    say("The plan is below. Check it and correct what is wrong: nothing is created until you click Create project.");
+    intakeDraft.setWorking(false);
+    return;
+  }
   await create(deps);
+}
+
+/**
+ * What the model thinks likely for a part, to offer on a question first: the processes that make it, how many are made a year, or
+ * for how many years. A suggestion is a help: when there is none to be had (AI off, the budget used up) the question is asked
+ * with the usual answers.
+ */
+async function suggest(deps: BuildDeps, purpose: "process" | "volume" | "life", title: string, choices: readonly string[], part: PlanPart, seen: string): Promise<IntakePick[]> {
+  if (choices.length === 0) return [];
+  const key = `suggest:${newId()}`, mine = stops;
+  step(key, title, "running", "");
+  const note = intakeDraft.get().thread.filter(e => e.kind === "user").at(-1)?.text ?? "";
+  const size = part.shape ? shapeSummary(part.shape, []) : "";
+  const picks = await deps.pick({ purpose, choices: [...choices], part: { name: part.name, processGroup: part.processGroup ?? "", materialRead: part.materialRead ?? "", seen, note, size } })
+    .catch((): IntakePick[] => []);
+  if (stops === mine) dropStep(key);
+  return picks;
 }
 
 /**
