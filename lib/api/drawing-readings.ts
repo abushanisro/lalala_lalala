@@ -54,9 +54,16 @@ export interface IntakeAnswer { answer: string; model: string; fileName: string 
 
 /** A choice the model picked from a list it was given, and why (backend intake-pick.ts). Always one of the choices sent. */
 export interface IntakePick { choice: string; why: string }
-/** What a pick is asked for: the likely material grades of a part, its likely wall thickness, or the listed answer a person's own words mean. */
+/**
+ * What the person's own words already state that a cost needs (backend intake-brief.ts): each value only when stated, else null.
+ * `location` is one of the places sent; `sizeMm` is length, width and height, the largest first.
+ */
+export interface IntakeBrief { annualVolume: number | null; productionLifeYears: number | null; location: string | null; wallMm: number | null; sizeMm: [number, number, number] | null }
+export const NO_BRIEF: IntakeBrief = { annualVolume: null, productionLifeYears: null, location: null, wallMm: null, sizeMm: null };
+
+/** What a pick is asked for: a part's likely process, material grades, wall thickness, yearly quantity or production life, or the listed answer a person's own words mean. */
 export type IntakePickRequest =
-  | { purpose: "material" | "wall"; choices: string[]; part: { name: string; processGroup: string; materialRead: string; seen: string; note: string; size?: string } }
+  | { purpose: "process" | "material" | "wall" | "volume" | "life"; choices: string[]; part: { name: string; processGroup: string; materialRead: string; seen: string; note: string; size?: string } }
   | { purpose: "answer"; choices: string[]; question: string; said: string };
 
 export const drawingReadingsApi = {
@@ -77,6 +84,9 @@ export const drawingReadingsApi = {
   /** POST /intake-picks: up to three likely materials, or the answer the person's words mean (a few when they could mean several); none is a valid answer. Spends the caller's AI budget. */
   pick: (body: IntakePickRequest) =>
     spendingAi(apiClient.post<{ picks: IntakePick[]; model: string }>("/intake-picks", body, { timeout: 75_000, retry: false })),
+  /** POST /intake-briefs: what the person's words state that a cost needs (quantity, life, place, wall, size). Spends the caller's AI budget. */
+  brief: (body: { said: string; places: string[] }) =>
+    spendingAi(apiClient.post<{ brief: IntakeBrief; model: string }>("/intake-briefs", body, { timeout: 40_000, retry: false })),
   /** POST /intake-titles: two words that name a chat, from what was sent and what the drawing shows. Spends the caller's AI budget. */
   title: (body: { said: string; about: string }) =>
     spendingAi(apiClient.post<{ title: string; model: string }>("/intake-titles", body, { timeout: 40_000, retry: false })),

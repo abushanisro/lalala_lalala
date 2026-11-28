@@ -8,6 +8,7 @@ import { MAX_DRAWING_BYTES } from './drawing-reading';
 import { DrawingReadingsService, type DrawingReadingResult } from './drawing-readings.service';
 import { DrawingSolidsService, type DrawingSolid } from './drawing-solids.service';
 import { IntakeAnswersService, type IntakeAnswer } from './intake-answers.service';
+import { IntakeBriefsService, type IntakeBriefResult } from './intake-briefs.service';
 import { IntakePicksService, type IntakePicks } from './intake-picks.service';
 import { IntakeTitlesService, type IntakeTitle } from './intake-titles.service';
 import { OrgRole } from '../../common/authz/authz-policy';
@@ -143,5 +144,32 @@ export class IntakeTitlesController {
     @CurrentOrganization() organizationId: string,
   ): Promise<IntakeTitle> {
     return this.titles.name(body, { userId: user.id, organizationId, accessToken: token });
+  }
+}
+
+/**
+ * The brief of a job on the intake page: what the person's own words already state that a cost needs (the yearly quantity, the
+ * production life, the place, a wall, a size), so the build does not ask for it again. Made, not stored. It spends the caller's AI
+ * budget (429 when used up, 503 when AI is off).
+ */
+@ApiTags('Drawing readings')
+@ApiBearerAuth()
+@OrgRole('member')
+@UseGuards(OrganizationContextGuard)
+@Controller({ path: 'intake-briefs', version: '1' })
+export class IntakeBriefsController {
+  constructor(private readonly briefs: IntakeBriefsService) {}
+
+  @Post()
+  @HttpCode(200) // a brief, given in full: nothing is created
+  @SpendsAi()
+  @ApiOperation({ summary: "Read what a cost needs out of the person's own words: yearly quantity, production life, place, wall and size, each only when stated." })
+  read(
+    @Body() body: unknown,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+  ): Promise<IntakeBriefResult> {
+    return this.briefs.read(body, { userId: user.id, organizationId, accessToken: token });
   }
 }

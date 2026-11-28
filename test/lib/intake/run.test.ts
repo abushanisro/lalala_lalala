@@ -29,7 +29,7 @@ function server(fail?: (call: string) => string | null, analysis: boolean[] = [t
     uploadFiles: (id, files) => say(`upload ${id} ${[files.file2d?.name, files.file3d?.name].filter(Boolean).join(" + ")}`, null),
     setProcessGroup: (id, group) => say(`group ${id} ${group}`, null),
     analyse: id => say(`analyse ${id}`, { status: { ready: analysis[Math.min(checks++, analysis.length - 1)] ?? true, missing: ["cad_features"] } }),
-    applyScenario: (id, request) => say(`apply ${id} ${request.location} ${request.route.mode} ${request.materialGrade} vol ${request.annualVolume ?? "-"} batch ${request.batchSize ?? "-"}`, null),
+    applyScenario: (id, request) => say(`apply ${id} ${request.location} ${request.route.mode} ${request.materialGrade} vol ${request.annualVolume ?? "-"} batch ${request.batchSize ?? "-"}${request.productionLifeYears != null ? ` life ${request.productionLifeYears}` : ""}`, null),
     importCad: (bomId, f) => say(`import ${bomId} ${f.name}`, null),
   };
   return { api, calls };
@@ -183,5 +183,14 @@ describe("stepFile", () => {
     const made = stepFile({ fileName: "TEST-100 (from drawing).step", stepBase64: btoa("ISO-10303-21;") });
     expect(made.name).toBe("TEST-100 (from drawing).step");
     expect(await made.text()).toBe("ISO-10303-21;");
+  });
+
+  it("sends the production life with the cost request when the plan has one, and leaves it to the engine when it has none", async () => {
+    const stated = server();
+    await run(plan({ productionLifeYears: 7 }), stated);
+    expect(stated.calls.find(c => c.startsWith("apply "))).toMatch(/ vol 5000 batch - life 7$/);
+    const none = server();
+    await run(plan(), none);
+    expect(none.calls.find(c => c.startsWith("apply "))).toMatch(/ vol 5000 batch -$/);
   });
 });

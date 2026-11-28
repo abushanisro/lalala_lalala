@@ -56,7 +56,29 @@ describe('what the model is given and told', () => {
     expect(pickPrompt(request)).toBe(['What is known about the part', '- Name: Mirror cover', '- Process: Plastic Molding', '- Overall size: 200 × 150 × 100 mm', '- Material on the drawing: none stated', '', 'Wall thicknesses to choose from', ...walls].join('\n'));
     expect(INTAKE_PICK_SYSTEM.wall).toMatch(/covers, caps, housings, cases, panels and bezels are thin-walled shells/);
     expect(INTAKE_PICK_SYSTEM.wall).toMatch(/Choose "Solid" only when what is known shows a solid body\./);
-    expect(picksFrom({ picks: [{ choice: '2.5 mm', why: 'An exterior cover.' }, { choice: '3 mm', why: '' }, { choice: '2 mm', why: '' }] }, request).map(p => p.choice)).toEqual(['2.5 mm', '3 mm']);
+    expect(picksFrom({ picks: [{ choice: '2.5 mm', why: 'An exterior cover.' }, { choice: '3 mm', why: '' }, { choice: '2 mm', why: '' }, { choice: '1.5 mm', why: '' }] }, request).map(p => p.choice)).toEqual(['2.5 mm', '3 mm', '2 mm']);
+  });
+
+  it('offers a yearly quantity and a production life from their own lists, up to five each', () => {
+    const volumes = ['1,000', '10,000', '50,000', '100,000', '500,000', '1,000,000'];
+    const volume = pickRequestFrom({ purpose: 'volume', choices: volumes, part: { name: 'Mirror cover', processGroup: 'Plastic Molding', note: 'for a car' } });
+    expect(pickPrompt(volume)).toContain('- The person wrote: "for a car"\n\nYearly quantities to choose from\n1,000\n10,000');
+    expect(picksFrom({ picks: volumes.map(choice => ({ choice, why: '' })) }, volume)).toHaveLength(5);
+    const life = pickRequestFrom({ purpose: 'life', choices: ['1 year', '3 years', '5 years'], part: { name: 'Mirror cover' } });
+    expect(pickPrompt(life)).toContain('Production lives to choose from\n1 year\n3 years\n5 years');
+    expect(INTAKE_PICK_SYSTEM.volume).toMatch(/When the person's words state a quantity, give the listed entry nearest to it first\./);
+    expect(INTAKE_PICK_SYSTEM.life).toMatch(/Tooling is spread over the whole production life/);
+  });
+
+  it('offers the processes that could make the part from the platform\'s own process groups, up to five, the person\'s named one first', () => {
+    const groups = ['Die Casting', 'Forging', 'Machining', 'Plastic Molding', 'Sand Casting', 'Sheet Metal'];
+    const process = pickRequestFrom({ purpose: 'process', choices: groups, part: { name: 'Pump housing', seen: 'Cast bosses and ribs.', note: 'grey iron, 200 a year' } });
+    expect(process).toMatchObject({ purpose: 'process', part: { name: 'Pump housing', processGroup: '' } });
+    expect(pickPrompt(process)).toContain('- The person wrote: "grey iron, 200 a year"\n\nProcess groups to choose from\nDie Casting\nForging');
+    expect(picksFrom({ picks: [...groups, 'Welding'].map(choice => ({ choice, why: '' })) }, process).map(p => p.choice)).toEqual(groups.slice(0, 5));
+    expect(INTAKE_PICK_SYSTEM.process).toMatch(/A process the person's words name comes first\./);
+    expect(INTAKE_PICK_SYSTEM.process).toMatch(/fewer than five is right when fewer fit/);
+    expect(INTAKE_PICK_SYSTEM.process).toMatch(/Give no cost, price or rate\./);
   });
 
   it('gives the question, the words said and the answers for an answer', () => {
@@ -86,10 +108,10 @@ describe('the picks that are kept', () => {
     ] }, forMaterial)).toEqual([{ choice: 'ABS, High Impact', why: 'Exterior trim takes knocks.' }, { choice: 'ABS, General Purpose', why: 'The common grade.' }]);
   });
 
-  it('gives at most three, and cuts a long reason', () => {
-    const all = { picks: GRADES.map(choice => ({ choice, why: 'y'.repeat(MAX_WHY_CHARS + 40) })) };
-    const kept = picksFrom(all, forMaterial);
-    expect(kept.map(p => p.choice)).toEqual(GRADES.slice(0, 3));
+  it('gives at most five materials, and cuts a long reason', () => {
+    const many = pickRequestFrom(material({ choices: ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] }));
+    const kept = picksFrom({ picks: many.choices.map(choice => ({ choice, why: 'y'.repeat(MAX_WHY_CHARS + 40) })) }, many);
+    expect(kept.map(p => p.choice)).toEqual(['G1', 'G2', 'G3', 'G4', 'G5']);
     expect(kept[0]?.why).toHaveLength(MAX_WHY_CHARS);
     expect(picksFrom({ picks: [{ choice: 'Plastic Molding', why: 'Another spelling.' }] }, forAnswer)).toEqual([{ choice: 'Plastic Molding', why: 'Another spelling.' }]);
   });

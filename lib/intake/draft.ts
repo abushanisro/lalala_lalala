@@ -8,7 +8,7 @@
 // Each conversation is kept as a chat of its own. The tab has one open (the draft below); `intakeChats` is the list of the
 // person's kept chats, to go back to one or start a new one. The build's functions write to the open chat, so a chat is not left
 // while it is busy.
-import type { ProcessFamily } from "@/lib/api/drawing-readings";
+import type { IntakeBrief, ProcessFamily } from "@/lib/api/drawing-readings";
 
 import { bomPath, partPath } from "./run";
 
@@ -23,6 +23,13 @@ export interface BuildState {
   reads: Record<string, { family: ProcessFamily; reason: string } | null>;
   /** The questions closed without changing the plan: skipped, or answered with what it already was (conversation.ts needKey). */
   closed: string[];
+  /** What the person's own words state about the part: a size or a wall they gave is taken when its question comes up, not asked. */
+  stated?: IntakeBrief;
+  /**
+   * Plan mode: nothing is created until the person has checked the plan. "asking" while questions are open or it is being made;
+   * "ready" once the plan is theirs to check and correct.
+   */
+  review?: "asking" | "ready";
 }
 
 export interface IntakeDraft {
@@ -102,7 +109,8 @@ export function settled(saved: Omit<SavedDraft, "savedAt">): IntakeDraft {
     : e.kind === "result" ? { ...e, restored: true } : e));
   const asked = thread.some(e => e.kind === "question" && e.answer === null);
   const settledDraft = { thread, working: false, stopping: false };
-  if (!saved.working) return { ...settledDraft, note: saved.note, files: saved.files, build: asked ? saved.build : null };
+  // An open question can still be answered, and a plan that was waiting to be checked still is.
+  if (!saved.working) return { ...settledDraft, note: saved.note, files: saved.files, build: asked || saved.build?.review === "ready" ? saved.build : null };
 
   const sent = saved.thread.filter(e => e.kind === "user").at(-1);
   const since = sent ? saved.thread.slice(saved.thread.indexOf(sent)) : saved.thread;

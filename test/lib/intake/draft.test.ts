@@ -132,6 +132,13 @@ describe("the draft across a reload", () => {
     expect(settled(saved({ thread: [sent, question({ action: "skip" })], build })).build).toBeNull();   // nothing is open: there is no build to go on with
   });
 
+  it("keeps a plan that was waiting to be checked, so it can still be corrected and created", async () => {
+    const { settled } = await import("@/lib/intake/draft");
+    const ready = { ...build, review: "ready" as const };
+    expect(settled(saved({ thread: [sent, question({ action: "skip" })], build: ready })).build).toBe(ready);
+    expect(settled(saved({ thread: [sent, question({ action: "skip" })], build: { ...build, review: "asking" } })).build).toBeNull();
+  });
+
   it("marks a result that comes back, so the page shows it and does not open it again", async () => {
     const { settled } = await import("@/lib/intake/draft");
     const result: Entry = { kind: "result", id: 9, result: { projectId: "P", bomId: "B", parts: [], cadImported: 0 } };
