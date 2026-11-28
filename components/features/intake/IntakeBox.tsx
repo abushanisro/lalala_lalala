@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 
+import { CostWorkspace } from '@/components/features/workspace/CostWorkspace';
+import { MiniMI } from '@/components/features/workspace/MiniMI';
+import { PartSwitcher } from '@/components/features/workspace/PartSwitcher';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -31,6 +34,7 @@ import {
 } from '@/lib/intake/plan';
 import { bomPath, partPath, runIntake, type IntakeResult } from '@/lib/intake/run';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
+import { shownPart, workspaceParts } from '@/lib/workspace/workspace';
 
 import { ChatMenu, ChatTitleEdit } from './ChatMenu';
 
@@ -139,17 +143,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const stopDictation = dictation.stop;
   useEffect(() => { if (!idle) stopDictation(); }, [idle, stopDictation]);
 
-  // What is made opens by itself, like a preview beside a chat: the part's Manufacturing Intelligence page, where its cost is (the BOM
-  // when only CAD files were imported). Only as it is made, with this page on screen: a result that was already in the conversation
-  // when the page opened is shown with its buttons, or coming back here would lead straight away again.
-  const last = thread.at(-1);
-  const made = last?.kind === 'result' && !last.restored ? last.result : null;
-  const opened = useRef(made);
-  useEffect(() => {
-    if (!made || made === opened.current) return;
-    opened.current = made;
-    if (!made.stopped) router.push(partPath(made) ?? bomPath(made));   // stopped by the person: they are not taken anywhere
-  }, [made, router]);
+  // What the conversation made stays beside it, as a preview beside a chat: the page does not leave for the part's own page. The
+  // parts come from the conversation's results, so a chat opened again shows them again.
+  const parts = useMemo(() => workspaceParts(thread), [thread]);
+  const [chosenPart, setChosenPart] = useState<string | null>(null);
+  const part = shownPart(parts, chosenPart);
 
   // The conversation keeps to the page's foot as it grows, where the prompt is.
   const foot = useRef<HTMLDivElement>(null);
@@ -356,7 +354,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
 
   if (chat) {
     // Like a chat page: what was said runs down the middle of the page and scrolls by itself; the prompt stays at the foot.
-    return (
+    const conversation = (
       <section aria-label="Chat" className="flex h-full flex-col">
         <div className="mx-auto flex w-full max-w-3xl shrink-0 items-center justify-between gap-3 px-4 pt-4">
           <div className="flex min-w-0 items-center gap-1">
@@ -391,6 +389,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         </div>
       </section>
     );
+    // Once a part is made, its Manufacturing Intelligence is beside the conversation, and the full page is one click away in a new tab.
+    return part
+      ? <CostWorkspace chat={conversation} preview={<MiniMI key={part.itemId} part={part} {...(parts.length > 1 ? { others: <PartSwitcher parts={parts} shown={part.itemId} onChoose={setChosenPart} /> } : {})} />} />
+      : conversation;
   }
   return (
     <section aria-label="Start from a drawing" className="space-y-6">
