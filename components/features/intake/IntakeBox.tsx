@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 
+import { AskOptions, ChangeCard, type UndoRefusal } from '@/components/features/workspace/ChangeCard';
 import { CostWorkspace } from '@/components/features/workspace/CostWorkspace';
 import { MiniMI } from '@/components/features/workspace/MiniMI';
 import { PartSwitcher } from '@/components/features/workspace/PartSwitcher';
@@ -13,6 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, FileText, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Pencil, Plus, Square, Upload, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { costStudioTurnsApi } from '@/lib/api/cost-studio-turns';
 import { drawingReadingsApi } from '@/lib/api/drawing-readings';
 import { useFactories } from '@/lib/api/hooks/useFx';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
@@ -33,6 +35,7 @@ import {
 } from '@/lib/intake/plan';
 import { runIntake } from '@/lib/intake/run';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
+import { sendToAgent, stopAgent, undoChange, type AgentDeps } from '@/lib/workspace/agent';
 import { shownPart, workspaceParts } from '@/lib/workspace/workspace';
 
 import { ChatMenu, ChatTitleEdit } from './ChatMenu';
@@ -68,6 +71,7 @@ const modeNow = () => intakeModeFrom(modeChoice.now());
 // The draft's setters are the store's own, so what is typed and added outlives the page (lib/intake/draft.ts).
 const { setNote, setFiles } = intakeDraft;
 const ANSWER_PLACEHOLDER = 'Type your answer, or choose above';
+const PART_PLACEHOLDER = 'Ask about this part, or say what to change';
 const PLAN_PLACEHOLDER = 'Check the plan above, then click Create project';
 const wholeNumber = (text: string): number | null => { const n = Number(text.replace(/,/g, '')); return text.trim() !== '' && Number.isInteger(n) && n > 0 ? n : null; };
 /** A production life in years as the cost request takes it (0.1 to 100); anything else is "not stated". */
@@ -103,6 +107,13 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const idle = plan === null && !working;
   /** The question the build is waiting on, if any. */
   const open = thread.find((e): e is Extract<Entry, { kind: 'question' }> => e.kind === 'question' && e.answer === null);
+  // What the conversation made stays beside it, as a preview beside a chat: the page does not leave for the part's own page. The
+  // parts come from the conversation's results, so a chat opened again shows them again.
+  const parts = useMemo(() => workspaceParts(thread), [thread]);
+  const [chosenPart, setChosenPart] = useState<string | null>(null);
+  const part = shownPart(parts, chosenPart);
+  /** A message typed now is about the part that was made: no file is being added, no question of the build is open, no plan waits. */
+  const aboutPart = part !== null && files.length === 0 && !open && plan === null;
   const [typedWhy, setTypedWhy] = useState<string | null>(null);
   const [refused, setRefused] = useState<string[]>([]);
   const picker = useRef<HTMLInputElement>(null);
@@ -111,7 +122,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const { data: factories } = useFactories();
   // Known only in the browser (its storage): the server renders the menus with no choice, and the page shows the remembered ones.
   const mode = useSyncExternalStore(modeChoice.subscribe, modeNow, () => DEFAULT_INTAKE_MODE);
-  const stillPlaceholder = plan ? PLAN_PLACEHOLDER : mode === 'ask' ? ASK_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : STILL_PLACEHOLDER;
+  const stillPlaceholder = plan ? PLAN_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : aboutPart ? PART_PLACEHOLDER : mode === 'ask' ? ASK_PLACEHOLDER : STILL_PLACEHOLDER;
   useTypedPlaceholder(textarea, idle && note === '' && mode !== 'ask' && thread.length === 0, stillPlaceholder);
   const { data: catalog } = useProcessCalculatorMappings({ limit: 1000 });
   const groups = useMemo(() => processGroupOptionsFrom(catalog?.mappings), [catalog]);
@@ -142,12 +153,6 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const stopDictation = dictation.stop;
   useEffect(() => { if (!idle) stopDictation(); }, [idle, stopDictation]);
 
-  // What the conversation made stays beside it, as a preview beside a chat: the page does not leave for the part's own page. The
-  // parts come from the conversation's results, so a chat opened again shows them again.
-  const parts = useMemo(() => workspaceParts(thread), [thread]);
-  const [chosenPart, setChosenPart] = useState<string | null>(null);
-  const part = shownPart(parts, chosenPart);
-
   // The conversation keeps to the page's foot as it grows, where the prompt is.
   const foot = useRef<HTMLDivElement>(null);
   useEffect(() => { if (thread.length > 0) foot.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [thread]);
@@ -176,13 +181,25 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     },
   });
   const answer = (id: number, given: Answer) => answerQuestion(id, given, buildDeps());
+  /** What the chat beside a made part calls. A change it makes is read again by everything that shows the part. */
+  const agentDeps = (): AgentDeps => ({
+    turn: costStudioTurnsApi.turn,
+    restore: costStudioTurnsApi.restore,
+    changed: itemId => {
+      for (const key of [['bom-items', 'detail', itemId], ['bom-items', itemId], ['projects'], ['cost-analytics']]) void queryClient.invalidateQueries({ queryKey: key });
+    },
+  });
+  const toAgent = (said: string) => { if (part) void sendToAgent(said, part, agentDeps()); };
+  const undo = (id: number, force: boolean): Promise<UndoRefusal> => undoChange(id, agentDeps(), force);
 
   /** What the send button does: in Ask, ask; else answer the open question, or start the conversation (Build creates at its end, Plan shows the plan). */
   const send = () => {
     dictation.cancel();                               // the box is emptied now: what is still being heard must not fill it again
     setRefused([]);
     setTypedWhy(null);
-    if (mode === 'ask') {
+    if (aboutPart) {
+      toAgent(note);
+    } else if (mode === 'ask') {
       void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), (question, drawing) => drawingReadingsApi.ask(question, drawing), buildDeps().title);
     } else if (open) {
       void answer(open.id, { action: 'accept', value: note }).then(why => { if (why) setTypedWhy(why); else setNote(''); });
@@ -190,11 +207,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       void startBuild(note, files, buildDeps(), mode);
     }
   };
-  const canSend = idle && (mode === 'ask' ? note.trim() !== ''
+  const canSend = idle && (aboutPart || mode === 'ask' ? note.trim() !== ''
     : open ? note.trim() !== '' && files.length === 0   // a question is open: the box answers it, and nothing else starts
       : files.length > 0);
-  const sendTitle = plan ? 'Check the plan above first' : !idle ? INTAKE_SEND[mode] : mode === 'ask' ? (canSend ? 'Ask' : 'Type a question first')
-    : open ? 'Answer the question' : canSend ? INTAKE_SEND[mode] : 'Add a file first';
+  const sendTitle = plan ? 'Check the plan above first' : !idle ? INTAKE_SEND[mode] : aboutPart ? (canSend ? 'Send' : 'Type a message first')
+    : mode === 'ask' ? (canSend ? 'Ask' : 'Type a question first') : open ? 'Answer the question' : canSend ? INTAKE_SEND[mode] : 'Add a file first';
 
   /** A new chat: the page goes back to its start, and the chat that was open stays in the list to go back to. */
   const reset = () => { intakeChats.startNew(); setRefused([]); setTypedWhy(null); };
@@ -286,7 +303,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           )}
           {working ? (
             // The conversation is busy: the send button is Stop. While parts are being created it ends after the step in hand.
-            <Button type="button" size="icon" aria-label="Stop" title={stopping ? 'Stopping after the step in hand' : 'Stop'} disabled={stopping} onClick={stopBuild} className="h-9 w-9 rounded-full">
+            <Button type="button" size="icon" aria-label="Stop" title={stopping ? 'Stopping after the step in hand' : 'Stop'} disabled={stopping} onClick={() => { if (!stopAgent()) stopBuild(); }} className="h-9 w-9 rounded-full">
               {stopping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-3.5 w-3.5 fill-current" />}
             </Button>
           ) : (
@@ -369,7 +386,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
-            <Conversation thread={thread} onAnswer={answer} />
+            <Conversation thread={thread} busy={working} onAnswer={answer} onUndo={undo} onChoose={toAgent} />
             {planCard}
             <div ref={foot} />
           </div>
@@ -412,7 +429,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
  * The conversation: what the person sent, what the build did and said, its questions, and what it made. It is written straight on
  * the page, not in a box: the person's words in a tinted bubble on the right, the rest down the left; the newest is at the foot.
  */
-function Conversation({ thread, onAnswer }: { thread: Entry[]; onAnswer: (id: number, answer: Answer) => Promise<string | null> }) {
+function Conversation({ thread, busy, onAnswer, onUndo, onChoose }: {
+  thread: Entry[]; busy: boolean; onAnswer: (id: number, answer: Answer) => Promise<string | null>;
+  onUndo: (id: number, force: boolean) => Promise<UndoRefusal>; onChoose: (option: string) => void;
+}) {
   return (
     <div aria-label="Conversation" className="space-y-5">
       {thread.map(entry => {
@@ -436,6 +456,16 @@ function Conversation({ thread, onAnswer }: { thread: Entry[]; onAnswer: (id: nu
         if (entry.kind === 'step') return <Line key={entry.id} state={entry.state} title={entry.title} detail={entry.detail} />;
         if (entry.kind === 'say') return <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
         if (entry.kind === 'question') return <QuestionCard key={entry.id} entry={entry} onAnswer={given => onAnswer(entry.id, given)} />;
+        // The chat beside a made part: its words as they are written, a change it made, a question it asks.
+        if (entry.kind === 'agent') {
+          return (
+            <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">
+              {entry.text}{entry.streaming && <span aria-hidden className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-foreground/50 align-text-bottom" />}
+            </p>
+          );
+        }
+        if (entry.kind === 'change') return <ChangeCard key={entry.id} entry={entry} busy={busy} onUndo={force => onUndo(entry.id, force)} />;
+        if (entry.kind === 'ask') return <AskOptions key={entry.id} entry={entry} busy={busy} onChoose={onChoose} />;
         return null;
       })}
     </div>

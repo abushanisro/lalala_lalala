@@ -139,6 +139,23 @@ describe("the draft across a reload", () => {
     expect(settled(saved({ thread: [sent, question({ action: "skip" })], build: { ...build, review: "asking" } })).build).toBeNull();
   });
 
+  it("says a reload cut a turn of the chat beside a part, sends nothing again, and leaves what was written as it is", async () => {
+    const { settled } = await import("@/lib/intake/draft");
+    const result: Entry = { kind: "result", id: 2, result: { projectId: "P", bomId: "B", parts: [{ file: "a.png", itemId: "I1", costed: true, detail: "" }], cadImported: 0 } };
+    const asked: Entry = { kind: "user", id: 3, text: "make it 50,000 a year", files: [], agent: true };
+    const step: Entry = { kind: "step", id: 4, key: "agent:3:s1", title: "Changing the cost inputs", state: "running", detail: "" };
+    const words: Entry = { kind: "agent", id: 5, text: "Setting the quan", streaming: true };
+    const back = settled(saved({ thread: [sent, result, asked, step, words], working: true }));
+    expect(back.thread.slice(2)).toEqual([
+      asked, { ...step, state: "failed", detail: "Interrupted: the page was reloaded" }, { kind: "agent", id: 5, text: "Setting the quan", streaming: false },
+      { kind: "say", id: expect.any(Number) as number, text: "The page was reloaded while this was being answered, so it stopped. If a change was being made, it may have been applied: the preview shows the part as it is now." },
+    ]);
+    expect(back).toMatchObject({ note: "", files: [], working: false, build: null });     // the message is not put back: sending it again could change the part twice
+    // A turn that had finished comes back as it was, with nothing added.
+    const done = settled(saved({ thread: [sent, result, asked, { kind: "agent", id: 5, text: "Done." }] }));
+    expect(done.thread).toHaveLength(4);
+  });
+
   it("marks a result that comes back, so the page shows it and does not open it again", async () => {
     const { settled } = await import("@/lib/intake/draft");
     const result: Entry = { kind: "result", id: 9, result: { projectId: "P", bomId: "B", parts: [], cadImported: 0 } };

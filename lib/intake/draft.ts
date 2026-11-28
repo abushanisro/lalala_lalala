@@ -106,7 +106,7 @@ const INTERRUPTED = "Interrupted: the page was reloaded";
  */
 export function settled(saved: Omit<SavedDraft, "savedAt">): IntakeDraft {
   const thread: Entry[] = saved.thread.map(e => (e.kind === "step" && e.state === "running" ? { ...e, state: "failed", detail: INTERRUPTED }
-    : e.kind === "result" ? { ...e, restored: true } : e));
+    : e.kind === "result" ? { ...e, restored: true } : e.kind === "agent" && e.streaming ? { ...e, streaming: false } : e));
   const asked = thread.some(e => e.kind === "question" && e.answer === null);
   const settledDraft = { thread, working: false, stopping: false };
   // An open question can still be answered, and a plan that was waiting to be checked still is.
@@ -114,6 +114,12 @@ export function settled(saved: Omit<SavedDraft, "savedAt">): IntakeDraft {
 
   const sent = saved.thread.filter(e => e.kind === "user").at(-1);
   const since = sent ? saved.thread.slice(saved.thread.indexOf(sent)) : saved.thread;
+  if (sent?.agent) {
+    // A turn of the chat beside a part: a change it was making may or may not have been applied, so nothing is sent again by itself,
+    // and the build the chat belongs to (an open question, a plan to check) is as it was.
+    const say = "The page was reloaded while this was being answered, so it stopped. If a change was being made, it may have been applied: the preview shows the part as it is now.";
+    return { ...settledDraft, thread: [...thread, { kind: "say", id: Date.now(), text: say }], note: saved.note, files: saved.files, build: asked || saved.build?.review === "ready" ? saved.build : null };
+  }
   const creating = since.some(e => e.kind === "step" && e.key.startsWith("make:"));
   if (creating) {
     const say = "The page was reloaded while this was being created, so it stopped here. What was already made is in Projects: look there before sending it again.";

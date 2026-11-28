@@ -1,0 +1,182 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { StudioEvent, StudioMessage, TurnCostChange } from "@/lib/api/cost-studio-turns";
+import type { Entry } from "@/lib/intake/conversation";
+import { intakeDraft } from "@/lib/intake/draft";
+import { agentBusy, historyOf, sendToAgent, stopAgent, undoChange, type AgentDeps } from "@/lib/workspace/agent";
+
+const part = { itemId: "I1" };
+const changed: TurnCostChange = {
+  checkpointId: "C1", bomItemId: "I1", revision: 4, warnings: [],
+  before: { total: 1.9939, material: 0.7429, process: 0.7489, setup: 0.0524, tooling: 0.4496 }, after: { total: 1.5878, material: 0.7429, process: 0.6551, setup: 0.012, tooling: 0.1778 },
+  rows: [{ id: "tooling:T1", name: "Injection mold", kind: "tooling", before: 0.4496, after: 0.1778 }],
+};
+
+/** An agent that answers each turn with the next list of events, and records what it was sent. */
+function deps(turns: StudioEvent[][], over: Partial<AgentDeps> = {}) {
+  const sent: { bomItemId: string; messages: StudioMessage[] }[] = [];
+  const refreshed: string[] = [];
+  let i = 0;
+  const all: AgentDeps = {
+    turn: (body, onEvent) => { sent.push(body); for (const event of turns[i++] ?? []) onEvent(event); return Promise.resolve(); },
+    restore: () => Promise.resolve({ ...changed, before: changed.after, after: changed.before, revision: 5 }),
+    changed: itemId => { refreshed.push(itemId); },
+    ...over,
+  };
+  return { all, sent, refreshed };
+}
+const thread = () => intakeDraft.get().thread;
+const kinds = () => thread().map(e => e.kind);
+const of = <K extends Entry["kind"]>(kind: K) => thread().filter((e): e is Extract<Entry, { kind: K }> => e.kind === kind);
+
+describe("the chat beside a part", () => {
+  beforeEach(() => { intakeDraft.clear(); });
+
+  it("sends the message with what was said so far, and writes the agent's words into the conversation as they come", async () => {
+    intakeDraft.setThread(() => [{ kind: "user", id: 1, text: "i want to build costing", files: [] }, { kind: "say", id: 2, text: "This is Car side mirror cover." }]);
+    intakeDraft.setNote("what does it cost?");
+    const { all, sent } = deps([[{ type: "text", delta: "It costs " }, { type: "text", delta: "$1.99 per part." }, { type: "done" }]]);
+    await sendToAgent("  what does it cost?  ", part, all);
+    expect(sent).toEqual([{ bomItemId: "I1", messages: [
+      { role: "user", content: "i want to build costing" }, { role: "assistant", content: "This is Car side mirror cover." }, { role: "user", content: "what does it cost?" },
+    ] }]);
+    expect(kinds()).toEqual(["user", "say", "user", "agent"]);
+    expect(thread()[2]).toMatchObject({ text: "what does it cost?", files: [], agent: true });
+    expect(of("agent")).toEqual([expect.objectContaining({ text: "It costs $1.99 per part.", streaming: false })]);
+    expect(intakeDraft.get()).toMatchObject({ note: "", working: false });
+    expect(agentBusy()).toBe(false);
+  });
+
+  it("shows each step in place as it runs and ends, then the change with the stored cost before and after, and has the preview read the part again", async () => {
+    const { all, refreshed } = deps([[
+      { type: "step", id: "s1", tool: "get_part", title: "Reading the part", state: "running" },
+      { type: "step", id: "s1", tool: "get_part", title: "Reading the part", state: "done", detail: "Cover" },
+      { type: "step", id: "s2", tool: "change_cost_inputs", title: "Changing the cost inputs", state: "running" },
+      { type: "step", id: "s2", tool: "change_cost_inputs", title: "Changing the cost inputs", state: "done", detail: "Applied (revision 4)" },
+      { type: "change", summary: "50,000 a year", ...changed },
+      { type: "text", delta: "The cost per part went from $1.99 to $1.59." }, { type: "done" },
+    ]]);
+    await sendToAgent("make it 50,000 a year", part, all);
+    expect(kinds()).toEqual(["user", "step", "step", "change", "agent"]);
+    expect(of("step").map(s => [s.title, s.state, s.detail])).toEqual([["Reading the part", "done", "Cover"], ["Changing the cost inputs", "done", "Applied (revision 4)"]]);
+    expect(of("change")[0]).toMatchObject({ itemId: "I1", checkpointId: "C1", summary: "50,000 a year", before: changed.before, after: changed.after, rows: changed.rows, warnings: [] });
+    expect(of("change")[0]).not.toHaveProperty("undone");
+    expect(refreshed).toEqual(["I1"]);
+  });
+
+  it("starts a new paragraph after a step, so words said before and after a tool are not run together", async () => {
+    const { all } = deps([[{ type: "text", delta: "One moment." }, { type: "step", id: "s1", tool: "get_part", title: "Reading the part", state: "done" }, { type: "text", delta: "It is ABS." }]]);
+    await sendToAgent("what is it made of?", part, all);
+    expect(of("agent").map(a => a.text)).toEqual(["One moment.", "It is ABS."]);
+  });
+
+  it("shows a question with its answers, and takes the next message as the answer whichever way it is sent", async () => {
+    const { all, sent } = deps([[{ type: "question", text: "What quantity a year?", options: ["100,000", "Another number"] }, { type: "done" }], [{ type: "text", delta: "Set." }]]);
+    await sendToAgent("double the quantity", part, all);
+    expect(of("ask")).toEqual([expect.objectContaining({ text: "What quantity a year?", options: ["100,000", "Another number"] })]);
+    expect(of("ask")[0]).not.toHaveProperty("answered");
+    await sendToAgent("100,000", part, all);
+    expect(of("ask")[0]).toMatchObject({ answered: true });
+    expect(sent[1]?.messages.slice(-3)).toEqual([{ role: "user", content: "double the quantity" }, { role: "assistant", content: "What quantity a year?" }, { role: "user", content: "100,000" }]);
+  });
+
+  it("says in words why a turn could not be answered, and leaves nothing running", async () => {
+    const failing = deps([[{ type: "step", id: "s1", tool: "get_part", title: "Reading the part", state: "running" }, { type: "error", code: "budget_exhausted" }]]);
+    await sendToAgent("what does it cost?", part, failing.all);
+    expect(of("say").at(-1)?.text).toBe("The AI allowance for today is used up.");
+    expect(of("step")[0]).toMatchObject({ state: "failed", detail: "Stopped" });
+    intakeDraft.clear();
+    const refused = deps([], { turn: () => Promise.reject(new Error("You may not change this part.")) });
+    await sendToAgent("make it 5", part, refused.all);
+    expect(of("say").at(-1)?.text).toBe("You may not change this part.");
+    expect(intakeDraft.get().working).toBe(false);
+  });
+
+  it("sends nothing for an empty message, or while something is already being worked on", async () => {
+    const { all, sent } = deps([[{ type: "done" }]]);
+    await sendToAgent("   ", part, all);
+    intakeDraft.setWorking(true);
+    await sendToAgent("make it 5", part, all);
+    expect(sent).toEqual([]);
+    expect(thread()).toEqual([]);
+  });
+
+  it("ends the stream when the person stops, says a change may have been applied, and has the preview read the part again", async () => {
+    let signal: AbortSignal | undefined;
+    const { all, refreshed } = deps([], {
+      turn: (_body, onEvent, s) => { signal = s; onEvent({ type: "text", delta: "Setting" }); return new Promise((_resolve, reject) => { s.addEventListener("abort", () => { reject(new Error("aborted")); }); }); },
+    });
+    const sending = sendToAgent("make it 50,000 a year", part, all);
+    await vi.waitFor(() => { expect(agentBusy()).toBe(true); });
+    expect(intakeDraft.get().working).toBe(true);
+    expect(stopAgent()).toBe(true);
+    await sending;
+    expect(signal?.aborted).toBe(true);
+    expect(of("agent")[0]).toMatchObject({ text: "Setting", streaming: false });
+    expect(of("say").at(-1)?.text).toBe("Stopped. If a change was being made, it may have been applied: the preview shows the part as it is now.");
+    expect(refreshed).toEqual(["I1"]);
+    expect(intakeDraft.get().working).toBe(false);
+    expect(stopAgent()).toBe(false);                 // nothing is under way: the build's own Stop is the one meant
+  });
+});
+
+describe("what the agent is given of the conversation", () => {
+  it("is the person's and the agent's words, its questions and its changes, in order, without the steps and the cards", () => {
+    const said: Entry[] = [
+      { kind: "user", id: 1, text: "", files: [new File(["x"], "mirror.png")] },
+      { kind: "step", id: 2, key: "read:1", title: "Reviewed mirror.png", state: "done", detail: "" },
+      { kind: "say", id: 3, text: "This is a cover." },
+      { kind: "result", id: 4, result: { projectId: "P", bomId: "B", parts: [], cadImported: 0 } },
+      { kind: "user", id: 5, text: "make it 50,000 a year", files: [], agent: true },
+      { kind: "change", id: 6, itemId: "I1", checkpointId: "C1", summary: "50,000 a year", before: changed.before, after: changed.after, rows: [], warnings: [], undone: true },
+      { kind: "agent", id: 7, text: "Done." },
+      { kind: "ask", id: 8, text: "Which grade?", options: ["ABS"] },
+    ];
+    expect(historyOf(said)).toEqual([
+      { role: "assistant", content: "This is a cover." }, { role: "user", content: "make it 50,000 a year" },
+      { role: "assistant", content: "(A change was made: 50,000 a year. It was undone since.)" }, { role: "assistant", content: "Done." }, { role: "assistant", content: "Which grade?" },
+    ]);
+  });
+
+  it("keeps the newest twelve, each cut at what a message may hold", () => {
+    const many: Entry[] = Array.from({ length: 20 }, (_, i) => ({ kind: "user", id: i + 1, text: i === 19 ? "x".repeat(5000) : `message ${i + 1}`, files: [] }));
+    const history = historyOf(many);
+    expect(history).toHaveLength(12);
+    expect(history[0]).toEqual({ role: "user", content: "message 9" });
+    expect(history.at(-1)?.content).toHaveLength(4000);
+  });
+});
+
+describe("Undo on a change", () => {
+  const change = (id: number, checkpointId: string, itemId = "I1"): Entry => ({ kind: "change", id, itemId, checkpointId, summary: `change ${id}`, before: changed.before, after: changed.after, rows: [], warnings: [] });
+  beforeEach(() => { intakeDraft.clear(); });
+
+  it("restores the checkpoint, marks the change and every later change of that part undone, says the cost it is back to, and refreshes the preview", async () => {
+    intakeDraft.setThread(() => [change(1, "C1"), change(2, "C2", "I2"), change(3, "C3")]);
+    const restore = vi.fn(() => Promise.resolve({ ...changed, after: changed.before, warnings: ["Tooling was priced again."] }));
+    const { all, refreshed } = deps([], { restore });
+    expect(await undoChange(1, all)).toBeNull();
+    expect(restore).toHaveBeenCalledWith("C1", false);
+    expect(of("change").map(c => [c.id, c.undone ?? false])).toEqual([[1, true], [2, false], [3, true]]);
+    expect(of("say").at(-1)?.text).toBe('Undone: "change 1". The cost per part is $1.99 again. Tooling was priced again.');
+    expect(refreshed).toEqual(["I1"]);
+    expect(intakeDraft.get().working).toBe(false);
+    expect(await undoChange(1, all)).toBeNull();     // already undone: nothing is sent again
+    expect(restore).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why it could not be done, offers to undo anyway only when the part was changed elsewhere, and then does so when told", async () => {
+    intakeDraft.setThread(() => [change(1, "C1")]);
+    const superseded = Object.assign(new Error("The part was changed since, on its own page or in another tab. Undoing now discards that change too."), { code: "checkpoint_superseded" });
+    const restore = vi.fn((_id: string, force?: boolean) => (force ? Promise.resolve(changed) : Promise.reject(superseded)));
+    const { all } = deps([], { restore });
+    expect(await undoChange(1, all)).toEqual({ why: superseded.message, canForce: true });
+    expect(of("change")[0]).not.toHaveProperty("undone");
+    expect(await undoChange(1, all, true)).toBeNull();
+    expect(restore).toHaveBeenLastCalledWith("C1", true);
+    expect(of("change")[0]).toMatchObject({ undone: true });
+    intakeDraft.setThread(() => [change(5, "C5")]);
+    const down = deps([], { restore: () => Promise.reject(new Error("The server did not answer.")) });
+    expect(await undoChange(5, down.all)).toEqual({ why: "The server did not answer.", canForce: false });
+  });
+});

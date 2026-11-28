@@ -1,6 +1,7 @@
 // The New page's conversation in Build mode: what is said and done, as a list of entries, and the questions the build asks the person
 // when a cost needs something only they can say. A question is a small form with one answer (an option, or their own words) that
 // the person submits or skips. Everything here is pure: lib/intake/build.ts carries the conversation out.
+import type { TurnCostRowChange, TurnCostTotals } from "@/lib/api/cost-studio-turns";
 import type { DrawingReading, DrawingShape, IntakeBrief, IntakePick, ProcessFamily } from "@/lib/api/drawing-readings";
 
 import { gradeFor, processGroupFor, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
@@ -29,7 +30,17 @@ export interface Question {
 export type Answer = { action: "accept"; value: string } | { action: "skip" };
 
 export type Entry =
-  | { kind: "user"; id: number; text: string; files: File[] }
+  /** `agent`: said to the chat beside a part that was made (lib/workspace/agent.ts), not to the build. */
+  | { kind: "user"; id: number; text: string; files: File[]; agent?: true }
+  /** What the chat beside a part says, as it is written. `streaming` while more is coming. */
+  | { kind: "agent"; id: number; text: string; streaming?: boolean }
+  /**
+   * A change the chat made to the inputs of a part's cost: the cost before and after as the cost engines stored it, and the
+   * checkpoint it is undone by. `undone` once it was.
+   */
+  | { kind: "change"; id: number; itemId: string; checkpointId: string; summary: string; before: TurnCostTotals; after: TurnCostTotals; rows: TurnCostRowChange[]; warnings: string[]; undone?: boolean }
+  /** A question the chat beside a part asks, with answers to choose from; `answered` once the person replied. */
+  | { kind: "ask"; id: number; text: string; options: string[]; answered?: boolean }
   | { kind: "step"; id: number; key: string; title: string; state: StepState; detail: string }
   | { kind: "say"; id: number; text: string }
   | { kind: "question"; id: number; question: Question; answer: Answer | null }
