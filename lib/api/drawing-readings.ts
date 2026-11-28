@@ -74,6 +74,9 @@ export const drawingReadingsApi = {
   /** POST /intake-picks: up to three likely materials, or the answer the person's words mean (a few when they could mean several); none is a valid answer. Spends the caller's AI budget. */
   pick: (body: IntakePickRequest) =>
     spendingAi(apiClient.post<{ picks: IntakePick[]; model: string }>("/intake-picks", body, { timeout: 75_000, retry: false })),
+  /** POST /intake-titles: two words that name a chat, from what was sent and what the drawing shows. Spends the caller's AI budget. */
+  title: (body: { said: string; about: string }) =>
+    spendingAi(apiClient.post<{ title: string; model: string }>("/intake-titles", body, { timeout: 40_000, retry: false })),
   /** POST /drawing-solids: the STEP of the solid a reading describes. */
   solid: (body: { shape: DrawingShape; holes: DrawingHole[]; name: string }) =>
     apiClient.post<DrawingSolid>("/drawing-solids", body, { timeout: 90_000, retry: false }),

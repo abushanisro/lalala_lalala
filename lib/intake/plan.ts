@@ -85,9 +85,30 @@ export function gradeFor(materialRead: string | null, grades: readonly string[])
 }
 
 /** A reading as a part of the plan. Null when the file is not a drawing of a part. */
+/** A file's name without its ending: what a part or a project is called when nothing better is known. */
+export const stemOf = (file: string): string => file.replace(/\.[^.]+$/, "");
+
+/**
+ * The plan with a better name where it had only a file's: a picture names no part, so the part and the project were called after
+ * the file ("Pasted image 1"). `title` is the chat's given name ("Mirror Cover"). It names the project when the project had a
+ * file's name, and the part when exactly one part had its file's name (with several, one name would not tell them apart).
+ */
+export function namedAfter(plan: IntakePlan, title: string | null): IntakePlan {
+  const name = title?.trim() ?? "";
+  if (name === "") return plan;
+  const stems = [...plan.parts.map(p => stemOf(p.file)), ...plan.cadFiles.map(stemOf)];
+  const nameless = plan.parts.filter(p => p.name === stemOf(p.file));
+  const only = nameless.length === 1 ? nameless[0] : undefined;
+  return {
+    ...plan,
+    projectName: stems.includes(plan.projectName) ? name : plan.projectName,
+    parts: plan.parts.map(p => (p === only ? { ...p, name } : p)),
+  };
+}
+
 export function planPart(file: string, reading: DrawingReading, groups: readonly string[]): PlanPart | null {
   if (!reading.isDrawing) return null;
-  const stem = file.replace(/\.[^.]+$/, "");
+  const stem = stemOf(file);
   return {
     file,
     name: reading.partName ?? stem,

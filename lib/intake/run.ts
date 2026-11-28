@@ -142,6 +142,30 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
   }
 }
 
+/** How many names are tried for a project whose name is taken: "Name", "Name (2)" ... */
+const NAME_TRIES = 20;
+
+/**
+ * Creates the project. A project's name must be its own (the server answers 409 for one that is taken): the same part costed a
+ * second time is then created as "Name (2)", "Name (3)" and so on, and the step says so.
+ */
+async function createProject(name: string, api: IntakeApi, onEvent: (event: IntakeEvent) => void): Promise<{ id: string }> {
+  const key = "project";
+  onEvent({ key, title: `Project "${name}"`, state: "running", detail: "Creating the project" });
+  for (let n = 1; ; n++) {
+    const named = n === 1 ? name : `${name} (${n})`;
+    try {
+      const made = await api.createProject(named);
+      onEvent({ key, title: `Project "${named}"`, state: "done", detail: n === 1 ? "Created" : `Created under this name: "${name}" is taken.` });
+      return made;
+    } catch (error) {
+      if ((error as { status?: unknown }).status === 409 && n < NAME_TRIES) continue;
+      onEvent({ key, title: `Project "${named}"`, state: "failed", detail: messageOf(error) });
+      throw error;
+    }
+  }
+}
+
 /** `stopped` says whether the person has asked to stop: no further part or file is begun then, and the part in hand ends after its step. */
 export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, File>, api: IntakeApi, onEvent: (event: IntakeEvent) => void,
   wait: (ms: number) => Promise<void> = ms => new Promise(resolve => { setTimeout(resolve, ms); }), stopped: () => boolean = () => false): Promise<IntakeResult> {
@@ -156,7 +180,7 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
       throw error;
     }
   };
-  const project = await step("project", `Project "${plan.projectName.trim()}"`, "Creating the project", () => api.createProject(plan.projectName.trim()));
+  const project = await createProject(plan.projectName.trim(), api, onEvent);
   const bom = await step("bom", `BOM "${plan.bomName.trim()}"`, "Creating the BOM", () => api.createBom(project.id, plan.bomName.trim()));
 
   const parts: PartOutcome[] = [];

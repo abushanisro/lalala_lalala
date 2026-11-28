@@ -10,6 +10,8 @@
 // while it is busy.
 import type { ProcessFamily } from "@/lib/api/drawing-readings";
 
+import { bomPath, partPath } from "./run";
+
 import type { Entry } from "./conversation";
 import type { IntakePlan } from "./plan";
 
@@ -34,10 +36,21 @@ export interface IntakeDraft {
   stopping: boolean;
 }
 
-/** A chat as the browser keeps it. `title` is what the list calls it. */
-export interface SavedDraft { title: string; note: string; files: File[]; thread: Entry[]; build: BuildState | null; working: boolean; savedAt: number }
+/** What the list knows of a chat besides when it was last changed. */
+export interface ChatLabel {
+  /** What the list calls it. */
+  title: string;
+  /** The title was given (by the model, or typed by the person): it is kept, where the first line sent would otherwise name the chat. */
+  named?: boolean;
+  /** Kept at the top of the list. */
+  pinned?: boolean;
+  /** The page of what the chat made (the part's Manufacturing Intelligence page, else its BOM), once it made something. */
+  made?: string;
+}
+/** A chat as the browser keeps it. */
+export interface SavedDraft extends ChatLabel { note: string; files: File[]; thread: Entry[]; build: BuildState | null; working: boolean; savedAt: number }
 /** A kept chat in the list: only chats in which something was sent are listed. */
-export interface ChatSummary { id: string; title: string; updatedAt: number }
+export interface ChatSummary extends ChatLabel { id: string; updatedAt: number }
 export interface DraftStorage {
   /** The id of the chat this tab has open. */
   readonly open: string;
@@ -52,6 +65,8 @@ export interface DraftStorage {
   /** Opens a new, empty chat: what the tab had stays kept. */
   fresh(): void;
   remove(chat: string): Promise<void>;
+  /** Changes how a kept chat is listed (its title, whether it is pinned), leaving the rest of it as it is. */
+  label(chat: string, change: Partial<ChatLabel>): Promise<void>;
   /** Removes every chat of the person from this browser. */
   forget(): Promise<void>;
 }
@@ -63,6 +78,15 @@ export function chatTitle(thread: readonly Entry[]): string {
   if (line !== "") return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
   return (sent?.kind === "user" ? sent.files[0]?.name : undefined) ?? "New chat";
 }
+
+/** The page of what a chat made: its last result's part, else its BOM. */
+function madeBy(thread: readonly Entry[]): string | undefined {
+  const result = thread.filter(e => e.kind === "result").at(-1);
+  return result?.kind === "result" ? partPath(result.result) ?? bomPath(result.result) : undefined;
+}
+
+/** The list's order: pinned chats first, then the newest. */
+const ordered = (list: ChatSummary[]): ChatSummary[] => [...list].sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.updatedAt - a.updatedAt);
 
 const INTERRUPTED = "Interrupted: the page was reloaded";
 
@@ -125,12 +149,13 @@ function update(change: (current: IntakeDraft) => IntakeDraft): void {
   if (draft.note !== before.note) saveNote(draft.note);
   const { note, files, thread, build, working } = draft;
   if (storage) {
-    const title = chatTitle(thread);
-    storage.save({ title, note, files, thread, build, working });
-    // The open chat is in the list once something was sent in it, at the top, under its title.
+    // The open chat is in the list once something was sent in it, under the title it was given, else the first line sent.
     const open = storage.open, listed = chats.find(c => c.id === open);
+    const made = madeBy(thread);
+    const label: ChatLabel = { title: listed?.named ? listed.title : chatTitle(thread), ...(listed?.named ? { named: true } : {}), ...(listed?.pinned ? { pinned: true } : {}), ...(made ? { made } : {}) };
+    storage.save({ ...label, note, files, thread, build, working });
     if (thread.length === 0) { if (listed) setChats(chats.filter(c => c.id !== open)); }
-    else if (thread !== before.thread || !listed) setChats([{ id: open, title, updatedAt: Date.now() }, ...chats.filter(c => c.id !== open)]);
+    else if (thread !== before.thread || !listed) setChats(ordered([{ ...label, id: open, updatedAt: Date.now() }, ...chats.filter(c => c.id !== open)]));
   }
   for (const listener of listeners) listener();
 }
@@ -150,7 +175,7 @@ export const intakeDraft = {
    */
   keepIn: (kept: DraftStorage): Promise<void> => (restoring ??= Promise.all([kept.load().catch(() => null), kept.chats().catch((): ChatSummary[] => [])]).then(([saved, listed]) => {
     storage = kept;
-    setChats(listed);
+    setChats(ordered(listed));
     const now = intakeDraft.get();
     if (!saved || now.files.length > 0 || now.thread.length > 0) return;
     const back = settled(saved);
@@ -204,6 +229,19 @@ export const intakeChats = {
     if (kept.open === chat) { if (!intakeChats.startNew()) return; }
     await kept.remove(chat);
     setChats(chats.filter(c => c.id !== chat));
+  },
+  /** Gives a kept chat a title of its own (from the model, or typed by the person): it is kept from then on. */
+  rename: async (chat: string, title: string): Promise<void> => {
+    const name = title.trim().slice(0, 80);
+    if (name === "" || !chats.some(c => c.id === chat)) return;
+    setChats(chats.map(c => (c.id === chat ? { ...c, title: name, named: true } : c)));
+    await storage?.label(chat, { title: name, named: true });
+  },
+  /** Keeps a chat at the top of the list, or lets it go back among the others. */
+  pin: async (chat: string, pinned: boolean): Promise<void> => {
+    if (!chats.some(c => c.id === chat)) return;
+    setChats(ordered(chats.map(c => (c.id === chat ? { ...c, pinned } : c))));
+    await storage?.label(chat, { pinned });
   },
   /** Signing out: nothing of the person's chats stays in this browser. */
   forget: async (): Promise<void> => {

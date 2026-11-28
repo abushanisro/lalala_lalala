@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, FileText, Image as ImageIcon, Loader2, Mic, Plus, Square, Upload, X } from '@/components/ui/icons';
+import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, FileText, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Plus, Square, Upload, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { drawingReadingsApi, type DrawingReading } from '@/lib/api/drawing-readings';
@@ -31,6 +31,8 @@ import {
 } from '@/lib/intake/plan';
 import { bomPath, partPath, runIntake, type IntakeEvent, type IntakeResult } from '@/lib/intake/run';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
+
+import { ChatMenu, ChatTitleEdit } from './ChatMenu';
 
 type Phase = 'compose' | 'reading' | 'plan' | 'creating' | 'done';
 /** What became of one dropped drawing: being read, read, not a drawing of a part, or not readable (with the server's reason). */
@@ -79,11 +81,21 @@ const wholeNumber = (text: string): number | null => { const n = Number(text.rep
  */
 export function IntakeBox({ title = 'What do you want to cost?' }: { title?: ReactNode }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [phase, setPhase] = useState<Phase>('compose');
   // Kept outside the page: still there after a visit elsewhere in the app. The server and the first paint show an empty prompt.
   const { note, files, thread, working, stopping } = useSyncExternalStore(intakeDraft.subscribe, intakeDraft.get, () => intakeDraft.empty);
   // The browser keeps the signed-in person's chats, so a reload brings back what was typed, added and said.
-  useKeptChats();
+  const kept = useKeptChats();
+  // "Open in new tab" on a chat leads here with the chat named in the address: it is opened, and the address goes back to /new.
+  useEffect(() => {
+    const chat = kept ? new URLSearchParams(window.location.search).get('chat') : null;
+    if (chat) void intakeChats.open(chat).then(() => { router.replace('/new'); });
+  }, [kept, router]);
+  /** The open chat as the list has it (its given title, its pin), once something was sent in it. */
+  const chats = useSyncExternalStore(intakeChats.subscribe, intakeChats.get, () => intakeChats.none);
+  const listed = chats.find(c => c.id === intakeChats.openId());
+  const [renaming, setRenaming] = useState(false);
   /** The prompt takes input: nothing of the plan is open and the conversation is not busy. */
   const idle = phase === 'compose' && !working;
   /** The question the build is waiting on, if any. */
@@ -136,7 +148,6 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   // What is made opens by itself, like a preview beside a chat: the part's Manufacturing Intelligence page, where its cost is (the BOM
   // when only CAD files were imported). Only as it is made, with this page on screen: a result that was already in the conversation
   // when the page opened is shown with its buttons, or coming back here would lead straight away again.
-  const router = useRouter();
   const last = thread.at(-1);
   const made = result ?? (last?.kind === 'result' && !last.restored ? last.result : null);
   const opened = useRef(made);
@@ -161,6 +172,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     },
     madeIn: madeInChoice.now(),
     pick: async request => (await drawingReadingsApi.pick(request)).picks,
+    title: async (said, about) => (await drawingReadingsApi.title({ said, about })).title,
     create: async (made, byName, onEvent, stopped) => {
       if (made.location) madeInChoice.choose(made.location);
       try {
@@ -223,7 +235,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     setRefused([]);
     setTypedWhy(null);
     if (mode === 'ask') {
-      void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), async (question, drawing) => (await drawingReadingsApi.ask(question, drawing)).answer);
+      void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), async (question, drawing) => (await drawingReadingsApi.ask(question, drawing)).answer, buildDeps().title);
     } else if (mode === 'plan') {
       void read();
     } else if (open) {
@@ -441,7 +453,16 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     return (
       <section aria-label="Chat" className="flex h-full flex-col">
         <div className="mx-auto flex w-full max-w-3xl shrink-0 items-center justify-between gap-3 px-4 pt-4">
-          <h1 className="min-w-0 truncate text-base font-semibold text-foreground" title={chatTitle(thread)}>{chatTitle(thread)}</h1>
+          <div className="flex min-w-0 items-center gap-1">
+            {renaming && listed ? <ChatTitleEdit chat={listed} className="w-64 max-w-full" onDone={() => { setRenaming(false); }} /> : (
+              <h1 className="min-w-0 truncate text-base font-semibold text-foreground" title={listed?.title ?? chatTitle(thread)}>{listed?.title ?? chatTitle(thread)}</h1>
+            )}
+            {listed && !renaming && (
+              <ChatMenu chat={listed} busy={working} onRename={() => { setRenaming(true); }}>
+                <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0 rounded-full text-muted-foreground" aria-label="More for this chat" title="More"><MoreHorizontal className="h-4 w-4" /></Button>
+              </ChatMenu>
+            )}
+          </div>
           <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5 rounded-full" disabled={working}
             title={working ? 'Stop this chat first' : 'Start a new chat. This one stays in the list.'} onClick={reset}>
             <Plus className="h-4 w-4" /> New chat

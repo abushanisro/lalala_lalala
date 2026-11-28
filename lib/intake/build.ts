@@ -6,8 +6,8 @@
 import type { DrawingReading, IntakePick, IntakePickRequest } from "@/lib/api/drawing-readings";
 
 import { answeredFromList, applyAnswer, matchesNone, narrative, needKey, nextNeed, questionFor, sizeOf, SOLID, WALLS, type Answer, type Entry } from "./conversation";
-import { intakeDraft } from "./draft";
-import { gradeFor, intakeFileKind, planBlockers, planPart, type IntakePlan, type PlanPart } from "./plan";
+import { intakeChats, intakeDraft } from "./draft";
+import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeEvent, IntakeResult, StepState } from "./run";
 
@@ -20,6 +20,8 @@ export interface BuildDeps {
   grades(processGroup: string): Promise<string[]>;
   /** Where the parts are made, when the person already chose ("" when not). */
   madeIn: string;
+  /** Two words that name the chat, from what was sent and what the drawing shows. */
+  title: (said: string, about: string) => Promise<string>;
   /** The model's picks from a list: likely material grades for a part, or the listed answer the person's own words mean. */
   pick(request: IntakePickRequest): Promise<IntakePick[]>;
   /** `stopped` says whether the person has asked to stop: what is being made then ends after the step in hand. */
@@ -62,6 +64,16 @@ export function stopBuild(): void {
   intakeDraft.setWorking(false);
 }
 
+/**
+ * Names the open chat in two words, once, from what was first sent in it and what was read: the list then shows that instead of
+ * the first line typed. A help, asked for beside the build and never waited for: with no name the chat keeps its first line.
+ */
+function nameChat(title: BuildDeps["title"], said: string, about: string): void {
+  const chat = intakeChats.openId();
+  if (!chat || intakeChats.get().some(c => c.id === chat && c.named)) return;
+  void title(said, about).then(name => intakeChats.rename(chat, name)).catch(() => undefined);
+}
+
 /** Build: the person's message goes into the conversation, each drawing is read, and the build goes as far as it can by itself. */
 export async function startBuild(note: string, files: File[], deps: BuildDeps): Promise<void> {
   const run = newId(), mine = stops;
@@ -69,6 +81,7 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps): 
   intakeDraft.clearInputs();
   intakeDraft.setWorking(true);
   const parts: PlanPart[] = [];
+  const told: string[] = [];
   const reads: Record<string, DrawingReading["process"]> = {};
   for (const file of files.filter(f => intakeFileKind(f.name) === "drawing")) {   // one at a time: a person may run only a few AI requests at once
     const key = `read:${run}:${file.name}`;
@@ -77,7 +90,8 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps): 
       const reading = await deps.read(file, note);
       if (stops !== mine) return;
       step(key, `Reviewed ${file.name}`, "done", "");
-      say(narrative(reading, file.name));
+      told.push(narrative(reading, file.name));
+      say(told.at(-1) ?? "");
       const part = planPart(file.name, reading, deps.groups);
       if (part) { parts.push(part); reads[file.name] = reading.process; }
     } catch (error) {
@@ -86,6 +100,7 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps): 
     }
   }
   const cadFiles = files.filter(f => intakeFileKind(f.name) === "cad").map(f => f.name);
+  nameChat(deps.title, note.trim(), told.length > 0 ? told.join(" ") : files.map(f => f.name).join(", "));
   if (parts.length === 0 && cadFiles.length === 0) {
     say("Nothing here can be made into a part, so nothing was created.");
     intakeDraft.setWorking(false);
@@ -176,7 +191,9 @@ async function create(deps: BuildDeps): Promise<void> {
     const run = newId();
     creating = true;
     try {
-      const result = await deps.create(build.plan, new Map(build.files.map(file => [file.name, file])),
+      // What a picture left nameless is called after the chat, once the chat was given a name.
+      const chat = intakeChats.get().find(c => c.id === intakeChats.openId());
+      const result = await deps.create(namedAfter(build.plan, chat?.named ? chat.title : null), new Map(build.files.map(file => [file.name, file])),
         event => { step(`make:${run}:${event.key}`, event.title, event.state, event.detail); }, () => intakeDraft.get().stopping);
       push({ kind: "result", id: newId(), result });
       if (result.stopped) say("Stopped. What was made so far is kept.");
@@ -243,9 +260,10 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
 }
 
 /** Ask: the question goes to the model with the drawing or picture added, if there is one, and its answer joins the conversation. Nothing is created. */
-export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File) => Promise<string>): Promise<void> {
+export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File) => Promise<string>, title?: BuildDeps["title"]): Promise<void> {
   const run = newId(), mine = stops;
   push({ kind: "user", id: run, text: question, files: drawing ? [drawing] : [] });
+  if (title) nameChat(title, question, drawing ? drawing.name : "");
   intakeDraft.setNote("");
   intakeDraft.setWorking(true);
   const key = `ask:${run}`;

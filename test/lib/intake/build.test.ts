@@ -25,6 +25,7 @@ function deps(over: Partial<BuildDeps> = {}) {
   const created: IntakePlan[] = [];
   const all: BuildDeps = {
     pick: () => Promise.resolve([]),                  // the model has nothing to suggest, unless a test says otherwise
+    title: () => Promise.resolve("Mirror Cover"),
     read: () => Promise.resolve(photo),
     groups: ["Die Casting", "Machining", "Plastic Molding", "Sand Casting", "Sheet Metal"], locations: ["India", "USA"],
     grades: group => Promise.resolve(group === "Machining" ? ["Aluminum, ANSI 6061", "Aluminum, ANSI 7050"] : ["ABS, General Purpose", "ABS, High Impact", "PC/ABS Blend"]),

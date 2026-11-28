@@ -114,6 +114,28 @@ describe("runIntake", () => {
   });
 });
 
+describe("a project whose name is taken", () => {
+  const taken = (names: string[], s: ReturnType<typeof server>) => {
+    const create = s.api.createProject.bind(s.api);
+    s.api.createProject = name => (names.includes(name) ? Promise.reject(Object.assign(new Error("A project with this name already exists. Please choose a different name."), { status: 409 })) : create(name));
+    return s;
+  };
+
+  it("is created under the next free name, and the step says so", async () => {
+    const s = taken(["Bracket job", "Bracket job (2)"], server());
+    const { result, events } = await run(plan(), s);
+    expect(s.calls[0]).toBe("project Bracket job (3)");
+    expect(events.find(e => e.key === "project" && e.state === "done")).toEqual({ key: "project", title: 'Project "Bracket job (3)"', state: "done", detail: 'Created under this name: "Bracket job" is taken.' });
+    expect(result.parts[0]).toMatchObject({ costed: true });
+  });
+
+  it("stops, as before, when the project is refused for another reason", async () => {
+    const s = server(call => (call.startsWith("project") ? "The server did not answer." : null));
+    await expect(run(plan(), s)).rejects.toThrow("The server did not answer.");
+    expect(s.calls).toEqual(["project Bracket job"]);
+  });
+});
+
 describe("a stop while it runs", () => {
   const stoppingAt = (s: ReturnType<typeof server>, call: RegExp) => () => s.calls.some(c => call.test(c));
 
