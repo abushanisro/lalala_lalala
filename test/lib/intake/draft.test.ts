@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Entry } from "@/lib/intake/conversation";
-import type { SavedDraft } from "@/lib/intake/draft";
+import type { ChatSummary, DraftStorage, SavedDraft } from "@/lib/intake/draft";
 
 /** A fresh copy of the draft module over a stand-in for the tab's session storage. */
 async function freshDraft(stored: Record<string, string> = {}) {
@@ -91,11 +91,28 @@ describe("the draft across a reload", () => {
   });
   const build = { plan: { projectName: "Brackets", bomName: "Parts", location: "India", annualVolume: null, batchSize: null, parts: [], cadFiles: [] }, files: [file("a.png")], reads: {}, closed: [] };
   const sent: Entry = { kind: "user", id: 1, text: "brackets for the pump frame", files: [file("a.png")] };
-  const saved = (over: Partial<SavedDraft>): SavedDraft => ({ note: "", files: [], thread: [], build: null, working: false, savedAt: 0, ...over });
-  /** A stand-in for the browser's storage: what it holds, and everything it was asked to keep. */
-  const storage = (held: SavedDraft | null) => {
+  const saved = (over: Partial<SavedDraft>): SavedDraft => ({ title: "", note: "", files: [], thread: [], build: null, working: false, savedAt: 0, ...over });
+  /**
+   * A stand-in for the browser's storage: the chats it holds by id (the tab has "c1" open), and everything it was asked to keep.
+   * Like the real one it keeps a chat under the one that is open when it is saved, and lists only chats in which something was sent.
+   */
+  const storage = (held: SavedDraft | null, others: Record<string, SavedDraft> = {}) => {
     const kept: Omit<SavedDraft, "savedAt">[] = [];
-    return { kept, load: () => Promise.resolve(held), save: (draft: Omit<SavedDraft, "savedAt">) => { kept.push(draft); } };
+    const records = new Map<string, SavedDraft>(Object.entries(others));
+    if (held) records.set("c1", held);
+    let open = "c1", made = 1;
+    const store: DraftStorage & { kept: typeof kept; records: typeof records } = {
+      kept, records,
+      get open() { return open; },
+      load: () => Promise.resolve(records.get(open) ?? null),
+      save: draft => { kept.push(draft); if (draft.thread.length === 0 && draft.note === "" && draft.files.length === 0) records.delete(open); else records.set(open, { ...draft, savedAt: kept.length }); },
+      chats: () => Promise.resolve([...records].filter(([, r]) => r.thread.length > 0).map(([id, r]): ChatSummary => ({ id, title: r.title, updatedAt: r.savedAt })).sort((a, b) => b.updatedAt - a.updatedAt)),
+      turnTo: chat => { open = chat; return Promise.resolve(records.get(chat) ?? null); },
+      fresh: () => { open = `c${++made}`; },
+      remove: chat => { records.delete(chat); return Promise.resolve(); },
+      forget: () => { records.clear(); return Promise.resolve(); },
+    };
+    return store;
   };
 
   it("brings back the text, the files and the conversation as they were when nothing was under way", async () => {
@@ -176,7 +193,84 @@ describe("the draft across a reload", () => {
     await intakeDraft.keepIn(kept);
     intakeDraft.setNote("x");
     intakeDraft.clear();
-    expect(kept.kept.at(-1)).toEqual({ note: "", files: [], thread: [], build: null, working: false });
+    expect(kept.kept.at(-1)).toEqual({ title: "New chat", note: "", files: [], thread: [], build: null, working: false });
+  });
+
+  it("calls a chat by the first line of what was first sent, else by its first file", async () => {
+    const { chatTitle } = await import("@/lib/intake/draft");
+    expect(chatTitle([sent])).toBe("brackets for the pump frame");
+    expect(chatTitle([{ kind: "user", id: 1, text: "  \nsecond line", files: [file("mirror.png")] }])).toBe("second line");   // the first line with anything on it
+    expect(chatTitle([{ kind: "user", id: 1, text: "", files: [file("mirror.png")] }])).toBe("mirror.png");
+    expect(chatTitle([{ kind: "user", id: 1, text: "long ".repeat(30), files: [] }])).toHaveLength(80);
+    expect(chatTitle([])).toBe("New chat");
+  });
+
+  it("lists the kept chats, the newest first, and puts the open one on top once something is sent in it", async () => {
+    const { intakeDraft } = await freshDraft();
+    const { intakeChats } = await import("@/lib/intake/draft");
+    const kept = storage(null, { old: saved({ title: "flanges", thread: [sent], savedAt: -2 }), older: saved({ title: "covers", thread: [sent], savedAt: -5 }), unsent: saved({ note: "typed only", savedAt: -1 }) });
+    await intakeDraft.keepIn(kept);
+    expect(intakeChats.get().map(c => c.title)).toEqual(["flanges", "covers"]);         // a chat with nothing sent is not listed
+    expect(intakeChats.openId()).toBe("c1");
+    intakeDraft.setNote("typing");
+    expect(intakeChats.get()).toHaveLength(2);
+    intakeDraft.setThread([sent]);
+    expect(intakeChats.get().map(c => [c.id, c.title])).toEqual([["c1", "brackets for the pump frame"], ["old", "flanges"], ["older", "covers"]]);
+  });
+
+  it("starts a new chat and keeps the one that was open, to go back to as it was left", async () => {
+    const { intakeDraft } = await freshDraft();
+    const { intakeChats } = await import("@/lib/intake/draft");
+    const kept = storage(null);
+    await intakeDraft.keepIn(kept);
+    intakeDraft.setThread([sent, question(null)]);
+    intakeDraft.setBuild(build);
+    expect(intakeChats.startNew()).toBe(true);
+    expect(intakeDraft.get()).toMatchObject({ note: "", files: [], thread: [], build: null });
+    expect(intakeChats.openId()).toBe("c2");
+    expect(intakeChats.get().map(c => c.id)).toEqual(["c1"]);                           // the new chat is not listed until something is sent
+
+    expect(await intakeChats.open("c1")).toBe(true);
+    expect(intakeDraft.get()).toMatchObject({ thread: [sent, { kind: "question", answer: null }], build });   // its open question can still be answered
+    expect(intakeChats.openId()).toBe("c1");
+  });
+
+  it("does not leave a chat that is busy: a build under way writes to the chat that is open", async () => {
+    const { intakeDraft } = await freshDraft();
+    const { intakeChats } = await import("@/lib/intake/draft");
+    const kept = storage(null, { old: saved({ title: "flanges", thread: [sent] }) });
+    await intakeDraft.keepIn(kept);
+    intakeDraft.setThread([sent]);
+    intakeDraft.setWorking(true);
+    expect(intakeChats.startNew()).toBe(false);
+    expect(await intakeChats.open("old")).toBe(false);
+    expect(intakeChats.openId()).toBe("c1");
+    expect(intakeDraft.get().thread).toEqual([sent]);
+  });
+
+  it("deletes a chat from the list and the storage; deleting the open one leaves a new, empty chat", async () => {
+    const { intakeDraft } = await freshDraft();
+    const { intakeChats } = await import("@/lib/intake/draft");
+    const kept = storage(saved({ title: "brackets", thread: [sent] }), { old: saved({ title: "flanges", thread: [sent], savedAt: -1 }) });
+    await intakeDraft.keepIn(kept);
+    await intakeChats.remove("old");
+    expect(intakeChats.get().map(c => c.id)).toEqual(["c1"]);
+    expect(kept.records.has("old")).toBe(false);
+    await intakeChats.remove("c1");
+    expect(intakeChats.get()).toEqual([]);
+    expect(intakeDraft.get().thread).toEqual([]);
+    expect(intakeChats.openId()).toBe("c2");
+  });
+
+  it("forgets every chat of the person on sign-out", async () => {
+    const { intakeDraft } = await freshDraft();
+    const { intakeChats } = await import("@/lib/intake/draft");
+    const kept = storage(saved({ title: "brackets", note: "half typed", thread: [sent] }), { old: saved({ title: "flanges", thread: [sent] }) });
+    await intakeDraft.keepIn(kept);
+    await intakeChats.forget();
+    expect(intakeChats.get()).toEqual([]);
+    expect(intakeDraft.get()).toMatchObject({ note: "", thread: [] });
+    expect(kept.records.size).toBe(0);
   });
 });
 

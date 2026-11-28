@@ -14,7 +14,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { drawingReadingsApi, type DrawingReading } from '@/lib/api/drawing-readings';
 import { useFactories } from '@/lib/api/hooks/useFx';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
-import { useProfile } from '@/lib/api/hooks/useProfile';
 import { rawMaterialsListQuery, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
 import { processGroupOptionsFrom } from '@/lib/features/process-group';
@@ -23,8 +22,7 @@ import { intakeApi } from '@/lib/intake/api';
 import { answerQuestion, askQuestion, startBuild, stopBuild, type BuildDeps } from '@/lib/intake/build';
 import type { Answer, Entry, Option } from '@/lib/intake/conversation';
 import { withDictation } from '@/lib/intake/dictation';
-import { intakeDraft } from '@/lib/intake/draft';
-import { browserDraftStorage } from '@/lib/intake/draft-storage';
+import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
 import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_SEND, intakeModeFrom, intakeModeOf } from '@/lib/intake/modes';
 import { pastedNames, pasteIsOfFiles } from '@/lib/intake/paste';
 import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
@@ -32,6 +30,7 @@ import {
   carriesFiles, costable, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
 import { bomPath, partPath, runIntake, type IntakeEvent, type IntakeResult } from '@/lib/intake/run';
+import { useKeptChats } from '@/lib/intake/use-kept-chats';
 
 type Phase = 'compose' | 'reading' | 'plan' | 'creating' | 'done';
 /** What became of one dropped drawing: being read, read, not a drawing of a part, or not readable (with the server's reason). */
@@ -83,12 +82,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const [phase, setPhase] = useState<Phase>('compose');
   // Kept outside the page: still there after a visit elsewhere in the app. The server and the first paint show an empty prompt.
   const { note, files, thread, working, stopping } = useSyncExternalStore(intakeDraft.subscribe, intakeDraft.get, () => intakeDraft.empty);
-  // The browser keeps the draft for the signed-in person in this tab, so a reload brings back what was typed, added and said.
-  const owner = useProfile().data?.userId;
-  useEffect(() => {
-    const kept = owner ? browserDraftStorage(owner) : null;
-    if (kept) void intakeDraft.keepIn(kept);
-  }, [owner]);
+  // The browser keeps the signed-in person's chats, so a reload brings back what was typed, added and said.
+  useKeptChats();
   /** The prompt takes input: nothing of the plan is open and the conversation is not busy. */
   const idle = phase === 'compose' && !working;
   /** The question the build is waiting on, if any. */
@@ -244,7 +239,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     : open ? (mode === 'build' ? 'Answer the question' : 'Answer the question above first, or skip it')
       : canSend ? INTAKE_SEND[mode] : 'Add a file first';
 
-  const reset = () => { setPhase('compose'); intakeDraft.clear(); setRefused([]); setTypedWhy(null); setReads({}); setPlan(null); setEvents([]); setResult(null); setFatal(null); };
+  /** A new chat: the page goes back to its start, and the chat that was open stays in the list to go back to. */
+  const reset = () => { setPhase('compose'); intakeChats.startNew(); setRefused([]); setTypedWhy(null); setReads({}); setPlan(null); setEvents([]); setResult(null); setFatal(null); };
   const setPart = (file: string, change: Partial<PlanPart>) => { setPlan(current => current && { ...current, parts: current.parts.map(p => (p.file === file ? { ...p, ...change } : p)) }); };
   const blockers = plan ? planBlockers(plan) : [];
   const skipped = Object.entries(reads).flatMap(([name, r]) => (r.state === 'failed' ? [{ name, why: r.why }] : r.state === 'read' && !r.reading.isDrawing ? [{ name, why: 'Not a drawing or a picture of a part.' }] : []));
@@ -444,6 +440,13 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     // Like a chat page: what was said runs down the middle of the page and scrolls by itself; the prompt stays at the foot.
     return (
       <section aria-label="Chat" className="flex h-full flex-col">
+        <div className="mx-auto flex w-full max-w-3xl shrink-0 items-center justify-between gap-3 px-4 pt-4">
+          <h1 className="min-w-0 truncate text-base font-semibold text-foreground" title={chatTitle(thread)}>{chatTitle(thread)}</h1>
+          <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5 rounded-full" disabled={working}
+            title={working ? 'Stop this chat first' : 'Start a new chat. This one stays in the list.'} onClick={reset}>
+            <Plus className="h-4 w-4" /> New chat
+          </Button>
+        </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
             <Conversation thread={thread} onAnswer={answer} onClear={reset} />
