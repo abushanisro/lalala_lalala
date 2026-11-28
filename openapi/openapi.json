@@ -18045,6 +18045,26 @@
         ]
       }
     },
+    "/api/v1/intake-titles": {
+      "post": {
+        "operationId": "IntakeTitlesController_name_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Name a chat in two words, from what the person sent and what the drawing shows. Nothing is created.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
     "/api/v1/labour-rates": {
       "delete": {
         "operationId": "LHRController_removeAll_v1",

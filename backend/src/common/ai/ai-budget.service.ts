@@ -19,6 +19,8 @@ export const AI_MAX_TOKENS = {
   drawing_question: 4_096,
   /** One pick from a list on the intake page (a likely material, or the answer a person's words mean): up to three names and a sentence each. */
   drawing_pick: 2_048,
+  /** The two-word name of a chat on the intake page. */
+  drawing_title: 512,
   /** Benchmark VAVE insights: one JSON object with a handful of short lists. */
   vave_bom_analysis: 6_000,
   /** Affinity groups, focus areas and a QFD matrix for the top 30 parts. */

@@ -46,8 +46,11 @@ export interface DrawingSolid {
   holesLeftOut: number;
 }
 
-/** One answer to a question asked on the New page (backend intake-answers.service.ts). It holds no cost figure. */
-export interface IntakeAnswer { answer: string; model: string; fileName: string | null }
+/**
+ * One answer to a question asked on the New page (backend intake-answers.service.ts). `lookups` is what was looked up in the
+ * organization's Master Data to answer, one line each. A figure in the answer is one a lookup returned; it never works out a part's cost.
+ */
+export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[] }
 
 /** A choice the model picked from a list it was given, and why (backend intake-pick.ts). Always one of the choices sent. */
 export interface IntakePick { choice: string; why: string }
@@ -74,6 +77,9 @@ export const drawingReadingsApi = {
   /** POST /intake-picks: up to three likely materials, or the answer the person's words mean (a few when they could mean several); none is a valid answer. Spends the caller's AI budget. */
   pick: (body: IntakePickRequest) =>
     spendingAi(apiClient.post<{ picks: IntakePick[]; model: string }>("/intake-picks", body, { timeout: 75_000, retry: false })),
+  /** POST /intake-titles: two words that name a chat, from what was sent and what the drawing shows. Spends the caller's AI budget. */
+  title: (body: { said: string; about: string }) =>
+    spendingAi(apiClient.post<{ title: string; model: string }>("/intake-titles", body, { timeout: 40_000, retry: false })),
   /** POST /drawing-solids: the STEP of the solid a reading describes. */
   solid: (body: { shape: DrawingShape; holes: DrawingHole[]; name: string }) =>
     apiClient.post<DrawingSolid>("/drawing-solids", body, { timeout: 90_000, retry: false }),

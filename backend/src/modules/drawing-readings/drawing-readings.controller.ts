@@ -9,6 +9,7 @@ import { DrawingReadingsService, type DrawingReadingResult } from './drawing-rea
 import { DrawingSolidsService, type DrawingSolid } from './drawing-solids.service';
 import { IntakeAnswersService, type IntakeAnswer } from './intake-answers.service';
 import { IntakePicksService, type IntakePicks } from './intake-picks.service';
+import { IntakeTitlesService, type IntakeTitle } from './intake-titles.service';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
@@ -116,5 +117,31 @@ export class IntakePicksController {
     @CurrentOrganization() organizationId: string,
   ): Promise<IntakePicks> {
     return this.picks.pick(body, { userId: user.id, organizationId, accessToken: token });
+  }
+}
+
+/**
+ * The name of a chat on the intake page: two words, from what was sent and what the drawing reader said. A name is made, not stored.
+ * It spends the caller's AI budget (429 when used up, 503 when AI is off).
+ */
+@ApiTags('Drawing readings')
+@ApiBearerAuth()
+@OrgRole('member')
+@UseGuards(OrganizationContextGuard)
+@Controller({ path: 'intake-titles', version: '1' })
+export class IntakeTitlesController {
+  constructor(private readonly titles: IntakeTitlesService) {}
+
+  @Post()
+  @HttpCode(200) // a name, given in full: nothing is created
+  @SpendsAi()
+  @ApiOperation({ summary: 'Name a chat in two words, from what the person sent and what the drawing shows. Nothing is created.' })
+  name(
+    @Body() body: unknown,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+  ): Promise<IntakeTitle> {
+    return this.titles.name(body, { userId: user.id, organizationId, accessToken: token });
   }
 }

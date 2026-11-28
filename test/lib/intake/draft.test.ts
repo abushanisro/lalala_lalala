@@ -106,10 +106,12 @@ describe("the draft across a reload", () => {
       get open() { return open; },
       load: () => Promise.resolve(records.get(open) ?? null),
       save: draft => { kept.push(draft); if (draft.thread.length === 0 && draft.note === "" && draft.files.length === 0) records.delete(open); else records.set(open, { ...draft, savedAt: kept.length }); },
-      chats: () => Promise.resolve([...records].filter(([, r]) => r.thread.length > 0).map(([id, r]): ChatSummary => ({ id, title: r.title, updatedAt: r.savedAt })).sort((a, b) => b.updatedAt - a.updatedAt)),
+      chats: () => Promise.resolve([...records].filter(([, r]) => r.thread.length > 0)
+        .map(([id, r]): ChatSummary => ({ id, title: r.title, updatedAt: r.savedAt, ...(r.named ? { named: true } : {}), ...(r.pinned ? { pinned: true } : {}), ...(r.made ? { made: r.made } : {}) }))),
       turnTo: chat => { open = chat; return Promise.resolve(records.get(chat) ?? null); },
       fresh: () => { open = `c${++made}`; },
       remove: chat => { records.delete(chat); return Promise.resolve(); },
+      label: (chat, change) => { const record = records.get(chat); if (record) records.set(chat, { ...record, ...change }); return Promise.resolve(); },
       forget: () => { records.clear(); return Promise.resolve(); },
     };
     return store;
@@ -260,6 +262,40 @@ describe("the draft across a reload", () => {
     expect(intakeChats.get()).toEqual([]);
     expect(intakeDraft.get().thread).toEqual([]);
     expect(intakeChats.openId()).toBe("c2");
+  });
+
+  it("keeps a title that was given over the first line sent, in the list and in what is kept", async () => {
+    const { intakeDraft } = await freshDraft();
+    const { intakeChats } = await import("@/lib/intake/draft");
+    const kept = storage(null, { old: saved({ title: "flanges", thread: [sent], savedAt: -1 }) });
+    await intakeDraft.keepIn(kept);
+    intakeDraft.setThread([sent]);
+    await intakeChats.rename("c1", "  Pump Bracket ");
+    expect(intakeChats.get()[0]).toMatchObject({ id: "c1", title: "Pump Bracket", named: true });
+    intakeDraft.setThread([sent, { kind: "say", id: 2, text: "This is a bracket." }]);            // the chat goes on: its given title stays
+    expect(intakeChats.get()[0]).toMatchObject({ title: "Pump Bracket", named: true });
+    expect(kept.kept.at(-1)).toMatchObject({ title: "Pump Bracket", named: true });
+    await intakeChats.rename("old", "Cooling Flanges");                                         // a chat that is not open is renamed where it is kept
+    expect(kept.records.get("old")).toMatchObject({ title: "Cooling Flanges", named: true });
+    await intakeChats.rename("old", "   ");
+    expect(intakeChats.get().find(c => c.id === "old")?.title).toBe("Cooling Flanges");          // an empty title is not taken
+  });
+
+  it("lists pinned chats first, then the newest, and remembers what a chat made", async () => {
+    const { intakeDraft } = await freshDraft();
+    const { intakeChats } = await import("@/lib/intake/draft");
+    const kept = storage(null, { a: saved({ title: "a", thread: [sent], savedAt: -3 }), b: saved({ title: "b", thread: [sent], savedAt: -2, pinned: true }), c: saved({ title: "c", thread: [sent], savedAt: -1 }) });
+    await intakeDraft.keepIn(kept);
+    expect(intakeChats.get().map(c => c.id)).toEqual(["b", "c", "a"]);
+    await intakeChats.pin("a", true);
+    expect(intakeChats.get().map(c => c.id)).toEqual(["b", "a", "c"]);
+    expect(kept.records.get("a")).toMatchObject({ pinned: true });
+    await intakeChats.pin("b", false);
+    expect(intakeChats.get().map(c => c.id)).toEqual(["a", "c", "b"]);
+
+    intakeDraft.setThread([sent, { kind: "result", id: 9, result: { projectId: "P", bomId: "B", parts: [{ file: "a.png", itemId: "I1", costed: true, detail: "" }], cadImported: 0 } }]);
+    expect(intakeChats.get().find(c => c.id === "c1")).toMatchObject({ made: "/projects/P/bom/B/items/I1/manufacturing-intelligence" });
+    expect(intakeChats.get().map(c => c.id)).toEqual(["a", "c1", "c", "b"]);                     // the open chat is the newest of those not pinned
   });
 
   it("forgets every chat of the person on sign-out", async () => {

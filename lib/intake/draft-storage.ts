@@ -2,7 +2,7 @@
 // record a chat, under the signed-in person's id, so whoever signs in next in the same browser is not given them. The chat a tab
 // has open is named in the tab's session storage, so a reload finds it and another tab starts its own. A chat a month old is
 // deleted, and so is the oldest beyond fifty. Nothing here leaves the browser.
-import type { ChatSummary, DraftStorage, SavedDraft } from "./draft";
+import type { ChatLabel, ChatSummary, DraftStorage, SavedDraft } from "./draft";
 
 const DATABASE = "emithran-intake";
 const STORE = "drafts";
@@ -100,16 +100,22 @@ export function browserDraftStorage(owner: string, now: () => number = Date.now)
             if (!cursor) { resolve(); return; }
             const saved = cursor.value as SavedDraft, key = cursor.key;
             if (now() - saved.savedAt > KEEP_MS) cursor.delete();
-            else if (typeof key === "string" && saved.thread.length > 0) found.push({ key, id: key.slice(owner.length + 1), title: saved.title, updatedAt: saved.savedAt });
+            else if (typeof key === "string" && saved.thread.length > 0) {
+              found.push({
+                key, id: key.slice(owner.length + 1), title: saved.title, updatedAt: saved.savedAt,
+                ...(saved.named ? { named: true } : {}), ...(saved.pinned ? { pinned: true } : {}), ...(saved.made ? { made: saved.made } : {}),
+              });
+            }
             cursor.continue();
           };
           walk.onerror = () => { reject(walk.error ?? new Error("The chats were not read.")); };
         });
-        found.sort((a, b) => b.updatedAt - a.updatedAt);
+        // The oldest beyond the limit go, but never a pinned chat.
+        found.sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.updatedAt - a.updatedAt);
         for (const old of found.slice(KEEP_CHATS)) store.delete(old.key);
         await finished(transaction);
         database.close();
-        return found.slice(0, KEEP_CHATS).map(({ id, title, updatedAt }) => ({ id, title, updatedAt }));
+        return found.slice(0, KEEP_CHATS).map(({ key: _key, ...summary }) => summary);
       } catch {
         return [];
       }
@@ -131,6 +137,19 @@ export function browserDraftStorage(owner: string, now: () => number = Date.now)
         await finished(transaction);
         database.close();
       } catch { /* it stays until it is a month old */ }
+    },
+    label: async (chat, change: Partial<ChatLabel>) => {
+      // The open chat's own text and conversation may be waiting to be written: they go first, so this does not write over them.
+      if (chat === open) await write();
+      try {
+        const database = await opened();
+        const transaction = database.transaction(STORE, "readwrite");
+        const store = transaction.objectStore(STORE);
+        const saved = await answered(store.get(keyOf(chat)) as IDBRequest<SavedDraft | undefined>);
+        if (saved) store.put({ ...saved, ...change } satisfies SavedDraft, keyOf(chat));
+        await finished(transaction);
+        database.close();
+      } catch { /* the list keeps the change for this visit only */ }
     },
     forget: async () => {
       waiting = null;

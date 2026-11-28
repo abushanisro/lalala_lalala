@@ -79,8 +79,8 @@ export interface Lists { groups: readonly string[]; grades: readonly string[]; l
 
 /**
  * The question for a need, with the answers to offer. `family` and `reason` are what the drawing itself indicated for the part;
- * `suggested` are what the model thinks likely: the material grades of a part whose drawing does not name one, or the wall
- * thickness of a moulded or cast part.
+ * `suggested` are what is likely: from the model, the material grades of a part whose drawing does not name one, or the wall
+ * thickness of a moulded or cast part; for where the parts are made, the place of the person's last parts.
  */
 export function questionFor(need: Need, plan: IntakePlan, lists: Lists, read?: { family: ProcessFamily; reason: string } | null, suggested: readonly IntakePick[] = []): Question {
   const part = plan.parts.find(p => p.file === need.part);
@@ -147,9 +147,12 @@ export function questionFor(need: Need, plan: IntakePlan, lists: Lists, read?: {
       skip: "Skip, and it is costed as a solid block.",
     };
   }
+  // The place of the person's last parts is offered first and picked: one press of Submit when it is the same again.
+  const last = suggested.find(s => lists.locations.includes(s.choice));
+  const places = [...new Set([...(last ? [last.choice] : []), ...lists.locations])].slice(0, OFFERED);
   return {
     need, text: "Where are the parts made?", hint: "The cost uses this place's machine and labour rates.",
-    options: lists.locations.slice(0, OFFERED).map(value => ({ value })), pick: null, choices: [...lists.locations],
+    options: places.map(value => ({ value, ...(value === last?.choice && last.why ? { why: last.why } : {}) })), pick: last?.choice ?? null, choices: [...lists.locations],
     skip: "Skip, and the parts are created without a cost.",
   };
 }

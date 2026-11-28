@@ -105,6 +105,8 @@ import {
   Pause as LucidePause,
   PenTool as LucidePenTool,
   Pencil as LucidePencil,
+  Pin as LucidePin,
+  PinOff as LucidePinOff,
   Percent as LucidePercent,
   PiggyBank as LucidePiggyBank,
   Play as LucidePlay,
@@ -336,6 +338,8 @@ export const Paperclip: LucideIcon = duo(LucidePaperclip, 'Paperclip');
 export const Pause: LucideIcon = duo(LucidePause, 'Pause');
 export const PenTool: LucideIcon = duo(LucidePenTool, 'PenTool');
 export const Pencil: LucideIcon = duo(LucidePencil, 'Pencil');
+export const Pin: LucideIcon = LucidePin;
+export const PinOff: LucideIcon = LucidePinOff;
 export const Percent: LucideIcon = duo(LucidePercent, 'Percent');
 export const PiggyBank: LucideIcon = duo(LucidePiggyBank, 'PiggyBank');
 export const Play: LucideIcon = duo(LucidePlay, 'Play');

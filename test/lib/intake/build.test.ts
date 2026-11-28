@@ -25,6 +25,7 @@ function deps(over: Partial<BuildDeps> = {}) {
   const created: IntakePlan[] = [];
   const all: BuildDeps = {
     pick: () => Promise.resolve([]),                  // the model has nothing to suggest, unless a test says otherwise
+    title: () => Promise.resolve("Mirror Cover"),
     read: () => Promise.resolve(photo),
     groups: ["Die Casting", "Machining", "Plastic Molding", "Sand Casting", "Sheet Metal"], locations: ["India", "USA"],
     grades: group => Promise.resolve(group === "Machining" ? ["Aluminum, ANSI 6061", "Aluminum, ANSI 7050"] : ["ABS, General Purpose", "ABS, High Impact", "PC/ABS Blend"]),
@@ -81,12 +82,22 @@ describe("a build as a conversation", () => {
     expect(intakeDraft.get()).toMatchObject({ build: null, working: false });
   });
 
-  it("asks nothing when the drawing and the page give everything: the grade the drawing names is taken as read", async () => {
+  it("asks only where the parts are made when the drawing gives everything else, offering the place of the last parts first", async () => {
     const { all, created } = deps({ read: () => Promise.resolve(drawing), madeIn: "USA" });
     await startBuild("", [file("a.png")], all);
-    expect(kinds()).toEqual(["user", "step", "say", "say", "step", "result"]);
+    expect(kinds()).toEqual(["user", "step", "say", "say", "question"]);
     expect(thread()[3]).toMatchObject({ text: "Material for MOUNTING BRACKET: Aluminum, ANSI 6061, as the drawing says (AL 6061-T6)." });
+    expect(openQuestion().question).toMatchObject({ need: { kind: "location", part: null }, pick: "USA", options: [{ value: "USA", why: "Where your last parts were made." }, { value: "India" }] });
+    expect(created).toHaveLength(0);                  // the place is confirmed, never taken silently
+    await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);
+    expect(kinds().slice(-2)).toEqual(["step", "result"]);
     expect(created[0]).toMatchObject({ projectName: "MOUNTING BRACKET", location: "USA", parts: [{ grade: "Aluminum, ANSI 6061", processGroup: "Machining" }] });
+  });
+
+  it("offers the places as they come when no part was made before", async () => {
+    const { all } = deps({ read: () => Promise.resolve(drawing) });
+    await startBuild("", [file("a.png")], all);
+    expect(openQuestion().question).toMatchObject({ need: { kind: "location" }, pick: null, options: [{ value: "India" }, { value: "USA" }] });
   });
 
   it("keeps the block when the part is said to be solid, or the hollow question is skipped, and goes on to the material", async () => {
@@ -118,6 +129,7 @@ describe("a build as a conversation", () => {
     expect(thread().some(e => e.kind === "step" && e.title.includes("Looking for the likely material"))).toBe(false);   // the line goes once the question is there
     expect(created).toHaveLength(0);                                                                                // a suggestion is not an answer
     await answerQuestion(openQuestion().id, { action: "accept", value: "ABS, High Impact" }, all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);
     expect(created[0]?.parts[0]).toMatchObject({ grade: "ABS, High Impact" });
   });
 
@@ -195,6 +207,7 @@ describe("a build as a conversation", () => {
     } });
     expect(intakeDraft.get().working).toBe(false);
     await answerQuestion(material.id, { action: "accept", value: "ABS, High Impact" }, all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);
     expect(created[0]?.parts[0]).toMatchObject({ grade: "ABS, High Impact" });
   });
 
@@ -237,7 +250,8 @@ describe("a build as a conversation", () => {
       read: () => Promise.resolve(drawing), madeIn: "USA",
       create: (_plan, _files, _onEvent, stopped) => { making.asksToStop = stopped; return new Promise(resolve => { making.finish = resolve; }); },
     });
-    const building = startBuild("", [file("a.png")], all);
+    await startBuild("", [file("a.png")], all);
+    const building = answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);   // the place: then it creates
     await vi.waitFor(() => { expect(making.asksToStop).not.toBeNull(); });       // creating has begun
     expect(making.asksToStop?.()).toBe(false);
     stopBuild();
@@ -307,6 +321,7 @@ describe("a build as a conversation", () => {
   it("says why when creating stops", async () => {
     const { all } = deps({ read: () => Promise.resolve(drawing), madeIn: "USA", create: () => Promise.reject(new Error("The project could not be created.")) });
     await startBuild("", [file("a.png")], all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);
     expect(thread().at(-1)).toMatchObject({ kind: "say", text: "Stopped: The project could not be created." });
     expect(intakeDraft.get()).toMatchObject({ build: null, working: false });
   });
@@ -316,7 +331,7 @@ describe("a question in the conversation", () => {
   beforeEach(() => { intakeDraft.clear(); });
 
   it("shows the question with its picture, then the answer in its place", async () => {
-    const ask = vi.fn(() => Promise.resolve("It is a machined bracket."));
+    const ask = vi.fn(() => Promise.resolve({ answer: "It is a machined bracket.", lookups: [] }));
     intakeDraft.setNote("What is this part?");
     await askQuestion("What is this part?", file("a.png"), ask);
     expect(ask).toHaveBeenCalledWith("What is this part?", expect.any(File));
@@ -324,11 +339,21 @@ describe("a question in the conversation", () => {
     expect(intakeDraft.get()).toMatchObject({ note: "", working: false });
   });
 
+  it("shows what was looked up in the Master Data, one line each, above the answer", async () => {
+    const lookups = ['Raw Materials: "ABS", 3 of 31 records', 'HR Rates: "injection" in India, 2 records'];
+    await askQuestion("What does ABS cost, and an injection machine per hour in India?", undefined, () => Promise.resolve({ answer: "Generic ABS is stored at 2.31 USD per kg.", lookups }));
+    expect(thread().slice(1)).toMatchObject([
+      { kind: "step", state: "done", title: 'Looked up Raw Materials: "ABS", 3 of 31 records' },
+      { kind: "step", state: "done", title: 'Looked up HR Rates: "injection" in India, 2 records' },
+      { kind: "say", text: "Generic ABS is stored at 2.31 USD per kg." },
+    ]);
+  });
+
   it("stops waiting for an answer: the answer that comes later is left out", async () => {
-    let finish: (answer: string) => void = () => undefined;
+    let finish: (answer: { answer: string; lookups: string[] }) => void = () => undefined;
     const asking = askQuestion("Which process fits?", undefined, () => new Promise(resolve => { finish = resolve; }));
     stopBuild();
-    finish("Machining.");
+    finish({ answer: "Machining.", lookups: [] });
     await asking;
     expect(kinds()).toEqual(["user", "step", "say"]);
     expect(thread()[1]).toMatchObject({ title: "Answering", state: "failed", detail: "Stopped" });

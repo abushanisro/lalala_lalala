@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { DrawingReading } from "@/lib/api/drawing-readings";
-import { carriesFiles, costable, gradeFor, intakeFileKind, isPicture, planBlockers, planPart, processGroupFor, shapeSummary, type IntakePlan, type PlanPart } from "@/lib/intake/plan";
+import {
+  carriesFiles, costable, gradeFor, intakeFileKind, isPicture, namedAfter, planBlockers, planPart, processGroupFor, shapeSummary, type IntakePlan, type PlanPart,
+} from "@/lib/intake/plan";
 
 const GROUPS = ["Die Casting", "Forging", "Machining", "Plastic Molding", "Sand Casting", "Sheet Metal"];
 const bracket: DrawingReading = {
@@ -114,3 +116,29 @@ describe("a drag over the page", () => {
     expect(carriesFiles(undefined)).toBe(false);
   });
 });
+
+describe("namedAfter", () => {
+  const part = (file: string, name: string): PlanPart => ({ file, name, partNumber: name, quantity: 1, materialRead: null, grade: null, processGroup: null, processReason: null, shape: null, holes: [], unsure: [] });
+  const plan = (projectName: string, parts: PlanPart[], cadFiles: string[] = []): IntakePlan => ({ projectName, bomName: "Parts", location: "", annualVolume: null, batchSize: null, parts, cadFiles });
+
+  it("names the project and the part after the chat when a picture left them with the file's name", () => {
+    const named = namedAfter(plan("Pasted image 1", [part("Pasted image 1.png", "Pasted image 1")]), " Mirror Cover ");
+    expect(named.projectName).toBe("Mirror Cover");
+    expect(named.parts[0]?.name).toBe("Mirror Cover");
+    expect(named.parts[0]?.file).toBe("Pasted image 1.png");
+  });
+
+  it("leaves a name the person or the drawing gave", () => {
+    const given = plan("Pump frame brackets", [part("a.png", "MOUNTING BRACKET")]);
+    expect(namedAfter(given, "Pump Bracket")).toEqual(given);
+  });
+
+  it("does not give several nameless parts one name, and does nothing without a title", () => {
+    const two = plan("a", [part("a.png", "a"), part("b.png", "b")]);
+    expect(namedAfter(two, "Two Covers")).toMatchObject({ projectName: "Two Covers", parts: [{ name: "a" }, { name: "b" }] });
+    expect(namedAfter(two, null)).toBe(two);
+    expect(namedAfter(two, "  ")).toBe(two);
+    expect(namedAfter(plan("housing", [], ["housing.step"]), "Gearbox Housing").projectName).toBe("Gearbox Housing");
+  });
+});
+
