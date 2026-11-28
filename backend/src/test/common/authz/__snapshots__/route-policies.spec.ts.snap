@@ -338,6 +338,7 @@ org:member      POST /api/v1/copilot/chat  CopilotController.chat
 org:member      POST /api/v1/copilot/memory-proposals/:id/confirm  CopilotController.confirmMemoryProposal
 org:member      POST /api/v1/cost-studio-changes  CostStudioChangesController.change
 org:member      POST /api/v1/cost-studio-checkpoints/:id/restorations  CostStudioCheckpointsController.restore
+org:member      POST /api/v1/cost-studio-turns  CostStudioTurnsController.turn
 org:member      POST /api/v1/drawing-readings  DrawingReadingsController.read
 org:member      POST /api/v1/drawing-solids  DrawingSolidsController.build
 platform_admin  POST /api/v1/exchange-rates/refresh  FxController.refresh
