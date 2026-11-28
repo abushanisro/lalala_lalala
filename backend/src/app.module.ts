@@ -39,6 +39,7 @@ import { ProfileModule } from './modules/profile/profile.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { AiUsageModule } from './modules/ai-usage/ai-usage.module';
 import { CopilotModule } from './modules/copilot/copilot.module';
+import { CostStudioModule } from './modules/cost-studio/cost-studio.module';
 import { DrawingReadingsModule } from './modules/drawing-readings/drawing-readings.module';
 import { ManufacturingKnowledgeModule } from './modules/manufacturing-knowledge/manufacturing-knowledge.module';
 import { CostingModule } from './modules/costing/costing.module';
@@ -109,6 +110,7 @@ import { AppController } from './app.controller';
     AiUsageModule,
     CopilotModule,
     DrawingReadingsModule,
+    CostStudioModule,
     ManufacturingKnowledgeModule,
     CostingModule,
     ManufacturingRulesModule,

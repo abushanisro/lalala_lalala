@@ -20,6 +20,9 @@ export const AUDIT_ACTIONS = {
   // an engineer set (or released) one plant variable for one sand-cast part; the reason is the engineer's own words
   'sand_variable_override.set': ['variable', 'value', 'reason', 'previousValue', 'plantValue'],
   'sand_variable_override.cleared': ['variable', 'previousValue', 'previousReason'],
+  // inputs of a part's cost were changed from the chat beside it, or such a change was undone (modules/cost-studio); fields are names only
+  'cost_studio.change_applied': ['checkpointId', 'revision', 'fields', 'reason'],
+  'cost_studio.checkpoint_restored': ['checkpointId', 'revision', 'forced'],
   // an engineer set (or released) one field of a stored calculator for one part; the reason is the engineer's own words
   'calculator_field_override.set': ['calculator', 'field', 'value', 'reason', 'previousValue'],
   'calculator_field_override.cleared': ['calculator', 'field', 'previousValue', 'previousReason'],
