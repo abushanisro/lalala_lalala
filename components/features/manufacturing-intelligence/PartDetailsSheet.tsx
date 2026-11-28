@@ -1,12 +1,15 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { CostTable } from "@/components/features/manufacturing-intelligence/CostTable";
+import { CostTable, type EditCell } from "@/components/features/manufacturing-intelligence/CostTable";
 import { Button } from "@/components/ui/button";
 import { Maximize2, Minimize2 } from '@/components/ui/icons';
+import { ApiError } from "@/lib/api/client";
+import { costStudioApi } from "@/lib/api/cost-studio";
 import { useCostTable } from "@/lib/api/hooks/useCostTable";
-import { notModelled, type Display } from "@/lib/costing/cost-table";
+import { cellChange, cellChangeReason, notModelled, type Display } from "@/lib/costing/cost-table";
 import { cn } from "@/lib/utils";
 
 /**
@@ -17,13 +20,28 @@ import { cn } from "@/lib/utils";
 export function PartDetailsSheet({ itemId, refreshKey, display, inDialog = false }: { itemId: string; refreshKey: number; display: Display; inDialog?: boolean }) {
   const { data: table, isLoading, error } = useCostTable(itemId, refreshKey);
   const [expanded, setExpanded] = useState(false);
+  const queryClient = useQueryClient();
+
+  // A pencil sets the part's input (POST cost-studio-changes) and the cost is applied again; then everything an Apply changes is read again.
+  const editCell: EditCell = async (row, column, edit, value, text) => {
+    try {
+      await costStudioApi.change({ bomItemId: itemId, reason: cellChangeReason(row, column, text), ...cellChange(edit, value) });
+    } catch (e) {
+      return e instanceof ApiError || e instanceof Error ? e.message : "The change could not be made.";
+    } finally {
+      for (const key of [["bom-items", "detail", itemId], ["bom-items", itemId], ["process-costs"], ["raw-material-costs"], ["tooling-costs"], ["bom-item-cost"]]) {
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
+    }
+    return null;
+  };
 
   return (
     <div className={cn("flex min-w-0 flex-col gap-2 p-3", expanded ? "fixed inset-0 z-50 bg-background" : "h-full min-h-0", inDialog && "pr-10")}>
       <div className="flex shrink-0 items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold">{table?.rows[0]?.name ?? "Part"} — Part details</h3>
-          <p className="text-[11px] text-muted-foreground">Applied cost per part, by cost object. Amounts in {display.symbol}.</p>
+          <p className="text-[11px] text-muted-foreground">Applied cost per part, by cost object. Amounts in {display.symbol}. A pencil sets an input; the cost is then applied again.</p>
         </div>
         {!inDialog && (
           <Button type="button" variant="outline" size="sm" className="h-7 gap-1 px-2 text-[11px]" onClick={() => { setExpanded((v) => !v); }}>
@@ -45,7 +63,7 @@ export function PartDetailsSheet({ itemId, refreshKey, display, inDialog = false
         <>
           {/* The sheet is wider than the window: it scrolls sideways inside this box, with the scrollbars always drawn (a trackpad hides overlay ones). */}
           <div className="min-h-0 min-w-0 flex-1 overflow-auto rounded border border-border/60 [&::-webkit-scrollbar]:h-3 [&::-webkit-scrollbar]:w-3 [&::-webkit-scrollbar-corner]:bg-muted [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:bg-muted-foreground/40 [&::-webkit-scrollbar-track]:bg-muted">
-            <CostTable table={table} columns="all" display={display} />
+            <CostTable table={table} columns="all" display={display} onEditCell={editCell} />
           </div>
           <details className="shrink-0 text-[11px] text-muted-foreground">
             <summary className="cursor-pointer select-none py-0.5 font-medium hover:text-foreground">Columns not modelled ({notModelled(table).length})</summary>

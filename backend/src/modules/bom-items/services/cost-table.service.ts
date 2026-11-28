@@ -24,14 +24,24 @@ export class CostTableService {
     if (!item) throw new NotFoundException(`BOM item ${id} not found`);
 
     const [processes, materials, logistics, procured, tooling] = await Promise.all([
-      active<ProcessRecord>('process_cost_records', 'id, operation, process_name, process_group, machine_name, cycle_time, setup_cost_per_part, total_cost_per_part, op_nbr, created_at, parts_per_cycle, scrap, setup_time, batch_size, machine_rate, labor_rate, timing_source, setup_time_source, machine_cost_per_part, labor_cost_per_part, cycle_phases'),
+      active<ProcessRecord>('process_cost_records', 'id, operation, process_name, process_group, machine_name, cycle_time, setup_cost_per_part, total_cost_per_part, op_nbr, created_at, parts_per_cycle, scrap, setup_time, batch_size, machine_rate, labor_rate, timing_source, setup_time_source, machine_cost_per_part, labor_cost_per_part, cycle_phases, calculator_id, calculator_run'),
       active<MaterialRecord>('raw_material_cost_records', 'id, material_name, unit_cost, net_usage, total_cost, material_utilization_rate'),
       active<LogisticsRecord>('packaging_logistics_cost_records', 'id, cost_name, total_cost'),
       active<ProcuredRecord>('procured_parts_cost_records', 'id, part_name, total_cost'),
       active<ToolingRecord>('tooling_cost_records', 'id, tooling_type, description, unit_cost, quantity, total_cost, total_tooling_investment, is_custom, catalog_source'),
     ]);
 
+    // Each line's calculator by name: a part's own value is kept per calculator name (calculator_field_overrides).
+    const calculatorIds = [...new Set(processes.map((p) => p.calculator_id).filter((id): id is string => !!id))];
+    const names = new Map<string, string>();
+    if (calculatorIds.length > 0) {
+      const { data, error: calcError } = await client.from('calculators').select('id, name').in('id', calculatorIds);
+      if (calcError) throw new InternalServerErrorException(`Could not read the calculators: ${calcError.message}`);
+      for (const c of (data ?? []) as { id: string; name: string }[]) names.set(c.id, c.name);
+    }
+    const withCalculators = processes.map((p) => ({ ...p, calculator_name: names.get(p.calculator_id ?? '') ?? null }));
+
     const row = item as { id: string; name: string; annual_volume: number | null };
-    return buildCostTable({ part: { id: row.id, name: row.name, annualVolume: row.annual_volume }, processes, materials, logistics, procured, tooling });
+    return buildCostTable({ part: { id: row.id, name: row.name, annualVolume: row.annual_volume }, processes: withCalculators, materials, logistics, procured, tooling });
   }
 }

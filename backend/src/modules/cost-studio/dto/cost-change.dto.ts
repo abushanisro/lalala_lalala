@@ -49,11 +49,8 @@ export class CalculatorInputChangeDto {
   value!: number | null;
 }
 
-/** A change to the inputs of one part's cost. It has no cost, price or rate in it. */
-export class CostChangeDto {
-  @ApiProperty() @IsUUID()
-  bomItemId!: string;
-
+/** What a change sets: inputs of a part's cost, and why. It has no cost, price or rate in it. Also what the chat's change tool takes. */
+export class CostChangeBodyDto {
   @ApiProperty({ description: 'Why, in the person\'s words.' }) @IsString() @MinLength(3) @MaxLength(300)
   reason!: string;
 
@@ -65,6 +62,12 @@ export class CostChangeDto {
 
   @ApiPropertyOptional({ type: [CalculatorInputChangeDto] }) @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => CalculatorInputChangeDto)
   calculatorInputs?: CalculatorInputChangeDto[];
+}
+
+/** A change to the inputs of one part's cost, as the route takes it. */
+export class CostChangeDto extends CostChangeBodyDto {
+  @ApiProperty() @IsUUID()
+  bomItemId!: string;
 
   @ApiPropertyOptional({ description: 'The revision of the applied cost the caller read. When it has moved since, the change is refused (409 scenario_revision_conflict).' })
   @IsOptional() @IsInt() @Min(0)

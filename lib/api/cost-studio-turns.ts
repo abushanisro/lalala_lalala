@@ -1,0 +1,77 @@
+import { notifyAiUsage } from "@/lib/ai/usage-events";
+import { sseFrames } from "@/lib/workspace/sse";
+
+import { BFF_PATH } from "./bff";
+import { apiClient } from "./client";
+
+/** A part's cost per part and what it is made of, in USD as the cost engines stored it (backend cost-studio/cost-change.ts). Null: no cost applied. */
+export interface TurnCostTotals { total: number | null; material: number | null; process: number | null; setup: number | null; tooling: number | null }
+/** A cost row that is not the same before and after a change. */
+export interface TurnCostRowChange { id: string; name: string; kind: string; before: number | null; after: number | null }
+
+/** What a change made from the chat, or the undoing of one, did. Nothing in it is computed by the page or by the model. */
+export interface TurnCostChange {
+  checkpointId: string;
+  bomItemId: string;
+  revision: number;
+  before: TurnCostTotals;
+  after: TurnCostTotals;
+  rows: TurnCostRowChange[];
+  warnings: string[];
+}
+
+export type StudioErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "internal";
+/** What one turn of the chat beside a part tells the page, in order (backend cost-studio/studio-turn.ts). */
+export type StudioEvent =
+  | { type: "text"; delta: string }
+  | { type: "step"; id: string; tool: string; title: string; state: "running" | "done" | "failed"; detail?: string }
+  | ({ type: "change"; summary: string } & TurnCostChange)
+  | { type: "question"; text: string; options: string[] }
+  | { type: "usage" }
+  | { type: "done" }
+  | { type: "error"; code: StudioErrorCode };
+
+export interface StudioMessage { role: "user" | "assistant"; content: string }
+
+/** A turn that could not start: the reason in words, with the server's code when it gave one (AI_BUDGET_EXHAUSTED, ...). */
+export class StudioTurnError extends Error {
+  constructor(message: string, readonly code?: string) { super(message); }
+}
+
+const REFUSALS: Record<number, string> = {
+  401: "You are signed out. Sign in again.", 403: "You may not change this part.", 404: "This part is no longer there.",
+  429: "Too many requests just now. Try again in a moment.", 503: "The AI is not available just now.",
+};
+
+export const costStudioTurnsApi = {
+  /**
+   * POST /cost-studio-turns: one turn of the chat beside a part, read as it streams. Each event is handed to `onEvent` as it arrives;
+   * the promise ends with the stream. It goes through the app's own API route like every other call (the session's token is added
+   * there), read with fetch because the answer is a stream. Spends the caller's AI budget.
+   */
+  turn: async (body: { bomItemId: string; messages: StudioMessage[] }, onEvent: (event: StudioEvent) => void, signal: AbortSignal): Promise<void> => {
+    try {
+      const response = await fetch(`${BFF_PATH}/cost-studio-turns`, {
+        method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(body), signal, credentials: "same-origin",
+      });
+      if (!response.ok || !response.body) {
+        const refused = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string }; message?: string } | null;
+        throw new StudioTurnError(refused?.error?.message ?? refused?.message ?? REFUSALS[response.status] ?? "The chat could not be reached.", refused?.error?.code);
+      }
+      const reader = response.body.getReader(), decoder = new TextDecoder("utf-8");
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const read = sseFrames(buffer + decoder.decode(value, { stream: true }));
+        buffer = read.rest;
+        for (const event of read.events) onEvent(event as StudioEvent);
+      }
+    } finally {
+      notifyAiUsage();
+    }
+  },
+  /** POST /cost-studio-checkpoints/:id/restorations: undo a change. `force` also discards a change made elsewhere since. */
+  restore: (checkpointId: string, force = false) =>
+    apiClient.post<TurnCostChange>(`/cost-studio-checkpoints/${checkpointId}/restorations`, force ? { force: true } : {}, { timeout: 240_000, retry: false }),
+};

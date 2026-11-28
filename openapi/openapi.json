@@ -1131,8 +1131,8 @@
           }
         },
         "required": [
-          "bomItemId",
-          "reason"
+          "reason",
+          "bomItemId"
         ],
         "type": "object"
       },
@@ -8405,6 +8405,44 @@
         "required": [
           "tableName",
           "params"
+        ],
+        "type": "object"
+      },
+      "StudioMessageDto": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "type": "object"
+      },
+      "StudioTurnDto": {
+        "properties": {
+          "bomItemId": {
+            "type": "string"
+          },
+          "messages": {
+            "description": "What was said, oldest first, ending with the person's message. Words only.",
+            "items": {
+              "$ref": "#/components/schemas/StudioMessageDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "bomItemId",
+          "messages"
         ],
         "type": "object"
       },
@@ -17957,6 +17995,36 @@
           }
         ],
         "summary": "Undo a change: write the inputs its checkpoint kept back and apply once. Every later change of the part is undone with it.",
+        "tags": [
+          "Cost studio"
+        ]
+      }
+    },
+    "/api/v1/cost-studio-turns": {
+      "post": {
+        "operationId": "CostStudioTurnsController_turn_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioTurnDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One turn of the chat beside a part: answers about its cost and changes its cost's inputs (event stream).",
         "tags": [
           "Cost studio"
         ]
