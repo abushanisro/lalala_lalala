@@ -62,7 +62,7 @@ describe("a build as a conversation", () => {
     expect(created).toHaveLength(0);
 
     expect(await answerQuestion(openQuestion().id, { action: "accept", value: "250 x 120 x 90" }, all)).toBeNull();
-    expect(openQuestion().question).toMatchObject({ need: { kind: "wall", part: "mirror.png" }, text: "Is Car side mirror cover hollow?" });   // moulded, and known only as a block
+    expect(openQuestion().question).toMatchObject({ need: { kind: "wall", part: "mirror.png" }, text: "How thick is the wall of Car side mirror cover?" });   // moulded, and known only as a block
     expect(await answerQuestion(openQuestion().id, { action: "accept", value: "2.5" }, all)).toBeNull();
     expect(openQuestion().question).toMatchObject({ need: { kind: "grade" }, choices: ["ABS, General Purpose", "ABS, High Impact", "PC/ABS Blend"] });
     expect(await answerQuestion(openQuestion().id, { action: "accept", value: "abs" }, all)).toMatch(/^Several match "abs"/);
@@ -110,7 +110,7 @@ describe("a build as a conversation", () => {
     await answerQuestion(openQuestion().id, { action: "accept", value: "250 x 120 x 90" }, all);
     await answerQuestion(openQuestion().id, { action: "accept", value: "2.5" }, all);
 
-    expect(asked).toEqual([{
+    expect(asked.filter(request => request.purpose === "material")).toEqual([{
       purpose: "material", choices: ["ABS, General Purpose", "ABS, High Impact", "PC/ABS Blend"],
       part: { name: "Car side mirror cover", processGroup: "Plastic Molding", materialRead: "", seen: "The form is a thin moulded cover.", note: "a cover for a car mirror" },
     }]);
@@ -119,6 +119,35 @@ describe("a build as a conversation", () => {
     expect(created).toHaveLength(0);                                                                                // a suggestion is not an answer
     await answerQuestion(openQuestion().id, { action: "accept", value: "ABS, High Impact" }, all);
     expect(created[0]?.parts[0]).toMatchObject({ grade: "ABS, High Impact" });
+  });
+
+  it("offers the wall the model suggests for a moulded part known only as a block, with the usual walls after it and Solid last", async () => {
+    const asked: IntakePickRequest[] = [];
+    const pick = (request: IntakePickRequest): Promise<IntakePick[]> => { asked.push(request); return Promise.resolve(request.purpose === "wall" ? [{ choice: "2.5 mm", why: "An exterior cover of this size." }] : []); };
+    const { all } = deps({ pick });
+    await startBuild("a cover for a car mirror", [file("mirror.png")], all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "250 x 120 x 90" }, all);
+    expect(asked).toEqual([{
+      purpose: "wall", choices: ["1.5 mm", "2 mm", "2.5 mm", "3 mm", "4 mm", "Solid"],
+      part: { name: "Car side mirror cover", processGroup: "Plastic Molding", materialRead: "", seen: "The form is a thin moulded cover.", note: "a cover for a car mirror", size: "250 × 120 × 90 mm" },
+    }]);
+    const wall = openQuestion().question;
+    expect(wall.pick).toBe("2.5 mm");
+    expect(wall.options.map(o => o.value)).toEqual(["2.5 mm", "1.5 mm", "2 mm", "3 mm", "4 mm", "Solid"]);
+    expect(wall.options[0]).toEqual({ value: "2.5 mm", why: "Suggested. An exterior cover of this size." });
+    await answerQuestion(openQuestion().id, { action: "accept", value: "2.5 mm" }, all);
+    expect(intakeDraft.get().build?.plan.parts[0]?.shape).toEqual({ kind: "shell", lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 2.5 });
+  });
+
+  it("says plainly what Solid means when it is chosen for a moulded part", async () => {
+    const { all } = deps();
+    await startBuild("", [file("mirror.png")], all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "250 x 120 x 90" }, all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "Solid" }, all);
+    expect(thread().find(e => e.kind === "say" && e.text.includes("solid"))).toMatchObject({
+      text: "Car side mirror cover is costed as a solid 250 × 120 × 90 mm: all of it is material. If it is a cover or a housing, start a new chat and give its wall thickness.",
+    });
+    expect(openQuestion().question.need.kind).toBe("grade");
   });
 
   it("asks for the material with no suggestion when the model cannot be asked", async () => {
@@ -177,8 +206,8 @@ describe("a build as a conversation", () => {
     await answerQuestion(openQuestion().id, { action: "accept", value: "250 x 120 x 90" }, all);
     expect(await answerQuestion(openQuestion().id, { action: "accept", value: "thin" }, all)).toMatch(/Type the wall thickness/);
     await answerQuestion(openQuestion().id, { action: "accept", value: "Solid" }, all);
-    const before = pick.mock.calls.length;                                                           // the one suggestion for the material
-    expect(before).toBe(1);
+    const before = pick.mock.calls.length;                                                           // the two suggestions: the wall, then the material
+    expect(before).toBe(2);
     expect(await answerQuestion(openQuestion().id, { action: "accept", value: "abs" }, all)).toMatch(/^Several match "abs"/);
     expect(pick).toHaveBeenCalledTimes(before);
   });

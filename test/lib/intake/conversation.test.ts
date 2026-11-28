@@ -118,13 +118,26 @@ describe("questionFor", () => {
     expect((["process", "grade", "location", "size", "wall"] as const).map(listed)).toEqual([true, true, true, false, false]);
   });
 
-  it("asks whether a moulded part is hollow, offering Solid, and says a skip costs it as a block", () => {
+  it("asks how thick a moulded part's wall is, offering the usual walls with Solid last, and says a skip costs it as a block", () => {
     const wall = questionFor({ kind: "wall", part: "mirror.png" }, plan([part({ processGroup: "Plastic Molding", shape: block })]), LISTS);
-    expect(wall.text).toBe("Is Car side mirror cover hollow?");
-    expect(wall.hint).toMatch(/Type its wall thickness in mm/);
-    expect(wall.options).toEqual([{ value: "Solid", why: "Not hollow: it is costed as the solid block." }]);
+    expect(wall.text).toBe("How thick is the wall of Car side mirror cover?");
+    expect(wall.hint).toMatch(/Choose its wall thickness, or type one in mm/);
+    expect(wall.options).toEqual([{ value: "1.5 mm" }, { value: "2 mm" }, { value: "2.5 mm" }, { value: "3 mm" }, { value: "4 mm" }, { value: "Solid", why: "Not hollow: all of the 250 × 120 × 90 mm is material." }]);
+    expect(wall.choices).toEqual(["1.5 mm", "2 mm", "2.5 mm", "3 mm", "4 mm", "Solid"]);
     expect(wall.pick).toBeNull();
     expect(wall.skip).toBe("Skip, and it is costed as a solid block.");
+  });
+
+  it("picks the wall the model suggests first, and Solid only when the model itself names it first", () => {
+    const sized = plan([part({ processGroup: "Plastic Molding", shape: block })]);
+    const cover = questionFor({ kind: "wall", part: "mirror.png" }, sized, LISTS, null, [{ choice: "3 mm", why: "A large cover." }, { choice: "9 mm", why: "Not offered." }, { choice: "Solid", why: "" }]);
+    expect(cover.pick).toBe("3 mm");
+    expect(cover.options.map(o => o.value)).toEqual(["3 mm", "1.5 mm", "2 mm", "2.5 mm", "4 mm", "Solid"]);
+    expect(cover.options[0]).toEqual({ value: "3 mm", why: "Suggested. A large cover." });
+    const knob = questionFor({ kind: "wall", part: "mirror.png" }, sized, LISTS, null, [{ choice: "Solid", why: "A knob is a compact body." }, { choice: "4 mm", why: "If moulded hollow." }]);
+    expect(knob.pick).toBe("Solid");
+    expect(knob.options.at(-1)).toEqual({ value: "Solid", why: "Suggested. A knob is a compact body. Not hollow: all of the 250 × 120 × 90 mm is material." });
+    expect(knob.options[0]).toEqual({ value: "4 mm", why: "Suggested. If moulded hollow." });
   });
 });
 

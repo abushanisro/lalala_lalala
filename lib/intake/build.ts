@@ -5,7 +5,7 @@
 // be tested without a server.
 import type { DrawingReading, IntakePick, IntakePickRequest } from "@/lib/api/drawing-readings";
 
-import { answeredFromList, applyAnswer, matchesNone, narrative, needKey, nextNeed, questionFor, type Answer, type Entry } from "./conversation";
+import { answeredFromList, applyAnswer, matchesNone, narrative, needKey, nextNeed, questionFor, sizeOf, SOLID, WALLS, type Answer, type Entry } from "./conversation";
 import { intakeDraft } from "./draft";
 import { gradeFor, intakeFileKind, planBlockers, planPart, type IntakePlan, type PlanPart } from "./plan";
 
@@ -127,6 +127,10 @@ async function advance(deps: BuildDeps): Promise<void> {
       suggested = await suggestGrades(deps, part, grades, read?.reason ?? "");
       if (stops !== mine) return;
     }
+    if (need.kind === "wall" && part) {
+      suggested = await suggestWall(deps, part, read?.reason ?? "");
+      if (stops !== mine) return;
+    }
     const question = questionFor(need, build.plan, { groups: deps.groups, grades, locations: deps.locations }, read, suggested);
     push({ kind: "question", id: newId(), question, answer: null });
     intakeDraft.setWorking(false);                    // the person's turn
@@ -145,6 +149,17 @@ async function suggestGrades(deps: BuildDeps, part: PlanPart, grades: string[], 
   step(key, `Looking for the likely material of ${part.name}`, "running", "");
   const note = intakeDraft.get().thread.filter(e => e.kind === "user").at(-1)?.text ?? "";
   const picks = await deps.pick({ purpose: "material", choices: grades, part: { name: part.name, processGroup: part.processGroup ?? "", materialRead: part.materialRead ?? "", seen, note } })
+    .catch((): IntakePick[] => []);
+  if (stops === mine) dropStep(key);
+  return picks;
+}
+
+/** The wall thickness the model thinks likely for a moulded or cast part known only as a block. None when it cannot say or is not available. */
+async function suggestWall(deps: BuildDeps, part: PlanPart, seen: string): Promise<IntakePick[]> {
+  const key = `suggest:${newId()}`, mine = stops;
+  step(key, `Looking at how ${part.name} is likely built`, "running", "");
+  const note = intakeDraft.get().thread.filter(e => e.kind === "user").at(-1)?.text ?? "";
+  const picks = await deps.pick({ purpose: "wall", choices: [...WALLS, SOLID], part: { name: part.name, processGroup: part.processGroup ?? "", materialRead: part.materialRead ?? "", seen, note, size: sizeOf(part.shape) } })
     .catch((): IntakePick[] => []);
   if (stops === mine) dropStep(key);
   return picks;
@@ -186,6 +201,7 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
   if (!build || entry?.kind !== "question") return null;
   const mine = stops;
   let given = answer;
+  let after = "";
   const { need } = entry.question;
   if (answer.action === "skip") {
     intakeDraft.setBuild({ ...build, closed: [...build.closed, needKey(need)] });
@@ -213,8 +229,14 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
     // "Solid" leaves the plan as it is, so the question is closed by name or it would be asked again.
     intakeDraft.setBuild({ ...build, plan: applied.plan, closed: need.kind === "wall" ? [...build.closed, needKey(need)] : build.closed });
     given = { action: "accept", value: `${applied.said}${from}` };
+    // Solid is costed as the whole block: said plainly, as that is rarely what a moulded or cast part is.
+    if (need.kind === "wall" && applied.said === SOLID) {
+      const part = build.plan.parts.find(p => p.file === need.part);
+      after = `${part?.name ?? "The part"} is costed as a solid ${sizeOf(part?.shape) || "block"}: all of it is material. If it is a cover or a housing, start a new chat and give its wall thickness.`;
+    }
   }
   intakeDraft.setThread(current => current.map(e => (e.kind === "question" && e.id === entryId ? { ...e, answer: given } : e)));
+  if (after) say(after);
   intakeDraft.setWorking(true);
   await advance(deps);
   return null;

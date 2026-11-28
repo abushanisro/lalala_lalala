@@ -69,13 +69,18 @@ const COMMON_GROUPS = ["Machining", "Sheet Metal", "Plastic Molding", "Die Casti
 const OFFERED = 6;
 const NO_COST = "Skip, and the part is created without a cost.";
 /** The answer that says a part is not hollow. */
-const SOLID = "Solid";
+export const SOLID = "Solid";
+/** The wall thicknesses offered for a hollow part; any other is typed. With Solid they are what a wall is suggested from. */
+export const WALLS = ["1.5 mm", "2 mm", "2.5 mm", "3 mm", "4 mm"];
+/** A block's overall size in words, as the person gave it. */
+export const sizeOf = (shape: DrawingShape | null | undefined): string => (shape?.kind === "block" ? `${shape.lengthMm} × ${shape.widthMm} × ${shape.heightMm} mm` : "");
 
 export interface Lists { groups: readonly string[]; grades: readonly string[]; locations: readonly string[] }
 
 /**
  * The question for a need, with the answers to offer. `family` and `reason` are what the drawing itself indicated for the part;
- * `suggested` are the material grades the model thinks likely, for a part whose drawing does not name one.
+ * `suggested` are what the model thinks likely: the material grades of a part whose drawing does not name one, or the wall
+ * thickness of a moulded or cast part.
  */
 export function questionFor(need: Need, plan: IntakePlan, lists: Lists, read?: { family: ProcessFamily; reason: string } | null, suggested: readonly IntakePick[] = []): Question {
   const part = plan.parts.find(p => p.file === need.part);
@@ -123,10 +128,22 @@ export function questionFor(need: Need, plan: IntakePlan, lists: Lists, read?: {
     };
   }
   if (need.kind === "wall") {
+    // The suggested walls first (the first one picked), then the usual ones, and Solid last: a cover costed as the solid block
+    // around it weighs and costs many times too much, so that must be a choice the person makes knowingly.
+    // Solid is the pick only when the model itself names it first (a knob, a handle).
+    const likely = suggested.filter(s => WALLS.includes(s.choice) || s.choice === SOLID);
+    const walls = [...new Set([...likely.map(s => s.choice).filter(choice => choice !== SOLID), ...WALLS])].slice(0, OFFERED - 1);
+    const whole = sizeOf(part?.shape);
+    const whyOf = (value: string): string | undefined => { const why = likely.find(s => s.choice === value)?.why; return why === undefined ? undefined : `Suggested. ${why}`.trim(); };
+    const solid = whyOf(SOLID);
     return {
-      need, text: `Is ${name} hollow?`,
-      hint: `A ${part?.processGroup ?? "moulded"} cover, cap or housing is a shell, and weighs a fraction of the block around it. Type its wall thickness in mm, for example 2.5, and it is costed as a shell open on one side.`,
-      options: [{ value: SOLID, why: "Not hollow: it is costed as the solid block." }], pick: null, choices: [SOLID],
+      need, text: `How thick is the wall of ${name}?`,
+      hint: `A ${part?.processGroup ?? "moulded"} cover, cap or housing is a shell, and weighs a fraction of the block around it. Choose its wall thickness, or type one in mm, and it is costed as a shell open on one side.`,
+      options: [
+        ...walls.map(value => { const why = whyOf(value); return { value, ...(why ? { why } : {}) }; }),
+        { value: SOLID, why: `${solid ? `${solid} ` : ""}Not hollow: all of the ${whole || "block"} is material.` },
+      ],
+      pick: likely[0]?.choice ?? null, choices: [...WALLS, SOLID],
       skip: "Skip, and it is costed as a solid block.",
     };
   }
