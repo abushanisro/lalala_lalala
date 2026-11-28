@@ -97,6 +97,7 @@ import { createSingleFlight } from '@/lib/utils/single-flight';
 import { PlasticRecognisedFeatures } from '@/components/features/manufacturing-intelligence/PlasticRecognisedFeatures';
 import { moldingRouteSelectability } from '@/lib/routing/molding-route-selectability';
 import { PartSummaryTab } from '@/components/features/manufacturing-intelligence/PartSummaryTab';
+import { PictureViewer } from '@/components/features/manufacturing-intelligence/PictureViewer';
 import { DesignGuidanceTab as PartDesignGuidance } from '@/components/features/manufacturing-intelligence/DesignGuidanceTab';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
 import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/plastic-superseded';
@@ -110,6 +111,7 @@ import { mhrCategoryOf } from '@/lib/utils/mhrCategoryOf';
 import { groupFeaturesByType, featureSelectionKey, resolveFeatureSelection, findFeatureByFaceId } from '@/lib/features/machining-feature-tree';
 import { groupDieCastFeatures, occurrenceProperties } from '@/lib/features/die-casting-feature-tree';
 import { drawingCadConsistencyNodes } from '@/lib/features/drawing-cad-consistency-nodes';
+import { isPicture } from '@/lib/intake/plan';
 import { effectiveProcessGroupOf , optionsKeepingSelection } from '@/lib/processCatalog/hr-rates-process-selection';
 import { useFactoryCurrency, useFactories, useCurrencies, useFxRate, useRefreshFxRate, useFxRateOnDemand, type FxRateType } from '@/lib/api/hooks/useFx';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
@@ -2503,6 +2505,17 @@ function Row({ label, value }: { label: string; value: string }) {
 // been resolved yet. Deliberately a wait rather than a stand-in number: these
 // surfaces send figures outward, and a fabricated batch size would leave the
 // building.
+/**
+ * The part's 2D file in the viewer. A picture (a photo, a scan) is shown whole and can be enlarged, reduced and moved; a PDF goes
+ * to the browser's own reader, which has its own zoom.
+ */
+function Drawing2d({ url, path }: { url: string; path: string | undefined }) {
+  const name = (path?.split('/').pop() ?? '2D drawing').replace(/^\d+_/, '');
+  return isPicture(name)
+    ? <PictureViewer key={url} src={url} name={name} />
+    : <iframe key={url} src={url} className="w-full h-full border-0" title="2D Drawing" />;
+}
+
 function ScenarioInputsPending() {
   return (
     <div className="flex flex-col items-center justify-center h-32 gap-2 text-muted-foreground p-4">
@@ -9608,7 +9621,7 @@ export default function ManufacturingIntelligencePage() {
             {maximized === 'left' && <CostGuidePanel {...costGuideProps} />}
             {maximized === 'center' && (
               viewerTab === '2d' && file2dUrl
-                ? <iframe key={file2dUrl} src={file2dUrl} className="w-full h-full border-0" title="2D Drawing" />
+                ? <Drawing2d url={file2dUrl} path={item.file2dPath} />
                 : file3dUrl
                   ? <ModelViewer key={file3dUrl} fileUrl={file3dUrl} fileName={(item.file3dPath?.split('/').pop() ?? 'model').replace(/^\d+_/, '')} fileType={item.file3dPath?.split('.').pop() ?? 'stl'} bomItemId={item.id}
                       highlightOccurrences={operationVisual?.highlight ?? selectedV2Feature}
@@ -9853,12 +9866,7 @@ export default function ManufacturingIntelligencePage() {
                         )
                       ) : (
                         file2dUrl ? (
-                          <iframe
-                            key={file2dUrl}
-                            src={file2dUrl}
-                            className="w-full h-full border-0"
-                            title="2D Drawing"
-                          />
+                          <Drawing2d url={file2dUrl} path={item.file2dPath} />
                         ) : !item.file3dPath && item.itemType !== 'child_part' ? (
                           // An assembly has no model of its own: it is shown from the models of its parts, with explode and selection.
                           <AssemblyViewer bomId={item.bomId} assemblyId={item.id} />
