@@ -18,7 +18,7 @@ export interface BuildDeps {
   locations: readonly string[];
   /** The material grades of a process group. */
   grades(processGroup: string): Promise<string[]>;
-  /** Where the parts are made, when the person already chose ("" when not). */
+  /** Where the person's last parts were made ("" when none yet): offered first when the build asks where these are made. */
   madeIn: string;
   /** Two words that name the chat, from what was sent and what the drawing shows. */
   title: (said: string, about: string) => Promise<string>;
@@ -111,7 +111,7 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps): 
     plan: {
       projectName: firstLine.length > 0 && firstLine.length <= 60 ? firstLine : parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "",
       bomName: parts.length > 0 ? "Parts from drawings" : "Imported parts",
-      location: deps.madeIn, annualVolume: null, batchSize: null, parts, cadFiles,
+      location: "", annualVolume: null, batchSize: null, parts, cadFiles,
     },
     files, reads, closed: [],
   });
@@ -142,6 +142,8 @@ async function advance(deps: BuildDeps): Promise<void> {
       suggested = await suggestGrades(deps, part, grades, read?.reason ?? "");
       if (stops !== mine) return;
     }
+    // Where the parts are made is asked each time (a cost depends on it): the place of the last parts is offered first.
+    if (need.kind === "location" && deps.madeIn) suggested = [{ choice: deps.madeIn, why: "Where your last parts were made." }];
     if (need.kind === "wall" && part) {
       suggested = await suggestWall(deps, part, read?.reason ?? "");
       if (stops !== mine) return;

@@ -82,12 +82,22 @@ describe("a build as a conversation", () => {
     expect(intakeDraft.get()).toMatchObject({ build: null, working: false });
   });
 
-  it("asks nothing when the drawing and the page give everything: the grade the drawing names is taken as read", async () => {
+  it("asks only where the parts are made when the drawing gives everything else, offering the place of the last parts first", async () => {
     const { all, created } = deps({ read: () => Promise.resolve(drawing), madeIn: "USA" });
     await startBuild("", [file("a.png")], all);
-    expect(kinds()).toEqual(["user", "step", "say", "say", "step", "result"]);
+    expect(kinds()).toEqual(["user", "step", "say", "say", "question"]);
     expect(thread()[3]).toMatchObject({ text: "Material for MOUNTING BRACKET: Aluminum, ANSI 6061, as the drawing says (AL 6061-T6)." });
+    expect(openQuestion().question).toMatchObject({ need: { kind: "location", part: null }, pick: "USA", options: [{ value: "USA", why: "Where your last parts were made." }, { value: "India" }] });
+    expect(created).toHaveLength(0);                  // the place is confirmed, never taken silently
+    await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);
+    expect(kinds().slice(-2)).toEqual(["step", "result"]);
     expect(created[0]).toMatchObject({ projectName: "MOUNTING BRACKET", location: "USA", parts: [{ grade: "Aluminum, ANSI 6061", processGroup: "Machining" }] });
+  });
+
+  it("offers the places as they come when no part was made before", async () => {
+    const { all } = deps({ read: () => Promise.resolve(drawing) });
+    await startBuild("", [file("a.png")], all);
+    expect(openQuestion().question).toMatchObject({ need: { kind: "location" }, pick: null, options: [{ value: "India" }, { value: "USA" }] });
   });
 
   it("keeps the block when the part is said to be solid, or the hollow question is skipped, and goes on to the material", async () => {
@@ -119,6 +129,7 @@ describe("a build as a conversation", () => {
     expect(thread().some(e => e.kind === "step" && e.title.includes("Looking for the likely material"))).toBe(false);   // the line goes once the question is there
     expect(created).toHaveLength(0);                                                                                // a suggestion is not an answer
     await answerQuestion(openQuestion().id, { action: "accept", value: "ABS, High Impact" }, all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);
     expect(created[0]?.parts[0]).toMatchObject({ grade: "ABS, High Impact" });
   });
 
@@ -196,6 +207,7 @@ describe("a build as a conversation", () => {
     } });
     expect(intakeDraft.get().working).toBe(false);
     await answerQuestion(material.id, { action: "accept", value: "ABS, High Impact" }, all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);
     expect(created[0]?.parts[0]).toMatchObject({ grade: "ABS, High Impact" });
   });
 
@@ -238,7 +250,8 @@ describe("a build as a conversation", () => {
       read: () => Promise.resolve(drawing), madeIn: "USA",
       create: (_plan, _files, _onEvent, stopped) => { making.asksToStop = stopped; return new Promise(resolve => { making.finish = resolve; }); },
     });
-    const building = startBuild("", [file("a.png")], all);
+    await startBuild("", [file("a.png")], all);
+    const building = answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);   // the place: then it creates
     await vi.waitFor(() => { expect(making.asksToStop).not.toBeNull(); });       // creating has begun
     expect(making.asksToStop?.()).toBe(false);
     stopBuild();
@@ -308,6 +321,7 @@ describe("a build as a conversation", () => {
   it("says why when creating stops", async () => {
     const { all } = deps({ read: () => Promise.resolve(drawing), madeIn: "USA", create: () => Promise.reject(new Error("The project could not be created.")) });
     await startBuild("", [file("a.png")], all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);
     expect(thread().at(-1)).toMatchObject({ kind: "say", text: "Stopped: The project could not be created." });
     expect(intakeDraft.get()).toMatchObject({ build: null, working: false });
   });

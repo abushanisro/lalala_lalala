@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, FileText, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Plus, Square, Upload, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -61,7 +61,7 @@ function rememberedChoice(key: string) {
     },
   };
 }
-/** Where the parts are made, for the prompt's menu and the plan alike. */
+/** Where the last parts were made: what Build offers first when it asks, and what Plan's form starts with. */
 const madeInChoice = rememberedChoice('intake.location');
 /** What the prompt does with what it is given: build, plan or ask. */
 const modeChoice = rememberedChoice('intake.mode');
@@ -112,7 +112,6 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
 
   const { data: factories } = useFactories();
   // Known only in the browser (its storage): the server renders the menus with no choice, and the page shows the remembered ones.
-  const madeIn = useSyncExternalStore(madeInChoice.subscribe, madeInChoice.now, () => '');
   const mode = useSyncExternalStore(modeChoice.subscribe, modeNow, () => DEFAULT_INTAKE_MODE);
   const stillPlaceholder = mode === 'ask' ? ASK_PLACEHOLDER : open && mode === 'build' ? ANSWER_PLACEHOLDER : STILL_PLACEHOLDER;
   useTypedPlaceholder(textarea, idle && note === '' && mode !== 'ask' && thread.length === 0, stillPlaceholder);
@@ -321,22 +320,6 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
                     </span>
                   </DropdownMenuRadioItem>
                 ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" variant="ghost" size="sm" disabled={!idle || !factories?.length}
-                aria-label={madeIn ? `Where the parts are made: ${madeIn}` : 'Where the parts are made'} title="Where the parts are made"
-                className="h-9 shrink-0 gap-1 rounded-full px-3 text-sm font-medium text-foreground">
-                {madeIn || 'Made in'}
-                <ChevronDown className="h-4 w-4 text-muted-foreground" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
-              <DropdownMenuLabel>Where the parts are made</DropdownMenuLabel>
-              <DropdownMenuRadioGroup value={madeIn} onValueChange={madeInChoice.choose}>
-                {(factories ?? []).map(f => <DropdownMenuRadioItem key={f.location} value={f.location}>{f.location} ({f.code})</DropdownMenuRadioItem>)}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
