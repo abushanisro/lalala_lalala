@@ -2,8 +2,8 @@ import { BadRequestException } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 
 import {
-  INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_END_TOOLS, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, planCard, planQuestionFrom, planStateFrom,
-  sourceFrom, writtenPlanFrom, type PlanEvent, type PlanState,
+  ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_ASSEMBLY_PARTS, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_END_TOOLS, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, planCard,
+  planQuestionFrom, planStateFrom, sourceFrom, writtenAssemblyPlanFrom, writtenPlanFrom, type PlanEvent, type PlanState,
 } from '../../../modules/drawing-readings/intake-plan';
 import { INTAKE_PLAN_MODEL, IntakePlansService } from '../../../modules/drawing-readings/intake-plans.service';
 import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } from '../../support/ai-fakes';
@@ -319,5 +319,74 @@ describe('IntakePlansService', () => {
     const { model, run } = planner([use('t1', 'ask_person', question)]);
     await run({}, null);
     expect(model.requests[0]?.messages[0]).toEqual({ role: 'user', content: 'What would this part cost? It is made by machining.' });
+  });
+});
+
+
+describe('the plan of a CAD file', () => {
+  /** A zip of a liner: a sleeve and a flange, read from the CAD with their true sizes. */
+  const assembly = {
+    file: 'liner.zip', partsTotal: 2,
+    parts: [
+      { key: '0:2', name: 'Sleeve', quantity: 1, sizeMm: [180, 120, 120], volumeMm3: 450000, within: 'liner' },
+      { key: '1:2', name: 'Flange', quantity: 2, sizeMm: [160, 160, 20], volumeMm3: 300000, within: 'liner' },
+    ],
+  };
+  const cad = (over: Record<string, unknown> = {}) => planStateFrom(sent({ part: { file: 'liner.zip', name: '', seen: '', unsure: [], sketch: '', proportions: '', materialRead: '', sizeRead: '', stated: ['made in India'] }, assembly, ...over }));
+  const plan = (over: Record<string, unknown> = {}) => ({
+    name: 'Cylinder liner', location: 'india', annualVolume: 5000, productionLifeYears: 5,
+    fallback: { processGroup: 'machining', materialGrade: 'Aluminum, ANSI 6061' },
+    parts: [{ key: '0:2', processGroup: 'Sand Casting', materialGrade: 'Generic Aluminum, AA 380', why: 'A thick round sleeve of this size is cast, then bored.' }],
+    understood: 'A two-part cylinder liner, costed at 5,000 a year in India.', decisions: [{ what: 'Volume', value: '5,000 a year', from: 'assumed', why: 'Not stated.' }],
+    costing: 'The sleeve is sand cast and bored; the flange is milled from plate.', open: ['The bore finish is not known.'], sources: [], ...over,
+  });
+
+  it('takes the parts as the reading found them, keyed and capped, and tells the model their true sizes and to plan with write_assembly_plan', () => {
+    const state = cad();
+    expect(state.assembly?.parts.map(part => [part.key, part.quantity, part.sizeMm])).toEqual([['0:2', 1, [180, 120, 120]], ['1:2', 2, [160, 160, 20]]]);
+    const card = planCard(state);
+    expect(card).toContain('every size and volume below is true, not estimated');
+    expect(card).toContain('- [1:2] Flange: 2 per product, 160 × 160 × 20 mm, 300 cm³, in liner');
+    expect(card).toContain('End this plan with write_assembly_plan');
+    expect(card).toContain("What the person's own words state: made in India");
+    const many = cad({ assembly: { ...assembly, partsTotal: 90, parts: Array.from({ length: 90 }, (_, n) => ({ key: `0:${n + 1}`, name: `P${n}`, quantity: 1, sizeMm: [1, 1, 1] })) } });
+    expect(many.assembly?.parts).toHaveLength(MAX_ASSEMBLY_PARTS);
+    expect(planCard(many)).toContain(`90 distinct parts, the first ${MAX_ASSEMBLY_PARTS} listed`);
+    expect(() => cad({ assembly: { file: 'x.zip', parts: [{ key: 'bad key!', name: 'X' }] } })).toThrow(IntakePlanError);
+  });
+
+  it('is checked: the platform\'s own spelling of process and place, parts named by their keys only, and a fallback for the rest', () => {
+    const checked = writtenAssemblyPlanFrom(plan(), cad(), []);
+    expect(checked).toMatchObject({ plan: { location: 'India', fallback: { processGroup: 'Machining' }, parts: [{ key: '0:2', processGroup: 'Sand Casting' }] } });
+    expect(writtenAssemblyPlanFrom(plan({ parts: [{ key: '9:9', processGroup: 'Machining', materialGrade: 'X', why: '' }] }), cad(), [])).toEqual({ refused: expect.stringContaining('"9:9" is not one of the file\'s parts') });
+    expect(writtenAssemblyPlanFrom(plan({ fallback: { processGroup: 'Welding', materialGrade: 'X' } }), cad(), [])).toEqual({ refused: expect.stringContaining('fallback is the processGroup') });
+    expect(writtenAssemblyPlanFrom(plan({ costing: 'About $40 a part.' }), cad(), [])).toEqual({ refused: expect.stringContaining('no cost, price or rate') });
+    expect(writtenAssemblyPlanFrom(plan(), state(), [])).toEqual({ refused: expect.stringContaining('write_plan') });   // a picture's plan
+  });
+
+  it('is planned with the same lookups and question and its own end tool, and its grades are given back as the records write them', async () => {
+    const model = fakeAnthropic([{ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'write_assembly_plan', input: plan({ fallback: { processGroup: 'Machining', materialGrade: 'aluminum, ansi 6061' } }) }] }]);
+    const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Aluminum, ANSI 6061' }, { material: 'Generic Aluminum, AA 380' }], total: 2 })) };
+    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never);
+    const events: PlanEvent[] = [];
+    await service.stream(await service.prepare(JSON.stringify(sent({ assembly })), undefined, caller), event => { events.push(event); }, new AbortController().signal);
+    const tools = (model.requests[0]?.tools as { name: string }[]).map(tool => tool.name);
+    expect(tools).toEqual([...ASSEMBLY_PLAN_TOOLS.map(tool => tool.name), 'web_search']);
+    expect(tools).not.toContain('write_plan');
+    expect(events.find(event => event.type === 'assembly_plan')).toMatchObject({ plan: { fallback: { materialGrade: 'Aluminum, ANSI 6061' }, parts: [{ materialGrade: 'Generic Aluminum, AA 380' }] } });
+  });
+
+  it('gives a grade that is no record back to the model to put right', async () => {
+    const model = fakeAnthropic([
+      { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'write_assembly_plan', input: plan({ parts: [{ key: '0:2', processGroup: 'Machining', materialGrade: 'Unobtainium', why: 'x' }] }) }] },
+      { stop_reason: 'end_turn', content: [{ type: 'text', text: 'I will look it up.' }] },
+    ]);
+    const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Aluminum, ANSI 6061' }], total: 1 })) };
+    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never);
+    const events: PlanEvent[] = [];
+    await service.stream(await service.prepare(JSON.stringify(sent({ assembly })), undefined, caller), event => { events.push(event); }, new AbortController().signal);
+    expect(events.some(event => event.type === 'assembly_plan')).toBe(false);
+    const result = ((model.requests[1]?.messages as { content: unknown }[])[2]?.content as { content: string }[])[0];
+    expect((JSON.parse(result?.content ?? '{}') as { error?: string }).error).toContain('"Unobtainium" is not the name of a Raw Materials record');
   });
 });

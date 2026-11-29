@@ -69,12 +69,33 @@ export interface WrittenPlan {
   sources: PlanSource[];
 }
 
+/**
+ * A CAD file's distinct parts as its reading found them (cad-uploads, held before anything is created): true sizes and volumes from
+ * the CAD, not estimates. `key` is the part's definition id, by which the plan names it.
+ */
+export interface AssemblyPartContext { key: string; name: string; quantity: number; sizeMm: [number, number, number] | null; volumeMm3: number | null; within: string }
+export interface AssemblyContext { file: string; parts: AssemblyPartContext[]; partsTotal: number }
+
+/** How one part of a CAD file is made: the process and the material, and why. */
+export interface PlannedAssemblyPart { key: string; processGroup: string; materialGrade: string; why: string }
+/**
+ * The plan of a CAD file (a zip of STEP files, or one assembly): where, how many and for how long; how each part is made; and how a
+ * part not named is made (`fallback`). No size: the CAD has every part's true size.
+ */
+export interface WrittenAssemblyPlan {
+  name: string; location: string; annualVolume: number; productionLifeYears: number;
+  fallback: { processGroup: string; materialGrade: string };
+  parts: PlannedAssemblyPart[];
+  understood: string; decisions: PlanDecision[]; costing: string; open: string[]; sources: PlanSource[];
+}
+
 /** What the page is told, in order. */
 export type PlanEvent =
   | { type: 'text'; delta: string }
   | { type: 'step'; id: string; tool: string; title: string; state: 'running' | 'done' | 'failed'; detail?: string }
   | { type: 'question'; question: PlanQuestion }
   | { type: 'plan'; plan: WrittenPlan }
+  | { type: 'assembly_plan'; plan: WrittenAssemblyPlan }
   /** Web searches made so far in this plan, and the pages they returned: the page sends both back with the next turn. */
   | { type: 'searches'; used: number; sources: PlanSource[] }
   | { type: 'usage'; usage: PlanUsage }
@@ -108,6 +129,8 @@ export interface PlanState {
   sources: PlanSource[];
   /** False when the person has switched web research off. */
   webResearch: boolean;
+  /** A CAD file's parts, when the plan is of one: the turn ends in write_assembly_plan instead of write_plan. */
+  assembly?: AssemblyContext;
 }
 
 export class IntakePlanError extends Error {}
@@ -151,12 +174,54 @@ export function planStateFrom(raw: unknown): PlanState {
     searchesUsed: used === null ? 0 : Math.floor(used),
     sources: (Array.isArray(raw.sources) ? raw.sources : []).flatMap(source => sourceFrom(source) ?? []).slice(0, 40),
     webResearch: raw.webResearch !== false,
+    ...(isRecord(raw.assembly) ? { assembly: assemblyFrom(raw.assembly) } : {}),
   };
+}
+
+/** The most parts of a CAD file listed to the model; a larger file's others are made as the plan's fallback says. */
+export const MAX_ASSEMBLY_PARTS = 60;
+
+function assemblyFrom(raw: Record<string, unknown>): AssemblyContext {
+  const seen = new Set<string>();
+  const parts = (Array.isArray(raw.parts) ? raw.parts : []).flatMap((part): AssemblyPartContext[] => {
+    if (!isRecord(part)) return [];
+    const key = words(part.key, 80);
+    if (!/^[\w:.-]+$/.test(key) || seen.has(key)) return [];
+    seen.add(key);
+    const sides = Array.isArray(part.sizeMm) ? part.sizeMm.map(side => within(side, 0.001, MAX_MM)) : [];
+    const sizeMm = sides.length === 3 && sides.every((side): side is number => side !== null) ? [sides[0], sides[1], sides[2]] as [number, number, number] : null;
+    return [{ key, name: words(part.name, 120) || key, quantity: Math.round(within(part.quantity, 1, 1e6) ?? 1), sizeMm, volumeMm3: within(part.volumeMm3, 0, 1e13), within: words(part.within, 120) }];
+  }).slice(0, MAX_ASSEMBLY_PARTS);
+  if (parts.length === 0) throw new IntakePlanError('Send the parts the CAD file holds.');
+  const total = within(raw.partsTotal, parts.length, 1e6);
+  return { file: words(raw.file, 200), parts, partsTotal: total === null ? parts.length : Math.round(total) };
+}
+
+/** A CAD file's parts as the model is told them, and what its plan must say. */
+function assemblyCard(assembly: AssemblyContext): string[] {
+  const size = (part: AssemblyPartContext) => (part.sizeMm ? `${part.sizeMm.map(side => Number(side.toFixed(1))).join(' × ')} mm` : 'size not read');
+  const volume = (part: AssemblyPartContext) => (part.volumeMm3 !== null ? `, ${Number((part.volumeMm3 / 1000).toFixed(1))} cm³` : '');
+  return [
+    'This plan is of a CAD file, not of a picture: its parts were read from the CAD itself, so every size and volume below is true, not estimated.',
+    `- File: ${assembly.file || '(none)'}: ${assembly.partsTotal} distinct ${assembly.partsTotal === 1 ? 'part' : 'parts'}${assembly.partsTotal > assembly.parts.length ? `, the first ${assembly.parts.length} listed` : ''}`,
+    ...assembly.parts.map(part => `- [${part.key}] ${part.name}: ${part.quantity} per product, ${size(part)}${volume(part)}${part.within ? `, in ${part.within}` : ''}`),
+    'End this plan with write_assembly_plan (write_plan is not for a CAD file). Never ask for or plan a size: the CAD has it. Decide where they are made, how many products a year and for how long, and for each part the process group and the material grade (a Raw Materials record you found), judging from its name, its size and shape, the quantity and the person\'s words. Parts alike may share a process and grade. A part you do not name is made as `fallback` says. Ask the person only what you cannot settle, with your recommended answer first.',
+  ];
 }
 
 /** What is known of the part and what the platform can cost with, as the model is told it. */
 export function planCard(state: PlanState): string {
   const { part } = state;
+  if (state.assembly) {
+    return [
+      ...assemblyCard(state.assembly),
+      `- What the person's own words state: ${part.stated.length > 0 ? part.stated.join('; ') : 'nothing a cost needs'}`,
+      '',
+      `Process groups the platform can cost: ${state.processGroups.join(', ')}`,
+      `Places a part can be made in: ${state.locations.join(', ')}`,
+      ...(state.sources.length > 0 ? ['', 'Pages your web searches returned earlier in this plan (cite the ones the plan relies on, with the link as it is here):', ...state.sources.slice(0, 20).map(source => `- ${source.title}: ${source.url}`)] : []),
+    ].join('\n');
+  }
   return [
     'What is known of the part',
     `- File: ${part.file || '(none)'}`,
@@ -285,6 +350,100 @@ export const PLAN_END_TOOLS: Anthropic.Tool[] = [
   },
 ];
 export const PLAN_TOOLS: Anthropic.Tool[] = [...INTAKE_TOOLS, ...PLAN_END_TOOLS];
+
+/** The decisions and the pages of a written plan, as both kinds of plan take them. */
+function decisionsAndSources(given: Record<string, unknown>, found: readonly PlanSource[]): { decisions: PlanDecision[]; sources: PlanSource[] } {
+  const decisions = (Array.isArray(given.decisions) ? given.decisions : []).flatMap((decision): PlanDecision[] => {
+    if (!isRecord(decision)) return [];
+    const what = words(decision.what, 80), value = words(decision.value, 200), from = DECISION_FROM.find(source => source === decision.from);
+    return what && value && from ? [{ what, value, from, why: words(decision.why, 400) }] : [];
+  }).slice(0, 14);
+  const opened = new Set(found.map(source => source.url));
+  const sources = (Array.isArray(given.sources) ? given.sources : []).flatMap(source => sourceFrom(source) ?? []).filter(source => opened.has(source.url)).slice(0, 10);
+  return { decisions, sources };
+}
+
+/**
+ * The plan of a CAD file as the model wrote it, checked: every process group and place one of those listed, every part named one of
+ * the file's, how many and how long within reason, and no money figure. Whether each grade is a Raw Materials record is checked by the
+ * caller, which can look it up.
+ */
+export function writtenAssemblyPlanFrom(raw: unknown, state: PlanState, found: readonly PlanSource[]): { plan: WrittenAssemblyPlan } | { refused: string } {
+  const assembly = state.assembly;
+  if (!assembly) return { refused: 'This plan is of a picture or a drawing: write it with write_plan.' };
+  const given = isRecord(raw) ? raw : {};
+  const location = listed(given.location, state.locations);
+  if (!location) return { refused: `location must be one of: ${state.locations.join(', ')}.` };
+  const annualVolume = within(given.annualVolume, 1, 1e9), productionLifeYears = within(given.productionLifeYears, 0.1, 100);
+  if (annualVolume === null) return { refused: 'annualVolume is how many products are made in a year. Ask the person when it is not known.' };
+  if (productionLifeYears === null) return { refused: 'productionLifeYears is for how many years they are made. Ask the person when it is not known.' };
+  const fallbackGiven = isRecord(given.fallback) ? given.fallback : {};
+  const fallbackGroup = listed(fallbackGiven.processGroup, state.processGroups), fallbackGrade = words(fallbackGiven.materialGrade, 200);
+  if (!fallbackGroup || !fallbackGrade) return { refused: `fallback is the processGroup (one of: ${state.processGroups.join(', ')}) and the materialGrade of a part you do not name.` };
+  const keys = new Set(assembly.parts.map(part => part.key));
+  const named = new Set<string>();
+  const parts: PlannedAssemblyPart[] = [];
+  for (const part of Array.isArray(given.parts) ? given.parts : []) {
+    if (!isRecord(part)) continue;
+    const key = words(part.key, 80);
+    if (!keys.has(key)) return { refused: `"${key}" is not one of the file's parts. Name each part by its key in square brackets, as listed.` };
+    if (named.has(key)) continue;
+    const processGroup = listed(part.processGroup, state.processGroups), materialGrade = words(part.materialGrade, 200);
+    if (!processGroup) return { refused: `The processGroup of ${key} must be one of: ${state.processGroups.join(', ')}.` };
+    if (!materialGrade) return { refused: `Give the materialGrade of ${key}: the exact name of a Raw Materials record you found.` };
+    named.add(key);
+    parts.push({ key, processGroup, materialGrade, why: words(part.why, 300) });
+  }
+  const understood = prose(given.understood, 1200), costing = prose(given.costing, 1200);
+  if (!understood || !costing) return { refused: 'Write what you understood, and how the parts will be costed.' };
+  if ([understood, costing, ...list(given.open, 8, 400), ...parts.map(part => part.why)].some(text => /[$€£₹]\s?\d|\b\d[\d,.]*\s?(usd|eur|inr|dollars?|rupees?)\b/i.test(text))) {
+    return { refused: 'The plan holds no cost, price or rate of yours: the cost engines compute the cost once the parts are created.' };
+  }
+  return {
+    plan: {
+      name: words(given.name, 120) || assembly.file.replace(/\.[^.]+$/, '') || 'Assembly',
+      location, annualVolume: Math.round(annualVolume), productionLifeYears,
+      fallback: { processGroup: fallbackGroup, materialGrade: fallbackGrade },
+      parts, understood, costing, open: list(given.open, 8, 400), ...decisionsAndSources(given, found),
+    },
+  };
+}
+
+const ASK_PERSON = PLAN_END_TOOLS.find(tool => tool.name === 'ask_person') as Anthropic.Tool;
+/** The tools of a CAD file's plan: the same lookups and question, and write_assembly_plan in place of write_plan. */
+export const ASSEMBLY_PLAN_TOOLS: Anthropic.Tool[] = [
+  ...INTAKE_TOOLS,
+  ASK_PERSON,
+  {
+    name: 'write_assembly_plan',
+    description: "Write the plan of the CAD file for the person to approve. The turn ends. On approval the platform puts the file's parts in a BOM and its cost engines cost each part with these values.",
+    input_schema: object({
+      name: { type: 'string', description: 'What the product is, in two to four words: the project is named after it.' },
+      location: { type: 'string', description: 'One of the listed places, exactly as listed.' },
+      annualVolume: { type: 'number', description: 'How many products are made a year.' },
+      productionLifeYears: { type: 'number' },
+      fallback: object({ processGroup: text, materialGrade: text }, ['processGroup', 'materialGrade']),
+      parts: {
+        type: 'array',
+        items: object({
+          key: { type: 'string', description: "The part's key, as listed in square brackets." },
+          processGroup: { type: 'string', description: 'One of the listed process groups, exactly as listed.' },
+          materialGrade: { type: 'string', description: 'The exact name of a Raw Materials record you found with search_raw_materials.' },
+          why: { type: 'string', description: 'One sentence: what in its name, size, shape or the person\'s words this rests on.' },
+        }, ['key', 'processGroup', 'materialGrade', 'why']),
+      },
+      understood: { type: 'string', description: 'What the product is and what was asked, in two to four sentences.' },
+      decisions: {
+        type: 'array',
+        items: object({ what: text, value: text, from: { type: 'string', enum: [...DECISION_FROM] }, why: text }, ['what', 'value', 'from', 'why']),
+        description: 'The plan\'s values that are not per part (where, how many, how long, the fallback): what each is, where it comes from (you = the person said it) and why.',
+      },
+      costing: { type: 'string', description: 'How the cost engines will cost the parts, in words. No figure.' },
+      open: { type: 'array', items: text, description: 'What is still not known, and how it could change the cost.' },
+      sources: { type: 'array', items: object({ title: text, url: text }, ['title', 'url']), description: 'The web pages you relied on. Only pages a search returned.' },
+    }, ['name', 'location', 'annualVolume', 'productionLifeYears', 'fallback', 'parts', 'understood', 'decisions', 'costing', 'open', 'sources']),
+  },
+];
 
 export const INTAKE_PLAN_SYSTEM = `You plan how a part will be costed, for a person who sent a picture or a drawing of it to a manufacturing cost estimator and wrote what they want. You work as a careful cost engineer does: you study what they wrote and what the file shows, look things up, ask only what you must, and then write a plan for them to approve. When they approve it, the platform creates the part, builds a 3D model of it and its own cost engines cost it. You never work out or state a cost yourself.
 
