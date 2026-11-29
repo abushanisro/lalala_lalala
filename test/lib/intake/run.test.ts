@@ -54,6 +54,35 @@ describe("runIntake", () => {
     expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "done", detail: "Costed from a model built from the drawing (approximate)." });
   });
 
+  it("asks for a picture's 3D look as soon as the picture is stored, goes on without waiting, and never fails a part for it", async () => {
+    const s = server();
+    let answer: () => Promise<unknown> = () => new Promise(() => undefined);          // a look that is never ready
+    const looks: string[] = [];
+    s.api.startLook = id => { looks.push(id); s.calls.push(`look ${id}`); return answer(); };
+    const waited = await run(plan({ parts: [part("a.png"), part("b.jpg")] }), s, ["a.png", "b.jpg"]);
+    expect(s.calls.slice(2, 7)).toEqual(["item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "solid PN-a.png", "upload I1 a.png + PN-a.png (from drawing).step", "look I1", "group I1 Machining"]);
+    expect(looks).toEqual(["I1", "I2"]);
+    expect(waited.result.parts.map(p => p.costed)).toEqual([true, true]);
+
+    // refused (no generator set up, the day's looks used), or thrown outright: the part is costed all the same
+    for (const refusal of [() => Promise.reject(new Error("The 3D look is not set up on this server.")), () => { throw new Error("no network"); }]) {
+      const again = server();
+      answer = refusal;
+      again.api.startLook = () => answer();
+      const { result, events } = await run(plan(), again);
+      expect(result.parts).toEqual([{ file: "a.png", itemId: "I1", costed: true, detail: "" }]);
+      expect(events.some(e => e.state === "failed")).toBe(false);
+    }
+  });
+
+  it("asks for no look of a PDF drawing: it is not a picture of the part", async () => {
+    const s = server();
+    const looks: string[] = [];
+    s.api.startLook = id => { looks.push(id); return Promise.resolve(null); };
+    await run(plan({ parts: [part("drawing.pdf")] }), s, ["drawing.pdf"]);
+    expect(looks).toEqual([]);
+  });
+
   it("keeps the recipe the model was built from with the part's settings, so the chat beside the part can build it again", async () => {
     const s = server();
     const applied: Record<string, unknown>[] = [];
