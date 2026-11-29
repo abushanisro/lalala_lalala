@@ -389,6 +389,17 @@ describe("a conversation that makes the parts first, for their 3D models", () =>
     expect(events.at(-1)?.detail).toBe("Costed from a model built from the drawing (approximate). Your 3D model is shown, and the cost is from the shape read from the picture: it is thin-walled, and a generated model cannot show a wall's thickness.");
   });
 
+  it("costs a hollow body from the shape read from the picture although no wall was stated: a model made from outside is solid where the picture did not look", async () => {
+    const s = early();
+    const housing = part("a.png", { form: { corners: "rounded", top: "flat", topEdge: "sharp", taper: "none", open: "bottom" } });
+    const { made } = await begin(plan({ parts: [housing] }), s);
+    s.calls.length = 0;
+    const { events } = await carryOn(plan({ parts: [housing] }), s, { ...made, approved: ["a.png"] });
+    expect(s.calls.some(call => call.startsWith("look solid"))).toBe(false);
+    expect(s.calls).toContain("solid PN-a.png as rounded+flat");
+    expect(events.at(-1)?.detail).toContain("Your 3D model is shown, and the cost is from the shape read from the picture: it is hollow (open at the bottom), and a generated model cannot show how thick its wall is.");
+  });
+
   it("does not use a 3D model the person did not approve", async () => {
     const s = early();
     const { made } = await begin(plan(), s);
@@ -404,6 +415,10 @@ describe("a conversation that makes the parts first, for their 3D models", () =>
     expect(whyNotFromLook({ kind: "sheet", lengthMm: 200, widthMm: 100, thicknessMm: 2 })).toMatch(/sheet/);
     expect(whyNotFromLook({ kind: "turned", segments: [{ diameterMm: 30, lengthMm: 80 }], boreDiameterMm: null })).toMatch(/turned/);
     expect(whyNotFromLook(null)).toMatch(/size is not known/);
+    const solid = { kind: "block", lengthMm: 120, widthMm: 80, heightMm: 40 } as const;
+    expect(whyNotFromLook(solid, { open: "top" })).toMatch(/hollow \(open at the top\)/);
+    expect(whyNotFromLook(solid, { open: null })).toBeNull();
+    expect(whyNotFromLook(solid, null)).toBeNull();
   });
 });
 

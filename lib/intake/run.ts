@@ -114,11 +114,14 @@ async function patiently<T>(work: () => Promise<T>, wait: (ms: number) => Promis
  * a solid body's holes, steps and faces are in it; a wall's thickness and a hollow underside are not, so a thin-walled part costed
  * from it would come out several times too heavy.
  */
-export function whyNotFromLook(shape: DrawingShape | null | undefined): string | null {
+export function whyNotFromLook(shape: DrawingShape | null | undefined, form?: Pick<OuterForm, "open"> | null): string | null {
   if (!shape) return "its overall size is not known";
   if (shape.kind === "shell") return "it is thin-walled, and a generated model cannot show a wall's thickness";
   if (shape.kind === "sheet") return "it is sheet, and its thickness is taken as stated";
   if (shape.kind === "turned") return "it is a turned part, built from its stated diameters";
+  // Read as a body with no wall stated, but seen to be open on a side: it is hollow. A model made from a picture that did not look
+  // into the hollow comes out solid there, several times too heavy, and nothing in the model says so.
+  if (form?.open) return `it is hollow (open at the ${form.open}), and a generated model cannot show how thick its wall is`;
   return null;
 }
 
@@ -159,7 +162,7 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     let recipe = true;
     // An approved 3D model is what the part is costed from where it is sound: a solid body, rebuilt as CAD at the stated size.
     const size = part.shape ? blockSize(part.shape) : null;
-    const unfit = early?.approved ? whyNotFromLook(part.shape) : null;
+    const unfit = early?.approved ? whyNotFromLook(part.shape, part.form) : null;
     if (early?.approved && part.shape && size && unfit === null && api.lookSolid) {
       goOn();
       doing = "rebuilding the 3D model as CAD";
