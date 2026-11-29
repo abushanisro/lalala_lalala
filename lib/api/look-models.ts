@@ -32,7 +32,7 @@ export interface LookSolid {
   stepBase64: string;
   volumeMm3: number;
   surfaceAreaMm2: number;
-  /** The size it has: the stated length exactly, the width as the model's own proportions give it, the stated height. */
+  /** The size it has: the stated length, width and height. A model whose width is more than 15% off the stated one keeps the width its own proportions give it. */
   sizeMm: [number, number, number];
   holes: { xMm: number; yMm: number; diameterMm: number; fromMm: number; toMm: number }[];
   kept: number;
