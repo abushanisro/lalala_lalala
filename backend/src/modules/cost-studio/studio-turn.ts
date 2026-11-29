@@ -59,6 +59,8 @@ const isSpace = (c: string | undefined): boolean => c !== undefined && (ASCII_SP
  * last comma, and is none when it has neither ("12.5x" is 12, "50,000x" is 50, "50x" is nothing).
  */
 export function numbersIn(text: string): number[] {
+  // The text comes from a request body and a tool's answer: only a string's length is what it says, so anything else holds no number.
+  if (typeof text !== 'string') return [];
   const found: number[] = [];
   const push = (written: string, scale: string | null) => {
     const n = Number(written.replace(/,/g, ''));

@@ -83,6 +83,8 @@ describe('the numbers of a change come from the person or a record', () => {
     expect(numbersIn('make it 50,000 a year for 7 years, cooling 12.5 s')).toEqual([50_000, 7, 12.5]);
     expect(numbersIn('50k a year, or 1.5 lakh')).toEqual([50, 50_000, 1.5, 150_000]);
     expect(numbersIn('double it')).toEqual([]);
+    // Not a string (CodeQL alert 35): an object with a huge `length` is never looped over.
+    expect(numbersIn({ length: 1e12 } as unknown as string)).toEqual([]);
   });
 
   it('reads numbers the way people write them up to a letter: the number is cut back before its decimal point or last comma, else none', () => {
