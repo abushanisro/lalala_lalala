@@ -105,7 +105,7 @@ export class LookModelsService {
     if (!look) return { ...(await this.state(await this.store.list(bomItemId, caller.token), part, caller)), reused: true };
 
     try {
-      const { requestId } = await provider.start({ bytes, type });
+      const { requestId } = await provider.start({ bytes, type }, look.id);
       await this.store.sent(look.id, requestId, caller.token);
     } catch (error) {
       const refused = this.notStarted(error, bomItemId, provider.name);

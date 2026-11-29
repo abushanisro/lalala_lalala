@@ -24,7 +24,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, HTTPException, Security, UploadFile
+from fastapi import FastAPI, File, Header, HTTPException, Security, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security.api_key import APIKeyHeader
 from PIL import Image
@@ -120,7 +120,7 @@ def create_app(engine: Engine, api_key: str) -> FastAPI:
         return JSONResponse(told, status_code=200 if status == "ok" else 503)
 
     @app.post("/looks", status_code=202, dependencies=[Security(with_key)])
-    async def ask(picture: UploadFile = File(...)) -> dict:
+    async def ask(picture: UploadFile = File(...), idempotency_key: Optional[str] = Header(default=None)) -> dict:
         if not engine.loaded:
             raise HTTPException(status_code=503, detail="the model is not loaded yet")
         data = await picture.read(MAX_PICTURE_BYTES + 1)
@@ -130,7 +130,10 @@ def create_app(engine: Engine, api_key: str) -> FastAPI:
         if problem:
             raise HTTPException(status_code=415, detail=problem)
         try:
-            return {"id": engine.looks.ask(data)}
+            # The caller's name for the request (Idempotency-Key): asked again with it, the look already asked is answered.
+            return {"id": engine.looks.ask(data, idempotency_key)}
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
         except QueueFull:
             raise HTTPException(status_code=429, detail="too many looks are waiting on this worker") from None
 

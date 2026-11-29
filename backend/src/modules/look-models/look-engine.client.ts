@@ -13,6 +13,17 @@ const MESH_TIMEOUT_MS = 90_000;
 /** What is kept as a request's id: the worker that has it and the worker's own id of it, so any backend can ask after it later. */
 const KEPT_ID = /^(https?:\/\/[^|\s]+)\|([0-9a-zA-Z_-]{8,80})$/;
 const NOT_KEPT = 'The 3D generator no longer has this look. Make the 3D look again.';
+/** How many more times a send is repeated to the same worker when its answer was lost, and how long to wait before each. */
+const RESEND_WAITS_MS = [1_000, 3_000];
+/** A send that never reached the worker (nothing listens there, no such host): the next worker can be asked, as no look was made. */
+const NEVER_REACHED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
+
+const pause = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); });
+/** Whether a send that failed with this error certainly made no look: the connection was never made. */
+export function neverReached(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && NEVER_REACHED.has(code);
+}
 const NOT_MADE = 'The 3D generator could not make a model from this picture. Try another picture of the part.';
 
 interface Health { status?: unknown; model?: unknown; waiting?: unknown }
@@ -47,7 +58,7 @@ export class LookEngineImageTo3d implements ImageTo3dProvider {
   private readonly workers: string[];
   private readonly http: AxiosInstance;
 
-  constructor(addresses: string[], private readonly apiKey: string, http?: AxiosInstance) {
+  constructor(addresses: string[], private readonly apiKey: string, http?: AxiosInstance, private readonly resendWaitsMs: readonly number[] = RESEND_WAITS_MS) {
     this.workers = addresses.map(workerAddress).filter((address): address is string => address !== null);
     if (this.workers.length === 0 || this.workers.length !== addresses.length) throw new Error('LOOK_ENGINE_URL: one or more http(s) addresses of look engine workers, separated by commas');
     // Every status is read here (the worker says why in the body), and no redirect is followed: the key and the mesh go nowhere else.
@@ -78,26 +89,52 @@ export class LookEngineImageTo3d implements ImageTo3dProvider {
     return { model: first.model };
   }
 
-  async start(picture: { bytes: Buffer; type: PictureType }): Promise<{ requestId: string }> {
+  /**
+   * Sends the picture to the worker with the fewest looks waiting, named by `key` (Idempotency-Key): the worker makes the look under
+   * that name, and a second send with it answers the same look. So a send whose answer was lost (a timeout, a dropped connection) is
+   * repeated to the same worker, never moved to another, where it would make the look twice. Only a send that never reached a worker
+   * (nothing listening, no such host) or that it refused as busy goes on to the next one. When the same worker still cannot be heard,
+   * the look is kept as sent to it under its key: the next check finds it there, or finds that it never arrived.
+   */
+  async start(picture: { bytes: Buffer; type: PictureType }, key: string): Promise<{ requestId: string }> {
+    if (!KEPT_ID.test(`http://worker|${key}`)) throw new GeneratorError('a look is sent under an id of 8 to 80 letters, digits, "-" or "_"', 'refused');
     const ready = await this.ready();
     if (ready.length === 0) throw new GeneratorError('no look engine worker answered its health check', 'unreachable');
     let busy = false;
     for (const { worker } of ready) {
+      const sent = await this.send(worker, picture, key);
+      if (sent === 'not_reached') continue;
+      if (sent === 'busy') { busy = true; continue; }
+      return { requestId: `${worker}|${sent}` };
+    }
+    throw busy ? new GeneratorError('every look engine worker has its queue full', 'busy') : new GeneratorError('no look engine worker took the request', 'unreachable');
+  }
+
+  /** One worker's answer to the picture: the look's id, or that it was not reached or is busy. A lost answer is asked for again. */
+  private async send(worker: string, picture: { bytes: Buffer; type: PictureType }, key: string): Promise<string | 'not_reached' | 'busy'> {
+    for (let attempt = 0; ; attempt++) {
       const form = new FormData();
       form.append('picture', picture.bytes, { filename: picture.type === 'image/png' ? 'picture.png' : 'picture.jpg', contentType: picture.type });
-      const response = await this.http.post<unknown>(`${worker}/looks`, form, { headers: { ...this.headers, ...form.getHeaders() }, timeout: SUBMIT_TIMEOUT_MS, maxBodyLength: Infinity, maxContentLength: 64 * 1024 })
-        .catch(() => null);
-      if (!response) continue;                       // this worker went away: the next one is asked
+      let response: { status: number; data: unknown };
+      try {
+        response = await this.http.post<unknown>(`${worker}/looks`, form, {
+          headers: { ...this.headers, ...form.getHeaders(), 'Idempotency-Key': key }, timeout: SUBMIT_TIMEOUT_MS, maxBodyLength: Infinity, maxContentLength: 64 * 1024,
+        });
+      } catch (error) {
+        if (neverReached(error)) return 'not_reached';
+        const wait = this.resendWaitsMs[attempt];
+        if (wait === undefined) return key;          // still not heard: kept as sent there, and the check settles it
+        await pause(wait);
+        continue;
+      }
       const { status, data } = response;
-      if (status === 429 || status === 503) { busy = true; continue; }
+      if (status === 429 || status === 503) return 'busy';
       if (status === 400 || status === 413 || status === 415 || status === 422) throw new GeneratorError(`the look engine refused the picture (${status}): ${said(data)}`, 'refused');
       if (status !== 200 && status !== 202) throw new GeneratorError(`the look engine answered ${status}: ${said(data)}`, 'bad_answer');
       const id = (data as { id?: unknown } | null)?.id;
-      const kept = `${worker}|${typeof id === 'string' ? id : ''}`;
-      if (!KEPT_ID.test(kept)) throw new GeneratorError('the look engine answered with no usable id', 'bad_answer');
-      return { requestId: kept };
+      if (typeof id !== 'string' || !KEPT_ID.test(`${worker}|${id}`)) throw new GeneratorError('the look engine answered with no usable id', 'bad_answer');
+      return id;
     }
-    throw busy ? new GeneratorError('every look engine worker has its queue full', 'busy') : new GeneratorError('no look engine worker took the request', 'unreachable');
   }
 
   /** The worker and its id of a kept request, when the worker is still one of ours. */

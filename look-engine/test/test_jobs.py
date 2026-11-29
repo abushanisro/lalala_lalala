@@ -87,3 +87,27 @@ def test_a_look_is_dropped_when_forgotten_or_too_old_and_an_odd_id_reaches_no_fi
     assert looks.sweep(now=time.time() + 2 * 3600) == 1 and looks.get(old) is None
     assert looks.get("../../etc/passwd") is None and looks.forget("../../etc/passwd") is False
     looks.stop()
+
+
+def test_a_look_asked_again_with_its_key_is_the_same_look_and_nothing_more_is_made(tmp_path):
+    made = []
+    looks = Looks(tmp_path, lambda picture: made.append(1) or b"mesh", max_waiting=1)   # not started: the queue holds what is asked
+    key = "6f1d2c9e-58aa-4d0f-9b52-0c7e3f2a9d41"
+    assert looks.ask(b"picture", key) == key
+    # The caller's answer was lost and it asks again: the same look, even with the queue full, and no second picture waits.
+    assert looks.ask(b"picture", key) == key
+    assert looks.waiting() == 1 and len(list(tmp_path.glob("*.picture"))) == 1
+    with pytest.raises(QueueFull):
+        looks.ask(b"another", "0a1b2c3d-0000-4000-8000-000000000000")
+    looks.start()
+    assert until(lambda: looks.get(key)["state"] == "done")
+    assert made == [1]
+    looks.stop()
+
+
+def test_a_key_that_is_no_id_is_refused_and_reaches_no_file(tmp_path):
+    looks = Looks(tmp_path, lambda picture: b"mesh")
+    for key in ("short", "../../etc/passwd-0000000000", "a" * 41, "has space 0000000000"):
+        with pytest.raises(ValueError):
+            looks.ask(b"picture", key)
+    assert not list(tmp_path.iterdir())

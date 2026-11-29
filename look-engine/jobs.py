@@ -83,11 +83,20 @@ class Looks:
         with self._lock:
             return len(self._waiting) + sum(1 for look in self._looks.values() if look.state == "running")
 
-    def ask(self, picture: bytes) -> str:
+    def ask(self, picture: bytes, key: Optional[str] = None) -> str:
+        """
+        A new look of the picture, and its id. `key` is the caller's own name for the request: it becomes the look's id, and asking
+        again with a key this worker already has answers that look and makes nothing. A caller whose answer was lost on the way (a
+        timeout, a dropped connection) asks again with the same key and gets one look, never two.
+        """
+        if key is not None and not ID.match(key):
+            raise ValueError("a request's key is 16 to 40 letters, digits, '-' or '_'")
         with self._wake:
+            if key is not None and key in self._looks:
+                return key
             if len(self._waiting) >= self._max_waiting:
                 raise QueueFull()
-            look_id = secrets.token_urlsafe(18)
+            look_id = key or secrets.token_urlsafe(18)
             self._picture(look_id).write_bytes(picture)
             self._looks[look_id] = Look(id=look_id)
             self._waiting.append(look_id)

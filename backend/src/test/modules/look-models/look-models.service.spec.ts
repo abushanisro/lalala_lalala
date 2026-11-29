@@ -157,6 +157,8 @@ describe('asking for a look', () => {
     await expect(service.make(ITEM, caller, true)).resolves.toMatchObject({ reused: true });
     expect(provider.start).toHaveBeenCalledTimes(1);
     expect(state.rows).toHaveLength(1);
+    // Sent under the look's own id: a send repeated after a lost answer is the same look at the generator, not a second one.
+    expect(provider.start).toHaveBeenCalledWith(expect.objectContaining({ type: expect.any(String) }), state.rows[0]?.id);
   });
 
   it("takes the other request's look when two arrive together", async () => {
