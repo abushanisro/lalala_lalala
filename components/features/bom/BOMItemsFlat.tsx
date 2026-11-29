@@ -1,7 +1,8 @@
 'use client';
 
+import { useVirtualizer } from '@tanstack/react-virtual';
 import dynamic from 'next/dynamic';
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import { flushSync } from 'react-dom';
 
 const BOMItemThumbnail = dynamic(
@@ -57,6 +58,20 @@ interface BOMItemsFlatProps {
   totalCost?: number;
   /** The page's own buttons (add an item), shown at the right of the list's toolbar, as Gmail keeps its actions above the list. */
   toolbarActions?: React.ReactNode;
+}
+
+/** From how many open rows the list draws only those on screen (see `windowed` in the component). */
+const WINDOW_FROM = 200;
+/** A row's height before it is measured: one line of name and details. Rows that wrap are measured as they are drawn. */
+const ROW_ESTIMATE_PX = 56;
+
+/** The nearest element above that scrolls up and down, or null when the page itself does. */
+function scrollParentOf(node: HTMLElement): HTMLElement | null {
+  for (let at = node.parentElement; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && at.scrollHeight > at.clientHeight) return at;
+  }
+  return null;
 }
 
 interface TreeNode extends BOMItem {
@@ -499,7 +514,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
    * One row of the tree. `guides`: for each ancestor level below the root, whether its line continues past this row (that ancestor has
    * more children below); `isLast`: this row is the last of its parent's children, so its connector ends here (└) instead of going on (├).
    */
-  const renderRow = (item: TreeNode, depth: number, guides: boolean[] = [], isLast = true, path: TreeNode[] = []): React.ReactElement => {
+  const renderRow = (item: TreeNode, depth: number, guides: boolean[] = [], isLast = true, path: TreeNode[] = [],
+    windowAt?: { index: number; measure: (row: HTMLTableRowElement | null) => void }): React.ReactElement => {
     const hasChildren    = item.children.length > 0;
     const isExpanded     = expandedItems.has(item.id);
     const isDraggedOver  = dragOverItem === item.id;
@@ -526,6 +542,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     return (
       <tr
         key={item.id}
+        ref={windowAt?.measure}
+        data-index={windowAt?.index}
         aria-level={depth + 1}
         aria-expanded={hasChildren ? isExpanded : undefined}
         aria-selected={isSelected}
@@ -720,13 +738,61 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     );
   };
 
-  // The rows currently visible, with the tree each draws (lib/bom/tree-rows.ts).
-  const visibleRows = (nodes: TreeNode[], expanded: ReadonlySet<string>): React.ReactElement[] =>
-    visibleTreeRows(nodes, expanded).map((r) => renderRow(r.node, r.depth, r.guides, r.isLast, r.path));
   const rowsTree     = filtered ? filtered.nodes : treeData;
   const rowsExpanded = filtered ? new Set([...expandedItems, ...filtered.expand]) : expandedItems;
-  const shownIds     = visibleTreeRows(rowsTree, rowsExpanded).map(r => r.node.id);
+  // The rows currently visible, with the tree each draws (lib/bom/tree-rows.ts).
+  const treeRows     = visibleTreeRows(rowsTree, rowsExpanded);
+  const shownIds     = treeRows.map(r => r.node.id);
   const allState     = selectionState(shownIds, selected);
+
+  // A large BOM (an imported assembly of hundreds of parts) draws only the rows on screen and a little around them: every row is some
+  // 80 elements, so 2,000 open rows were 167,000 on the page. Spacer rows above and below keep the list's full height, so the page's
+  // own scroll (the list has none of its own) and its scrollbar stay true. A smaller BOM draws every row, as before.
+  const large = treeRows.length > WINDOW_FROM;
+  const listRef = useRef<HTMLDivElement>(null);
+  const [scrollParent, setScrollParent] = useState<HTMLElement | null>(null);
+  // Only inside a panel that scrolls (the app's main area): where the whole window scrolls instead, every row is drawn, as before.
+  const windowed = large && scrollParent !== null;
+  const [listTop, setListTop] = useState(0);
+  useLayoutEffect(() => {
+    if (!large || !listRef.current) return;
+    const parent = scrollParentOf(listRef.current);
+    setScrollParent(parent);
+    // Where the list starts within what scrolls: rows are placed from there.
+    const place = () => {
+      if (!listRef.current) return;
+      if (!parent) return;
+      const top = listRef.current.getBoundingClientRect().top - parent.getBoundingClientRect().top + parent.scrollTop;
+      setListTop(was => (Math.abs(was - top) > 0.5 ? top : was));
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    if (parent) watch.observe(parent);
+    return () => { watch.disconnect(); };
+  }, [large]);
+  const rowWindow = useVirtualizer({
+    count: treeRows.length,
+    enabled: windowed,
+    getScrollElement: () => scrollParent,
+    estimateSize: () => ROW_ESTIMATE_PX,
+    overscan: 12,
+    scrollMargin: listTop,
+    getItemKey: index => treeRows[index]?.node.id ?? index,
+  });
+  const visibleRows = (): React.ReactNode[] => {
+    if (!windowed) return treeRows.map(r => renderRow(r.node, r.depth, r.guides, r.isLast, r.path));
+    const shown = rowWindow.getVirtualItems();
+    const before = (shown[0]?.start ?? listTop) - listTop;
+    const after = rowWindow.getTotalSize() - ((shown.at(-1)?.end ?? listTop) - listTop);
+    return [
+      before > 0 ? <tr key="window-before" aria-hidden style={{ height: before }} /> : null,
+      ...shown.flatMap(v => {
+        const r = treeRows[v.index];
+        return r ? [renderRow(r.node, r.depth, r.guides, r.isLast, r.path, { index: v.index, measure: rowWindow.measureElement })] : [];
+      }),
+      after > 0 ? <tr key="window-after" aria-hidden style={{ height: after }} /> : null,
+    ];
+  };
 
   // -------------------------------------------------------------------------
   // Loading / empty states
@@ -909,6 +975,7 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
         subject and date, so the list always fits the page's width (no sideways scroll); only a phone-narrow screen scrolls it sideways.
       */}
       <div
+        ref={listRef}
         className="overflow-x-auto"
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOverItem(null); }}
       >
@@ -927,7 +994,7 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
             </tr>
           </thead>
           <tbody>
-            {visibleRows(rowsTree, rowsExpanded)}
+            {visibleRows()}
             {filtered?.matches.size === 0 && (
               <tr>
                 <td colSpan={3} className="px-3 py-6 text-center text-xs text-muted-foreground">
