@@ -20,7 +20,7 @@ export interface LookSolid {
   volumeMm3: number;
   surfaceAreaMm2: number;
   boundingBox: { length: number; width: number; height: number; diagonal: number };
-  /** The size the solid has: the stated length exactly, the width as the model's own proportions give it, the stated height. */
+  /** The size the solid has: the stated length, width and height. A model whose width is more than 15% off the stated one keeps the width its own proportions give it. */
   sizeMm: [number, number, number];
   holes: LookHole[];
   /** What the solid holds against what the model's mesh holds: near 1 when the rebuild kept the part. */

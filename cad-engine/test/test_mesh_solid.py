@@ -21,7 +21,7 @@ from OCC.Core.TopLoc import TopLoc_Location  # noqa: E402
 from OCC.Core.TopoDS import topods  # noqa: E402
 
 from shared.drawing_solid import step_bytes  # noqa: E402
-from shared.mesh_solid import NotAStack, mesh_volume, read_glb, sized, solid_from_mesh, upright  # noqa: E402
+from shared.mesh_solid import NotAStack, circle_fit, mesh_volume, read_glb, sized, solid_from_mesh, upright  # noqa: E402
 from shared.part_compare import compare  # noqa: E402
 from shared.solid_measures import measure_solid  # noqa: E402
 
@@ -135,11 +135,12 @@ def flange():
 def test_a_mesh_in_any_frame_is_stood_up_and_brought_to_the_stated_size():
     vertices, faces, _, size = generated("flange_boss")
     turn, flat_share = upright(vertices, faces)
-    standing, got = sized(vertices @ turn.T, faces, size)
+    standing, got, stretch = sized(vertices @ turn.T, faces, size)
     assert np.allclose(turn @ turn.T, np.eye(3), atol=1e-9) and np.linalg.det(turn) > 0
     assert flat_share > 0.3                                               # much of a flange looks up or down
-    assert got[0] == pytest.approx(120.0, abs=0.01) and got[2] == pytest.approx(40.0, abs=0.01)
-    assert got[1] == pytest.approx(80.0, rel=0.02)                        # the width shares the length's scale, so round stays round
+    assert got == pytest.approx([120.0, 80.0, 40.0], abs=0.01)            # each side as stated
+    # a mesh of true proportions is hardly stretched to get there: its width had the length's scale within the surface's wobble
+    assert max(stretch) / min(stretch) == pytest.approx(1.0, abs=0.02) and 1.0 in stretch
     assert abs(standing[:, 2].min()) < 0.6                                # its base is on z = 0, give or take the surface's wobble
     # it stands on its plate, not on its boss: most of its material is low
     assert mesh_volume(standing, faces) > 0 and np.median(standing[:, 2]) < 20.0
@@ -162,12 +163,75 @@ def test_the_flange_comes_back_with_its_holes_where_and_as_wide_as_they_are(flan
     assert 0.97 <= made["kept"] <= 1.06
 
 
+def off_in_width(name, by, wobble=0.3, seed=3):
+    """The reference part as a generator draws it when it gets the proportions wrong: its width `by` times what it is."""
+    reference = REFERENCES[name]()
+    vertices, faces = dense(*mesh_of(reference["part"], 0.05), 3)
+    shape = reference["shape"]
+    return disguised(wobbly(vertices, faces, wobble, seed) * [1.0, by, 1.0]), faces, reference["part"], (shape["lengthMm"], shape["widthMm"], shape["heightMm"])
+
+
+@pytest.mark.parametrize("by", [1.05, 0.95])
+def test_a_mesh_a_few_percent_off_in_width_is_brought_to_the_stated_width_and_its_holes_stay_round(by, tmp_path):
+    vertices, faces, part, size = off_in_width("flange_boss", by)
+    made = solid_from_mesh(vertices, faces, size)
+    assert made["size_mm"] == pytest.approx([120.0, 80.0, 40.0], abs=0.01)      # all three sides as stated, not the width the mesh's proportions give
+    bore = [hole for hole in made["holes"] if hole["diameter_mm"] > 12]
+    corners = [hole for hole in made["holes"] if hole["diameter_mm"] <= 12]
+    assert len(bore) == 1 and len(corners) == 4                                  # still circles: an oval of the mesh is drawn as the circle it was
+    assert bore[0]["diameter_mm"] == pytest.approx(18.0, abs=0.5)
+    for hole in corners:
+        assert hole["diameter_mm"] == pytest.approx(8.0, abs=0.5)
+        assert abs(hole["x_mm"]) == pytest.approx(46.0, abs=0.6) and abs(hole["y_mm"]) == pytest.approx(26.0, abs=0.6)      # where the part has them
+    assert made["outlines"]["corners"] == 0 and made["outlines"]["curves"] == 0
+    assert 0.97 <= made["kept"] <= 1.06
+    assert measure_solid(made["solid"])["volume"] == pytest.approx(measure_solid(part)["volume"], rel=0.05)
+    assert compare(made["solid"], part)["score"] >= 85.0
+    # the engine reads in it what it reads in the true flange, as it does in one rebuilt from a mesh of true proportions
+    rebuilt, true = analysed(made["solid"], tmp_path / "rebuilt"), analysed(part, tmp_path / "true")
+    assert rebuilt["SimpleHole"] == true["SimpleHole"] == 5
+    # every feature as many times as the true part has it: a fillet measured at two levels has one radius, so no step is read into it
+    for kind in ("Edge", "PocketV2", "Keyway", "CurvedWall"):
+        assert rebuilt.get(kind) == true.get(kind), kind
+    assert rebuilt.get("PlanarFace", 0) <= true.get("PlanarFace", 0) + 2
+
+
+def test_a_block_off_in_width_keeps_its_fillets_as_arcs_that_touch_their_sides():
+    vertices, faces, part, size = off_in_width("rounded_block", 1.06)
+    made = solid_from_mesh(vertices, faces, size)
+    assert made["size_mm"] == pytest.approx(list(size), abs=0.01)
+    assert made["outlines"]["corners"] == 0 and made["outlines"]["fillets"] >= 1
+    assert measure_solid(made["solid"])["volume"] == pytest.approx(measure_solid(part)["volume"], rel=0.02)
+    assert compare(made["solid"], part)["score"] >= 94.0
+
+
+def test_a_mesh_far_off_in_width_is_not_stretched():
+    # A fifth too wide is not a generator's few percent: the mesh is not a picture of a part of that size. It keeps its own proportions.
+    vertices, faces, _, size = off_in_width("flange_boss", 1.2)
+    made = solid_from_mesh(vertices, faces, size)
+    assert made["size_mm"][0] == pytest.approx(120.0, abs=0.01) and made["size_mm"][1] == pytest.approx(96.0, rel=0.02)
+
+
+def test_a_hole_is_read_round_whether_the_mesh_drew_it_round_or_stretched_it_with_the_part():
+    # a mesh 5% too wide, brought to the stated width (its y scaled by 1/1.05): a hole the generator drew round is an oval now
+    around = np.linspace(0, 2 * math.pi, 96, endpoint=False)
+    oval = np.column_stack([30.0 + 4.0 * np.cos(around), (20.0 + 4.0 * np.sin(around)) / 1.05])
+    assert circle_fit(oval * [1.0, 1.05], 0.05)[:3] == pytest.approx((30.0, 20.0, 4.0), abs=1e-6)      # before the stretch it is the circle it was
+    as_it_is = circle_fit(oval, 0.05)
+    assert as_it_is is None or as_it_is[3] > 0.01                                                 # as it is, it is not round to within its wobble
+    # and one the generator stretched with the part is round as it is
+    round_now = np.column_stack([30.0 + 4.0 * np.cos(around), 19.0 + 4.0 * np.sin(around)])
+    assert circle_fit(round_now, 0.05) == pytest.approx((30.0, 19.0, 4.0, 0.0), abs=1e-6)
+    assert circle_fit(round_now[:6], 0.05) is None                                                # too few points to call anything round
+
+
 def test_the_engine_reads_in_the_rebuilt_flange_what_it_reads_in_the_true_one(flange, tmp_path):
     made, part = flange
     rebuilt, true = analysed(made["solid"], tmp_path / "rebuilt"), analysed(part, tmp_path / "true")
     assert true["SimpleHole"] == 5
     assert rebuilt["SimpleHole"] == 5                                    # sewn straight into a solid, the same mesh shows none
     assert rebuilt.get("Keyway") == true.get("Keyway") and rebuilt.get("CurvedWall") == true.get("CurvedWall")
+    assert rebuilt.get("Edge") == true.get("Edge") == 4                  # its four corner fillets, each one face from the base to the plate's top
     assert rebuilt.get("PocketV2", 0) <= true.get("PocketV2", 0) + 1     # not the hundreds a faceted solid reads
     assert rebuilt.get("PlanarFace", 0) <= true.get("PlanarFace", 0) + 6
     measured = measure_solid(made["solid"])

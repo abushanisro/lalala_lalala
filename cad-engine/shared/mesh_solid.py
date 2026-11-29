@@ -38,6 +38,9 @@ LEAST_FLAT = 0.15
 MOST_LEAN = 0.2
 # A face within this of looking straight up or down is one of the part's flat faces: a generated surface is never quite flat.
 FLAT_DEG = 12.0
+# How far a mesh's width may be from the stated width, against its length, and still be brought to it: a generator gets a part's
+# proportions a few percent wrong. Further off, the mesh is not a picture of a part of that size, and stretching it would bend it.
+MOST_STRETCH = 1.15
 
 
 class NotAStack(ValueError):
@@ -227,17 +230,20 @@ def ends_of(vertices: np.ndarray, faces: np.ndarray) -> Tuple[np.ndarray, np.nda
     return low, high
 
 
-def sized(vertices: np.ndarray, faces: np.ndarray, size_mm: Optional[Sequence[float]]) -> Tuple[np.ndarray, List[float]]:
+def sized(vertices: np.ndarray, faces: np.ndarray, size_mm: Optional[Sequence[float]]) -> Tuple[np.ndarray, List[float], Tuple[float, float]]:
     """
-    The standing mesh at the stated size, its base on z = 0 and centred on the z axis, and the size it then has. The stated sizes go
-    to the mesh's sides in order of length. Height takes its own scale; length and width share one (the longer side is made exact),
-    so a round hole stays round. With no stated size the mesh keeps its own.
+    The standing mesh at the stated size, its base on z = 0 and centred on the z axis; the size it then has; and how much more its
+    x and y were scaled than one scale for both would have (the stretch). The stated sizes go to the mesh's sides in order of length,
+    each side with its own scale: a generated mesh has its proportions a few percent off, and where its holes and edges are goes
+    with the part. A round hole the mesh drew round is then an oval by the stretch; `rebuilt` is told the stretch and draws it round
+    again. A mesh whose width is further from the stated one than MOST_STRETCH is not stretched: its length and width share one
+    scale (the longer side is made exact) and it keeps the width its own proportions give it. With no stated size the mesh keeps its own.
     """
     low, high = ends_of(vertices, faces)
     centred = vertices - [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, low[2]]
     extent = high - low
     if size_mm is None:
-        return centred, [float(side) for side in extent]
+        return centred, [float(side) for side in extent], (1.0, 1.0)
     if len(size_mm) != 3 or min(size_mm) <= 0 or min(extent) <= 0:
         raise ValueError("a stated size is three lengths above zero")
     order = np.argsort(-extent)                                  # the mesh's sides, the longest first
@@ -246,8 +252,11 @@ def sized(vertices: np.ndarray, faces: np.ndarray, size_mm: Optional[Sequence[fl
     wanted[order] = stated
     scale = wanted / extent
     plan = scale[0] if extent[0] >= extent[1] else scale[1]
-    scale[0] = scale[1] = plan
-    return centred * scale, [float(side) for side in extent * scale]
+    stretch = (float(scale[0] / plan), float(scale[1] / plan))
+    if not 1 / MOST_STRETCH <= stretch[0] * stretch[1] <= MOST_STRETCH:
+        scale[0] = scale[1] = plan
+        stretch = (1.0, 1.0)
+    return centred * scale, [float(side) for side in extent * scale], stretch
 
 
 # ----------------------------------------------------------------------------------------------------------- levels and outlines
@@ -327,7 +336,12 @@ def section(vertices: np.ndarray, faces: np.ndarray, height: float, thin: float 
 
 def circle_of(ring: Any, tolerance: float) -> Optional[Tuple[float, float, float]]:
     """The circle a closed outline is, when it is one: its centre and radius. None when it is not round all the way."""
-    points = np.array(ring.coords)[:-1]
+    fit = circle_fit(np.array(ring.coords)[:-1], tolerance)
+    return fit[:3] if fit else None
+
+
+def circle_fit(points: np.ndarray, tolerance: float) -> Optional[Tuple[float, float, float, float]]:
+    """The circle the points of a closed outline lie on, with how far nearly all of them lie from it as a share of its radius. None when they are not round all the way."""
     if len(points) < 8:
         return None
     (cx, cy, c), *_ = np.linalg.lstsq(np.column_stack([2 * points[:, 0], 2 * points[:, 1], np.ones(len(points))]), (points ** 2).sum(axis=1), rcond=None)
@@ -340,7 +354,7 @@ def circle_of(ring: Any, tolerance: float) -> Optional[Tuple[float, float, float
     # Nearly all of it lies on the circle; a few points may lie off it by more (a spike of the generated surface), but not by much.
     limit = max(tolerance, 0.03 * radius)
     if float(np.percentile(off, 95)) <= limit and off.max() <= 3 * limit and widest < math.radians(60):
-        return float(cx), float(cy), float(radius)
+        return float(cx), float(cy), float(radius), float(np.percentile(off, 95)) / radius
     return None
 
 
@@ -357,6 +371,7 @@ class Outlines:
         self.circles: List[Tuple[float, float, float]] = []
         self.offsets: Dict[str, List[float]] = {"x": [], "y": []}
         self.radii: List[float] = []
+        self.fillets: List[Tuple[float, float, float]] = []
 
     def circle(self, cx: float, cy: float, radius: float) -> Tuple[float, float, float]:
         for kept in self.circles:
@@ -377,7 +392,26 @@ class Outlines:
         return self._same(self.offsets[axis], value)
 
     def radius(self, value: float) -> float:
-        return self._same(self.radii, value)
+        # How round a corner is shows in how far the outline cuts it, a fraction of the radius: the wobble that moves a side by
+        # `tolerance` moves a fillet's radius by several times that. Two fillets within an eighth of each other are the same fillet.
+        for one in self.radii:
+            if abs(one - value) <= max(self.tolerance, 0.125 * one):
+                return one
+        self.radii.append(value)
+        return value
+
+    def fillet(self, crossing: Sequence[float], value: float) -> float:
+        """
+        The radius of the fillet at the corner where two sides cross. The same corner met at another level (the plate's corner
+        below the channel and above it) has the radius it was first given: measured twice it comes out a little different, and
+        two radii at one corner would put a step into the fillet's face that the part does not have.
+        """
+        for x, y, radius in self.fillets:
+            if math.hypot(x - float(crossing[0]), y - float(crossing[1])) <= 2 * self.tolerance:
+                return radius
+        radius = self.radius(value)
+        self.fillets.append((float(crossing[0]), float(crossing[1]), radius))
+        return radius
 
 
 def _line_through(points: np.ndarray, snap_deg: float) -> Tuple[np.ndarray, np.ndarray]:
@@ -538,7 +572,7 @@ def lines_and_fillets(ring: Any, tolerance: float, shared: Optional[Outlines] = 
         if min(missed) < 1e8:
             radius = float(trials[int(np.argmin(missed))])
         if shared is not None:
-            radius = shared.radius(radius)
+            radius = shared.fillet(crossing, radius)
         centre = crossing + inward * (radius / math.sin(half))
         corners.append(("arc", foot(before, centre), centre - inward * radius, foot(after, centre)))
 
@@ -600,12 +634,13 @@ def polygon_of(path: Path) -> Optional[Any]:
 
 # --------------------------------------------------------------------------------------------------------------------- the solid
 
-def rebuilt(vertices: np.ndarray, faces: np.ndarray, tolerance: Optional[float] = None) -> Dict[str, Any]:
+def rebuilt(vertices: np.ndarray, faces: np.ndarray, tolerance: Optional[float] = None, stretch: Tuple[float, float] = (1.0, 1.0)) -> Dict[str, Any]:
     """
     The solid of a standing mesh (z up, in millimetres), and what it was made of: its levels, its slabs, the round holes found, and
     how many outlines were drawn as sides and fillets, as one smooth curve (a free shape with no straight side), or kept as corners. `tolerance` is how far an outline may be moved to be
     drawn true: by default 0.4% of the part's size, the wobble of a good generated mesh. Every measure it works with is a share of
-    the part's own size, so a mesh in any unit is rebuilt the same.
+    the part's own size, so a mesh in any unit is rebuilt the same. `stretch` is how much more the mesh's x and y were scaled than
+    one scale for both would have (`sized`): a hole the generator drew round is an oval by that much, and is drawn round again.
     """
     from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeWire
@@ -676,10 +711,20 @@ def rebuilt(vertices: np.ndarray, faces: np.ndarray, tolerance: Optional[float] 
             wire = polygon_wire(shape, low)
         return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire, True).Face(), gp_Vec(0, 0, high - low)).Shape()
 
+    by = np.array([float(stretch[0]), float(stretch[1])])
+    stretching = bool(np.any(np.abs(by - 1.0) > 1e-9))
+
     def drawn(ring: Any) -> Any:
-        circle = circle_of(ring, tolerance)
-        if circle:
-            return outlines.circle(*circle)
+        points = np.array(ring.coords)[:-1]
+        # In a mesh stretched to the stated width, a hole is round when the generator drew the part's proportions wrong and the hole
+        # with them, and an oval when it drew the hole round all the same. The oval is a circle before the stretch: it is put where
+        # the stretch puts it, as wide as it was. Whichever reading is the rounder is what the hole is.
+        now = circle_fit(points, tolerance)
+        before = circle_fit(points / by, tolerance) if stretching else None
+        if before and (not now or before[3] < now[3]):
+            return outlines.circle(float(before[0] * by[0]), float(before[1] * by[1]), before[2])
+        if now:
+            return outlines.circle(*now[:3])
         told: Dict[str, Any] = {}
         path = lines_and_fillets(ring, tolerance, outlines, why=told)
         if path:
@@ -762,8 +807,8 @@ def solid_from_mesh(vertices: np.ndarray, faces: np.ndarray, size_mm: Optional[S
     turn, flat_share = upright(np.asarray(vertices, dtype=float), faces)
     if flat_share < LEAST_FLAT:
         raise NotAStack(f"the part is not a stack of levels along one axis: only {flat_share:.0%} of its surface is flat across any one direction")
-    standing, size = sized(np.asarray(vertices, dtype=float) @ turn.T, faces, size_mm)
-    made = rebuilt(standing, faces)
+    standing, size, stretch = sized(np.asarray(vertices, dtype=float) @ turn.T, faces, size_mm)
+    made = rebuilt(standing, faces, stretch=stretch)
     from shared.solid_measures import measure_solid
 
     held = mesh_volume(standing, faces)
