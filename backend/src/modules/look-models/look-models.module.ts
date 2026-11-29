@@ -4,8 +4,9 @@ import { ConfigService } from '@nestjs/config';
 import { IMAGE_TO_3D, type ImageTo3dProvider } from './image-to-3d.provider';
 import { LookEngineImageTo3d } from './look-engine.client';
 import { LookModelStore } from './look-model.store';
-import { LookModelsController } from './look-models.controller';
+import { LookModelsController, LookSolidsController } from './look-models.controller';
 import { LookModelsService } from './look-models.service';
+import { LookSolidsService } from './look-solids.service';
 import { DatabaseModule } from '../../common/database/database.module';
 import { BOMItemsModule } from '../bom-items/bom-items.module';
 
@@ -32,7 +33,7 @@ export function imageTo3dFrom(config: ConfigService): ImageTo3dProvider | null {
  */
 @Module({
   imports: [DatabaseModule, BOMItemsModule],
-  controllers: [LookModelsController],
-  providers: [LookModelStore, LookModelsService, { provide: IMAGE_TO_3D, inject: [ConfigService], useFactory: imageTo3dFrom }],
+  controllers: [LookModelsController, LookSolidsController],
+  providers: [LookModelStore, LookModelsService, LookSolidsService, { provide: IMAGE_TO_3D, inject: [ConfigService], useFactory: imageTo3dFrom }],
 })
 export class LookModelsModule {}

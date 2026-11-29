@@ -1,9 +1,10 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsBoolean, IsOptional } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 import { LookModelsService } from './look-models.service';
+import { LookSolidsService, type LookSolid } from './look-solids.service';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
@@ -17,6 +18,23 @@ export class MakeLookDto {
   @IsOptional()
   @IsBoolean()
   again?: boolean;
+}
+
+export class BuildLookSolidDto {
+  @ApiProperty({ type: [Number], minItems: 3, maxItems: 3, description: 'The stated overall size in millimetres: length, width, height. A generated model has no size of its own.' })
+  @IsArray()
+  @ArrayMinSize(3)
+  @ArrayMaxSize(3)
+  @IsNumber({}, { each: true })
+  @Min(0.1, { each: true })
+  @Max(100_000, { each: true })
+  sizeMm!: number[];
+
+  @ApiPropertyOptional({ maxLength: 120, description: "The part's name or number, for the file's name." })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  name?: string;
 }
 
 /**
@@ -53,5 +71,31 @@ export class LookModelsController {
     @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { id: string }, @AccessToken() token: string, @CurrentOrganization() organizationId: string,
   ): Promise<LookState> {
     return this.looks.latest(id, { userId: user.id, organizationId, token });
+  }
+}
+
+/**
+ * A part's 3D model rebuilt as a solid the analysis can read. Its own resource: the answer is a STEP file's content, which the caller
+ * uploads as the part's model like any other. Nothing is saved and nothing of the part is changed here.
+ */
+@ApiTags('Look models')
+@ApiBearerAuth()
+@OrgRole('member')
+@UseGuards(OrganizationContextGuard)
+@Controller({ path: 'bom-items/:id/look-solids', version: '1' })
+export class LookSolidsController {
+  constructor(private readonly solids: LookSolidsService) {}
+
+  @Post()
+  @HttpCode(200) // the solid, answered in full; nothing is created
+  @Throttle({ default: { limit: 20, ttl: 60_000 } }) // heavy: the CAD engine cuts and rebuilds a mesh of a few hundred thousand triangles
+  @ApiOperation({ summary: "Rebuild the part's ready 3D model as a solid with true faces, at the stated size (a STEP file, base64, with its measurements and round holes)." })
+  @ApiResponse({ status: 409, description: 'look_not_ready: the part has no ready 3D model' })
+  @ApiResponse({ status: 422, description: 'not_a_stack (a dome, a free-form body) or look_not_rebuilt' })
+  build(
+    @Param('id', ParseUUIDPipe) id: string, @Body() dto: BuildLookSolidDto, @CurrentUser() user: { id: string }, @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+  ): Promise<LookSolid> {
+    return this.solids.build(id, dto.sizeMm, dto.name, { userId: user.id, organizationId, token });
   }
 }

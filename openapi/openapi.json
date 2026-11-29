@@ -666,6 +666,28 @@
         ],
         "type": "object"
       },
+      "BuildLookSolidDto": {
+        "properties": {
+          "name": {
+            "description": "The part's name or number, for the file's name.",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "sizeMm": {
+            "description": "The stated overall size in millimetres: length, width, height. A generated model has no size of its own.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          }
+        },
+        "required": [
+          "sizeMm"
+        ],
+        "type": "object"
+      },
       "BulkCreateVaveIdeasDto": {
         "properties": {
           "ideas": {
@@ -15111,6 +15133,48 @@
           }
         ],
         "summary": "The part's look as it stands: the ready mesh (a link good for an hour), and the newest asking while it is being made or when it failed.",
+        "tags": [
+          "Look models"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/look-solids": {
+      "post": {
+        "operationId": "LookSolidsController_build_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildLookSolidDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "409": {
+            "description": "look_not_ready: the part has no ready 3D model"
+          },
+          "422": {
+            "description": "not_a_stack (a dome, a free-form body) or look_not_rebuilt"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rebuild the part's ready 3D model as a solid with true faces, at the stated size (a STEP file, base64, with its measurements and round holes).",
         "tags": [
           "Look models"
         ]
