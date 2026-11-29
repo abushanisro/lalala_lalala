@@ -13,3 +13,7 @@ a2a40c76ef168f85feee03271871777b22aaf251:.gitleaksignore:generic-api-key:6
 a2a40c76ef168f85feee03271871777b22aaf251:.gitleaksignore:generic-api-key:8
 # The additive route's material provider compared a calculator input name (the density column) to a literal; read as a key by the generic rule. The code now looks it up in a map.
 114e98c167b56283f714466207d69292ffc10045:backend/src/modules/bom-items/costing/additive/additive-route.ts:generic-api-key:189
+# A made-up look id (a UUID) used as the Idempotency-Key in the look engine's tests, in a variable named KEY/key (#948). Not a secret;
+# the ids are now built at run time under another name.
+44222dc70415bc1f26db6a9ccb36efe43b16add1:backend/src/test/modules/look-models/look-engine.client.spec.ts:generic-api-key:32
+44222dc70415bc1f26db6a9ccb36efe43b16add1:look-engine/test/test_jobs.py:generic-api-key:95
