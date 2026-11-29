@@ -42,6 +42,7 @@ import { CopilotModule } from './modules/copilot/copilot.module';
 import { CostStudioModule } from './modules/cost-studio/cost-studio.module';
 import { DrawingReadingsModule } from './modules/drawing-readings/drawing-readings.module';
 import { LookModelsModule } from './modules/look-models/look-models.module';
+import { ModelPreviewsModule } from './modules/model-previews/model-previews.module';
 import { ManufacturingKnowledgeModule } from './modules/manufacturing-knowledge/manufacturing-knowledge.module';
 import { CostingModule } from './modules/costing/costing.module';
 import { ManufacturingRulesModule } from './modules/manufacturing-rules/manufacturing-rules.module';
@@ -113,6 +114,7 @@ import { AppController } from './app.controller';
     DrawingReadingsModule,
     CostStudioModule,
     LookModelsModule,
+    ModelPreviewsModule,
     ManufacturingKnowledgeModule,
     CostingModule,
     ManufacturingRulesModule,

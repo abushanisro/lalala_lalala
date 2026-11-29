@@ -851,7 +851,7 @@ export class BOMItemsController {
     // Upload 3D file if provided
     if (files.file3d?.[0]) {
       const file3d = files.file3d[0];
-      // The file, and for a STEP file the STL the browser shows (the STEP is kept for the analysis): PartModelFileService.
+      // The file is stored here; the mesh the browser shows is made from it by the model preview queue: PartModelFileService.
       Object.assign(updateData, await this.modelFiles.store(
         { fieldname: file3d.fieldname, originalname: file3d.originalname, encoding: file3d.encoding, mimetype: file3d.mimetype, size: file3d.size, buffer: file3d.buffer },
         user.id, projectId, id,
@@ -966,82 +966,8 @@ export class BOMItemsController {
     res.send(content);
   }
 
-  @Post(':id/step-conversions')
-  @ApiOperation({ summary: 'Manually convert STEP file to STL for 3D viewing' })
-  @ApiResponse({ status: 200, description: 'STEP file converted successfully' })
-  @ApiResponse({ status: 400, description: 'No STEP file found or CAD engine unavailable' })
-  async convertStepFile(
-    @Param('id') id: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ): Promise<BOMItemResponseDto> {
-    // Get BOM item
-    const bomItem = await this.bomItemsService.findOne(id, user.id, token);
-
-    // Check if item has a 3D file
-    if (!bomItem.file3dPath) {
-      throw new BadRequestException('No 3D file found for this item');
-    }
-
-    // Check if it's a STEP file
-    const isStepFile = this.stepConverterService.isStepFile(bomItem.file3dPath);
-    if (!isStepFile) {
-      throw new BadRequestException('File is not a supported CAD file. Only .step and .stp files can be converted');
-    }
-
-    // Get project ID from BOM
-    const projectId = await this.bomItemsService.getProjectIdForBOM(bomItem.bomId, token);
-
-    // Download the STEP file from the object store
-    const stepUrl = await this.fileStorageService.getSignedUrl(bomItem.file3dPath, 3600);
-
-    let stepBuffer: Buffer;
-    try {
-      const stepResponse = await axios.get(stepUrl, {
-        responseType: 'arraybuffer',
-        timeout: 60000, // 60 second timeout for large CAD files
-        maxContentLength: MAX_CAD_FILE_BYTES,
-      });
-      stepBuffer = Buffer.from(stepResponse.data);
-    } catch (error) {
-      this.logger.error(`Failed to download STEP file from storage: ${error.message}`);
-      throw new BadRequestException('Failed to download STEP file from storage. Please ensure the file is accessible.');
-    }
-
-    // Extract filename with fallback to prevent undefined
-    const originalFilename = bomItem.file3dPath.split('/').pop() || 'model.step';
-    const stlFilename = originalFilename.replace(/\.(step|stp|iges|igs)$/i, '.stl');
-
-    // Convert STEP to STL (throws error if fails)
-    const stlBuffer = await this.stepConverterService.convertStepToStl(
-      stepBuffer,
-      originalFilename,
-    );
-
-    // Upload converted STL
-    const stlUploadResult = await this.fileStorageService.uploadFile(
-      {
-        fieldname: 'file3d_converted',
-        originalname: stlFilename,
-        encoding: '7bit',
-        mimetype: 'model/stl',
-        size: stlBuffer.length,
-        buffer: stlBuffer,
-      },
-      '3d',
-      user.id,
-      projectId,
-      id,
-    );
-
-    // STL for browser viewing; the STEP stays the analysis source (the CAD engine cannot analyse a mesh), as on upload
-    const updateData: UpdateBOMItemDto = {
-      file3dPath: stlUploadResult.storagePath,
-      fileStepPath: bomItem.fileStepPath ?? bomItem.file3dPath,
-    };
-
-    return this.bomItemsService.update(id, updateData, user.id, token);
-  }
+  // A part's model is prepared for viewing (its mesh, its pictures) by the model preview queue, by itself: modules/model-previews.
+  // The "Convert to 3D" request that used to live here is gone with the button that called it.
 
   // ============================================================================
   // CAD ANALYSIS ENDPOINTS

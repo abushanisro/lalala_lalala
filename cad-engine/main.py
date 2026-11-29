@@ -36,7 +36,7 @@ import uvicorn
 
 from shared.config import AppConfig
 from shared.services import StepReader, ShapeMesher, StlWriter, ConversionService
-from shared.validators import FileValidator
+from shared.validators import CONVERTIBLE_EXTENSIONS, FileValidator
 from shared.analysis_gate import AnalysisGate
 from shared.assembly_report import build_report, export_parts
 from shared.part_analysis import ComponentFeatureCache, analyze_part
@@ -235,10 +235,13 @@ def cleanup_files(*file_paths):
             logger.warning(f"Cleanup error for {file_path}: {str(e)}")
 
 
-def read_checked_upload(file: UploadFile, file_validator: FileValidator) -> tuple:
+def read_checked_upload(file: UploadFile, file_validator: FileValidator, allowed: Optional[set] = None) -> tuple:
     """The upload's allowed extension and content, refused with 400 before any temp file exists (wrong extension, too large).
-    The temp file is then named with the checked extension, never the client's own suffix."""
+    The temp file is then named with the checked extension, never the client's own suffix. `allowed` is given by the one route
+    that reads more than the analysis routes do (the conversion: IGES too)."""
     try:
+        if allowed is not None:
+            return file_validator.read_upload(file.file, file.filename, allowed)
         return file_validator.read_upload(file.file, file.filename)
     except FileValidationError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -343,14 +346,19 @@ async def health() -> Dict[str, Any]:
 
 @app.post("/convert/step-to-stl")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
-async def convert_step_to_stl(
+def convert_step_to_stl(
     request: Request,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    _auth: None = Security(require_api_key)
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
 ) -> FileResponse:
     """
-    Convert STEP file to STL with security validation
+    Convert a STEP or IGES file to the STL mesh a browser shows, with security validation
+
+    A plain `def` holding an analysis slot, like every heavy OpenCascade route: reading and meshing a model takes seconds
+    of CPU and hundreds of megabytes, so it runs in the threadpool (the event loop, and with it /health, stays free) and
+    counts against MAX_CONCURRENT_ANALYSES.
     
     Security features:
     - File size validation
@@ -376,7 +384,7 @@ async def convert_step_to_stl(
     
     step_path = None
     stl_path = None
-    file_ext, content = read_checked_upload(file, file_validator)
+    file_ext, content = read_checked_upload(file, file_validator, CONVERTIBLE_EXTENSIONS)
 
     try:
         # Create temporary file for uploaded content
@@ -389,7 +397,7 @@ async def convert_step_to_stl(
         
         # Validate file (size, extension, magic number)
         try:
-            validated_ext, file_size = file_validator.validate_file(step_path, file.filename)
+            validated_ext, file_size = file_validator.validate_file(step_path, file.filename, CONVERTIBLE_EXTENSIONS)
             logger.info(f"File validated: {file.filename} ({file_size} bytes)")
         except FileValidationError as e:
             cleanup_files(step_path)
@@ -453,10 +461,11 @@ async def convert_step_to_stl(
 
 @app.post("/convert/step-to-stl-base64")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
-async def convert_step_to_stl_base64(
+def convert_step_to_stl_base64(
     request: Request,
     file: UploadFile = File(...),
-    _auth: None = Security(require_api_key)
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
 ) -> Dict[str, Any]:
     """
     Convert STEP file to STL and return as base64

@@ -1,6 +1,7 @@
 import type { DbClient } from '../../common/db/postgrest-client';
 import { BadRequestException, Injectable, Logger, NotFoundException, InternalServerErrorException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
+import { modelPreviewsChanged } from '../../common/model-preview-signal';
 import { quoteFilterValue } from '../../common/db/postgrest-filter';
 import { expandSearchTermSpellingVariants } from '../raw-materials/material-search-spelling';
 import { CreateBOMItemDto, UpdateBOMItemDto } from './dto/bom-items.dto';
@@ -308,6 +309,7 @@ export class BOMItemsService {
 
     const row = Array.isArray(data) ? data[0] : data;
     if (!row) throw new InternalServerErrorException('Failed to create BOM item: no row returned');
+    if (dbData.file_3d_path) modelPreviewsChanged();
     return BOMItemResponseDto.fromDatabase(row);
   }
 
@@ -332,6 +334,7 @@ export class BOMItemsService {
       .update({ file_3d_path: file3dPath, thumbnail_url: null }) // a new model invalidates any stored thumbnail, as update() does
       .eq('id', itemId);
     if (error) throw new InternalServerErrorException(`Failed to attach the 3D file: ${error.message}`);
+    modelPreviewsChanged(); // its mesh and picture are made now, not at the runner's next poll
   }
 
   /**
@@ -341,8 +344,11 @@ export class BOMItemsService {
    */
   async deleteItemsForUpload(itemIds: string[]): Promise<string[]> {
     const client = this.databaseService.getPrivilegedClient('cad-upload runner: remove the items of a failed or retried upload');
-    const { data } = await client.from('bom_items').select('file_3d_path').in('id', itemIds);
-    const paths = (data ?? []).map((row: { file_3d_path: string | null }) => row.file_3d_path).filter((p): p is string => !!p);
+    // Both files of an item: once its model is prepared for viewing, the item shows the mesh and keeps the STEP it was made from.
+    const { data } = await client.from('bom_items').select('file_3d_path, file_step_path').in('id', itemIds);
+    const paths = (data ?? [])
+      .flatMap((row: { file_3d_path: string | null; file_step_path: string | null }) => [row.file_3d_path, row.file_step_path])
+      .filter((p): p is string => !!p);
     for (const id of [...itemIds].reverse()) {
       const { error } = await client.from('bom_items').delete().eq('id', id);
       if (error) this.logger.warn(`Could not remove BOM item ${id} of an upload: ${error.message}`);
@@ -425,6 +431,7 @@ export class BOMItemsService {
     if (!row) {
       throw new NotFoundException(`BOM item with ID ${id} not found`);
     }
+    if (dbData.file_3d_path) modelPreviewsChanged();
 
     return BOMItemResponseDto.fromDatabase(row);
   }
@@ -551,6 +558,36 @@ export class BOMItemsService {
       throw new NotFoundException(`BOM item with ID ${id} not found`);
     }
     return (fileType === '2d' ? row.file_2d_path : row.file_3d_path) ?? null;
+  }
+
+  /**
+   * The file an item shows as its 3D model and the organization it belongs to, read as the caller (RLS decides whether they may
+   * see the item). Two columns, for the same reason as findFilePath: a viewer asks this while it waits for a model.
+   */
+  async findShownModel(id: string, accessToken?: string): Promise<{ file3dPath: string | null; organizationId: string | null }> {
+    const { data, error } = await this.databaseService.getUserClient(accessToken).from('bom_items').select('file_3d_path, organization_id').eq('id', id).limit(1);
+    if (error) {
+      this.logger.error(`Error fetching BOM item model: ${error.message}`);
+      throw new InternalServerErrorException(`Failed to fetch BOM item: ${error.message}`);
+    }
+    const row = (data as { file_3d_path: string | null; organization_id: string | null }[] | null)?.[0];
+    if (!row) throw new NotFoundException(`BOM item with ID ${id} not found`);
+    return { file3dPath: row.file_3d_path, organizationId: row.organization_id };
+  }
+
+  /**
+   * What a list shows of each item's 3D model (the file shown, the file analysed, the picture), for the items the caller may see
+   * of those asked for (RLS). A list reads this for the few rows whose model is being prepared, instead of reading itself again.
+   */
+  async findModelViews(ids: string[], accessToken?: string): Promise<{ id: string; file3dPath: string | null; fileStepPath: string | null; thumbnailUrl: string | null }[]> {
+    if (ids.length === 0) return [];
+    const { data, error } = await this.databaseService.getUserClient(accessToken).from('bom_items').select('id, file_3d_path, file_step_path, thumbnail_url').in('id', ids);
+    if (error) {
+      this.logger.error(`Error fetching BOM item model views: ${error.message}`);
+      throw new InternalServerErrorException(`Failed to fetch BOM items: ${error.message}`);
+    }
+    return ((data ?? []) as { id: string; file_3d_path: string | null; file_step_path: string | null; thumbnail_url: string | null }[])
+      .map((row) => ({ id: row.id, file3dPath: row.file_3d_path, fileStepPath: row.file_step_path, thumbnailUrl: row.thumbnail_url }));
   }
 
 

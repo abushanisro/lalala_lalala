@@ -111,6 +111,34 @@ tests:
               summary: "cad_upload: more than 10 jobs have been waiting for 15 minutes"
               response: "Runner stopped or too slow. CAD_UPLOAD_RUNNER=off on every replica leaves uploads queued; check the runner log and the engine."
 
+  - name: a backlog of model previews that drains raises nothing
+    interval: 1m
+    input_series:
+      - series: 'emithran_job_queue_depth{emithran_queue="model_preview"}'
+        values: '300-5x60'
+      - series: 'emithran_job_duration_seconds_count{emithran_queue="model_preview", emithran_outcome="ok"}'
+        values: '0+5x60'
+    alert_rule_test:
+      - { eval_time: 55m, alertname: BackgroundQueueBacklog, exp_alerts: [] }
+      - { eval_time: 55m, alertname: ModelPreviewsStalled, exp_alerts: [] }
+
+  - name: model previews waiting with none finished raise the stalled alert
+    interval: 1m
+    input_series:
+      - series: 'emithran_job_queue_depth{emithran_queue="model_preview"}'
+        values: '0 0 40x60'
+      - series: 'emithran_job_duration_seconds_count{emithran_queue="model_preview", emithran_outcome="error"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - { eval_time: 25m, alertname: ModelPreviewsStalled, exp_alerts: [] }
+      - eval_time: 50m
+        alertname: ModelPreviewsStalled
+        exp_alerts:
+          - exp_labels: { severity: warning, emithran_queue: model_preview }
+            exp_annotations:
+              summary: "3D models have waited to be prepared for viewing for 30 minutes and none was finished"
+              response: "Runner stopped (MODEL_PREVIEW_RUNNER=off on every replica), or the CAD engine is down or busy: check the backend log for 'Model preview' and the engine alert. Waiting models are prepared by themselves once it is back; nothing has to be uploaded again."
+
   - name: disk alert on low free space
     interval: 1m
     input_series:

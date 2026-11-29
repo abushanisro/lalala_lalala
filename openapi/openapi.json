@@ -5962,6 +5962,84 @@
         ],
         "type": "object"
       },
+      "ModelPreviewDto": {
+        "properties": {
+          "fileName": {
+            "description": "The mesh's file name, as the person named the model. Present when ready.",
+            "type": "string"
+          },
+          "message": {
+            "description": "Why the model could not be prepared. Present when failed.",
+            "type": "string"
+          },
+          "modelUrl": {
+            "description": "The mesh a browser draws (STL), as a link good for an hour. Present when ready.",
+            "type": "string"
+          },
+          "posterUrl": {
+            "description": "A picture of the model, to show while the mesh downloads. Present when ready and a picture could be drawn.",
+            "type": "string"
+          },
+          "status": {
+            "description": "none: the part has no 3D model that can be drawn. preparing: its mesh is being made, ask again shortly. ready: draw modelUrl. failed: see message.",
+            "enum": [
+              "none",
+              "preparing",
+              "ready",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "ModelViewDto": {
+        "properties": {
+          "file3dPath": {
+            "description": "The file the part shows as its 3D model: the mesh once it is prepared.",
+            "nullable": true,
+            "type": "string"
+          },
+          "fileStepPath": {
+            "description": "The CAD file the analysis reads.",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "description": "The part's picture, as a PNG data URL.",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "file3dPath",
+          "fileStepPath",
+          "thumbnailUrl"
+        ],
+        "type": "object"
+      },
+      "ModelViewsDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelViewDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "NominationCriteriaDto": {
         "properties": {
           "createdAt": {
@@ -15490,6 +15568,78 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/model-preview": {
+      "get": {
+        "operationId": "ModelPreviewsController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPreviewDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Where the part's 3D model stands for viewing, with the mesh and poster links once it is ready.",
+        "tags": [
+          "Model previews"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/model-preview/retries": {
+      "post": {
+        "operationId": "ModelPreviewsController_retry_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPreviewDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Try again to prepare a model that could not be prepared. A model that is ready or being prepared is left as it is.",
+        "tags": [
+          "Model previews"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/nre": {
       "get": {
         "operationId": "BOMItemsController_getNre_v1",
@@ -16223,38 +16373,6 @@
           }
         ],
         "summary": "Every secondary process (inspection, NDT, cleaning, packaging) for this part: applicability, machine, cycle time and cost from the reference data and CAD facts",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/step-conversions": {
-      "post": {
-        "operationId": "BOMItemsController_convertStepFile_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "STEP file converted successfully"
-          },
-          "400": {
-            "description": "No STEP file found or CAD engine unavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Manually convert STEP file to STL for 3D viewing",
         "tags": [
           "BOM Items"
         ]
@@ -19623,6 +19741,41 @@
         "summary": "Get full machine_library reference detail for an MHR record (read-only)",
         "tags": [
           "MHR"
+        ]
+      }
+    },
+    "/api/v1/model-views": {
+      "get": {
+        "operationId": "ModelViewsController_list_v1",
+        "parameters": [
+          {
+            "description": "The ids of the parts, separated by commas (at most 100).",
+            "in": "query",
+            "name": "itemIds",
+            "required": true,
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelViewsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The shown model file and the picture of up to 100 parts, for the rows of a list whose model is being prepared.",
+        "tags": [
+          "Model previews"
         ]
       }
     },

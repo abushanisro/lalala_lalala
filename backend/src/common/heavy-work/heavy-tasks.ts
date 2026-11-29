@@ -3,18 +3,24 @@ import * as ExcelJS from 'exceljs';
 import { workbookToData, type SheetData } from './workbook-data';
 import { expandArchive, type ArchiveLimits, type ExpandedArchive } from '../archive/expand-archive';
 import { verifyZip, type ZipLimits } from '../archive/inspect-zip';
+import { drawMesh, type MeshPicture } from '../model-picture/draw-mesh';
+import { MeshError, readMesh } from '../model-picture/read-mesh';
 
 // The parses that run inside a heavy-work worker (heavy-work.worker.ts), kept apart from the thread plumbing so they can be tested
 // directly. Every input is untrusted upload bytes.
 
 export type HeavyTask =
   | { kind: 'workbook'; bytes: Uint8Array; limits: ZipLimits }
-  | { kind: 'archive'; name: string; bytes: Uint8Array; limits: ArchiveLimits };
+  | { kind: 'archive'; name: string; bytes: Uint8Array; limits: ArchiveLimits }
+  /** A stored mesh file (STL, OBJ) drawn as a picture of `width` x `height` pixels. */
+  | { kind: 'model-picture'; name: string; bytes: Uint8Array; width: number; height: number };
 
 export type HeavyResult =
   | { kind: 'workbook'; ok: true; sheets: SheetData[] }
   | { kind: 'workbook'; ok: false; message: string }
-  | { kind: 'archive'; archive: ExpandedArchive };
+  | { kind: 'archive'; archive: ExpandedArchive }
+  | { kind: 'model-picture'; ok: true; picture: MeshPicture; triangles: number }
+  | { kind: 'model-picture'; ok: false; message: string };
 
 const asBuffer = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
@@ -35,8 +41,20 @@ async function readWorkbook(bytes: Buffer, limits: ZipLimits): Promise<HeavyResu
   return { kind: 'workbook', ok: true, sheets: workbookToData(workbook) };
 }
 
+/** The mesh's picture, or why the file could not be drawn. Any other failure (out of memory, a bug) is the worker's to report. */
+function drawModelPicture(name: string, bytes: Uint8Array, width: number, height: number): HeavyResult {
+  try {
+    const corners = readMesh(name, bytes);
+    return { kind: 'model-picture', ok: true, picture: drawMesh(corners, width, height), triangles: corners.length / 9 };
+  } catch (error) {
+    if (error instanceof MeshError) return { kind: 'model-picture', ok: false, message: error.message };
+    throw error;
+  }
+}
+
 export async function runHeavyTask(task: HeavyTask): Promise<HeavyResult> {
   if (task.kind === 'workbook') return readWorkbook(asBuffer(task.bytes), task.limits);
+  if (task.kind === 'model-picture') return drawModelPicture(task.name, task.bytes, task.width, task.height);
   return { kind: 'archive', archive: expandArchive(task.name, asBuffer(task.bytes), task.limits) };
 }
 
@@ -45,6 +63,7 @@ export async function runHeavyTask(task: HeavyTask): Promise<HeavyResult> {
  * into a shared one (Node's small-buffer pool, a slice of zlib's output) is first copied into its own.
  */
 export function transferables(result: HeavyResult): ArrayBuffer[] {
+  if (result.kind === 'model-picture') return result.ok ? [result.picture.rgba.buffer as ArrayBuffer] : [];
   if (result.kind !== 'archive' || !result.archive.ok) return [];
   return result.archive.entries.map((entry) => {
     const { bytes } = entry;
