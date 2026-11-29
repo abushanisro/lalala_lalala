@@ -1,0 +1,5 @@
+# Step 4 (score_shape.py) only: Meshy's geometry benchmark, copied in meshalign/, needs these. Steps 1 and 3 run in the CAD engine's
+# image; step 2 talks to a running look worker with the standard library.
+numpy>=2,<3
+scipy>=1.10
+trimesh>=4,<5
