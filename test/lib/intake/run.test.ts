@@ -282,3 +282,71 @@ describe("stepFile", () => {
     expect(events.filter(e => e.state === "done" && e.key.includes("cover")).at(-1)?.detail).toMatch(/^Costed from a model built from the drawing \(approximate\)\. Built as the picture shows it, with these assumed: Corners rounded at 14\.4 mm/);
   });
 });
+
+describe("a CAD file's parts", () => {
+  /** The server above, with an import that answers its id and then the states `states` in turn (the last one repeats). */
+  function importing(states: { status: string; createdItemIds?: string[]; errorDetail?: string | null }[], analysis: boolean[] = [true]) {
+    const s = server(undefined, analysis);
+    let asked = 0;
+    s.api.importCad = (bomId, f) => { s.calls.push(`import ${bomId} ${f.name}`); return Promise.resolve({ id: "U1" }); };
+    const upload = (id: string) => {
+      const state = states[Math.min(asked++, states.length - 1)] ?? { status: "running" };
+      s.calls.push(`upload state ${id} ${state.status}`);
+      return Promise.resolve({ status: state.status, createdItemIds: state.createdItemIds ?? [], errorDetail: state.errorDetail ?? null });
+    };
+    s.api.cadUpload = upload;
+    return { ...s, upload };
+  }
+  const lastOf = (events: IntakeEvent[], key: string) => events.filter(e => e.key === key).at(-1);
+
+  it("waits for the import, analyses each part it made from its own 3D model, and hands the parts to the chat uncosted, asking for the material", async () => {
+    const s = importing([{ status: "queued" }, { status: "running" }, { status: "done", createdItemIds: ["C1"] }]);
+    const { result, events } = await run(plan({ parts: [], cadFiles: ["Back cover.STEP"] }), s, ["Back cover.STEP"]);
+    expect(s.calls).toEqual(["project Bracket job", "bom P From drawings", "import B Back cover.STEP", "upload state U1 queued", "upload state U1 running", "upload state U1 done", "analyse C1"]);
+    // The part opens beside the chat (its id is in the result), with no cost made on a material nobody named.
+    expect(result.parts).toHaveLength(1);
+    expect(result.parts[0]).toMatchObject({ file: "Back cover.STEP", itemId: "C1", costed: false });
+    expect(result.parts[0]?.detail).toMatch(/^Analysed from its own 3D model\. Name its material in the chat/);
+    expect(s.calls.some(call => call.startsWith("apply"))).toBe(false);
+    expect(lastOf(events, "cad:Back cover.STEP")).toMatchObject({ state: "done", detail: "Imported: 1 part. Name its material in the chat to cost it." });
+  });
+
+  it("shows the first ten parts of a large assembly beside the chat and says the rest are in the BOM", async () => {
+    const ids = Array.from({ length: 14 }, (_, n) => `C${n + 1}`);
+    const s = importing([{ status: "done", createdItemIds: ids }]);
+    const { result, events } = await run(plan({ parts: [], cadFiles: ["asm.zip"] }), s, ["asm.zip"]);
+    expect(result.parts.map(p => p.itemId)).toEqual(ids.slice(0, 10));
+    expect(s.calls.filter(call => call.startsWith("analyse"))).toHaveLength(10);
+    expect(lastOf(events, "cad:asm.zip")?.detail).toBe("Imported: 14 parts (the first 10 shown here, all 14 in the BOM). Name their material in the chat to cost them.");
+  });
+
+  it("says why an import failed, and says so plainly when the file held no part", async () => {
+    const failed = await run(plan({ parts: [], cadFiles: ["asm.zip"] }), importing([{ status: "failed", errorDetail: "the STEP file has no solid in it" }]), ["asm.zip"]);
+    expect(failed.result.parts).toEqual([]);
+    expect(lastOf(failed.events, "cad:asm.zip")).toMatchObject({ state: "failed", detail: "The import failed: the STEP file has no solid in it" });
+    const empty = await run(plan({ parts: [], cadFiles: ["asm.zip"] }), importing([{ status: "done", createdItemIds: [] }]), ["asm.zip"]);
+    expect(lastOf(empty.events, "cad:asm.zip")?.detail).toBe("Imported: no part was found in the file.");
+  });
+
+  it("keeps a part whose analysis is still running, and leaves an import that does not finish in time to the BOM", async () => {
+    const slow = await run(plan({ parts: [], cadFiles: ["asm.zip"] }), importing([{ status: "done", createdItemIds: ["C1"] }], [false]), ["asm.zip"]);
+    expect(slow.result.parts).toHaveLength(1);
+    expect(slow.result.parts[0]).toMatchObject({ file: "asm.zip", itemId: "C1", costed: false });
+    expect(slow.result.parts[0]?.detail).toMatch(/^Imported\. Its analysis is still running/);
+    const never = importing([{ status: "running" }]);
+    const late = await run(plan({ parts: [], cadFiles: ["asm.zip"] }), never, ["asm.zip"]);
+    expect(late.result.parts).toEqual([]);
+    expect(lastOf(late.events, "cad:asm.zip")).toMatchObject({ state: "done", detail: "Import started: its parts appear in the BOM as it finishes." });
+    expect(never.calls.filter(call => call.startsWith("upload state")).length).toBeGreaterThan(50);   // asked through the whole wait, then let go
+  });
+
+  it("stops asking after the import, and analyses nothing more, once the person stops", async () => {
+    let stop = false;
+    const s = importing([{ status: "running" }, { status: "done", createdItemIds: ["C1", "C2"] }]);
+    s.api.cadUpload = id => { stop = true; return s.upload(id); };
+    const result = await runIntake(plan({ parts: [], cadFiles: ["asm.zip"] }), new Map([["asm.zip", file("asm.zip")]]), s.api, () => undefined, () => Promise.resolve(), () => stop);
+    expect(s.calls.filter(call => call.startsWith("upload state"))).toHaveLength(1);
+    expect(s.calls.some(call => call.startsWith("analyse"))).toBe(false);
+    expect(result.parts).toEqual([]);
+  });
+});
