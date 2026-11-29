@@ -24,5 +24,7 @@ import { VendorsModule } from '../vendors/vendors.module';
   imports: [DatabaseModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule],
   controllers: [DrawingReadingsController, DrawingSolidsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakeTitlesController],
   providers: [DrawingReadingsService, DrawingSolidsService, IntakeAnswersService, IntakeBriefsService, IntakePicksService, IntakeTitlesService],
+  // The chat beside a part rebuilds a model with the same builder (modules/cost-studio).
+  exports: [DrawingSolidsService],
 })
 export class DrawingReadingsModule {}

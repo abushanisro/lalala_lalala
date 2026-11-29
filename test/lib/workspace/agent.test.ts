@@ -52,6 +52,18 @@ describe("the chat beside a part", () => {
     expect(kinds()).toEqual(["user", "step", "agent"]);
   });
 
+  it("clears what was lit up when a change built the 3D model again: its faces are numbered anew", async () => {
+    const model = { sizeMm: { length: 200, width: 150, height: 100 }, assumptions: ["Top domed by 15 mm (the depth is assumed)."], notes: [], holesLeftOut: 0 };
+    const { all, shown, refreshed } = deps([[{ type: "change", summary: "the top is domed", ...changed, model }, { type: "done" }], [{ type: "change", summary: "50,000 a year", ...changed }, { type: "done" }]]);
+    await sendToAgent("the top is domed", part, all);
+    expect(of("change")[0]?.model).toEqual(model);
+    expect(shown).toEqual([{ itemId: "I1", shown: { label: "", faces: [], occurrence: null } }]);
+    // A change of the cost's inputs leaves the model, and what is lit up on it, alone.
+    await sendToAgent("50,000 a year", part, all);
+    expect(shown).toHaveLength(1);
+    expect(refreshed).toEqual(["I1", "I1"]);
+  });
+
   it("sends the message with what was said so far, and writes the agent's words into the conversation as they come", async () => {
     intakeDraft.setThread(() => [{ kind: "user", id: 1, text: "i want to build costing", files: [] }, { kind: "say", id: 2, text: "This is Car side mirror cover." }]);
     intakeDraft.setNote("what does it cost?");

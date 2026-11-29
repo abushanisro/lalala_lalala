@@ -3,7 +3,7 @@ import { plainToInstance } from 'class-transformer';
 
 import { CostChangeDto } from '../../../modules/cost-studio/dto/cost-change.dto';
 import {
-  CHANGE_SETTINGS, appliedRevision, changedFields, changedRows, isEmpty, keptScenario, restorePlan, totalsOf, type CostInputs,
+  CHANGE_SETTINGS, appliedRevision, changedFields, changedRows, isEmpty, keptScenario, modelMoved, restorePlan, totalsOf, type CostInputs,
 } from '../../../modules/cost-studio/cost-change';
 
 import type { CostRow, CostTable } from '../../../modules/bom-items/costing/shared/cost-table';
@@ -47,6 +47,25 @@ describe('a change holds inputs only', () => {
     expect(isEmpty({ reason: 'x', scenario: { batchSize: null } })).toBe(false);
     expect(changedFields({ reason: 'x', scenario: { annualVolume: 50_000, batchSize: null }, settings: [{ key: 'cavityCount', value: 2 }], calculatorInputs: [{ calculator: 'Injection Cycle', field: 'coolingTime', value: 12 }] }))
       .toEqual(['annualVolume', 'batchSize', 'cavityCount', 'Injection Cycle.coolingTime']);
+  });
+
+  it('may hold the recipe the 3D model is built again from, which the route\'s body never does', async () => {
+    const model = { shape: { kind: 'shell' as const, lengthMm: 200, widthMm: 150, heightMm: 100, wallMm: 2.5 }, holes: [], form: { corners: 'rounded' as const, top: null, topEdge: null, taper: null, open: null } };
+    expect(isEmpty({ reason: 'rounded', model })).toBe(false);
+    expect(changedFields({ reason: 'rounded', model })).toEqual(['3D model']);
+    // Only the chat builds a model again, for a model the application built: a request to the route with a model in it is refused.
+    const refused = await validate(plainToInstance(CostChangeDto, { bomItemId: '00000000-0000-4000-8000-000000000001', reason: 'rounded', model }), { whitelist: true, forbidNonWhitelisted: true });
+    expect(refused.length).toBeGreaterThan(0);
+  });
+
+  it('knows when the part\'s model is not the one a checkpoint kept', () => {
+    const files = (stl: string | null) => ({ file3dPath: stl, fileStepPath: stl ? stl.replace('.stl', '.step') : null });
+    const kept = { ...inputs(), model: files('u/p/1_cover.stl') };
+    expect(modelMoved(kept, { ...inputs(), model: files('u/p/1_cover.stl') })).toBe(false);
+    expect(modelMoved(kept, { ...inputs(), model: files('u/p/2_cover.stl') })).toBe(true);
+    expect(modelMoved(kept, inputs())).toBe(true);
+    // A checkpoint made before a model could be changed kept no files: the model is left as it is.
+    expect(modelMoved(inputs(), { ...inputs(), model: files('u/p/2_cover.stl') })).toBe(false);
   });
 });
 

@@ -4,6 +4,7 @@ import { validate, type ValidationError } from 'class-validator';
 
 import { CHANGE_SETTINGS, appliedRevision, type CostChange } from './cost-change';
 import { CostChangeBodyDto } from './dto/cost-change.dto';
+import { LOOK_WORDS, MODEL_RECIPE_KEY, builtByTheApplication, changedRecipe, recipeFrom, sameRecipe, type ModelChange } from './model-recipe';
 import { partFeatures, type PartFeature } from './part-features';
 import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
@@ -96,6 +97,17 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
     input_schema: object({ ids: { type: 'array', items: { type: 'string' } }, occurrence: { type: ['integer', 'null'] } }, ['ids', 'occurrence']),
   },
   {
+    name: 'rebuild_model',
+    description:
+      "Build the part's 3D model again with another look, overall size or wall, analyse it and have the cost engines cost the part again. It counts as a change, and the person can undo it. Only for a model the application built from a drawing or a picture (get_part: model.builtByTheApplication): a model the person uploaded is never changed. `look` gives only what changes, null for the rest: corners (the upright edges seen from above), top, topEdge (the edge around the top), taper (walls leaning in toward the top), open (the side a hollow part is open on). sizeMm and wallMm are numbers the person gave or a record states; null keeps them.",
+    input_schema: object({
+      reason: { type: 'string' },
+      look: object(Object.fromEntries(Object.entries(LOOK_WORDS).map(([key, allowed]) => [key, { type: ['string', 'null'], enum: [...allowed, null] }])), Object.keys(LOOK_WORDS)),
+      sizeMm: { ...object({ length: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, ['length', 'width', 'height']), type: ['object', 'null'] },
+      wallMm: { type: ['number', 'null'] },
+    }, ['reason', 'look', 'sizeMm', 'wallMm']),
+  },
+  {
     name: 'ask_person',
     description: 'Ask the person one question when something they must decide is not said (a number, which grade, which field). Up to five short options. It ends your turn: their answer comes as the next message.',
     input_schema: object({ question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } } }, ['question', 'options']),
@@ -139,7 +151,7 @@ const refusal = (title: string, why: string): StudioToolOutcome => ({ content: J
 export const TOOL_TITLES: Record<string, string> = {
   get_part: 'Reading the part', get_applied_cost: 'Reading the applied cost', search_raw_materials: 'Looking up Raw Materials', search_machine_rates: 'Looking up HR Rates',
   search_calculators: 'Looking up Calculators', list_processes: 'Looking up Process', change_cost_inputs: 'Changing the cost inputs', ask_person: 'Asking you',
-  get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model',
+  get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', rebuild_model: 'Building the 3D model again',
 };
 
 /** Runs the tool calls of one turn for one part, as the person who is chatting. */
@@ -171,6 +183,7 @@ export class StudioToolRunner {
       const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as Row & { scenarioOverrides?: Row | null };
       const set = item.scenarioOverrides ?? {};
       const own = await CalculatorFieldOverridesService.rows(this.services.database.getUserClient(accessToken), this.bomItemId);
+      const built = builtByTheApplication(item as { file3dPath?: string | null; fileStepPath?: string | null });
       return {
         title, detail: words(item['name'], 120),
         content: fitToBudget({
@@ -179,6 +192,13 @@ export class StudioToolRunner {
           appliedRevision: appliedRevision(set),
           settings: Object.fromEntries(CHANGE_SETTINGS.map(key => [key, set[key] ?? null])),
           ownCalculatorValues: own.map(r => ({ calculator: r.calculator_name, field: r.field_name, value: Number(r.value), reason: r.reason })),
+          // Its 3D model: whether the application built it (then rebuild_model can change it), the recipe it was built from when one is
+          // on file, and the size the analysis measured.
+          model: {
+            // A recipe left on file after the person uploaded their own CAD file is not that file's recipe: it is not shown.
+            builtByTheApplication: built, recipe: built ? recipeFrom(set[MODEL_RECIPE_KEY]) : null,
+            measuredSizeMm: { length: item['maxLength'] ?? null, width: item['maxWidth'] ?? null, height: item['maxHeight'] ?? null },
+          },
         }),
       };
     }
@@ -216,6 +236,7 @@ export class StudioToolRunner {
       };
     }
     if (name === 'show_features') return this.show(input, title);
+    if (name === 'rebuild_model') return this.rebuild(input, title);
     if (name === 'change_cost_inputs') return this.change(input, title);
     return refusal(title, `There is no tool called ${name}.`);
   }
@@ -330,6 +351,48 @@ export class StudioToolRunner {
       ...(machine !== null ? { machineCycleSeconds: machine } : {}),
       phases: table.rows.filter(r => r.kind === 'phase' && r.parentId === line.id).map(p => ({ phase: p.name, seconds: p.values.laborTimeSec ?? null })),
     }));
+  }
+
+  /**
+   * Builds the part's 3D model again from its recipe with what was asked changed, as one change of the part (a checkpoint, the model
+   * built and analysed, one Apply). Refused for a model a person uploaded, and for a size or a wall nobody gave.
+   */
+  private async rebuild(input: Row, title: string): Promise<StudioToolOutcome> {
+    if (this.changes >= MAX_CHANGES_PER_TURN) return refusal(title, `At most ${MAX_CHANGES_PER_TURN} changes are made in one turn. Tell the person what was done and ask before going on.`);
+    const reason = words(input['reason']);
+    if (reason === '') return refusal(title, 'A change needs its reason: what the person asked for, in a few words.');
+    const { userId, organizationId, accessToken } = this.caller;
+    const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as { file3dPath?: string | null; fileStepPath?: string | null; scenarioOverrides?: Row | null };
+    if (!builtByTheApplication(item)) {
+      return refusal(title, "The part's 3D model is a file the person uploaded: it is not rebuilt here. A new model file is uploaded on the part's own page (the Preview button).");
+    }
+    const size = input['sizeMm'] === null || input['sizeMm'] === undefined ? null : input['sizeMm'] as Row;
+    const sizes = size ? [size['length'], size['width'], size['height']] : [];
+    const wall = input['wallMm'] === null || input['wallMm'] === undefined ? null : input['wallMm'];
+    const numbers = [...sizes, ...(wall === null ? [] : [wall])];
+    if (numbers.some(n => typeof n !== 'number' || !Number.isFinite(n) || n <= 0)) return refusal(title, 'A size and a wall are numbers above zero, in millimetres.');
+    const invented = (numbers as number[]).filter(n => !this.given.some(g => Math.abs(g - n) <= 1e-9 * Math.max(1, n)));
+    if (invented.length > 0) return refusal(title, `${invented.join(', ')} mm: not a number the person wrote or a record states. Ask the person for it with ask_person.`);
+    const change: ModelChange = {
+      look: typeof input['look'] === 'object' && input['look'] !== null ? input['look'] as NonNullable<ModelChange['look']> : {},
+      sizeMm: size ? { length: sizes[0] as number, width: sizes[1] as number, height: sizes[2] as number } : null,
+      wallMm: wall as number | null,
+    };
+    const current = recipeFrom(item.scenarioOverrides?.[MODEL_RECIPE_KEY]);
+    const next = changedRecipe(current, change);
+    if ('refused' in next) return refusal(title, next.refused);
+    if (sameRecipe(current, next.recipe)) return refusal(title, 'The model is already built that way: nothing was changed.');
+    this.changes++;
+    const result = await this.services.changes.change(this.bomItemId, { reason, model: next.recipe }, { userId, organizationId, token: accessToken });
+    return {
+      title, detail: `Built and costed (revision ${result.revision})`,
+      content: JSON.stringify({
+        applied: true, currency: 'USD', costPerPartBefore: moneyOf(result.before), costPerPartAfter: moneyOf(result.after),
+        model: { builtSizeMm: result.model?.sizeMm ?? null, look: next.recipe.form, assumed: result.model?.assumptions ?? [], notBuiltAsAsked: result.model?.notes ?? [], holesLeftOut: result.model?.holesLeftOut ?? 0 },
+        changedRows: result.rows.map(r => ({ kind: r.kind, name: r.name, before: usd(r.before), after: usd(r.after) })), warnings: result.warnings,
+      }),
+      change: { ...result, summary: reason },
+    };
   }
 
   /** The grade in Raw Materials' own spelling, or what to tell the model when there is none of that name. */
