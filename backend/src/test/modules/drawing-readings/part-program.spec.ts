@@ -1,4 +1,9 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
 import { flatTopped, hollowBuilt, measuresAsStated, outerFormFrom, programFromForm, stageNotes, type OuterForm } from '../../../modules/drawing-readings/part-program';
+
+import type { DrawingShape } from '../../../modules/drawing-readings/drawing-reading';
 
 const NONE: OuterForm = { corners: null, top: null, topEdge: null, taper: null, open: null };
 const shell = { kind: 'shell', lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 2.5 } as const;
@@ -110,5 +115,19 @@ describe('a body that must measure as its stated size', () => {
     expect(flat?.notes).toEqual(['The domed top and the rounded top edge the picture shows are not in the model: the cost analysis would measure such a body larger than it is.']);
     const square = programFromForm(shell, { ...NONE, corners: 'rounded' });
     expect(square && flatTopped(square)).toBeNull();                                // nothing to leave out
+  });
+});
+
+describe('the benchmark parts of the model accuracy test', () => {
+  // The CAD engine's accuracy test (cad-engine/test/test_part_benchmark.py) builds these recipes and scores each against a reference
+  // part. They are the recipes this code derives: when an assumed radius, dome or draft changes here, the fixture is written again
+  // and the scores there show, part by part, whether the models became more or less accurate.
+  const parts = JSON.parse(readFileSync(join(__dirname, '../../../../../cad-engine/test/fixtures/benchmark_programs.json'), 'utf8')) as Record<string, { shape: DrawingShape; look: OuterForm; program: unknown }>;
+
+  it('are given the recipe the accuracy test builds, from the size and the look each part states', () => {
+    expect(Object.keys(parts).sort()).toEqual(['lid', 'mirror_cap', 'rounded_block', 'tray']);
+    for (const [name, part] of Object.entries(parts)) {
+      expect({ name, program: programFromForm(part.shape, outerFormFrom(part.look))?.program }).toEqual({ name, program: part.program });
+    }
   });
 });
