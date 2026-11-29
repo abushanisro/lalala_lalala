@@ -44,8 +44,8 @@ export function MiniMI({ part, others, shown, onShown }: {
     <section aria-label="Preview" className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-foreground" title={name}>{name}</p>
-          <p className="truncate text-xs text-muted-foreground">{item?.partNumber ? `${item.partNumber} · ` : ''}Manufacturing Intelligence</p>
+          <p className="break-words text-sm font-semibold text-foreground" title={name}>{name}</p>
+          <p className="break-words text-xs text-muted-foreground">{item?.partNumber ? `${item.partNumber} · ` : ''}Manufacturing Intelligence</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Updating" />}
@@ -58,7 +58,7 @@ export function MiniMI({ part, others, shown, onShown }: {
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="h-[42%] min-h-64 border-b border-border">
+        <div className="h-[62%] min-h-80 border-b border-border">
           {item ? <MiniModel item={item} features={listed?.features ?? []} shown={shown} onShown={onShown} /> : <Waiting text={itemError ? 'The part could not be read.' : 'Reading the part'} busy={itemLoading} />}
         </div>
         <FeatureList features={listed?.features ?? []} shown={shown} onShown={onShown} />
