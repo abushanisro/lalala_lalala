@@ -1,6 +1,7 @@
 // The intake box's plan: what each dropped file is, what a drawing reading becomes as a part to create, and what is still missing
 // before the project can be created. Pure: the box renders this and lib/intake/run.ts carries it out.
 import type { DrawingHole, DrawingReading, DrawingShape, OuterForm, PartSketch, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
 
 export type IntakeFileKind = "drawing" | "cad";
 
@@ -176,6 +177,11 @@ export interface IntakePlan {
   parts: PlanPart[];
   /** STEP files and zips, imported into the BOM as they are. */
   cadFiles: string[];
+  /**
+   * A CAD file read before anything was created (cad-uploads, held) and planned by the planner: on Create it is put in the BOM, and
+   * each of its parts is costed as `plan` says. Null `plan` until the planner has written one.
+   */
+  assembly?: { file: string; uploadId: string; plan: WrittenAssemblyPlan | null };
 }
 
 /** Whether a part of the plan will be costed, and if not, why. A part with no size is still created, with its drawing. */

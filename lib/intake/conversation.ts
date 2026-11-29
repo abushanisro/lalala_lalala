@@ -3,7 +3,7 @@
 // the person submits or skips. Everything here is pure: lib/intake/build.ts carries the conversation out.
 import type { TurnCostChange, TurnCostRowChange, TurnCostTotals } from "@/lib/api/cost-studio-turns";
 import type { DrawingReading, DrawingShape, IntakeBrief, IntakePick, ProcessFamily } from "@/lib/api/drawing-readings";
-import type { WrittenPlan } from "@/lib/api/intake-plans";
+import type { AssemblyPartContext, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 
 import { gradeFor, processGroupFor, shapeSummary, sketchWords, type IntakePlan, type PlanPart } from "./plan";
 
@@ -63,6 +63,8 @@ export type Entry =
   | { kind: "question"; id: number; question: Question; answer: Answer | null }
   /** A plan the planner wrote, for the person to approve or correct. The last one in the conversation is the one that is created. */
   | { kind: "plan"; id: number; written: WrittenPlan }
+  /** The plan of a CAD file the planner wrote (its parts as read from the CAD, each part's process and material), for the person to approve or correct. */
+  | { kind: "assembly_plan"; id: number; written: WrittenAssemblyPlan; parts: AssemblyPartContext[]; partsTotal: number }
   /** `restored`: it came back with the conversation after a reload, so it is shown and not opened again. */
   | { kind: "result"; id: number; result: IntakeResult; restored?: boolean };
 

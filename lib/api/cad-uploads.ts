@@ -17,7 +17,8 @@ export interface AssemblyReport {
   status: 'complete' | 'partial';
   inputs: { file: string; status: 'ok' | 'unreadable'; inside: string | null }[];
   assembly: AssemblyNode[];
-  parts: { id: string; name: string; quantityTotal: number }[];
+  /** Each distinct part, measured once: its bounding box in mm and its volume in mm³ when the engine could measure it. */
+  parts: { id: string; name: string; quantityTotal: number; volumeMm3?: number | null; boundingBox?: { length: number; width: number; height: number } | null }[];
   problems: { part: string; code: string }[];
 }
 
@@ -30,7 +31,8 @@ export interface CadUpload {
   errorCode: string | null;
   errorDetail: string | null;
   createdItemIds: string[];
-  result: { report: AssemblyReport; skipped: { path: string; reason: string }[] } | null;
+  /** `items` once done: each created BOM item and the part it is (`definition`; null for an assembly). */
+  result: { report: AssemblyReport; skipped: { path: string; reason: string }[]; items?: { id: string; definition: string | null }[] } | null;
   /** Read before it is put in a BOM: analysed, then held at `analysed` until approved (startHeld / approve). */
   held?: boolean;
   approvedAt?: string | null;

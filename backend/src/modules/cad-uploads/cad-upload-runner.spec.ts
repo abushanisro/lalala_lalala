@@ -437,3 +437,12 @@ describe('CadUploadRunner with a held upload (migration 1170: read before it is 
     expect(rpcNames).toEqual(['claim_next_cad_upload', 'claim_next_analysed_upload']);
   });
 });
+
+describe('CadUploadRunner: which item is which part', () => {
+  it('records each created item with the part it is, so a plan made per part finds its item', async () => {
+    engineAnswers(asmReport(), partsZip());
+    const { runner, updates } = setup(row());
+    await runner.tick();
+    expect(last(updates)).toMatchObject({ status: 'done', result: { items: [{ id: 'item-1', definition: null }, { id: 'item-2', definition: '0:2' }, { id: 'item-3', definition: '0:3' }] } });
+  });
+});

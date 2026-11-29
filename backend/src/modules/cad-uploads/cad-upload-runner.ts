@@ -36,6 +36,9 @@ const ENGINE_TIMEOUT_MS = 600_000;
 const CAD_ARCHIVE_LIMITS: ArchiveLimits = { maxEntries: 10_000, maxEntryBytes: MAX_CAD_FILE_BYTES, maxTotalBytes: RESOURCE_LIMITS.archiveMaxExpandedBytes };
 
 /** The entry name the engine gives a part in /assembly/parts (cad-engine shared/assembly_report.py part_file_name). */
+/** One created BOM item and the part it is (`definition`, the report's part id; null for an assembly): how a plan's choice per part finds its item. */
+interface PlacedItem { id: string; definition: string | null }
+
 const partFileName = (definition: string) => `${definition.replace(/:/g, '_')}.step`;
 
 /** The engine's `detail` from an error body, whether it arrived as JSON or as raw bytes (binary responses). */
@@ -244,8 +247,8 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       if (!stored) throw new Error(`could not read the stored part ${definition}: not found`);
       exported.set(definition, stored);
     }
-    await this.createItems(row, items, [], exported);
-    const { error } = await this.admin.from('cad_uploads').update({ status: 'done', result: { ...stored, report }, finished_at: new Date().toISOString() }).eq('id', row.id);
+    const placed = await this.createItems(row, items, [], exported);
+    const { error } = await this.admin.from('cad_uploads').update({ status: 'done', result: { ...stored, report, items: placed }, finished_at: new Date().toISOString() }).eq('id', row.id);
     if (error) throw new Error(`could not save the result: ${error.message}`);
     // The parts now live on their BOM items; the work copies and the original are no longer needed.
     await this.objects.remove(CAD_BUCKET, [...exported.keys()].map((d) => `${partsPrefix}/${partFileName(d)}`))
@@ -295,10 +298,10 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       await this.hold(row, analysed, skipped, items, files, exported);
       return;
     }
-    await this.createItems(row, items, files, exported);
+    const placed = await this.createItems(row, items, files, exported);
     const { error } = await this.admin
       .from('cad_uploads')
-      .update({ status: 'done', result: { report, skipped }, finished_at: new Date().toISOString() })
+      .update({ status: 'done', result: { report, skipped, items: placed }, finished_at: new Date().toISOString() })
       .eq('id', row.id);
     if (error) throw new Error(`could not save the result: ${error.message}`);
     await this.dropSource(row);
@@ -451,11 +454,12 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   /** All or nothing: every item is recorded as it is created, and a failure removes all of them again. */
-  private async createItems(row: CadUploadRow, items: PlannedItem[], files: StepFile[], exported: Map<string, Buffer>): Promise<void> {
+  private async createItems(row: CadUploadRow, items: PlannedItem[], files: StepFile[], exported: Map<string, Buffer>): Promise<PlacedItem[]> {
     const bytesOf = new Map(files.map((f) => [f.name, f.bytes]));
     const idByKey = new Map<string, string>();
     const storedPaths = new Map<string, string>(); // one stored object per distinct part: every node of it points at the same file
     const created: string[] = [];
+    const placed: PlacedItem[] = [];
     try {
       for (const item of items) {
         const dto = {
@@ -473,6 +477,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
         const made = await this.bomItems.createForUpload(dto, row.created_by, row.organization_id);
         idByKey.set(item.key, made.id);
         created.push(made.id);
+        placed.push({ id: made.id, definition: item.definition });
         await this.saveCreated(row.id, created); // survives a crash: the retry removes exactly these
 
         const own = item.ownFile ? bytesOf.get(item.ownFile) : undefined;
@@ -501,6 +506,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       await this.saveCreated(row.id, []);
       throw error;
     }
+    return placed;
   }
 
   /** Removes items, then the 3D files nothing references any more; a file that will not delete is logged, never allowed to block the cleanup. */

@@ -3,7 +3,7 @@
 // types a correction and the plan is written again. A fixed order of work outside React, like the build (build.ts) and the chat beside
 // a part (workspace/agent.ts), so it goes on while the page is not on screen. What it calls is given as `deps`.
 import type { IntakeBrief } from "@/lib/api/drawing-readings";
-import type { PlanErrorCode, PlanEvent, PlanState, PlannedPart, WrittenPlan } from "@/lib/api/intake-plans";
+import type { PlanErrorCode, PlanEvent, PlanState, PlannedPart, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 
 import { intakeDraft, newEntryId as newId, type BuildState } from "./draft";
 import { intakeFileKind, shapeSummary, sketchProportions, sketchWords, type IntakePlan, type PlanPart } from "./plan";
@@ -66,6 +66,12 @@ const planInWords = (part: PlannedPart): string => JSON.stringify({
   wallMm: part.wallMm, location: part.location, annualVolume: part.annualVolume, productionLifeYears: part.productionLifeYears,
 });
 
+/** The values of a written plan of a CAD file, as the planner is reminded of them when the person corrects it. */
+const assemblyPlanInWords = (plan: WrittenAssemblyPlan): string => JSON.stringify({
+  name: plan.name, location: plan.location, annualVolume: plan.annualVolume, productionLifeYears: plan.productionLifeYears, fallback: plan.fallback,
+  parts: plan.parts.map(part => ({ key: part.key, processGroup: part.processGroup, materialGrade: part.materialGrade })),
+});
+
 /**
  * The conversation as the planner is given it, from the message that began the plan: the person's words, what the planner said and
  * asked with the answers given, and a plan it wrote. Turns of one side that follow each other are one turn. Words only.
@@ -84,6 +90,7 @@ export function plannerMessages(thread: readonly Entry[]): PlanState["messages"]
     if (entry.kind === "user") add("user", entry.text.trim() || "Plan the cost of this part.");
     else if (entry.kind === "agent") add("assistant", entry.text);
     else if (entry.kind === "plan") add("assistant", `I wrote this plan: ${planInWords(entry.written.part)}`);
+    else if (entry.kind === "assembly_plan") add("assistant", `I wrote this plan: ${assemblyPlanInWords(entry.written)}`);
     else if (entry.kind === "question" && entry.question.need.kind === "ask") {
       add("assistant", `I asked: ${entry.question.text}`);
       if (entry.answer) add("user", entry.answer.action === "accept" ? entry.answer.value : PLANNER_SKIP);
@@ -107,6 +114,17 @@ export function plannerState(thread: readonly Entry[], build: BuildState, deps: 
     },
     processGroups: [...deps.groups], locations: [...deps.locations],
     searchesUsed: build.planner?.searchesUsed ?? 0, sources: build.planner?.sources ?? [], webResearch: deps.webResearch,
+    // A CAD file's parts, read before anything was created: the planner plans each of them (write_assembly_plan).
+    ...(build.cad ? { assembly: build.cad.context } : {}),
+  };
+}
+
+/** The job of a CAD file as the platform creates it, from the plan the planner wrote: named after the product, where, how many, how long. */
+export function assemblyPlanned(plan: IntakePlan, written: WrittenAssemblyPlan): IntakePlan {
+  return {
+    ...plan, projectName: written.name.trim() || plan.projectName,
+    location: written.location, annualVolume: written.annualVolume, productionLifeYears: written.productionLifeYears,
+    ...(plan.assembly ? { assembly: { ...plan.assembly, plan: written } } : {}),
   };
 }
 
@@ -182,6 +200,11 @@ export async function planTurn(deps: PlannerDeps): Promise<void> {
       if (!now) return;
       push({ kind: "plan", id: newId(), written: event.plan });
       intakeDraft.setBuild({ ...now, plan: planFromWritten(now.plan, event.plan), review: "ready" });
+    } else if (event.type === "assembly_plan") {
+      const now = intakeDraft.get().build;
+      if (!now?.plan.assembly) return;
+      push({ kind: "assembly_plan", id: newId(), written: event.plan, parts: now.cad?.context.parts ?? [], partsTotal: now.cad?.context.partsTotal ?? 0 });
+      intakeDraft.setBuild({ ...now, plan: assemblyPlanned(now.plan, event.plan), review: "ready" });
     } else if (event.type === "error") {
       push({ kind: "say", id: newId(), text: WHY[event.code] });
     }

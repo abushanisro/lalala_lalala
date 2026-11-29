@@ -9,7 +9,7 @@
 // person's kept chats, to go back to one or start a new one. The build's functions write to the open chat, so a chat is not left
 // while it is busy.
 import type { IntakeBrief, ProcessFamily } from "@/lib/api/drawing-readings";
-import type { PlanSource } from "@/lib/api/intake-plans";
+import type { AssemblyContext, PlanSource } from "@/lib/api/intake-plans";
 
 import { bomPath, partPath, type Made } from "./run";
 
@@ -36,6 +36,8 @@ export interface BuildState {
    * the pages they returned, which go back with each turn.
    */
   planner?: { searchesUsed: number; sources: PlanSource[] };
+  /** A CAD file read before anything is created (cad-uploads, held): its parts as the planner is told them. */
+  cad?: { uploadId: string; context: AssemblyContext };
   /**
    * What the build made before it asked anything, when it was given pictures: the project, its BOM and a part for each picture, so
    * each part's 3D model is made and shown first (run.ts beginIntake). The build carries on with these, and `madeRun` is the number

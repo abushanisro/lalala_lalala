@@ -4,27 +4,30 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 
+import { BomPanel } from '@/components/features/workspace/BomPanel';
 import { AskOptions, ChangeCard, type UndoRefusal } from '@/components/features/workspace/ChangeCard';
 import { CostWorkspace } from '@/components/features/workspace/CostWorkspace';
 import { MiniMI } from '@/components/features/workspace/MiniMI';
 import { PartSwitcher } from '@/components/features/workspace/PartSwitcher';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, Crosshair, FileText, Globe, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Pencil, Plus, Square, Upload, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { cadUploadsApi } from '@/lib/api/cad-uploads';
 import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { drawingReadingsApi } from '@/lib/api/drawing-readings';
 import { useFactories } from '@/lib/api/hooks/useFx';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
 import { rawMaterialsListQuery, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
-import { intakePlansApi, type PlanDecisionFrom, type WrittenPlan } from '@/lib/api/intake-plans';
+import { intakePlansApi, type AssemblyPartContext, type PlanDecisionFrom, type WrittenAssemblyPlan, type WrittenPlan } from '@/lib/api/intake-plans';
 import { lookModelsApi } from '@/lib/api/look-models';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
 import { processGroupOptionsFrom } from '@/lib/features/process-group';
 import { useDictation } from '@/lib/hooks/useDictation';
 import { intakeApi } from '@/lib/intake/api';
+import { planForPart } from '@/lib/intake/assembly';
 import { answerQuestion, askQuestion, createPlanned, decideModel, modelWaits, remakeModel, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
 import type { Answer, Entry, Option } from '@/lib/intake/conversation';
 import { withDictation } from '@/lib/intake/dictation';
@@ -77,8 +80,6 @@ const madeInChoice = rememberedChoice('intake.location');
 const modeChoice = rememberedChoice('intake.mode');
 const modeNow = () => intakeModeFrom(modeChoice.now());
 /** Whether Plan mode's planner may search the public web while it plans: on until the person switches it off. */
-const webChoice = rememberedChoice('intake.web');
-const webNow = () => webChoice.now() !== 'off';
 // The draft's setters are the store's own, so what is typed and added outlives the page (lib/intake/draft.ts).
 const { setNote, setFiles } = intakeDraft;
 const ANSWER_PLACEHOLDER = 'Type your answer, or choose above';
@@ -143,6 +144,13 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   /** The part the box speaks about. While the message a part was made from is edited there is none, and that part stays in view (`beside`). */
   const part = shownPart(parts, chosenPart);
   const madeSoFar = useMemo(() => workspaceParts(thread), [thread]);
+  /** The BOM a CAD file was put in, by the latest result that imported one: beside the chat it is shown as a BOM, not as one part. */
+  const importedBom = useMemo(() => {
+    const result = [...shown].reverse().find((e): e is Extract<Entry, { kind: 'result' }> => e.kind === 'result');
+    return result && result.result.cadImported > 0 ? { projectId: result.result.projectId, bomId: result.result.bomId } : null;
+  }, [shown]);
+  /** A part pressed in that BOM: its Manufacturing Intelligence is shown in the panel until the person goes back to the BOM. */
+  const [fromBom, setFromBom] = useState<string | null>(null);
   const beside = part ?? shownPart(madeSoFar, chosenPart);
   /** What the 3D model beside the chat lights up, and of which part. `at` is when the chat last set it (a press in the preview keeps it). */
   const [shownIn, setShownIn] = useState<{ itemId: string; shown: ShownFeatures; at: number } | null>(null);
@@ -160,7 +168,6 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const { data: factories } = useFactories();
   // Known only in the browser (its storage): the server renders the menus with no choice, and the page shows the remembered ones.
   const mode = useSyncExternalStore(modeChoice.subscribe, modeNow, () => DEFAULT_INTAKE_MODE);
-  const web = useSyncExternalStore(webChoice.subscribe, webNow, () => true);
   /** What is typed goes to the planner: no file is being added (a file starts a job of its own). */
   const toPlanner = planning && files.length === 0;
   const stillPlaceholder = plan ? PLAN_PLACEHOLDER : modelOpen ? MODEL_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : toPlanner ? (writtenReady ? WRITTEN_PLAN_PLACEHOLDER : PLANNER_PLACEHOLDER)
@@ -213,7 +220,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     pick: async request => (await drawingReadingsApi.pick(request)).picks,
     title: async (said, about) => (await drawingReadingsApi.title({ said, about })).title,
     planner: intakePlansApi.turn,
-    webResearch: webNow(),
+    // Web research is part of Plan (up to 5 searches a plan): there is no switch for it.
+    webResearch: true,
+    // A zip or STEP file in Plan is read before anything is created, and planned from its own parts.
+    holdCad: file => cadUploadsApi.startHeld(file),
+    cadUpload: uploadId => cadUploadsApi.get(uploadId),
     begin: (planned, byName, onEvent) => beginIntake(planned, byName, intakeApi, onEvent).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),
     models: () => lookModelsApi.setup().then(setup => setup?.enabled === true),
     look: itemId => lookModelsApi.latest(itemId),
@@ -403,13 +414,6 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem checked={web} onCheckedChange={on => { webChoice.choose(on ? 'on' : 'off'); }} className="items-start">
-                <span>
-                  <span className="block font-medium">Search the web in Plan</span>
-                  <span className="block text-xs text-muted-foreground">Up to 5 searches a plan, about the kind of part. Its sources are listed in the plan.</span>
-                </span>
-              </DropdownMenuCheckboxItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -528,6 +532,17 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       </section>
     );
     // Once a part is made, its Manufacturing Intelligence is beside the conversation, and the full page is one click away in a new tab.
+    if (importedBom) {
+      const chosen = fromBom ? { itemId: fromBom, projectId: importedBom.projectId, bomId: importedBom.bomId, file: '', costed: true, detail: '' } : null;
+      return (
+        <CostWorkspace chat={conversation} previewAt={previewAsked}
+          preview={chosen ? (
+            <MiniMI key={chosen.itemId} part={chosen} shown={shownIn?.itemId === chosen.itemId ? shownIn.shown : null}
+              onShown={lit => { setShownIn(was => (lit ? { itemId: chosen.itemId, shown: lit, at: was?.itemId === chosen.itemId ? was.at : 0 } : null)); }}
+              others={<Button type="button" variant="outline" size="sm" className="h-8 rounded-full" onClick={() => { setFromBom(null); }}>Back to the BOM</Button>} />
+          ) : <BomPanel projectId={importedBom.projectId} bomId={importedBom.bomId} onChoose={setFromBom} />} />
+      );
+    }
     return beside
       ? (
         <CostWorkspace chat={conversation} previewAt={Math.max(shownIn?.itemId === beside.itemId ? shownIn.at : 0, previewAsked)}
@@ -631,6 +646,20 @@ function WrittenPlanCard({ written, current, blocker, onCreate, onStartOver }: {
         </ul>
       </header>
       <div className="space-y-5 p-5">
+        <PlanDetails written={written} />
+      </div>
+      <PlanFooter current={current} blocker={blocker} onCreate={onCreate} onStartOver={onStartOver} />
+    </article>
+  );
+}
+
+const PLAN_HEADING = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+
+/** What a written plan says besides its values: what was understood, what it is built on, how it is costed, what is open, its sources. */
+function PlanDetails({ written }: { written: Pick<WrittenPlan, 'understood' | 'decisions' | 'costing' | 'open' | 'sources'> }) {
+  const heading = PLAN_HEADING;
+  return (
+    <>
         <section className="space-y-1.5">
           <h3 className={heading}>What I understood</h3>
           <p className="whitespace-pre-wrap text-sm text-foreground">{written.understood}</p>
@@ -676,8 +705,14 @@ function WrittenPlanCard({ written, current, blocker, onCreate, onStartOver }: {
             </ul>
           </section>
         )}
-      </div>
-      <footer className="space-y-3 border-t border-border p-5 pt-4">
+    </>
+  );
+}
+
+/** Create project and Start over under the plan that waits; a word under one that no longer does. */
+function PlanFooter({ current, blocker, onCreate, onStartOver }: { current: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void }) {
+  return (
+    <footer className="space-y-3 border-t border-border p-5 pt-4">
         {current ? (
           <>
             <div className="flex flex-wrap items-center gap-3">
@@ -688,7 +723,59 @@ function WrittenPlanCard({ written, current, blocker, onCreate, onStartOver }: {
             <p className="text-sm text-muted-foreground">Nothing is created until you click Create project. The cost is computed then. To change something, type it below.</p>
           </>
         ) : <p className="text-sm text-muted-foreground">This plan is not the one that waits: see below.</p>}
-      </footer>
+    </footer>
+  );
+}
+
+/**
+ * The plan of a CAD file: the product, where, how many and how long, then each part as the CAD has it (name, quantity, true size)
+ * with the process and material it is costed with and why, and the rest of the file's parts as the plan's fallback.
+ */
+function AssemblyPlanCard({ written, parts, partsTotal, current, blocker, onCreate, onStartOver }: {
+  written: WrittenAssemblyPlan; parts: AssemblyPartContext[]; partsTotal: number; current: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void;
+}) {
+  const facts = [`Made in ${written.location}`, `${written.annualVolume.toLocaleString('en-US')} a year`, `${written.productionLifeYears} ${written.productionLifeYears === 1 ? 'year' : 'years'}`,
+    `${partsTotal} ${partsTotal === 1 ? 'part' : 'parts'}`];
+  const others = partsTotal - parts.length;
+  return (
+    <article aria-label={`Plan: ${written.name}`} className="rounded-2xl border border-border bg-card shadow-sm">
+      <header className="space-y-2 border-b border-border p-5 pb-4">
+        <p className={PLAN_HEADING}>Plan</p>
+        <h2 className="text-lg font-semibold text-foreground">{written.name}</h2>
+        <ul className="flex flex-wrap gap-1.5" aria-label="What the parts are costed with">
+          {facts.map(fact => <li key={fact} className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs text-foreground">{fact}</li>)}
+        </ul>
+      </header>
+      <div className="space-y-5 p-5">
+        <section className="space-y-2">
+          <h3 className={PLAN_HEADING}>How each part is made</h3>
+          <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Parts and how they are made">
+            {parts.map(part => {
+              const chosen = planForPart(written, part.key);
+              return (
+                <li key={part.key} className="space-y-1 px-3 py-2.5 text-sm">
+                  <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="font-medium text-foreground">{part.name}</span>
+                    <span className="text-muted-foreground">{part.quantity} per product{part.sizeMm ? ` · ${part.sizeMm.map((side: number) => Math.round(side)).join(' × ')} mm` : ''}</span>
+                  </p>
+                  <p className="flex flex-wrap gap-1.5">
+                    <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-foreground">{chosen.processGroup}</span>
+                    <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-foreground">{chosen.materialGrade}</span>
+                  </p>
+                  {chosen.why && <p className="text-muted-foreground">{chosen.why}</p>}
+                </li>
+              );
+            })}
+            {others > 0 && (
+              <li className="px-3 py-2.5 text-sm text-muted-foreground">
+                The other {others} {others === 1 ? 'part is' : 'parts are'} made as {written.fallback.processGroup}, {written.fallback.materialGrade}.
+              </li>
+            )}
+          </ul>
+        </section>
+        <PlanDetails written={written} />
+      </div>
+      <PlanFooter current={current} blocker={blocker} onCreate={onCreate} onStartOver={onStartOver} />
     </article>
   );
 }
@@ -703,7 +790,7 @@ function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onE
   /** The planner's plan: whether the last one written waits to be created, what keeps it from being created, and its two buttons. */
   written: { ready: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void };
 }) {
-  const lastPlan = thread.reduce((found, entry) => (entry.kind === 'plan' ? entry.id : found), -1);
+  const lastPlan = thread.reduce((found, entry) => (entry.kind === 'plan' || entry.kind === 'assembly_plan' ? entry.id : found), -1);
   return (
     <div aria-label="Conversation" className="space-y-5">
       {thread.map(entry => {
@@ -719,6 +806,10 @@ function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onE
         if (entry.kind === 'question') return <QuestionCard key={entry.id} entry={entry} onAnswer={given => onAnswer(entry.id, given)} />;
         if (entry.kind === 'plan') {
           return <WrittenPlanCard key={entry.id} written={entry.written} current={written.ready && entry.id === lastPlan} blocker={written.blocker} onCreate={written.onCreate} onStartOver={written.onStartOver} />;
+        }
+        if (entry.kind === 'assembly_plan') {
+          return <AssemblyPlanCard key={entry.id} written={entry.written} parts={entry.parts} partsTotal={entry.partsTotal} current={written.ready && entry.id === lastPlan}
+            blocker={written.blocker} onCreate={written.onCreate} onStartOver={written.onStartOver} />;
         }
         // The chat beside a made part: its words as they are written, a change it made, a question it asks.
         if (entry.kind === 'agent') {
