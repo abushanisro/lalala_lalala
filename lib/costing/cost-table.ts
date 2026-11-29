@@ -25,7 +25,8 @@ export type CostRowKind = "part" | "material" | "group" | "process" | "phase" | 
  */
 export type CellEdit =
   | { kind: "scenario"; field: "annualVolume" | "batchSize" }
-  | { kind: "calculator"; calculator: string; field: string; secondsPerUnit: number };
+  /** `fieldSeconds`: the field's own value in seconds. For an operation's cycle it is one cycle of the machine, more than the time per part when a cycle makes several parts. */
+  | { kind: "calculator"; calculator: string; field: string; secondsPerUnit: number; fieldSeconds?: number };
 
 export interface CostRow {
   id: string;

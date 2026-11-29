@@ -72,9 +72,12 @@ export function programFromForm(shape: DrawingShape, form: OuterForm | null): Re
   const assumptions: string[] = [];
   const vertical = form.corners === 'rounded' || form.corners === 'very_rounded' ? mm(CORNER_SHARE[form.corners] * narrow) : 0;
   if (vertical > 0) assumptions.push(`Corners rounded at ${vertical} mm (the picture shows ${form.corners === 'very_rounded' ? 'strongly rounded' : 'rounded'} corners; the radius is assumed).`);
-  const crown = form.top === 'domed' ? mm(CROWN_SHARE * z) : 0;
+  // A hollow part that is open at the top has no top: its dome and its top edge would be cut away with the opening, leaving a body
+  // lower than its stated height. So a top is built only on a solid body, or on a hollow one that is open underneath.
+  const topless = shape.kind === 'shell' && form.open === 'top';
+  const crown = form.top === 'domed' && !topless ? mm(CROWN_SHARE * z) : 0;
   if (crown > 0) assumptions.push(`Top domed by ${crown} mm (the picture shows a domed top; its depth is assumed).`);
-  const top = form.topEdge === 'rounded' ? mm(Math.min(vertical > 0 ? TOP_EDGE_OF_CORNER * vertical : TOP_EDGE_SHARE * narrow, 0.3 * z)) : 0;
+  const top = form.topEdge === 'rounded' && !topless ? mm(Math.min(vertical > 0 ? TOP_EDGE_OF_CORNER * vertical : TOP_EDGE_SHARE * narrow, 0.3 * z)) : 0;
   if (top > 0) assumptions.push(`Top edge rounded at ${top} mm (the picture shows a rounded edge; the radius is assumed).`);
   const draft = form.taper === 'slight' || form.taper === 'strong' ? TAPER_DEG[form.taper] : 0;
   if (draft > 0) assumptions.push(`Walls leaning in by ${draft} degrees (the picture shows ${form.taper === 'strong' ? 'strongly ' : ''}tapered walls; the angle is assumed).`);

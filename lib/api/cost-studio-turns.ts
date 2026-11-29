@@ -20,6 +20,14 @@ export interface TurnCostChange {
   warnings: string[];
 }
 
+/** What of a part its 3D model can show (backend cost-studio/part-features.ts): a recognised feature or a kind of surface, with the faces of each occurrence. */
+export interface PartFeature { id: string; kind: "feature" | "surface"; label: string; occurrences: number[][] }
+/**
+ * What the 3D model beside the chat lights up and zooms to (backend cost-studio/studio-turn.ts): the faces of each occurrence under
+ * one name. `occurrence` (counted from 0) is the one to zoom in on, or null for all of them. No faces: nothing is shown.
+ */
+export interface ShownFeatures { label: string; faces: number[][]; occurrence: number | null }
+
 export type StudioErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "internal";
 /** What one turn of the chat beside a part tells the page, in order (backend cost-studio/studio-turn.ts). */
 export type StudioEvent =
@@ -27,6 +35,7 @@ export type StudioEvent =
   | { type: "step"; id: string; tool: string; title: string; state: "running" | "done" | "failed"; detail?: string }
   | ({ type: "change"; summary: string } & TurnCostChange)
   | { type: "question"; text: string; options: string[] }
+  | ({ type: "show" } & ShownFeatures)
   | { type: "usage" }
   | { type: "done" }
   | { type: "error"; code: StudioErrorCode };
@@ -71,6 +80,8 @@ export const costStudioTurnsApi = {
       notifyAiUsage();
     }
   },
+  /** GET /cost-studio-features: what of the part its 3D model can show. */
+  features: (bomItemId: string) => apiClient.get<{ features: PartFeature[] }>(`/cost-studio-features?bomItemId=${encodeURIComponent(bomItemId)}`),
   /** POST /cost-studio-checkpoints/:id/restorations: undo a change. `force` also discards a change made elsewhere since. */
   restore: (checkpointId: string, force = false) =>
     apiClient.post<TurnCostChange>(`/cost-studio-checkpoints/${checkpointId}/restorations`, force ? { force: true } : {}, { timeout: 240_000, retry: false }),

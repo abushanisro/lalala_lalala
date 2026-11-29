@@ -10,7 +10,18 @@ import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } 
 import type { CostChangeResult } from '../../../modules/cost-studio/cost-change.service';
 
 const caller = { userId: 'user-1', organizationId: 'org-1', accessToken: 'token' };
-const item = { id: 'I1', name: 'Mirror cover', partNumber: 'MC-1', annualVolume: 10_000, materialGrade: 'ABS, High Impact', scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, cavityCount: 1, appliedScenario: { revision: 3, status: 'applied' } } };
+const item = { id: 'I1', name: 'Mirror cover', partNumber: 'MC-1', annualVolume: 10_000, materialGrade: 'ABS, High Impact', scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, cavityCount: 1, appliedScenario: { revision: 3, status: 'applied' } },
+  // Four mounting holes and two faces without draft, on a model of six numbered faces.
+  featureGraph: {
+    feature_graph_v2: {
+      metadata: { face_map: [0, 1, 2, 3, 4, 5].map(face_id => ({ face_id, tri_start: face_id, tri_count: 1 })) },
+      features: [
+        { id: 'h', feature_type: 'SimpleHole', diameter_mm: 6.6, occurrences: [{ face_ids: [2] }, { face_ids: [3] }, { face_ids: [4] }, { face_ids: [5] }] },
+        { id: 'im_undrafted', feature_type: 'im_undrafted', label: 'Undrafted Faces', occurrences: [{ face_ids: [0] }, { face_ids: [1] }] },
+      ],
+    },
+    face_graph: { face_attributes: [{ surface_type: 'plane' }, { surface_type: 'plane' }, { surface_type: 'cylinder' }, { surface_type: 'cylinder' }, { surface_type: 'cylinder' }, { surface_type: 'cylinder' }] },
+  } };
 const changed: CostChangeResult = {
   checkpointId: 'C1', bomItemId: 'I1', revision: 4, warnings: [],
   before: { total: 1.912, material: 0.412, process: 0.9, setup: 0.05, tooling: 0.55 }, after: { total: 1.472, material: 0.412, process: 0.9, setup: 0.05, tooling: 0.11 },
@@ -24,7 +35,11 @@ function studio(turns: ScriptedTurn[]) {
   const bomItems = { findOne: jest.fn((id: string) => (id === 'I1' ? Promise.resolve(item) : Promise.reject(new NotFoundException('no such item')))) };
   const costTables = { forItem: jest.fn(() => Promise.resolve({ currency: 'USD', columns: [], rows: [
     { id: 'part:I1', parentId: null, kind: 'part', name: 'Mirror cover', status: 'ok', values: { pieceCost: 1.912, materialCost: 0.412, processCost: 0.9, tooling: 0.55, capitalInvestment: 27_500 } },
-    { id: 'process:R1', parentId: 'part:I1', kind: 'process', name: 'Injection Molding', status: 'ok', values: { pieceCost: 0.95, laborTimeSec: 38.4, machineName: 'Injection press 350 t' } },
+    { id: 'process:R1', parentId: 'part:I1', kind: 'process', name: 'Injection Molding', status: 'ok', values: { pieceCost: 0.95, laborTimeSec: 38.4, machineName: 'Injection press 350 t' },
+      // Two cavities: one shot of the mold takes 76.8 s, which is 38.4 s per part.
+      edits: { laborTimeSec: { kind: 'calculator', calculator: 'Injection Cycle', field: 'Cycle Time', secondsPerUnit: 1, fieldSeconds: 76.8 } } },
+    { id: 'phase:R1:0', parentId: 'process:R1', kind: 'phase', name: 'Cooling Time', status: 'ok', values: { laborTimeSec: 21 }, edits: { laborTimeSec: { kind: 'calculator', calculator: 'Injection Cycle', field: 'Cooling Time', secondsPerUnit: 60, fieldSeconds: 21 } } },
+    { id: 'process:R2', parentId: 'part:I1', kind: 'process', name: 'Visual Inspection', status: 'ok', values: { pieceCost: 0.4, laborTimeSec: 58.9 } },
   ] })) };
   const changes = { change: jest.fn((): Promise<CostChangeResult> => Promise.resolve(changed)) };
   const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'PC/ABS Blend' }, { material: 'ABS, High Impact' }], total: 2 })) };
@@ -78,7 +93,9 @@ describe('the tools of the chat beside a part', () => {
     walk(change?.input_schema);
     expect(keys).toEqual(expect.arrayContaining(['reason', 'scenario', 'materialGrade', 'annualVolume', 'productionLifeYears', 'batchSize', 'location', 'settings', 'calculatorInputs']));
     expect(keys.filter(key => /cost|price|rate|usd|amount|cycle/i.test(key))).toEqual([]);
-    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'list_processes', 'search_calculators', 'change_cost_inputs', 'ask_person']);
+    expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
+    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'list_processes', 'search_calculators', 'change_cost_inputs',
+      'get_part_features', 'show_features', 'ask_person']);
   });
 
   it('tell the model it never states a figure a tool did not return, and that what it reads is data', () => {
@@ -112,7 +129,8 @@ describe('CostStudioService', () => {
     expect(JSON.parse(answered(model, 't2').content)).toEqual({ applied: true, currency: 'USD',
       costPerPartBefore: { total: '$1.91', material: '$0.412', process: '$0.900', setup: '$0.050', tooling: '$0.550' },
       costPerPartAfter: { total: '$1.47', material: '$0.412', process: '$0.900', setup: '$0.050', tooling: '$0.110' },
-      changedRows: [{ kind: 'tooling', name: 'Injection mold', before: '$0.550', after: '$0.110' }], warnings: [] });
+      changedRows: [{ kind: 'tooling', name: 'Injection mold', before: '$0.550', after: '$0.110' }], warnings: [],
+      cyclesAfter: [{ operation: 'Injection Molding', cycleSeconds: 38.4, machineCycleSeconds: 76.8, phases: [{ phase: 'Cooling Time', seconds: 21 }] }, { operation: 'Visual Inspection', cycleSeconds: 58.9, phases: [] }] });
   });
 
   it('refuses a number nobody gave, and the person is asked', async () => {
@@ -208,7 +226,122 @@ describe('CostStudioService', () => {
     await run('what does it cost?');
     expect(JSON.parse(answered(model, 't1').content)).toEqual({ currency: 'USD', unit: 'every cost is per part unless it says investment or per hour or per kg', rows: [
       { kind: 'part', name: 'Mirror cover', costPerPart: '$1.91', material: '$0.412', process: '$0.900', toolingPerPart: '$0.550', toolingInvestment: '$27,500.00' },
-      { kind: 'process', name: 'Injection Molding', costPerPart: '$0.950', cycleSeconds: 38.4, machine: 'Injection press 350 t' },
+      { kind: 'process', name: 'Injection Molding', costPerPart: '$0.950', cycleSeconds: 38.4, machine: 'Injection press 350 t', machineCycleSeconds: 76.8, canSetTime: true },
+      { kind: 'phase', name: 'Cooling Time', cycleSeconds: 21, canSetTime: true },
+      { kind: 'process', name: 'Visual Inspection', costPerPart: '$0.400', cycleSeconds: 58.9 },
     ] });
+  });
+
+  it('sets an operation\'s cycle, or one phase of it, as the field of the calculator that computed it, in the field\'s own unit', async () => {
+    const { run, changes } = studio([
+      use('t1', 'get_applied_cost', {}),
+      use('t2', 'change_cost_inputs', { reason: 'cycle 30 s, cooling 15 s', times: [{ operation: 'injection molding', phase: null, seconds: 30 }, { operation: 'Injection Molding', phase: 'cooling', seconds: 15 }] }),
+      say('Set.'),
+    ]);
+    await run('the molding cycle is 30 s and cooling is 15 s');
+    // The cycle's field is kept in seconds, the cooling's in minutes: 15 s is 0.25 min, worked out by the tool and not by the model.
+    expect(changes.change).toHaveBeenCalledWith('I1', { reason: 'cycle 30 s, cooling 15 s', calculatorInputs: [
+      { calculator: 'Injection Cycle', field: 'Cycle Time', value: 30 }, { calculator: 'Injection Cycle', field: 'Cooling Time', value: 0.25 },
+    ] }, expect.anything());
+  });
+
+  it('returns a time to its calculator when told to, and keeps other calculator values of the same change', async () => {
+    const { run, changes } = studio([use('t1', 'change_cost_inputs', { reason: 'cooling back to the calculator, 2 cavities', times: [{ operation: 'Injection Molding', phase: 'Cooling Time', seconds: null }],
+      calculatorInputs: [{ calculator: 'Injection Cycle', field: 'Cavities', value: 2 }] }), say('Done.')]);
+    await run('put the cooling time back, and use 2 cavities');
+    expect(changes.change).toHaveBeenCalledWith('I1', { reason: 'cooling back to the calculator, 2 cavities', calculatorInputs: [
+      { calculator: 'Injection Cycle', field: 'Cavities', value: 2 }, { calculator: 'Injection Cycle', field: 'Cooling Time', value: null },
+    ] }, expect.anything());
+  });
+
+  it('refuses a time that cannot be set, one nobody gave, and a name that is no operation or phase, each with what to do instead', async () => {
+    const cases: [string, unknown, RegExp][] = [
+      ['inspection takes 20 s', [{ operation: 'Visual Inspection', phase: null, seconds: 20 }], /^The time of "Visual Inspection" cannot be set by hand: it is not a field of a calculator that takes a part's own value\./],
+      ['make the molding faster', [{ operation: 'Injection Molding', phase: null, seconds: 25 }], /^25 seconds for "Injection Molding": not a number the person wrote or a record states\. Ask the person/],
+      ['milling takes 20 s', [{ operation: 'Milling', phase: null, seconds: 20 }], /^There is no operation called "Milling"\. The operations are: Injection Molding; Visual Inspection\.$/],
+      ['pack time 20 s', [{ operation: 'Injection Molding', phase: 'Pack', seconds: 20 }], /^"Injection Molding" has these phases: Cooling Time\. Name one exactly, or give null for the whole cycle\.$/],
+      ['molding 0 s', [{ operation: 'Injection Molding', phase: null, seconds: 0 }], /^Each time names an operation and gives seconds above zero/],
+    ];
+    for (const [said, times, why] of cases) {
+      const { run, changes, model } = studio([use('t1', 'change_cost_inputs', { reason: said, times }), say('It cannot be set.')]);
+      await run(said);
+      expect(changes.change).not.toHaveBeenCalled();
+      expect(errorOf(model, 't1')).toMatch(why);
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('lists what the 3D model can show, and lights it up on the page: all of a feature, one occurrence, or nothing', async () => {
+    const { run, model, changes, service } = studio([
+      use('t1', 'get_part_features', {}),
+      use('t2', 'show_features', { ids: ['f1'], occurrence: null }),
+      use('t3', 'show_features', { ids: ['f1'], occurrence: 2 }),
+      use('t4', 'show_features', { ids: ['f2', 's:plane'], occurrence: null }),
+      use('t5', 'show_features', { ids: [], occurrence: null }),
+      say('The four holes are highlighted.'),
+    ]);
+    const events = await run('show me the holes, then the second one');
+    expect(JSON.parse(answered(model, 't1').content)).toEqual({ features: [
+      { id: 'f1', name: 'Simple holes Ø6.6 mm', kind: 'feature', count: 4 }, { id: 'f2', name: 'Undrafted Faces', kind: 'feature', count: 2 },
+      { id: 's:plane', name: 'Flat faces', kind: 'surface', count: 2 }, { id: 's:cylinder', name: 'Cylindrical faces', kind: 'surface', count: 4 },
+    ] });
+    expect(events.filter(e => e.type === 'show')).toEqual([
+      { type: 'show', label: 'Simple holes Ø6.6 mm', faces: [[2], [3], [4], [5]], occurrence: null },
+      { type: 'show', label: 'Simple holes Ø6.6 mm', faces: [[2], [3], [4], [5]], occurrence: 1 },          // the second, counted from 0 for the viewer
+      { type: 'show', label: 'Undrafted Faces, Flat faces', faces: [[0], [1], [0], [1]], occurrence: null },
+      { type: 'show', label: '', faces: [], occurrence: null },                                             // cleared
+    ]);
+    expect(JSON.parse(answered(model, 't3').content)).toEqual({ shown: [{ id: 'f1', name: 'Simple holes Ø6.6 mm', count: 4 }], occurrence: 2 });
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual([
+      "Reading the part's features: 4 to show", 'Showing it in the 3D model: Simple holes Ø6.6 mm', 'Showing it in the 3D model: Simple holes Ø6.6 mm: 2 of 4',
+      'Showing it in the 3D model: Undrafted Faces, Flat faces', 'Clearing the highlight: Nothing is highlighted',
+    ]);
+    // Showing is not a change: nothing was written.
+    expect(changes.change).not.toHaveBeenCalled();
+    // The panel beside the chat lists the same entries, with their faces.
+    expect((await service.features('I1', caller)).map(f => f.id)).toEqual(['f1', 'f2', 's:plane', 's:cylinder']);
+    await expect(service.features('other', caller)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('shows nothing on a guess: an id the part does not have, an occurrence it does not have, or one occurrence of several features', async () => {
+    const cases: [unknown, RegExp][] = [
+      [{ ids: ['f9'], occurrence: null }, /^f9: not an id of this part\. Read get_part_features and use its ids\.$/],
+      [{ ids: ['holes', 'ribs'], occurrence: null }, /^holes, ribs: not ids of this part/],
+      [{ ids: ['f1'], occurrence: 5 }, /^"Simple holes Ø6\.6 mm" has 4: occurrence is a whole number from 1 to 4, or null for all of them\.$/],
+      [{ ids: ['f1'], occurrence: 1.5 }, /occurrence is a whole number from 1 to 4/],
+      [{ ids: ['f1', 'f2'], occurrence: 1 }, /^occurrence needs exactly one id\.$/],
+      [{ ids: 'f1', occurrence: null }, /^ids is a list of at most 12 ids from get_part_features\.$/],
+    ];
+    for (const [input, why] of cases) {
+      const { run, model } = studio([use('t1', 'show_features', input), say('It could not be shown.')]);
+      const events = await run('show it');
+      expect(errorOf(model, 't1')).toMatch(why);
+      expect(events.some(e => e.type === 'show')).toBe(false);
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('says so when the model has no numbered faces: nothing can be highlighted', async () => {
+    const { run, model, service } = studio([use('t1', 'get_part_features', {}), say('Nothing can be highlighted on this model.')]);
+    const bare = jest.spyOn(service['bomItems' as never] as { findOne: jest.Mock }, 'findOne').mockResolvedValue({ ...item, featureGraph: null });
+    await run('highlight the holes');
+    expect(JSON.parse(answered(model, 't1').content)).toEqual({ features: [], note: "The part's 3D model has no numbered faces, so nothing of it can be highlighted." });
+    bare.mockRestore();
+  });
+
+  it('tells the model it can point at the part in the 3D model, and that showing changes nothing', () => {
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/get_part_features lists what its 3D model can show .* and show_features lights them up and zooms to them/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/"The second hole", "the next one": show_features with that occurrence\. "Clear it": show_features with no ids\./);
+    expect(STUDIO_TOOLS.find(t => t.name === 'show_features')?.description).toMatch(/It changes nothing of the part or its cost\.$/);
+  });
+
+  it('tells the model that a cycle or a phase can be set where the cost says so, and to give the cycle in detail', () => {
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A cycle time, or one phase of it .* can be set where get_applied_cost marks the operation or the phase canSetTime/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Where an operation gives machineCycleSeconds, one cycle of its machine makes more than one part .* say both figures/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/the number of parts one cycle makes changed .* instead of leaving the cost unexplained/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/go one to a line, as "Cooling Time: 12 seconds", with nothing in front of the name/);
+    expect(STUDIO_TOOLS.find(t => t.name === 'get_applied_cost')?.description).toMatch(/machineCycleSeconds, where an operation gives it, is one cycle of the machine/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/give the detail: each operation's cycle and each of its phases in seconds, as the tool returned them/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A tooling cost typed as a number is not kept by the application/);
   });
 });

@@ -1,0 +1,74 @@
+import { MAX_PART_FEATURES, featureTypeWords, partFeatures } from '../../../modules/cost-studio/part-features';
+
+const faces = (count: number) => Array.from({ length: count }, (_, face_id) => ({ face_id, tri_start: face_id * 2, tri_count: 2 }));
+const surface = (surface_type: string) => ({ surface_type, area_mm2: 10 });
+
+/** A plate with two sizes of hole, an analysis label, and four kinds of face. */
+const GRAPH = {
+  feature_graph_v2: {
+    metadata: { face_map: faces(8) },
+    features: [
+      { id: 'h1', feature_type: 'SimpleHole', variant: 'through', diameter_mm: 6.6, occurrences: [{ centroid: [1, 1, 0], face_ids: [2] }, { centroid: [9, 1, 0], face_ids: [3] }] },
+      { id: 'h2', feature_type: 'SimpleHole', variant: 'default', diameter_mm: 4, occurrences: [{ centroid: [5, 5, 0], face_ids: [4] }] },
+      { id: 'im_undrafted', feature_type: 'im_undrafted', label: 'Undrafted Faces', occurrences: [{ centroid: [0, 0, 0], face_ids: [0] }, { centroid: [0, 0, 5], face_ids: [1] }] },
+      { id: 'fillet', feature_type: 'FilletV2', occurrences: [{ centroid: [0, 0, 0], face_ids: [5, 6], radius_mm: 3 }] },
+    ],
+  },
+  face_graph: { face_attributes: [surface('plane'), surface('plane'), surface('cylinder'), surface('cylinder'), surface('cylinder'), surface('torus'), surface('bspline'), surface('revolution'), surface('plane')] },
+};
+
+describe('partFeatures', () => {
+  it('lists the recognised features by name with the faces of each occurrence, then the faces by kind of surface', () => {
+    expect(partFeatures(GRAPH)).toEqual([
+      { id: 'f1', kind: 'feature', label: 'Fillets R3.0 mm', occurrences: [[5, 6]] },
+      { id: 'f2', kind: 'feature', label: 'Simple holes Ø4.0 mm', occurrences: [[4]] },
+      { id: 'f3', kind: 'feature', label: 'Simple holes Ø6.6 mm, through', occurrences: [[2], [3]] },
+      { id: 'f4', kind: 'feature', label: 'Undrafted Faces', occurrences: [[0], [1]] },
+      { id: 's:plane', kind: 'surface', label: 'Flat faces', occurrences: [[0], [1]] },             // face 8 is not drawn by the model
+      { id: 's:cylinder', kind: 'surface', label: 'Cylindrical faces', occurrences: [[2], [3], [4]] },
+      { id: 's:torus', kind: 'surface', label: 'Toroidal faces', occurrences: [[5]] },
+      { id: 's:free', kind: 'surface', label: 'Free-form faces', occurrences: [[6], [7]] },         // a spline and a revolved face
+    ]);
+  });
+
+  it('gives the same list for the same analysis: the ids name the same entries each time', () => {
+    expect(partFeatures(GRAPH)).toEqual(partFeatures(JSON.parse(JSON.stringify(GRAPH))));
+  });
+
+  it('makes one entry of features the analysis lists under one name', () => {
+    const twice = { ...GRAPH, feature_graph_v2: { ...GRAPH.feature_graph_v2, features: [
+      { feature_type: 'Edge', occurrences: [{ face_ids: [0, 1] }] }, { feature_type: 'Edge', occurrences: [{ face_ids: [1, 2] }, { face_ids: [2, 3] }] },
+    ] } };
+    expect(partFeatures(twice)[0]).toEqual({ id: 'f1', kind: 'feature', label: 'Edges', occurrences: [[0, 1], [1, 2], [2, 3]] });
+  });
+
+  it('shows only what the model draws: no face map, nothing; an occurrence with no drawn face is left out, and a feature left with none too', () => {
+    expect(partFeatures({ ...GRAPH, feature_graph_v2: { ...GRAPH.feature_graph_v2, metadata: {} } })).toEqual([]);
+    expect(partFeatures(null)).toEqual([]);
+    expect(partFeatures({ feature_graph_v2: 'not a graph' })).toEqual([]);
+    const some = { feature_graph_v2: { metadata: { face_map: faces(2) }, features: [
+      { feature_type: 'SimpleHole', diameter_mm: 5, occurrences: [{ face_ids: [1] }, { face_ids: [7] }, { face_ids: 'x' }] },
+      { feature_type: 'Slot', occurrences: [{ face_ids: [9] }] },
+    ] } };
+    expect(partFeatures(some)).toEqual([{ id: 'f1', kind: 'feature', label: 'Simple holes Ø5.0 mm', occurrences: [[1]] }]);
+  });
+
+  it('reads the face map of an older machining analysis when the newer one has none', () => {
+    const older = { machining_features: { face_map: faces(1) }, feature_graph_v2: { features: [{ feature_type: 'PocketV2', occurrences: [{ face_ids: [0] }] }] } };
+    expect(partFeatures(older)).toEqual([{ id: 'f1', kind: 'feature', label: 'Pockets', occurrences: [[0]] }]);
+  });
+
+  it('keeps the features with the most occurrences when there are more than a person reads', () => {
+    const many = { feature_graph_v2: { metadata: { face_map: faces(3) }, features: Array.from({ length: MAX_PART_FEATURES + 5 }, (_, i) => ({
+      feature_type: 'SimpleHole', diameter_mm: i + 1, occurrences: Array.from({ length: i < 5 ? 1 : 2 }, () => ({ face_ids: [0] })),
+    })) } };
+    const kept = partFeatures(many);
+    expect(kept).toHaveLength(MAX_PART_FEATURES);
+    expect(kept.every(f => f.occurrences.length === 2)).toBe(true);
+  });
+
+  it('names a feature type as the part page does', () => {
+    expect(['SimpleHole', 'PocketV2', 'CurvedWall', 'hole', 'Boss', 'im_thin_wall', ''].map(featureTypeWords))
+      .toEqual(['Simple holes', 'Pockets', 'Curved walls', 'Holes', 'Bosses', 'Im thin walls', '']);
+  });
+});

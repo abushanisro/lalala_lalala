@@ -18000,6 +18000,35 @@
         ]
       }
     },
+    "/api/v1/cost-studio-features": {
+      "get": {
+        "operationId": "CostStudioFeaturesController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "bomItemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A part's recognised features and its faces by kind of surface, with the faces of each occurrence in its 3D model.",
+        "tags": [
+          "Cost studio"
+        ]
+      }
+    },
     "/api/v1/cost-studio-turns": {
       "post": {
         "operationId": "CostStudioTurnsController_turn_v1",
