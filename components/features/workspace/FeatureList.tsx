@@ -19,7 +19,7 @@ export function FeatureList({ features, shown, onShown }: { features: PartFeatur
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Features</h3>
         {shown && count > 0 && (
           <div className="flex min-w-0 items-center gap-1 text-sm" role="group" aria-label={`Shown: ${shown.label}`}>
-            <span className="min-w-0 truncate font-medium text-foreground" title={shown.label}>{shown.label}</span>
+            <span className="min-w-0 break-words font-medium text-foreground" title={shown.label}>{shown.label}</span>
             {count > 1 && (
               <>
                 <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label="Previous one" onClick={() => { onShown(stepped(shown, -1)); }}>

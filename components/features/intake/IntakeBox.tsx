@@ -484,7 +484,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         <div className="mx-auto flex w-full max-w-3xl shrink-0 items-center justify-between gap-3 px-4 pt-4">
           <div className="flex min-w-0 items-center gap-1">
             {renaming && listed ? <ChatTitleEdit chat={listed} className="w-64 max-w-full" onDone={() => { setRenaming(false); }} /> : (
-              <h1 className="min-w-0 truncate text-base font-semibold text-foreground" title={listed?.title ?? chatTitle(thread)}>{listed?.title ?? chatTitle(thread)}</h1>
+              <h1 className="min-w-0 break-words text-base font-semibold text-foreground" title={listed?.title ?? chatTitle(thread)}>{listed?.title ?? chatTitle(thread)}</h1>
             )}
             {listed && !renaming && (
               <ChatMenu chat={listed} busy={working} onRename={() => { setRenaming(true); }}>
