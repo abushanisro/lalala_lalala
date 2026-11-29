@@ -20,11 +20,12 @@ import { useFactories } from '@/lib/api/hooks/useFx';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
 import { rawMaterialsListQuery, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
 import { intakePlansApi, type PlanDecisionFrom, type WrittenPlan } from '@/lib/api/intake-plans';
+import { lookModelsApi } from '@/lib/api/look-models';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
 import { processGroupOptionsFrom } from '@/lib/features/process-group';
 import { useDictation } from '@/lib/hooks/useDictation';
 import { intakeApi } from '@/lib/intake/api';
-import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
+import { answerQuestion, askQuestion, createPlanned, decideModel, modelWaits, remakeModel, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
 import type { Answer, Entry, Option } from '@/lib/intake/conversation';
 import { withDictation } from '@/lib/intake/dictation';
 import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
@@ -36,7 +37,7 @@ import {
   carriesFiles, costable, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
 import { stopPlanner } from '@/lib/intake/planner';
-import { runIntake } from '@/lib/intake/run';
+import { beginIntake, runIntake } from '@/lib/intake/run';
 import { cutBack, holdsIn, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
 import { cn } from '@/lib/utils';
@@ -45,6 +46,7 @@ import { aboutWords } from '@/lib/workspace/features';
 import { shownPart, workspaceParts } from '@/lib/workspace/workspace';
 
 import { ChatMenu, ChatTitleEdit } from './ChatMenu';
+import { ModelCard } from './ModelCard';
 
 const SELECT = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground disabled:opacity-60';
 /**
@@ -81,6 +83,7 @@ const webNow = () => webChoice.now() !== 'off';
 const { setNote, setFiles } = intakeDraft;
 const ANSWER_PLACEHOLDER = 'Type your answer, or choose above';
 const PART_PLACEHOLDER = 'Ask about this part, or say what to change';
+const MODEL_PLACEHOLDER = 'Use the 3D model above, or have it made again';
 const PLAN_PLACEHOLDER = 'Check the plan above, then click Create project';
 const WRITTEN_PLAN_PLACEHOLDER = 'Type what to change in the plan, or click Create project';
 const PLANNER_PLACEHOLDER = 'Say what to do next';
@@ -143,8 +146,12 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const beside = part ?? shownPart(madeSoFar, chosenPart);
   /** What the 3D model beside the chat lights up, and of which part. `at` is when the chat last set it (a press in the preview keeps it). */
   const [shownIn, setShownIn] = useState<{ itemId: string; shown: ShownFeatures; at: number } | null>(null);
-  /** A message typed now is about the part that was made: no file is being added, no question of the build is open, no plan waits. */
-  const aboutPart = part !== null && files.length === 0 && !open && plan === null;
+  /** When the person last asked for a part to be shown in the preview (the eye on a model's card): a narrow screen turns to it. */
+  const [previewAsked, setPreviewAsked] = useState(0);
+  /** A 3D model made first waits for the person's word: the box waits with it, and the questions follow their word. */
+  const modelOpen = build !== null && !dropped && modelWaits(shown);
+  /** A message typed now is about the part that was made: no file is being added, no question of the build is open, no plan waits, and the build is not still on its way to the part's cost. */
+  const aboutPart = part !== null && files.length === 0 && !open && plan === null && !(build?.made !== undefined && !dropped);
   const [typedWhy, setTypedWhy] = useState<string | null>(null);
   const [refused, setRefused] = useState<string[]>([]);
   const picker = useRef<HTMLInputElement>(null);
@@ -156,7 +163,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const web = useSyncExternalStore(webChoice.subscribe, webNow, () => true);
   /** What is typed goes to the planner: no file is being added (a file starts a job of its own). */
   const toPlanner = planning && files.length === 0;
-  const stillPlaceholder = plan ? PLAN_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : toPlanner ? (writtenReady ? WRITTEN_PLAN_PLACEHOLDER : PLANNER_PLACEHOLDER)
+  const stillPlaceholder = plan ? PLAN_PLACEHOLDER : modelOpen ? MODEL_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : toPlanner ? (writtenReady ? WRITTEN_PLAN_PLACEHOLDER : PLANNER_PLACEHOLDER)
     : aboutPart ? PART_PLACEHOLDER : mode === 'ask' ? ASK_PLACEHOLDER : STILL_PLACEHOLDER;
   useTypedPlaceholder(textarea, idle && note === '' && mode !== 'ask' && thread.length === 0, stillPlaceholder);
   const { data: catalog } = useProcessCalculatorMappings({ limit: 1000 });
@@ -207,11 +214,17 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     title: async (said, about) => (await drawingReadingsApi.title({ said, about })).title,
     planner: intakePlansApi.turn,
     webResearch: webNow(),
-    create: async (made, byName, onEvent, stopped) => {
+    begin: (planned, byName, onEvent) => beginIntake(planned, byName, intakeApi, onEvent).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),
+    models: () => lookModelsApi.setup().then(setup => setup?.enabled === true),
+    look: itemId => lookModelsApi.latest(itemId),
+    makeLook: itemId => lookModelsApi.make(itemId, true).then(state => { queryClient.setQueryData(['bom-items', itemId, 'look-model'], state); }),
+    create: async (made, byName, onEvent, stopped, first) => {
       if (made.location) madeInChoice.choose(made.location);
       try {
-        return await runIntake(made, byName, intakeApi, onEvent, undefined, stopped);
+        return await runIntake(made, byName, intakeApi, onEvent, undefined, stopped, first);
       } finally {
+        // A part made first, for its 3D model, is already beside the chat: what was read of it then is read again now it is costed.
+        if (first) void queryClient.invalidateQueries({ queryKey: ['bom-items'] });
         void queryClient.invalidateQueries({ queryKey: ['projects'] });
         void queryClient.invalidateQueries({ queryKey: ['cost-analytics'] });
       }
@@ -282,10 +295,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       void startBuild(note, files, buildDeps(), mode);
     }
   };
-  const canSend = idle && (toPlanner || aboutPart || mode === 'ask' ? note.trim() !== ''
+  const canSend = idle && !modelOpen && (toPlanner || aboutPart || mode === 'ask' ? note.trim() !== ''
     : open ? note.trim() !== '' && files.length === 0   // a question is open: the box answers it, and nothing else starts
       : files.length > 0);
-  const sendTitle = plan ? 'Check the plan above first' : !idle ? INTAKE_SEND[mode] : toPlanner ? (canSend ? (open ? 'Answer the question' : 'Send') : open ? 'Answer the question' : 'Type what to change first')
+  const sendTitle = plan ? 'Check the plan above first' : !idle ? INTAKE_SEND[mode] : modelOpen ? 'Choose Use this model or Make it again above' : toPlanner ? (canSend ? (open ? 'Answer the question' : 'Send') : open ? 'Answer the question' : 'Type what to change first')
     : aboutPart ? (canSend ? 'Send' : 'Type a message first')
     : mode === 'ask' ? (canSend ? 'Ask' : 'Type a question first') : open ? 'Answer the question' : canSend ? INTAKE_SEND[mode] : 'Add a file first';
 
@@ -496,6 +509,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
             <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onUndo={undo} onChoose={toAgent} onEdit={edit}
+              models={{ waits: modelOpen, onUse: id => { void decideModel(id, true, buildDeps()); }, onSkip: id => { void decideModel(id, false, buildDeps()); },
+                onAgain: id => { void remakeModel(id, buildDeps()); }, onPreview: itemId => { setChosenPart(itemId); setPreviewAsked(Date.now()); } }}
               written={{ ready: writtenReady && !working, blocker: build && writtenReady ? planBlockers(build.plan)[0] ?? null : null, onCreate: () => { void createPlanned(buildDeps()); }, onStartOver: reset }} />
             {planCard}
             <div ref={foot} />
@@ -515,10 +530,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     // Once a part is made, its Manufacturing Intelligence is beside the conversation, and the full page is one click away in a new tab.
     return beside
       ? (
-        <CostWorkspace chat={conversation} previewAt={shownIn?.itemId === beside.itemId ? shownIn.at : 0}
+        <CostWorkspace chat={conversation} previewAt={Math.max(shownIn?.itemId === beside.itemId ? shownIn.at : 0, previewAsked)}
           preview={(
             <MiniMI key={beside.itemId} part={beside} shown={shownIn?.itemId === beside.itemId ? shownIn.shown : null}
               onShown={lit => { setShownIn(was => (lit ? { itemId: beside.itemId, shown: lit, at: was?.itemId === beside.itemId ? was.at : 0 } : null)); }}
+              parts={part ? parts : madeSoFar} onChoose={setChosenPart}
               {...(parts.length > 1 ? { others: <PartSwitcher parts={parts} shown={beside.itemId} onChoose={setChosenPart} /> } : {})} />
           )} />
       )
@@ -677,8 +693,10 @@ function WrittenPlanCard({ written, current, blocker, onCreate, onStartOver }: {
   );
 }
 
-function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onEdit, written }: {
+function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onEdit, written, models }: {
   thread: Entry[]; busy: boolean; /** A plan is waiting to be checked: the box is the plan's. */ planWaits: boolean;
+  /** A part's 3D model made first: whether the build waits for the person's word on it, and what their word does. */
+  models: { waits: boolean; onUse: (id: number) => void; onSkip: (id: number) => void; onAgain: (id: number) => void; onPreview: (itemId: string) => void };
   onAnswer: (id: number, answer: Answer) => Promise<string | null>;
   onUndo: (id: number, force: boolean) => Promise<UndoRefusal>; onChoose: (option: string) => void;
   onEdit: (entry: UserEntry) => void;
@@ -693,6 +711,10 @@ function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onE
           return <UserMessage key={entry.id} entry={entry} why={whyNotEditable(thread, entry.id, busy, planWaits)} busy={busy} onEdit={() => { onEdit(entry); }} />;
         }
         if (entry.kind === 'step') return <Line key={entry.id} state={entry.state} title={entry.title} detail={entry.detail} />;
+        if (entry.kind === 'model') {
+          return <ModelCard key={entry.id} entry={entry} waits={models.waits} busy={busy} onUse={() => { models.onUse(entry.id); }} onSkip={() => { models.onSkip(entry.id); }}
+            onAgain={() => { models.onAgain(entry.id); }} onPreview={() => { models.onPreview(entry.itemId); }} />;
+        }
         if (entry.kind === 'say') return <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
         if (entry.kind === 'question') return <QuestionCard key={entry.id} entry={entry} onAnswer={given => onAnswer(entry.id, given)} />;
         if (entry.kind === 'plan') {

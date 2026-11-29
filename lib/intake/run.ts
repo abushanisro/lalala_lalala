@@ -2,6 +2,7 @@
 // analysis, the cost), then the CAD files. Every step goes through an existing endpoint, given here as `api` so the order can be
 // tested without a server. One part failing does not stop the others; the project or the BOM failing stops everything.
 import type { DrawingHole, DrawingShape, DrawingSolid, OuterForm, PartSketch } from "@/lib/api/drawing-readings";
+import type { LookSolid, LookState } from "@/lib/api/look-models";
 
 import { costable, type IntakePlan, type PlanPart } from "./plan";
 
@@ -25,7 +26,20 @@ export interface IntakeApi {
    * Optional, never waited for, and its refusal is nothing: a part and its cost do not depend on a look.
    */
   startLook?(itemId: string): Promise<unknown>;
+  /** What was learnt of a part after it was created: how many are made a year, and its material. */
+  updateItem?(itemId: string, fields: { annualVolume?: number; material?: string; materialGrade?: string }): Promise<unknown>;
+  /** The part's approved 3D model rebuilt as a solid with true faces, at the stated size. Refused for a part that is not a stack of levels. */
+  lookSolid?(itemId: string, body: { sizeMm: [number, number, number]; name: string }): Promise<LookSolid>;
 }
+
+/**
+ * What a conversation made before it asked anything: the project, its BOM, and a part for each picture, so each part's 3D model could
+ * be made and shown first. `approved` names the pictures whose model the person chose to use.
+ */
+export interface Made { projectId: string; bomId: string; items: Record<string, string>; approved: string[] }
+
+/** The state of a part's look, as the conversation asks after it. */
+export type LookOf = (itemId: string) => Promise<LookState | null>;
 
 export type StepState = "running" | "done" | "failed";
 /** One line of progress: the project, the BOM, a part or a CAD file, with what is happening to it now. */
@@ -53,6 +67,9 @@ const messageOf = (error: unknown): string => (error instanceof Error && error.m
 
 /** A file a 3D look can be made from: a picture of the part (PNG or JPEG). A PDF drawing is not one. */
 const isPicture = (name: string): boolean => /\.(png|jpe?g)$/i.test(name);
+
+/** A picture's file: its part's 3D model can be made from it before anything is asked. */
+export const fromPicture = (file: string): boolean => isPicture(file);
 
 /** Asks for the part's look and goes on at once. Whatever comes of it (no generator set up, the day's looks used, a failure) is left alone. */
 function askForLook(api: IntakeApi, itemId: string): void {
@@ -88,24 +105,76 @@ async function patiently<T>(work: () => Promise<T>, wait: (ms: number) => Promis
   }
 }
 
+/**
+ * Why a part that has an approved 3D model is not costed from it, or null when it is. A generated model shows a part's outer shape:
+ * a solid body's holes, steps and faces are in it; a wall's thickness and a hollow underside are not, so a thin-walled part costed
+ * from it would come out several times too heavy.
+ */
+export function whyNotFromLook(shape: DrawingShape | null | undefined): string | null {
+  if (!shape) return "its overall size is not known";
+  if (shape.kind === "shell") return "it is thin-walled, and a generated model cannot show a wall's thickness";
+  if (shape.kind === "sheet") return "it is sheet, and its thickness is taken as stated";
+  if (shape.kind === "turned") return "it is a turned part, built from its stated diameters";
+  return null;
+}
+
+/** The three sides of a block, the longest first: a generated model has no size, so the stated one is given to it. */
+const blockSize = (shape: DrawingShape): [number, number, number] | null => {
+  if (shape.kind !== "block") return null;
+  return [shape.lengthMm, shape.widthMm, shape.heightMm];
+};
+
 async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawing: File | undefined, api: IntakeApi,
-  say: (state: StepState, detail: string) => void, wait: (ms: number) => Promise<void>, stopped: () => boolean): Promise<PartOutcome> {
-  let itemId: string | null = null;
+  say: (state: StepState, detail: string) => void, wait: (ms: number) => Promise<void>, stopped: () => boolean, early?: { itemId: string; approved: boolean }): Promise<PartOutcome> {
+  let itemId: string | null = early?.itemId ?? null;
   let doing = "creating the part";
   /** Before each step that follows the part's creation: a stop is honoured between steps, never in the middle of one. */
   const goOn = () => { if (stopped()) throw new Stopped(); };
   try {
-    say("running", "Creating the part");
-    itemId = (await api.createItem({
-      bomId, name: part.name.trim(), partNumber: part.partNumber.trim(), quantity: part.quantity,
-      ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
-      ...(part.materialRead ? { material: part.materialRead } : {}),
-      ...(part.grade ? { materialGrade: part.grade } : {}),
-    })).id;
+    if (early) {
+      // The part was created before the questions, for its 3D model: what was learnt since is written to it now.
+      doing = "updating the part";
+      say("running", "Updating the part");
+      const fields = { ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}), ...(part.materialRead ? { material: part.materialRead } : {}), ...(part.grade ? { materialGrade: part.grade } : {}) };
+      if (api.updateItem && Object.keys(fields).length > 0) await patiently(() => api.updateItem?.(early.itemId, fields) ?? Promise.resolve(null), wait);
+    } else {
+      say("running", "Creating the part");
+      itemId = (await api.createItem({
+        bomId, name: part.name.trim(), partNumber: part.partNumber.trim(), quantity: part.quantity,
+        ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
+        ...(part.materialRead ? { material: part.materialRead } : {}),
+        ...(part.grade ? { materialGrade: part.grade } : {}),
+      })).id;
+    }
+    if (itemId === null) throw new Error("The part was not created.");
 
     let note = "";
     let model: File | undefined;
-    if (part.shape) {
+    /** Where the costed model came from, as the part's last line says it. */
+    let source = "Costed from a model built from the drawing (approximate).";
+    let recipe = true;
+    // An approved 3D model is what the part is costed from where it is sound: a solid body, rebuilt as CAD at the stated size.
+    const size = part.shape ? blockSize(part.shape) : null;
+    const unfit = early?.approved ? whyNotFromLook(part.shape) : null;
+    if (early?.approved && part.shape && size && unfit === null && api.lookSolid) {
+      goOn();
+      doing = "rebuilding the 3D model as CAD";
+      say("running", "Rebuilding your 3D model as CAD");
+      try {
+        const rebuilt = await patiently(() => api.lookSolid?.(early.itemId, { sizeMm: size, name: part.partNumber.trim() }) ?? Promise.reject(new Error("not available")), wait);
+        model = stepFile(rebuilt);
+        recipe = false;
+        const holes = rebuilt.holes.length;
+        source = `Costed from your approved 3D model, rebuilt as CAD at ${rebuilt.sizeMm.map(side => Math.round(side * 10) / 10).join(" × ")} mm${holes > 0 ? ` with ${holes} round ${holes === 1 ? "hole" : "holes"}` : ""}. It is as exact as the model, not as a drawing.`;
+        if (part.sizeAssumed) note = " Its overall size is a typical one chosen from the suggestions, not a measured one.";
+      } catch (error) {
+        // The model cannot be rebuilt (a domed or free-form body, or the engine is away): the shape read from the picture is built.
+        note = ` Your 3D model could not be rebuilt as CAD (${messageOf(error).replace(/\.$/, "")}), so the shape read from the picture was built.`;
+      }
+    } else if (early?.approved && unfit) {
+      note = ` Your 3D model is shown, and the cost is from the shape read from the picture: ${unfit}.`;
+    }
+    if (!model && part.shape) {
       goOn();
       doing = "building the 3D model";
       say("running", "Building the 3D model from the drawing");
@@ -113,19 +182,21 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       const solid = await patiently(() => api.buildSolid({ shape, holes, name: part.partNumber.trim(), ...(form ? { form } : {}), ...(sketch ? { sketch } : {}) }), wait);
       model = stepFile(solid);
       // A body built from how the picture looks: what was assumed for it is said, as none of it was measured.
-      if (solid.form) note = ` Built as the picture shows it, with these assumed: ${[...solid.form.assumptions, ...solid.form.notes].join(" ")}`;
+      if (solid.form) note = `${note} Built as the picture shows it, with these assumed: ${[...solid.form.assumptions, ...solid.form.notes].join(" ")}`;
       // A size chosen from the suggested typical ones was not measured: the cost stands on it, so it is said.
       if (part.sizeAssumed) note = ` Its overall size is a typical one chosen from the suggestions, not a measured one.${note}`;
       if (solid.holesLeftOut > 0) note += ` ${solid.holesLeftOut} ${solid.holesLeftOut === 1 ? "hole does" : "holes do"} not fit the model and ${solid.holesLeftOut === 1 ? "is" : "are"} not in the cost.`;
     }
-    if (drawing || model) {
+    // A part created before the questions already has its picture and its look: only its model is attached now.
+    const picture = early ? undefined : drawing;
+    if (picture || model) {
       goOn();
       doing = "attaching the files";
-      say("running", "Attaching the drawing and the model");
+      say("running", early ? "Attaching the model" : "Attaching the drawing and the model");
       const made = itemId;
-      await patiently(() => api.uploadFiles(made, { ...(drawing ? { file2d: drawing } : {}), ...(model ? { file3d: model } : {}) }), wait);
+      await patiently(() => api.uploadFiles(made, { ...(picture ? { file2d: picture } : {}), ...(model ? { file3d: model } : {}) }), wait);
       // The picture is stored with the part: its look is asked for now, so it is made while the part is analysed and costed.
-      if (drawing && isPicture(drawing.name)) askForLook(api, made);
+      if (picture && isPicture(picture.name)) askForLook(api, made);
     }
 
     const cost = costable(part);
@@ -152,13 +223,13 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     await patiently(() => api.applyScenario(item, {
       // The recipe the model was built from is kept with the part's settings: the chat beside the part builds the model again from it.
       location: plan.location, route: { mode: "auto" }, materialGrade: grade,
-      scenarioPatch: part.shape ? { modelRecipe: { shape: part.shape, holes: part.holes, form: part.form ?? null, ...(part.sketch ? { sketch: part.sketch } : {}) } } : {},
+      scenarioPatch: part.shape && recipe ? { modelRecipe: { shape: part.shape, holes: part.holes, form: part.form ?? null, ...(part.sketch ? { sketch: part.sketch } : {}) } } : {},
       ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
       ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
       ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
     }), wait);
-    say("done", `Costed from a model built from the drawing (approximate).${note}`);
-    return { file: part.file, itemId, costed: true, detail: note.trim() };
+    say("done", `${source}${note}`);
+    return { file: part.file, itemId, costed: true, detail: `${recipe ? "" : `${source} `}${note.trim()}`.trim() };
   } catch (error) {
     if (error instanceof Stopped) {
       say("done", "Created without a cost: stopped before it was costed.");
@@ -264,9 +335,51 @@ async function createProject(name: string, api: IntakeApi, onEvent: (event: Inta
   }
 }
 
-/** `stopped` says whether the person has asked to stop: no further part or file is begun then, and the part in hand ends after its step. */
+/**
+ * What a conversation makes before it asks anything, when it was given pictures: the project, its BOM, and a part for each picture
+ * with the picture stored, so each part's 3D model is asked for at once and can be shown first. Nothing is analysed or costed here.
+ * A part that cannot be created is left out (it is created with the rest, later); the project or the BOM failing stops everything.
+ */
+export async function beginIntake(plan: IntakePlan, files: ReadonlyMap<string, File>, api: IntakeApi, onEvent: (event: IntakeEvent) => void,
+  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => { setTimeout(resolve, ms); })): Promise<Made> {
+  const project = await createProject(plan.projectName.trim(), api, onEvent);
+  onEvent({ key: "bom", title: `BOM "${plan.bomName.trim()}"`, state: "running", detail: "Creating the BOM" });
+  let bomId: string;
+  try {
+    bomId = (await api.createBom(project.id, plan.bomName.trim())).id;
+    onEvent({ key: "bom", title: `BOM "${plan.bomName.trim()}"`, state: "done", detail: "Created" });
+  } catch (error) {
+    onEvent({ key: "bom", title: `BOM "${plan.bomName.trim()}"`, state: "failed", detail: messageOf(error) });
+    throw error;
+  }
+  const items: Record<string, string> = {};
+  for (const part of plan.parts.filter(p => isPicture(p.file))) {
+    const picture = files.get(part.file);
+    if (!picture) continue;
+    const key = `part:${part.file}`, title = part.name.trim();
+    onEvent({ key, title, state: "running", detail: "Creating the part" });
+    try {
+      const itemId = (await api.createItem({ bomId, name: title, partNumber: part.partNumber.trim(), quantity: part.quantity, ...(part.materialRead ? { material: part.materialRead } : {}) })).id;
+      await patiently(() => api.uploadFiles(itemId, { file2d: picture }), wait);
+      // Waited for, unlike a look asked for beside a cost: the conversation reads the model's state next, and a reading that
+      // overtook the asking would find nothing asked.
+      try { await api.startLook?.(itemId); } catch { /* no generator, or the day's models are used up: the reading says which */ }
+      items[part.file] = itemId;
+      onEvent({ key, title, state: "running", detail: "Created. Its cost follows your answers." });
+    } catch (error) {
+      onEvent({ key, title, state: "failed", detail: messageOf(error) });
+    }
+  }
+  return { projectId: project.id, bomId, items, approved: [] };
+}
+
+/**
+ * `stopped` says whether the person has asked to stop: no further part or file is begun then, and the part in hand ends after its
+ * step. `made` is what the conversation created before it asked anything (beginIntake): that project, BOM and parts are carried on
+ * with, and nothing of them is created twice.
+ */
 export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, File>, api: IntakeApi, onEvent: (event: IntakeEvent) => void,
-  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => { setTimeout(resolve, ms); }), stopped: () => boolean = () => false): Promise<IntakeResult> {
+  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => { setTimeout(resolve, ms); }), stopped: () => boolean = () => false, made?: Made): Promise<IntakeResult> {
   const step = async <T>(key: string, title: string, doing: string, work: () => Promise<T>): Promise<T> => {
     onEvent({ key, title, state: "running", detail: doing });
     try {
@@ -278,14 +391,16 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
       throw error;
     }
   };
-  const project = await createProject(plan.projectName.trim(), api, onEvent);
-  const bom = await step("bom", `BOM "${plan.bomName.trim()}"`, "Creating the BOM", () => api.createBom(project.id, plan.bomName.trim()));
+  const project = made ? { id: made.projectId } : await createProject(plan.projectName.trim(), api, onEvent);
+  const bom = made ? { id: made.bomId } : await step("bom", `BOM "${plan.bomName.trim()}"`, "Creating the BOM", () => api.createBom(project.id, plan.bomName.trim()));
 
   const parts: PartOutcome[] = [];
   for (const part of plan.parts) {            // one at a time: the CAD engine limits how many analyses run at once
     if (stopped()) break;
     const title = part.name.trim();
-    parts.push(await createPart(part, plan, bom.id, files.get(part.file), api, (state, detail) => { onEvent({ key: `part:${part.file}`, title, state, detail }); }, wait, stopped));
+    const itemId = made?.items[part.file];
+    parts.push(await createPart(part, plan, bom.id, files.get(part.file), api, (state, detail) => { onEvent({ key: `part:${part.file}`, title, state, detail }); }, wait, stopped,
+      itemId ? { itemId, approved: made.approved.includes(part.file) } : undefined));
   }
   let cadImported = 0;
   for (const name of plan.cadFiles) {

@@ -4,7 +4,7 @@ import { bomApi } from "@/lib/api/bom";
 import { cadUploadsApi } from "@/lib/api/cad-uploads";
 import { apiClient } from "@/lib/api/client";
 import { drawingReadingsApi } from "@/lib/api/drawing-readings";
-import { createBOMItem } from "@/lib/api/hooks/useBOMItems";
+import { createBOMItem, updateBOMItem } from "@/lib/api/hooks/useBOMItems";
 import { lookModelsApi } from "@/lib/api/look-models";
 import { projectsApi } from "@/lib/api/projects";
 
@@ -27,4 +27,6 @@ export const intakeApi: IntakeApi = {
   importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
   cadUpload: uploadId => cadUploadsApi.get(uploadId),
   startLook: itemId => lookModelsApi.make(itemId),
+  updateItem: (itemId, fields) => updateBOMItem(itemId, fields),
+  lookSolid: (itemId, body) => lookModelsApi.solid(itemId, body),
 };

@@ -11,7 +11,7 @@
 import type { IntakeBrief, ProcessFamily } from "@/lib/api/drawing-readings";
 import type { PlanSource } from "@/lib/api/intake-plans";
 
-import { bomPath, partPath } from "./run";
+import { bomPath, partPath, type Made } from "./run";
 
 import type { Entry } from "./conversation";
 import type { IntakePlan } from "./plan";
@@ -36,6 +36,13 @@ export interface BuildState {
    * the pages they returned, which go back with each turn.
    */
   planner?: { searchesUsed: number; sources: PlanSource[] };
+  /**
+   * What the build made before it asked anything, when it was given pictures: the project, its BOM and a part for each picture, so
+   * each part's 3D model is made and shown first (run.ts beginIntake). The build carries on with these, and `madeRun` is the number
+   * the lines of their creation were written under: those lines say only "Created" once the parts are costed, in lines of their own.
+   */
+  made?: Made;
+  madeRun?: number;
 }
 
 export interface IntakeDraft {

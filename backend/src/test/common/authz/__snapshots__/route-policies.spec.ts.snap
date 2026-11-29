@@ -151,6 +151,7 @@ org:viewer      GET /api/v1/labour-rates/benchmark  LHRController.getBenchmarkRa
 org:viewer      GET /api/v1/labour-rates/code/:labourCode  LHRController.findByLabourCode
 org:viewer      GET /api/v1/labour-rates/count  LHRController.count
 org:viewer      GET /api/v1/labour-rates/effective-rate  LHRController.getEffectiveRate
+org:viewer      GET /api/v1/look-models/setup  LookSetupController.setup
 org:viewer      GET /api/v1/machine-capabilities  ManufacturingKnowledgeController.getMachineCapabilities
 org:viewer      GET /api/v1/machine-rates  MHRController.findAll
 org:viewer      GET /api/v1/machine-rates/:id  MHRController.findOne

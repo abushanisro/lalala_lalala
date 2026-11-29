@@ -42,6 +42,17 @@ describe("editing a sent message", () => {
     expect(leavesBehind([prompt], 99)).toBe(false);
   });
 
+  it("counts a part made first, for its 3D model, as made: editing the prompt leaves its project behind, and a question asked meanwhile cannot be edited", () => {
+    const model: Entry = { kind: "model", id: 14, itemId: "I1", projectId: "P", bomId: "B", file: "flange.png", name: "FLANGE", state: "ready" };
+    // The model waits for the person's word: no result yet, but the project and the part are on the server.
+    expect(whyNotEditable([prompt, step, said, model], 1, false)).toBeNull();
+    expect(leavesBehind([prompt, step, said, model], 1)).toBe(true);
+    // A change made to that part in the chat goes with it when the prompt is edited: it does not block the edit.
+    expect(whyNotEditable([prompt, model, toAgent, change], 1, false)).toBeNull();
+    // A question asked before the model came is no longer the last word once the build went on to make it.
+    expect(whyNotEditable([prompt, asked, answer, model], 9, false)).toBe("The build went on after this message, so it cannot be edited. Ask it as a new message.");
+  });
+
   it("is offered for a message to the chat beside a part until that message changed the cost, and again once the change is undone", () => {
     const answered: Entry = { kind: "agent", id: 8, text: "It costs $2.00 per part." };
     expect(whyNotEditable([prompt, result, toAgent, answered], 6, false)).toBeNull();
