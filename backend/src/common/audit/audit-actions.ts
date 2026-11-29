@@ -8,6 +8,7 @@ export const AUDIT_ACTIONS = {
   'upload.created': ['fileName', 'sizeBytes', 'duplicate'],
   'upload.completed': ['fileName', 'parts', 'items', 'durationMs'],
   'upload.failed': ['fileName', 'errorCode'],
+  'upload.approved': ['fileName', 'bomId'],
   'casting_analysis.requested': ['bomItemId', 'reused', 'drawDirection'],
   // an engineer fixed (or released) the draw axis of a sand-cast part; the reason is the engineer's own words
   'casting_draw_direction.set': ['axis', 'reason', 'previousAxis'],

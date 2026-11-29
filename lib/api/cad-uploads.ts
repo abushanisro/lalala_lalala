@@ -2,7 +2,7 @@ import { apiClient } from './client';
 
 // The backend's CAD upload API (backend/src/modules/cad-uploads). The result's report follows
 // cad-engine/contract/assembly.schema.json, but the API camel-cases every key, so `quantity_total` arrives as `quantityTotal`.
-export type CadUploadStatus = 'queued' | 'running' | 'done' | 'failed';
+export type CadUploadStatus = 'queued' | 'running' | 'analysed' | 'materializing' | 'done' | 'failed';
 
 export interface AssemblyNode {
   definition: string;
@@ -31,6 +31,9 @@ export interface CadUpload {
   errorDetail: string | null;
   createdItemIds: string[];
   result: { report: AssemblyReport; skipped: { path: string; reason: string }[] } | null;
+  /** Read before it is put in a BOM: analysed, then held at `analysed` until approved (startHeld / approve). */
+  held?: boolean;
+  approvedAt?: string | null;
   /** True when these exact bytes were already uploaded to this BOM and the existing upload is returned. */
   duplicate?: boolean;
 }
@@ -43,6 +46,20 @@ export const cadUploadsApi = {
     form.append('bomId', bomId);
     // Not shorter than the server's real time for a 100 MB body.
     return apiClient.uploadFiles<CadUpload>('/cad-uploads', form, { timeout: 180_000 });
+  },
+  /**
+   * Stores the file and has it read with no BOM yet: its parts, tree, quantities and sizes are in `result.report` once its status is
+   * `analysed`, and nothing is created until `approve` puts it in a BOM. The same file dropped again is the same upload.
+   */
+  startHeld(file: File): Promise<CadUpload> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('held', 'true');
+    return apiClient.uploadFiles<CadUpload>('/cad-uploads', form, { timeout: 180_000 });
+  },
+  /** Puts a held upload in a BOM: its items are created from what its reading stored, with no second analysis. */
+  approve(id: string, bomId: string): Promise<CadUpload> {
+    return apiClient.post<CadUpload>(`/cad-uploads/${id}/approvals`, { bomId });
   },
   get(id: string): Promise<CadUpload> {
     return apiClient.get<CadUpload>(`/cad-uploads/${id}`);

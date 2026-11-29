@@ -94,6 +94,19 @@
         ],
         "type": "object"
       },
+      "ApproveCadUploadDto": {
+        "properties": {
+          "bomId": {
+            "description": "The BOM the held upload is put in: one the caller can see",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bomId"
+        ],
+        "type": "object"
+      },
       "AutoFillResponseDto": {
         "properties": {},
         "type": "object"
@@ -16734,6 +16747,45 @@
           }
         ],
         "summary": "Status of an upload: queued, running, done (with the result) or failed (with a code)",
+        "tags": [
+          "CAD uploads"
+        ]
+      }
+    },
+    "/api/v1/cad-uploads/{id}/approvals": {
+      "post": {
+        "operationId": "CadUploadsController_approve_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveCadUploadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "409": {
+            "description": "upload_already_approved, upload_failed or upload_already_in_bom"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Put a held upload in a BOM: its parts are created from its reading, with no second analysis",
         "tags": [
           "CAD uploads"
         ]
