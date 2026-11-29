@@ -13,7 +13,7 @@ function http(answers: Record<string, Answer | Answer[]>) {
     calls.push({ method, url, headers: (options['headers'] ?? {}) as Record<string, string>, options });
     const found = answers[`${method} ${url}`];
     const next = Array.isArray(found) ? (found.length > 1 ? found.shift() : found.at(0)) : found;
-    if (next === undefined) return Promise.reject(new Error(`connect ECONNREFUSED ${url}`));
+    if (next === undefined) return Promise.reject(Object.assign(new Error(`connect ECONNREFUSED ${url}`), { code: 'ECONNREFUSED' }));
     if (next instanceof Error) return Promise.reject(next);
     return Promise.resolve({ status: next.status, data: next.data ?? null });
   };
@@ -28,6 +28,10 @@ function http(answers: Record<string, Answer | Answer[]>) {
 const A = 'http://127.0.0.1:8300', B = 'http://10.0.0.7:8300';
 const ok = (waiting: number, model = 'open-model') => ({ status: 200, data: { status: 'ok', model, waiting } });
 const picture = { bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]), type: 'image/png' as const };
+/** Our own id of the look, sent as its Idempotency-Key. */
+const KEY = '6f1d2c9e-58aa-4d0f-9b52-0c7e3f2a9d41';
+/** A send whose answer was lost on the way: the worker may have the look. */
+const lost = () => Object.assign(new Error('timeout of 30000ms exceeded'), { code: 'ECONNABORTED' });
 const reasonOf = async (run: Promise<unknown>): Promise<string> => run.then(() => 'none', (error: unknown) => (error instanceof GeneratorError ? error.reason : `other: ${String(error)}`));
 
 describe('a worker address', () => {
@@ -61,11 +65,35 @@ describe('the look engine', () => {
       [`POST ${B}/looks`]: { status: 202, data: { id: 'job_12345678' } },
     });
     const engine = new LookEngineImageTo3d([A, B], 'k', client);
-    await expect(engine.start(picture)).resolves.toEqual({ requestId: `${B}|job_12345678` });
+    await expect(engine.start(picture, KEY)).resolves.toEqual({ requestId: `${B}|job_12345678` });
     const post = calls.find(call => call.method === 'POST');
     expect(post?.url).toBe(`${B}/looks`);
     expect(post?.headers['X-API-Key']).toBe('k');
     expect(post?.headers['content-type']).toMatch(/^multipart\/form-data; boundary=/);
+    expect(post?.headers['Idempotency-Key']).toBe(KEY);
+  });
+
+  it('sends a lost send again to the same worker under the same key, never to another, where it would be made twice', async () => {
+    const { client, calls } = http({
+      [`GET ${A}/health`]: ok(0), [`GET ${B}/health`]: ok(1),
+      [`POST ${A}/looks`]: [lost(), { status: 202, data: { id: KEY } }], [`POST ${B}/looks`]: { status: 202, data: { id: 'job_other_worker' } },
+    });
+    await expect(new LookEngineImageTo3d([A, B], 'k', client, [0, 0]).start(picture, KEY)).resolves.toEqual({ requestId: `${A}|${KEY}` });
+    const posts = calls.filter(call => call.method === 'POST');
+    expect(posts.map(call => call.url)).toEqual([`${A}/looks`, `${A}/looks`]);
+    expect(posts.every(call => call.headers['Idempotency-Key'] === KEY)).toBe(true);
+  });
+
+  it('keeps a look as sent under its key to a worker that stays silent: the check finds it there or finds it never came', async () => {
+    const { client, calls } = http({ [`GET ${A}/health`]: ok(0), [`GET ${B}/health`]: ok(1), [`POST ${A}/looks`]: lost(), [`POST ${B}/looks`]: { status: 202, data: { id: 'job_other_worker' } } });
+    await expect(new LookEngineImageTo3d([A, B], 'k', client, [0, 0]).start(picture, KEY)).resolves.toEqual({ requestId: `${A}|${KEY}` });
+    expect(calls.filter(call => call.method === 'POST').map(call => call.url)).toEqual([`${A}/looks`, `${A}/looks`, `${A}/looks`]);
+  });
+
+  it('refuses a key that cannot name a look', async () => {
+    const { client, calls } = http({ [`GET ${A}/health`]: ok(0) });
+    expect(await reasonOf(new LookEngineImageTo3d([A], 'k', client).start(picture, 'no'))).toBe('refused');
+    expect(calls).toEqual([]);
   });
 
   it('goes to the next worker when one has its queue full or went away, and is busy when all are full', async () => {
@@ -73,18 +101,18 @@ describe('the look engine', () => {
       [`GET ${A}/health`]: ok(0), [`GET ${B}/health`]: ok(1),
       [`POST ${A}/looks`]: { status: 429, data: { detail: 'queue full' } }, [`POST ${B}/looks`]: { status: 202, data: { id: 'job_abcdefgh' } },
     });
-    await expect(new LookEngineImageTo3d([A, B], 'k', next.client).start(picture)).resolves.toEqual({ requestId: `${B}|job_abcdefgh` });
+    await expect(new LookEngineImageTo3d([A, B], 'k', next.client).start(picture, KEY)).resolves.toEqual({ requestId: `${B}|job_abcdefgh` });
     const full = http({ [`GET ${A}/health`]: ok(0), [`POST ${A}/looks`]: { status: 429 } });
-    expect(await reasonOf(new LookEngineImageTo3d([A], 'k', full.client).start(picture))).toBe('busy');
+    expect(await reasonOf(new LookEngineImageTo3d([A], 'k', full.client).start(picture, KEY))).toBe('busy');
     const gone = http({ [`GET ${A}/health`]: ok(0) });
-    expect(await reasonOf(new LookEngineImageTo3d([A], 'k', gone.client).start(picture))).toBe('unreachable');
+    expect(await reasonOf(new LookEngineImageTo3d([A], 'k', gone.client).start(picture, KEY))).toBe('unreachable');
   });
 
   it('a refused picture and an answer with no id are told apart', async () => {
     const refused = http({ [`GET ${A}/health`]: ok(0), [`POST ${A}/looks`]: { status: 415, data: { detail: 'not a picture' } } });
-    expect(await reasonOf(new LookEngineImageTo3d([A], 'k', refused.client).start(picture))).toBe('refused');
+    expect(await reasonOf(new LookEngineImageTo3d([A], 'k', refused.client).start(picture, KEY))).toBe('refused');
     const noId = http({ [`GET ${A}/health`]: ok(0), [`POST ${A}/looks`]: { status: 202, data: {} } });
-    expect(await reasonOf(new LookEngineImageTo3d([A], 'k', noId.client).start(picture))).toBe('bad_answer');
+    expect(await reasonOf(new LookEngineImageTo3d([A], 'k', noId.client).start(picture, KEY))).toBe('bad_answer');
   });
 
   it('asks the worker that has a look where it stands', async () => {

@@ -129,3 +129,14 @@ def test_a_model_that_hands_back_something_that_is_no_mesh_fails_the_look(tmp_pa
         told = made(http, look_id)
         assert told["state"] == "failed" and "not kept" in told["error"]
         assert http.get(f"/looks/{look_id}/mesh", headers=KEY).status_code == 404
+
+
+def test_an_idempotency_key_names_the_look_and_a_second_asking_makes_no_second_look(client):
+    key = {**KEY, "Idempotency-Key": "6f1d2c9e-58aa-4d0f-9b52-0c7e3f2a9d41"}
+    first = client.post("/looks", headers=key, files={"picture": ("part.png", png(), "image/png")})
+    again = client.post("/looks", headers=key, files={"picture": ("part.png", png(), "image/png")})
+    assert first.status_code == again.status_code == 202
+    assert first.json()["id"] == again.json()["id"] == "6f1d2c9e-58aa-4d0f-9b52-0c7e3f2a9d41"
+    assert made(client, first.json()["id"])["state"] == "done"
+    odd = client.post("/looks", headers={**KEY, "Idempotency-Key": "../x"}, files={"picture": ("part.png", png(), "image/png")})
+    assert odd.status_code == 422

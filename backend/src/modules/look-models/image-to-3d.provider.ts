@@ -18,8 +18,12 @@ export interface ImageTo3dProvider {
   readonly name: string;
   /** Whether the service answers now, and the model it runs (kept with every look). Throws GeneratorError when it cannot be reached. */
   describe(): Promise<{ model: string }>;
-  /** Sends the picture and answers with the service's own id of the request. It does not wait for the mesh. */
-  start(picture: { bytes: Buffer; type: PictureType }): Promise<{ requestId: string }>;
+  /**
+   * Sends the picture and answers with the service's own id of the request. It does not wait for the mesh. `key` is our own name for
+   * the request (the look's id): sent again with the same key, a service makes one look, not two, so a send whose answer was lost can
+   * be repeated safely.
+   */
+  start(picture: { bytes: Buffer; type: PictureType }, key: string): Promise<{ requestId: string }>;
   /** Where the request stands. A request the service no longer knows is failed. */
   check(requestId: string): Promise<GenerationState>;
   /** The mesh's bytes: only from the service itself, following no redirect, and never more than `maxBytes`. */

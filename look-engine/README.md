@@ -16,7 +16,7 @@ sends each new look to the worker with the fewest looks waiting.
 | Request | Answer |
 |---|---|
 | `GET /health` | `status` (`ok`, `loading` or `failed`), the `model`, the `device`, and how many looks are `waiting` |
-| `POST /looks` (a `picture` file, PNG or JPEG) | `202` with the look's `id`; `429` when too many are waiting |
+| `POST /looks` (a `picture` file, PNG or JPEG; optional `Idempotency-Key` header) | `202` with the look's `id`; `429` when too many are waiting. With a key (16 to 40 letters, digits, `-`, `_`) the look is made under it, and asking again with the same key answers that look and makes nothing: a caller whose answer was lost asks again safely. The backend sends the look's own id. |
 | `GET /looks/{id}` | `waiting` (with its `position`), `running`, `done` or `failed` |
 | `GET /looks/{id}/mesh` | the GLB |
 | `DELETE /looks/{id}` | drops the look: the caller has stored the mesh |
