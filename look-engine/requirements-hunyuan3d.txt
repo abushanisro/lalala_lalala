@@ -1,0 +1,23 @@
+# What a worker that runs LOOK_ENGINE_GENERATOR=hunyuan3d_mini needs beside requirements.txt (README.md: "The model").
+# The model's own package is installed apart, with no dependencies of its own (it would pull in its demo's and its texture stage's):
+#   pip install --no-deps "git+https://github.com/Tencent-Hunyuan/Hunyuan3D-2@f8db63096c8282cb27354314d896feba5ba6ff8a"
+torch>=2.5
+torchvision
+# The model's checkpoint was saved with the 4.x line: 5.x renames the image encoder's layers and the weights no longer load.
+transformers>=4.48,<5
+# The newest line that works with the hub client transformers 4.x installs.
+diffusers>=0.34,<0.36
+accelerate
+einops
+omegaconf
+pyyaml
+safetensors
+tqdm
+scikit-image
+opencv-python-headless
+trimesh
+pymeshlab
+pygltflib
+# Background removal. The generator names its model (U2-Net, Apache 2.0) itself: this library's own default model is non-commercial.
+rembg
+onnxruntime
