@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, HttpCode, Post, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, HttpCode, Post, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -10,6 +10,7 @@ import { DrawingSolidsService, type DrawingSolid } from './drawing-solids.servic
 import { IntakeAnswersService, type IntakeAnswer } from './intake-answers.service';
 import { IntakeBriefsService, type IntakeBriefResult } from './intake-briefs.service';
 import { IntakePicksService, type IntakePicks } from './intake-picks.service';
+import { IntakePlansService } from './intake-plans.service';
 import { IntakeTitlesService, type IntakeTitle } from './intake-titles.service';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
@@ -17,6 +18,9 @@ import { CurrentOrganization } from '../../common/decorators/current-organizatio
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 import { SpendsAi } from '../../common/throttling/throttlers';
+
+import type { PlanEvent } from './intake-plan';
+import type { Response } from 'express';
 
 /**
  * Reads an engineering drawing or a picture of a part with the vision model. A reading is made, not stored: the person checks it
@@ -171,5 +175,52 @@ export class IntakeBriefsController {
     @CurrentOrganization() organizationId: string,
   ): Promise<IntakeBriefResult> {
     return this.briefs.read(body, { userId: user.id, organizationId, accessToken: token });
+  }
+}
+
+/** A quiet stream is cut by the tunnel in front of the app after a minute: a comment line keeps it open while the model thinks. */
+const PLAN_PING_MS = 15_000;
+
+/**
+ * One turn of the intake planner (Plan mode): the model studies what the person wrote and their file, looks things up in the
+ * organization's Master Data and on the web, and ends in a question with reasoned answers or in a written plan. Answered as an event
+ * stream. Nothing is created: the page creates the part from an approved plan. It spends the caller's AI budget.
+ */
+@ApiTags('Drawing readings')
+@ApiBearerAuth()
+@OrgRole('member')
+@UseGuards(OrganizationContextGuard)
+@Controller({ path: 'intake-plans', version: '1' })
+export class IntakePlansController {
+  constructor(private readonly plans: IntakePlansService) {}
+
+  @Post()
+  @HttpCode(200) // a turn of the conversation, streamed: nothing is created
+  @SpendsAi() // each turn runs up to eight model calls on the server's key
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'One turn of the intake planner: lookups and web research, then a question with reasoned answers or a written plan (event stream). `state` is the JSON state of the plan; `file` the drawing or picture, when there is one.' })
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_DRAWING_BYTES } }))
+  async turn(
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() body: { state?: unknown },
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const prepared = await this.plans.prepare(body.state, file, { userId: user.id, organizationId, accessToken: token });
+    const abort = new AbortController();
+    const emit = (event: PlanEvent) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+    const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, PLAN_PING_MS);
+    try {
+      res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.flushHeaders();
+      res.on('close', () => { if (!res.writableFinished) abort.abort(); });
+      await this.plans.stream(prepared, emit, abort.signal);
+    } finally {
+      clearInterval(ping);
+      prepared.session.close();   // stream() closes it too; this covers a failure before it ran
+      res.end();
+    }
   }
 }

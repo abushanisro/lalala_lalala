@@ -1,13 +1,14 @@
 import { Module } from '@nestjs/common';
 
 import {
-  DrawingReadingsController, DrawingSolidsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakeTitlesController,
+  DrawingReadingsController, DrawingSolidsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeTitlesController,
 } from './drawing-readings.controller';
 import { DrawingReadingsService } from './drawing-readings.service';
 import { DrawingSolidsService } from './drawing-solids.service';
 import { IntakeAnswersService } from './intake-answers.service';
 import { IntakeBriefsService } from './intake-briefs.service';
 import { IntakePicksService } from './intake-picks.service';
+import { IntakePlansService } from './intake-plans.service';
 import { IntakeTitlesService } from './intake-titles.service';
 import { DatabaseModule } from '../../common/database/database.module';
 import { CalculatorsModule } from '../calculators/calculators.module';
@@ -18,12 +19,12 @@ import { VendorsModule } from '../vendors/vendors.module';
 
 /**
  * AiBudgetService comes from the global AiModule; the organization guard reads memberships through DatabaseModule. The five Master
- * Data modules are what "Ask" looks things up in (intake-tools.ts).
+ * Data modules are what "Ask" and the planner look things up in (intake-tools.ts).
  */
 @Module({
   imports: [DatabaseModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule],
-  controllers: [DrawingReadingsController, DrawingSolidsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakeTitlesController],
-  providers: [DrawingReadingsService, DrawingSolidsService, IntakeAnswersService, IntakeBriefsService, IntakePicksService, IntakeTitlesService],
+  controllers: [DrawingReadingsController, DrawingSolidsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeTitlesController],
+  providers: [DrawingReadingsService, DrawingSolidsService, IntakeAnswersService, IntakeBriefsService, IntakePicksService, IntakePlansService, IntakeTitlesService],
   // The chat beside a part rebuilds a model with the same builder (modules/cost-studio).
   exports: [DrawingSolidsService],
 })

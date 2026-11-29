@@ -18415,6 +18415,26 @@
         ]
       }
     },
+    "/api/v1/intake-plans": {
+      "post": {
+        "operationId": "IntakePlansController_turn_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One turn of the intake planner: lookups and web research, then a question with reasoned answers or a written plan (event stream). `state` is the JSON state of the plan; `file` the drawing or picture, when there is one.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
     "/api/v1/intake-titles": {
       "post": {
         "operationId": "IntakeTitlesController_name_v1",
