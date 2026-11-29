@@ -878,6 +878,60 @@ def build_part_program(request: Request, body: Dict[str, Any], _auth: None = Sec
     }
 
 
+@app.post("/build/mesh-solid")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def build_mesh_solid(request: Request, file: UploadFile = File(...), size_mm: str = Form(""), _auth: None = Security(require_api_key)) -> Dict[str, Any]:
+    """
+    A solid with true faces rebuilt from a triangle mesh (shared/mesh_solid.py): for a part that exists only as a mesh, such as a
+    model an image-to-3D generator made from a picture. The mesh (a GLB, in any frame and of any size) is stood up, brought to the
+    stated size (`size_mm`: three lengths, as JSON; without it the mesh keeps its own), and drawn again level by level with true
+    planes and cylinders, so the analysis reads its holes and faces as it reads any STEP file. Answers the STEP in base64 with its
+    measurements, its round holes and its levels. 422 with `not_a_stack` when the part is not a stack of levels along one axis (a
+    dome, a free-form body): nothing is built for it.
+    """
+    import base64
+
+    from shared.drawing_solid import step_bytes
+    from shared.mesh_solid import NotAStack, read_glb, solid_from_mesh
+    from shared.solid_measures import measure_solid
+
+    data = file.file.read(config.max_file_size_bytes + 1)
+    if len(data) > config.max_file_size_bytes:
+        raise HTTPException(status_code=413, detail=f"The mesh is larger than {config.max_file_size_bytes // (1024 * 1024)} MB")
+    size: Optional[List[float]] = None
+    if size_mm.strip():
+        try:
+            parsed = json.loads(size_mm)
+            if not isinstance(parsed, list) or len(parsed) != 3 or not all(isinstance(side, (int, float)) and not isinstance(side, bool) and 0 < side <= 100_000 for side in parsed):
+                raise ValueError("three lengths above zero")
+            size = [float(side) for side in parsed]
+        except ValueError:
+            raise HTTPException(status_code=422, detail="size_mm is three lengths in millimetres, as JSON: [length, width, height]")
+    try:
+        vertices, faces = read_glb(data)
+        made = solid_from_mesh(vertices, faces, size)
+    except NotAStack:
+        # Said in fixed words: what the engine's own check measured stays in its log, as every failure's detail does.
+        logger.info("mesh-solid: not a stack of levels", exc_info=True)
+        raise HTTPException(status_code=422, detail={"code": "not_a_stack", "message": "The part is not a stack of levels along one axis (a dome or a free-form body): it is not rebuilt this way."})
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    measured = measure_solid(made["solid"])
+    return {
+        "step_base64": base64.b64encode(step_bytes(made["solid"])).decode("ascii"),
+        "volume_mm3": round(float(measured["volume"]), 4),
+        "surface_area_mm2": round(float(measured["surface_area"]), 4),
+        "bounding_box": measured["bounding_box"],
+        "size_mm": made["size_mm"],
+        "holes": made["holes"],
+        "levels_mm": made["levels_mm"],
+        "outlines": made["outlines"],
+        "mesh_volume_mm3": made["mesh_volume_mm3"],
+        "kept": made["kept"],
+        "triangles": int(len(faces)),
+    }
+
+
 @app.post("/analyze/assembly")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 def analyze_assembly(
