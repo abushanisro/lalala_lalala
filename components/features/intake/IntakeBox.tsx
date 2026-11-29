@@ -37,7 +37,7 @@ import {
 } from '@/lib/intake/plan';
 import { stopPlanner } from '@/lib/intake/planner';
 import { runIntake } from '@/lib/intake/run';
-import { cutBack, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
+import { cutBack, holdsIn, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
 import { cn } from '@/lib/utils';
 import { sendToAgent, stopAgent, undoChange, type AgentDeps } from '@/lib/workspace/agent';
@@ -115,10 +115,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   /**
    * A sent message that is being edited (its pencil was pressed): it is in the prompt box, and the conversation is shown as it was
    * before it. The page stays as it is, with a made part still beside the chat: the conversation is cut back only when the message
-   * is sent again (take-back.ts). It is being edited while the conversation is still the one it was taken from.
+   * is sent again (take-back.ts). It is being edited while the message is still in the conversation and may still be edited.
    */
   const [taken, setTaken] = useState<{ back: TakenBack; mode: IntakeMode } | null>(null);
-  const editing = taken !== null && thread === taken.back.from && !working ? taken.back : null;
+  const editing = taken !== null && holdsIn(taken.back, { thread, working, build }) ? taken.back : null;
   /** The conversation as it is shown, and as the box sends into it. */
   const shown = useMemo(() => (editing ? before(thread, editing.entry.id) : thread), [editing, thread]);
   /** Plan mode's plan, once everything was asked: the person's to check and correct before anything is created. It goes with its own message while that is edited. */
@@ -264,8 +264,12 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     dictation.cancel();                               // the box is emptied now: what is still being heard must not fill it again
     setRefused([]);
     setTypedWhy(null);
-    // A message that was being edited: the conversation goes back to before it now, and the box sends into that, as shown.
-    if (taken) { setTaken(null); if (editing && !cutBack(editing)) return; }
+    // A message that was being edited: the conversation goes back to before it now, and the box sends into that, as shown. It is never
+    // sent below the old conversation: where it can no longer be edited, nothing is sent and the box says why.
+    if (taken) {
+      setTaken(null);
+      if (!editing || !cutBack(editing)) { setTypedWhy('That message can no longer be edited, so nothing was sent. Send it again to add it as a new message.'); return; }
+    }
     if (toPlanner && !editing) {
       void tellPlan(note, buildDeps());
     } else if (aboutPart) {
@@ -754,8 +758,10 @@ function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'ques
       <div className="space-y-1 p-2 pt-3">
         {offered.map((option, i) => {
           const on = chosen === option.value;
+          // `relative`: the hidden radio is placed in its own row. Placed by the page's wrapper instead, it sat below the chat's scroll
+          // area, and focusing it on a click scrolled the whole page past the conversation (a blank screen).
           return (
-            <label key={option.value} className={`${ROW} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${on ? 'border-primary bg-primary/5' : 'border-transparent hover:bg-muted/60'}`}>
+            <label key={option.value} className={`${ROW} relative cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${on ? 'border-primary bg-primary/5' : 'border-transparent hover:bg-muted/60'}`}>
               <input type="radio" name={`question-${entry.id}`} className="sr-only" checked={on} onChange={() => { setChosen(option.value); }} />
               <span aria-hidden className={`${MARK} ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`}>{i + 1}</span>
               <span className="min-w-0">

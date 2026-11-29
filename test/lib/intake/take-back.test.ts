@@ -167,6 +167,23 @@ describe("a sent message, taken back to be edited", () => {
     expect(created).toHaveLength(1);
   });
 
+  it("is still edited when the conversation changes meanwhile, and is sent in place of the old conversation, never below it", async () => {
+    const { build, created } = deps();
+    await startBuild("cost this", [file("flange.png")], build);
+    for (let asked = 0; asked < 12 && draft().build; asked++) await answerQuestion(openQuestion().id, { action: "skip" }, build);
+    expect(created).toHaveLength(1);
+
+    const taken = taking(first());
+    // Something else changes the conversation while the message is in the box: a step's state, a result marked as kept.
+    intakeDraft.setThread(entries => entries.map(e => (e.kind === "result" ? { ...e, restored: true } : e)));
+    intakeDraft.setThread(entries => [...entries]);
+    expect(holds(taken)).toBe(true);
+    expect(cutBack(taken)).toBe(true);
+    expect(thread()).toEqual([]);
+    await startBuild(draft().note, draft().files, build, "build");
+    expect(sent()).toHaveLength(1);                       // the edited message alone: the old conversation is gone, not left above it
+  });
+
   it("changes nothing where the message may not be edited", async () => {
     const { build } = deps();
     await startBuild("cost this", [file("flange.png")], build);
