@@ -63,6 +63,73 @@ describe('DrawingSolidsService', () => {
     }
   });
 
+  describe('a part that was seen to be put together from bodies and cuts', () => {
+    const flangeBlock = { kind: 'block', lengthMm: 120, widthMm: 80, heightMm: 40 };
+    const sketch = { solids: [
+      { op: 'add', kind: 'box', axis: 'z', lo: [0, 0, 0], hi: [100, 60, 10], corner: 0, what: 'flange plate' },
+      { op: 'add', kind: 'cylinder', axis: 'z', lo: [35, 15, 10], hi: [65, 45, 40], corner: 0, what: 'boss' },
+      { op: 'cut', kind: 'cylinder', axis: 'z', lo: [43, 23, 0], hi: [57, 37, 40], corner: 0, what: 'bore' },
+      { op: 'cut', kind: 'cylinder', axis: 'z', lo: [5, 5, 0], hi: [11, 11, 10], corner: 0, what: 'corner hole' },
+    ] };
+    const pieces = (stages: { id: string; status: string; why: string }[], box = { length: 120, width: 80, height: 40, diagonal: 149.7 }) => ({
+      data: { step_base64: 'RkxBTkdF', volume_mm3: 108000, surface_area_mm2: 31000, bounding_box: box, stages },
+    });
+    const allApplied = ['add:0', 'add:1', 'cut:2', 'cut:3'].map(id => ({ id, status: 'applied', why: '' }));
+
+    it('is built from its sketch at the stated size, with what was assumed, and its drilled holes counted', async () => {
+      post.mockResolvedValueOnce(pieces(allApplied));
+      const solid = await solids.build({ shape: flangeBlock, holes: [], name: 'Pasted image 1', sketch });
+      expect(post).toHaveBeenCalledTimes(1);
+      const [url, program] = post.mock.calls[0] as [string, { envelope_mm: number[]; solids: { op: string; kind: string; lo_mm: number[]; hi_mm: number[]; label: string }[] }];
+      expect(url).toMatch(/\/build\/part-program$/);
+      expect(program.envelope_mm).toEqual([120, 80, 40]);
+      expect(program.solids.map(s => `${s.op} ${s.kind} ${s.label}`)).toEqual(['add box flange plate', 'add cylinder boss', 'cut cylinder bore', 'cut cylinder corner hole']);
+      expect(program.solids[1]).toMatchObject({ lo_mm: [42, 20, 10], hi_mm: [78, 60, 40] });
+      expect(solid).toMatchObject({ fileName: 'Pasted image 1 (from drawing).step', stepBase64: 'RkxBTkdF', volumeMm3: 108000, holesPlaced: 2, holesLeftOut: 0 });
+      expect(solid.form?.assumptions).toEqual([
+        'Put together from what the file shows: flange plate, boss, bore, corner hole.',
+        'Every size inside the part is in proportion to its overall size, as the picture shows it: none of them was measured.',
+        "The picture's proportions (100 : 60 : 40) differ from the size given (120 × 80 × 40 mm): the model follows the size given, so the part is stretched to it.",
+      ]);
+      expect(solid.form?.notes).toEqual([]);
+    });
+
+    it('says what of the sketch could not be built, in the engine\'s own words', async () => {
+      post.mockResolvedValueOnce(pieces([...allApplied.slice(0, 3), { id: 'cut:3', status: 'left_out', why: 'corner hole removes nothing: there is no material where it is.' }]));
+      const solid = await solids.build({ shape: flangeBlock, holes: [], name: 'flange', sketch });
+      expect(solid.holesPlaced).toBe(1);
+      expect(solid.form?.notes).toEqual(['corner hole removes nothing: there is no material where it is.']);
+    });
+
+    it('is built plain, as before, when the engine cannot build it at the stated size, refuses it, or the sketch says nothing', async () => {
+      // A body was left out, so the model is smaller than the size stated: the cost analysis would measure another part.
+      post.mockResolvedValueOnce(pieces(allApplied, { length: 120, width: 80, height: 10, diagonal: 144.6 })).mockResolvedValueOnce({ data: built });
+      expect(await solids.build({ shape: flangeBlock, holes: [], name: 'flange', sketch })).not.toHaveProperty('form');
+      expect((post.mock.calls[1] as [string])[0]).toMatch(/\/build\/drawing-solid$/);
+      post.mockReset();
+      post.mockRejectedValueOnce({ response: { status: 422, data: { detail: 'None of the bodies of the part could be built.' } } }).mockResolvedValueOnce({ data: built });
+      expect(await solids.build({ shape: flangeBlock, holes: [], name: 'flange', sketch })).not.toHaveProperty('form');
+      post.mockReset();
+      post.mockResolvedValueOnce({ data: built });
+      await solids.build({ shape: flangeBlock, holes: [], name: 'flange', sketch: { solids: [sketch.solids[0]] } });
+      expect(post).toHaveBeenCalledTimes(1);
+      expect((post.mock.calls[0] as [string])[0]).toMatch(/\/build\/drawing-solid$/);
+    });
+
+    it('keeps the holes a drawing states: built from the sketch when it shows them one for one, plain with all of them when it does not', async () => {
+      post.mockResolvedValueOnce(pieces(allApplied));
+      const two = [{ diameterMm: 16, depthMm: null, count: 1, thread: null }, { diameterMm: 6.6, depthMm: null, count: 1, thread: null }];
+      const matched = await solids.build({ shape: flangeBlock, holes: two, name: 'flange', sketch });
+      expect(matched).toMatchObject({ holesPlaced: 2, holesLeftOut: 0 });
+      const program = (post.mock.calls[0] as [string, { solids: { lo_mm: number[]; hi_mm: number[] }[] }])[1];
+      expect(program.solids[2]).toMatchObject({ lo_mm: [52, 32, 0], hi_mm: [68, 48, 40] });      // the bore at the stated 16 mm
+      post.mockReset();
+      post.mockResolvedValueOnce({ data: built });
+      await solids.build({ shape: flangeBlock, holes, name: 'flange', sketch });                    // six stated holes, two sketched
+      expect((post.mock.calls[0] as [string])[0]).toMatch(/\/build\/drawing-solid$/);
+    });
+  });
+
   describe('a body whose picture shows more than a box', () => {
     const shell = { kind: 'shell', lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 2.5 };
     const cover = { corners: 'rounded', top: 'domed', topEdge: 'rounded', taper: 'slight', open: null };

@@ -26,6 +26,21 @@ export interface OuterForm {
   open: "bottom" | "top" | null;
 }
 
+/**
+ * How a part is put together, as the file shows it (backend part-sketch.ts): boxes and cylinders joined into one body ("add") and
+ * cut out of it ("cut"), each by the two corners of the space it takes. The numbers are in the reader's own units (a picture gives
+ * proportions, never sizes): the model that is built is fitted to the overall size the person or the drawing states.
+ */
+export interface SketchSolid {
+  op: "add" | "cut"; kind: "box" | "cylinder"; axis: "x" | "y" | "z";
+  lo: [number, number, number]; hi: [number, number, number];
+  /** The radius of a box's rounded upright edges, in the same units. */
+  corner: number;
+  /** What it is, in the reader's words: "boss", "corner hole". */
+  what: string;
+}
+export interface PartSketch { solids: SketchSolid[] }
+
 /** What the vision model read off a drawing (backend drawing-reading.ts). A value the drawing does not state is null. */
 export interface DrawingReading {
   isDrawing: boolean;
@@ -39,6 +54,8 @@ export interface DrawingReading {
   shape: DrawingShape | null;
   /** Absent in a reading kept from before it existed. */
   outerForm?: OuterForm | null;
+  /** How the part is put together, when that was made out. Absent in a reading kept from before it existed. */
+  sketch?: PartSketch | null;
   holes: DrawingHole[];
   tightestToleranceMm: number | null;
   surfaceFinishRaUm: number | null;
@@ -59,8 +76,8 @@ export interface DrawingSolid {
   holesPlaced: number;
   holesLeftOut: number;
   /**
-   * Set when the body was built from how the picture looks (rounded, domed, tapered) and not as a plain box: what was assumed for it
-   * (every radius, crown and angle), and what could not be built as asked.
+   * Set when the body was built from what the picture shows and not as a plain box (put together from the bodies and cuts that
+   * were seen, or rounded, domed and tapered as it looks): what was assumed for it, and what could not be built as asked.
    */
   form?: { assumptions: string[]; notes: string[] };
 }
@@ -110,6 +127,6 @@ export const drawingReadingsApi = {
   title: (body: { said: string; about: string }) =>
     spendingAi(apiClient.post<{ title: string; model: string }>("/intake-titles", body, { timeout: 40_000, retry: false })),
   /** POST /drawing-solids: the STEP of the solid a reading describes. */
-  solid: (body: { shape: DrawingShape; holes: DrawingHole[]; name: string; form?: OuterForm }) =>
+  solid: (body: { shape: DrawingShape; holes: DrawingHole[]; name: string; form?: OuterForm; sketch?: PartSketch }) =>
     apiClient.post<DrawingSolid>("/drawing-solids", body, { timeout: 90_000, retry: false }),
 };

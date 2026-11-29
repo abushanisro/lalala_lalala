@@ -44,7 +44,7 @@ export class PartModelService {
     const item = await this.bomItems.findOne(bomItemId, caller.userId, caller.token);
     // The model's file is named after the part number, as on the New page; a part with none is named by its name.
     const name = item.partNumber?.trim() ? item.partNumber : item.name;
-    const solid = await this.solids.build({ shape: recipe.shape, holes: recipe.holes, name, form: recipe.form });
+    const solid = await this.solids.build({ shape: recipe.shape, holes: recipe.holes, name, form: recipe.form, ...(recipe.sketch ? { sketch: recipe.sketch } : {}) });
     const step = Buffer.from(solid.stepBase64, 'base64');
     const projectId = await this.bomItems.getProjectIdForBOM(item.bomId, caller.token);
     const stored = await this.files.store(

@@ -16,6 +16,13 @@ The recipe is data, checked against this schema; nothing in it is executed as co
 single solid whose volume moved the way the stage should move it). A stage that fails is left out, or applied with a smaller value, and
 reported with the reason: the part is never lost to one stage. A hollow is made by building the same body smaller by the wall and
 cutting it out, as the kernel's own shelling fails on rounded and domed bodies.
+
+A machined part is not one body either: a flange with a boss on it, a bore through both, a hole at each corner and a channel underneath
+is none of the forms above, and its box holds several times its material. Such a part is given as `solids`: boxes and cylinders that are
+joined into one body ("add"), and boxes and cylinders cut out of it ("cut"), each by the corners of the space it takes inside the
+overall size (x along the length, y along the width, z up, from the lower corner of the envelope). A cylinder is the largest one that
+fits its space along its axis. The same rules hold: a body that does not touch the rest, a cut that removes nothing or would split the
+part, is left out and reported, and the others are built.
 """
 from __future__ import annotations
 
@@ -28,6 +35,9 @@ MAX_MM = 20_000.0
 MIN_MM = 0.5
 MAX_DRAFT_DEG = 10.0
 OPEN_PAST = 1.0     # the hollow runs this far past the open side, so the cut leaves a clean opening and not a skin
+MAX_SOLIDS = 40
+MIN_SIDE_MM = 0.05  # a body or a cut thinner than this is not built
+AXES = ("x", "y", "z")
 
 
 class Rounding(BaseModel):
@@ -42,6 +52,18 @@ class ShellStage(BaseModel):
     open: Literal["bottom", "top"] = "bottom"
 
 
+class Primitive(BaseModel):
+    """A box or a cylinder, joined to the part or cut out of it: the corners of the space it takes, from the envelope's lower corner."""
+    model_config = ConfigDict(extra="forbid")
+    op: Literal["add", "cut"]
+    kind: Literal["box", "cylinder"]
+    axis: Literal["x", "y", "z"] = "z"      # the axis of a cylinder; the four edges of a box that `corner_mm` rounds run along it
+    lo_mm: Tuple[float, float, float]
+    hi_mm: Tuple[float, float, float]
+    corner_mm: float = Field(default=0, ge=0, le=MAX_MM)
+    label: str = Field(default="", max_length=60)      # what it is, in a few words: said with a stage that is left out
+
+
 class PartProgram(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: Literal[1] = 1
@@ -51,6 +73,7 @@ class PartProgram(BaseModel):
     rounding: Rounding = Field(default_factory=Rounding)
     crown_mm: float = Field(default=0, ge=0, le=MAX_MM)
     shell: Optional[ShellStage] = None
+    solids: List[Primitive] = Field(default_factory=list, max_length=MAX_SOLIDS)
 
 
 Stage = Dict[str, str]
@@ -276,6 +299,159 @@ def _dome(x: float, y: float, z: float, crown: float, stages: Optional[List[Stag
     return z - radius, radius
 
 
+def _named(primitive: Primitive, index: int) -> str:
+    return primitive.label.strip() or f"{'Body' if primitive.op == 'add' else 'Cut'} {index + 1}"
+
+
+def _span(primitive: Primitive, envelope: Tuple[float, float, float]) -> Optional[Tuple[List[float], List[float]]]:
+    """The corners of the primitive, inside the envelope. None when nothing of it is left there."""
+    lo = [max(min(a, b), 0.0) for a, b in zip(primitive.lo_mm, primitive.hi_mm)]
+    hi = [min(max(a, b), side) for a, b, side in zip(primitive.lo_mm, primitive.hi_mm, envelope)]
+    return (lo, hi) if all(h - l >= MIN_SIDE_MM for l, h in zip(lo, hi)) else None
+
+
+def _primitive(primitive: Primitive, lo: List[float], hi: List[float]):
+    """The box, or the largest cylinder along its axis, between the two corners. A box's edges along its axis are rounded when asked."""
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+    from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    size = [h - l for l, h in zip(lo, hi)]
+    along = AXES.index(primitive.axis)
+    across = [i for i in range(3) if i != along]
+    if primitive.kind == "cylinder":
+        start = [(l + h) / 2 for l, h in zip(lo, hi)]
+        start[along] = lo[along]
+        direction = [0.0, 0.0, 0.0]
+        direction[along] = 1.0
+        return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*start), gp_Dir(*direction)), min(size[i] for i in across) / 2, size[along]).Shape()
+    box = BRepPrimAPI_MakeBox(gp_Pnt(*lo), *size).Shape()
+    radius = min(primitive.corner_mm, 0.49 * min(size[i] for i in across))
+    if radius > 0:
+        lengthwise = [edge for edge in _edges(box) if all(abs(_ends(edge)[0][i] - _ends(edge)[1][i]) < 1e-9 for i in across)]
+        rounded = _fillet(box, lengthwise, radius)
+        if rounded is not None:
+            return rounded
+    return box
+
+
+def _boolean(operation, a, b):
+    """The result of a boolean operation of the kernel, or None when it fails."""
+    try:
+        done = operation(a, b)
+        return done.Shape() if done.IsDone() else None
+    except Exception:
+        return None
+
+
+def _material_in(solid, tool) -> bool:
+    """True when the solid has material inside the tool."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Common
+
+    common = _boolean(BRepAlgoAPI_Common, solid, tool)
+    return common is None or _volume(common) > 1e-9 * max(_volume(tool), 1e-9)      # when it cannot be told, the end is left as it is
+
+
+def _opened(primitive: Primitive, lo: List[float], hi: List[float], solid) -> Tuple[List[float], List[float]]:
+    """
+    The corners of a cut, carried past every end beyond which the part has no material: a cut that ends exactly on a face of the part
+    leaves a skin or fails in the kernel, one that runs a little past it opens cleanly. An end with material beyond it (the floor of a
+    blind hole, the end of a pocket) stays where it is.
+    """
+    lo, hi = list(lo), list(hi)
+    ends = [AXES.index(primitive.axis)] if primitive.kind == "cylinder" else [0, 1, 2]
+    for axis in ends:
+        for upper in (False, True):
+            beyond_lo, beyond_hi = list(lo), list(hi)
+            if upper:
+                beyond_lo[axis], beyond_hi[axis] = hi[axis], hi[axis] + OPEN_PAST
+            else:
+                beyond_lo[axis], beyond_hi[axis] = lo[axis] - OPEN_PAST, lo[axis]
+            if not _material_in(solid, _primitive(primitive.model_copy(update={"corner_mm": 0.0}), beyond_lo, beyond_hi)):
+                if upper:
+                    hi[axis] += OPEN_PAST
+                else:
+                    lo[axis] -= OPEN_PAST
+    return lo, hi
+
+
+def _tidy(solid):
+    """The same solid with faces that lie in one surface merged (the seams the joins leave), when the kernel can do it soundly."""
+    try:
+        from OCC.Core.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+
+        unify = ShapeUpgrade_UnifySameDomain(solid, True, True, True)
+        unify.Build()
+        merged = unify.Shape()
+    except Exception:
+        return solid
+    return merged if _sound(merged) and abs(_volume(merged) - _volume(solid)) <= 1e-6 * _volume(solid) else solid
+
+
+def _composed(program: PartProgram) -> Tuple[object, List[Stage]]:
+    """The part put together from its bodies, with its cuts taken out, standing on z = 0 and centred on the z axis like every part here."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+    from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCC.Core.gp import gp_Trsf, gp_Vec
+
+    envelope = program.envelope_mm
+    stages: List[Stage] = []
+    solid = None
+    # The bodies are joined in the order given. One that touches nothing yet waits for the others: it may sit on a later one.
+    waiting = [(index, p) for index, p in enumerate(program.solids) if p.op == "add"]
+    if not waiting:
+        raise ValueError("A part put together from bodies needs at least one body to add.")
+    progress = True
+    while waiting and progress:
+        progress = False
+        for index, primitive in list(waiting):
+            span = _span(primitive, envelope)
+            if span is None:
+                _report(stages, f"add:{index}", "left_out", f"{_named(primitive, index)} has no size inside the part.")
+                waiting.remove((index, primitive))
+                continue
+            body = _primitive(primitive, *span)
+            joined = body if solid is None else _boolean(BRepAlgoAPI_Fuse, solid, body)
+            if joined is not None and _sound(joined) and (solid is None or _volume(joined) >= _volume(solid) - 1e-9):
+                solid, progress = joined, True
+                _report(stages, f"add:{index}", "applied")
+                waiting.remove((index, primitive))
+    for index, primitive in waiting:
+        _report(stages, f"add:{index}", "left_out", f"{_named(primitive, index)} does not touch the rest of the part.")
+    if solid is None:
+        raise ValueError("None of the bodies of the part could be built.")
+    solid = _tidy(solid)
+
+    for index, primitive in enumerate(program.solids):
+        if primitive.op != "cut":
+            continue
+        span = _span(primitive, envelope)
+        if span is None:
+            _report(stages, f"cut:{index}", "left_out", f"{_named(primitive, index)} has no size inside the part.")
+            continue
+        tool = _primitive(primitive, *_opened(primitive, span[0], span[1], solid))
+        cut = _boolean(BRepAlgoAPI_Cut, solid, tool)
+        before = _volume(solid)
+        if cut is None or not _sound(cut):
+            _report(stages, f"cut:{index}", "left_out", f"{_named(primitive, index)} would cut the part in two, or could not be cut.")
+        elif _volume(cut) >= before * (1 - 1e-9):
+            _report(stages, f"cut:{index}", "left_out", f"{_named(primitive, index)} removes nothing: there is no material where it is.")
+        elif _volume(cut) < 0.02 * before:
+            _report(stages, f"cut:{index}", "left_out", f"{_named(primitive, index)} would remove the part.")
+        else:
+            solid = cut
+            _report(stages, f"cut:{index}", "applied")
+
+    size = extents(solid)
+    if any(abs(got - side) > max(0.01, 1e-4 * side) for got, side in zip(size, envelope)):
+        _report(stages, "envelope", "adjusted", f"The bodies fill {size[0]:g} x {size[1]:g} x {size[2]:g} mm of the overall {envelope[0]:g} x {envelope[1]:g} x {envelope[2]:g} mm.")
+    move = gp_Trsf()
+    move.SetTranslation(gp_Vec(-envelope[0] / 2, -envelope[1] / 2, 0.0))
+    solid = BRepBuilderAPI_Transform(solid, move, True).Shape()
+    if not _sound(solid):
+        raise ValueError("The part could not be built as one valid solid.")
+    return solid, stages
+
+
 def build(program: PartProgram) -> Tuple[object, List[Stage]]:
     """The solid, and what became of each stage."""
     from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
@@ -283,6 +459,10 @@ def build(program: PartProgram) -> Tuple[object, List[Stage]]:
     x, y, z = program.envelope_mm
     if not all(MIN_MM <= side <= MAX_MM for side in (x, y, z)):
         raise ValueError(f"Each side of the overall size is between {MIN_MM:g} and {MAX_MM:g} mm.")
+    if program.solids:
+        if program.shell is not None or program.crown_mm > 0 or program.draft_deg > 0 or program.rounding.vertical_mm > 0 or program.rounding.top_mm > 0:
+            raise ValueError("A part put together from bodies takes no draft, rounding, domed top or hollow of the whole body.")
+        return _composed(program)
     stages: List[Stage] = []
     _report(stages, "base", "applied")
     solid, used = _body(x, y, 0.0, z, program.draft_deg, program.rounding.vertical_mm, program.rounding.top_mm, _dome(x, y, z, program.crown_mm, stages), stages)

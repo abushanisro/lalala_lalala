@@ -10,7 +10,7 @@ import {
   type Answer, type Entry,
 } from "./conversation";
 import { intakeChats, intakeDraft } from "./draft";
-import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, shapeSummary, sketchProportions, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeEvent, IntakeResult, StepState } from "./run";
 
@@ -170,7 +170,9 @@ async function advance(deps: BuildDeps): Promise<void> {
       if (stops !== mine) return;
     }
     if (need.kind === "size" && part) {
-      suggested = await suggestSize(deps, part, read?.reason ?? "");
+      // The proportions that were seen go with what was seen: a suggested size then has the shape the model will be built in.
+      const proportions = part.sketch ? sketchProportions(part.sketch) : "";
+      suggested = await suggestSize(deps, part, `${read?.reason ?? ""}${proportions ? ` Its overall proportions as seen (length : width : height) are about ${proportions}.` : ""}`.trim());
       if (stops !== mine) return;
     }
     if (need.kind === "volume" || need.kind === "life") {

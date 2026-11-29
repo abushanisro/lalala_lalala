@@ -1,6 +1,6 @@
 // The intake box's plan: what each dropped file is, what a drawing reading becomes as a part to create, and what is still missing
 // before the project can be created. Pure: the box renders this and lib/intake/run.ts carries it out.
-import type { DrawingHole, DrawingReading, DrawingShape, OuterForm, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { DrawingHole, DrawingReading, DrawingShape, OuterForm, PartSketch, ProcessFamily } from "@/lib/api/drawing-readings";
 
 export type IntakeFileKind = "drawing" | "cad";
 
@@ -43,6 +43,8 @@ export interface PlanPart {
   shape: DrawingShape | null;
   /** How the body's outside looks in the picture: a block or a shell is then built rounded, domed or tapered, not as a plain box. */
   form?: OuterForm | null;
+  /** How the part is put together, as the file shows it: the model is then built from those bodies and cuts, not as a plain block. */
+  sketch?: PartSketch | null;
   /** True when the overall size is one of the typical sizes that were suggested, chosen by the person: it was not measured or stated. */
   sizeAssumed?: boolean;
   holes: DrawingHole[];
@@ -51,6 +53,25 @@ export interface PlanPart {
 }
 
 const num = (v: number): string => String(Math.round(v * 100) / 100);
+
+/** "flange plate, boss, bore, 4 × corner hole, underside channel": what a sketch is made of, in the reader's words, equal things counted. */
+export function sketchWords(sketch: PartSketch): string {
+  const counts = new Map<string, number>();
+  for (const solid of sketch.solids) {
+    const name = solid.what.toLowerCase() || (solid.op === "add" ? (solid.kind === "box" ? "block" : "round body") : solid.kind === "box" ? "recess" : "hole");
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].map(([name, count]) => (count > 1 ? `${count} × ${name}` : name)).join(", ");
+}
+
+/** "100 : 62 : 34": the overall proportions of a sketch, the longest side as 100, largest first. Empty when it has no size. */
+export function sketchProportions(sketch: PartSketch): string {
+  const bodies = sketch.solids.filter(solid => solid.op === "add");
+  const sides = [0, 1, 2].map(axis => Math.max(0, ...bodies.map(solid => solid.hi[axis] ?? 0)) - Math.min(...bodies.map(solid => solid.lo[axis] ?? 0), Infinity));
+  const longest = Math.max(...sides);
+  if (bodies.length === 0 || !(longest > 0) || sides.some(side => !(side > 0))) return "";
+  return sides.sort((a, b) => b - a).map(side => String(Math.round((100 * side) / longest))).join(" : ");
+}
 
 /** "Block 120 × 60 × 12 mm, 6 holes": what the model will be built as. */
 export function shapeSummary(shape: DrawingShape | null, holes: readonly DrawingHole[]): string {
@@ -124,6 +145,7 @@ export function planPart(file: string, reading: DrawingReading, groups: readonly
     processReason: reading.process?.reason ?? null,
     shape: reading.shape,
     ...(reading.outerForm ? { form: reading.outerForm } : {}),
+    ...(reading.sketch ? { sketch: reading.sketch } : {}),
     holes: reading.holes,
     unsure: reading.unsure,
   };

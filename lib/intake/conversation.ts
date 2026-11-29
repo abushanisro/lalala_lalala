@@ -4,7 +4,7 @@
 import type { TurnCostChange, TurnCostRowChange, TurnCostTotals } from "@/lib/api/cost-studio-turns";
 import type { DrawingReading, DrawingShape, IntakeBrief, IntakePick, ProcessFamily } from "@/lib/api/drawing-readings";
 
-import { gradeFor, processGroupFor, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { gradeFor, processGroupFor, shapeSummary, sketchWords, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeResult, StepState } from "./run";
 
@@ -341,6 +341,8 @@ export function narrative(reading: DrawingReading, file: string): string {
   const made = reading.process ? ` ${reading.process.reason}` : "";
   const material = reading.material ? ` Material on the drawing: ${reading.material}.` : " It names no material.";
   const size = reading.shape ? ` Overall: ${shapeSummary(reading.shape, reading.holes)}.` : " It gives no overall size.";
+  // What the 3D model will be put together from, so the person sees it was seen before a cost stands on it.
+  const seen = reading.sketch ? ` Seen in it: ${sketchWords(reading.sketch)}. The 3D model is put together from these, in proportion to the overall size.` : "";
   const unsure = reading.unsure.length > 0 ? ` Not clear to me: ${reading.unsure.join(" ")}` : "";
-  return `${what}${made}${material}${size}${unsure}`;
+  return `${what}${made}${material}${size}${seen}${unsure}`;
 }

@@ -166,7 +166,41 @@ def lid() -> Dict[str, Any]:
     }
 
 
-REFERENCES: Dict[str, Callable[[], Dict[str, Any]]] = {"mirror_cap": mirror_cap, "tray": tray, "rounded_block": rounded_block, "lid": lid}
+def _cylinder(x: float, y: float, z0: float, z1: float, diameter: float) -> Any:
+    """An upright cylinder on the point x, y, from z0 to z1."""
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCylinder  # type: ignore
+    from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt  # type: ignore
+
+    return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, y, z0), gp_Dir(0, 0, 1)), diameter / 2, z1 - z0).Shape()
+
+
+def flange_boss() -> Dict[str, Any]:
+    """
+    A machined flange with a boss, 120 x 80 x 40: a plate 10 mm thick with its corners rounded at 8 mm, a boss of 40 mm diameter on
+    its middle up to the full height, an 18 mm bore through both, an 8 mm hole at each corner of the plate, and a channel 30 mm wide
+    and 4 mm deep across the underside. A part of this kind is none of the plain forms: the block around it holds four times its material.
+    """
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Fuse  # type: ignore
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox  # type: ignore
+    from OCC.Core.gp import gp_Pnt  # type: ignore
+
+    plate = _filleted(_box(120.0, 80.0, 0.0, 10.0), 8.0, _upright)
+    joined = BRepAlgoAPI_Fuse(plate, _cylinder(0.0, 0.0, 10.0, 40.0, 40.0))
+    if not joined.IsDone():
+        raise ValueError("the reference boss could not be joined to its plate")
+    body = _cut(joined.Shape(), _cylinder(0.0, 0.0, -1.0, 41.0, 18.0))
+    for x in (-46.0, 46.0):
+        for y in (-26.0, 26.0):
+            body = _cut(body, _cylinder(x, y, -1.0, 11.0, 8.0))
+    body = _cut(body, BRepPrimAPI_MakeBox(gp_Pnt(-15.0, -41.0, -1.0), 30.0, 82.0, 5.0).Shape())
+    return {
+        "name": "flange with a boss", "part": body, "outer": body,
+        "shape": {"kind": "block", "lengthMm": 120, "widthMm": 80, "heightMm": 40},
+        "look": None,
+    }
+
+
+REFERENCES: Dict[str, Callable[[], Dict[str, Any]]] = {"mirror_cap": mirror_cap, "tray": tray, "rounded_block": rounded_block, "lid": lid, "flange_boss": flange_boss}
 
 
 def plain_program(shape: Dict[str, Any], look: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
