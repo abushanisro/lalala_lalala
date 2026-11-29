@@ -97,6 +97,8 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       model = stepFile(solid);
       // A body built from how the picture looks: what was assumed for it is said, as none of it was measured.
       if (solid.form) note = ` Built as the picture shows it, with these assumed: ${[...solid.form.assumptions, ...solid.form.notes].join(" ")}`;
+      // A size chosen from the suggested typical ones was not measured: the cost stands on it, so it is said.
+      if (part.sizeAssumed) note = ` Its overall size is a typical one chosen from the suggestions, not a measured one.${note}`;
       if (solid.holesLeftOut > 0) note += ` ${solid.holesLeftOut} ${solid.holesLeftOut === 1 ? "hole does" : "holes do"} not fit the model and ${solid.holesLeftOut === 1 ? "is" : "are"} not in the cost.`;
     }
     if (drawing || model) {

@@ -556,7 +556,7 @@ function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'ques
         })}
         <div className={`${ROW} items-center py-1.5 focus-within:border-primary ${typed ? 'border-primary bg-primary/5' : 'border-transparent'}`}>
           <span aria-hidden className={`${MARK} mt-0 ${typed ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`}><Pencil className="h-3 w-3" /></span>
-          <Input value={own} aria-label="Your own answer" placeholder={question.choices.length > 0 ? 'Something else: type to search, or write your own' : 'Type your answer'}
+          <Input value={own} aria-label="Your own answer" placeholder={question.choices.length > 0 ? 'Something else: type to search, or write your own' : question.options.length > 0 ? 'Something else: type your own' : 'Type your answer'}
             className="h-8 border-none bg-transparent px-0 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
             onChange={event => { setOwn(event.target.value); setChosen(null); }} />
         </div>

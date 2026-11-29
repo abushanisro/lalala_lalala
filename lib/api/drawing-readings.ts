@@ -82,7 +82,7 @@ export const NO_BRIEF: IntakeBrief = { annualVolume: null, productionLifeYears: 
 
 /** What a pick is asked for: a part's likely process, material grades, wall thickness, yearly quantity or production life, or the listed answer a person's own words mean. */
 export type IntakePickRequest =
-  | { purpose: "process" | "material" | "wall" | "volume" | "life"; choices: string[]; part: { name: string; processGroup: string; materialRead: string; seen: string; note: string; size?: string } }
+  | { purpose: "process" | "material" | "wall" | "volume" | "life" | "size"; choices: string[]; part: { name: string; processGroup: string; materialRead: string; seen: string; note: string; size?: string } }
   | { purpose: "answer"; choices: string[]; question: string; said: string };
 
 export const drawingReadingsApi = {

@@ -43,6 +43,8 @@ export interface PlanPart {
   shape: DrawingShape | null;
   /** How the body's outside looks in the picture: a block or a shell is then built rounded, domed or tapered, not as a plain box. */
   form?: OuterForm | null;
+  /** True when the overall size is one of the typical sizes that were suggested, chosen by the person: it was not measured or stated. */
+  sizeAssumed?: boolean;
   holes: DrawingHole[];
   /** What the reader could not read clearly, in its own words. */
   unsure: string[];
