@@ -97,6 +97,7 @@ org:viewer      GET /api/v1/bom-items/:id/file-url/dxf  BOMItemsController.getDx
 org:viewer      GET /api/v1/bom-items/:id/fill-simulation-inputs  BomItemFillSimulationController.inputs
 org:viewer      GET /api/v1/bom-items/:id/forging-dfm  BOMItemsController.getForgingDfm
 org:viewer      GET /api/v1/bom-items/:id/gdt-analysis  BOMItemsController.getGdtAnalysis
+org:viewer      GET /api/v1/bom-items/:id/look-models/latest  LookModelsController.latest
 org:viewer      GET /api/v1/bom-items/:id/machining-dfm  BOMItemsController.getMachiningDfm
 org:viewer      GET /api/v1/bom-items/:id/machining-need  BOMItemsController.getMachiningNeed
 org:viewer      GET /api/v1/bom-items/:id/manufacturing-implications  BOMItemsController.getManufacturingImplications
@@ -310,6 +311,7 @@ org:member      POST /api/v1/bom-items/:id/custom-route-applications  BOMItemsCo
 org:member      POST /api/v1/bom-items/:id/drawing-analyses  BOMItemsController.analyzeDrawing
 org:member      POST /api/v1/bom-items/:id/files  BOMItemsController.uploadFiles
 org:member      POST /api/v1/bom-items/:id/fill-simulations  BomItemFillSimulationController.run
+org:member      POST /api/v1/bom-items/:id/look-models  LookModelsController.make
 org:member      POST /api/v1/bom-items/:id/machine-override  BOMItemsController.setMachineOverride
 org:member      POST /api/v1/bom-items/:id/machining-allowances  BOMItemsController.decideMachiningAllowance
 org:member      POST /api/v1/bom-items/:id/machining-calculator-inputs  BOMItemsController.resolveMachiningCalculatorInputs

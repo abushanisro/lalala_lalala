@@ -1,0 +1,8 @@
+# The look engine's own service. The model a worker runs brings its own packages (README.md: "The model").
+fastapi==0.165.0
+starlette==1.10.0
+uvicorn[standard]==0.34.0
+# Every picture the engine receives is parsed by it (FastAPI's File/UploadFile).
+python-multipart==0.0.34
+pillow>=11,<14
+numpy>=2,<3

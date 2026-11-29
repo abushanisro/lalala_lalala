@@ -23,6 +23,10 @@ export const AUDIT_ACTIONS = {
   // inputs of a part's cost were changed from the chat beside it, or such a change was undone (modules/cost-studio); fields are names only
   'cost_studio.change_applied': ['checkpointId', 'revision', 'fields', 'reason'],
   'cost_studio.checkpoint_restored': ['checkpointId', 'revision', 'forced'],
+  // a part's 3D look was asked of the image-to-3D generator, its mesh was stored, or no mesh came of it (modules/look-models)
+  'look_model.requested': ['lookId', 'provider', 'model', 'again'],
+  'look_model.ready': ['lookId', 'provider', 'model', 'sizeBytes'],
+  'look_model.failed': ['lookId', 'provider', 'reason'],
   // an engineer set (or released) one field of a stored calculator for one part; the reason is the engineer's own words
   'calculator_field_override.set': ['calculator', 'field', 'value', 'reason', 'previousValue'],
   'calculator_field_override.cleared': ['calculator', 'field', 'previousValue', 'previousReason'],

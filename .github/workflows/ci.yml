@@ -155,6 +155,27 @@ jobs:
         working-directory: cad-engine
         run: python -m pytest -q -p no:cacheprovider pcb/tests
 
+  # The look engine's own service (look-engine/): its queue, its HTTP routes and its GLB writer, in plain Python with a stand-in
+  # generator. No model is loaded, so it runs in seconds.
+  look-engine:
+    name: Look engine (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r look-engine/requirements-dev.txt
+
+      - name: Service tests
+        working-directory: look-engine
+        run: python -m pytest -q -p no:cacheprovider test
+
   sql:
     name: Database migrations (SQL tests)
     runs-on: ubuntu-latest
