@@ -818,12 +818,6 @@ function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[];
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Quantity</dt><dd className="tabular-nums text-foreground">{part.quantity}</dd></div>
         {part.processReason && <div className="flex gap-2 sm:col-span-2"><dt className="shrink-0 text-muted-foreground">Why this process</dt><dd className="text-foreground">{part.processReason}</dd></div>}
       </dl>
-      {part.unsure.length > 0 && (
-        <details className="rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm">
-          <summary className="cursor-pointer font-medium text-foreground">{part.unsure.length} {part.unsure.length === 1 ? 'thing' : 'things'} the reader was not sure of</summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">{part.unsure.map(u => <li key={u}>{u}</li>)}</ul>
-        </details>
-      )}
       <p className={`text-sm ${cost.ok ? 'text-success' : 'text-muted-foreground'}`}>
         {cost.ok ? 'Will be costed from a model built from the drawing (approximate).' : cost.why}
       </p>

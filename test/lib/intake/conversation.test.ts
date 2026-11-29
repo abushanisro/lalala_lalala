@@ -307,6 +307,18 @@ describe("what the person's own words state", () => {
     expect(stated.taken).toEqual(["made in India", "50,000 a year", "made for 5 years"]);
   });
 
+  it("takes how the person says the part is made over what the picture suggests, and does not ask the process", () => {
+    const seen = plan([part({ processGroup: "Sand Casting", processReason: "The form is typical of a cast body." })]);
+    const stated = withBrief(seen, { ...NO_BRIEF, process: "machining" }, LISTS.locations, LISTS.groups);
+    expect(stated.plan.parts[0]).toMatchObject({ processGroup: "Machining", processReason: "You wrote how it is made: Machining." });
+    expect(stated.taken).toEqual(["made by Machining"]);
+    expect(nextNeed(withBrief(plan([part({ processGroup: null })]), { ...NO_BRIEF, process: "machining" }, LISTS.locations, LISTS.groups).plan, [])?.kind).not.toBe("process");
+    // A way of making it that the platform has no group for is not taken, and a brief kept from before it was read states none.
+    expect(withBrief(seen, { ...NO_BRIEF, process: "forging" }, LISTS.locations, ["Machining"]).plan).toEqual(seen);
+    const { process: _process, ...old } = NO_BRIEF;
+    expect(withBrief(seen, old, LISTS.locations, LISTS.groups)).toEqual({ plan: seen, taken: [] });
+  });
+
   it("leaves the plan as it is when nothing is stated, and takes no place the parts cannot be made in", () => {
     const empty = plan([part()]);
     expect(withBrief(empty, NO_BRIEF, LISTS.locations)).toEqual({ plan: empty, taken: [] });

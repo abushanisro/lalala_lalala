@@ -275,12 +275,16 @@ const yearsSaid = (years: number): string => `${years} ${years === 1 ? "year" : 
  * The plan with what the person's own words state about the whole job (where it is made, how many a year, for how many years), and
  * each thing taken, in words. What is stated is not asked for again. A place is taken only when it is one the parts can be made in.
  */
-export function withBrief(plan: IntakePlan, brief: IntakeBrief, locations: readonly string[]): { plan: IntakePlan; taken: string[] } {
+export function withBrief(plan: IntakePlan, brief: IntakeBrief, locations: readonly string[], groups: readonly string[] = []): { plan: IntakePlan; taken: string[] } {
   const location = brief.location !== null && locations.includes(brief.location) ? brief.location : null;
   const { annualVolume, productionLifeYears } = brief;
+  // How the person says the part is made rules over what the picture suggests: they know how their part is made. It is not asked.
+  const processGroup = brief.process ? processGroupFor(brief.process, groups) : null;
+  const parts = processGroup ? plan.parts.map(part => ({ ...part, processGroup, processReason: `You wrote how it is made: ${processGroup}.` })) : plan.parts;
   return {
-    plan: { ...plan, ...(location ? { location } : {}), ...(annualVolume !== null ? { annualVolume } : {}), ...(productionLifeYears !== null ? { productionLifeYears } : {}) },
+    plan: { ...plan, parts, ...(location ? { location } : {}), ...(annualVolume !== null ? { annualVolume } : {}), ...(productionLifeYears !== null ? { productionLifeYears } : {}) },
     taken: [
+      ...(processGroup && plan.parts.length > 0 ? [`made by ${processGroup}`] : []),
       ...(location ? [`made in ${location}`] : []),
       ...(annualVolume !== null ? [`${annualVolume.toLocaleString("en-US")} a year`] : []),
       ...(productionLifeYears !== null ? [`made for ${yearsSaid(productionLifeYears)}`] : []),

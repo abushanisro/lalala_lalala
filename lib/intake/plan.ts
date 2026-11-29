@@ -127,8 +127,14 @@ export function namedAfter(plan: IntakePlan, title: string | null): IntakePlan {
   return {
     ...plan,
     projectName: stems.includes(plan.projectName) ? name : plan.projectName,
-    parts: plan.parts.map(p => (p === only ? { ...p, name } : p)),
+    // A part number that is only the name a picture was pasted or photographed under is not a part number: the part's name stands in.
+    parts: plan.parts.map(p => (p === only ? { ...p, name, ...(p.partNumber === stemOf(p.file) && namelessFile(p.partNumber) ? { partNumber: name } : {}) } : p)),
   };
+}
+
+/** True for a file name that says nothing of the part: a pasted, photographed or scanned picture ("Pasted image 1", "IMG_2041", "image copy 2"). */
+export function namelessFile(stem: string): boolean {
+  return /^(pasted[ _-]?image|image|img|screenshot|screen[ _-]?shot|photo|picture|scan|untitled|whatsapp[ _-]?image|dsc|pxl)([ _.()-]*(copy|at|\d+))*[ _.()-]*$/i.test(stem.trim());
 }
 
 export function planPart(file: string, reading: DrawingReading, groups: readonly string[]): PlanPart | null {
