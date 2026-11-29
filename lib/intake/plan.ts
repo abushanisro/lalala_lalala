@@ -132,9 +132,16 @@ export function namedAfter(plan: IntakePlan, title: string | null): IntakePlan {
   };
 }
 
+/**
+ * A camera's, a phone's or a clipboard's name for a picture, then only separators, digits, "copy" and "at" after it. Each of those
+ * starts with its own character, so the tail is matched in one pass: the pattern this replaced nested a run of digits inside a
+ * repeated group, and a name of many digits followed by a letter took time doubling with each digit.
+ */
+const NAMELESS_FILE = /^(?:pasted[ _-]?image|image|img|screenshot|screen[ _-]?shot|photo|picture|scan|untitled|whatsapp[ _-]?image|dsc|pxl)(?:[ _.()\d-]|copy|at)*$/i;
+
 /** True for a file name that says nothing of the part: a pasted, photographed or scanned picture ("Pasted image 1", "IMG_2041", "image copy 2"). */
 export function namelessFile(stem: string): boolean {
-  return /^(pasted[ _-]?image|image|img|screenshot|screen[ _-]?shot|photo|picture|scan|untitled|whatsapp[ _-]?image|dsc|pxl)([ _.()-]*(copy|at|\d+))*[ _.()-]*$/i.test(stem.trim());
+  return NAMELESS_FILE.test(stem.trim());
 }
 
 export function planPart(file: string, reading: DrawingReading, groups: readonly string[]): PlanPart | null {

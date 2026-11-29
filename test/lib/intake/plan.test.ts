@@ -162,6 +162,13 @@ describe("namedAfter", () => {
     for (const stem of ["BRKT-100", "flange", "mirror cover", "housing rev2", "imager bracket", "A123"]) expect({ stem, nameless: namelessFile(stem) }).toEqual({ stem, nameless: false });
   });
 
+  it("tells a long name of digits followed by a letter in linear time (CodeQL alert 36)", () => {
+    const start = performance.now();
+    expect(namelessFile(`image${"1".repeat(50_000)}x`)).toBe(false);
+    expect(namelessFile(`image${"1".repeat(50_000)}`)).toBe(true);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it("leaves a name the person or the drawing gave", () => {
     const given = plan("Pump frame brackets", [part("a.png", "MOUNTING BRACKET")]);
     expect(namedAfter(given, "Pump Bracket")).toEqual(given);
