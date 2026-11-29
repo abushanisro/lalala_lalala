@@ -1,0 +1,138 @@
+{
+  "mirror_cap": {
+    "shape": {
+      "kind": "shell",
+      "lengthMm": 250,
+      "widthMm": 120,
+      "heightMm": 90,
+      "wallMm": 2.5
+    },
+    "look": {
+      "corners": "very_rounded",
+      "top": "domed",
+      "topEdge": "rounded",
+      "taper": "strong",
+      "open": "bottom"
+    },
+    "program": {
+      "version": 1,
+      "envelope_mm": [
+        250,
+        120,
+        90
+      ],
+      "base": "box",
+      "draft_deg": 5,
+      "rounding": {
+        "vertical_mm": 36,
+        "top_mm": 14.4
+      },
+      "crown_mm": 13.5,
+      "shell": {
+        "wall_mm": 2.5,
+        "open": "bottom"
+      }
+    }
+  },
+  "tray": {
+    "shape": {
+      "kind": "shell",
+      "lengthMm": 300,
+      "widthMm": 200,
+      "heightMm": 60,
+      "wallMm": 3
+    },
+    "look": {
+      "corners": "rounded",
+      "top": "flat",
+      "topEdge": "sharp",
+      "taper": "slight",
+      "open": "top"
+    },
+    "program": {
+      "version": 1,
+      "envelope_mm": [
+        300,
+        200,
+        60
+      ],
+      "base": "box",
+      "draft_deg": 2,
+      "rounding": {
+        "vertical_mm": 24,
+        "top_mm": 0
+      },
+      "crown_mm": 0,
+      "shell": {
+        "wall_mm": 3,
+        "open": "top"
+      }
+    }
+  },
+  "rounded_block": {
+    "shape": {
+      "kind": "block",
+      "lengthMm": 120,
+      "widthMm": 60,
+      "heightMm": 30
+    },
+    "look": {
+      "corners": "rounded",
+      "top": "flat",
+      "topEdge": "rounded",
+      "taper": "none",
+      "open": null
+    },
+    "program": {
+      "version": 1,
+      "envelope_mm": [
+        120,
+        60,
+        30
+      ],
+      "base": "box",
+      "draft_deg": 0,
+      "rounding": {
+        "vertical_mm": 7.2,
+        "top_mm": 2.9
+      },
+      "crown_mm": 0,
+      "shell": null
+    }
+  },
+  "lid": {
+    "shape": {
+      "kind": "shell",
+      "lengthMm": 180,
+      "widthMm": 120,
+      "heightMm": 40,
+      "wallMm": 2
+    },
+    "look": {
+      "corners": "rounded",
+      "top": "flat",
+      "topEdge": "rounded",
+      "taper": "none",
+      "open": "bottom"
+    },
+    "program": {
+      "version": 1,
+      "envelope_mm": [
+        180,
+        120,
+        40
+      ],
+      "base": "box",
+      "draft_deg": 0,
+      "rounding": {
+        "vertical_mm": 14.4,
+        "top_mm": 5.8
+      },
+      "crown_mm": 0,
+      "shell": {
+        "wall_mm": 2,
+        "open": "bottom"
+      }
+    }
+  }
+}
