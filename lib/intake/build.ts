@@ -73,11 +73,17 @@ export function stopBuild(): void {
  * Names the open chat in two words, once, from what was first sent in it and what was read: the list then shows that instead of
  * the first line typed. A help, asked for beside the build and never waited for: with no name the chat keeps its first line.
  */
-function nameChat(title: BuildDeps["title"], said: string, about: string): void {
+function nameChat(title: BuildDeps["title"], said: string, about: string): Promise<string | null> {
   const chat = intakeChats.openId();
-  if (!chat || intakeChats.get().some(c => c.id === chat && c.named)) return;
-  void title(said, about).then(name => intakeChats.rename(chat, name)).catch(() => undefined);
+  const listed = chat ? intakeChats.get().find(c => c.id === chat) : undefined;
+  if (listed?.named) return Promise.resolve(listed.title);
+  return title(said, about).then(name => {
+    if (chat) void intakeChats.rename(chat, name);
+    return name.trim() || null;
+  }).catch(() => null);
 }
+/** The longest the build waits for the chat's name before it asks about a part that a picture left nameless. */
+const NAME_WAIT_MS = 8000;
 
 /**
  * Build: the person's message goes into the conversation, each drawing is read, what their words already state is taken, and the
@@ -109,7 +115,7 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
     }
   }
   const cadFiles = files.filter(f => intakeFileKind(f.name) === "cad").map(f => f.name);
-  nameChat(deps.title, note.trim(), told.length > 0 ? told.join(" ") : files.map(f => f.name).join(", "));
+  const naming = nameChat(deps.title, note.trim(), told.length > 0 ? told.join(" ") : files.map(f => f.name).join(", "));
   if (parts.length === 0 && cadFiles.length === 0) {
     say("Nothing here can be made into a part, so nothing was created.");
     intakeDraft.setWorking(false);
@@ -124,12 +130,16 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
     if (stops !== mine) return;
     dropStep(key);
   }
+  // A part its picture left nameless ("Pasted image 1") is called what the chat is called, before anything is asked about it.
+  const called = await Promise.race([naming, new Promise<null>(resolve => { setTimeout(() => { resolve(null); }, NAME_WAIT_MS); })]);
+  if (stops !== mine) return;
   const firstLine = note.trim().split("\n")[0] ?? "";
-  const { plan, taken } = withBrief({
-    projectName: firstLine.length > 0 && firstLine.length <= 60 ? firstLine : parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "",
+  const { plan, taken } = withBrief(namedAfter({
+    // A short first line names the project, as the person wrote it. A question is not a name: the part's name stands in.
+    projectName: firstLine.length > 0 && firstLine.length <= 60 && !firstLine.includes("?") ? firstLine : parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "",
     bomName: parts.length > 0 ? "Parts from drawings" : "Imported parts",
     location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
-  }, stated, deps.locations);
+  }, called), stated, deps.locations, deps.groups);
   if (taken.length > 0) say(`From what you wrote: ${taken.join(", ")}.`);
   intakeDraft.setBuild({ plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}) });
   await advance(deps);
@@ -363,7 +373,7 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
 export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File) => Promise<{ answer: string; lookups: string[] }>, title?: BuildDeps["title"]): Promise<void> {
   const run = newId(), mine = stops;
   push({ kind: "user", id: run, text: question, files: drawing ? [drawing] : [], via: "ask" });
-  if (title) nameChat(title, question, drawing ? drawing.name : "");
+  if (title) void nameChat(title, question, drawing ? drawing.name : "");
   intakeDraft.setNote("");
   intakeDraft.setWorking(true);
   const key = `ask:${run}`;

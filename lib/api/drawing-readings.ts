@@ -94,8 +94,12 @@ export interface IntakePick { choice: string; why: string }
  * What the person's own words already state that a cost needs (backend intake-brief.ts): each value only when stated, else null.
  * `location` is one of the places sent; `sizeMm` is length, width and height, the largest first.
  */
-export interface IntakeBrief { annualVolume: number | null; productionLifeYears: number | null; location: string | null; wallMm: number | null; sizeMm: [number, number, number] | null }
-export const NO_BRIEF: IntakeBrief = { annualVolume: null, productionLifeYears: null, location: null, wallMm: null, sizeMm: null };
+export interface IntakeBrief {
+  annualVolume: number | null; productionLifeYears: number | null; location: string | null; wallMm: number | null; sizeMm: [number, number, number] | null;
+  /** How the part is made, when the person's own words say so. Absent in a brief kept from before it was read. */
+  process?: Exclude<ProcessFamily, "other"> | null;
+}
+export const NO_BRIEF: IntakeBrief = { annualVolume: null, productionLifeYears: null, location: null, wallMm: null, sizeMm: null, process: null };
 
 /** What a pick is asked for: a part's likely process, material grades, wall thickness, yearly quantity or production life, or the listed answer a person's own words mean. */
 export type IntakePickRequest =

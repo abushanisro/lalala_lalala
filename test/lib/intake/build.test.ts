@@ -167,6 +167,39 @@ describe("a build as a conversation", () => {
     expect(intakeDraft.get().build?.plan.parts[0]?.shape).toEqual({ kind: "shell", lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 2.5 });
   });
 
+  it("calls a part its picture left nameless what the chat is called, before it asks about it, and takes the process the person states", async () => {
+    const asked: IntakePickRequest[] = [];
+    const { all } = deps({
+      pick: request => { asked.push(request); return Promise.resolve([]); },
+      title: () => Promise.resolve("Gearbox Housing"),
+      brief: () => Promise.resolve({ ...NO_BRIEF, process: "machining" }),
+      read: () => Promise.resolve({ ...photo, partName: null, process: { family: "casting", reason: "The form is typical of a cast body." } }),
+    });
+    await startBuild("What will be the should cost for this part, and it's made up of machining?", [file("Pasted image 1.png")], all);
+    const made = intakeDraft.get().build?.plan;
+    expect(made).toMatchObject({ projectName: "Gearbox Housing", parts: [{ name: "Gearbox Housing", partNumber: "Gearbox Housing", processGroup: "Machining", processReason: "You wrote how it is made: Machining." }] });
+    expect(thread().some(entry => entry.kind === "say" && entry.text === "From what you wrote: made by Machining.")).toBe(true);
+    // The process is not asked: the first question is the size, of the part by its name.
+    expect(openQuestion().question).toMatchObject({ need: { kind: "size" }, text: "What is the overall size of Gearbox Housing?" });
+    expect(asked.some(request => request.purpose === "process")).toBe(false);
+    expect(asked.find(request => request.purpose === "size")).toMatchObject({ part: { name: "Gearbox Housing", processGroup: "Machining" } });
+  });
+
+  it("names the project by a short first line the person wrote, but not by a question", async () => {
+    const { all } = deps({ title: () => Promise.resolve("Gearbox Housing"), read: () => Promise.resolve({ ...photo, partName: null }) });
+    await startBuild("Pump frame housings", [file("Pasted image 1.png")], all);
+    expect(intakeDraft.get().build?.plan).toMatchObject({ projectName: "Pump frame housings", parts: [{ name: "Gearbox Housing" }] });
+    intakeDraft.clear();
+    await startBuild("What would this part cost?", [file("Pasted image 1.png")], all);
+    expect(intakeDraft.get().build?.plan.projectName).toBe("Gearbox Housing");
+  });
+
+  it("asks about a nameless part by its file when the chat cannot be named, as before", async () => {
+    const { all } = deps({ title: () => Promise.reject(new Error("no AI")), read: () => Promise.resolve({ ...photo, partName: null }) });
+    await startBuild("cost this", [file("Pasted image 1.png")], all);
+    expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ name: "Pasted image 1", partNumber: "Pasted image 1" });
+  });
+
   it("tells the size suggestions the proportions that were seen, so a suggested size has the shape the model is built in", async () => {
     const asked: IntakePickRequest[] = [];
     const sketch = { solids: [

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DrawingReading, PartSketch } from "@/lib/api/drawing-readings";
 import {
-  carriesFiles, costable, gradeFor, intakeFileKind, isPicture, namedAfter, planBlockers, planPart, processGroupFor, shapeSummary, type IntakePlan, type PlanPart, sketchProportions, sketchWords,
+  carriesFiles, costable, gradeFor, intakeFileKind, isPicture, namedAfter, namelessFile, planBlockers, planPart, processGroupFor, shapeSummary, type IntakePlan, type PlanPart, sketchProportions, sketchWords,
 } from "@/lib/intake/plan";
 
 const GROUPS = ["Die Casting", "Forging", "Machining", "Plastic Molding", "Sand Casting", "Sheet Metal"];
@@ -149,6 +149,17 @@ describe("namedAfter", () => {
     expect(named.projectName).toBe("Mirror Cover");
     expect(named.parts[0]?.name).toBe("Mirror Cover");
     expect(named.parts[0]?.file).toBe("Pasted image 1.png");
+    // The name a picture was pasted under is no part number either: the part's name stands in.
+    expect(named.parts[0]?.partNumber).toBe("Mirror Cover");
+  });
+
+  it("keeps a part number that a file was named by, and knows a file name that says nothing of the part", () => {
+    const numbered = namedAfter(plan("BRKT-100", [part("BRKT-100.png", "BRKT-100")]), "Pump Bracket");
+    expect(numbered.parts[0]).toMatchObject({ name: "Pump Bracket", partNumber: "BRKT-100" });
+    for (const stem of ["Pasted image 1", "pasted_image_12", "image", "image copy 2", "IMG_2041", "Screenshot 2026-11-29 at 10.41.12", "photo (3)", "scan0001", "WhatsApp Image 2026-11-29 at 10.41.12", "DSC01234", "PXL_20261129_104112"]) {
+      expect({ stem, nameless: namelessFile(stem) }).toEqual({ stem, nameless: true });
+    }
+    for (const stem of ["BRKT-100", "flange", "mirror cover", "housing rev2", "imager bracket", "A123"]) expect({ stem, nameless: namelessFile(stem) }).toEqual({ stem, nameless: false });
   });
 
   it("leaves a name the person or the drawing gave", () => {
