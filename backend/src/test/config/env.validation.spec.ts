@@ -73,4 +73,11 @@ describe('env.validation', () => {
     expect(validate(baseConfig({ ANTHROPIC_ADMIN_API_KEY: 'k', ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '20' }))).toMatchObject({ ANTHROPIC_ADMIN_API_KEY: 'k', ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: 20 });
     expect(() => validate(baseConfig({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '-5' }))).toThrow(/ANTHROPIC_MONTHLY_SPEND_LIMIT_USD/);
   });
+
+  it('takes the look engine settings as given, starts when the compose file passes them empty, and has a number of looks a day', () => {
+    expect(validate(baseConfig({ LOOK_ENGINE_URL: '', LOOK_ENGINE_API_KEY: '' }))).toMatchObject({ LOOK_MODELS_PER_DAY: 50 });
+    expect(validate(baseConfig({ LOOK_ENGINE_URL: 'http://127.0.0.1:8300', LOOK_ENGINE_API_KEY: 'k', LOOK_MODELS_PER_DAY: '10' })))
+      .toMatchObject({ LOOK_ENGINE_URL: 'http://127.0.0.1:8300', LOOK_ENGINE_API_KEY: 'k', LOOK_MODELS_PER_DAY: 10 });
+    expect(() => validate(baseConfig({ LOOK_MODELS_PER_DAY: '-1' }))).toThrow(/LOOK_MODELS_PER_DAY/);
+  });
 });

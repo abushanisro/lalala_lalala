@@ -30,8 +30,11 @@ interface UploadedFile {
  * - Handle file versioning
  * - Ensure data integrity
  */
-/** The kinds of file a BOM item stores: its 3D model, its 2D drawing, its DXF/DWG drawing, and its board set (one zip). */
-export type StoredFileType = '3d' | '2d' | 'dxf' | 'board';
+/**
+ * The kinds of file a BOM item stores: its 3D model, its 2D drawing, its DXF/DWG drawing, its board set (one zip), and its look (a GLB
+ * mesh an image-to-3D generator made from its picture: shown, never analysed; modules/look-models).
+ */
+export type StoredFileType = '3d' | '2d' | 'dxf' | 'board' | 'look';
 
 @Injectable()
 export class FileStorageService {
@@ -75,6 +78,8 @@ export class FileStorageService {
   private readonly ALLOWED_DXF_EXTENSIONS = ['.dxf', '.dwg'];
   /** A board set is always stored as one zip (loose Gerber files are packed into it before upload: costing/pcb/board-graph/board-files.ts). */
   private readonly ALLOWED_BOARD_EXTENSIONS = ['.zip'];
+  /** A look is one binary glTF file; its bytes were checked to be one before it is stored (look-models/look-model.ts glbProblem). */
+  private readonly ALLOWED_LOOK_EXTENSIONS = ['.glb'];
 
   private validateFile(
     file: UploadedFile,
@@ -95,7 +100,9 @@ export class FileStorageService {
         ? this.ALLOWED_DXF_EXTENSIONS
         : fileType === 'board'
           ? this.ALLOWED_BOARD_EXTENSIONS
-          : this.ALLOWED_2D_EXTENSIONS;
+          : fileType === 'look'
+            ? this.ALLOWED_LOOK_EXTENSIONS
+            : this.ALLOWED_2D_EXTENSIONS;
 
     if (!allowedExtensions.includes(extension)) {
       throw new BadRequestException(
@@ -103,8 +110,9 @@ export class FileStorageService {
       );
     }
 
-    // DXF/DWG have no standard MIME type — skip MIME check for these formats. A board set's zip was checked by the archive gate.
-    if (fileType === 'dxf' || fileType === 'board') return;
+    // DXF/DWG have no standard MIME type — skip MIME check for these formats. A board set's zip was checked by the archive gate,
+    // and a look's bytes by the look service.
+    if (fileType === 'dxf' || fileType === 'board' || fileType === 'look') return;
 
     const allowedMimeTypes = fileType === '3d'
       ? this.ALLOWED_3D_TYPES

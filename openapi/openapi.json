@@ -5857,6 +5857,15 @@
         ],
         "type": "object"
       },
+      "MakeLookDto": {
+        "properties": {
+          "again": {
+            "description": "Make a new look although one of the same picture is ready. The earlier look is replaced when the new one is ready.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "MatchVendorsDto": {
         "properties": {},
         "type": "object"
@@ -15027,6 +15036,83 @@
         "summary": "GD&T severity analysis derived from drawing intelligence",
         "tags": [
           "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/look-models": {
+      "post": {
+        "operationId": "LookModelsController_make_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeLookDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The look being made, or the ready look of the same picture (reused)"
+          },
+          "409": {
+            "description": "look_no_picture or look_picture_too_large"
+          },
+          "429": {
+            "description": "look_daily_limit: the organization's looks for the day are used"
+          },
+          "503": {
+            "description": "LOOK_MODELS_OFF, look_generator_unreachable or look_generator_busy"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Make the part's 3D look from its stored picture (PNG or JPEG). Answers at once; the look is ready minutes later.",
+        "tags": [
+          "Look models"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/look-models/latest": {
+      "get": {
+        "operationId": "LookModelsController_latest_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The part's look as it stands: the ready mesh (a link good for an hour), and the newest asking while it is being made or when it failed.",
+        "tags": [
+          "Look models"
         ]
       }
     },
