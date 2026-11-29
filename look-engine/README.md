@@ -3,8 +3,12 @@
 Makes a 3D mesh (GLB) of a part from one picture of it, with an open image-to-3D model on a machine of our own.
 
 - **No fee per look, and the picture stays with us.** Nothing is sent to an outside service.
-- **A look is a picture in three dimensions, not a measurement.** It has no real size and its hidden side is invented. Nothing that
-  costs a part reads it.
+- **A look is a picture in three dimensions, not a measurement.** It has no real size and its hidden side is invented. No cost
+  figure is taken from it. A solid body's look that a person has approved can be rebuilt as a CAD solid at the stated size
+  (`cad-engine/shared/mesh_solid.py`), and that solid is analysed and costed like any model; a thin-walled or hollow part is not.
+- **It needs a shaded picture of the part itself**: a photograph, a render or a shaded view, the part alone. An engineering drawing
+  (line art, views, dimensions) makes a lump: no image-to-3D model reads one. The backend's reading tells the two apart, and a
+  line drawing is built from what it states instead.
 - **A worker makes one look at a time.** The model holds the machine's whole GPU while it works, so the other looks wait their turn.
   More looks an hour means more workers.
 
@@ -74,6 +78,10 @@ LOOK_ENGINE_API_KEY=<key> LOOK_ENGINE_GENERATOR=hunyuan3d mamba run -n look-engi
   each twice) and the background remover's (176 MB). `/health` answers `loading` until then.
 - **Measured on an Apple M5 with 24 GB (2026-11-29):** either model loads in about 30 s. With the small model, five pictures of our
   own reference parts scored 91 to 95 of 100 on outline overlap with the true parts; every mesh was closed and in one piece.
+- **Finer settings were measured and not adopted (same machine, 2026-11-30, a cast housing):** reading the shape out at 512 cells a
+  side instead of 380 gave the same shape in about 5.5 minutes instead of 15 s; the weights that are not step-distilled
+  (`hunyuan3d-dit-v2-0`, 30 steps) took about 2 minutes, drew small holes a little sharper and added stray lumps, and beside a
+  running worker pushed a 24 GB machine into swap. What limits the detail is the model and the picture, not these two settings.
 - **Licence:** Tencent Hunyuan 3D 2.0 Community License. Free to use, but it does not apply in the European Union, the United Kingdom
   or South Korea, and a service with over a million monthly users needs a licence from Tencent. Read it before running a worker
   anywhere those limits matter.
