@@ -18,6 +18,8 @@ export interface IntakeApi {
     location: string; route: { mode: "auto" }; materialGrade: string; annualVolume?: number; productionLifeYears?: number; batchSize?: number; scenarioPatch: Record<string, unknown>;
   }): Promise<unknown>;
   importCad(bomId: string, file: File): Promise<unknown>;
+  /** Where an import stands (GET /cad-uploads/:id): the parts it created once it is done, or why it failed. */
+  cadUpload?(uploadId: string): Promise<{ status: string; createdItemIds: string[]; errorDetail: string | null }>;
   /**
    * Asks for the part's 3D look: a mesh an open model makes from the part's picture, shown beside its cost (lib/workspace/look.ts).
    * Optional, never waited for, and its refusal is nothing: a part and its cost do not depend on a look.
@@ -168,6 +170,76 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
   }
 }
 
+/** How often an import is asked after, and for how long, before the chat goes on and leaves its parts to appear in the BOM. */
+const IMPORT_POLL_MS = 3000;
+const IMPORT_WAIT_MS = 5 * 60_000;
+/** The parts of one imported file that are analysed and shown beside the chat; an assembly's others are in its BOM. */
+const MOST_IMPORTED_SHOWN = 10;
+
+/** The import's id in the answer to its start, when the answer has one. */
+const uploadIdOf = (upload: unknown): string | null => {
+  const id = (upload as { id?: unknown } | null)?.id;
+  return typeof id === "string" && id !== "" ? id : null;
+};
+
+/**
+ * A CAD file's parts once its import is done: the import is waited for, each part it created is analysed (its features, from its own
+ * 3D model), and each becomes a part of the result, so the 3D model opens beside the chat as a drawn part's does. A STEP file says
+ * nothing of the part's material, and a cost is never made on a guessed one: the part is left uncosted, and the person is told to name
+ * the material in the chat beside it, which costs it. An import that does not finish in time is left to finish: its parts appear in
+ * the BOM, as before.
+ */
+async function partsImported(file: string, uploadId: string | null, api: IntakeApi, say: (state: StepState, detail: string) => void,
+  wait: (ms: number) => Promise<void>, stopped: () => boolean): Promise<PartOutcome[]> {
+  const later = "Import started: its parts appear in the BOM as it finishes.";
+  if (!uploadId || !api.cadUpload) {
+    say("done", later);
+    return [];
+  }
+  say("running", "Importing: reading its parts");
+  let created: string[] | null = null;
+  for (let waited = 0; waited <= IMPORT_WAIT_MS && !stopped(); waited += IMPORT_POLL_MS) {
+    const upload = await api.cadUpload(uploadId).catch(() => null);      // not answered just now: asked again at the next turn
+    if (upload?.status === "failed") {
+      say("failed", `The import failed: ${upload.errorDetail ?? "the file could not be read"}`);
+      return [];
+    }
+    if (upload?.status === "done") {
+      created = upload.createdItemIds;
+      break;
+    }
+    await wait(IMPORT_POLL_MS);
+  }
+  if (created === null) {
+    say("done", later);
+    return [];
+  }
+  if (created.length === 0) {
+    say("done", "Imported: no part was found in the file.");
+    return [];
+  }
+  const shown = created.slice(0, MOST_IMPORTED_SHOWN);
+  const outcomes: PartOutcome[] = [];
+  for (const [n, itemId] of shown.entries()) {
+    if (stopped()) break;
+    say("running", shown.length === 1 ? "Analysing its 3D model" : `Analysing part ${n + 1} of ${shown.length}`);
+    let analysed = false;
+    for (let attempt = 1; attempt <= ANALYSIS_TRIES && !analysed && !stopped(); attempt++) {
+      const status = await patiently(() => api.analyse(itemId), wait).then(answer => answer.status, () => null);
+      analysed = status?.ready === true;
+      if (!analysed && attempt < ANALYSIS_TRIES) await wait(6000);
+    }
+    outcomes.push({
+      file, itemId, costed: false,
+      detail: analysed ? "Analysed from its own 3D model. Name its material in the chat (for example \"Aluminium 6061\") to cost it."
+        : "Imported. Its analysis is still running: name its material in the chat to cost it once it is done.",
+    });
+  }
+  const more = created.length - shown.length;
+  say("done", `Imported: ${created.length === 1 ? "1 part" : `${created.length} parts`}${more > 0 ? ` (the first ${shown.length} shown here, all ${created.length} in the BOM)` : ""}. ${created.length === 1 ? "Name its material in the chat to cost it." : "Name their material in the chat to cost them."}`);
+  return outcomes;
+}
+
 /** How many names are tried for a project whose name is taken: "Name", "Name (2)" ... */
 const NAME_TRIES = 20;
 
@@ -222,9 +294,9 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
     if (stopped()) break;
     try {
       onEvent({ key: `cad:${name}`, title: name, state: "running", detail: "Sending to the CAD import" });
-      await api.importCad(bom.id, file);
+      const upload = await api.importCad(bom.id, file);
       cadImported++;
-      onEvent({ key: `cad:${name}`, title: name, state: "done", detail: "Import started: its parts appear in the BOM as it finishes." });
+      parts.push(...await partsImported(name, uploadIdOf(upload), api, (state, detail) => { onEvent({ key: `cad:${name}`, title: name, state, detail }); }, wait, stopped));
     } catch (error) {
       onEvent({ key: `cad:${name}`, title: name, state: "failed", detail: messageOf(error) });
     }
