@@ -85,6 +85,22 @@ describe('the numbers of a change come from the person or a record', () => {
     expect(numbersIn('double it')).toEqual([]);
   });
 
+  it('reads numbers the way people write them up to a letter: the number is cut back before its decimal point or last comma, else none', () => {
+    expect(numbersIn('12.5x')).toEqual([12]);
+    expect(numbersIn('50,000x')).toEqual([50]);
+    expect(numbersIn('50x or 7')).toEqual([7]);
+    expect(numbersIn('50kg')).toEqual([]);
+    expect(numbersIn('3 lakhs, 2 Crore\t and 5\nk')).toEqual([3, 300_000, 2, 20_000_000, 5, 5_000]);
+    expect(numbersIn('{"cycleTimeS":28.35,"cavities":2}')).toEqual([28.35, 2]);
+  });
+
+  it('reads a long run of digits in one pass: a person\'s text or a tool result never holds the server', () => {
+    const started = Date.now();
+    expect(numbersIn(`${'0'.repeat(200_000)}x`)).toEqual([]);
+    expect(numbersIn('12.5x '.repeat(40_000))).toHaveLength(40_000);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it('names every number of a change that nobody gave', () => {
     const change = { reason: 'x', scenario: { annualVolume: 20_000, productionLifeYears: 7, batchSize: null }, settings: [{ key: 'cavityCount' as const, value: 2 }, { key: 'stockForm' as const, value: 'bar' }],
       calculatorInputs: [{ calculator: 'Injection Cycle', field: 'coolingTime', value: 12 }, { calculator: 'Injection Cycle', field: 'fillTime', value: null }] };
