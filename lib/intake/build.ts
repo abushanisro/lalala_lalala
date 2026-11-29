@@ -169,6 +169,10 @@ async function advance(deps: BuildDeps): Promise<void> {
       suggested = await suggest(deps, "process", `Looking for the process that makes ${part.name}`, [...deps.groups], part, read?.reason ?? "");
       if (stops !== mine) return;
     }
+    if (need.kind === "size" && part) {
+      suggested = await suggestSize(deps, part, read?.reason ?? "");
+      if (stops !== mine) return;
+    }
     if (need.kind === "volume" || need.kind === "life") {
       // Asked of the first part that can be costed: what it is says how many are likely made, and for how long.
       const subject = build.plan.parts.find(p => p.shape && p.processGroup && p.grade);
@@ -240,6 +244,21 @@ async function suggestGrades(deps: BuildDeps, part: PlanPart, grades: string[], 
   step(key, `Looking for the likely material of ${part.name}`, "running", "");
   const note = intakeDraft.get().thread.filter(e => e.kind === "user").at(-1)?.text ?? "";
   const picks = await deps.pick({ purpose: "material", choices: grades, part: { name: part.name, processGroup: part.processGroup ?? "", materialRead: part.materialRead ?? "", seen, note } })
+    .catch((): IntakePick[] => []);
+  if (stops === mine) dropStep(key);
+  return picks;
+}
+
+/**
+ * The overall sizes a part of this kind usually has, to offer when its drawing or picture gives none. They are reasoned from what the
+ * part is and what the person wrote, and are offers: the part is built at the size the person chooses or types. None when the model
+ * cannot say what the part is, or is not available: the size is then typed.
+ */
+async function suggestSize(deps: BuildDeps, part: PlanPart, seen: string): Promise<IntakePick[]> {
+  const key = `suggest:${newId()}`, mine = stops;
+  step(key, `Looking at how large ${part.name} usually is`, "running", "");
+  const note = intakeDraft.get().thread.filter(e => e.kind === "user").at(-1)?.text ?? "";
+  const picks = await deps.pick({ purpose: "size", choices: [], part: { name: part.name, processGroup: part.processGroup ?? "", materialRead: part.materialRead ?? "", seen, note } })
     .catch((): IntakePick[] => []);
   if (stops === mine) dropStep(key);
   return picks;

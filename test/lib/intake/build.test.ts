@@ -155,7 +155,7 @@ describe("a build as a conversation", () => {
     const { all } = deps({ pick });
     await startBuild("a cover for a car mirror", [file("mirror.png")], all);
     await answerQuestion(openQuestion().id, { action: "accept", value: "250 x 120 x 90" }, all);
-    expect(asked).toEqual([{
+    expect(asked.filter(request => request.purpose !== "size")).toEqual([{
       purpose: "wall", choices: ["1.5 mm", "2 mm", "2.5 mm", "3 mm", "4 mm", "Solid"],
       part: { name: "Car side mirror cover", processGroup: "Plastic Molding", materialRead: "", seen: "The form is a thin moulded cover.", note: "a cover for a car mirror", size: "250 × 120 × 90 mm" },
     }]);
@@ -165,6 +165,41 @@ describe("a build as a conversation", () => {
     expect(wall.options[0]).toEqual({ value: "2.5 mm", why: "Suggested. An exterior cover of this size." });
     await answerQuestion(openQuestion().id, { action: "accept", value: "2.5 mm" }, all);
     expect(intakeDraft.get().build?.plan.parts[0]?.shape).toEqual({ kind: "shell", lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 2.5 });
+  });
+
+  it("offers the sizes a part of this kind usually has, reasoned from what it is, with the likeliest recommended; a typed size still goes", async () => {
+    const asked: IntakePickRequest[] = [];
+    const pick = (request: IntakePickRequest): Promise<IntakePick[]> => {
+      asked.push(request);
+      return Promise.resolve(request.purpose === "size" ? [
+        { choice: "250 × 120 × 90", why: "Typical for a mid-size car's mirror cover." }, { choice: "about hand sized", why: "Not a size." }, { choice: "220 × 110 × 80", why: "A compact car's." },
+      ] : []);
+    };
+    const { all } = deps({ pick });
+    await startBuild("a cover for a car mirror", [file("mirror.png")], all);
+    expect(asked[0]).toEqual({ purpose: "size", choices: [], part: { name: "Car side mirror cover", processGroup: "Plastic Molding", materialRead: "", seen: "The form is a thin moulded cover.", note: "a cover for a car mirror" } });
+    const size = openQuestion().question;
+    expect(size.need.kind).toBe("size");
+    // Only what reads as a size is offered, the likeliest first and recommended, each with what it was reasoned from.
+    expect(size.options).toEqual([
+      { value: "250 × 120 × 90 mm", why: "Suggested. Typical for a mid-size car's mirror cover." }, { value: "220 × 110 × 80 mm", why: "Suggested. A compact car's." },
+    ]);
+    expect(size.pick).toBe("250 × 120 × 90 mm");
+    expect(size.hint).toMatch(/typical sizes for a part of this kind, reasoned from what it is, not measured: choose the closest, or type the real length × width × height in mm/);
+    expect(thread().some(e => e.kind === "step" && e.title.startsWith("Looking at how large"))).toBe(false);     // the step is gone once the question is asked
+    await answerQuestion(openQuestion().id, { action: "accept", value: "250 × 120 × 90 mm" }, all);
+    expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ shape: { kind: "block", lengthMm: 250, widthMm: 120, heightMm: 90 }, sizeAssumed: true });
+  });
+
+  it("asks for the size to be typed when no size is suggested, and a typed size is the person's own", async () => {
+    const { all } = deps();
+    await startBuild("", [file("mirror.png")], all);
+    const size = openQuestion().question;
+    expect(size.options).toEqual([]);
+    expect(size.pick).toBeNull();
+    expect(size.hint).toBe("The drawing gives no overall size. Type length × width × height in mm, for example 250 × 120 × 90; for a round part, ⌀40 × 120.");
+    await answerQuestion(openQuestion().id, { action: "accept", value: "251 x 119 x 88" }, all);
+    expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ shape: { kind: "block", lengthMm: 251, widthMm: 119, heightMm: 88 }, sizeAssumed: false });
   });
 
   it("says plainly what Solid means when it is chosen for a moulded part", async () => {
@@ -203,7 +238,8 @@ describe("a build as a conversation", () => {
     expect(intakeDraft.get().working).toBe(false);
 
     expect(await answerQuestion(process.id, { action: "accept", value: " injection moulding " }, all)).toBeNull();
-    expect(asked.at(-1)).toEqual({ purpose: "answer", question: "Which process makes Car side mirror cover?", said: "injection moulding", choices: all.groups });
+    // The last thing asked of the model about their words (the size question that follows asks it for likely sizes).
+    expect(asked.filter(request => request.purpose === "answer").at(-1)).toEqual({ purpose: "answer", question: "Which process makes Car side mirror cover?", said: "injection moulding", choices: all.groups });
     expect(questions()[0]?.answer).toEqual({ action: "accept", value: 'Plastic Molding (from "injection moulding")' });
     expect(intakeDraft.get().build?.plan.parts[0]?.processGroup).toBe("Plastic Molding");
     expect(openQuestion().question.need.kind).toBe("size");
@@ -236,8 +272,8 @@ describe("a build as a conversation", () => {
     await answerQuestion(openQuestion().id, { action: "accept", value: "250 x 120 x 90" }, all);
     expect(await answerQuestion(openQuestion().id, { action: "accept", value: "thin" }, all)).toMatch(/Type the wall thickness/);
     await answerQuestion(openQuestion().id, { action: "accept", value: "Solid" }, all);
-    const before = pick.mock.calls.length;                                                           // the two suggestions: the wall, then the material
-    expect(before).toBe(2);
+    const before = pick.mock.calls.length;                                                           // the three suggestions: the size, the wall, then the material
+    expect(before).toBe(3);
     expect(await answerQuestion(openQuestion().id, { action: "accept", value: "abs" }, all)).toMatch(/^Several match "abs"/);
     expect(pick).toHaveBeenCalledTimes(before);
   });

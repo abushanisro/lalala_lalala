@@ -65,6 +65,16 @@ describe("runIntake", () => {
     expect(applied).toEqual([{ modelRecipe: { shape: made?.shape, holes: made?.holes, form: made?.form ?? null } }]);
   });
 
+  it("says so when the part's size is a typical one chosen from the suggestions, as the cost stands on it", async () => {
+    const s = server();
+    const p = plan();
+    const assumed = { ...p, parts: p.parts.map(part => (part.shape ? { ...part, sizeAssumed: true } : part)) };
+    const { events } = await run(assumed, s);
+    expect(events.at(-1)?.detail).toBe("Costed from a model built from the drawing (approximate). Its overall size is a typical one chosen from the suggestions, not a measured one.");
+    // A size the drawing states or the person typed says nothing of the kind.
+    expect((await run(plan(), server())).events.at(-1)?.detail).toBe("Costed from a model built from the drawing (approximate).");
+  });
+
   it("creates a part it cannot cost with its drawing, and does not analyse or cost it", async () => {
     const s = server();
     const { result } = await run(plan({ parts: [part("a.png", { shape: null }), part("b.png", { grade: null })] }), s);

@@ -149,10 +149,17 @@ export function questionFor(need: Need, plan: IntakePlan, lists: Lists, read?: {
     };
   }
   if (need.kind === "size") {
+    // The sizes a part of this kind usually has, the likeliest first and picked. Only ones that read as a size are offered; with none
+    // (the model cannot say what the part is, or is not available) the size is typed, as before.
+    const likely = suggested.filter(s => sizeFrom(s.choice, part?.processGroup ?? null) !== null).slice(0, OFFERED);
+    const typing = "length × width × height in mm, for example 250 × 120 × 90; for a round part, ⌀40 × 120";
     return {
       need, text: `What is the overall size of ${name}?`,
-      hint: "The drawing gives no overall size. Type length × width × height in mm, for example 250 × 120 × 90; for a round part, ⌀40 × 120.",
-      options: [], pick: null, choices: [], skip: NO_COST,
+      hint: likely.length > 0
+        ? `The drawing gives no overall size. These are typical sizes for a part of this kind, reasoned from what it is, not measured: choose the closest, or type the real ${typing}.`
+        : `The drawing gives no overall size. Type ${typing}.`,
+      options: likely.map(s => ({ value: `${s.choice} mm`, why: `Suggested. ${s.why}`.trim() })),
+      pick: likely[0] ? `${likely[0].choice} mm` : null, choices: [], skip: NO_COST,
     };
   }
   if (need.kind === "wall") {
@@ -289,7 +296,8 @@ export function applyAnswer(plan: IntakePlan, question: Question, value: string)
   if (need.kind === "size") {
     const shape = sizeFrom(value, plan.parts.find(p => p.file === need.part)?.processGroup ?? null);
     if (!shape) return { error: "That does not read as a size. Type three numbers in mm, like 250 × 120 × 90, or ⌀40 × 120 for a round part." };
-    return { plan: setPart({ shape, holes: [] }), said: shapeSummary(shape, []) };
+    // A size chosen from the suggested ones is a typical size, and is said to be when the part is made; a typed one is the person's own.
+    return { plan: setPart({ shape, holes: [], sizeAssumed: question.options.some(option => option.value === value) }), said: shapeSummary(shape, []) };
   }
   if (need.kind === "wall") {
     const shape = plan.parts.find(p => p.file === need.part)?.shape;
