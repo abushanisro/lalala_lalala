@@ -4,8 +4,10 @@ import { ConfigService } from '@nestjs/config';
 
 import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 import { DatabaseService } from '../../common/database/database.service';
+import { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { CostTableService } from '../bom-items/services/cost-table.service';
+import { ScenarioApplicationService } from '../bom-items/services/scenario-application.service';
 import { CalculatorsServiceV2 } from '../calculators/calculators.service';
 import { IntakeToolRunner } from '../drawing-readings/intake-tools';
 import { MHRService } from '../mhr/mhr.service';
@@ -50,6 +52,8 @@ export class CostStudioService {
     private readonly vendors: VendorsService,
     private readonly processes: ProcessesService,
     private readonly calculators: CalculatorsServiceV2,
+    private readonly costing: BomItemCostingService,
+    private readonly scenarios: ScenarioApplicationService,
   ) {
     this.model = config.get<string>('COPILOT_MODEL') || DEFAULT_MODEL;
   }
@@ -77,7 +81,7 @@ export class CostStudioService {
     const messages = conversationOf(dto);
     const said = dto.messages[dto.messages.length - 1]?.content ?? '';
     const tools = new StudioToolRunner(dto.bomItemId, {
-      bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials,
+      bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials, costing: this.costing, routes: this.scenarios,
       lookups: new IntakeToolRunner({ materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators }, { userId, accessToken }),
     }, { userId, organizationId: organizationId ?? '', accessToken }, said);
     const usage: StudioUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, iterations: 0 };

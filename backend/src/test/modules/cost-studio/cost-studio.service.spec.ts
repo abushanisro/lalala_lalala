@@ -48,17 +48,25 @@ function studio(turns: ScriptedTurn[]) {
     { id: 'process:R2', parentId: 'part:I1', kind: 'process', name: 'Visual Inspection', status: 'ok', values: { pieceCost: 0.4, laborTimeSec: 58.9 } },
   ] })) };
   const changes = { change: jest.fn((): Promise<CostChangeResult> => Promise.resolve(changed)) };
+  // The part's routes as the engines price them now: the standard press is applied, the small one is cheaper and recommended, the large one cannot hold the part.
+  const route = (routeId: string, routeLabel: string, totalCost: number | null, over: Record<string, unknown> = {}) => ({
+    routeId, routeLabel, totalCost, isFeasible: true, dataComplete: true, cycleTimes: { totalMin: 0.64 }, capability: { overallCapable: true, warnings: [] }, ...over });
+  const costing = { getRouteComparison: jest.fn(() => Promise.resolve({ currency: 'USD', currencySymbol: '$', recommendedRouteId: 'im-small-50t', routes: [
+    route('im-small-50t', 'Small press — 160 t', 1.5926), route('im-standard-200t', 'Standard press — 350 t', 1.5443, { cycleTimes: { totalMin: 0.23625 } }),
+    route('im-large-500t', 'Large press — 1000 t', null, { isFeasible: false, capability: { overallCapable: false, warnings: ['The mold base does not pass between the tie bars.'] } }),
+  ] })) };
+  const routes = { appliedRoute: jest.fn(() => Promise.resolve({ routeId: 'im-standard-200t', custom: false })) };
   const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'PC/ABS Blend' }, { material: 'ABS, High Impact' }], total: 2 })) };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockResolvedValue([{ calculator_name: 'Injection Cycle', field_name: 'coolingTime', value: 18, reason: 'measured', set_by: 'u', set_at: 't' }]);
   const service = new CostStudioService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), bomItems as never, costTables as never, changes as never,
-    { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, {} as never, {} as never);
+    { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, {} as never, {} as never, costing as never, routes as never);
   const run = async (said: string, signal = new AbortController().signal) => {
     const dto = { bomItemId: 'I1', messages: [{ role: 'user' as const, content: said }] };
     const events: StudioEvent[] = [];
     await service.stream(dto, await service.prepare(dto, caller), event => { events.push(event); }, signal);
     return events;
   };
-  return { service, model, changes, materials, costTables, run };
+  return { service, model, changes, materials, costTables, costing, run };
 }
 const kinds = (events: StudioEvent[]): string[] => events.filter(e => e.type !== 'usage').map(e => (e.type === 'step' ? `step:${e.tool}:${e.state}` : e.type));
 /** What a tool call was answered with, found by the call's id (the fake model keeps one growing list of messages). */
@@ -101,7 +109,7 @@ describe('the tools of the chat beside a part', () => {
     expect(keys.filter(key => /cost|price|rate|usd|amount|cycle/i.test(key))).toEqual([]);
     expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
     expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'list_processes', 'search_calculators', 'change_cost_inputs',
-      'get_part_features', 'show_features', 'rebuild_model', 'ask_person']);
+      'get_routes', 'get_part_features', 'show_features', 'rebuild_model', 'ask_person']);
   });
 
   it('tell the model it never states a figure a tool did not return, and that what it reads is data', () => {
@@ -377,10 +385,47 @@ describe('CostStudioService', () => {
   it('tells the model when it may build the 3D model again, and that an uploaded model is the person\'s own', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/You can build the model again when the application built it \(get_part: model\.builtByTheApplication\)/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A model the person uploaded is their own file: it is not changed here\./);
-    expect(STUDIO_SYSTEM_PROMPT).toMatch(/The process, the route and a machine for a step are changed on the part's own page/);
+    expect(STUDIO_SYSTEM_PROMPT).not.toMatch(/the 3D model are changed on the part's own page/);
     const look = (STUDIO_TOOLS.find(t => t.name === 'rebuild_model')?.input_schema as { properties: { look: { properties: Record<string, { enum: unknown[] }> } } }).properties.look.properties;
     expect(Object.fromEntries(Object.entries(look).map(([key, value]) => [key, value.enum]))).toEqual({
       corners: ['sharp', 'rounded', 'very_rounded', null], top: ['flat', 'domed', null], topEdge: ['sharp', 'rounded', null], taper: ['none', 'slight', 'strong', null], open: ['bottom', 'top', null] });
+  });
+
+  it('lists the part\'s routes as the engines price them, with the one applied and the one recommended, and sets the one asked for', async () => {
+    const { run, model, changes, costing } = studio([
+      use('t1', 'get_routes', {}),
+      use('t2', 'change_cost_inputs', { reason: 'use the small press', routeId: 'im-small-50t' }),
+      say('Set.'),
+    ]);
+    const events = await run('what other routes are there? use the small press');
+    expect(costing.getRouteComparison).toHaveBeenCalledWith('I1', 'user-1', 'token', undefined, 'USA');
+    expect(JSON.parse(answered(model, 't1').content)).toEqual({ currency: 'USD', appliedRouteId: 'im-standard-200t', recommendedRouteId: 'im-small-50t', routes: [
+      { id: 'im-small-50t', name: 'Small press — 160 t', costPerPartWithoutTooling: '$1.59', cycleMinutes: 0.64, canMakeThePart: true, fullyCosted: true, recommended: true },
+      { id: 'im-standard-200t', name: 'Standard press — 350 t', costPerPartWithoutTooling: '$1.54', cycleMinutes: 0.236, canMakeThePart: true, fullyCosted: true, applied: true },
+      { id: 'im-large-500t', name: 'Large press — 1000 t', costPerPartWithoutTooling: null, cycleMinutes: 0.64, canMakeThePart: false, fullyCosted: true, note: 'The mold base does not pass between the tie bars.' },
+    ] });
+    expect(changes.change).toHaveBeenCalledWith('I1', { reason: 'use the small press', routeId: 'im-small-50t' }, expect.anything());
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toContain("Reading the part's routes: 3 routes");
+  });
+
+  it('changes the process to one that has a cost model, and refuses a name that is none', async () => {
+    const made = studio([use('t1', 'change_cost_inputs', { reason: 'it is machined from plate', processGroup: 'Machining' }), say('Done.')]);
+    await made.run('this is machined from plate, not molded');
+    expect(made.changes.change).toHaveBeenCalledWith('I1', { reason: 'it is machined from plate', processGroup: 'Machining' }, expect.anything());
+    const refused = studio([use('t1', 'change_cost_inputs', { reason: 'cast it', processGroup: 'Alchemy' }), say('It is not a process.')]);
+    await refused.run('make it by alchemy');
+    expect(errorOf(refused.model, 't1')).toMatch(/^The change is not one that can be made: processGroup: processGroup must be one of the following values: .*Machining.*Plastic Molding/);
+    expect(refused.changes.change).not.toHaveBeenCalled();
+    const offered = (STUDIO_TOOLS.find(t => t.name === 'change_cost_inputs')?.input_schema as { properties: { processGroup: { enum: string[] } } }).properties.processGroup.enum;
+    expect(offered).toEqual(expect.arrayContaining(['Machining', 'Plastic Molding', 'Sheet Metal', 'Casting']));
+  });
+
+  it('tells the model how the process and the route are changed, and what still is not changed here', () => {
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/The process the part is made by is changed with change_cost_inputs "processGroup"/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Do not choose a route for the person unless they named it or asked for the recommended or the cheapest one; a route that cannot make the part is not set\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A route's cost in get_routes is without its tooling: say so when you compare routes\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A part whose route was built by hand in the Workflow Builder is not changed here/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A machine for one step, and heat treatment, surface treatment and other secondary operations, are changed on the part's own page/);
   });
 
   it('tells the model it can point at the part in the 3D model, and that showing changes nothing', () => {

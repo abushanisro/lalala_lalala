@@ -202,13 +202,23 @@ export class ScenarioApplicationService {
 
   /** The route id the active process records were written from (`auto_fill_from_route:<id>`), or null. */
   private async currentRouteId(id: string, token: string): Promise<string | undefined> {
+    return (await this.appliedRoute(id, token)).routeId ?? undefined;
+  }
+
+  /**
+   * The route the part's active operations were written from: the id of an engine route (`auto_fill_from_route:<id>`), and whether
+   * they are instead a route a person built in the Workflow Builder (`auto_fill_from_custom_route:`). An Apply that keeps the route
+   * cannot keep a hand-built one: it applies the engine's recommendation in its place, so a caller that must not replace it asks first.
+   */
+  async appliedRoute(id: string, token: string): Promise<{ routeId: string | null; custom: boolean }> {
     const { data, error } = await this.database.getUserClient(token).from('process_cost_records').select('notes').eq('bom_item_id', id).eq('is_active', true);
     if (error) throw new ConflictException(`Could not read the applied route: ${error.message}`);
+    let routeId: string | null = null, custom = false;
     for (const row of (data ?? []) as Array<{ notes: string | null }>) {
-      const m = /^auto_fill_from_route:(.+)$/.exec(row.notes ?? '');
-      if (m) return m[1];
+      routeId ??= /^auto_fill_from_route:(.+)$/.exec(row.notes ?? '')?.[1] ?? null;
+      if ((row.notes ?? '').startsWith('auto_fill_from_custom_route:')) custom = true;
     }
-    return undefined;
+    return { routeId, custom };
   }
 
   /** begin_scenario_application, with its refusals as 409s the caller can act on. */
