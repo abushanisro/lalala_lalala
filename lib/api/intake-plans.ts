@@ -20,6 +20,19 @@ export interface PlanDecision { what: string; value: string; from: PlanDecisionF
 /** The plan as the person reads it, with the part it creates. It holds no cost: the cost engines compute that once the part is created. */
 export interface WrittenPlan { part: PlannedPart; understood: string; decisions: PlanDecision[]; costing: string; open: string[]; sources: PlanSource[] }
 
+/** A CAD file's distinct part as its reading found it (true size from the CAD), by which the planner names it (`key`, its definition id). */
+export interface AssemblyPartContext { key: string; name: string; quantity: number; sizeMm: [number, number, number] | null; volumeMm3: number | null; within: string }
+export interface AssemblyContext { file: string; parts: AssemblyPartContext[]; partsTotal: number }
+/** How one part of a CAD file is made, and why. */
+export interface PlannedAssemblyPart { key: string; processGroup: string; materialGrade: string; why: string }
+/** The plan of a CAD file (backend intake-plan.ts): where, how many, for how long, each part's process and material, and the rest's. No size, no cost. */
+export interface WrittenAssemblyPlan {
+  name: string; location: string; annualVolume: number; productionLifeYears: number;
+  fallback: { processGroup: string; materialGrade: string };
+  parts: PlannedAssemblyPart[];
+  understood: string; decisions: PlanDecision[]; costing: string; open: string[]; sources: PlanSource[];
+}
+
 export type PlanErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "internal";
 /** What one turn of the planner tells the page, in order. */
 export type PlanEvent =
@@ -27,6 +40,7 @@ export type PlanEvent =
   | { type: "step"; id: string; tool: string; title: string; state: "running" | "done" | "failed"; detail?: string }
   | { type: "question"; question: PlanQuestion }
   | { type: "plan"; plan: WrittenPlan }
+  | { type: "assembly_plan"; plan: WrittenAssemblyPlan }
   | { type: "searches"; used: number; sources: PlanSource[] }
   | { type: "usage" }
   | { type: "done" }
@@ -44,6 +58,8 @@ export interface PlanState {
   searchesUsed: number;
   sources: PlanSource[];
   webResearch: boolean;
+  /** A CAD file's parts, when the plan is of one: the planner then writes an assembly plan. */
+  assembly?: AssemblyContext;
 }
 
 /** A turn that could not start: the reason in words, with the server's code when it gave one. */

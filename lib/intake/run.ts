@@ -2,8 +2,10 @@
 // analysis, the cost), then the CAD files. Every step goes through an existing endpoint, given here as `api` so the order can be
 // tested without a server. One part failing does not stop the others; the project or the BOM failing stops everything.
 import type { DrawingHole, DrawingShape, DrawingSolid, OuterForm, PartSketch } from "@/lib/api/drawing-readings";
+import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
 import type { LookSolid, LookState } from "@/lib/api/look-models";
 
+import { planForPart } from "./assembly";
 import { costable, type IntakePlan, type PlanPart } from "./plan";
 
 export interface IntakeApi {
@@ -20,7 +22,9 @@ export interface IntakeApi {
   }): Promise<unknown>;
   importCad(bomId: string, file: File): Promise<unknown>;
   /** Where an import stands (GET /cad-uploads/:id): the parts it created once it is done, or why it failed. */
-  cadUpload?(uploadId: string): Promise<{ status: string; createdItemIds: string[]; errorDetail: string | null }>;
+  cadUpload?(uploadId: string): Promise<{ status: string; createdItemIds: string[]; errorDetail: string | null; result?: { items?: { id: string; definition: string | null }[] } | null }>;
+  /** Puts a CAD file read before anything was created (held) in the BOM: its items are made from that reading. */
+  approveCad?(uploadId: string, bomId: string): Promise<unknown>;
   /**
    * Asks for the part's 3D look: a mesh an open model makes from the part's picture, shown beside its cost (lib/workspace/look.ts).
    * Optional, never waited for, and its refusal is nothing: a part and its cost do not depend on a look.
@@ -311,6 +315,52 @@ async function partsImported(file: string, uploadId: string | null, api: IntakeA
   return outcomes;
 }
 
+/**
+ * A planned CAD file's parts, once it is put in the BOM: its items are waited for, and every part (not an assembly, whose cost is its
+ * parts') is costed as the plan says: its process and material grade, where, how many and for how long, analysed from its own 3D
+ * model and applied by the cost engines. One part that cannot be costed is said and the others go on.
+ */
+async function partsPlanned(file: string, uploadId: string, written: WrittenAssemblyPlan, plan: IntakePlan, api: IntakeApi, say: (state: StepState, detail: string) => void,
+  wait: (ms: number) => Promise<void>, stopped: () => boolean): Promise<PartOutcome[]> {
+  let placed: { id: string; definition: string | null }[] | null = null;
+  for (let waited = 0; waited <= IMPORT_WAIT_MS && !stopped(); waited += IMPORT_POLL_MS) {
+    const upload = await api.cadUpload?.(uploadId).catch(() => null);
+    if (upload?.status === "failed") { say("failed", `The parts could not be put in the BOM: ${upload.errorDetail ?? "the file could not be read"}`); return []; }
+    if (upload?.status === "done") { placed = upload.result?.items ?? upload.createdItemIds.map(id => ({ id, definition: null })); break; }
+    await wait(IMPORT_POLL_MS);
+  }
+  if (placed === null) { say("done", "Its parts are being put in the BOM and appear there as it finishes."); return []; }
+  const own = placed.filter((item): item is { id: string; definition: string } => item.definition !== null);
+  const outcomes: PartOutcome[] = [];
+  let costed = 0;
+  for (const [n, item] of own.entries()) {
+    if (stopped()) break;
+    const chosen = planForPart(written, item.definition);
+    say("running", `Costing part ${n + 1} of ${own.length} as ${chosen.processGroup}`);
+    try {
+      await api.setProcessGroup(item.id, chosen.processGroup);          // before the analysis: it reads the features of this process
+      let ready = false;
+      for (let attempt = 1; attempt <= ANALYSIS_TRIES && !ready && !stopped(); attempt++) {
+        ready = (await patiently(() => api.analyse(item.id), wait)).status.ready;
+        if (!ready && attempt < ANALYSIS_TRIES) await wait(6000);
+      }
+      if (!ready) throw new Error("its analysis is not complete");
+      await patiently(() => api.applyScenario(item.id, {
+        location: plan.location, route: { mode: "auto" }, materialGrade: chosen.materialGrade, scenarioPatch: {},
+        ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
+        ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
+        ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
+      }), wait);
+      costed++;
+      outcomes.push({ file, itemId: item.id, costed: true, detail: `Costed from its own 3D model as ${chosen.processGroup}, ${chosen.materialGrade}.` });
+    } catch (error) {
+      outcomes.push({ file, itemId: item.id, costed: false, detail: `Not costed: ${messageOf(error)}` });
+    }
+  }
+  say(costed === own.length ? "done" : "failed", `${placed.length} ${placed.length === 1 ? "item" : "items"} in the BOM; ${costed} of ${own.length} ${own.length === 1 ? "part" : "parts"} costed${stopped() && costed < own.length ? " (stopped)" : ""}.`);
+  return outcomes;
+}
+
 /** How many names are tried for a project whose name is taken: "Name", "Name (2)" ... */
 const NAME_TRIES = 20;
 
@@ -407,6 +457,20 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
     const file = files.get(name);
     if (!file) continue;
     if (stopped()) break;
+    const say = (state: StepState, detail: string) => { onEvent({ key: `cad:${name}`, title: name, state, detail }); };
+    // Read and planned before anything was created: put in the BOM from that reading, and each part costed as the plan says.
+    const planned = plan.assembly?.file === name && plan.assembly.plan ? plan.assembly : null;
+    if (planned?.plan && api.approveCad && api.cadUpload) {
+      try {
+        say("running", "Putting its parts in the BOM");
+        await api.approveCad(planned.uploadId, bom.id);
+        cadImported++;
+        parts.push(...await partsPlanned(name, planned.uploadId, planned.plan, plan, api, say, wait, stopped));
+      } catch (error) {
+        say("failed", messageOf(error));
+      }
+      continue;
+    }
     try {
       onEvent({ key: `cad:${name}`, title: name, state: "running", detail: "Sending to the CAD import" });
       const upload = await api.importCad(bom.id, file);

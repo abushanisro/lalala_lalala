@@ -270,3 +270,66 @@ describe("Plan mode with the planner", () => {
     expect(openQuestion().question.need.kind).toBe("size");
   });
 });
+
+describe("a zip planned before anything is created", () => {
+  beforeEach(() => { intakeDraft.clear(); });
+  /** The reading of liner.zip: a sleeve and two flanges, as the held upload's report has them. */
+  const report = {
+    status: "complete" as const, inputs: [], problems: [],
+    parts: [
+      { id: "0:2", name: "Sleeve", quantityTotal: 1, volumeMm3: 450_000, boundingBox: { length: 180, width: 120, height: 120 } },
+      { id: "0:3", name: "Flange", quantityTotal: 2, volumeMm3: 300_000, boundingBox: { length: 160, width: 160, height: 20 } },
+    ],
+    assembly: [{ definition: "0:1", name: "Liner", kind: "assembly" as const, quantity: 1, file: "liner.step", children: [] }],
+  };
+  const plan = {
+    name: "Cylinder liner", location: "India", annualVolume: 5000, productionLifeYears: 5, fallback: { processGroup: "Machining", materialGrade: "Aluminum, ANSI 6061" },
+    parts: [{ key: "0:2", processGroup: "Die Casting", materialGrade: "Generic Aluminum, AA 380", why: "A thick round sleeve is cast." }],
+    understood: "A two-part liner.", decisions: [], costing: "Cast and machined.", open: [], sources: [],
+  };
+  /** A held upload that is read after one asking. */
+  const holding = (outcome: "analysed" | "failed" = "analysed") => {
+    let asked = 0;
+    const holdCad = vi.fn(() => Promise.resolve({ id: "U1", status: "queued", errorDetail: null, result: null }));
+    const cadUpload = vi.fn(() => Promise.resolve(++asked < 2 ? { id: "U1", status: "running", errorDetail: null, result: null }
+      : outcome === "failed" ? { id: "U1", status: "failed", errorDetail: "No solid in it.", result: null } : { id: "U1", status: "analysed", errorDetail: null, result: { report } }));
+    return { holdCad, cadUpload, pause: () => Promise.resolve() };
+  };
+
+  it("is read first, said in a sentence, and the planner is told its parts with their true sizes and what the person wrote", async () => {
+    const { all, sent } = deps([[{ type: "assembly_plan", plan }]], holding());
+    await startBuild("cost this liner, 5,000 a year in India", [file("liner.zip")], all, "plan");
+    expect(all.holdCad).toHaveBeenCalledTimes(1);
+    expect(thread().some(e => e.kind === "say" && e.text.startsWith("Read liner.zip: 2 distinct parts"))).toBe(true);
+    expect(sent[0]?.state.assembly).toEqual({
+      file: "liner.zip", partsTotal: 2,
+      parts: [
+        { key: "0:3", name: "Flange", quantity: 2, sizeMm: [160, 160, 20], volumeMm3: 300_000, within: "" },
+        { key: "0:2", name: "Sleeve", quantity: 1, sizeMm: [180, 120, 120], volumeMm3: 450_000, within: "" },
+      ],
+    });
+    expect(sent[0]?.file).toBeUndefined();                       // no drawing goes with a CAD file's plan
+    // The plan waits, named after the product, with where, how many and how long, and the held upload to put in the BOM.
+    expect(kinds().at(-1)).toBe("assembly_plan");
+    expect(draft().build).toMatchObject({ review: "ready", cad: { uploadId: "U1" } });
+    expect(draft().build?.plan).toMatchObject({ projectName: "Cylinder liner", location: "India", annualVolume: 5000, productionLifeYears: 5,
+      assembly: { file: "liner.zip", uploadId: "U1", plan: { name: "Cylinder liner" } } });
+    const entry = thread().at(-1);
+    expect(entry?.kind === "assembly_plan" ? entry.parts.map(p => p.key) : []).toEqual(["0:3", "0:2"]);
+    // A correction reminds the planner of the plan it wrote, per part.
+    expect(plannerMessages(thread()).at(-1)?.content).toContain('"key":"0:2","processGroup":"Die Casting"');
+  });
+
+  it("is imported on Create as before when it cannot be read, or when the page cannot hold one", async () => {
+    const failed = deps([[{ type: "assembly_plan", plan }]], holding("failed"));
+    await startBuild("cost this liner", [file("liner.zip")], failed.all, "plan");
+    expect(thread().some(e => e.kind === "step" && e.title === "Could not read liner.zip" && e.detail === "No solid in it.")).toBe(true);
+    expect(failed.sent).toHaveLength(0);
+    expect(draft().build?.cad).toBeUndefined();
+    intakeDraft.clear();
+    const without = deps([[{ type: "assembly_plan", plan }]]);   // no holdCad: the server of old
+    await startBuild("cost this liner", [file("liner.zip")], without.all, "plan");
+    expect(without.sent).toHaveLength(0);
+    expect(draft().build?.plan.assembly).toBeUndefined();
+  });
+});

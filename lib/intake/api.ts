@@ -26,6 +26,7 @@ export const intakeApi: IntakeApi = {
   applyScenario: (itemId, request) => apiClient.post(`/bom-items/${itemId}/scenario-applications`, request, { timeout: 240_000, retry: false }),
   importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
   cadUpload: uploadId => cadUploadsApi.get(uploadId),
+  approveCad: (uploadId, bomId) => cadUploadsApi.approve(uploadId, bomId),
   startLook: itemId => lookModelsApi.make(itemId),
   updateItem: (itemId, fields) => updateBOMItem(itemId, fields),
   lookSolid: (itemId, body) => lookModelsApi.solid(itemId, body),

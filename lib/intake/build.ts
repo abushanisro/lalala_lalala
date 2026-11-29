@@ -3,9 +3,11 @@
 // what is created is decided by the rules in conversation.ts and plan.ts, never by generated text. Everything it learns goes into the
 // draft (lib/intake/draft.ts), so it carries on while the page is not on screen. What it calls is given as `deps`, so the order can
 // be tested without a server.
+import type { AssemblyReport } from "@/lib/api/cad-uploads";
 import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
 import type { LookState } from "@/lib/api/look-models";
 
+import { assemblyContext, assemblyWords } from "./assembly";
 import {
   answeredFromList, applyAnswer, LIVES, matchesNone, narrative, needKey, nextNeed, questionFor, sizeOf, SOLID, statedAnswer, VOLUMES, WALLS, withBrief,
   type Answer, type Entry,
@@ -13,8 +15,12 @@ import {
 import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
 import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, shapeSummary, sketchProportions, type IntakePlan, type PlanPart } from "./plan";
 import { answerPlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
-
 import { fromPicture, type IntakeEvent, type IntakeResult, type Made, type StepState } from "./run";
+
+import type { BuildState } from "./draft";
+
+/** A held CAD upload as the build reads it: where its reading stands, and the report once it is read. */
+export interface HeldCad { id: string; status: string; errorDetail: string | null; result: { report: AssemblyReport } | null }
 
 export interface BuildDeps {
   read(file: File, note: string): Promise<DrawingReading>;
@@ -57,6 +63,12 @@ export interface BuildDeps {
   makeLook?(itemId: string): Promise<unknown>;
   /** The pause between two askings after a 3D model. Tests give one that does not wait. */
   pause?(ms: number): Promise<void>;
+  /**
+   * Reads a CAD file before anything is created (cad-uploads, held) and tells where the reading stands. With both, Plan mode plans a
+   * zip or STEP file from its own parts; without them it is imported on Create, as before.
+   */
+  holdCad?(file: File): Promise<HeldCad>;
+  cadUpload?(uploadId: string): Promise<HeldCad>;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The server did not answer.");
@@ -157,9 +169,16 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
     intakeDraft.setWorking(false);
     return;
   }
+  // Plan mode plans a CAD file from its own parts: it is read first (held: nothing is created), and the planner is told what it holds.
+  let cad: BuildState["cad"];
+  const cadFile = parts.length === 0 && cadFiles.length === 1 ? files.find(f => f.name === cadFiles[0]) : undefined;
+  if (mode === "plan" && deps.planner !== undefined && cadFile) {
+    cad = await readCad(cadFile, deps, run);
+    if (stops !== mine) return;
+  }
   // What the person's own words state (how many a year, for how long, where, a wall, a size) is taken, so it is not asked again.
   let stated: IntakeBrief = NO_BRIEF;
-  if (parts.length > 0 && note.trim() !== "") {
+  if ((parts.length > 0 || cad) && note.trim() !== "") {
     const key = `brief:${run}`;
     step(key, "Reading what you wrote", "running", "");
     stated = await deps.brief(note.trim(), [...deps.locations]).catch((): IntakeBrief => NO_BRIEF);
@@ -175,12 +194,13 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
     projectName: firstLine.length > 0 && firstLine.length <= 60 && !firstLine.includes("?") ? firstLine : parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "",
     bomName: parts.length > 0 ? "Parts from drawings" : "Imported parts",
     location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
+    ...(cad && cadFile ? { assembly: { file: cadFile.name, uploadId: cad.uploadId, plan: null } } : {}),
   }, called), stated, deps.locations, deps.groups);
   if (taken.length > 0) say(`From what you wrote: ${taken.join(", ")}.`);
   // Plan mode plans one part with the planner: it reasons from this part, asks what it must, and writes the plan. A job of several
   // files, and a page with no planner, is asked the fixed questions.
-  const planned = mode === "plan" && deps.planner !== undefined && plannerFits(plan);
-  intakeDraft.setBuild({ plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}), ...(planned ? { planner: { searchesUsed: 0, sources: [] } } : {}) });
+  const planned = mode === "plan" && deps.planner !== undefined && (plannerFits(plan) || cad !== undefined);
+  intakeDraft.setBuild({ plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}), ...(planned ? { planner: { searchesUsed: 0, sources: [] } } : {}), ...(cad ? { cad } : {}) });
   if (planned) { await planTurn(plannerDeps(deps)); return; }
   // A build of pictures shows each part's 3D model first: the questions follow once the person has chosen to use it or not.
   if (mode === "build" && deps.begin && deps.look && deps.models && plan.parts.some(p => fromPicture(p.file))) {
@@ -192,6 +212,43 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
     }
   }
   await advance(deps);
+}
+
+/** How long a CAD file's reading is waited for, and how often it is asked after: a large assembly takes a few minutes. */
+const CAD_READ_WAIT_MS = 6 * 60_000;
+const CAD_READ_POLL_MS = 3_000;
+
+/**
+ * Reads a CAD file before anything is created: sent held, and asked after until its parts are read. The reading is said in a
+ * sentence. Undefined when it could not be read (the file is then imported on Create, as before), or the person stopped.
+ */
+async function readCad(file: File, deps: BuildDeps, run: number): Promise<BuildState["cad"]> {
+  if (!deps.holdCad || !deps.cadUpload) return undefined;
+  const hold: (cad: File) => Promise<HeldCad> = deps.holdCad.bind(deps), ask: (uploadId: string) => Promise<HeldCad> = deps.cadUpload.bind(deps);
+  const mine = stops;
+  const key = `cad:${run}:${file.name}`;
+  const pause = (ms: number): Promise<void> => (deps.pause ? deps.pause(ms) : new Promise<void>(resolve => { setTimeout(resolve, ms); }));
+  step(key, `Reading ${file.name}`, "running", "Its parts, their quantities and true sizes, from the CAD");
+  try {
+    let held: HeldCad = await hold(file);
+    for (const until = Date.now() + CAD_READ_WAIT_MS; held.status !== "analysed" && held.status !== "failed"; ) {
+      if (Date.now() > until) { step(key, `Still reading ${file.name}`, "failed", "It is imported as it is when you create the project."); return undefined; }
+      await pause(CAD_READ_POLL_MS);
+      if (stops !== mine) return undefined;
+      const was: HeldCad = held;
+      held = await ask(was.id).catch(() => was);                      // not answered just now: asked again
+    }
+    if (stops !== mine) return undefined;
+    if (held.status === "failed" || !held.result) { step(key, `Could not read ${file.name}`, "failed", held.errorDetail ?? "The file could not be read."); return undefined; }
+    const context = assemblyContext(file.name, held.result.report);
+    step(key, `Read ${file.name}`, "done", `${context.partsTotal} distinct ${context.partsTotal === 1 ? "part" : "parts"}`);
+    say(assemblyWords(context));
+    return { uploadId: held.id, context };
+  } catch (error) {
+    if (stops !== mine) return undefined;
+    step(key, `Could not read ${file.name}`, "failed", messageOf(error));
+    return undefined;
+  }
 }
 
 /** How long a 3D model is waited for before the build goes on without it, and how often it is asked after. */

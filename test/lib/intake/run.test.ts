@@ -457,3 +457,49 @@ describe("a CAD file's parts", () => {
     expect(result.parts).toEqual([]);
   });
 });
+
+describe("a zip planned before anything was created, on Create", () => {
+  const assemblyPlan = {
+    name: "Cylinder liner", location: "India", annualVolume: 5000, productionLifeYears: 5, fallback: { processGroup: "Machining", materialGrade: "Aluminum, ANSI 6061" },
+    parts: [{ key: "0:2", processGroup: "Die Casting", materialGrade: "Generic Aluminum, AA 380", why: "A thick sleeve is cast." }],
+    understood: "", decisions: [], costing: "", open: [], sources: [],
+  };
+  const planned = () => plan({ parts: [], cadFiles: ["liner.zip"], location: "India", annualVolume: 5000, productionLifeYears: 5, assembly: { file: "liner.zip", uploadId: "U1", plan: assemblyPlan } });
+  /** The server above, where the held upload is put in the BOM and is done after one more asking, its items told with their parts. */
+  function approving(failOn?: string) {
+    const s = server(failOn ? call => (call === failOn ? "the analysis failed" : null) : undefined);
+    let asked = 0;
+    s.api.approveCad = (uploadId, bomId) => { s.calls.push(`approve ${uploadId} ${bomId}`); return Promise.resolve(null); };
+    s.api.cadUpload = id => {
+      s.calls.push(`upload state ${id}`);
+      return Promise.resolve(++asked < 2 ? { status: "materializing", createdItemIds: [], errorDetail: null }
+        : { status: "done", createdItemIds: ["A1", "S1", "F1"], errorDetail: null, result: { items: [{ id: "A1", definition: null }, { id: "S1", definition: "0:2" }, { id: "F1", definition: "0:3" }] } });
+    };
+    return s;
+  }
+
+  it("puts the read file in the BOM instead of importing it again, and costs every part as the plan says, the assembly by its parts", async () => {
+    const s = approving();
+    const { result, events } = await run(planned(), s, ["liner.zip"]);
+    expect(s.calls.filter(call => call.startsWith("import"))).toEqual([]);
+    expect(s.calls).toEqual([
+      "project Bracket job", "bom P From drawings", "approve U1 B", "upload state U1", "upload state U1",
+      "group S1 Die Casting", "analyse S1", "apply S1 India auto Generic Aluminum, AA 380 vol 5000 batch - life 5",
+      "group F1 Machining", "analyse F1", "apply F1 India auto Aluminum, ANSI 6061 vol 5000 batch - life 5",
+    ]);
+    expect(result.cadImported).toBe(1);
+    expect(result.parts).toEqual([
+      { file: "liner.zip", itemId: "S1", costed: true, detail: "Costed from its own 3D model as Die Casting, Generic Aluminum, AA 380." },
+      { file: "liner.zip", itemId: "F1", costed: true, detail: "Costed from its own 3D model as Machining, Aluminum, ANSI 6061." },
+    ]);
+    expect(events.filter(e => e.key === "cad:liner.zip").at(-1)).toMatchObject({ state: "done", detail: "3 items in the BOM; 2 of 2 parts costed." });
+  });
+
+  it("says which part could not be costed and costs the others", async () => {
+    const s = approving("analyse S1");
+    const { result, events } = await run(planned(), s, ["liner.zip"]);
+    expect(result.parts.map(p => [p.itemId, p.costed])).toEqual([["S1", false], ["F1", true]]);
+    expect(result.parts[0]?.detail).toBe("Not costed: the analysis failed");
+    expect(events.filter(e => e.key === "cad:liner.zip").at(-1)).toMatchObject({ state: "failed", detail: "3 items in the BOM; 1 of 2 parts costed." });
+  });
+});
