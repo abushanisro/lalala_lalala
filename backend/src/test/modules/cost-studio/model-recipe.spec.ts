@@ -1,4 +1,4 @@
-import { MODEL_RECIPE_KEY, builtByTheApplication, changedRecipe, recipeFrom, sameRecipe, type ModelRecipe } from '../../../modules/cost-studio/model-recipe';
+import { MODEL_RECIPE_KEY, builtByTheApplication, changedRecipe, recipeFrom, sameRecipe, shownRecipe, type ModelRecipe } from '../../../modules/cost-studio/model-recipe';
 
 const NO_LOOK = { corners: null, top: null, topEdge: null, taper: null, open: null };
 /** A cover as the New page builds it from a picture: hollow, rounded, domed, open underneath. */
@@ -65,5 +65,42 @@ describe('the recipe after a change', () => {
     expect(changedRecipe(cover, { wallMm: 80 })).toEqual({ refused: 'The size and the wall do not make a body: each size must be above zero, and the wall less than half the smallest size.' });
     const turned: ModelRecipe = { shape: { kind: 'turned', segments: [{ diameterMm: 20, lengthMm: 50 }], boreDiameterMm: null }, holes: [], form: NO_LOOK };
     expect(changedRecipe(turned, { look: { top: 'domed' } })).toEqual({ refused: 'The model is a turned part: only a block or a hollow body is rebuilt from the chat.' });
+  });
+});
+
+describe('a part that was seen to be put together from bodies and cuts', () => {
+  const sketch = { solids: [
+    { op: 'add' as const, kind: 'box' as const, axis: 'z' as const, lo: [0, 0, 0] as [number, number, number], hi: [100, 60, 10] as [number, number, number], corner: 0, what: 'flange plate' },
+    { op: 'add' as const, kind: 'cylinder' as const, axis: 'z' as const, lo: [35, 15, 10] as [number, number, number], hi: [65, 45, 40] as [number, number, number], corner: 0, what: 'boss' },
+    { op: 'cut' as const, kind: 'cylinder' as const, axis: 'z' as const, lo: [43, 23, 0] as [number, number, number], hi: [57, 37, 40] as [number, number, number], corner: 0, what: 'bore' },
+  ] };
+  const none = { corners: null, top: null, topEdge: null, taper: null, open: null };
+  const flange: ModelRecipe = { shape: { kind: 'block', lengthMm: 120, widthMm: 80, heightMm: 40 }, holes: [], form: none, sketch };
+
+  it('keeps its sketch on file, and is read back with it', () => {
+    expect(recipeFrom({ shape: flange.shape, holes: [], form: null, sketch })).toEqual(flange);
+    // What is on file is checked like any sketch: one that says no more than a plain body is no sketch.
+    expect(recipeFrom({ shape: flange.shape, holes: [], form: null, sketch: { solids: [sketch.solids[0]] } })).toEqual({ shape: flange.shape, holes: [], form: none });
+    expect(recipeFrom({ shape: flange.shape, holes: [], form: null })).not.toHaveProperty('sketch');
+  });
+
+  it('keeps its sketch when its size is changed: the sketch is fitted to the new size when the model is built again', () => {
+    expect(changedRecipe(flange, { sizeMm: { length: 150, width: 100, height: 50 } })).toEqual({ recipe: { ...flange, shape: { kind: 'block', lengthMm: 150, widthMm: 100, heightMm: 50 } } });
+  });
+
+  it('refuses the look of a moulded body, which says nothing of it, and takes it once the part is made hollow', () => {
+    const refused = changedRecipe(flange, { look: { corners: 'rounded' } });
+    expect(refused).toEqual({ refused: expect.stringMatching(/^This model is put together from the bodies and holes seen in the picture/) as string });
+    expect(changedRecipe(flange, { look: { corners: null } })).toEqual({ recipe: flange });                      // nothing asked: nothing refused
+    expect(changedRecipe(flange, { wallMm: 3, look: { corners: 'rounded' } })).toMatchObject({ recipe: { shape: { kind: 'shell', wallMm: 3 }, form: { corners: 'rounded' } } });
+  });
+
+  it('is shown to the chat by what it is made of, and a part with no sketch as it is', () => {
+    expect(shownRecipe(flange)).toEqual({ shape: flange.shape, holes: [], form: none, putTogetherFrom: 'flange plate, boss, bore' });
+    const plain: ModelRecipe = { shape: flange.shape, holes: [], form: none };
+    expect(shownRecipe(plain)).toEqual(plain);
+    expect(shownRecipe(null)).toBeNull();
+    expect(sameRecipe(flange, { ...flange })).toBe(true);
+    expect(sameRecipe(flange, plain)).toBe(false);
   });
 });

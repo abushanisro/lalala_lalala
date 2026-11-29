@@ -10,7 +10,7 @@ import {
   type Answer, type Entry,
 } from "./conversation";
 import { intakeChats, intakeDraft } from "./draft";
-import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, shapeSummary, sketchProportions, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeEvent, IntakeResult, StepState } from "./run";
 
@@ -86,7 +86,7 @@ function nameChat(title: BuildDeps["title"], said: string, about: string): void 
  */
 export async function startBuild(note: string, files: File[], deps: BuildDeps, mode: "build" | "plan" = "build"): Promise<void> {
   const run = newId(), mine = stops;
-  push({ kind: "user", id: run, text: note.trim(), files });
+  push({ kind: "user", id: run, text: note.trim(), files, via: mode });
   intakeDraft.clearInputs();
   intakeDraft.setWorking(true);
   const parts: PlanPart[] = [];
@@ -170,7 +170,9 @@ async function advance(deps: BuildDeps): Promise<void> {
       if (stops !== mine) return;
     }
     if (need.kind === "size" && part) {
-      suggested = await suggestSize(deps, part, read?.reason ?? "");
+      // The proportions that were seen go with what was seen: a suggested size then has the shape the model will be built in.
+      const proportions = part.sketch ? sketchProportions(part.sketch) : "";
+      suggested = await suggestSize(deps, part, `${read?.reason ?? ""}${proportions ? ` Its overall proportions as seen (length : width : height) are about ${proportions}.` : ""}`.trim());
       if (stops !== mine) return;
     }
     if (need.kind === "volume" || need.kind === "life") {
@@ -360,7 +362,7 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
  */
 export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File) => Promise<{ answer: string; lookups: string[] }>, title?: BuildDeps["title"]): Promise<void> {
   const run = newId(), mine = stops;
-  push({ kind: "user", id: run, text: question, files: drawing ? [drawing] : [] });
+  push({ kind: "user", id: run, text: question, files: drawing ? [drawing] : [], via: "ask" });
   if (title) nameChat(title, question, drawing ? drawing.name : "");
   intakeDraft.setNote("");
   intakeDraft.setWorking(true);

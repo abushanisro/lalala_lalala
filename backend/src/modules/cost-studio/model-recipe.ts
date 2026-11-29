@@ -1,19 +1,24 @@
 /**
  * The recipe of a part's 3D model, when the application built that model (from a drawing or a picture): the overall form with its
- * sizes, the holes, and how the outside looks. It is kept with the part's scenario settings, so a checkpoint keeps it and a later
+ * sizes, the holes, how the outside looks, and (for a part that was seen to be put together from bodies and cuts) its sketch. It is kept with the part's scenario settings, so a checkpoint keeps it and a later
  * change starts from it. Changing the model from the chat is changing this recipe and building it again.
  *
  * Pure: no database, no engine.
  */
 import { holesFrom, shapeFrom, type DrawingHole, type DrawingShape } from '../drawing-readings/drawing-reading';
 import { CORNERS, OPEN_SIDES, TAPERS, TOPS, TOP_EDGES, outerFormFrom, type OuterForm } from '../drawing-readings/part-program';
+import { sketchFrom, sketchSummary, type PartSketch } from '../drawing-readings/part-sketch';
 
 type Row = Record<string, unknown>;
 
 /** The key of the recipe inside the part's scenario settings. */
 export const MODEL_RECIPE_KEY = 'modelRecipe';
 
-export interface ModelRecipe { shape: DrawingShape; holes: DrawingHole[]; form: OuterForm }
+export interface ModelRecipe {
+  shape: DrawingShape; holes: DrawingHole[]; form: OuterForm;
+  /** How the part is put together, when that was seen (part-sketch.ts): it is fitted to the size again whenever the model is built. */
+  sketch?: PartSketch;
+}
 
 /** What a rebuild asks for. Anything left out stays as the recipe has it. */
 export interface ModelChange {
@@ -35,7 +40,8 @@ const row = (value: unknown): Row => (typeof value === 'object' && value !== nul
 export function recipeFrom(raw: unknown): ModelRecipe | null {
   const stored = row(raw), shape = shapeFrom(stored['shape']);
   if (!shape) return null;
-  return { shape, holes: holesFrom(stored['holes']).holes, form: outerFormFrom(stored['form']) ?? NO_LOOK };
+  const sketch = sketchFrom(stored['sketch']);
+  return { shape, holes: holesFrom(stored['holes']).holes, form: outerFormFrom(stored['form']) ?? NO_LOOK, ...(sketch ? { sketch } : {}) };
 }
 
 /**
@@ -71,14 +77,25 @@ export function changedRecipe(current: ModelRecipe | null, change: ModelChange):
     return { refused: 'The size and the wall do not make a body: each size must be above zero, and the wall less than half the smallest size.' };
   }
 
+  // A part put together from the bodies and cuts that were seen is built from that sketch while it is solid: the words for how a
+  // moulded body looks say nothing of it, and a change of them would build the same model again.
+  const sketched = current?.sketch !== undefined && wall === null;
   const form: OuterForm = { ...(current?.form ?? NO_LOOK) };
   for (const key of Object.keys(LOOK_WORDS) as (keyof OuterForm)[]) {
     const asked = change.look?.[key];
     if (asked === undefined || asked === null) continue;
+    if (sketched) return { refused: 'This model is put together from the bodies and holes seen in the picture, so the look of a moulded body does not apply to it. Its overall size can be changed; its bodies and holes are corrected on the part\'s own page for now.' };
     if (!(LOOK_WORDS[key] as readonly string[]).includes(asked)) return { refused: `${key} is one of: ${LOOK_WORDS[key].join(', ')}.` };
     (form as Record<keyof OuterForm, string | null>)[key] = asked;
   }
-  return { recipe: { shape, holes: current?.holes ?? [], form } };
+  return { recipe: { shape, holes: current?.holes ?? [], form, ...(current?.sketch ? { sketch: current.sketch } : {}) } };
+}
+
+/** A recipe as the chat is shown it: a sketch by what it is made of ("flange plate, boss, bore, 4 × corner hole"), not by its numbers. */
+export function shownRecipe(recipe: ModelRecipe | null): (Omit<ModelRecipe, 'sketch'> & { putTogetherFrom?: string }) | null {
+  if (!recipe) return null;
+  const { sketch, ...plain } = recipe;
+  return sketch ? { ...plain, putTogetherFrom: sketchSummary(sketch) } : plain;
 }
 
 /** True when two recipes build the same model. */

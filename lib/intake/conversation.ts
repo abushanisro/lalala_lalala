@@ -4,7 +4,7 @@
 import type { TurnCostChange, TurnCostRowChange, TurnCostTotals } from "@/lib/api/cost-studio-turns";
 import type { DrawingReading, DrawingShape, IntakeBrief, IntakePick, ProcessFamily } from "@/lib/api/drawing-readings";
 
-import { gradeFor, processGroupFor, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { gradeFor, processGroupFor, shapeSummary, sketchWords, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeResult, StepState } from "./run";
 
@@ -31,7 +31,13 @@ export type Answer = { action: "accept"; value: string } | { action: "skip" };
 
 export type Entry =
   /** `agent`: said to the chat beside a part that was made (lib/workspace/agent.ts), not to the build. */
-  | { kind: "user"; id: number; text: string; files: File[]; agent?: true; /** What was selected in the 3D model when it was sent: "Undrafted Faces, 2 of 4". */ about?: string }
+  | {
+    kind: "user"; id: number; text: string; files: File[]; agent?: true;
+    /** What was selected in the 3D model when it was sent: "Undrafted Faces, 2 of 4". */
+    about?: string;
+    /** How it was sent, so it can be edited and sent again the same way (lib/intake/edit.ts): to build, to plan, or as a question. */
+    via?: "build" | "plan" | "ask";
+  }
   /** What the chat beside a part says, as it is written. `streaming` while more is coming. */
   | { kind: "agent"; id: number; text: string; streaming?: boolean }
   /**
@@ -335,6 +341,8 @@ export function narrative(reading: DrawingReading, file: string): string {
   const made = reading.process ? ` ${reading.process.reason}` : "";
   const material = reading.material ? ` Material on the drawing: ${reading.material}.` : " It names no material.";
   const size = reading.shape ? ` Overall: ${shapeSummary(reading.shape, reading.holes)}.` : " It gives no overall size.";
+  // What the 3D model will be put together from, so the person sees it was seen before a cost stands on it.
+  const seen = reading.sketch ? ` Seen in it: ${sketchWords(reading.sketch)}. The 3D model is put together from these, in proportion to the overall size.` : "";
   const unsure = reading.unsure.length > 0 ? ` Not clear to me: ${reading.unsure.join(" ")}` : "";
-  return `${what}${made}${material}${size}${unsure}`;
+  return `${what}${made}${material}${size}${seen}${unsure}`;
 }

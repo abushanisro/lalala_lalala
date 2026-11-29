@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { DrawingReading } from "@/lib/api/drawing-readings";
+import type { DrawingReading, PartSketch } from "@/lib/api/drawing-readings";
 import {
-  carriesFiles, costable, gradeFor, intakeFileKind, isPicture, namedAfter, planBlockers, planPart, processGroupFor, shapeSummary, type IntakePlan, type PlanPart,
+  carriesFiles, costable, gradeFor, intakeFileKind, isPicture, namedAfter, planBlockers, planPart, processGroupFor, shapeSummary, type IntakePlan, type PlanPart, sketchProportions, sketchWords,
 } from "@/lib/intake/plan";
 
 const GROUPS = ["Die Casting", "Forging", "Machining", "Plastic Molding", "Sand Casting", "Sheet Metal"];
@@ -84,6 +84,22 @@ describe("planPart", () => {
   it("keeps how the body's outside looks in the picture, for the model that is built, and carries nothing when the reading has none", () => {
     const cover = { corners: "rounded", top: "domed", topEdge: "rounded", taper: "slight", open: null } as const;
     expect(planPart("cover.png", { ...bracket, outerForm: cover }, GROUPS)?.form).toEqual(cover);
+    // How the part is put together goes with the part too: the model is built from it.
+    const flange: PartSketch = { solids: [
+    { op: "add", kind: "box", axis: "z", lo: [0, 0, 0], hi: [100, 62, 8], corner: 5, what: "base plate" },
+    { op: "add", kind: "cylinder", axis: "z", lo: [33, 14, 8], hi: [67, 48, 34], corner: 0, what: "boss" },
+    { op: "cut", kind: "cylinder", axis: "z", lo: [42, 23, 0], hi: [58, 39, 34], corner: 0, what: "bore" },
+    { op: "cut", kind: "cylinder", axis: "z", lo: [5, 5, 0], hi: [11, 11, 8], corner: 0, what: "corner hole" },
+    { op: "cut", kind: "cylinder", axis: "z", lo: [89, 51, 0], hi: [95, 57, 8], corner: 0, what: "Corner hole" },
+  ] };
+    expect(planPart("flange.png", { ...bracket, sketch: flange }, GROUPS)?.sketch).toBe(flange);
+    expect(planPart("bracket.png", { ...bracket, sketch: null }, GROUPS)).not.toHaveProperty("sketch");
+    // In words, equal things counted whatever their capitals; and its proportions, the longest side as 100.
+    expect(sketchWords(flange)).toBe("base plate, boss, bore, 2 × corner hole");
+    expect(sketchWords({ solids: flange.solids.slice(0, 3).map(solid => ({ ...solid, what: "" })) })).toBe("block, round body, hole");
+    expect(sketchProportions(flange)).toBe("100 : 62 : 34");
+    expect(sketchProportions({ solids: flange.solids.map(solid => ({ ...solid, lo: [solid.lo[2], solid.lo[1], solid.lo[0] + 50], hi: [solid.hi[2], solid.hi[1], solid.hi[0] + 50] })) })).toBe("100 : 62 : 34");
+    expect(sketchProportions({ solids: flange.solids.filter(solid => solid.op === "cut") })).toBe("");
     expect(planPart("bracket.png", { ...bracket, outerForm: null }, GROUPS)).not.toHaveProperty("form");
     expect(planPart("bracket.png", bracket, GROUPS)).not.toHaveProperty("form");
   });

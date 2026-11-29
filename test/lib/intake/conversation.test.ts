@@ -254,6 +254,16 @@ describe("narrative", () => {
     expect(narrative(reading(), "mirror.png")).toBe("This is Car side mirror cover. The form is a thin moulded cover. It names no material. It gives no overall size.");
   });
 
+  it("says what was seen in the part, when it was seen to be put together from bodies and cuts: the model is built from that", () => {
+    const sketch = { solids: [
+      { op: "add" as const, kind: "box" as const, axis: "z" as const, lo: [0, 0, 0] as [number, number, number], hi: [100, 62, 8] as [number, number, number], corner: 5, what: "base plate" },
+      { op: "add" as const, kind: "cylinder" as const, axis: "z" as const, lo: [33, 14, 8] as [number, number, number], hi: [67, 48, 34] as [number, number, number], corner: 0, what: "boss" },
+      { op: "cut" as const, kind: "cylinder" as const, axis: "z" as const, lo: [42, 23, 0] as [number, number, number], hi: [58, 39, 34] as [number, number, number], corner: 0, what: "bore" },
+    ] };
+    expect(narrative(reading({ partName: null, process: { family: "machining", reason: "A plate with a bored boss." }, sketch, unsure: ["No size is given."] }), "flange.png"))
+      .toBe("This is a picture of a part. A plate with a bored boss. It names no material. It gives no overall size. Seen in it: base plate, boss, bore. The 3D model is put together from these, in proportion to the overall size. Not clear to me: No size is given.");
+  });
+
   it("gives the material and the size when the drawing has them, and what was not clear", () => {
     const text = narrative(reading({ partNumber: "BRKT-1", material: "AL 6061-T6", process: null, shape: block, unsure: ["The drill depth is not stated."] }), "b.png");
     expect(text).toBe("This is Car side mirror cover (BRKT-1). Material on the drawing: AL 6061-T6. Overall: Block 250 × 120 × 90 mm. Not clear to me: The drill depth is not stated.");

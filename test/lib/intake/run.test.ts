@@ -65,6 +65,30 @@ describe("runIntake", () => {
     expect(applied).toEqual([{ modelRecipe: { shape: made?.shape, holes: made?.holes, form: made?.form ?? null } }]);
   });
 
+  it("builds a part that was seen to be put together from bodies and cuts from that sketch, and keeps the sketch in its recipe", async () => {
+    const s = server();
+    const sketch = { solids: [
+      { op: "add" as const, kind: "box" as const, axis: "z" as const, lo: [0, 0, 0] as [number, number, number], hi: [100, 62, 8] as [number, number, number], corner: 5, what: "base plate" },
+      { op: "add" as const, kind: "cylinder" as const, axis: "z" as const, lo: [33, 14, 8] as [number, number, number], hi: [67, 48, 34] as [number, number, number], corner: 0, what: "boss" },
+    ] };
+    const built: unknown[] = [], applied: Record<string, unknown>[] = [];
+    const build = s.api.buildSolid.bind(s.api), apply = s.api.applyScenario.bind(s.api);
+    s.api.buildSolid = async body => {
+      built.push(body.sketch ?? null);
+      const solid = await build(body);
+      return body.sketch ? { ...solid, form: { assumptions: ["Put together from what the file shows: base plate, boss."], notes: [] } } : solid;
+    };
+    s.api.applyScenario = (id, request) => { applied.push(request.scenarioPatch); return apply(id, request); };
+    const p = plan();
+    const seen = p.parts.find(candidate => candidate.shape);
+    if (!seen) throw new Error("the plan has no part with a shape");
+    seen.sketch = sketch;
+    const { result } = await run(p, s);
+    expect(built).toContain(sketch);
+    expect(applied).toContainEqual({ modelRecipe: { shape: seen.shape, holes: seen.holes, form: seen.form ?? null, sketch } });
+    expect(result.parts.find(made => made.file === seen.file)?.detail).toContain("Built as the picture shows it, with these assumed: Put together from what the file shows: base plate, boss.");
+  });
+
   it("says so when the part's size is a typical one chosen from the suggestions, as the cost stands on it", async () => {
     const s = server();
     const p = plan();

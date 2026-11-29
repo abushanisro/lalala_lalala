@@ -1,7 +1,7 @@
 // Carries an intake plan out: the project, its BOM, then each part (the record, the model built from its drawing, the files, the
 // analysis, the cost), then the CAD files. Every step goes through an existing endpoint, given here as `api` so the order can be
 // tested without a server. One part failing does not stop the others; the project or the BOM failing stops everything.
-import type { DrawingHole, DrawingShape, DrawingSolid, OuterForm } from "@/lib/api/drawing-readings";
+import type { DrawingHole, DrawingShape, DrawingSolid, OuterForm, PartSketch } from "@/lib/api/drawing-readings";
 
 import { costable, type IntakePlan, type PlanPart } from "./plan";
 
@@ -9,7 +9,7 @@ export interface IntakeApi {
   createProject(name: string): Promise<{ id: string }>;
   createBom(projectId: string, name: string): Promise<{ id: string }>;
   createItem(item: { bomId: string; name: string; partNumber: string; quantity: number; annualVolume?: number; material?: string; materialGrade?: string }): Promise<{ id: string }>;
-  buildSolid(body: { shape: DrawingShape; holes: DrawingHole[]; name: string; form?: OuterForm }): Promise<DrawingSolid>;
+  buildSolid(body: { shape: DrawingShape; holes: DrawingHole[]; name: string; form?: OuterForm; sketch?: PartSketch }): Promise<DrawingSolid>;
   uploadFiles(itemId: string, files: { file2d?: File; file3d?: File }): Promise<unknown>;
   setProcessGroup(itemId: string, processGroup: string): Promise<unknown>;
   /** Makes the part's analysis current; ready is false while something is still missing. */
@@ -92,8 +92,8 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       goOn();
       doing = "building the 3D model";
       say("running", "Building the 3D model from the drawing");
-      const { shape, holes, form } = part;
-      const solid = await patiently(() => api.buildSolid({ shape, holes, name: part.partNumber.trim(), ...(form ? { form } : {}) }), wait);
+      const { shape, holes, form, sketch } = part;
+      const solid = await patiently(() => api.buildSolid({ shape, holes, name: part.partNumber.trim(), ...(form ? { form } : {}), ...(sketch ? { sketch } : {}) }), wait);
       model = stepFile(solid);
       // A body built from how the picture looks: what was assumed for it is said, as none of it was measured.
       if (solid.form) note = ` Built as the picture shows it, with these assumed: ${[...solid.form.assumptions, ...solid.form.notes].join(" ")}`;
@@ -133,7 +133,7 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     await patiently(() => api.applyScenario(item, {
       // The recipe the model was built from is kept with the part's settings: the chat beside the part builds the model again from it.
       location: plan.location, route: { mode: "auto" }, materialGrade: grade,
-      scenarioPatch: part.shape ? { modelRecipe: { shape: part.shape, holes: part.holes, form: part.form ?? null } } : {},
+      scenarioPatch: part.shape ? { modelRecipe: { shape: part.shape, holes: part.holes, form: part.form ?? null, ...(part.sketch ? { sketch: part.sketch } : {}) } } : {},
       ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
       ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
       ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),

@@ -305,6 +305,49 @@ describe("the draft across a reload", () => {
     expect(intakeChats.get().find(c => c.id === "old")?.title).toBe("Cooling Flanges");          // an empty title is not taken
   });
 
+  it("keeps a chat in the list, under its title and its pin, when it is cut back to its first message to send that again", async () => {
+    const { intakeDraft } = await freshDraft();
+    const { intakeChats } = await import("@/lib/intake/draft");
+    const { takeBack, cutBack, putBack } = await import("@/lib/intake/take-back");
+    const kept = storage(null, { old: saved({ title: "flanges", thread: [sent], savedAt: -1 }) });
+    await intakeDraft.keepIn(kept);
+    const prompt: Extract<Entry, { kind: "user" }> = { kind: "user", id: 1, text: "brackets for the pump frame", files: [file("a.png")], via: "build" };
+    intakeDraft.setThread([prompt, { kind: "say", id: 2, text: "This is a bracket." }]);
+    await intakeChats.rename("c1", "Pump Bracket");
+    await intakeChats.pin("c1", true);
+
+    // Taken back and cancelled: the conversation was never cut.
+    const first = takeBack(prompt, "build");
+    expect(first && putBack(first)).toBe(true);
+    expect(intakeDraft.get().thread).toHaveLength(2);
+
+    // Taken back and sent: the conversation is empty for a moment, with the message in the box, and the chat is still the chat it was.
+    const taken = takeBack(prompt, "build");
+    if (!taken) throw new Error("the message was not taken back");
+    expect(cutBack(taken)).toBe(true);
+    expect(intakeDraft.get()).toMatchObject({ thread: [], note: "brackets for the pump frame" });
+    expect(intakeChats.get().find(c => c.id === "c1")).toMatchObject({ title: "Pump Bracket", named: true, pinned: true });
+    expect(kept.kept.at(-1)).toMatchObject({ title: "Pump Bracket", named: true, pinned: true, thread: [], note: "brackets for the pump frame" });
+    expect(kept.kept.every(draft => draft.thread.length > 0 || draft.note !== "" || draft.files.length > 0)).toBe(true);    // never kept as an empty chat
+    // The box sends it, as a build does: the message first, then the box is emptied.
+    intakeDraft.setThread(thread => [...thread, { ...prompt, id: 9, text: "brackets for the pump frame, 5,000 a year" }]);
+    intakeDraft.clearInputs();
+    expect(intakeChats.get().find(c => c.id === "c1")).toMatchObject({ title: "Pump Bracket", named: true, pinned: true });
+
+    // A chat that was never given a title keeps the line it is listed under while it is cut back.
+    intakeChats.startNew();
+    const other: Extract<Entry, { kind: "user" }> = { ...prompt, id: 20, text: "housing for the gearbox" };
+    intakeDraft.setThread([other]);
+    const open = intakeChats.openId();
+    expect(intakeChats.get().find(c => c.id === open)).toMatchObject({ title: "housing for the gearbox" });
+    const again = takeBack(other, "build");
+    expect(again && cutBack(again)).toBe(true);
+    expect(intakeChats.get().find(c => c.id === open)).toMatchObject({ title: "housing for the gearbox" });
+    // With the box emptied by hand nothing is left of it, and it leaves the list as an empty chat does.
+    intakeDraft.clearInputs();
+    expect(intakeChats.get().some(c => c.id === open)).toBe(false);
+  });
+
   it("lists pinned chats first, then the newest, and remembers what a chat made", async () => {
     const { intakeDraft } = await freshDraft();
     const { intakeChats } = await import("@/lib/intake/draft");

@@ -9,6 +9,7 @@
  */
 
 import { CORNERS, NOT_SHOWN, OPEN_SIDES, TAPERS, TOPS, TOP_EDGES, outerFormFrom, type OuterForm } from './part-program';
+import type { PartSketch } from './part-sketch';
 
 export const PROCESS_FAMILIES = ['machining', 'sheet_metal', 'casting', 'forging', 'plastic_molding', 'other'] as const;
 export type ProcessFamily = (typeof PROCESS_FAMILIES)[number];
@@ -43,6 +44,12 @@ export interface DrawingReading {
   shape: DrawingShape | null;
   /** How the outside of a moulded or cast body looks, as far as the picture shows it (part-program.ts). Null: nothing a box does not say. */
   outerForm: OuterForm | null;
+  /**
+   * How the part is put together, as far as the file shows it: bodies joined and cuts taken out, in proportion (part-sketch.ts).
+   * It is asked for beside the reading, in a call of its own (the reading's answer form cannot hold it). Null: nothing more than
+   * the plain form.
+   */
+  sketch: PartSketch | null;
   holes: DrawingHole[];
   /** The narrowest tolerance band on any dimension (a dimension of ±0.05 has a band of 0.1). */
   tightestToleranceMm: number | null;
@@ -197,7 +204,7 @@ export function readingFromAi(raw: unknown): DrawingReading {
   const unsure = words(raw.unsure);
   if (!raw.isDrawing) {
     return { isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null, outerForm: null,
-      holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure };
+      sketch: null, holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure };
   }
   const shape = shapeFrom(raw.shape);
   if (raw.shape != null && shape == null) unsure.push('The overall size read from the drawing was not usable, so it is left out.');
@@ -210,7 +217,7 @@ export function readingFromAi(raw: unknown): DrawingReading {
     isDrawing: true,
     partName: word(raw.partName), partNumber: word(raw.partNumber, 80), revision: word(raw.revision, 20), material: word(raw.material),
     units: raw.units === 'mm' || raw.units === 'inch' ? raw.units : null,
-    quantity, process, shape, outerForm: outerFormFrom(raw.outerForm), holes,
+    quantity, process, shape, outerForm: outerFormFrom(raw.outerForm), sketch: null, holes,
     tightestToleranceMm: size(raw.tightestToleranceMm, 100), surfaceFinishRaUm: size(raw.surfaceFinishRaUm, 1000),
     notes: words(raw.notes), unsure,
   };

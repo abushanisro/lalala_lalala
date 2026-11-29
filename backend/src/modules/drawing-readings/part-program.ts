@@ -43,6 +43,17 @@ export function outerFormFrom(raw: unknown): OuterForm | null {
   return plain ? null : form;
 }
 
+/** A box or a cylinder joined to the part or cut out of it, by the corners of the space it takes inside the overall size (part-sketch.ts). */
+export interface EnginePrimitive {
+  op: 'add' | 'cut';
+  kind: 'box' | 'cylinder';
+  axis: 'x' | 'y' | 'z';
+  lo_mm: [number, number, number];
+  hi_mm: [number, number, number];
+  corner_mm: number;
+  label: string;
+}
+
 /** What the CAD engine's /build/part-program takes. */
 export interface EnginePartProgram {
   version: 1;
@@ -52,6 +63,8 @@ export interface EnginePartProgram {
   rounding: { vertical_mm: number; top_mm: number };
   crown_mm: number;
   shell: { wall_mm: number; open: 'bottom' | 'top' } | null;
+  /** The part put together from bodies and cuts, in place of one body with the stages above. */
+  solids?: EnginePrimitive[];
 }
 
 // The share of the body's size each look is built at. Assumptions: a picture gives no radius, crown or angle.

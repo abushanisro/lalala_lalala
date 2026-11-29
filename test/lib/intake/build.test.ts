@@ -167,6 +167,21 @@ describe("a build as a conversation", () => {
     expect(intakeDraft.get().build?.plan.parts[0]?.shape).toEqual({ kind: "shell", lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 2.5 });
   });
 
+  it("tells the size suggestions the proportions that were seen, so a suggested size has the shape the model is built in", async () => {
+    const asked: IntakePickRequest[] = [];
+    const sketch = { solids: [
+      { op: "add" as const, kind: "box" as const, axis: "z" as const, lo: [0, 0, 0] as [number, number, number], hi: [100, 62, 8] as [number, number, number], corner: 5, what: "base plate" },
+      { op: "add" as const, kind: "cylinder" as const, axis: "z" as const, lo: [33, 14, 8] as [number, number, number], hi: [67, 48, 34] as [number, number, number], corner: 0, what: "boss" },
+    ] };
+    const { all } = deps({
+      pick: request => { asked.push(request); return Promise.resolve([]); },
+      read: () => Promise.resolve({ ...photo, partName: null, process: { family: "machining", reason: "A plate with a bored boss." }, sketch }),
+    });
+    await startBuild("cost this", [file("flange.png")], all);
+    expect(asked.find(request => request.purpose === "size")).toMatchObject({ part: { seen: "A plate with a bored boss. Its overall proportions as seen (length : width : height) are about 100 : 62 : 34." } });
+    expect(thread()[2]).toMatchObject({ kind: "say", text: expect.stringContaining("Seen in it: base plate, boss.") as string });
+  });
+
   it("offers the sizes a part of this kind usually has, reasoned from what it is, with the likeliest recommended; a typed size still goes", async () => {
     const asked: IntakePickRequest[] = [];
     const pick = (request: IntakePickRequest): Promise<IntakePick[]> => {

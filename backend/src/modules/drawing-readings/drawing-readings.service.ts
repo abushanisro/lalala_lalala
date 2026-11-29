@@ -3,7 +3,8 @@ import { BadGatewayException, Injectable, PayloadTooLargeException, UnsupportedM
 import {
   DRAWING_FILES, DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, readingFromAi, type DrawingReading,
 } from './drawing-reading';
-import { AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
+import { PART_SKETCH_SCHEMA, PART_SKETCH_SYSTEM, sketchFrom, type PartSketch } from './part-sketch';
+import { AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 
 import type Anthropic from '@anthropic-ai/sdk';
 
@@ -45,6 +46,9 @@ export class DrawingReadingsService {
     const said = note?.trim().slice(0, 500);
 
     const session = await this.ai.open(caller, 'drawing_extraction');
+    // How the part is put together is asked beside the reading, so the person waits for the longer of the two and not for both.
+    const stop = new AbortController();
+    const sketching = this.sketched(session, drawing, said, stop.signal);
     try {
       const message = await session.create({
         model: DRAWING_READING_MODEL,
@@ -55,14 +59,39 @@ export class DrawingReadingsService {
       if (message.stop_reason === 'refusal') throw new BadGatewayException('The AI service declined to read this file.');
       if (message.stop_reason === 'max_tokens') throw new BadGatewayException('This drawing holds more than one reading can take. Send it one sheet at a time.');
       const answer = message.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('');
+      let reading: DrawingReading;
       try {
-        return { fileName: file.originalname, model: DRAWING_READING_MODEL, reading: readingFromAi(JSON.parse(answer)) };
+        reading = readingFromAi(JSON.parse(answer));
       } catch (error) {
         if (error instanceof DrawingReadingError || error instanceof SyntaxError) throw new BadGatewayException('The AI service did not return a reading of this file.');
         throw error;
       }
+      // A file that is not a drawing has no part to put together, whatever was sketched from it.
+      return { fileName: file.originalname, model: DRAWING_READING_MODEL, reading: reading.isDrawing ? { ...reading, sketch: await sketching } : reading };
     } finally {
+      stop.abort();            // the reading failed: the sketch is not waited for
+      await sketching;
       session.close();
+    }
+  }
+
+  /**
+   * How the part is put together, as the file shows it (part-sketch.ts): bodies and cuts in proportion, from a call of its own with
+   * a small answer form. It is a help to the model that is built: when it cannot be had (the call fails, is stopped, or its answer
+   * is not a sketch) there is none, and the part is built in its plain form as before. It never fails the reading.
+   */
+  private async sketched(session: AiSession, drawing: Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam, said: string | undefined, signal: AbortSignal): Promise<PartSketch | null> {
+    try {
+      const message = await session.create({
+        model: DRAWING_READING_MODEL,
+        system: PART_SKETCH_SYSTEM,
+        output_config: { effort: 'high', format: { type: 'json_schema', schema: PART_SKETCH_SCHEMA } },
+        messages: [{ role: 'user', content: [drawing, { type: 'text', text: said ? `Redraw this part.\nThe person who uploaded it wrote: "${said}"` : 'Redraw this part.' }] }],
+      }, { timeout: 150_000, maxRetries: 0, signal });
+      if (message.stop_reason !== 'end_turn') return null;
+      return sketchFrom(JSON.parse(message.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('')));
+    } catch {
+      return null;
     }
   }
 }

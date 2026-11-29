@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, ServiceUnavailableException, U
 
 import { holesFrom, shapeFrom, type DrawingHole, type DrawingShape } from './drawing-reading';
 import { flatTopped, hollowBuilt, measuresAsStated, outerFormFrom, programFromForm, stageNotes, type EnginePartProgram, type EngineStage } from './part-program';
+import { programFromSketch, sketchFrom } from './part-sketch';
 import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
 import { cadEngineHttp } from '../../common/resilience/engine-http';
 
@@ -16,8 +17,9 @@ export interface DrawingSolid {
   /** Holes the form has no room for: they are not in the model, so not in its cost. */
   holesLeftOut: number;
   /**
-   * Set when the body was built from how the picture looks (rounded, domed, tapered) and not as a plain box: every radius, crown
-   * and angle that was assumed for it, and what could not be built as asked. Absent: the plain form.
+   * Set when the body was built from what the picture shows and not as a plain box: put together from the bodies and cuts that
+   * were seen, or rounded, domed and tapered as it looks. Everything that was assumed for it, and what could not be built as asked.
+   * Absent: the plain form.
    */
   form?: { assumptions: string[]; notes: string[] };
 }
@@ -67,13 +69,27 @@ export class DrawingSolidsService {
   private readonly cadEngineUrl = fromEnv('CAD_ENGINE_URL', DEFAULT_CAD_ENGINE_URL);
   private readonly cadEngineApiKey = fromEnv('CAD_ENGINE_API_KEY', '');
 
-  async build(body: { shape?: unknown; holes?: unknown; name?: unknown; form?: unknown }): Promise<DrawingSolid> {
+  async build(body: { shape?: unknown; holes?: unknown; name?: unknown; form?: unknown; sketch?: unknown }): Promise<DrawingSolid> {
     const shape = shapeFrom(body.shape);
     if (!shape) throw new BadRequestException({ code: 'no_shape', message: 'A solid needs the overall form of the part: a block, a sheet, a turned part or a shell, with every size given.' });
     const { holes, dropped } = holesFrom(body.holes);
     if (dropped > 0) throw new BadRequestException({ code: 'bad_holes', message: `${dropped} of the holes are not holes: each needs a diameter and a whole count.` });
     const headers: Record<string, string> = this.cadEngineApiKey ? { 'X-API-Key': this.cadEngineApiKey } : {};
     const options = { headers, timeout: 60_000 };
+    // A part that was seen to be put together from bodies and cuts (a plate, a boss on it, holes, a channel) is built that way: as a
+    // plain block it would hold several times its material. When the engine cannot build it at the stated size, the forms below are.
+    const sketch = sketchFrom(body.sketch);
+    const composed = sketch ? programFromSketch(shape, sketch, holes) : null;
+    const pieces = composed ? await this.shaped(composed.program, options) : null;
+    if (composed && pieces) {
+      const drilled = (composed.program.solids ?? []).filter((solid, index) => solid.op === 'cut' && solid.kind === 'cylinder' && pieces.stages.some(s => s.id === `cut:${index}` && s.status === 'applied')).length;
+      const stated = holes.reduce((sum, h) => sum + h.count, 0);
+      return {
+        fileName: solidFileName(body.name), stepBase64: pieces.step_base64, volumeMm3: pieces.volume_mm3, surfaceAreaMm2: pieces.surface_area_mm2,
+        boundingBox: pieces.bounding_box, holesPlaced: drilled, holesLeftOut: Math.max(stated - drilled, 0),
+        form: { assumptions: composed.assumptions, notes: [...composed.notes, ...stageNotes(pieces.stages)] },
+      };
+    }
     // A body whose picture shows more than a box is built from that look. A block with holes stays plain: the recipe places no holes
     // yet, and a hole costs more than a rounded corner saves. The body is tried as the picture shows it, then with a flat top, and
     // when neither can be used the plain form is built, as before.

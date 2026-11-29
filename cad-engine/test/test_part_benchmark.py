@@ -5,6 +5,10 @@ For each reference, the recipe the backend derives from the stated size and the 
 the backend's own test pins to its programFromForm) is built here and compared with the reference, and so is the plain stand-in (a
 box, or a box with a hollow). The scores are pinned: a change to the builder or to the backend's assumed radii, dome and draft moves
 them, and the change is then seen here as better or worse, part by part.
+
+A part that is put together from bodies and cuts (the flange with a boss) has a sketch in the fixture in place of a look: the one the
+drawing reader's model gave of a picture of this reference, drawn for the test, in units where the longest side is 100. Its recipe is
+the one the backend derives from that sketch and the stated size (pinned to its programFromSketch).
 """
 import json
 import math
@@ -33,6 +37,8 @@ PINNED = {
     "tray": {"recipe": 97.0, "plain": 94.3, "accurate": True},
     "rounded_block": {"recipe": 98.9, "plain": 97.0, "accurate": True},
     "lid": {"recipe": 99.7, "plain": 95.7, "accurate": True},
+    # Built as a plain block it holds more than three times the part's material: the sketch is what makes it a flange with a boss.
+    "flange_boss": {"recipe": 95.5, "plain": 48.4, "accurate": True},
 }
 # The mean score the recipes must keep. It is raised as the builder learns more forms.
 MEAN_TO_KEEP = 85.0
@@ -95,6 +101,19 @@ def test_the_recipe_scores_as_pinned_and_never_below_the_plain_stand_in(referenc
         assert recipe["errors"]["size"] <= ACCURATE["size"], name
         scores[name] = recipe["score"]
     assert sum(scores.values()) / len(scores) >= MEAN_TO_KEEP, scores
+
+
+def test_a_flange_with_a_boss_is_built_from_its_sketch_and_not_as_the_block_around_it(references):
+    reference = references["flange_boss"]
+    recipe, stages = scored(PROGRAMS["flange_boss"]["program"], reference)
+    plain, _ = scored(plain_program(reference["shape"], reference["look"]), reference)
+    # Every body and cut that was seen is in the model: the plate, the boss, the bore, the four corner holes, the channel underneath.
+    assert [stage["status"] for stage in stages] == ["applied"] * 8, stages
+    # The block around the part holds more than three times its material; the sketch is within a few percent, from proportions alone.
+    assert plain["errors"]["volume"] > 2.0 and plain["overlap"] < 0.35
+    assert recipe["errors"]["volume"] < 0.08 and recipe["errors"]["area"] < 0.05
+    assert recipe["overlap"] > ACCURATE["overlap"] and recipe["silhouette"] > ACCURATE["silhouette"]
+    assert volume_of(build(PartProgram(**PROGRAMS["flange_boss"]["program"]))[0]) == pytest.approx(volume_of(reference["part"]), rel=0.08)
 
 
 def test_a_domed_cap_is_the_known_gap_and_the_measures_say_where(references):

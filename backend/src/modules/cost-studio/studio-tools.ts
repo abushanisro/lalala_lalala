@@ -4,7 +4,7 @@ import { validate, type ValidationError } from 'class-validator';
 
 import { CHANGE_SETTINGS, appliedRevision, type CostChange } from './cost-change';
 import { CostChangeBodyDto } from './dto/cost-change.dto';
-import { LOOK_WORDS, MODEL_RECIPE_KEY, builtByTheApplication, changedRecipe, recipeFrom, sameRecipe, type ModelChange } from './model-recipe';
+import { LOOK_WORDS, MODEL_RECIPE_KEY, builtByTheApplication, changedRecipe, recipeFrom, sameRecipe, shownRecipe, type ModelChange } from './model-recipe';
 import { MAX_SELECTED, partFeatures, type PartFeature } from './part-features';
 import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
 import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
@@ -212,7 +212,7 @@ export class StudioToolRunner {
           // on file, and the size the analysis measured.
           model: {
             // A recipe left on file after the person uploaded their own CAD file is not that file's recipe: it is not shown.
-            builtByTheApplication: built, recipe: built ? recipeFrom(set[MODEL_RECIPE_KEY]) : null,
+            builtByTheApplication: built, recipe: built ? shownRecipe(recipeFrom(set[MODEL_RECIPE_KEY])) : null,
             measuredSizeMm: { length: item['maxLength'] ?? null, width: item['maxWidth'] ?? null, height: item['maxHeight'] ?? null },
           },
         }),

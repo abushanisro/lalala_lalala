@@ -4,6 +4,7 @@ import {
   DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, readingFromAi, shapeFrom,
 } from '../../../modules/drawing-readings/drawing-reading';
 import { DRAWING_READING_MODEL, DrawingReadingsService } from '../../../modules/drawing-readings/drawing-readings.service';
+import { PART_SKETCH_SCHEMA, PART_SKETCH_SYSTEM } from '../../../modules/drawing-readings/part-sketch';
 
 import type { AiBudgetService } from '../../../common/ai/ai-budget.service';
 
@@ -106,7 +107,7 @@ describe('readingFromAi', () => {
   it('reads nothing off a file that is not a drawing', () => {
     expect(readingFromAi(bracket({ isDrawing: false, unsure: ['A photograph of a cat.'] }))).toEqual({
       isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null, outerForm: null,
-      holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure: ['A photograph of a cat.'],
+      sketch: null, holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure: ['A photograph of a cat.'],
     });
   });
 
@@ -146,11 +147,25 @@ describe('a shell: a hollow part open on one side', () => {
 
 describe('DrawingReadingsService', () => {
   const caller = { userId: 'u', organizationId: 'o', accessToken: 't' };
-  /** What the service sent the model: the first argument of its one call. */
-  interface Sent { model: string; output_config: unknown; messages: { content: [unknown, { text: string }] }[] }
-  const sent = (create: jest.Mock): [Sent, unknown] => create.mock.calls[0] as [Sent, unknown];
-  function service(answer: { stop_reason?: string; text?: string }) {
-    const create = jest.fn().mockResolvedValue({ stop_reason: answer.stop_reason ?? 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: answer.text ?? JSON.stringify(bracket()) }] });
+  /** What the service sent the model for the reading, and for the sketch it asks for beside it: the arguments of each call. */
+  interface Sent { model: string; system: string; output_config: unknown; messages: { content: [unknown, { text: string }] }[] }
+  const call = (create: jest.Mock, system: string): [Sent, { signal?: AbortSignal }] => {
+    const found = (create.mock.calls as [Sent, { signal?: AbortSignal }][]).find(([params]) => params.system === system);
+    if (!found) throw new Error('the model was not asked that');
+    return found;
+  };
+  const sent = (create: jest.Mock): [Sent, unknown] => call(create, DRAWING_READING_SYSTEM);
+  /** A plate with a boss, as the model would sketch it. */
+  const plateWithBoss = { solids: [
+    { op: 'add', kind: 'box', axis: 'z', x0: 0, y0: 0, z0: 0, x1: 100, y1: 60, z1: 10, corner: 0, what: 'plate' },
+    { op: 'add', kind: 'cylinder', axis: 'z', x0: 35, y0: 15, z0: 10, x1: 65, y1: 45, z1: 40, corner: 0, what: 'boss' },
+  ] };
+  function service(answer: { stop_reason?: string; text?: string; sketch?: { stop_reason?: string; text?: string } | Error }) {
+    const said = (given: { stop_reason?: string; text?: string }, text: string) => ({ stop_reason: given.stop_reason ?? 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: given.text ?? text }] });
+    const create = jest.fn((params: Sent) => {
+      if (params.system !== PART_SKETCH_SYSTEM) return Promise.resolve(said(answer, JSON.stringify(bracket())));
+      return answer.sketch instanceof Error ? Promise.reject(answer.sketch) : Promise.resolve(said(answer.sketch ?? {}, JSON.stringify({ solids: [] })));
+    });
     const close = jest.fn();
     const open = jest.fn().mockResolvedValue({ create, close });
     return { readings: new DrawingReadingsService({ open } as unknown as AiBudgetService), open, create, close };
@@ -168,6 +183,46 @@ describe('DrawingReadingsService', () => {
     expect(params.messages[0]?.content[1].text).toBe('Read this drawing.\nThe person who uploaded it wrote: "500 a year"');
     expect(options).toEqual({ timeout: 180_000, maxRetries: 1 });
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks beside the reading how the part is put together, in a call of its own, and gives the sketch with the reading', async () => {
+    const { readings, create } = service({ sketch: { text: JSON.stringify(plateWithBoss) } });
+    const result = await readings.read({ buffer: PNG, originalname: 'flange.png' }, caller, '  it is machined  ');
+    expect(create).toHaveBeenCalledTimes(2);
+    const [params, options] = call(create, PART_SKETCH_SYSTEM);
+    expect(params.model).toBe(DRAWING_READING_MODEL);
+    expect(params.output_config).toEqual({ effort: 'high', format: { type: 'json_schema', schema: PART_SKETCH_SCHEMA } });
+    expect(params.messages[0]?.content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } });
+    expect(params.messages[0]?.content[1].text).toBe('Redraw this part.\nThe person who uploaded it wrote: "it is machined"');
+    expect(options).toMatchObject({ timeout: 150_000, maxRetries: 0 });
+    expect(result.reading.sketch?.solids).toEqual([
+      { op: 'add', kind: 'box', axis: 'z', lo: [0, 0, 0], hi: [100, 60, 10], corner: 0, what: 'plate' },
+      { op: 'add', kind: 'cylinder', axis: 'z', lo: [35, 15, 10], hi: [65, 45, 40], corner: 0, what: 'boss' },
+    ]);
+    expect(result.reading.partName).toBe('Mounting bracket');     // the reading is as it was
+  });
+
+  it.each([
+    ['fails', new Error('529 overloaded')],
+    ['is refused', { stop_reason: 'refusal' }],
+    ['is cut off at the token limit', { stop_reason: 'max_tokens', text: '{"solids":[' }],
+    ['is not JSON', { text: 'It is a flange.' }],
+    ['says nothing more than a plain body', { text: JSON.stringify({ solids: [plateWithBoss.solids[0]] }) }],
+    ['has no solids (the part is not of that kind)', {}],
+  ])('gives the reading with no sketch when the sketch %s: the reading never fails for it', async (_name, sketch) => {
+    const { readings, close } = service({ sketch });
+    const result = await readings.read({ buffer: PNG, originalname: 'x.png' }, caller);
+    expect(result.reading).toMatchObject({ partName: 'Mounting bracket', sketch: null });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives no sketch of a file that is not a drawing, and stops waiting for the sketch when the reading fails', async () => {
+    const cat = service({ text: JSON.stringify(bracket({ isDrawing: false })), sketch: { text: JSON.stringify(plateWithBoss) } });
+    expect((await cat.readings.read({ buffer: PNG, originalname: 'cat.png' }, caller)).reading).toMatchObject({ isDrawing: false, sketch: null });
+    const refused = service({ stop_reason: 'refusal' });
+    await expect(refused.readings.read({ buffer: PNG, originalname: 'x.png' }, caller)).rejects.toBeInstanceOf(BadGatewayException);
+    expect(call(refused.create, PART_SKETCH_SYSTEM)[1].signal?.aborted).toBe(true);
+    expect(refused.close).toHaveBeenCalledTimes(1);
   });
 
   it('sends a PDF as a document', async () => {
