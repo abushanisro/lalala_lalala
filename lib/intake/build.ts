@@ -183,7 +183,7 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
   intakeDraft.setBuild({ plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}), ...(planned ? { planner: { searchesUsed: 0, sources: [] } } : {}) });
   if (planned) { await planTurn(plannerDeps(deps)); return; }
   // A build of pictures shows each part's 3D model first: the questions follow once the person has chosen to use it or not.
-  if (mode === "build" && deps.begin && deps.look && deps.models && plan.parts.some(p => fromPicture(p.file))) {
+  if (mode === "build" && deps.begin && deps.look && deps.models && plan.parts.some(fromPicture)) {
     const can = await deps.models().catch(() => false);
     if (stops !== mine) return;
     if (can) {

@@ -81,6 +81,13 @@ describe("planPart", () => {
     expect(planPart("cat.jpg", { ...bracket, isDrawing: false }, GROUPS)).toBeNull();
   });
 
+  it("keeps whether the file is a line drawing or a shaded picture of the part, when the reading told", () => {
+    expect(planPart("bracket.png", { ...bracket, shows: "line_drawing" }, GROUPS)?.shows).toBe("line_drawing");
+    expect(planPart("bracket.png", { ...bracket, shows: "shaded_picture" }, GROUPS)?.shows).toBe("shaded_picture");
+    expect(planPart("bracket.png", { ...bracket, shows: null }, GROUPS)).not.toHaveProperty("shows");
+    expect(planPart("bracket.png", bracket, GROUPS)).not.toHaveProperty("shows");        // a reading kept from before it was read
+  });
+
   it("keeps how the body's outside looks in the picture, for the model that is built, and carries nothing when the reading has none", () => {
     const cover = { corners: "rounded", top: "domed", topEdge: "rounded", taper: "slight", open: null } as const;
     expect(planPart("cover.png", { ...bracket, outerForm: cover }, GROUPS)?.form).toEqual(cover);

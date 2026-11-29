@@ -28,9 +28,18 @@ export type DrawingShape =
 /** One hole specification and how many holes have it. depthMm null is a through hole. */
 export interface DrawingHole { diameterMm: number; depthMm: number | null; count: number; thread: string | null }
 
+/** What kind of image a file is: line art with views and dimensions, or the part itself as a photograph, a render or a shaded view. */
+export const SHOWS = ['line_drawing', 'shaded_picture'] as const;
+export type Shows = (typeof SHOWS)[number];
+
 export interface DrawingReading {
   /** False when the file is not an engineering drawing or a picture of a manufactured part: nothing else is read then. */
   isDrawing: boolean;
+  /**
+   * Whether the file is a line drawing or a shaded picture of the part. A 3D model can be made from a shaded picture only: an
+   * image-to-3D model cannot read the views and dimensions of a drawing. Null when it could not be told.
+   */
+  shows: Shows | null;
   partName: string | null;
   partNumber: string | null;
   revision: string | null;
@@ -97,6 +106,8 @@ const list = (items: Record<string, unknown>) => ({ type: 'array', items });
 
 export const DRAWING_READING_SCHEMA = object({
   isDrawing: { type: 'boolean' },
+  // Its own word for "not told", as outerForm below: the answer form takes only a few fields that may be absent.
+  shows: { type: 'string', enum: [...SHOWS, NOT_SHOWN] },
   partName: orNull(text),
   partNumber: orNull(text),
   revision: orNull(text),
@@ -130,6 +141,7 @@ export const DRAWING_READING_SYSTEM = `You read engineering drawings and picture
 Rules:
 - Read only what is on the drawing. A field the drawing does not state is null. Never fill a gap with a typical or likely value.
 - Every length is in millimetres. If the drawing is dimensioned in inches, convert (1 in = 25.4 mm) and set units to "inch".
+- shows is what kind of image the file is: "line_drawing" for an engineering drawing (line art, one or more views, dimensions, a title block), also when it carries a small shaded view of the part; "shaded_picture" for a photograph, a render or a shaded view of the part itself, with or without a few dimensions written on it; "cannot_tell" when it is neither clearly.
 - shape is the overall form of the part:
   - "block": a prismatic part. Its overall length, width and height, largest first.
   - "turned": a part of revolution. Its diameter steps in order along the axis, each with its own length; boreDiameterMm when an axial hole runs through it, otherwise null.
@@ -203,7 +215,7 @@ export function readingFromAi(raw: unknown): DrawingReading {
   if (!isRecord(raw) || typeof raw.isDrawing !== 'boolean') throw new DrawingReadingError('The AI answer is not a drawing reading.');
   const unsure = words(raw.unsure);
   if (!raw.isDrawing) {
-    return { isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null, outerForm: null,
+    return { isDrawing: false, shows: null, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null, outerForm: null,
       sketch: null, holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure };
   }
   const shape = shapeFrom(raw.shape);
@@ -215,6 +227,7 @@ export function readingFromAi(raw: unknown): DrawingReading {
   const quantity = typeof raw.quantity === 'number' && Number.isInteger(raw.quantity) && raw.quantity >= 1 && raw.quantity <= 1_000_000 ? raw.quantity : null;
   return {
     isDrawing: true,
+    shows: (SHOWS as readonly unknown[]).includes(raw.shows) ? raw.shows as Shows : null,
     partName: word(raw.partName), partNumber: word(raw.partNumber, 80), revision: word(raw.revision, 20), material: word(raw.material),
     units: raw.units === 'mm' || raw.units === 'inch' ? raw.units : null,
     quantity, process, shape, outerForm: outerFormFrom(raw.outerForm), sketch: null, holes,

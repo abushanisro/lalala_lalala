@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { IntakePlan, PlanPart } from "@/lib/intake/plan";
-import { beginIntake, bomPath, partPath, runIntake, stepFile, whyNotFromLook, type IntakeApi, type IntakeEvent, type Made, type PartOutcome } from "@/lib/intake/run";
+import { beginIntake, bomPath, fromPicture, partPath, runIntake, stepFile, whyNotFromLook, type IntakeApi, type IntakeEvent, type Made, type PartOutcome } from "@/lib/intake/run";
 
 const part = (file: string, over: Partial<PlanPart> = {}): PlanPart => ({
   file, name: file.replace(".png", ""), partNumber: `PN-${file}`, quantity: 2, materialRead: "AL 6061-T6", grade: "Aluminum, ANSI 6061", processGroup: "Machining",
@@ -310,6 +310,23 @@ describe("a conversation that makes the parts first, for their 3D models", () =>
     expect(s.calls).toEqual(["project Bracket job", "bom P From drawings", "item PN-a.png qty 2 vol - grade -", "upload I1 a.png", "look I1"]);
     expect(made).toEqual({ projectId: "P", bomId: "B", items: { "a.png": "I1" }, approved: [] });
     expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "running", detail: "Created. Its cost follows your answers." });
+  });
+
+  it("makes no part first for a line drawing saved as a picture: a 3D model is made from a picture of the part itself only", async () => {
+    expect(fromPicture({ file: "a.png" })).toBe(true);                                  // not told: taken as a picture
+    expect(fromPicture({ file: "a.jpeg", shows: "shaded_picture" })).toBe(true);
+    expect(fromPicture({ file: "a.png", shows: "line_drawing" })).toBe(false);
+    expect(fromPicture({ file: "a.pdf", shows: "shaded_picture" })).toBe(false);          // only a picture file can be sent
+    const s = early();
+    const parts = [part("photo.png", { shows: "shaded_picture" }), part("sheet.png", { shows: "line_drawing" })];
+    const { made } = await begin(plan({ parts }), s, ["photo.png", "sheet.png"]);
+    expect(made.items).toEqual({ "photo.png": "I1" });
+    expect(s.calls.filter(call => call.startsWith("look"))).toEqual(["look I1"]);
+    // costed after the questions like a PDF drawing, and no look is asked for beside its cost either
+    s.calls.length = 0;
+    await carryOn(plan({ parts: [part("sheet.png", { shows: "line_drawing" })] }), s, { ...made, items: {} }, ["sheet.png"]);
+    expect(s.calls.some(call => call.startsWith("item PN-sheet.png"))).toBe(true);
+    expect(s.calls.some(call => call.startsWith("look"))).toBe(false);
   });
 
   it("stops when the project cannot be created, and leaves out a part that cannot", async () => {

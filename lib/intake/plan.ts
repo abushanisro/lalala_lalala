@@ -47,6 +47,8 @@ export interface PlanPart {
   sketch?: PartSketch | null;
   /** True when the overall size is one of the typical sizes that were suggested, chosen by the person: it was not measured or stated. */
   sizeAssumed?: boolean;
+  /** Whether the file is a line drawing or a shaded picture of the part, when the reading told: a 3D model is made from a picture only. */
+  shows?: "line_drawing" | "shaded_picture";
   holes: DrawingHole[];
   /** What the reader could not read clearly, in its own words. */
   unsure: string[];
@@ -159,6 +161,7 @@ export function planPart(file: string, reading: DrawingReading, groups: readonly
     shape: reading.shape,
     ...(reading.outerForm ? { form: reading.outerForm } : {}),
     ...(reading.sketch ? { sketch: reading.sketch } : {}),
+    ...(reading.shows ? { shows: reading.shows } : {}),
     holes: reading.holes,
     unsure: reading.unsure,
   };
