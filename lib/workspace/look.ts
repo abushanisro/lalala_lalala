@@ -37,7 +37,9 @@ export function lookLine(state: LookState | null | undefined, view: ModelView): 
   if (state.attempt?.status === "generating") return { text: "The 3D look is being made from your picture. It takes a few minutes.", tone: "busy" };
   if (state.attempt?.status === "failed") return { text: state.attempt.failure ?? "The 3D look could not be made.", tone: "problem" };
   if (state.look && view === "look") {
-    return { text: `Made by AI from your picture. Not measured. The cost is computed from the costed model.${state.look.stale ? " It shows the earlier picture." : ""}`, tone: "plain" };
+    // Says what the look can and cannot tell, and nothing about where the cost comes from: that depends on the part (a solid part
+    // may be costed from this shape rebuilt at the stated size, a hollow one never), and the cost panel says which.
+    return { text: `Made by AI from your picture: its hidden sides and hole sizes are estimated, not measured.${state.look.stale ? " It shows the earlier picture." : ""}`, tone: "plain" };
   }
   if (state.look) return { text: "The costed model: what the cost is computed from.", tone: "plain" };
   return null;

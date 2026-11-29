@@ -63,7 +63,7 @@ describe("what is said about the look", () => {
   });
 
   it("says a look is made by AI and is not what the cost comes from", () => {
-    expect(lookLine(READY, "look")?.text).toBe("Made by AI from your picture. Not measured. The cost is computed from the costed model.");
+    expect(lookLine(READY, "look")?.text).toBe("Made by AI from your picture: its hidden sides and hole sizes are estimated, not measured.");
     expect(lookLine({ ...READY, look: READY.look ? { ...READY.look, stale: true } : null }, "look")?.text).toMatch(/It shows the earlier picture\.$/);
     expect(lookLine(READY, "costed")?.text).toBe("The costed model: what the cost is computed from.");
   });
