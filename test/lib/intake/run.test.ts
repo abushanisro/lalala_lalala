@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { IntakePlan, PlanPart } from "@/lib/intake/plan";
-import { beginIntake, bomPath, partPath, runIntake, stepFile, whyNotFromLook, type IntakeApi, type IntakeEvent, type Made, type PartOutcome } from "@/lib/intake/run";
+import { beginIntake, bomPath, fromPicture, partPath, runIntake, stepFile, whyNotFromLook, type IntakeApi, type IntakeEvent, type Made, type PartOutcome } from "@/lib/intake/run";
 
 const part = (file: string, over: Partial<PlanPart> = {}): PlanPart => ({
   file, name: file.replace(".png", ""), partNumber: `PN-${file}`, quantity: 2, materialRead: "AL 6061-T6", grade: "Aluminum, ANSI 6061", processGroup: "Machining",
@@ -312,6 +312,23 @@ describe("a conversation that makes the parts first, for their 3D models", () =>
     expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "running", detail: "Created. Its cost follows your answers." });
   });
 
+  it("makes no part first for a line drawing saved as a picture: a 3D model is made from a picture of the part itself only", async () => {
+    expect(fromPicture({ file: "a.png" })).toBe(true);                                  // not told: taken as a picture
+    expect(fromPicture({ file: "a.jpeg", shows: "shaded_picture" })).toBe(true);
+    expect(fromPicture({ file: "a.png", shows: "line_drawing" })).toBe(false);
+    expect(fromPicture({ file: "a.pdf", shows: "shaded_picture" })).toBe(false);          // only a picture file can be sent
+    const s = early();
+    const parts = [part("photo.png", { shows: "shaded_picture" }), part("sheet.png", { shows: "line_drawing" })];
+    const { made } = await begin(plan({ parts }), s, ["photo.png", "sheet.png"]);
+    expect(made.items).toEqual({ "photo.png": "I1" });
+    expect(s.calls.filter(call => call.startsWith("look"))).toEqual(["look I1"]);
+    // costed after the questions like a PDF drawing, and no look is asked for beside its cost either
+    s.calls.length = 0;
+    await carryOn(plan({ parts: [part("sheet.png", { shows: "line_drawing" })] }), s, { ...made, items: {} }, ["sheet.png"]);
+    expect(s.calls.some(call => call.startsWith("item PN-sheet.png"))).toBe(true);
+    expect(s.calls.some(call => call.startsWith("look"))).toBe(false);
+  });
+
   it("stops when the project cannot be created, and leaves out a part that cannot", async () => {
     await expect(begin(plan(), server(call => (call.startsWith("project") ? "The database is away" : null)))).rejects.toThrow("The database is away");
     const refused = early();
@@ -372,6 +389,17 @@ describe("a conversation that makes the parts first, for their 3D models", () =>
     expect(events.at(-1)?.detail).toBe("Costed from a model built from the drawing (approximate). Your 3D model is shown, and the cost is from the shape read from the picture: it is thin-walled, and a generated model cannot show a wall's thickness.");
   });
 
+  it("costs a hollow body from the shape read from the picture although no wall was stated: a model made from outside is solid where the picture did not look", async () => {
+    const s = early();
+    const housing = part("a.png", { form: { corners: "rounded", top: "flat", topEdge: "sharp", taper: "none", open: "bottom" } });
+    const { made } = await begin(plan({ parts: [housing] }), s);
+    s.calls.length = 0;
+    const { events } = await carryOn(plan({ parts: [housing] }), s, { ...made, approved: ["a.png"] });
+    expect(s.calls.some(call => call.startsWith("look solid"))).toBe(false);
+    expect(s.calls).toContain("solid PN-a.png as rounded+flat");
+    expect(events.at(-1)?.detail).toContain("Your 3D model is shown, and the cost is from the shape read from the picture: it is hollow (open at the bottom), and a generated model cannot show how thick its wall is.");
+  });
+
   it("does not use a 3D model the person did not approve", async () => {
     const s = early();
     const { made } = await begin(plan(), s);
@@ -387,6 +415,10 @@ describe("a conversation that makes the parts first, for their 3D models", () =>
     expect(whyNotFromLook({ kind: "sheet", lengthMm: 200, widthMm: 100, thicknessMm: 2 })).toMatch(/sheet/);
     expect(whyNotFromLook({ kind: "turned", segments: [{ diameterMm: 30, lengthMm: 80 }], boreDiameterMm: null })).toMatch(/turned/);
     expect(whyNotFromLook(null)).toMatch(/size is not known/);
+    const solid = { kind: "block", lengthMm: 120, widthMm: 80, heightMm: 40 } as const;
+    expect(whyNotFromLook(solid, { open: "top" })).toMatch(/hollow \(open at the top\)/);
+    expect(whyNotFromLook(solid, { open: null })).toBeNull();
+    expect(whyNotFromLook(solid, null)).toBeNull();
   });
 });
 

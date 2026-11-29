@@ -69,11 +69,15 @@ export function partPath(result: IntakeResult): string | null {
 
 const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The server did not answer.");
 
-/** A file a 3D look can be made from: a picture of the part (PNG or JPEG). A PDF drawing is not one. */
+/** A file a 3D look can be made from: a picture (PNG or JPEG). A PDF drawing is not one. */
 const isPicture = (name: string): boolean => /\.(png|jpe?g)$/i.test(name);
 
-/** A picture's file: its part's 3D model can be made from it before anything is asked. */
-export const fromPicture = (file: string): boolean => isPicture(file);
+/**
+ * A part whose 3D model can be made from its file: a picture that shows the part itself (a photograph, a render, a shaded view).
+ * A line drawing saved as a picture is not one: an image-to-3D model cannot read views and dimensions and makes a lump of them, so
+ * such a part is built from what the drawing states, as a PDF drawing is. A picture the reading could not tell is taken as one.
+ */
+export const fromPicture = (part: Pick<PlanPart, "file" | "shows">): boolean => isPicture(part.file) && part.shows !== "line_drawing";
 
 /** Asks for the part's look and goes on at once. Whatever comes of it (no generator set up, the day's looks used, a failure) is left alone. */
 function askForLook(api: IntakeApi, itemId: string): void {
@@ -114,11 +118,14 @@ async function patiently<T>(work: () => Promise<T>, wait: (ms: number) => Promis
  * a solid body's holes, steps and faces are in it; a wall's thickness and a hollow underside are not, so a thin-walled part costed
  * from it would come out several times too heavy.
  */
-export function whyNotFromLook(shape: DrawingShape | null | undefined): string | null {
+export function whyNotFromLook(shape: DrawingShape | null | undefined, form?: Pick<OuterForm, "open"> | null): string | null {
   if (!shape) return "its overall size is not known";
   if (shape.kind === "shell") return "it is thin-walled, and a generated model cannot show a wall's thickness";
   if (shape.kind === "sheet") return "it is sheet, and its thickness is taken as stated";
   if (shape.kind === "turned") return "it is a turned part, built from its stated diameters";
+  // Read as a body with no wall stated, but seen to be open on a side: it is hollow. A model made from a picture that did not look
+  // into the hollow comes out solid there, several times too heavy, and nothing in the model says so.
+  if (form?.open) return `it is hollow (open at the ${form.open}), and a generated model cannot show how thick its wall is`;
   return null;
 }
 
@@ -159,7 +166,7 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     let recipe = true;
     // An approved 3D model is what the part is costed from where it is sound: a solid body, rebuilt as CAD at the stated size.
     const size = part.shape ? blockSize(part.shape) : null;
-    const unfit = early?.approved ? whyNotFromLook(part.shape) : null;
+    const unfit = early?.approved ? whyNotFromLook(part.shape, part.form) : null;
     if (early?.approved && part.shape && size && unfit === null && api.lookSolid) {
       goOn();
       doing = "rebuilding the 3D model as CAD";
@@ -200,7 +207,7 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       const made = itemId;
       await patiently(() => api.uploadFiles(made, { ...(picture ? { file2d: picture } : {}), ...(model ? { file3d: model } : {}) }), wait);
       // The picture is stored with the part: its look is asked for now, so it is made while the part is analysed and costed.
-      if (picture && isPicture(picture.name)) askForLook(api, made);
+      if (picture && fromPicture(part)) askForLook(api, made);
     }
 
     const cost = costable(part);
@@ -403,7 +410,7 @@ export async function beginIntake(plan: IntakePlan, files: ReadonlyMap<string, F
     throw error;
   }
   const items: Record<string, string> = {};
-  for (const part of plan.parts.filter(p => isPicture(p.file))) {
+  for (const part of plan.parts.filter(fromPicture)) {
     const picture = files.get(part.file);
     if (!picture) continue;
     const key = `part:${part.file}`, title = part.name.trim();

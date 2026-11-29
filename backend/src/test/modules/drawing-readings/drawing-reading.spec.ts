@@ -13,7 +13,7 @@ const PDF = Buffer.from('%PDF-1.7 ...');
 
 /** A bracket as the model would report it. */
 const bracket = (over: Record<string, unknown> = {}) => ({
-  isDrawing: true, partName: ' Mounting bracket ', partNumber: 'TEST-100', revision: 'B', material: 'AL 6061-T6', units: 'mm', quantity: 2,
+  isDrawing: true, shows: 'line_drawing', partName: ' Mounting bracket ', partNumber: 'TEST-100', revision: 'B', material: 'AL 6061-T6', units: 'mm', quantity: 2,
   process: { family: 'machining', reason: 'The title block says MACHINED FROM BILLET.' },
   shape: { kind: 'block', lengthMm: 120, widthMm: 60, heightMm: 12 },
   holes: [{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }, { diameterMm: 5, depthMm: 10, count: 2, thread: 'M6x1' }],
@@ -106,9 +106,22 @@ describe('readingFromAi', () => {
 
   it('reads nothing off a file that is not a drawing', () => {
     expect(readingFromAi(bracket({ isDrawing: false, unsure: ['A photograph of a cat.'] }))).toEqual({
-      isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null, outerForm: null,
+      isDrawing: false, shows: null, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null, outerForm: null,
       sketch: null, holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure: ['A photograph of a cat.'],
     });
+  });
+
+  it('tells a line drawing from a shaded picture of the part, and neither when it was not told', () => {
+    expect(readingFromAi(bracket()).shows).toBe('line_drawing');
+    expect(readingFromAi(bracket({ shows: 'shaded_picture' })).shows).toBe('shaded_picture');
+    expect(readingFromAi(bracket({ shows: 'cannot_tell' })).shows).toBeNull();
+    expect(readingFromAi(bracket({ shows: 'a painting' })).shows).toBeNull();
+    const { shows: _left, ...older } = bracket();
+    expect(readingFromAi(older).shows).toBeNull();
+    // the answer form asks for it, with a word for "not told", and the instructions say what each means
+    expect(DRAWING_READING_SCHEMA.properties.shows).toEqual({ type: 'string', enum: ['line_drawing', 'shaded_picture', 'cannot_tell'] });
+    expect(DRAWING_READING_SCHEMA.required).toContain('shows');
+    expect(DRAWING_READING_SYSTEM).toContain('- shows is what kind of image the file is: "line_drawing"');
   });
 
   it('takes how the outside of a body looks in words only, and nothing when it says no more than a box', () => {

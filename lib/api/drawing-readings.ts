@@ -44,6 +44,11 @@ export interface PartSketch { solids: SketchSolid[] }
 /** What the vision model read off a drawing (backend drawing-reading.ts). A value the drawing does not state is null. */
 export interface DrawingReading {
   isDrawing: boolean;
+  /**
+   * Whether the file is a line drawing (views, dimensions, a title block) or a shaded picture of the part itself. Null when it could
+   * not be told; absent in a reading kept from before it was read.
+   */
+  shows?: "line_drawing" | "shaded_picture" | null;
   partName: string | null;
   partNumber: string | null;
   revision: string | null;

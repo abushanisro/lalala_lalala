@@ -750,6 +750,20 @@ describe("a build of a picture shows the part's 3D model first", () => {
     expect(carried).toEqual([undefined]);
   });
 
+  it("keeps the build of a line drawing saved as a picture as it was: nothing is made first, and no model is made of it", async () => {
+    const { all, calls } = first([READY], { read: () => Promise.resolve({ ...drawing, shows: "line_drawing" as const }) });
+    await start(all);
+    expect(calls).toEqual([]);
+    expect(models()).toEqual([]);
+    expect(openQuestion().question.need).toEqual({ kind: "location", part: null });
+    // a shaded picture of the part is what has its model made first
+    intakeDraft.clear();
+    const shaded = first([READY], { read: () => Promise.resolve({ ...drawing, shows: "shaded_picture" as const }) });
+    await start(shaded.all);
+    expect(shaded.calls).toEqual(["begin Pump frame brackets"]);
+    expect(models().at(0)?.state).toBe("ready");
+  });
+
   it("keeps a drawing's build as it was: a PDF has no model to show first", async () => {
     const { all, calls } = first([READY]);
     await startBuild("Pump frame brackets", [file("bracket.pdf")], all);
