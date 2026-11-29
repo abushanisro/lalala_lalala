@@ -119,6 +119,10 @@ describe('a suggested size', () => {
     expect(system).toMatch(/For a round part .* write the diameter and the length like "⌀40 × 120"/);
     expect(system).toMatch(/When the person's words state a size, give that size first, as they stated it\./);
     expect(system).toMatch(/Do not guess at an unknown part\./);
+    // A file name is no name: the form that was seen says what kind of part it is, and its common sizes are given.
+    expect(system).toMatch(/a name that is a file name \("Pasted image 1", "IMG_2041", "scan"\) says nothing, so go by the form that was seen/);
+    expect(system).toMatch(/give the small, the medium and the large size its kind is commonly made in/);
+    expect(system).toMatch(/Give no size only when neither the name nor what was seen says what kind of part this is/);
     expect(system).toMatch(/It is a typical size, never a measured one/);
     expect(system).toMatch(/Give no cost, price or rate\./);
     expect(PICK_LIMIT.size).toBe(5);
