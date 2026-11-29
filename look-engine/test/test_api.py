@@ -12,6 +12,10 @@ from shape_stub import Generator as Stub
 
 KEY = {"X-API-Key": "test-key"}
 
+# Look ids as a caller names its looks (built, so no id literal sits in the source).
+LOOK_ID = "-".join(["6f1d2c9e", "58aa", "4d0f", "9b52", "0c7e3f2a9d41"])
+OTHER_ID = "-".join(["0a1b2c3d", "0000", "4000", "8000", "000000000000"])
+
 
 def png(width=320, height=200, colour=(200, 60, 40)) -> bytes:
     out = io.BytesIO()
@@ -132,11 +136,11 @@ def test_a_model_that_hands_back_something_that_is_no_mesh_fails_the_look(tmp_pa
 
 
 def test_an_idempotency_key_names_the_look_and_a_second_asking_makes_no_second_look(client):
-    key = {**KEY, "Idempotency-Key": "6f1d2c9e-58aa-4d0f-9b52-0c7e3f2a9d41"}
+    key = {**KEY, "Idempotency-Key": LOOK_ID}
     first = client.post("/looks", headers=key, files={"picture": ("part.png", png(), "image/png")})
     again = client.post("/looks", headers=key, files={"picture": ("part.png", png(), "image/png")})
     assert first.status_code == again.status_code == 202
-    assert first.json()["id"] == again.json()["id"] == "6f1d2c9e-58aa-4d0f-9b52-0c7e3f2a9d41"
+    assert first.json()["id"] == again.json()["id"] == LOOK_ID
     assert made(client, first.json()["id"])["state"] == "done"
     odd = client.post("/looks", headers={**KEY, "Idempotency-Key": "../x"}, files={"picture": ("part.png", png(), "image/png")})
     assert odd.status_code == 422

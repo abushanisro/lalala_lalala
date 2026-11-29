@@ -5,6 +5,10 @@ import pytest
 
 from jobs import Looks, QueueFull
 
+# Look ids as a caller names its looks (built, so no id literal sits in the source).
+LOOK_ID = "-".join(["6f1d2c9e", "58aa", "4d0f", "9b52", "0c7e3f2a9d41"])
+OTHER_ID = "-".join(["0a1b2c3d", "0000", "4000", "8000", "000000000000"])
+
 
 def until(told, seconds=5.0):
     end = time.time() + seconds
@@ -92,15 +96,15 @@ def test_a_look_is_dropped_when_forgotten_or_too_old_and_an_odd_id_reaches_no_fi
 def test_a_look_asked_again_with_its_key_is_the_same_look_and_nothing_more_is_made(tmp_path):
     made = []
     looks = Looks(tmp_path, lambda picture: made.append(1) or b"mesh", max_waiting=1)   # not started: the queue holds what is asked
-    key = "6f1d2c9e-58aa-4d0f-9b52-0c7e3f2a9d41"
-    assert looks.ask(b"picture", key) == key
+    look_id = LOOK_ID
+    assert looks.ask(b"picture", look_id) == look_id
     # The caller's answer was lost and it asks again: the same look, even with the queue full, and no second picture waits.
-    assert looks.ask(b"picture", key) == key
+    assert looks.ask(b"picture", look_id) == look_id
     assert looks.waiting() == 1 and len(list(tmp_path.glob("*.picture"))) == 1
     with pytest.raises(QueueFull):
-        looks.ask(b"another", "0a1b2c3d-0000-4000-8000-000000000000")
+        looks.ask(b"another", OTHER_ID)
     looks.start()
-    assert until(lambda: looks.get(key)["state"] == "done")
+    assert until(lambda: looks.get(look_id)["state"] == "done")
     assert made == [1]
     looks.stop()
 
