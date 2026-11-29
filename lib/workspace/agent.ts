@@ -4,7 +4,7 @@
 // given as `deps`, so it is tested without a server.
 import type { ShownFeatures, StudioAbout, StudioErrorCode, StudioEvent, StudioMessage, TurnCostChange } from "@/lib/api/cost-studio-turns";
 import type { Entry } from "@/lib/intake/conversation";
-import { intakeDraft } from "@/lib/intake/draft";
+import { intakeDraft, newEntryId as newId } from "@/lib/intake/draft";
 
 import { aboutOf, aboutWords } from "./features";
 import { money } from "./mini-mi";
@@ -32,8 +32,6 @@ const WHY: Record<StudioErrorCode, string> = {
   internal: "Something went wrong while answering. Nothing more was changed.",
 };
 
-let lastId = 0;
-const newId = (): number => (lastId = Math.max(lastId + 1, Date.now()));
 const push = (entry: Entry): void => { intakeDraft.setThread(thread => [...thread, entry]); };
 const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The chat could not be reached.");
 

@@ -10,8 +10,8 @@ import { MiniMI } from '@/components/features/workspace/MiniMI';
 import { PartSwitcher } from '@/components/features/workspace/PartSwitcher';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, Crosshair, FileText, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Pencil, Plus, Square, Upload, X } from '@/components/ui/icons';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, Crosshair, FileText, Globe, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Pencil, Plus, Square, Upload, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-turns';
@@ -19,11 +19,12 @@ import { drawingReadingsApi } from '@/lib/api/drawing-readings';
 import { useFactories } from '@/lib/api/hooks/useFx';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
 import { rawMaterialsListQuery, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
+import { intakePlansApi, type PlanDecisionFrom, type WrittenPlan } from '@/lib/api/intake-plans';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
 import { processGroupOptionsFrom } from '@/lib/features/process-group';
 import { useDictation } from '@/lib/hooks/useDictation';
 import { intakeApi } from '@/lib/intake/api';
-import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, type BuildDeps } from '@/lib/intake/build';
+import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
 import type { Answer, Entry, Option } from '@/lib/intake/conversation';
 import { withDictation } from '@/lib/intake/dictation';
 import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
@@ -34,6 +35,7 @@ import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib
 import {
   carriesFiles, costable, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
+import { stopPlanner } from '@/lib/intake/planner';
 import { runIntake } from '@/lib/intake/run';
 import { cutBack, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
@@ -72,11 +74,16 @@ const madeInChoice = rememberedChoice('intake.location');
 /** What the prompt does with what it is given: build, plan or ask. */
 const modeChoice = rememberedChoice('intake.mode');
 const modeNow = () => intakeModeFrom(modeChoice.now());
+/** Whether Plan mode's planner may search the public web while it plans: on until the person switches it off. */
+const webChoice = rememberedChoice('intake.web');
+const webNow = () => webChoice.now() !== 'off';
 // The draft's setters are the store's own, so what is typed and added outlives the page (lib/intake/draft.ts).
 const { setNote, setFiles } = intakeDraft;
 const ANSWER_PLACEHOLDER = 'Type your answer, or choose above';
 const PART_PLACEHOLDER = 'Ask about this part, or say what to change';
 const PLAN_PLACEHOLDER = 'Check the plan above, then click Create project';
+const WRITTEN_PLAN_PLACEHOLDER = 'Type what to change in the plan, or click Create project';
+const PLANNER_PLACEHOLDER = 'Say what to do next';
 const wholeNumber = (text: string): number | null => { const n = Number(text.replace(/,/g, '')); return text.trim() !== '' && Number.isInteger(n) && n > 0 ? n : null; };
 /** A production life in years as the cost request takes it (0.1 to 100); anything else is "not stated". */
 const yearsOf = (text: string): number | null => { const n = Number(text); return text.trim() !== '' && n >= 0.1 && n <= 100 ? n : null; };
@@ -115,7 +122,13 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   /** The conversation as it is shown, and as the box sends into it. */
   const shown = useMemo(() => (editing ? before(thread, editing.entry.id) : thread), [editing, thread]);
   /** Plan mode's plan, once everything was asked: the person's to check and correct before anything is created. It goes with its own message while that is edited. */
-  const plan = build?.review === 'ready' && !(editing && dropsBuild(thread, editing.entry.id)) ? build.plan : null;
+  const dropped = editing !== null && dropsBuild(thread, editing.entry.id);
+  // The fixed questions end in a form to check. The planner's plan is written in the conversation, and corrected by typing.
+  const plan = build?.review === 'ready' && !build.planner && !dropped ? build.plan : null;
+  /** Plan mode's planner is making this plan (planner.ts): what is typed goes to it. */
+  const planning = build?.planner !== undefined && !dropped;
+  /** The planner's plan waits: it is created with Create project, or corrected by typing. */
+  const writtenReady = planning && build.review === 'ready';
   /** The prompt takes input: no plan is waiting to be checked and the conversation is not busy. */
   const idle = plan === null && !working;
   /** The question the build is waiting on, if any. */
@@ -140,7 +153,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const { data: factories } = useFactories();
   // Known only in the browser (its storage): the server renders the menus with no choice, and the page shows the remembered ones.
   const mode = useSyncExternalStore(modeChoice.subscribe, modeNow, () => DEFAULT_INTAKE_MODE);
-  const stillPlaceholder = plan ? PLAN_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : aboutPart ? PART_PLACEHOLDER : mode === 'ask' ? ASK_PLACEHOLDER : STILL_PLACEHOLDER;
+  const web = useSyncExternalStore(webChoice.subscribe, webNow, () => true);
+  /** What is typed goes to the planner: no file is being added (a file starts a job of its own). */
+  const toPlanner = planning && files.length === 0;
+  const stillPlaceholder = plan ? PLAN_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : toPlanner ? (writtenReady ? WRITTEN_PLAN_PLACEHOLDER : PLANNER_PLACEHOLDER)
+    : aboutPart ? PART_PLACEHOLDER : mode === 'ask' ? ASK_PLACEHOLDER : STILL_PLACEHOLDER;
   useTypedPlaceholder(textarea, idle && note === '' && mode !== 'ask' && thread.length === 0, stillPlaceholder);
   const { data: catalog } = useProcessCalculatorMappings({ limit: 1000 });
   const groups = useMemo(() => processGroupOptionsFrom(catalog?.mappings), [catalog]);
@@ -188,6 +205,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     brief: async (said, places) => (await drawingReadingsApi.brief({ said, places })).brief,
     pick: async request => (await drawingReadingsApi.pick(request)).picks,
     title: async (said, about) => (await drawingReadingsApi.title({ said, about })).title,
+    planner: intakePlansApi.turn,
+    webResearch: webNow(),
     create: async (made, byName, onEvent, stopped) => {
       if (made.location) madeInChoice.choose(made.location);
       try {
@@ -247,7 +266,9 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     setTypedWhy(null);
     // A message that was being edited: the conversation goes back to before it now, and the box sends into that, as shown.
     if (taken) { setTaken(null); if (editing && !cutBack(editing)) return; }
-    if (aboutPart) {
+    if (toPlanner && !editing) {
+      void tellPlan(note, buildDeps());
+    } else if (aboutPart) {
       toAgent(note);
     } else if (mode === 'ask') {
       void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), (question, drawing) => drawingReadingsApi.ask(question, drawing), buildDeps().title);
@@ -257,10 +278,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       void startBuild(note, files, buildDeps(), mode);
     }
   };
-  const canSend = idle && (aboutPart || mode === 'ask' ? note.trim() !== ''
+  const canSend = idle && (toPlanner || aboutPart || mode === 'ask' ? note.trim() !== ''
     : open ? note.trim() !== '' && files.length === 0   // a question is open: the box answers it, and nothing else starts
       : files.length > 0);
-  const sendTitle = plan ? 'Check the plan above first' : !idle ? INTAKE_SEND[mode] : aboutPart ? (canSend ? 'Send' : 'Type a message first')
+  const sendTitle = plan ? 'Check the plan above first' : !idle ? INTAKE_SEND[mode] : toPlanner ? (canSend ? (open ? 'Answer the question' : 'Send') : open ? 'Answer the question' : 'Type what to change first')
+    : aboutPart ? (canSend ? 'Send' : 'Type a message first')
     : mode === 'ask' ? (canSend ? 'Ask' : 'Type a question first') : open ? 'Answer the question' : canSend ? INTAKE_SEND[mode] : 'Add a file first';
 
   /** A new chat: the page goes back to its start, and the chat that was open stays in the list to go back to. */
@@ -364,6 +386,13 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem checked={web} onCheckedChange={on => { webChoice.choose(on ? 'on' : 'off'); }} className="items-start">
+                <span>
+                  <span className="block font-medium">Search the web in Plan</span>
+                  <span className="block text-xs text-muted-foreground">Up to 5 searches a plan, about the kind of part. Its sources are listed in the plan.</span>
+                </span>
+              </DropdownMenuCheckboxItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -379,11 +408,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           )}
           {working ? (
             // The conversation is busy: the send button is Stop. While parts are being created it ends after the step in hand.
-            <Button type="button" size="icon" aria-label="Stop" title={stopping ? 'Stopping after the step in hand' : 'Stop'} disabled={stopping} onClick={() => { if (!stopAgent()) stopBuild(); }} className="h-9 w-9 rounded-full">
+            <Button type="button" size="icon" aria-label="Stop" title={stopping ? 'Stopping after the step in hand' : 'Stop'} disabled={stopping} onClick={() => { if (!stopAgent() && !stopPlanner()) stopBuild(); }} className="h-9 w-9 rounded-full">
               {stopping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-3.5 w-3.5 fill-current" />}
             </Button>
           ) : (
-            <Button type="button" size="icon" aria-label={open && mode !== 'ask' ? 'Answer' : INTAKE_SEND[mode]} title={sendTitle}
+            <Button type="button" size="icon" aria-label={toPlanner ? (open ? 'Answer' : 'Send') : open && mode !== 'ask' ? 'Answer' : INTAKE_SEND[mode]} title={sendTitle}
               disabled={!canSend} onClick={send} className="h-9 w-9 rounded-full">
               <ArrowUp className="h-4 w-4" />
             </Button>
@@ -462,7 +491,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
-            <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onUndo={undo} onChoose={toAgent} onEdit={edit} />
+            <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onUndo={undo} onChoose={toAgent} onEdit={edit}
+              written={{ ready: writtenReady && !working, blocker: build && writtenReady ? planBlockers(build.plan)[0] ?? null : null, onCreate: () => { void createPlanned(buildDeps()); }, onStartOver: reset }} />
             {planCard}
             <div ref={foot} />
           </div>
@@ -555,12 +585,103 @@ function UserMessage({ entry, why, busy, onEdit }: {
   );
 }
 
-function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onEdit }: {
+const PLAN_FROM: Record<PlanDecisionFrom, string> = { you: 'You said', picture: 'From the picture', master_data: 'Master Data', web: 'Web', assumed: 'Assumed' };
+const sized = (size: WrittenPlan['part']['size']): string => (size.kind === 'block' ? `${size.lengthMm} × ${size.widthMm} × ${size.heightMm} mm` : `⌀${size.diameterMm} × ${size.lengthMm} mm`);
+
+/**
+ * A plan the planner wrote, in the conversation: what it understood, every value the part is created from with where it comes from
+ * and why, how it will be costed, what is still open, and its sources. It holds no cost: that is computed once the part is created.
+ * The plan that waits has Create project; one that a correction replaced is kept above the new one, and says so.
+ */
+function WrittenPlanCard({ written, current, blocker, onCreate, onStartOver }: {
+  written: WrittenPlan; /** The plan that waits to be created: the last one written, with nothing under way. */ current: boolean;
+  blocker: string | null; onCreate: () => void; onStartOver: () => void;
+}) {
+  const { part } = written;
+  const facts = [part.processGroup, part.materialGrade, sized(part.size), part.wallMm === null ? 'Solid' : `${part.wallMm} mm wall`, `Made in ${part.location}`,
+    `${part.annualVolume.toLocaleString('en-US')} a year`, `${part.productionLifeYears} ${part.productionLifeYears === 1 ? 'year' : 'years'}`];
+  const heading = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+  return (
+    <article aria-label={`Plan: ${part.name}`} className="rounded-2xl border border-border bg-card shadow-sm">
+      <header className="space-y-2 border-b border-border p-5 pb-4">
+        <p className={heading}>Plan</p>
+        <h2 className="text-lg font-semibold text-foreground">{part.name}</h2>
+        <ul className="flex flex-wrap gap-1.5" aria-label="What the part is created from">
+          {facts.map(fact => <li key={fact} className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs text-foreground">{fact}</li>)}
+        </ul>
+      </header>
+      <div className="space-y-5 p-5">
+        <section className="space-y-1.5">
+          <h3 className={heading}>What I understood</h3>
+          <p className="whitespace-pre-wrap text-sm text-foreground">{written.understood}</p>
+        </section>
+        {written.decisions.length > 0 && (
+          <section className="space-y-2">
+            <h3 className={heading}>What the plan is built on</h3>
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {written.decisions.map(decision => (
+                <li key={`${decision.what}:${decision.value}`} className="space-y-1 px-3 py-2.5 text-sm">
+                  <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="text-muted-foreground">{decision.what}</span>
+                    <span className="font-medium text-foreground">{decision.value}</span>
+                    <span className={cn('rounded-full border px-2 py-0.5 text-xs', decision.from === 'assumed' ? 'border-warning/40 bg-warning/10 text-foreground' : 'border-border bg-muted text-muted-foreground')}>{PLAN_FROM[decision.from]}</span>
+                  </p>
+                  {decision.why && <p className="text-muted-foreground">{decision.why}</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <section className="space-y-1.5">
+          <h3 className={heading}>How it will be costed</h3>
+          <p className="whitespace-pre-wrap text-sm text-foreground">{written.costing}</p>
+        </section>
+        {written.open.length > 0 && (
+          <section className="space-y-1.5">
+            <h3 className={heading}>Still open</h3>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-foreground">{written.open.map(point => <li key={point}>{point}</li>)}</ul>
+          </section>
+        )}
+        {written.sources.length > 0 && (
+          <section className="space-y-1.5">
+            <h3 className={heading}>Sources</h3>
+            <ul className="space-y-1 text-sm">
+              {written.sources.map(source => (
+                <li key={source.url}>
+                  <a href={source.url} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-baseline gap-1 break-all text-primary underline-offset-2 hover:underline">
+                    <Globe className="h-3.5 w-3.5 shrink-0 self-center" />{source.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+      <footer className="space-y-3 border-t border-border p-5 pt-4">
+        {current ? (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button onClick={onCreate} disabled={blocker !== null}>Create project</Button>
+              <Button variant="outline" onClick={onStartOver}>Start over</Button>
+              {blocker && <p className="text-sm text-muted-foreground" role="status">{blocker}</p>}
+            </div>
+            <p className="text-sm text-muted-foreground">Nothing is created until you click Create project. The cost is computed then. To change something, type it below.</p>
+          </>
+        ) : <p className="text-sm text-muted-foreground">This plan is not the one that waits: see below.</p>}
+      </footer>
+    </article>
+  );
+}
+
+function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onEdit, written }: {
   thread: Entry[]; busy: boolean; /** A plan is waiting to be checked: the box is the plan's. */ planWaits: boolean;
   onAnswer: (id: number, answer: Answer) => Promise<string | null>;
   onUndo: (id: number, force: boolean) => Promise<UndoRefusal>; onChoose: (option: string) => void;
   onEdit: (entry: UserEntry) => void;
+  /** The planner's plan: whether the last one written waits to be created, what keeps it from being created, and its two buttons. */
+  written: { ready: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void };
 }) {
+  const lastPlan = thread.reduce((found, entry) => (entry.kind === 'plan' ? entry.id : found), -1);
   return (
     <div aria-label="Conversation" className="space-y-5">
       {thread.map(entry => {
@@ -570,6 +691,9 @@ function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onE
         if (entry.kind === 'step') return <Line key={entry.id} state={entry.state} title={entry.title} detail={entry.detail} />;
         if (entry.kind === 'say') return <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
         if (entry.kind === 'question') return <QuestionCard key={entry.id} entry={entry} onAnswer={given => onAnswer(entry.id, given)} />;
+        if (entry.kind === 'plan') {
+          return <WrittenPlanCard key={entry.id} written={entry.written} current={written.ready && entry.id === lastPlan} blocker={written.blocker} onCreate={written.onCreate} onStartOver={written.onStartOver} />;
+        }
         // The chat beside a made part: its words as they are written, a change it made, a question it asks.
         if (entry.kind === 'agent') {
           return (
