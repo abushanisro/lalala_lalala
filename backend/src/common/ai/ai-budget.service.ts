@@ -23,6 +23,8 @@ export const AI_MAX_TOKENS = {
   drawing_pick: 2_048,
   /** The two-word name of a chat on the intake page. */
   drawing_title: 512,
+  /** One model call of the intake planner (Plan mode): lookups, a question with its reasoned answers, or the written plan, with room to think. */
+  drawing_plan: 12_000,
   /** What the person's own words state that a cost needs (a quantity, a place, a size): a handful of values. */
   drawing_brief: 1_024,
   /** Benchmark VAVE insights: one JSON object with a handful of short lists. */
