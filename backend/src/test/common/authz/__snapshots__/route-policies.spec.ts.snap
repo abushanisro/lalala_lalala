@@ -104,6 +104,7 @@ org:viewer      GET /api/v1/bom-items/:id/manufacturing-implications  BOMItemsCo
 org:viewer      GET /api/v1/bom-items/:id/material-intelligence  BOMItemsController.getMaterialIntelligence
 org:viewer      GET /api/v1/bom-items/:id/material-strengths  BOMItemsController.getMaterialStrengths
 org:viewer      GET /api/v1/bom-items/:id/material-usage  BOMItemsController.getMaterialUsage
+org:viewer      GET /api/v1/bom-items/:id/model-preview  ModelPreviewsController.get
 org:viewer      GET /api/v1/bom-items/:id/nre  BOMItemsController.getNre
 org:viewer      GET /api/v1/bom-items/:id/part-summary  BOMItemsController.getPartSummary
 org:viewer      GET /api/v1/bom-items/:id/plastic-dfm  BOMItemsController.getPlasticDfm
@@ -165,6 +166,7 @@ org:viewer      GET /api/v1/machine-rates/manufacturer-countries  MHRController.
 org:viewer      GET /api/v1/machine-rates/picker  MHRController.findPickerRows
 org:viewer      GET /api/v1/machine-rates/process-groups  MHRController.getProcessGroups
 org:viewer      GET /api/v1/machine-rates/wage-grades  MHRController.getWageGrades
+org:viewer      GET /api/v1/model-views  ModelViewsController.list
 org:viewer      GET /api/v1/organizations/:id/members  OrganizationsController.members
 org:viewer      GET /api/v1/organizations/:id/workspaces  OrganizationsController.workspaces
 authenticated   GET /api/v1/organizations/mine  OrganizationsController.mine
@@ -317,12 +319,12 @@ org:member      POST /api/v1/bom-items/:id/look-solids  LookSolidsController.bui
 org:member      POST /api/v1/bom-items/:id/machine-override  BOMItemsController.setMachineOverride
 org:member      POST /api/v1/bom-items/:id/machining-allowances  BOMItemsController.decideMachiningAllowance
 org:member      POST /api/v1/bom-items/:id/machining-calculator-inputs  BOMItemsController.resolveMachiningCalculatorInputs
+org:member      POST /api/v1/bom-items/:id/model-preview/retries  ModelPreviewsController.retry
 org:member      POST /api/v1/bom-items/:id/pmi-records/review  BOMItemsController.reviewPmiRecord
 org:member      POST /api/v1/bom-items/:id/reanalyze  BOMItemsController.reanalyze
 org:member      POST /api/v1/bom-items/:id/route-applications  BOMItemsController.applyRoute
 org:member      POST /api/v1/bom-items/:id/sand-snapshots  SandSnapshotsController.create
 org:member      POST /api/v1/bom-items/:id/scenario-applications  BOMItemsController.applyScenario
-org:member      POST /api/v1/bom-items/:id/step-conversions  BOMItemsController.convertStepFile
 org:member      POST /api/v1/bom-items/autofill-analyses  BOMItemsController.analyzeForAutoFill
 org:member      POST /api/v1/bom-items/autofill-analysis-jobs  BOMItemsController.startAnalyzeForAutoFill
 org:member      POST /api/v1/bom-items/cad-analysis-batches  BOMItemsController.batchAnalyzeCAD

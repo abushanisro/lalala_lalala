@@ -158,6 +158,8 @@ interface EDrawingsViewerProps {
   onBrepFacePick?: (faceId: number) => void;
   /** A plain click on the empty space around the model (not a drag that turns the view): the host clears what it has selected. */
   onEmptySpaceClick?: () => void;
+  /** The model's file has been read: it is on screen, or its failure is. The host takes away what it showed meanwhile (a picture of the part). */
+  onModelSettled?: () => void;
   /** Override the amber group-face highlight color — used for operation-specific visualization */
   highlightColor?: string;
   /** Real setup-axis directions to draw as arrows (both ends, pointing at the part). */
@@ -3118,6 +3120,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
   onHeatmapInspect,
   onBrepFacePick,
   onEmptySpaceClick,
+  onModelSettled,
   highlightColor,
   setupAxes,
   bomItemId, nestQuantity = 1, nestSheetWidthMm, nestSheetLengthMm, nestKerfMm, nestKerfSource, nestEdgeMarginMm, nestSheetSource, nestCandidateSheets, nestMaterialLabel, nestGradeLabel, processConflict,
@@ -3127,6 +3130,18 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
 }: EDrawingsViewerProps) {
   const [loading, setLoading] = useState(true);
   const [modelLoadStatus, setModelLoadStatus] = useState<ModelLoadStatus>(null);
+  // The model reports its loading, then nothing more (it is drawn) or its failure: the first report after loading began is the end of it.
+  const modelLoadBegan = useRef(false);
+  const onModelSettledRef = useRef(onModelSettled);
+  onModelSettledRef.current = onModelSettled;
+  const reportModelLoadStatus = useCallback((status: ModelLoadStatus) => {
+    setModelLoadStatus(status);
+    if (status?.kind === 'loading') modelLoadBegan.current = true;
+    else if (modelLoadBegan.current || status?.kind === 'error') {
+      modelLoadBegan.current = false;
+      onModelSettledRef.current?.();
+    }
+  }, []);
   // Bumped to force a full Canvas remount (fresh WebGL context + geometry reload)
   // when a lost WebGL context fails to auto-restore — see onLost/onRestored below.
   const [canvasGeneration, setCanvasGeneration] = useState(0);
@@ -4215,7 +4230,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
               {...(onHeatmapInspect ? { onHeatmapInspect } : {})}
               {...(pickTriangle ? { onTrianglePick: pickTriangle } : {})}
               modelPickAtRef={modelPickAtRef}
-              onLoadStatus={setModelLoadStatus}
+              onLoadStatus={reportModelLoadStatus}
             />
             {measureMode !== 'IDLE' && (
               <MeasurementOverlay

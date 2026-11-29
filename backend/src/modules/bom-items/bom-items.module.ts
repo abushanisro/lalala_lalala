@@ -103,6 +103,8 @@ import { BoardExtractionClient } from './costing/pcb/board-graph/board-extractio
     ScenarioApplicationService, CalculatorFieldOverridesService, CostTableService,
     // A model the chat rebuilds is stored and analysed the way an uploaded one is.
     PartModelFileService, BomItemReanalysisService, AnalysisRunService,
+    // The model preview queue (modules/model-previews) makes the mesh a browser shows from a stored model.
+    StepConverterService,
   ],
 })
 export class BOMItemsModule {}

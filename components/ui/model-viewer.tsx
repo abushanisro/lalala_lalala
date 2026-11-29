@@ -1,15 +1,18 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
-import { Suspense, useState, useEffect, Component } from 'react';
+import { Suspense, useState, useEffect, useCallback, Component } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Loader2, Download, RotateCcw, RefreshCw, AlertTriangle, FileText } from '@/components/ui/icons';
+import { Loader2, Download, RotateCcw, AlertTriangle, FileText } from '@/components/ui/icons';
 import type { PmiReviewProps } from '@/components/viewer/pmi-review-list';
-import { apiClient } from '@/lib/api/client';
+import { ApiError } from '@/lib/api/client';
+import { modelPreviewApi, modelPreviewKey, useModelPreview } from '@/lib/api/model-preview';
 import type { AnnotationSource } from '@/lib/features/dimension-annotations';
 import type { HeatmapSource, HeatmapNormalization } from '@/lib/heatmap/types';
+import { modelFileKind } from '@/lib/models/model-view';
 import type { FlatPatternBlank } from '@/lib/types/manufacturing';
 import { isWebGLAvailable } from '@/lib/utils/webgl';
 
@@ -74,6 +77,31 @@ const EDrawingsViewer = dynamic(
     ),
   }
 );
+
+/**
+ * The picture of the part, shown over the viewer from the first moment until the model itself is drawn: the viewer's code, the
+ * mesh's download and its reading all take a while, and until now that while was a spinner on an empty stage. The picture was
+ * drawn on the server from the same mesh, from the direction the viewer opens in, so the model takes its place without a jump.
+ * It never takes a click: the viewer underneath stays usable the moment it is ready.
+ */
+function ModelPoster({ url, name, gone }: { url: string; name: string; gone: boolean }) {
+  return (
+    <div
+      aria-hidden={gone}
+      className={`absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-[#e6f0e7] pointer-events-none transition-opacity duration-300 ${gone ? 'opacity-0' : 'opacity-100'}`}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- a signed link to the store: next/image cannot optimise it */}
+      <img src={url} alt={`Picture of ${name}`} className="max-h-[62%] max-w-[78%] object-contain" draggable={false} />
+      <div className="flex items-center gap-2 rounded-full border border-[#c4cfc6] bg-white/80 px-3 py-1 text-xs font-medium text-[#1f2d3a]">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        Loading 3D model...
+      </div>
+    </div>
+  );
+}
+
+/** How long the picture may cover the viewer at most: a load that never reports its end must not hide the viewer for good. */
+const POSTER_LONGEST_MS = 45_000;
 
 // Manufacturing Feature Interface
 interface ManufacturingFeature {
@@ -241,9 +269,11 @@ export function ModelViewer({
   flatPatternAreaMm2,
 }: ModelViewerProps) {
   const [error, setError] = useState<string | null>(null);
-  const [isConverting, setIsConverting] = useState(false);
   const [viewerKey, setViewerKey] = useState(0);
   const [webglSupported, setWebglSupported] = useState<boolean | null>(null);
+  const [isRetrying, setIsRetrying] = useState(false);
+  const [modelSettled, setModelSettled] = useState(false);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     setWebglSupported(isWebGLAvailable());
@@ -265,43 +295,37 @@ export function ModelViewer({
   // More robust STL detection - check filename, fileType, and URL
   const isSTLFromFilename = fileName.toLowerCase().includes('.stl');
   const isSTLFromFileType = fileType.toLowerCase().includes('stl');
-  const shouldShow3DViewer = isSTL || isOBJ || isConvertedToSTL || isSTLFromFilename || isSTLFromFileType;
-  
-  // File analysis for 3D viewer decision
+  const isMeshFile = isSTL || isOBJ || isConvertedToSTL || isSTLFromFilename || isSTLFromFileType;
 
-  const handleConvertToSTL = async () => {
-    if (!bomItemId) {
-      toast.error('Cannot convert: BOM item ID not provided');
-      return;
-    }
+  // The part's model as the server has prepared it for viewing. Every stored model is prepared by itself (its mesh, its picture);
+  // this only reads where that stands, again and again while it is under way. Nothing is converted from here.
+  const preview = useModelPreview(bomItemId).data;
+  // The part still shows its CAD file (a model stored a moment ago): the mesh to draw is the prepared one, once it is ready.
+  const awaitingMesh = !isMeshFile && (isOriginalSTEP || modelFileKind(urlPath) === 'cad');
+  const preparedUrl = awaitingMesh && preview?.status === 'ready' ? preview.modelUrl : undefined;
+  const viewerUrl = preparedUrl ?? fileUrl;
+  const viewerName = preparedUrl ? (preview?.fileName ?? fileName) : fileName;
+  const shouldShow3DViewer = isMeshFile || !!preparedUrl;
+  const posterUrl = preview?.status === 'ready' ? preview.posterUrl : undefined;
 
-    setIsConverting(true);
+  // The picture gives way when the model is drawn (or failed to load), and at the latest after POSTER_LONGEST_MS.
+  const onModelSettled = useCallback(() => { setModelSettled(true); }, []);
+  useEffect(() => {
+    setModelSettled(false);
+    const latest = setTimeout(() => { setModelSettled(true); }, POSTER_LONGEST_MS);
+    return () => { clearTimeout(latest); };
+  }, [viewerUrl, viewerKey]);
+
+  /** Another try of a model that could not be prepared. The answer (waiting again) restarts the asking by itself. */
+  const handleRetryPreparing = async () => {
+    if (!bomItemId) return;
+    setIsRetrying(true);
     try {
-      await apiClient.post(`/bom-items/${bomItemId}/step-conversions`, {}, {
-        timeout: 180000 // 3 minutes timeout for STEP conversion
-      });
-
-      toast.success('STEP file converted to STL successfully! Refreshing...');
-
-      // Refresh the page to show the converted model
-      setTimeout(() => {
-        window.location.reload();
-      }, 1000);
-    } catch (error) {
-      console.error('Conversion error:', error);
-      let message = 'Failed to convert STEP file.';
-      if (error instanceof Error) {
-        if (error.message.includes('CAD Engine not available') || error.message.includes('localhost:5055')) {
-          message = 'CAD Engine is offline. Start the Python CAD service (cad-engine/) to enable STEP conversion.';
-        } else if (error.message.includes('unexpected error') || error.message.includes('unexpected')) {
-          message = 'CAD Engine is offline or returned an error. Make sure the cad-engine service is running on port 5055.';
-        } else {
-          message = error.message;
-        }
-      }
-      toast.error(message, { duration: 6000 });
+      queryClient.setQueryData(modelPreviewKey(bomItemId), await modelPreviewApi.retry(bomItemId));
+    } catch (retryError) {
+      toast.error(retryError instanceof ApiError ? retryError.getUserMessage() : 'The model could not be queued again. Try once more in a moment.');
     } finally {
-      setIsConverting(false);
+      setIsRetrying(false);
     }
   };
 
@@ -350,8 +374,9 @@ export function ModelViewer({
           <ErrorBoundary onError={setError}>
             <EDrawingsViewer
               key={viewerKey}
-              fileUrl={fileUrl}
-              fileName={fileName}
+              fileUrl={viewerUrl}
+              fileName={viewerName}
+              onModelSettled={onModelSettled}
               isExploded={isExploded}
               explodeDistance={explodeDistance}
               {...(onMeasurements ? { onMeasurements } : {})}
@@ -409,6 +434,9 @@ export function ModelViewer({
             />
           </ErrorBoundary>
         </Suspense>
+
+        {/* The part's picture, until the model itself is drawn */}
+        {posterUrl && !error && <ModelPoster url={posterUrl} name={viewerName} gone={modelSettled} />}
 
         {/* Error Overlay */}
         {error && (
@@ -438,8 +466,12 @@ export function ModelViewer({
     );
   }
 
-  // STEP File not yet converted - show placeholder  
-  if (isOriginalSTEP && !isConvertedToSTL && !shouldShow3DViewer) {
+  // A CAD file whose mesh is not drawn yet. It is prepared on the server by itself: this says where that stands, and the model
+  // takes this panel's place the moment it is ready (shouldShow3DViewer above). There is nothing to click.
+  if (awaitingMesh) {
+    // No part to ask about, or a format no browser or engine here draws: the file can only be downloaded.
+    const downloadOnly = !bomItemId || preview?.status === 'none';
+    const failed = preview?.status === 'failed';
     return (
       <div className="relative h-full min-h-[400px] border rounded-lg overflow-hidden bg-linear-to-br from-muted/30 via-muted/10 to-background">
         <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center">
@@ -454,26 +486,29 @@ export function ModelViewer({
             </h3>
           </div>
 
+          {/* Where the 3D view stands */}
+          {failed ? (
+            <div role="alert" className="mb-5 flex max-w-md flex-col items-center gap-2">
+              <AlertTriangle className="h-6 w-6 text-warning" />
+              <p className="text-sm font-medium text-foreground">The 3D view could not be prepared</p>
+              <p className="text-sm text-muted-foreground">{preview.message}</p>
+            </div>
+          ) : !downloadOnly && (
+            <div role="status" aria-live="polite" className="mb-5 flex max-w-md flex-col items-center gap-2">
+              <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              <p className="text-sm font-medium text-foreground">Preparing the 3D view</p>
+              <p className="text-sm text-muted-foreground">
+                This happens by itself. The model opens here as soon as it is ready.
+              </p>
+            </div>
+          )}
+
           {/* Action Buttons */}
           <div className="flex gap-3">
-            {bomItemId && (
-              <Button
-                size="lg"
-                className="gap-2 shadow-lg shadow-primary/20"
-                onClick={handleConvertToSTL}
-                disabled={isConverting}
-              >
-                {isConverting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Converting...
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="h-4 w-4" />
-                    Convert to 3D
-                  </>
-                )}
+            {failed && bomItemId && (
+              <Button size="lg" className="gap-2" onClick={() => { void handleRetryPreparing(); }} disabled={isRetrying}>
+                {isRetrying ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+                Try again
               </Button>
             )}
             <Button
@@ -489,11 +524,11 @@ export function ModelViewer({
             </Button>
           </div>
 
-          <p className="text-xs text-muted-foreground mt-4">
-            {bomItemId
-              ? 'Click "Convert to 3D" to view this model in your browser'
-              : 'Download to view in professional CAD software'}
-          </p>
+          {downloadOnly && (
+            <p className="text-xs text-muted-foreground mt-4">
+              Download to view in professional CAD software
+            </p>
+          )}
         </div>
       </div>
     );
@@ -517,8 +552,9 @@ export function ModelViewer({
           <ErrorBoundary onError={setError}>
             <EDrawingsViewer
               key={viewerKey}
-              fileUrl={fileUrl}
-              fileName={fileName}
+              fileUrl={viewerUrl}
+              fileName={viewerName}
+              onModelSettled={onModelSettled}
               isExploded={isExploded}
               explodeDistance={explodeDistance}
               {...(onMeasurements ? { onMeasurements } : {})}
@@ -576,6 +612,9 @@ export function ModelViewer({
             />
           </ErrorBoundary>
         </Suspense>
+
+        {/* The part's picture, until the model itself is drawn */}
+        {posterUrl && !error && <ModelPoster url={posterUrl} name={viewerName} gone={modelSettled} />}
 
         {/* Error Overlay */}
         {error && (

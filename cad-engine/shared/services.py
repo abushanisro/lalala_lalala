@@ -6,8 +6,10 @@ Refactored with SOLID principles and dependency injection
 
 import os
 import logging
+from typing import Optional
 
 from OCC.Core.STEPControl import STEPControl_Reader
+from OCC.Core.IGESControl import IGESControl_Reader
 from OCC.Core.IFSelect import IFSelect_RetDone
 from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh
 from OCC.Core.StlAPI import StlAPI_Writer
@@ -78,6 +80,40 @@ class StepReader:
         except Exception as e:
             logger.error(f"Unexpected error reading STEP file: {str(e)}", exc_info=True)
             raise StepReadError(f"Error reading STEP file: {str(e)}")
+
+
+class IgesReader:
+    """
+    Reads an IGES file as a TopoDS_Shape, for the mesh a browser shows.
+
+    Only the conversion uses it: an IGES file carries surfaces, often not sewn into a solid, so nothing is measured or
+    analysed from it (the analysis routes refuse the extension).
+    """
+
+    def read(self, iges_file_path: str) -> TopoDS_Shape:
+        try:
+            logger.info(f"Reading IGES file: {iges_file_path}")
+            if not os.path.exists(iges_file_path):
+                raise StepReadError(f"IGES file does not exist: {iges_file_path}")
+
+            reader = IGESControl_Reader()
+            status = reader.ReadFile(iges_file_path)
+            if status != IFSelect_RetDone:
+                raise StepReadError(f"Failed to read IGES file, status code: {status}")
+
+            reader.TransferRoots()
+            shape = reader.OneShape()
+            if shape.IsNull():
+                raise StepReadError("IGES file contains no valid shapes")
+
+            logger.info(f"Successfully read IGES file - Shape type: {shape.ShapeType()}")
+            return shape
+
+        except StepReadError:
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error reading IGES file: {str(e)}", exc_info=True)
+            raise StepReadError(f"Error reading IGES file: {str(e)}")
 
 
 class ShapeMesher:
@@ -227,7 +263,8 @@ class ConversionService:
         self,
         step_reader: StepReader,
         shape_mesher: ShapeMesher,
-        stl_writer: StlWriter
+        stl_writer: StlWriter,
+        iges_reader: Optional[IgesReader] = None
     ):
         """
         Initialize conversion service with dependencies
@@ -236,7 +273,9 @@ class ConversionService:
             step_reader: STEP file reader
             shape_mesher: Shape meshing service
             stl_writer: STL file writer
+            iges_reader: IGES file reader (a file named .igs / .iges is read by it)
         """
+        self.iges_reader = iges_reader or IgesReader()
         self.step_reader = step_reader
         self.shape_mesher = shape_mesher
         self.stl_writer = stl_writer
@@ -259,8 +298,9 @@ class ConversionService:
         logger.info(f"Starting conversion: {step_file_path} → {stl_file_path}")
         
         try:
-            # Step 1: Read STEP file
-            shape = self.step_reader.read(step_file_path)
+            # Step 1: Read the model file (STEP, or IGES by its extension)
+            is_iges = step_file_path.lower().endswith(('.igs', '.iges'))
+            shape = (self.iges_reader if is_iges else self.step_reader).read(step_file_path)
             
             # Step 2: Mesh the shape
             meshed_shape = self.shape_mesher.mesh(shape)

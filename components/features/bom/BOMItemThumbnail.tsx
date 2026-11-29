@@ -10,6 +10,8 @@ import { Box, Maximize2 } from '@/components/ui/icons';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api/client';
 import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
+import { useModelViewWatch } from '@/lib/api/model-preview';
+import { isAwaitingModelView } from '@/lib/models/model-view';
 import { isWebGLAvailable } from '@/lib/utils/webgl';
 
 
@@ -216,6 +218,10 @@ export function BOMItemThumbnail({ item, onClick, size = 'md', parts = NO_PARTS 
     : classifyFile(item.file2dPath ?? undefined);
 
   const is3d = !!item.file3dPath;
+  // The part shows a CAD file stored a moment ago: the server is making its mesh and its picture, and the row takes them as soon as
+  // they are ready (useModelViewWatch). Until then there is nothing to fetch or draw here: the CAD file itself cannot be drawn.
+  const awaitingModelView = !cached && isAwaitingModelView(item, Date.now());
+  useModelViewWatch(item.id, awaitingModelView);
   // An item with no model of its own, with models below it, is drawn from those.
   const isAssembly = !item.file3dPath && parts.length > 0;
   // What the effects below depend on instead of the array itself, which a caller builds anew on every render.
@@ -238,6 +244,7 @@ export function BOMItemThumbnail({ item, onClick, size = 'md', parts = NO_PARTS 
   // Lazy trigger via IntersectionObserver — skip if already cached
   useEffect(() => {
     if (phase !== 'idle') return;
+    if (awaitingModelView) return;
     if (!containerRef.current) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -249,7 +256,7 @@ export function BOMItemThumbnail({ item, onClick, size = 'md', parts = NO_PARTS 
     );
     observer.observe(containerRef.current);
     return () => observer.disconnect();
-  }, [phase]);
+  }, [phase, awaitingModelView]);
 
   // Fetch signed URL when entering 'fetching'
   useEffect(() => {
@@ -321,7 +328,7 @@ export function BOMItemThumbnail({ item, onClick, size = 'md', parts = NO_PARTS 
     <div
       ref={containerRef}
       className={`relative shrink-0 overflow-hidden cursor-pointer group ${compact ? 'h-12 w-16 rounded' : 'w-[120px] h-[90px] rounded-md'}`}
-      title={compact ? `${item.name}: open the viewer` : undefined}
+      title={awaitingModelView ? `${item.name}: the 3D view is being prepared` : compact ? `${item.name}: open the viewer` : undefined}
       onClick={(e) => { e.stopPropagation(); onClick(); }}
     >
       {/* Skeleton during load (not while an old picture is up) */}
