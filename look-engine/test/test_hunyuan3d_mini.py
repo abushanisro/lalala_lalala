@@ -1,4 +1,4 @@
-"""The Hunyuan3D-2mini generator's own rules, with the model and its libraries stood in for: no weights are read."""
+"""The Hunyuan3D-2 generators' own rules, with the model and its libraries stood in for: no weights are read."""
 import io
 import sys
 import types
@@ -10,10 +10,21 @@ from PIL import Image
 from glb import glb_problem
 
 
-@pytest.fixture()
-def generator(monkeypatch):
-    """The generator with stand-ins for torch, the model's package and the background remover; `seen` records what they were asked."""
-    seen = {"sessions": [], "removed": 0, "pipeline": None, "calls": []}
+def stood_in(monkeypatch, tmp_path, name):
+    """The named generator with stand-ins for torch, the model's package, the weights' host and the background remover; `seen` records what they were asked."""
+    seen = {"sessions": [], "removed": 0, "pipeline": None, "calls": [], "fetched": []}
+    monkeypatch.setenv("HY3DGEN_MODELS", str(tmp_path / "models"))
+
+    hub = types.ModuleType("huggingface_hub")
+
+    def snapshot_download(repo_id, allow_patterns):
+        seen["fetched"].append({"repo_id": repo_id, "allow_patterns": allow_patterns})
+        for pattern in allow_patterns:
+            (tmp_path / "hub" / pattern).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / "hub" / pattern).write_text("weights")
+        return str(tmp_path / "hub")
+
+    hub.snapshot_download = snapshot_download
 
     torch = types.ModuleType("torch")
     torch.float16, torch.float32 = "half", "whole"
@@ -53,20 +64,46 @@ def generator(monkeypatch):
         return picture.convert("RGBA")
 
     rembg.remove = remove
-    for name, module in (("torch", torch), ("hy3dgen", package), ("hy3dgen.shapegen", shapegen), ("rembg", rembg)):
-        monkeypatch.setitem(sys.modules, name, module)
-    monkeypatch.delitem(sys.modules, "generators.hunyuan3d_mini", raising=False)
+    for module_name, module in (("torch", torch), ("hy3dgen", package), ("hy3dgen.shapegen", shapegen), ("rembg", rembg), ("huggingface_hub", hub)):
+        monkeypatch.setitem(sys.modules, module_name, module)
+    for module_name in ("generators.hunyuan3d_mini", "generators.hunyuan3d"):
+        monkeypatch.delitem(sys.modules, module_name, raising=False)
     from generators import generator_named
 
-    made = generator_named("hunyuan3d_mini")
+    made = generator_named(name)
     made.load()
     return made, seen
+
+
+@pytest.fixture()
+def generator(monkeypatch, tmp_path):
+    return stood_in(monkeypatch, tmp_path, "hunyuan3d_mini")
 
 
 def test_it_runs_on_the_apple_gpu_in_half_precision_with_the_fast_weights(generator):
     made, seen = generator
     assert made.name == "Hunyuan3D-2mini" and made.device == "mps"
     assert seen["pipeline"] == {"repository": "tencent/Hunyuan3D-2mini", "subfolder": "hunyuan3d-dit-v2-mini-turbo", "use_safetensors": True, "device": "mps", "dtype": "half", "flashvdm": {"mc_algo": "mc"}}
+
+
+def test_only_the_weights_that_are_read_are_fetched_and_put_where_the_model_looks(generator, tmp_path):
+    # the model's own loader would fetch every file of a folder: each weight twice, in two formats
+    _, seen = generator
+    assert seen["fetched"] == [{"repo_id": "tencent/Hunyuan3D-2mini", "allow_patterns": [
+        "hunyuan3d-dit-v2-mini-turbo/config.yaml", "hunyuan3d-dit-v2-mini-turbo/model.fp16.safetensors",
+        "hunyuan3d-vae-v2-mini-turbo/config.yaml", "hunyuan3d-vae-v2-mini-turbo/model.fp16.safetensors"]}]
+    home = tmp_path / "models" / "tencent" / "Hunyuan3D-2mini"
+    assert sorted(path.name for path in home.iterdir()) == ["hunyuan3d-dit-v2-mini-turbo", "hunyuan3d-vae-v2-mini-turbo"]
+    assert (home / "hunyuan3d-dit-v2-mini-turbo" / "model.fp16.safetensors").read_text() == "weights"
+
+
+def test_the_full_size_model_is_the_same_generator_with_its_own_weights(monkeypatch, tmp_path):
+    made, seen = stood_in(monkeypatch, tmp_path, "hunyuan3d")
+    assert made.name == "Hunyuan3D-2"
+    assert seen["pipeline"]["repository"] == "tencent/Hunyuan3D-2" and seen["pipeline"]["subfolder"] == "hunyuan3d-dit-v2-0-turbo"
+    assert seen["fetched"][0]["repo_id"] == "tencent/Hunyuan3D-2" and "hunyuan3d-vae-v2-0-turbo/model.fp16.safetensors" in seen["fetched"][0]["allow_patterns"]
+    assert seen["sessions"] == ["u2net"]
+    assert glb_problem(made.make(Image.new("RGB", (640, 480), (200, 60, 40)))) is None
 
 
 def test_the_background_remover_is_named_and_never_the_library_default(generator):

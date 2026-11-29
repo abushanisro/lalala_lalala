@@ -20,14 +20,11 @@ from PIL import Image  # noqa: E402
 
 from glb import vertex_normals, write_glb  # noqa: E402
 
-REPOSITORY = "tencent/Hunyuan3D-2mini"
-# The step-distilled model: five steps instead of fifty, for a mesh of the same kind.
-WEIGHTS = "hunyuan3d-dit-v2-mini-turbo"
 STEPS = 5
 # How finely the shape is read out: 380 cells a side shows a hole of a few millimetres in a part of a few hundred.
 OCTREE = 380
 # A look is turned in a browser: more triangles than this only make it slow.
-MOST_FACES = 200_000
+MOST_FACES = 300_000
 
 
 def _device() -> str:
@@ -42,20 +39,42 @@ def _device() -> str:
 
 class Generator:
     name = "Hunyuan3D-2mini"
+    # Where the weights are published, and the folders of the two that are read: the step-distilled shape model (five steps instead
+    # of fifty, for a mesh of the same kind) and the decoder that reads the mesh out of it.
+    REPOSITORY = "tencent/Hunyuan3D-2mini"
+    WEIGHTS = "hunyuan3d-dit-v2-mini-turbo"
+    DECODER = "hunyuan3d-vae-v2-mini-turbo"
 
     def __init__(self) -> None:
         self.device = _device()
         self._pipeline = None
         self._cut_out = None
 
+    def _fetch(self) -> None:
+        """
+        Fetches the weight files the shape stage reads, one copy of each, and puts them where the model's own loader looks first.
+        Left to itself that loader fetches every file of a folder, which is each weight twice in two formats: twice the download.
+        """
+        from huggingface_hub import snapshot_download
+
+        folders = (self.WEIGHTS, self.DECODER)
+        fetched = snapshot_download(repo_id=self.REPOSITORY, allow_patterns=[f"{folder}/{name}" for folder in folders for name in ("config.yaml", "model.fp16.safetensors")])
+        home = os.path.expanduser(os.path.join(os.environ.get("HY3DGEN_MODELS", "~/.cache/hy3dgen"), self.REPOSITORY))
+        os.makedirs(home, exist_ok=True)
+        for folder in folders:
+            if not os.path.lexists(os.path.join(home, folder)):
+                os.symlink(os.path.join(fetched, folder), os.path.join(home, folder))
+
     def load(self) -> None:
         import torch
         from hy3dgen.shapegen import Hunyuan3DDiTFlowMatchingPipeline
         from rembg import new_session
 
+        self._fetch()
+
         # Half precision on a GPU (NVIDIA or Apple: the weights are published in it, and both compute it well); whole on a CPU.
         precision = torch.float32 if self.device == "cpu" else torch.float16
-        self._pipeline = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(REPOSITORY, subfolder=WEIGHTS, use_safetensors=True, device=self.device, dtype=precision)
+        self._pipeline = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(self.REPOSITORY, subfolder=self.WEIGHTS, use_safetensors=True, device=self.device, dtype=precision)
         self._pipeline.enable_flashvdm(mc_algo="mc")
         # U2-Net (Apache 2.0), named outright: the library's own default is a model whose licence is non-commercial.
         self._cut_out = new_session("u2net")
