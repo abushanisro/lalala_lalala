@@ -1,6 +1,7 @@
-import { Controller, Get, Param, ParseUUIDPipe, Post, Body, Res, UploadedFile, UseGuards, UseInterceptors, BadRequestException } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Body, Res, UploadedFile, UseGuards, UseInterceptors, BadRequestException } from '@nestjs/common';
+import { IsUUID } from 'class-validator';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { memoryStorage } from 'multer';
 
@@ -23,10 +24,20 @@ function view(row: CadUploadRow) {
     errorCode: row.error_code,
     errorDetail: row.error_detail,
     createdItemIds: row.created_item_ids,
+    /** Read before it is put in a BOM, and whether it was approved (migration 1170). */
+    held: row.held,
+    approvedAt: row.approved_at,
     result: row.result,
     createdAt: row.created_at,
     finishedAt: row.finished_at,
   };
+}
+
+/** The BOM a held upload is put in. */
+export class ApproveCadUploadDto {
+  @ApiProperty({ format: 'uuid', description: 'The BOM the held upload is put in: one the caller can see' })
+  @IsUUID()
+  bomId!: string;
 }
 
 @ApiTags('CAD uploads')
@@ -43,24 +54,40 @@ export class CadUploadsController {
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
   async create(
     @UploadedFile() file: Express.Multer.File | undefined,
-    @Body() body: { bomId?: string },
+    @Body() body: { bomId?: string; held?: string },
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
     @Res({ passthrough: true }) res: Response,
   ) {
     if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the file as "file".' });
-    if (!body.bomId) throw new BadRequestException({ code: 'no_bom', message: 'bomId is required.' });
+    // `held=true`: read first and put in a BOM when approved (the New page's chat reasons over the parts before anything is created).
+    const held = body.held === 'true';
+    if (!held && !body.bomId) throw new BadRequestException({ code: 'no_bom', message: 'bomId is required.' });
+    if (held && body.bomId) throw new BadRequestException({ code: 'held_with_bom', message: 'A held upload names its BOM when it is approved, not before.' });
     const { upload, duplicate } = await this.uploads.create({
       fileName: file.originalname,
       bytes: file.buffer,
-      bomId: body.bomId,
+      ...(held ? { held } : { bomId: body.bomId }),
       userId: user.id,
       organizationId,
       token,
     });
     res.status(duplicate ? 200 : 201);
     return { ...view(upload), duplicate };
+  }
+
+  @Post(':id/approvals')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Put a held upload in a BOM: its parts are created from its reading, with no second analysis' })
+  @ApiResponse({ status: 409, description: 'upload_already_approved, upload_failed or upload_already_in_bom' })
+  async approve(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ApproveCadUploadDto,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+  ) {
+    return view(await this.uploads.approve(id, body.bomId, user.id, token));
   }
 
   @OrgRole('viewer')

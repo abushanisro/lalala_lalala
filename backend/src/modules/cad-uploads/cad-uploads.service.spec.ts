@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { NotFoundException } from '@nestjs/common';
+
 import { CadUploadsService } from './cad-uploads.service';
 
 import type { CadUploadRow } from './cad-upload.types';
@@ -9,7 +11,7 @@ const SHA = createHash('sha256').update(BYTES).digest('hex');
 const input = { fileName: 'part.step', bytes: BYTES, bomId: 'bom-1', userId: 'user-1', organizationId: 'org-1', token: 't' };
 
 const stored = (over: Partial<CadUploadRow> = {}): CadUploadRow => ({
-  id: 'up-1', organization_id: 'org-1', created_by: 'user-1', bom_id: 'bom-1', project_id: 'proj-1', file_name: 'part.step', sha256: SHA,
+  id: 'up-1', organization_id: 'org-1', created_by: 'user-1', bom_id: 'bom-1', held: false, approved_at: null, project_id: 'proj-1', file_name: 'part.step', sha256: SHA,
   size_bytes: BYTES.length, storage_path: `cad-uploads/org-1/${SHA}.step`, status: 'queued', attempts: 0, materialize_attempts: 0, error_code: null, error_detail: null,
   result: null, created_item_ids: [], created_at: '', started_at: null, finished_at: null, source_deleted_at: null, ...over,
 });
@@ -158,5 +160,82 @@ describe('CadUploadsService.create', () => {
     bomItems.getProjectIdForBOM.mockRejectedValueOnce(new Error('not found'));
     await expect(service.create(input)).rejects.toThrow('not found');
     expect(calls).toEqual({ storage: [], inserts: 0, updates: [] });
+  });
+});
+
+/**
+ * An in-memory cad_uploads table for the held-upload paths: each query's filters (eq, is, neq) are applied to the rows, so what a
+ * query finds is what its filters say. Row-level security is not modelled (the user client reads the same rows).
+ */
+function heldWorld(rows: CadUploadRow[] = []) {
+  const storage: string[] = [];
+  const query = (op: 'select' | 'update' | 'insert', payload?: Record<string, unknown>) => {
+    const filters: ((r: CadUploadRow) => boolean)[] = [];
+    const matching = () => rows.filter(r => filters.every(f => f(r)));
+    const finish = (one: boolean) => {
+      if (op === 'insert') {
+        const made = stored({ id: `held-${rows.length + 1}`, ...(payload as Partial<CadUploadRow>) });
+        rows.push(made);
+        return { data: made, error: null };
+      }
+      const found = matching();
+      if (op === 'update') for (const r of found) Object.assign(r, payload);
+      return { data: one ? (found[0] ?? null) : found, error: null };
+    };
+    const builder: any = {
+      eq: (c: keyof CadUploadRow, v: unknown) => { filters.push(r => r[c] === v); return builder; },
+      neq: (c: keyof CadUploadRow, v: unknown) => { filters.push(r => r[c] !== v); return builder; },
+      is: (c: keyof CadUploadRow, v: unknown) => { filters.push(r => r[c] === v); return builder; },
+      order: () => builder, limit: () => builder, select: () => builder,
+      maybeSingle: async () => finish(true), single: async () => finish(true),
+    };
+    return builder;
+  };
+  const table = { select: () => query('select'), update: (patch: Record<string, unknown>) => query('update', patch), insert: (values: Record<string, unknown>) => query('insert', values) };
+  const client = { from: () => table };
+  const objects = { put: async (_bucket: string, path: string) => { storage.push(path); } };
+  const bomItems = { getProjectIdForBOM: jest.fn(async () => 'proj-9') };
+  const runner = { wake: jest.fn() };
+  const audit = { recordBestEffort: jest.fn(async () => undefined) };
+  const service = new CadUploadsService({ getPrivilegedClient: () => client, getUserClient: () => client } as never, bomItems as never, runner as never, audit as never, objects as never);
+  return { service, rows, storage, bomItems, runner, audit };
+}
+const held = (over: Partial<CadUploadRow> = {}) => stored({ id: 'held-1', bom_id: null, project_id: null, held: true, status: 'analysed', ...over });
+
+describe('CadUploadsService: a held upload (read before it is put in a BOM)', () => {
+  it('is stored and queued with no BOM and no BOM check, and the same bytes dropped again by the same person are the same upload', async () => {
+    const world = heldWorld();
+    const first = await world.service.create({ ...input, bomId: undefined, held: true });
+    expect(first.duplicate).toBe(false);
+    expect(first.upload).toMatchObject({ bom_id: null, held: true, status: 'queued' });
+    expect(world.bomItems.getProjectIdForBOM).not.toHaveBeenCalled();
+    expect(world.runner.wake).toHaveBeenCalledTimes(1);
+    const again = await world.service.create({ ...input, bomId: undefined, held: true });
+    expect(again).toMatchObject({ duplicate: true, upload: { id: first.upload.id } });
+    expect(world.storage).toHaveLength(1);                     // stored and read once
+    // Someone else dropping the same file has their own.
+    const other = await world.service.create({ ...input, bomId: undefined, held: true, userId: 'user-2' });
+    expect(other.upload.id).not.toBe(first.upload.id);
+  });
+
+  it('is put in a BOM the person can see when they approve it, once, and the runner is woken to create its items', async () => {
+    const world = heldWorld([held()]);
+    const approved = await world.service.approve('held-1', 'bom-7', 'user-1', 't');
+    expect(approved).toMatchObject({ bom_id: 'bom-7', project_id: 'proj-9', approved_at: expect.any(String) });
+    expect(world.bomItems.getProjectIdForBOM).toHaveBeenCalledWith('bom-7', 'user-1', 't');
+    expect(world.runner.wake).toHaveBeenCalledTimes(1);
+    expect(world.audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'upload.approved', meta: { fileName: 'part.step', bomId: 'bom-7' } }));
+    // A retried request is the same approval; another BOM is refused.
+    await expect(world.service.approve('held-1', 'bom-7', 'user-1', 't')).resolves.toMatchObject({ bom_id: 'bom-7' });
+    await expect(world.service.approve('held-1', 'bom-8', 'user-1', 't')).rejects.toMatchObject({ response: { code: 'upload_already_approved' } });
+  });
+
+  it("is not approved by anyone else, not when its reading failed, and not into a BOM that already has the file", async () => {
+    await expect(heldWorld([held()]).service.approve('held-1', 'bom-7', 'user-2', 't')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(heldWorld([held({ status: 'failed', error_detail: 'no solid in it' })]).service.approve('held-1', 'bom-7', 'user-1', 't'))
+      .rejects.toMatchObject({ response: { code: 'upload_failed', message: 'no solid in it' } });
+    const world = heldWorld([held(), stored({ id: 'up-old', bom_id: 'bom-7', status: 'done' })]);
+    await expect(world.service.approve('held-1', 'bom-7', 'user-1', 't')).rejects.toMatchObject({ response: { code: 'upload_already_in_bom' } });
+    expect(world.rows.find(r => r.id === 'held-1')?.approved_at).toBeNull();
   });
 });

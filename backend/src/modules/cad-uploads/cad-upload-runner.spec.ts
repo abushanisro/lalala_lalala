@@ -23,20 +23,23 @@ const asmReport = (): AssemblyReport => ({
 });
 
 const row = (over: Partial<CadUploadRow> = {}): CadUploadRow => ({
-  id: 'aaaaaa-1', organization_id: 'org', created_by: 'user', bom_id: 'bom', project_id: 'proj', file_name: 'gear.step', sha256: 'h',
+  id: 'aaaaaa-1', organization_id: 'org', created_by: 'user', bom_id: 'bom', held: false, approved_at: null, project_id: 'proj', file_name: 'gear.step', sha256: 'h',
   size_bytes: 13, storage_path: 'cad-uploads/org/h.step', status: 'running', attempts: 1, materialize_attempts: 0, error_code: null, error_detail: null,
   result: null, created_item_ids: [], created_at: '', started_at: '', finished_at: null, source_deleted_at: null, ...over,
 });
 
 /** `expired` are the failed uploads the hourly sweep will find. */
-function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path: string }[] = []) {
+function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path: string }[] = [], heldExpired: CadUploadRow[] = []) {
   const updates: Record<string, unknown>[] = [];
   const removed: string[][] = [];
   let claims = 0;
   let rpcCalls = 0;
   const rpcNames: string[] = [];
   const downloads: string[] = [];
-  const sweep: any = { eq: () => sweep, is: () => sweep, lt: () => sweep, limit: async () => ({ data: expired, error: null }) };
+  const sweep: any = { eq: () => sweep, is: () => sweep, in: () => sweep, lt: () => sweep, limit: async () => ({ data: expired, error: null }) };
+  // The held uploads nobody approved (they are read whole, `select('*')`).
+  const heldSweep: any = { eq: () => heldSweep, is: () => heldSweep, in: () => heldSweep, lt: () => heldSweep, limit: async () => ({ data: heldExpired, error: null }) };
+  const deleted: string[] = [];
   const admin = {
     rpc: async (name: string) => {
       rpcNames.push(name);
@@ -45,11 +48,14 @@ function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path
     },
     from: () => ({
       update: (patch: Record<string, unknown>) => ({ eq: async () => { updates.push(patch); return { error: null }; } }),
-      select: () => sweep,
+      select: (columns: string) => (columns === '*' ? heldSweep : sweep),
+      delete: () => ({ eq: (_c: string, id: string) => ({ is: async () => { deleted.push(id); return { error: null }; } }) }),
     }),
   };
+  const stored = new Map<string, string>();
   const objects = {
     get: async (_bucket: string, path: string) => { downloads.push(path); return Buffer.from(STEP); },
+    put: async (_bucket: string, path: string, bytes: Buffer) => { stored.set(path, bytes.toString()); },
     remove: async (_bucket: string, paths: string[]) => { removed.push(paths); },
   };
   let next = 0;
@@ -61,7 +67,7 @@ function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path
   const files = { uploadFile: jest.fn(async () => ({ storagePath: 'bom/path.step' })), removeUnreferencedFiles: jest.fn(async (_paths: string[]) => 0) };
   const audit = { recordBestEffort: jest.fn(async () => undefined) };
   const runner = new CadUploadRunner({ getPrivilegedClient: () => admin } as never, bomItems as never, files as never, audit as never, objects as never);
-  return { runner, updates, removed, bomItems, files, audit, rpcCalls: () => rpcCalls, rpcNames, downloads };
+  return { runner, updates, removed, bomItems, files, audit, rpcCalls: () => rpcCalls, rpcNames, downloads, stored, deleted };
 }
 
 /** What the engine really does: the report names each file as it arrived, so a fake that answers with plain names must follow suit. */
@@ -400,5 +406,34 @@ describe('CadUploadRunner with CAD_CORE=rust (the Rust core analysed the upload;
     exhausted.bomItems.createForUpload.mockRejectedValue(new Error('database down'));
     await exhausted.runner.tick();
     expect(last(exhausted.updates)).toMatchObject({ status: 'failed', error_code: 'processing_failed' });
+  });
+});
+
+describe('CadUploadRunner with a held upload (migration 1170: read before it is put in a BOM)', () => {
+  it('reads it, stores one STEP file per distinct part where the materializer reads them, and holds it at analysed with nothing created', async () => {
+    engineAnswers(asmReport(), partsZip());
+    const { runner, updates, bomItems, files, stored } = setup(row({ held: true, bom_id: null, project_id: null }));
+    await runner.tick();
+    expect(bomItems.createForUpload).not.toHaveBeenCalled();
+    expect(files.uploadFile).not.toHaveBeenCalled();
+    // Every part the items will need a file for (the two the engine exported); the assembly above them is made of them and has none.
+    expect([...stored.keys()].sort()).toEqual(['cad-uploads/org/aaaaaa-1/parts/0_2.step', 'cad-uploads/org/aaaaaa-1/parts/0_3.step']);
+    expect(stored.get('cad-uploads/org/aaaaaa-1/parts/0_2.step')).toBe('ISO-10303-21; box');
+    // The report as the engine gave it, which the chat reads and the materializer builds the items from once it is approved.
+    expect(last(updates)).toMatchObject({ status: 'analysed', result: { report: { parts: [{ id: '0:1' }] }, skipped: [] } });
+  });
+
+  it('sweeps a held upload nobody approved: its stored parts, its original and its row', async () => {
+    const waiting = row({ id: 'held-1', held: true, bom_id: null, status: 'analysed', storage_path: 'cad-uploads/org/h.zip', result: { report: asmReport(), skipped: [] } });
+    const { runner, removed, deleted } = setup(null, [], [waiting]);
+    await runner.tick();
+    expect(removed).toEqual([['cad-uploads/org/held-1/parts/0_2.step', 'cad-uploads/org/held-1/parts/0_3.step', 'cad-uploads/org/h.zip']]);
+    expect(deleted).toEqual(['held-1']);
+  });
+
+  it('also materializes without the Rust core, so an approved held upload gets its items', async () => {
+    const { runner, rpcNames } = setup(null);
+    await runner.tick();
+    expect(rpcNames).toEqual(['claim_next_cad_upload', 'claim_next_analysed_upload']);
   });
 });

@@ -24,6 +24,8 @@ import { observeQueueDepth, recordCadUploadDuration, type CadUploadOutcome } fro
 const POLL_MS = 30_000;
 // A failed upload keeps its original this long (a re-upload retries without sending the bytes again), then it is removed.
 const FAILED_SOURCE_DAYS = 7;
+/** How long a held upload waits for its approval before it is swept (the person left the chat without creating the project). */
+const HELD_HOURS = 24;
 const MAINTENANCE_EVERY_MS = 60 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
 // Longer than the slowest legitimate run (engine call up to 10 min, plus item creation), so a live job is never re-claimed.
@@ -159,6 +161,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       return;
     }
     for (const row of (data ?? []) as Pick<CadUploadRow, 'id' | 'storage_path'>[]) await this.dropSource(row);
+    await this.sweepHeld();
   }
 
   /** Removes the stored original (the parts are stored on their own) and records that it is gone. A failure is logged, not fatal. */
@@ -206,7 +209,8 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   private async runNext(): Promise<boolean> {
-    return this.rustCore ? this.materializeNext() : this.analyseNext();
+    // The materializer also runs here without the Rust core: a held upload waits at `analysed` for its approval (migration 1170).
+    return this.rustCore ? this.materializeNext() : (await this.analyseNext()) || (await this.materializeNext());
   }
 
   private async materializeNext(): Promise<boolean> {
@@ -287,6 +291,10 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     const items = planItems(report, row.id.slice(0, 6));
     const needsFile = items.filter((i) => i.definition && !i.ownFile).map((i) => i.definition as string);
     const exported = await this.exportParts(files, [...new Set(needsFile)]);
+    if (row.held) {
+      await this.hold(row, analysed, skipped, items, files, exported);
+      return;
+    }
     await this.createItems(row, items, files, exported);
     const { error } = await this.admin
       .from('cad_uploads')
@@ -303,6 +311,57 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       meta: { fileName: row.file_name, parts: report.parts.length, items: items.length, durationMs: Date.now() - startedAt },
     });
     this.logger.log(`CAD upload ${row.id} done in ${Date.now() - startedAt} ms: ${row.file_name}, ${files.length} STEP file(s), ${report.parts.length} distinct parts (attempt ${row.attempts})`);
+  }
+
+  /**
+   * A held upload, read and waiting for its approval (migration 1170): one STEP file per distinct part is stored where the Rust core
+   * stores them, and the report is kept as the engine gave it, so the materializer creates the items from these once the upload is
+   * approved, with no second analysis. Until then the chat reads the report (GET /cad-uploads/:id) to reason over its parts.
+   */
+  private async hold(row: CadUploadRow, report: AssemblyReport, skipped: { path: string; reason: string }[], items: PlannedItem[], files: StepFile[],
+    exported: Map<string, Buffer>): Promise<void> {
+    const bytesOf = new Map(files.map((f) => [f.name, f.bytes]));
+    const partsPrefix = `cad-uploads/${row.organization_id}/${row.id}/parts`;
+    const stored = new Set<string>();
+    for (const item of items) {
+      if (!item.definition || stored.has(item.definition)) continue;
+      const bytes = (item.ownFile ? bytesOf.get(item.ownFile) : undefined) ?? exported.get(item.definition);
+      if (!bytes) throw new Error(`no bytes for part ${item.definition}`);
+      await this.objects.put(CAD_BUCKET, `${partsPrefix}/${partFileName(item.definition)}`, bytes, { upsert: true });
+      stored.add(item.definition);
+    }
+    const { error } = await this.admin.from('cad_uploads').update({ status: 'analysed', result: { report, skipped } }).eq('id', row.id);
+    if (error) throw new Error(`could not save the analysis: ${error.message}`);
+    this.logger.log(`CAD upload ${row.id} read and held for its approval: ${row.file_name}, ${report.parts.length} distinct parts`);
+  }
+
+  /** Held uploads nobody approved within HELD_HOURS: their stored parts and original are removed, and the row with them. Never throws. */
+  private async sweepHeld(): Promise<void> {
+    const cutoff = new Date(Date.now() - HELD_HOURS * 3_600_000).toISOString();
+    const { data, error } = await this.admin
+      .from('cad_uploads')
+      .select('*')
+      .eq('held', true)
+      .is('approved_at', null)
+      .in('status', ['analysed', 'failed'])
+      .lt('created_at', cutoff)
+      .limit(50);
+    if (error) {
+      this.logger.warn(`could not list held uploads to sweep: ${error.message}`);
+      return;
+    }
+    for (const row of (data ?? []) as CadUploadRow[]) {
+      try {
+        const stored = row.result as { report?: unknown } | null;
+        const definitions = stored?.report ? [...new Set(planItems(parseAssemblyReport(stored.report), row.id.slice(0, 6)).flatMap((i) => (i.definition ? [i.definition] : [])))] : [];
+        const partsPrefix = `cad-uploads/${row.organization_id}/${row.id}/parts`;
+        await this.objects.remove(CAD_BUCKET, [...definitions.map((d) => `${partsPrefix}/${partFileName(d)}`), row.storage_path]);
+        const { error: deleteError } = await this.admin.from('cad_uploads').delete().eq('id', row.id).is('approved_at', null);
+        if (deleteError) throw new Error(deleteError.message);
+      } catch (sweepError) {
+        this.logger.warn(`could not sweep held upload ${row.id}: ${sweepError instanceof Error ? sweepError.message : String(sweepError)}`);
+      }
+    }
   }
 
   /**

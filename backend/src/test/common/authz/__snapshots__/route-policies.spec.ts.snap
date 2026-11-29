@@ -331,6 +331,7 @@ org:member      POST /api/v1/bom-items/process-step-file  BOMItemsController.pro
 org:member      POST /api/v1/boms  BOMsController.create
 org:member      POST /api/v1/boms/:id/cost-recalculations  BOMsController.recalculateAllCosts
 org:member      POST /api/v1/cad-uploads  CadUploadsController.create
+org:member      POST /api/v1/cad-uploads/:id/approvals  CadUploadsController.approve
 org:admin       POST /api/v1/calculators  CalculatorsController.create
 org:member      POST /api/v1/calculators/:id/execute  CalculatorsController.execute
 org:admin       POST /api/v1/calculators/:id/fields  CalculatorsController.createField

@@ -5,7 +5,11 @@ export interface CadUploadRow {
   id: string;
   organization_id: string;
   created_by: string;
-  bom_id: string;
+  /** Null only while a held upload waits for its approval (migration 1170). */
+  bom_id: string | null;
+  /** Read before it is put in a BOM: analysed, then held at `analysed` until approved (migration 1170). */
+  held: boolean;
+  approved_at: string | null;
   project_id: string | null;
   file_name: string;
   sha256: string;
