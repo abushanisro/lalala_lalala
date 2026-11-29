@@ -163,12 +163,16 @@ function update(change: (current: IntakeDraft) => IntakeDraft): void {
   if (draft.note !== before.note) saveNote(draft.note);
   const { note, files, thread, build, working } = draft;
   if (storage) {
-    // The open chat is in the list once something was sent in it, under the title it was given, else the first line sent.
+    // The open chat is in the list once something was sent in it, under the title it was given, else the first line sent. It stays
+    // there as it is while its first message is back in the prompt box to be edited (take-back.ts): the conversation is empty then,
+    // but the chat is not. It leaves the list once nothing was sent in it and nothing is in the box.
     const open = storage.open, listed = chats.find(c => c.id === open);
+    const inTheBox = note !== "" || files.length > 0;
     const made = madeBy(thread);
-    const label: ChatLabel = { title: listed?.named ? listed.title : chatTitle(thread), ...(listed?.named ? { named: true } : {}), ...(listed?.pinned ? { pinned: true } : {}), ...(made ? { made } : {}) };
+    const title = listed && (listed.named || (thread.length === 0 && inTheBox)) ? listed.title : chatTitle(thread);
+    const label: ChatLabel = { title, ...(listed?.named ? { named: true } : {}), ...(listed?.pinned ? { pinned: true } : {}), ...(made ? { made } : {}) };
     storage.save({ ...label, note, files, thread, build, working });
-    if (thread.length === 0) { if (listed) setChats(chats.filter(c => c.id !== open)); }
+    if (thread.length === 0) { if (listed && !inTheBox) setChats(chats.filter(c => c.id !== open)); }
     else if (thread !== before.thread || !listed) setChats(ordered([{ ...label, id: open, updatedAt: Date.now() }, ...chats.filter(c => c.id !== open)]));
   }
   for (const listener of listeners) listener();

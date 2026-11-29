@@ -31,7 +31,13 @@ export type Answer = { action: "accept"; value: string } | { action: "skip" };
 
 export type Entry =
   /** `agent`: said to the chat beside a part that was made (lib/workspace/agent.ts), not to the build. */
-  | { kind: "user"; id: number; text: string; files: File[]; agent?: true; /** What was selected in the 3D model when it was sent: "Undrafted Faces, 2 of 4". */ about?: string }
+  | {
+    kind: "user"; id: number; text: string; files: File[]; agent?: true;
+    /** What was selected in the 3D model when it was sent: "Undrafted Faces, 2 of 4". */
+    about?: string;
+    /** How it was sent, so it can be edited and sent again the same way (lib/intake/edit.ts): to build, to plan, or as a question. */
+    via?: "build" | "plan" | "ask";
+  }
   /** What the chat beside a part says, as it is written. `streaming` while more is coming. */
   | { kind: "agent"; id: number; text: string; streaming?: boolean }
   /**

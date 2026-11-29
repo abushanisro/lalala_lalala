@@ -27,14 +27,17 @@ import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, type
 import type { Answer, Entry, Option } from '@/lib/intake/conversation';
 import { withDictation } from '@/lib/intake/dictation';
 import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
-import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_SEND, intakeModeFrom, intakeModeOf } from '@/lib/intake/modes';
+import { before, dropsBuild, whyNotEditable, type UserEntry } from '@/lib/intake/edit';
+import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_SEND, intakeModeFrom, intakeModeOf, type IntakeMode } from '@/lib/intake/modes';
 import { pastedNames, pasteIsOfFiles } from '@/lib/intake/paste';
 import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
 import {
   carriesFiles, costable, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
 import { runIntake } from '@/lib/intake/run';
+import { cutBack, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
+import { cn } from '@/lib/utils';
 import { sendToAgent, stopAgent, undoChange, type AgentDeps } from '@/lib/workspace/agent';
 import { aboutWords } from '@/lib/workspace/features';
 import { shownPart, workspaceParts } from '@/lib/workspace/workspace';
@@ -102,17 +105,29 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const chats = useSyncExternalStore(intakeChats.subscribe, intakeChats.get, () => intakeChats.none);
   const listed = chats.find(c => c.id === intakeChats.openId());
   const [renaming, setRenaming] = useState(false);
-  /** Plan mode's plan, once everything was asked: the person's to check and correct before anything is created. */
-  const plan = build?.review === 'ready' ? build.plan : null;
+  /**
+   * A sent message that is being edited (its pencil was pressed): it is in the prompt box, and the conversation is shown as it was
+   * before it. The page stays as it is, with a made part still beside the chat: the conversation is cut back only when the message
+   * is sent again (take-back.ts). It is being edited while the conversation is still the one it was taken from.
+   */
+  const [taken, setTaken] = useState<{ back: TakenBack; mode: IntakeMode } | null>(null);
+  const editing = taken !== null && thread === taken.back.from && !working ? taken.back : null;
+  /** The conversation as it is shown, and as the box sends into it. */
+  const shown = useMemo(() => (editing ? before(thread, editing.entry.id) : thread), [editing, thread]);
+  /** Plan mode's plan, once everything was asked: the person's to check and correct before anything is created. It goes with its own message while that is edited. */
+  const plan = build?.review === 'ready' && !(editing && dropsBuild(thread, editing.entry.id)) ? build.plan : null;
   /** The prompt takes input: no plan is waiting to be checked and the conversation is not busy. */
   const idle = plan === null && !working;
   /** The question the build is waiting on, if any. */
-  const open = thread.find((e): e is Extract<Entry, { kind: 'question' }> => e.kind === 'question' && e.answer === null);
+  const open = shown.find((e): e is Extract<Entry, { kind: 'question' }> => e.kind === 'question' && e.answer === null);
   // What the conversation made stays beside it, as a preview beside a chat: the page does not leave for the part's own page. The
   // parts come from the conversation's results, so a chat opened again shows them again.
-  const parts = useMemo(() => workspaceParts(thread), [thread]);
+  const parts = useMemo(() => workspaceParts(shown), [shown]);
   const [chosenPart, setChosenPart] = useState<string | null>(null);
+  /** The part the box speaks about. While the message a part was made from is edited there is none, and that part stays in view (`beside`). */
   const part = shownPart(parts, chosenPart);
+  const madeSoFar = useMemo(() => workspaceParts(thread), [thread]);
+  const beside = part ?? shownPart(madeSoFar, chosenPart);
   /** What the 3D model beside the chat lights up, and of which part. `at` is when the chat last set it (a press in the preview keeps it). */
   const [shownIn, setShownIn] = useState<{ itemId: string; shown: ShownFeatures; at: number } | null>(null);
   /** A message typed now is about the part that was made: no file is being added, no question of the build is open, no plan waits. */
@@ -199,11 +214,39 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const toAgent = (said: string) => { if (part) void sendToAgent(said, part, agentDeps(), selected); };
   const undo = (id: number, force: boolean): Promise<UndoRefusal> => undoChange(id, agentDeps(), force);
 
+  /**
+   * Edit, pressed on a sent message: the message is in the prompt box, with the files it had, to be changed and sent again, and the
+   * box is set to send it the way it was first sent. Where a project was already made from the message it is left as it is, and the
+   * box says so (edit.ts). Cancel puts the box back; nothing else had changed.
+   */
+  const edit = (entry: UserEntry) => {
+    const back = takeBack(entry, mode);
+    if (!back) return;
+    dictation.cancel();                               // what is still being heard must not be added to the message
+    setRefused([]);
+    setTypedWhy(null);
+    setTaken({ back, mode });
+    if (back.via !== 'agent' && back.via !== mode) modeChoice.choose(back.via);
+  };
+  const cancelEdit = () => {
+    if (taken && putBack(taken.back) && taken.mode !== mode) modeChoice.choose(taken.mode);
+    setTaken(null);
+  };
+  // The message is in the box to be changed: the cursor goes there, after its last word.
+  useEffect(() => {
+    const field = textarea.current;
+    if (!taken || !field) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, [taken]);
+
   /** What the send button does: in Ask, ask; else answer the open question, or start the conversation (Build creates at its end, Plan shows the plan). */
   const send = () => {
     dictation.cancel();                               // the box is emptied now: what is still being heard must not fill it again
     setRefused([]);
     setTypedWhy(null);
+    // A message that was being edited: the conversation goes back to before it now, and the box sends into that, as shown.
+    if (taken) { setTaken(null); if (editing && !cutBack(editing)) return; }
     if (aboutPart) {
       toAgent(note);
     } else if (mode === 'ask') {
@@ -221,7 +264,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     : mode === 'ask' ? (canSend ? 'Ask' : 'Type a question first') : open ? 'Answer the question' : canSend ? INTAKE_SEND[mode] : 'Add a file first';
 
   /** A new chat: the page goes back to its start, and the chat that was open stays in the list to go back to. */
-  const reset = () => { intakeChats.startNew(); setRefused([]); setTypedWhy(null); };
+  const reset = () => { intakeChats.startNew(); setRefused([]); setTypedWhy(null); setTaken(null); };
   /** A correction to the plan being checked. It is the conversation's own plan, so what is created is what is shown. */
   const setPlan = (change: (current: IntakePlan) => IntakePlan) => {
     const now = intakeDraft.get().build;
@@ -252,9 +295,24 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           </span>
         </div>
       )}
+      {editing && (
+        <div className="flex items-center justify-between gap-2 px-4 pt-3">
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+            <Pencil className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 break-words">
+              Editing your message. The chat went back to before it: change it and send.
+              {editing.left && ' What was already made from it stays in Projects, and sending makes a new project.'}
+            </span>
+          </span>
+          <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 px-2 text-xs" title="Put the chat back as it was" onClick={cancelEdit}>Cancel</Button>
+        </div>
+      )}
       <Textarea
         ref={textarea} value={note} disabled={!idle} onChange={event => { setNote(event.target.value); }}
-        onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && canSend) { event.preventDefault(); send(); } }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.shiftKey && canSend) { event.preventDefault(); send(); }
+          if (event.key === 'Escape' && editing) { event.preventDefault(); cancelEdit(); }
+        }}
         placeholder={stillPlaceholder}
         aria-label={INTAKE_BOX[mode]}
         className="min-h-[56px] resize-none border-none bg-transparent px-5 pb-2 pt-4 text-base shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
@@ -404,7 +462,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
-            <Conversation thread={thread} busy={working} onAnswer={answer} onUndo={undo} onChoose={toAgent} />
+            <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onUndo={undo} onChoose={toAgent} onEdit={edit} />
             {planCard}
             <div ref={foot} />
           </div>
@@ -421,13 +479,13 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       </section>
     );
     // Once a part is made, its Manufacturing Intelligence is beside the conversation, and the full page is one click away in a new tab.
-    return part
+    return beside
       ? (
-        <CostWorkspace chat={conversation} previewAt={shownIn?.itemId === part.itemId ? shownIn.at : 0}
+        <CostWorkspace chat={conversation} previewAt={shownIn?.itemId === beside.itemId ? shownIn.at : 0}
           preview={(
-            <MiniMI key={part.itemId} part={part} shown={shownIn?.itemId === part.itemId ? shownIn.shown : null}
-              onShown={shown => { setShownIn(was => (shown ? { itemId: part.itemId, shown, at: was?.itemId === part.itemId ? was.at : 0 } : null)); }}
-              {...(parts.length > 1 ? { others: <PartSwitcher parts={parts} shown={part.itemId} onChoose={setChosenPart} /> } : {})} />
+            <MiniMI key={beside.itemId} part={beside} shown={shownIn?.itemId === beside.itemId ? shownIn.shown : null}
+              onShown={lit => { setShownIn(was => (lit ? { itemId: beside.itemId, shown: lit, at: was?.itemId === beside.itemId ? was.at : 0 } : null)); }}
+              {...(parts.length > 1 ? { others: <PartSwitcher parts={parts} shown={beside.itemId} onChoose={setChosenPart} /> } : {})} />
           )} />
       )
       : conversation;
@@ -454,30 +512,60 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
  * The conversation: what the person sent, what the build did and said, its questions, and what it made. It is written straight on
  * the page, not in a box: the person's words in a tinted bubble on the right, the rest down the left; the newest is at the foot.
  */
-function Conversation({ thread, busy, onAnswer, onUndo, onChoose }: {
-  thread: Entry[]; busy: boolean; onAnswer: (id: number, answer: Answer) => Promise<string | null>;
+/**
+ * A message the person sent: its files, its words, and what it was about, with a pencil to its right. Where the message may be
+ * edited (edit.ts) the pencil takes it back into the prompt box. Where it may not, a paler pencil says why when pressed: a change
+ * to the part is undone first. While the conversation is busy no pencil shows.
+ */
+function UserMessage({ entry, why, busy, onEdit }: {
+  entry: UserEntry; /** Why it cannot be edited (edit.ts), or null when it can. */ why: string | null; busy: boolean; onEdit: () => void;
+}) {
+  const canEdit = why === null;
+  const [told, setTold] = useState(false);                          // the reason it cannot be edited was asked for
+  return (
+    <div className="group flex items-end justify-end gap-1">
+      <div className="flex min-w-0 flex-1 flex-col items-end gap-2">
+        {entry.files.length > 0 && (
+          <ul className="flex flex-wrap items-end justify-end gap-2" aria-label="Files sent">
+            {entry.files.map(file => (isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={null} /> : (
+              <li key={file.name} className="flex max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs text-foreground">
+                {intakeFileKind(file.name) === 'cad' ? <Box className="h-3.5 w-3.5 shrink-0" /> : <FileText className="h-3.5 w-3.5 shrink-0" />}
+                <span className="break-all">{file.name}</span>
+              </li>
+            )))}
+          </ul>
+        )}
+        {entry.text && <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-primary/10 px-4 py-2 text-sm text-foreground">{entry.text}</p>}
+        {entry.about && <p className="max-w-[85%] break-words text-right text-xs text-muted-foreground">About: {entry.about}</p>}
+        {told && !canEdit && !busy && <p role="status" className="max-w-[85%] break-words text-right text-xs text-muted-foreground">{why}</p>}
+      </div>
+      {/* The pencil's place is kept while it is not shown, so the message does not move when the conversation becomes busy. */}
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center">
+        {!busy && (
+          <Button type="button" variant="ghost" size="icon" title={canEdit ? 'Edit: back to the prompt box' : why}
+            {...(canEdit ? { 'aria-label': 'Edit message' } : { 'aria-label': 'Why this message cannot be edited', 'aria-expanded': told })}
+            className={cn('h-7 w-7 shrink-0 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100',
+              !canEdit && 'text-muted-foreground/50 hover:bg-transparent hover:text-muted-foreground/50')}
+            onClick={() => { if (canEdit) onEdit(); else setTold(shown => !shown); }}>
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onEdit }: {
+  thread: Entry[]; busy: boolean; /** A plan is waiting to be checked: the box is the plan's. */ planWaits: boolean;
+  onAnswer: (id: number, answer: Answer) => Promise<string | null>;
   onUndo: (id: number, force: boolean) => Promise<UndoRefusal>; onChoose: (option: string) => void;
+  onEdit: (entry: UserEntry) => void;
 }) {
   return (
     <div aria-label="Conversation" className="space-y-5">
       {thread.map(entry => {
         if (entry.kind === 'user') {
-          return (
-            <div key={entry.id} className="flex flex-col items-end gap-2">
-              {entry.files.length > 0 && (
-                <ul className="flex flex-wrap items-end justify-end gap-2" aria-label="Files sent">
-                  {entry.files.map(file => (isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={null} /> : (
-                    <li key={file.name} className="flex max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs text-foreground">
-                      {intakeFileKind(file.name) === 'cad' ? <Box className="h-3.5 w-3.5 shrink-0" /> : <FileText className="h-3.5 w-3.5 shrink-0" />}
-                      <span className="break-all">{file.name}</span>
-                    </li>
-                  )))}
-                </ul>
-              )}
-              {entry.text && <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-primary/10 px-4 py-2 text-sm text-foreground">{entry.text}</p>}
-              {entry.about && <p className="max-w-[85%] break-words text-right text-xs text-muted-foreground">About: {entry.about}</p>}
-            </div>
-          );
+          return <UserMessage key={entry.id} entry={entry} why={whyNotEditable(thread, entry.id, busy, planWaits)} busy={busy} onEdit={() => { onEdit(entry); }} />;
         }
         if (entry.kind === 'step') return <Line key={entry.id} state={entry.state} title={entry.title} detail={entry.detail} />;
         if (entry.kind === 'say') return <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
