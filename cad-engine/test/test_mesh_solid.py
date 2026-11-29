@@ -76,14 +76,14 @@ def dense(vertices, faces, rounds):
     return vertices, faces
 
 
-def wobbly(vertices, faces, amplitude):
-    """The surface pushed in and out by slow waves and a little grain, as a generated surface is. The same every run."""
+def wobbly(vertices, faces, amplitude, seed=3):
+    """The surface pushed in and out by slow waves and a little grain, as a generated surface is. The same every run, for one seed."""
     across = np.cross(vertices[faces[:, 1]] - vertices[faces[:, 0]], vertices[faces[:, 2]] - vertices[faces[:, 0]])
     normals = np.zeros_like(vertices)
     for corner in range(3):
         np.add.at(normals, faces[:, corner], across)
     normals /= np.linalg.norm(normals, axis=1, keepdims=True) + 1e-12
-    rng = np.random.default_rng(3)
+    rng = np.random.default_rng(seed)
     size = np.ptp(vertices, axis=0).max()
     waves = sum(np.sin(vertices @ rng.normal(size=3) * (2 * np.pi * k / size) + rng.uniform(0, 6.28)) for k in (1.5, 3.0, 5.0)) / 3
     return vertices + normals * (amplitude * waves + rng.normal(0, amplitude / 4, len(vertices)))[:, None]
@@ -97,13 +97,13 @@ def disguised(vertices):
     return (turned - turned.mean(axis=0)) / np.ptp(turned, axis=0).max() + [0.3, -0.1, 0.7]
 
 
-def generated(name, wobble=0.3, rounds=3):
+def generated(name, wobble=0.3, rounds=3, seed=3, deflection=0.05):
     """The reference part as a mesh of the kind a generator makes, with the part itself and its stated size."""
     reference = REFERENCES[name]()
-    vertices, faces = mesh_of(reference["part"])
+    vertices, faces = mesh_of(reference["part"], deflection)
     vertices, faces = dense(vertices, faces, rounds)
     shape = reference["shape"]
-    return disguised(wobbly(vertices, faces, wobble)), faces, reference["part"], (shape["lengthMm"], shape["widthMm"], shape["heightMm"])
+    return disguised(wobbly(vertices, faces, wobble, seed)), faces, reference["part"], (shape["lengthMm"], shape["widthMm"], shape["heightMm"])
 
 
 def analysed(solid, tmp_path):
@@ -173,6 +173,18 @@ def test_the_engine_reads_in_the_rebuilt_flange_what_it_reads_in_the_true_one(fl
     measured = measure_solid(made["solid"])
     assert measured["volume"] == pytest.approx(measure_solid(part)["volume"], rel=0.05)
     assert compare(made["solid"], part)["score"] >= 85.0
+
+
+@pytest.mark.parametrize("name", ["flange_boss", "rounded_block", "tray", "lid"])
+@pytest.mark.parametrize("seed, deflection", [(1, 0.04), (2, 0.07), (5, 0.05), (6, 0.04), (8, 0.07)])
+def test_the_outlines_are_drawn_true_whatever_the_wobble_and_the_triangles(name, seed, deflection):
+    # The same part meshed finer or coarser, and wobbled another way, is the same part: every outline comes back as circles and as
+    # sides with fillets, none as a polygon of corners or a free curve, and a flange keeps its five holes. (A build that only held
+    # for one mesh passed on one processor and failed on another, whose kernel triangulates a little differently.)
+    vertices, faces, _, size = generated(name, seed=seed, deflection=deflection)
+    made = solid_from_mesh(vertices, faces, size)
+    assert made["outlines"]["corners"] == 0 and made["outlines"]["curves"] == 0
+    assert len(made["holes"]) == (5 if name == "flange_boss" else 0)
 
 
 def test_a_solid_block_with_round_edges_comes_back_almost_as_it_is():

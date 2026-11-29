@@ -289,8 +289,11 @@ def levels_of(vertices: np.ndarray, faces: np.ndarray, least_share: float = 0.00
     return [bottom] + [level for level in found if bottom + band / 4 < level < top - band / 4] + [top]
 
 
-def section(vertices: np.ndarray, faces: np.ndarray, height: float) -> Any:
-    """The part's material at a height, as shapely polygons with their holes. Empty where the plane meets nothing."""
+def section(vertices: np.ndarray, faces: np.ndarray, height: float, thin: float = 0.0) -> Any:
+    """
+    The part's material at a height, as shapely polygons with their holes. Empty where the plane meets nothing. With `thin`, what is
+    thinner than that (a sliver of material, a pinhole, a fold of the surface) is taken out of the cut.
+    """
     from shapely.geometry import MultiLineString, Polygon
     from shapely.ops import polygonize, unary_union
 
@@ -315,6 +318,10 @@ def section(vertices: np.ndarray, faces: np.ndarray, height: float) -> Any:
     loops = list(polygonize(unary_union(MultiLineString(segments))))
     for loop in sorted(loops, key=lambda one: -Polygon(one.exterior).area):      # a loop inside a loop is a hole, and so on inwards
         filled = filled.symmetric_difference(Polygon(loop.exterior))
+    if thin > 0 and not filled.is_empty:
+        # Slivers, pinholes and folds thinner than `thin` are closed and opened away, with square corners kept square: where a
+        # generated surface doubles back on itself the cut is a tangle of them, and none of it is the part.
+        filled = filled.buffer(thin / 2, join_style=2).buffer(-thin, join_style=2).buffer(thin / 2, join_style=2)
     return filled
 
 
@@ -330,7 +337,9 @@ def circle_of(ring: Any, tolerance: float) -> Optional[Tuple[float, float, float
     off = np.abs(np.linalg.norm(points - [cx, cy], axis=1) - radius)
     angles = np.sort(np.arctan2(points[:, 1] - cy, points[:, 0] - cx))
     widest = float(np.max(np.diff(np.concatenate([angles, [angles[0] + 2 * math.pi]]))))
-    if off.max() <= max(tolerance, 0.03 * radius) and widest < math.radians(60):
+    # Nearly all of it lies on the circle; a few points may lie off it by more (a spike of the generated surface), but not by much.
+    limit = max(tolerance, 0.03 * radius)
+    if float(np.percentile(off, 95)) <= limit and off.max() <= 3 * limit and widest < math.radians(60):
         return float(cx), float(cy), float(radius)
     return None
 
@@ -386,6 +395,39 @@ def _line_through(points: np.ndarray, snap_deg: float) -> Tuple[np.ndarray, np.n
 Path = List[Tuple[Any, ...]]
 
 
+def _unbent(corners: np.ndarray, least_deg: float = 12.0) -> np.ndarray:
+    """
+    An outline's corners without those it barely turns at. A long side that bows a little, or that ends in a round corner, is cut in
+    two by the simplifying; the two pieces head almost the same way, and are one side. A corner is kept where the outline turns.
+    """
+    kept = list(range(len(corners)))
+    changed = True
+    while changed and len(kept) > 3:
+        changed = False
+        for at in range(len(kept)):
+            before, here, after = corners[kept[at - 1]], corners[kept[at]], corners[kept[(at + 1) % len(kept)]]
+            first, second = here - before, after - here
+            lengths = float(np.linalg.norm(first)) * float(np.linalg.norm(second))
+            if lengths <= 0 or math.degrees(math.acos(max(-1.0, min(1.0, float(first @ second) / lengths)))) < least_deg:
+                del kept[at]
+                changed = True
+                break
+    return corners[kept]
+
+
+def _evenly(run: np.ndarray, count: int = 64) -> np.ndarray:
+    """
+    The run's own path, as points spread evenly along it. A section has many points where the mesh's triangles are small (in a round
+    corner) and few where they are long (along a straight wall); taken as they come, the crowd at one end would speak for the whole.
+    """
+    steps = np.linalg.norm(np.diff(run, axis=0), axis=1)
+    travelled = np.concatenate([[0.0], np.cumsum(steps)])
+    if travelled[-1] <= 0:
+        return run
+    marks = np.linspace(0.0, travelled[-1], count)
+    return np.column_stack([np.interp(marks, travelled, run[:, 0]), np.interp(marks, travelled, run[:, 1])])
+
+
 def _straight(run: np.ndarray, most_deg: float = 20.0) -> bool:
     """
     Whether a run of an outline's points is a straight side: it does not turn along its length. The chord across a round corner is
@@ -393,6 +435,7 @@ def _straight(run: np.ndarray, most_deg: float = 20.0) -> bool:
     a side's wobble bends it this way and that, and by little. The bend is read from the curve that fits the run's middle (its ends
     already turn into the corners).
     """
+    run = _evenly(run)
     chord = run[-1] - run[0]
     length = float(np.linalg.norm(chord))
     if length <= 0:
@@ -419,7 +462,7 @@ def lines_and_fillets(ring: Any, tolerance: float, shared: Optional[Outlines] = 
     count = len(dense)
     if count < 8:
         return None
-    coarse = np.array(ring.simplify(2.0 * tolerance, preserve_topology=True).coords)[:-1]
+    coarse = _unbent(np.array(ring.simplify(2.0 * tolerance, preserve_topology=True).coords)[:-1])
     if len(coarse) < 3:
         return None
     # where each kept corner sits in the outline, and so which of the outline's points lie along each side
@@ -435,8 +478,8 @@ def lines_and_fillets(ring: Any, tolerance: float, shared: Optional[Outlines] = 
         if len(span) < 4 or not _straight(dense[span]):
             continue
         straight += float(np.linalg.norm(coarse[(i + 1) % len(coarse)] - coarse[i]))
-        inner = span[max(1, len(span) // 6): len(span) - max(1, len(span) // 6)]       # its ends may already be turning into the corner
-        point, direction = _line_through(dense[inner if len(inner) >= 2 else span], snap_deg)
+        even = _evenly(dense[span])
+        point, direction = _line_through(even[len(even) // 6: len(even) - len(even) // 6], snap_deg)      # its ends may already be turning into the corner
         if shared is not None and abs(direction[0]) < 1e-12:
             point = np.array([shared.offset("x", float(point[0])), point[1]])
         if shared is not None and abs(direction[1]) < 1e-12:
@@ -514,8 +557,16 @@ def lines_and_fillets(ring: Any, tolerance: float, shared: Optional[Outlines] = 
         if why is not None:
             why.update(reason="the path does not close", path=path)
         return None
-    off = drawn.exterior.hausdorff_distance(ring)
-    if off > 4.0 * tolerance:
+    # Nearly all of the outline's points lie on the drawing, and the two enclose the same area. A few points may lie off it: a
+    # generated outline has a spike here and there, and one spike is not a reason to give the whole outline up.
+    from shapely.geometry import Point, Polygon
+
+    edge = drawn.exterior
+    step = max(1, count // 400)
+    away = np.array([edge.distance(Point(float(x), float(y))) for x, y in dense[::step]])
+    off = float(np.percentile(away, 95))
+    wanted = Polygon(ring).area
+    if off > 2.0 * tolerance or float(away.max()) > 12.0 * tolerance or wanted <= 0 or abs(drawn.area - wanted) / wanted > 0.04:
         if why is not None:
             why.update(reason="off the outline", off=off, path=path)
         return None
@@ -651,7 +702,7 @@ def rebuilt(vertices: np.ndarray, faces: np.ndarray, tolerance: Optional[float] 
     for low, high in zip(levels[:-1], levels[1:]):
         if high - low < 2 * tolerance:
             continue
-        at_middle = section(vertices, faces, (low + high) / 2)
+        at_middle = section(vertices, faces, (low + high) / 2, thin=tolerance)
         if high - low > 6 * tolerance and at_middle.area > 0:
             # how much the material changes from low in the slab to high in it: none in a true stack
             areas = [section(vertices, faces, low + share * (high - low)).area for share in (0.2, 0.8)]
