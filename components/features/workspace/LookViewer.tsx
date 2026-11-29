@@ -1,0 +1,150 @@
+"use client";
+
+import { OrbitControls } from "@react-three/drei";
+import { Canvas, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useState } from "react";
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+
+import { Home, Loader2 } from "@/components/ui/icons";
+import { fitCameraToBox, type Box3Like } from "@/lib/geometry/camera-fit";
+
+/** A look is kept at up to 40 MB (backend look-models/look-model.ts); a file beyond that is not one we stored. */
+const MAX_GLB_BYTES = 40 * 1024 * 1024;
+/** One neutral metal for every look, whatever texture the model that made it painted: the look shows a shape, not a finish. */
+const METAL = { color: "#8f97a3", metalness: 0.7, roughness: 0.38 } as const;
+/** The shared camera fit leaves room for labels around a model; a look has none, so the camera stands this much nearer. */
+const NEARER = 0.62;
+
+interface Loaded { object: THREE.Group | null; bounds: Box3Like | null; loading: boolean; error: string | null }
+
+/**
+ * A part's look: the mesh an open image-to-3D model made from the part's picture, shaded smooth in one neutral metal, to turn and
+ * zoom. It is its own small viewer: the app's main viewer shows the costed solid and lights up its faces, which a look does not have.
+ * Nothing is measured here.
+ */
+export function LookViewer({ url }: { url: string }) {
+  const look = useLook(url);
+  const [nonce, setNonce] = useState(0);
+  return (
+    <div className="relative h-full w-full bg-linear-to-b from-[#eef0f3] to-[#c9ced6]" data-testid="look-viewer">
+      <button type="button" title="Home: fit the whole part" aria-label="Home: fit the whole part" onClick={() => { setNonce(n => n + 1); }}
+        className="absolute left-2 top-2 z-10 rounded border border-border bg-background/90 p-1.5 text-foreground shadow-xs hover:bg-accent">
+        <Home className="h-4 w-4" />
+      </button>
+      {look.loading && <Status text="Loading the 3D look" busy />}
+      {look.error && <Status text={look.error} />}
+      {look.object && (
+        <Canvas dpr={[1, 2]} camera={{ fov: 40 }} gl={{ antialias: true, alpha: true }}>
+          <Surroundings />
+          <directionalLight position={[2.5, 3, 2]} intensity={1.1} />
+          <directionalLight position={[-2, 1, -1.5]} intensity={0.35} />
+          <primitive object={look.object} />
+          <CameraRig bounds={look.bounds} nonce={nonce} />
+          <OrbitControls makeDefault enableDamping />
+        </Canvas>
+      )}
+    </div>
+  );
+}
+
+function Status({ text, busy = false }: { text: string; busy?: boolean }) {
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
+      {busy && <Loader2 className="h-5 w-5 animate-spin" />}
+      <p>{text}</p>
+    </div>
+  );
+}
+
+/** A plain lit room for the metal to reflect, made in the browser (no file is fetched for it). */
+function Surroundings() {
+  const { gl, scene } = useThree();
+  useEffect(() => {
+    const maker = new THREE.PMREMGenerator(gl);
+    const room = new RoomEnvironment();
+    const target = maker.fromScene(room, 0.04);
+    scene.environment = target.texture;
+    return () => {
+      scene.environment = null;
+      target.dispose();
+      room.dispose();
+      maker.dispose();
+    };
+  }, [gl, scene]);
+  return null;
+}
+
+function CameraRig({ bounds, nonce }: { bounds: Box3Like | null; nonce: number }) {
+  const camera = useThree(state => state.camera);
+  const controls = useThree(state => state.controls) as { target: THREE.Vector3; update: () => void } | null;
+  useEffect(() => {
+    if (!bounds || !(camera instanceof THREE.PerspectiveCamera)) return;
+    const fit = fitCameraToBox(bounds, camera.fov);
+    if (!fit) return;
+    camera.position.set(fit.center[0] + (fit.position[0] - fit.center[0]) * NEARER, fit.center[1] + (fit.position[1] - fit.center[1]) * NEARER, fit.center[2] + (fit.position[2] - fit.center[2]) * NEARER);
+    camera.near = fit.near;
+    camera.far = fit.far;
+    camera.updateProjectionMatrix();
+    controls?.target.set(...fit.center);
+    controls?.update();
+  }, [bounds, nonce, camera, controls]);
+  return null;
+}
+
+function dispose(root: THREE.Object3D): void {
+  root.traverse(node => {
+    if (!(node instanceof THREE.Mesh)) return;
+    node.geometry.dispose();
+    for (const material of Array.isArray(node.material) ? node.material : [node.material]) material.dispose();
+  });
+}
+
+/** The mesh at the link, read once per file: the link's own address names the file, so a fresh signature of it loads nothing again. */
+function useLook(url: string): Loaded {
+  const [state, setState] = useState<Loaded>({ object: null, bounds: null, loading: true, error: null });
+  const file = useMemo(() => { try { return new URL(url, "http://local").pathname; } catch { return url; } }, [url]);
+  useEffect(() => {
+    let cancelled = false;
+    let loaded: THREE.Group | null = null;
+    setState({ object: null, bounds: null, loading: true, error: null });
+    void (async () => {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`The 3D look could not be fetched (${response.status}).`);
+        const buffer = await response.arrayBuffer();
+        if (buffer.byteLength > MAX_GLB_BYTES) throw new Error("The 3D look is larger than expected.");
+        const gltf = await new GLTFLoader().parseAsync(buffer, "");
+        const metal = new THREE.MeshStandardMaterial(METAL);
+        gltf.scene.traverse(node => {
+          if (!(node instanceof THREE.Mesh)) return;
+          const geometry = node.geometry as THREE.BufferGeometry;
+          if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
+          for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+            for (const value of Object.values(material as unknown as Record<string, unknown>)) if (value instanceof THREE.Texture) value.dispose();
+            (material as THREE.Material).dispose();
+          }
+          node.material = metal;
+        });
+        gltf.scene.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(gltf.scene);
+        if (cancelled) {
+          dispose(gltf.scene);
+          return;
+        }
+        if (box.isEmpty()) throw new Error("The 3D look has no shape to show.");
+        loaded = gltf.scene;
+        setState({ object: gltf.scene, bounds: { min: box.min.toArray(), max: box.max.toArray() }, loading: false, error: null });
+      } catch (error) {
+        if (!cancelled) setState({ object: null, bounds: null, loading: false, error: error instanceof Error ? error.message : "The 3D look could not be loaded." });
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (loaded) dispose(loaded);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the file, not the link: a new signature of the same file is the same mesh
+  }, [file]);
+  return state;
+}
