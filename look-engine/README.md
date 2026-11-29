@@ -54,28 +54,34 @@ waiting.
 A model is one module in `generators/` with a `Generator` class: `name`, `device`, `load()` and `make(picture) -> GLB bytes`
 (`generators/__init__.py`). Its code and weights are not in this repository: a worker installs them.
 
-### `hunyuan3d_mini`: Hunyuan3D-2mini, shape only
+### `hunyuan3d` and `hunyuan3d_mini`: Hunyuan3D-2, shape only
 
-An open image-to-3D model (Tencent, 2025) that runs on an Apple chip, an NVIDIA GPU or, slowly, a CPU. Only its shape stage is used:
-the texture stage needs an NVIDIA-only extension, and a look is shown in one neutral material.
+An open image-to-3D model (Tencent, 2025) that runs on an Apple chip, an NVIDIA GPU or, slowly, a CPU, in two sizes. Only its shape
+stage is used: the texture stage needs an NVIDIA-only extension, and a look is shown in one neutral material.
+
+| `LOOK_ENGINE_GENERATOR` | Model | First download | A look on an Apple M5 | What it makes of a cast housing |
+|---|---|---|---|---|
+| `hunyuan3d` | Hunyuan3D-2 (1.1 B) | about 5.3 GB | 13 to 27 s | walls, bolted flange, bearing seat and mounting foot, softer than the picture in fine detail |
+| `hunyuan3d_mini` | Hunyuan3D-2mini (0.6 B) | about 4.2 GB | 9 to 31 s | the overall form; inner detail rounded into lumps |
 
 ```bash
 mamba run -n look-engine pip install -r requirements-hunyuan3d.txt
 mamba run -n look-engine pip install --no-deps "git+https://github.com/Tencent-Hunyuan/Hunyuan3D-2@f8db63096c8282cb27354314d896feba5ba6ff8a"
-LOOK_ENGINE_API_KEY=<key> LOOK_ENGINE_GENERATOR=hunyuan3d_mini mamba run -n look-engine python main.py
+LOOK_ENGINE_API_KEY=<key> LOOK_ENGINE_GENERATOR=hunyuan3d mamba run -n look-engine python main.py
 ```
 
-- **First start:** it fetches its weights from Hugging Face (about 4.2 GB) and the background remover's (176 MB). `/health` answers
-  `loading` until then.
-- **Measured on an Apple M5 with 24 GB (2026-11-29):** the model loads in about 30 s; a look takes 9 to 31 s; five pictures of our own
-  reference parts scored 91 to 95 of 100 on outline overlap with the true parts. A complex casting comes out softer than the picture.
+- **First start:** it fetches its weights from Hugging Face (one copy of each file that is read; the model's own loader would fetch
+  each twice) and the background remover's (176 MB). `/health` answers `loading` until then.
+- **Measured on an Apple M5 with 24 GB (2026-11-29):** either model loads in about 30 s. With the small model, five pictures of our
+  own reference parts scored 91 to 95 of 100 on outline overlap with the true parts; every mesh was closed and in one piece.
 - **Licence:** Tencent Hunyuan 3D 2.0 Community License. Free to use, but it does not apply in the European Union, the United Kingdom
   or South Korea, and a service with over a million monthly users needs a licence from Tencent. Read it before running a worker
   anywhere those limits matter.
 - **Background removal** is U2-Net (Apache 2.0), asked for by name: the `rembg` library's own default model is under a non-commercial
   licence and must not be used.
-- **Pinned on purpose:** `transformers` below 5 (the checkpoint's image encoder does not load on 5.x) and the model's package at one
-  commit, installed with no dependencies of its own.
+- **Pinned on purpose:** `transformers` below 5 (the checkpoint's image encoder does not load on 5.x); `diffusers` 0.38 or 0.39 (the
+  first without two high-severity advisories, and the last that works with the hub client `transformers` 4.x allows); and the model's
+  package at one commit, installed with no dependencies of its own.
 
 ## Tests
 
