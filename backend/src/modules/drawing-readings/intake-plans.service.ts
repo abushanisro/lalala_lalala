@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 
 import { drawingBlock } from './drawing-readings.service';
 import {
-  INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, planCard, planQuestionFrom, planStateFrom, sourceFrom, writtenPlanFrom,
+  ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, planCard, planQuestionFrom, planStateFrom, sourceFrom, writtenAssemblyPlanFrom, writtenPlanFrom,
   type PlanErrorCode, type PlanEvent, type PlanSource, type PlanState, type PlanUsage,
 } from './intake-plan';
 import { IntakeToolRunner } from './intake-tools';
@@ -81,7 +81,9 @@ export class IntakePlansService {
     // The tools are the same in every call of a turn: the model's own reasoning is tied to the list it was written with, and a call
     // with another list is refused. So web search is in or out for the whole turn, with the searches the plan had left when it began.
     const left = this.web && state.webResearch ? Math.max(MAX_WEB_SEARCHES - searches, 0) : 0;
-    const withWeb = (on: boolean): Anthropic.ToolUnion[] => [...PLAN_TOOLS, ...(on ? [{ type: 'web_search_20260209' as const, name: 'web_search' as const, max_uses: left }] : [])];
+    // A CAD file's plan has its own end tool (write_assembly_plan); everything else is the same.
+    const base = state.assembly ? ASSEMBLY_PLAN_TOOLS : PLAN_TOOLS;
+    const withWeb = (on: boolean): Anthropic.ToolUnion[] => [...base, ...(on ? [{ type: 'web_search_20260209' as const, name: 'web_search' as const, max_uses: left }] : [])];
     let tools = withWeb(left > 0);
     try {
       for (let round = 0; round < MAX_PLAN_ROUNDS; round++) {
@@ -102,7 +104,7 @@ export class IntakePlansService {
         } catch (error) {
           // Web search is a setting of the AI account: where it is off, the first call says so. The plan is then made without it,
           // and the person is told.
-          if (round === 0 && tools.length > PLAN_TOOLS.length && error instanceof Anthropic.BadRequestError && /web[ _]?search/i.test(error.message)) {
+          if (round === 0 && tools.length > base.length && error instanceof Anthropic.BadRequestError && /web[ _]?search/i.test(error.message)) {
             tools = withWeb(false);
             emit({ type: 'step', id: `s${++steps}`, tool: 'web_search', title: 'Web search is not switched on for this AI account', state: 'failed', detail: 'Planning from your Master Data and the file only.' });
             round--;
@@ -152,6 +154,18 @@ export class IntakePlansService {
             if (!grade) { answer({ error: `"${written.plan.part.materialGrade}" is not the name of a Raw Materials record. Search the Raw Materials and give a record's name exactly as it is written.` }, true); continue; }
             emit({ type: 'plan', plan: { ...written.plan, part: { ...written.plan.part, materialGrade: grade } } });
             ended = true;
+          } else if (call.name === 'write_assembly_plan') {
+            const written = writtenAssemblyPlanFrom(call.input, state, found);
+            if ('refused' in written) { answer({ error: written.refused }, true); continue; }
+            // Every grade the plan names is a Raw Materials record, written as the record writes it.
+            const grades = new Map<string, string | null>();
+            for (const name of new Set([written.plan.fallback.materialGrade, ...written.plan.parts.map(part => part.materialGrade)])) grades.set(name, await this.gradeOnRecord(name, userId, accessToken));
+            const unknown = [...grades].filter(([, record]) => record === null).map(([name]) => `"${name}"`);
+            if (unknown.length > 0) { answer({ error: `${unknown.join(', ')} ${unknown.length === 1 ? 'is not the name of a Raw Materials record' : 'are not names of Raw Materials records'}. Search the Raw Materials and give each record's name exactly as it is written.` }, true); continue; }
+            const record = (name: string) => grades.get(name) ?? name;
+            const { plan } = written;
+            emit({ type: 'assembly_plan', plan: { ...plan, fallback: { ...plan.fallback, materialGrade: record(plan.fallback.materialGrade) }, parts: plan.parts.map(part => ({ ...part, materialGrade: record(part.materialGrade) })) } });
+            ended = true;
           } else {
             const id = `s${++steps}`, started = Date.now();
             emit({ type: 'step', id, tool: call.name, title: LOOKUP_TITLES[call.name] ?? call.name, state: 'running' });
@@ -164,7 +178,7 @@ export class IntakePlansService {
         if (ended) { emit({ type: 'done', usage }); return; }           // the person's answer, or their approval, is what comes next
         if (signal.aborted) return;
         // The plan's searches are counted over all its calls; the tool cannot leave the list mid-turn, so the model is told when they are used up.
-        const spent = tools.length > PLAN_TOOLS.length && searches >= MAX_WEB_SEARCHES;
+        const spent = tools.length > base.length && searches >= MAX_WEB_SEARCHES;
         // A turn that only looks things up never reaches the person: after a few calls the model is told to ask, or to write the plan.
         const notes = [...(spent ? ['The web searches of this plan are used up. Do not search again: go on with what you have.'] : []), ...(round + 1 >= PLAN_ROUNDS_TO_LOOK_UP ? [PLAN_WRAP_UP] : [])];
         messages.push({ role: 'user', content: [...results, ...notes.map(text => ({ type: 'text' as const, text }))] });
