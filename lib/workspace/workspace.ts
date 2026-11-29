@@ -22,6 +22,12 @@ export function workspaceParts(thread: readonly Entry[]): WorkspacePart[] {
   const seen = new Set<string>();
   const parts: WorkspacePart[] = [];
   for (const entry of [...thread].reverse()) {
+    // A part made first, for its 3D model, stands beside the chat from then on; once it is costed, its result (later in the
+    // conversation, so met first here) is what is told of it.
+    if (entry.kind === "model" && !seen.has(entry.itemId)) {
+      seen.add(entry.itemId);
+      parts.push({ itemId: entry.itemId, projectId: entry.projectId, bomId: entry.bomId, file: entry.file, costed: false, detail: "" });
+    }
     if (entry.kind !== "result") continue;
     const { projectId, bomId } = entry.result;
     const made = entry.result.parts.flatMap(p => (p.itemId ? [{ itemId: p.itemId, projectId, bomId, file: p.file, costed: p.costed, detail: p.detail }] : []));

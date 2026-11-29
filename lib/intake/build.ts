@@ -4,6 +4,7 @@
 // draft (lib/intake/draft.ts), so it carries on while the page is not on screen. What it calls is given as `deps`, so the order can
 // be tested without a server.
 import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
+import type { LookState } from "@/lib/api/look-models";
 
 import {
   answeredFromList, applyAnswer, LIVES, matchesNone, narrative, needKey, nextNeed, questionFor, sizeOf, SOLID, statedAnswer, VOLUMES, WALLS, withBrief,
@@ -13,7 +14,7 @@ import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
 import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, shapeSummary, sketchProportions, type IntakePlan, type PlanPart } from "./plan";
 import { answerPlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
 
-import type { IntakeEvent, IntakeResult, StepState } from "./run";
+import { fromPicture, type IntakeEvent, type IntakeResult, type Made, type StepState } from "./run";
 
 export interface BuildDeps {
   read(file: File, note: string): Promise<DrawingReading>;
@@ -34,8 +35,28 @@ export interface BuildDeps {
   brief(said: string, places: string[]): Promise<IntakeBrief>;
   /** The model's picks from a list: what is likely for a part (its process, material, wall, quantity, life), or the listed answer the person's own words mean. */
   pick(request: IntakePickRequest): Promise<IntakePick[]>;
-  /** `stopped` says whether the person has asked to stop: what is being made then ends after the step in hand. */
-  create(plan: IntakePlan, files: ReadonlyMap<string, File>, onEvent: (event: IntakeEvent) => void, stopped: () => boolean): Promise<IntakeResult>;
+  /**
+   * `stopped` says whether the person has asked to stop: what is being made then ends after the step in hand. `made` is what the
+   * build made first (`begin`): it is carried on with, and nothing of it is created twice.
+   */
+  create(plan: IntakePlan, files: ReadonlyMap<string, File>, onEvent: (event: IntakeEvent) => void, stopped: () => boolean, made?: Made): Promise<IntakeResult>;
+  /**
+   * Makes the project, its BOM and a part for each picture before anything is asked, so each part's 3D model is made and shown
+   * first (run.ts beginIntake). With `look` and `models`, it is what makes a build of pictures show its models first. Absent: the questions
+   * come first and everything is created after them, as for a drawing.
+   */
+  begin?(plan: IntakePlan, files: ReadonlyMap<string, File>, onEvent: (event: IntakeEvent) => void): Promise<Made>;
+  /**
+   * Whether this server can make a 3D model from a picture at all. Asked before anything is created: with no generator (or no
+   * answer) nothing is made first, so a conversation left unfinished leaves no part behind for a model that would never come.
+   */
+  models?(): Promise<boolean>;
+  /** Where a part's 3D model stands. Null when it cannot be read. */
+  look?(itemId: string): Promise<LookState | null>;
+  /** Asks for a part's 3D model to be made again. */
+  makeLook?(itemId: string): Promise<unknown>;
+  /** The pause between two askings after a 3D model. Tests give one that does not wait. */
+  pause?(ms: number): Promise<void>;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The server did not answer.");
@@ -66,9 +87,22 @@ export function stopBuild(): void {
   if (creating) { intakeDraft.setStopping(true); return; }
   stops++;
   intakeDraft.setThread(thread => thread.map(e => (e.kind === "step" && e.state === "running" ? { ...e, state: "failed", detail: "Stopped" } : e)));
-  say("Stopped. Nothing was created.");
+  leaveMade("Stopped. Nothing was created.");
   intakeDraft.setBuild(null);
   intakeDraft.setWorking(false);
+}
+
+/**
+ * The build ends here. What it made first (the project, its BOM, the parts of its pictures) stays, with no cost: it is told as
+ * what was made, so the parts stay beside the chat. With nothing made first, `nothing` is said.
+ */
+function leaveMade(nothing: string): void {
+  const made = intakeDraft.get().build?.made;
+  if (!made || Object.keys(made.items).length === 0) { say(nothing); return; }
+  intakeDraft.setThread(thread => thread.map(e => (e.kind === "model" && (e.state === "making" || e.state === "ready") ? { ...e, state: "unused" as const } : e)));
+  push({ kind: "result", id: newId(), result: { projectId: made.projectId, bomId: made.bomId, cadImported: 0, stopped: true,
+    parts: Object.entries(made.items).map(([file, itemId]) => ({ file, itemId, costed: false, detail: "Stopped before it was costed." })) } });
+  say("Stopped. The project and its parts stay as they are, with no cost.");
 }
 
 /**
@@ -148,7 +182,157 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
   const planned = mode === "plan" && deps.planner !== undefined && plannerFits(plan);
   intakeDraft.setBuild({ plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}), ...(planned ? { planner: { searchesUsed: 0, sources: [] } } : {}) });
   if (planned) { await planTurn(plannerDeps(deps)); return; }
+  // A build of pictures shows each part's 3D model first: the questions follow once the person has chosen to use it or not.
+  if (mode === "build" && deps.begin && deps.look && deps.models && plan.parts.some(p => fromPicture(p.file))) {
+    const can = await deps.models().catch(() => false);
+    if (stops !== mine) return;
+    if (can) {
+      const theirTurn = await modelsFirst(deps, run, mine);
+      if (theirTurn || stops !== mine) return;
+    }
+  }
   await advance(deps);
+}
+
+/** How long a 3D model is waited for before the build goes on without it, and how often it is asked after. */
+const LOOK_WAIT_MS = 6 * 60_000;
+const LOOK_POLL_MS = 3_000;
+/** How often in a row a model's state may fail to be read before the conversation stops waiting for it. */
+const LOOK_READ_TRIES = 3;
+
+const setModel = (itemId: string, state: Extract<Entry, { kind: "model" }>["state"], failure?: string): void => {
+  intakeDraft.setThread(thread => thread.map(e => (e.kind === "model" && e.itemId === itemId && (e.state === "making" || state === "making")
+    ? { kind: "model", id: e.id, itemId: e.itemId, projectId: e.projectId, bomId: e.bomId, file: e.file, name: e.name, state, ...(failure ? { failure } : {}) } : e)));
+};
+
+/**
+ * Asks after the 3D models of the given parts until each is ready or will not come, and marks each in the conversation. A part
+ * whose server has no generator is not told of at all: its card is taken away, and the build goes on as it did before there were
+ * models. Returns false when the person stopped meanwhile.
+ */
+async function awaitModels(deps: BuildDeps, itemIds: string[], mine: number): Promise<boolean> {
+  const waiting = new Set(itemIds);
+  const unread = new Map<string, number>();
+  const until = Date.now() + LOOK_WAIT_MS;
+  const pause = (ms: number): Promise<void> => (deps.pause ? deps.pause(ms) : new Promise<void>(resolve => { setTimeout(resolve, ms); }));
+  for (;;) {
+    for (const itemId of [...waiting]) {
+      const state = await deps.look?.(itemId).catch((): LookState | null => null) ?? null;
+      if (stops !== mine) return false;
+      if (!state) {                                             // not read just now: asked again, a few times
+        unread.set(itemId, (unread.get(itemId) ?? 0) + 1);
+        if ((unread.get(itemId) ?? 0) >= LOOK_READ_TRIES) {
+          setModel(itemId, "failed", "The 3D model could not be read just now. It shows in the preview when it is ready.");
+          waiting.delete(itemId);
+        }
+        continue;
+      }
+      unread.delete(itemId);
+      if (state.look && state.attempt?.status !== "generating") { setModel(itemId, "ready"); waiting.delete(itemId); }
+      else if (state.attempt?.status === "failed") { setModel(itemId, "failed", state.attempt.failure ?? "The 3D model could not be made."); waiting.delete(itemId); }
+      else if (!state.enabled && !state.attempt) {              // no generator on this server: nothing is said of a model
+        intakeDraft.setThread(thread => thread.filter(e => !(e.kind === "model" && e.itemId === itemId)));
+        waiting.delete(itemId);
+      } else if (state.enabled && !state.attempt && !state.look) {   // it was not taken (the day's models are used up)
+        setModel(itemId, "failed", "The 3D model could not be asked for just now.");
+        waiting.delete(itemId);
+      }
+    }
+    if (waiting.size === 0) return true;
+    if (Date.now() > until) {
+      for (const itemId of waiting) setModel(itemId, "failed", "The 3D model is taking long. It shows in the preview when it is ready.");
+      return true;
+    }
+    await pause(LOOK_POLL_MS);
+    if (stops !== mine) return false;
+  }
+}
+
+/**
+ * Makes the project, its BOM and the parts of the pictures at once, and shows each part's 3D model as it is made. Returns true when
+ * it is now the person's turn (a model is ready for them to use or not), false when the build goes on to its questions (no model
+ * came, or nothing could be made first).
+ */
+async function modelsFirst(deps: BuildDeps, run: number, mine: number): Promise<boolean> {
+  const build = intakeDraft.get().build;
+  if (!build || !deps.begin) return false;
+  let made: Made;
+  creating = true;
+  try {
+    const chat = intakeChats.get().find(c => c.id === intakeChats.openId());
+    made = await deps.begin(namedAfter(build.plan, chat?.named ? chat.title : null), new Map(build.files.map(file => [file.name, file])),
+      event => { step(`make:${run}:${event.key}`, event.title, event.state === "running" && event.detail.startsWith("Created.") ? "done" : event.state, event.detail); });
+  } catch {
+    // The project or its BOM could not be created now (its line says why): everything is created after the questions, as before.
+    return false;
+  } finally {
+    creating = false;
+  }
+  intakeDraft.setBuild({ ...build, made, madeRun: run });
+  if (intakeDraft.get().stopping) {                       // stopped while the parts were being created: they stay, with no cost
+    leaveMade("Stopped. Nothing was created.");
+    intakeDraft.setBuild(null);
+    intakeDraft.setStopping(false);
+    intakeDraft.setWorking(false);
+    return true;
+  }
+  const pictures = build.plan.parts.filter(part => made.items[part.file]);
+  if (pictures.length === 0) return false;
+  for (const part of pictures) {
+    push({ kind: "model", id: newId(), itemId: made.items[part.file] ?? "", projectId: made.projectId, bomId: made.bomId, file: part.file, name: part.name, state: "making" });
+  }
+  if (!await awaitModels(deps, pictures.map(part => made.items[part.file] ?? ""), mine)) return true;
+  const ready = intakeDraft.get().thread.filter(e => e.kind === "model" && e.state === "ready");
+  if (ready.length === 0) return false;
+  say(ready.length === 1
+    ? "Your 3D model is ready. It is made by AI from your picture: its hidden side is a guess and nothing of it is measured. Use it, or have it made again. The questions for the cost follow."
+    : `${ready.length} 3D models are ready. They are made by AI from your pictures: their hidden sides are a guess and nothing of them is measured. Use each, or have it made again. The questions for the cost follow.`);
+  intakeDraft.setWorking(false);                          // the person's turn
+  return true;
+}
+
+/**
+ * The person's word on a ready 3D model: use it (the part is costed from it where that is sound) or go on without it (it stays
+ * shown, and the cost is from the shape read from the picture). When no model still waits for their word, the questions follow.
+ */
+export async function decideModel(entryId: number, use: boolean, deps: BuildDeps): Promise<void> {
+  const { build, thread, working } = intakeDraft.get();
+  const entry = thread.find(e => e.kind === "model" && e.id === entryId);
+  if (!build?.made || entry?.kind !== "model" || working || (entry.state !== "ready" && !(entry.state === "failed" && !use))) return;
+  const waited = modelWaits(thread);
+  intakeDraft.setThread(current => current.map(e => (e.kind === "model" && e.id === entryId ? { ...e, state: use ? "used" as const : "unused" as const } : e)));
+  if (use) intakeDraft.setBuild({ ...build, made: { ...build.made, approved: [...build.made.approved.filter(file => file !== entry.file), entry.file] } });
+  // The questions follow the last word that was waited for. A model that failed is not waited for: the build has gone on already.
+  if (!waited || modelWaits(intakeDraft.get().thread)) return;
+  intakeDraft.setWorking(true);
+  await advance(deps);
+}
+
+/** Has a part's 3D model made again: the one shown stays until the new one is ready. */
+export async function remakeModel(entryId: number, deps: BuildDeps): Promise<void> {
+  const { build, thread, working } = intakeDraft.get();
+  const entry = thread.find(e => e.kind === "model" && e.id === entryId);
+  if (!build?.made || entry?.kind !== "model" || working || !deps.makeLook || (entry.state !== "ready" && entry.state !== "failed")) return;
+  const mine = stops;
+  intakeDraft.setWorking(true);
+  setModel(entry.itemId, "making");
+  try {
+    await deps.makeLook(entry.itemId);
+  } catch (error) {
+    if (stops !== mine) return;
+    setModel(entry.itemId, "failed", messageOf(error));
+    intakeDraft.setWorking(false);
+    return;
+  }
+  if (stops !== mine) return;
+  // The new look is asked for: until the server says it is being made, the earlier one must not be read as the answer.
+  if (await awaitModels(deps, [entry.itemId], mine)) intakeDraft.setWorking(false);
+}
+
+/** Whether the build waits for the person's word on a 3D model: one is ready, and no question was asked yet after it. */
+export function modelWaits(thread: readonly Entry[]): boolean {
+  const at = thread.reduce((found, entry, index) => (entry.kind === "model" && entry.state === "ready" ? index : found), -1);
+  return at >= 0 && !thread.slice(at + 1).some(entry => entry.kind === "question" || entry.kind === "result");
 }
 
 /** What the planner calls, from what the build calls. */
@@ -310,15 +494,21 @@ async function create(deps: BuildDeps): Promise<void> {
   intakeDraft.setWorking(true);
   const blocker = planBlockers(build.plan)[0];
   if (blocker) {
-    say(`Nothing was created. ${blocker}`);
+    leaveMade(`Nothing was created. ${blocker}`);
   } else {
     const run = newId();
     creating = true;
     try {
       // What a picture left nameless is called after the chat, once the chat was given a name.
       const chat = intakeChats.get().find(c => c.id === intakeChats.openId());
+      // What was made first is carried on with. Its costing is told in lines of its own at the end of the conversation, where the
+      // person is reading; the lines that told of its creation, further up, now say only that.
+      if (build.madeRun !== undefined) {
+        const early = `make:${build.madeRun}:part:`;
+        intakeDraft.setThread(thread => thread.map(e => (e.kind === "step" && e.key.startsWith(early) && e.detail.startsWith("Created.") ? { ...e, detail: "Created" } : e)));
+      }
       const result = await deps.create(namedAfter(build.plan, chat?.named ? chat.title : null), new Map(build.files.map(file => [file.name, file])),
-        event => { step(`make:${run}:${event.key}`, event.title, event.state, event.detail); }, () => intakeDraft.get().stopping);
+        event => { step(`make:${run}:${event.key}`, event.title, event.state, event.detail); }, () => intakeDraft.get().stopping, build.made);
       push({ kind: "result", id: newId(), result });
       if (result.stopped) say("Stopped. What was made so far is kept.");
     } catch (error) {

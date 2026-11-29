@@ -31,6 +31,8 @@ export interface Question {
 }
 export type Answer = { action: "accept"; value: string } | { action: "skip" };
 
+export type ModelState = "making" | "ready" | "failed" | "used" | "unused";
+
 export type Entry =
   /** `agent`: said to the chat beside a part that was made (lib/workspace/agent.ts), not to the build. */
   | {
@@ -52,6 +54,11 @@ export type Entry =
   /** A question the chat beside a part asks, with answers to choose from; `answered` once the person replied. */
   | { kind: "ask"; id: number; text: string; options: string[]; answered?: boolean }
   | { kind: "step"; id: number; key: string; title: string; state: StepState; detail: string }
+  /**
+   * A part's 3D model, made from its picture before anything is asked (build.ts): being made, ready for the person to use or have
+   * made again, or failed. `used` once they chose to cost the part from it where that is sound; `unused` once they went on without it.
+   */
+  | { kind: "model"; id: number; itemId: string; projectId: string; bomId: string; file: string; name: string; state: ModelState; failure?: string }
   | { kind: "say"; id: number; text: string }
   | { kind: "question"; id: number; question: Question; answer: Answer | null }
   /** A plan the planner wrote, for the person to approve or correct. The last one in the conversation is the one that is created. */

@@ -10,7 +10,7 @@ export type SentVia = NonNullable<UserEntry["via"]> | "agent";
 /** A message that began a build (Build or Plan): what the build asked and made after it is its own. */
 const beganBuild = (entry: Entry): boolean => entry.kind === "user" && !entry.agent && entry.via !== "ask" && entry.to !== "planner";
 /** Something a build did on its way to the parts: a question it asked, the creation it began, what it made. */
-const ofABuild = (entry: Entry): boolean => entry.kind === "question" || entry.kind === "result" || (entry.kind === "step" && entry.key.startsWith("make:"));
+const ofABuild = (entry: Entry): boolean => entry.kind === "question" || entry.kind === "result" || entry.kind === "model" || (entry.kind === "step" && entry.key.startsWith("make:"));
 
 /**
  * How the message is sent again: the way it was first sent. A message kept from before that was recorded goes the way the box is
@@ -49,7 +49,7 @@ export function whyNotEditable(thread: readonly Entry[], entryId: number, workin
   const after = thread.slice(at + 1);
   if (planWaits && !beganBuild(entry) && !after.some(beganBuild)) return "A plan is waiting to be checked. Create the project from it first, or start over.";
   // A part made after the message is left behind with every change made to it. A part made before it stays beside the chat.
-  const left = new Set(after.flatMap(later => (later.kind === "result" ? later.result.parts.map(part => part.itemId) : [])));
+  const left = new Set(after.flatMap(later => (later.kind === "result" ? later.result.parts.map(part => part.itemId) : later.kind === "model" ? [later.itemId] : [])));
   if (after.some(later => later.kind === "change" && !later.undone && !left.has(later.itemId))) return "A change was made after this message. Undo that change first.";
   let own = beganBuild(entry);
   for (const later of after) {
@@ -65,7 +65,7 @@ export function whyNotEditable(thread: readonly Entry[], entryId: number, workin
  */
 export function leavesBehind(thread: readonly Entry[], entryId: number): boolean {
   const at = thread.findIndex(entry => entry.id === entryId);
-  return at >= 0 && thread.slice(at + 1).some(later => later.kind === "result" || (later.kind === "step" && later.key.startsWith("make:")));
+  return at >= 0 && thread.slice(at + 1).some(later => later.kind === "result" || later.kind === "model" || (later.kind === "step" && later.key.startsWith("make:")));
 }
 
 /** The conversation as it was just before the message: what the edited message is sent into. */

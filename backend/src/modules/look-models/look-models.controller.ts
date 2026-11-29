@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
+import { IMAGE_TO_3D, type ImageTo3dProvider } from './image-to-3d.provider';
 import { LookModelsService } from './look-models.service';
 import { LookSolidsService, type LookSolid } from './look-solids.service';
 import { OrgRole } from '../../common/authz/authz-policy';
@@ -97,5 +98,25 @@ export class LookSolidsController {
     @CurrentOrganization() organizationId: string,
   ): Promise<LookSolid> {
     return this.solids.build(id, dto.sizeMm, dto.name, { userId: user.id, organizationId, token });
+  }
+}
+
+/**
+ * Whether this server can make a 3D model from a picture at all. The New page asks before a conversation creates anything: with a
+ * generator it creates the part at once, so its model is shown before the questions; with none it creates nothing before the
+ * questions are answered, as it always did.
+ */
+@ApiTags('Look models')
+@ApiBearerAuth()
+@OrgRole('viewer')
+@UseGuards(OrganizationContextGuard)
+@Controller({ path: 'look-models', version: '1' })
+export class LookSetupController {
+  constructor(@Inject(IMAGE_TO_3D) private readonly provider: ImageTo3dProvider | null) {}
+
+  @Get('setup')
+  @ApiOperation({ summary: 'Whether a 3D model generator is set up on this server.' })
+  setup(): { enabled: boolean } {
+    return { enabled: this.provider !== null };
   }
 }

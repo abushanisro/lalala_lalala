@@ -11,6 +11,7 @@ import { partPagePath, type WorkspacePart } from '@/lib/workspace/workspace';
 
 import { FeatureList } from './FeatureList';
 import { MiniModel } from './MiniModel';
+import { PartsList } from './PartsList';
 
 const HEAD = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
 /** The colours of the cost's parts in the bar: the theme's chart tokens, in the order the parts are read. */
@@ -20,13 +21,16 @@ const TONE: Record<MiniSplit['key'], string> = {
 
 /**
  * The compact Manufacturing Intelligence of one part, beside the chat that made it: its cost per part and what that is made of, each
- * operation with its machine and cycle time, the tooling, the inputs the cost was applied with, and the 3D model. It reads the applied
+ * operation with its machine and cycle time, the tooling, the inputs the cost was applied with, and the 3D model. The model comes
+ * first, the bill of material (the chat's parts) under it, and the cost below both. It reads the applied
  * (stored) cost, the same figures as the full page, and reads them again whenever the part's applied revision moves. The full page
  * opens in a new tab. `others` is the switch between the chat's parts, when it made several. `shown` is what the 3D model lights up
  * and zooms to: the chat sets it, and so does a press on one of the part's features listed under the model.
  */
-export function MiniMI({ part, others, shown, onShown }: {
+export function MiniMI({ part, others, shown, onShown, parts, onChoose }: {
   part: WorkspacePart; others?: React.ReactNode; shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void;
+  /** The chat's parts, for the bill of material under the model, and what a press on one of them does. */
+  parts?: readonly WorkspacePart[]; onChoose?: (itemId: string) => void;
 }) {
   const { data: item, isLoading: itemLoading, error: itemError } = useBOMItem(part.itemId);
   // What the model can show is read from the part's analysis: asked for again when the model or its analysis is a new one.
@@ -61,6 +65,8 @@ export function MiniMI({ part, others, shown, onShown }: {
         <div className="h-[62%] min-h-80 border-b border-border">
           {item ? <MiniModel item={item} features={listed?.features ?? []} shown={shown} onShown={onShown} /> : <Waiting text={itemError ? 'The part could not be read.' : 'Reading the part'} busy={itemLoading} />}
         </div>
+        {/* The model first, then what the chat made (its bill of material), then what the model shows and what the part costs. */}
+        <PartsList parts={parts ?? [part]} shown={part} onChoose={onChoose} />
         <FeatureList features={listed?.features ?? []} shown={shown} onShown={onShown} />
         {mi ? <Cost mi={mi} detail={part.detail} /> : <div className="p-6"><Waiting text={tableLoading || itemLoading ? 'Reading the cost' : 'No cost to show yet.'} busy={tableLoading || itemLoading} /></div>}
         {item && (

@@ -18965,6 +18965,26 @@
         ]
       }
     },
+    "/api/v1/look-models/setup": {
+      "get": {
+        "operationId": "LookSetupController_setup_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Whether a 3D model generator is set up on this server.",
+        "tags": [
+          "Look models"
+        ]
+      }
+    },
     "/api/v1/machine-capabilities": {
       "get": {
         "operationId": "ManufacturingKnowledgeController_getMachineCapabilities_v1",

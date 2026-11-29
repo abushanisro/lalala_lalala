@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NO_BRIEF, type DrawingReading, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
-import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, type BuildDeps } from "@/lib/intake/build";
+import type { LookState } from "@/lib/api/look-models";
+import { answerQuestion, askQuestion, createPlanned, decideModel, modelWaits, remakeModel, startBuild, stopBuild, type BuildDeps } from "@/lib/intake/build";
 import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft } from "@/lib/intake/draft";
 import type { IntakePlan } from "@/lib/intake/plan";
-import type { IntakeResult } from "@/lib/intake/run";
+import type { IntakeResult, Made } from "@/lib/intake/run";
+import { workspaceParts } from "@/lib/workspace/workspace";
 
 const file = (name: string) => new File(["x"], name);
 /** A photo of a part: what it is and how it is made, but no size and no material. */
@@ -591,5 +593,186 @@ describe("a question in the conversation", () => {
   it("says why when the question cannot be answered", async () => {
     await askQuestion("And in steel?", undefined, () => Promise.reject(new Error("AI features are switched off by the operator.")));
     expect(thread().at(-1)).toMatchObject({ kind: "step", title: "Could not answer", state: "failed", detail: "AI features are switched off by the operator." });
+  });
+});
+
+
+describe("a build of a picture shows the part's 3D model first", () => {
+  beforeEach(() => { intakeDraft.clear(); });
+
+  type ModelEntry = Extract<Entry, { kind: "model" }>;
+  const models = () => thread().filter((e): e is ModelEntry => e.kind === "model");
+  const READY: LookState = { enabled: true, picture: true, attempt: null, look: { id: "L1", url: "https://files/l1.glb", createdAt: "2026-11-30T08:00:00.000Z", model: "Hunyuan3D-2", stale: false } };
+  const MAKING: LookState = { enabled: true, picture: true, look: null, attempt: { id: "L1", status: "generating", createdAt: "2026-11-30T08:00:00.000Z", failure: null } };
+  const OFF: LookState = { enabled: false, picture: true, look: null, attempt: null };
+
+  /** The usual server, with the calls that make the parts first: `looks` is what is told of the part's 3D model, asking after asking. */
+  function first(looks: (LookState | null)[], over: Partial<BuildDeps> = {}) {
+    const calls: string[] = [];
+    const firstMade: Made = { projectId: "P1", bomId: "B1", items: { "bracket.png": "I1" }, approved: [] };
+    const carried: (Made | undefined)[] = [];
+    let asked = 0;
+    const base = deps({
+      read: () => Promise.resolve(drawing),
+      begin: (plan, _files, onEvent) => {
+        calls.push(`begin ${plan.projectName}`);
+        onEvent({ key: "project", title: `Project "${plan.projectName}"`, state: "done", detail: "Created" });
+        onEvent({ key: "part:bracket.png", title: "MOUNTING BRACKET", state: "running", detail: "Created. Its cost follows your answers." });
+        return Promise.resolve(firstMade);
+      },
+      models: () => Promise.resolve(true),
+      look: () => Promise.resolve(looks[Math.min(asked++, looks.length - 1)] ?? null),
+      makeLook: itemId => { calls.push(`again ${itemId}`); return Promise.resolve(null); },
+      pause: () => Promise.resolve(),
+      create: (plan, _files, onEvent, _stopped, madeFirst) => {
+        carried.push(madeFirst);
+        onEvent({ key: "part:bracket.png", title: plan.parts[0]?.name ?? "", state: "done", detail: "Costed from your approved 3D model." });
+        return Promise.resolve({ projectId: "P1", bomId: "B1", cadImported: 0, parts: [{ file: "bracket.png", itemId: "I1", costed: true, detail: "" }] });
+      },
+      ...over,
+    });
+    return { all: base.all, calls, carried, asks: () => asked };
+  }
+  const start = (all: BuildDeps) => startBuild("Pump frame brackets", [file("bracket.png")], all);
+
+  it("makes the project and the part at once, shows the model as it is made, and waits for the person's word before it asks anything", async () => {
+    const { all, calls, asks } = first([MAKING, MAKING, READY]);
+    await start(all);
+    expect(calls).toEqual(["begin Pump frame brackets"]);
+    expect(asks()).toBe(3);                                                              // asked after until it was ready
+    expect(models()).toEqual([{ kind: "model", id: expect.any(Number) as number, itemId: "I1", projectId: "P1", bomId: "B1", file: "bracket.png", name: "MOUNTING BRACKET", state: "ready" }]);
+    expect(questions()).toEqual([]);                                                     // nothing is asked before the model
+    expect(thread().at(-1)).toMatchObject({ kind: "say", text: expect.stringContaining("Your 3D model is ready.") as string });
+    expect(intakeDraft.get().working).toBe(false);
+    expect(modelWaits(thread())).toBe(true);
+    // the part stands beside the chat from now on, with no cost yet
+    expect(workspaceParts(thread())).toEqual([{ itemId: "I1", projectId: "P1", bomId: "B1", file: "bracket.png", costed: false, detail: "" }]);
+    // its creation is told as done, not as still running
+    expect(thread().find(e => e.kind === "step" && e.key.endsWith(":part:bracket.png"))).toMatchObject({ state: "done", detail: "Created. Its cost follows your answers." });
+  });
+
+  it("asks again when the model's state cannot be read, and stops waiting after a few readings in a row that fail", async () => {
+    const once = first([null, null, READY]);
+    await start(once.all);
+    expect(models().at(0)?.state).toBe("ready");                                         // two readings failed, the third told
+    intakeDraft.clear();
+    const never = first([null]);
+    await start(never.all);
+    expect(never.asks()).toBe(3);
+    expect(models()).toMatchObject([{ state: "failed", failure: "The 3D model could not be read just now. It shows in the preview when it is ready." }]);
+    expect(openQuestion().question.need).toEqual({ kind: "location", part: null });      // nothing waits on it: the questions follow
+  });
+
+  it("asks the questions once the model is used, then costs the same part, from the model", async () => {
+    const { all, carried } = first([READY]);
+    await start(all);
+    const [model] = models();
+    await decideModel(model?.id ?? -1, true, all);
+    expect(models().at(0)?.state).toBe("used");
+    expect(modelWaits(thread())).toBe(false);
+    expect(openQuestion().question.need).toEqual({ kind: "location", part: null });      // now the questions for the cost
+    await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
+    await skipJob(all);
+    expect(carried).toEqual([{ projectId: "P1", bomId: "B1", items: { "bracket.png": "I1" }, approved: ["bracket.png"] }]);
+    // the part's costing is told in a line of its own at the end, below the questions; the line of its creation now says only that
+    const lines = thread().filter(e => e.kind === "step" && e.key.endsWith(":part:bracket.png"));
+    expect(lines).toMatchObject([{ state: "done", detail: "Created" }, { state: "done", detail: "Costed from your approved 3D model." }]);
+    const kinds = thread().map(e => e.kind);
+    expect(kinds.lastIndexOf("step")).toBeGreaterThan(kinds.lastIndexOf("question"));
+    expect(workspaceParts(thread())).toEqual([{ itemId: "I1", projectId: "P1", bomId: "B1", file: "bracket.png", costed: true, detail: "" }]);
+    expect(intakeDraft.get().build).toBeNull();
+  });
+
+  it("goes on without the model when the person says so: it stays shown and is not what the part is costed from", async () => {
+    const { all, carried } = first([READY]);
+    await start(all);
+    await decideModel(models().at(0)?.id ?? -1, false, all);
+    expect(models().at(0)?.state).toBe("unused");
+    await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
+    await skipJob(all);
+    expect(carried.at(0)?.approved).toEqual([]);
+  });
+
+  it("has the model made again on request, and waits for the person's word on the new one", async () => {
+    const { all, calls } = first([READY, MAKING, { ...READY, attempt: MAKING.attempt }, READY]);
+    await start(all);
+    const id = models().at(0)?.id ?? -1;
+    await remakeModel(id, all);
+    expect(calls).toEqual(["begin Pump frame brackets", "again I1"]);
+    expect(models().at(0)?.state).toBe("ready");                                         // the earlier model was not taken for the new one
+    expect(questions()).toEqual([]);
+    expect(intakeDraft.get().working).toBe(false);
+    await decideModel(id, true, all);
+    expect(openQuestion().question.need).toEqual({ kind: "location", part: null });
+  });
+
+  it("makes nothing first where the server has no generator, or does not say: the questions come first and everything is created after them", async () => {
+    for (const can of [() => Promise.resolve(false), () => Promise.reject(new Error("no answer")), undefined]) {
+      intakeDraft.clear();
+      const { all, calls, carried } = first([READY], { models: can });
+      await start(all);
+      expect(calls).toEqual([]);                                                         // no project, no part, no model asked for
+      expect(models()).toEqual([]);
+      expect(thread().some(e => e.kind === "step" && e.key.startsWith("make:"))).toBe(false);
+      expect(openQuestion().question.need).toEqual({ kind: "location", part: null });
+      await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
+      await skipJob(all);
+      expect(carried).toEqual([undefined]);                                              // created whole, after the questions
+    }
+  });
+
+  it("says nothing of a model when the generator was switched off meanwhile, and asks its questions for the part it already made", async () => {
+    const { all, carried } = first([OFF]);
+    await start(all);
+    expect(models()).toEqual([]);
+    expect(thread().some(e => e.kind === "say" && e.text.includes("3D model"))).toBe(false);
+    expect(openQuestion().question.need).toEqual({ kind: "location", part: null });
+    await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
+    await skipJob(all);
+    expect(carried.at(0)).toMatchObject({ projectId: "P1", items: { "bracket.png": "I1" }, approved: [] });
+  });
+
+  it("goes on to the questions when the model fails, and leaves its card to say why and to try again", async () => {
+    const failed: LookState = { enabled: true, picture: true, look: null, attempt: { id: "L1", status: "failed", createdAt: "", failure: "The 3D generator is not running just now. Try again in a moment." } };
+    const { all } = first([failed]);
+    await start(all);
+    expect(models().at(0)).toMatchObject({ state: "failed", failure: "The 3D generator is not running just now. Try again in a moment." });
+    expect(modelWaits(thread())).toBe(false);
+    expect(openQuestion().question.need).toEqual({ kind: "location", part: null });
+  });
+
+  it("creates everything after the questions, as before, when the project cannot be created first", async () => {
+    const { all, carried } = first([READY], { begin: () => Promise.reject(new Error("The database is away")) });
+    await start(all);
+    expect(models()).toEqual([]);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
+    await skipJob(all);
+    expect(carried).toEqual([undefined]);
+  });
+
+  it("keeps a drawing's build as it was: a PDF has no model to show first", async () => {
+    const { all, calls } = first([READY]);
+    await startBuild("Pump frame brackets", [file("bracket.pdf")], all);
+    expect(calls).toEqual([]);
+    expect(models()).toEqual([]);
+    expect(openQuestion().question.need).toEqual({ kind: "location", part: null });
+  });
+
+  it("keeps what was made when the person stops while the model is awaited, and says so", async () => {
+    let stop = (): void => undefined;
+    const { all } = first([MAKING], { pause: () => { stop(); return Promise.resolve(); } });
+    stop = () => { stopBuild(); };
+    await start(all);
+    expect(thread().at(-1)).toMatchObject({ kind: "say", text: "Stopped. The project and its parts stay as they are, with no cost." });
+    expect(models().at(0)?.state).toBe("unused");
+    expect(workspaceParts(thread())).toEqual([{ itemId: "I1", projectId: "P1", bomId: "B1", file: "bracket.png", costed: false, detail: "Stopped before it was costed." }]);
+    expect(intakeDraft.get()).toMatchObject({ working: false, build: null });
+  });
+
+  it("plans as before in Plan mode: nothing is made before the plan is checked", async () => {
+    const { all, calls } = first([READY]);
+    await startBuild("Pump frame brackets", [file("bracket.png")], all, "plan");
+    expect(calls).toEqual([]);
+    expect(models()).toEqual([]);
   });
 });
