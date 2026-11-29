@@ -59,7 +59,7 @@ export function MiniMI({ part, others, shown, onShown }: {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="h-[42%] min-h-64 border-b border-border">
-          {item ? <MiniModel item={item} shown={shown} onShown={onShown} /> : <Waiting text={itemError ? 'The part could not be read.' : 'Reading the part'} busy={itemLoading} />}
+          {item ? <MiniModel item={item} features={listed?.features ?? []} shown={shown} onShown={onShown} /> : <Waiting text={itemError ? 'The part could not be read.' : 'Reading the part'} busy={itemLoading} />}
         </div>
         <FeatureList features={listed?.features ?? []} shown={shown} onShown={onShown} />
         {mi ? <Cost mi={mi} detail={part.detail} /> : <div className="p-6"><Waiting text={tableLoading || itemLoading ? 'Reading the cost' : 'No cost to show yet.'} busy={tableLoading || itemLoading} /></div>}

@@ -23,9 +23,14 @@ export type StudioEvent =
 
 /**
  * What the 3D model beside the chat is to light up and zoom to: the faces of each occurrence, as the model numbers them, under one
- * name. `occurrence` (counted from 0) is the one to zoom in on, or null for all of them. No faces: the highlight is cleared.
+ * name. `occurrence` (counted from 0) is the one to zoom in on, or null for all of them. No faces: the highlight is cleared. What is
+ * shown is also what is selected: the person's next message is about it.
  */
-export interface ShownFeatures { label: string; faces: number[][]; occurrence: number | null }
+export interface ShownFeatures {
+  label: string; faces: number[][]; occurrence: number | null;
+  /** The ids of what is shown (GET /cost-studio-features): the page sends them back as what the next message is about. */
+  ids: string[];
+}
 
 export const MAX_ROUNDS = 6;
 export const MAX_CHANGES_PER_TURN = 2;

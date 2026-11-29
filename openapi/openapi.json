@@ -8416,6 +8416,25 @@
         ],
         "type": "object"
       },
+      "StudioAboutDto": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "occurrence": {
+            "description": "The occurrence zoomed in on, counted from 0; left out or null for all of them.",
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "StudioMessageDto": {
         "properties": {
           "content": {
@@ -8437,6 +8456,14 @@
       },
       "StudioTurnDto": {
         "properties": {
+          "about": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StudioAboutDto"
+              }
+            ],
+            "description": "What is selected in the part's 3D model: the message is about it."
+          },
           "bomItemId": {
             "type": "string"
           },

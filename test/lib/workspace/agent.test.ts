@@ -37,19 +37,31 @@ describe("the chat beside a part", () => {
   it("hands what the chat points at to the 3D model beside it, and a cleared highlight too", async () => {
     const { all, shown, refreshed } = deps([[
       { type: "step", id: "1", tool: "show_features", title: "Showing it in the 3D model", state: "done", detail: "Simple holes Ø6.6 mm" },
-      { type: "show", label: "Simple holes Ø6.6 mm", faces: [[2], [3]], occurrence: 1 },
+      { type: "show", label: "Simple holes Ø6.6 mm", faces: [[2], [3]], occurrence: 1, ids: ["f1"] },
       { type: "text", delta: "The second of the two holes is highlighted." },
-      { type: "show", label: "", faces: [], occurrence: null },
+      { type: "show", label: "", faces: [], occurrence: null, ids: [] },
       { type: "done" },
     ]]);
     await sendToAgent("show me the second hole", part, all);
     expect(shown).toEqual([
-      { itemId: "I1", shown: { label: "Simple holes Ø6.6 mm", faces: [[2], [3]], occurrence: 1 } },
-      { itemId: "I1", shown: { label: "", faces: [], occurrence: null } },
+      { itemId: "I1", shown: { label: "Simple holes Ø6.6 mm", faces: [[2], [3]], occurrence: 1, ids: ["f1"] } },
+      { itemId: "I1", shown: { label: "", faces: [], occurrence: null, ids: [] } },
     ]);
     // Showing is not a change of the part: nothing is read again, and it leaves no card in the conversation.
     expect(refreshed).toEqual([]);
     expect(kinds()).toEqual(["user", "step", "agent"]);
+  });
+
+  it("sends what is selected in the 3D model with the message, and says under the message what it was about", async () => {
+    const selected: ShownFeatures = { label: "Undrafted Faces", faces: [[2], [3], [4], [5]], occurrence: 1, ids: ["f1"] };
+    const { all, sent } = deps([[{ type: "text", delta: "That wall has no draft." }, { type: "done" }], [{ type: "text", delta: "The part costs $1.99." }, { type: "done" }]]);
+    await sendToAgent("why is this a problem?", part, all, selected);
+    expect(sent[0]).toEqual({ bomItemId: "I1", messages: [{ role: "user", content: "why is this a problem?" }], about: { ids: ["f1"], occurrence: 1 } });
+    expect(of("user")[0]).toMatchObject({ text: "why is this a problem?", about: "Undrafted Faces, 2 of 4" });
+    // With nothing selected the message is about the part: no selection is sent, and none is written under it.
+    await sendToAgent("what does it cost?", part, all);
+    expect(sent[1]).not.toHaveProperty("about");
+    expect(of("user")[1]).not.toHaveProperty("about");
   });
 
   it("clears what was lit up when a change built the 3D model again: its faces are numbered anew", async () => {
@@ -57,7 +69,7 @@ describe("the chat beside a part", () => {
     const { all, shown, refreshed } = deps([[{ type: "change", summary: "the top is domed", ...changed, model }, { type: "done" }], [{ type: "change", summary: "50,000 a year", ...changed }, { type: "done" }]]);
     await sendToAgent("the top is domed", part, all);
     expect(of("change")[0]?.model).toEqual(model);
-    expect(shown).toEqual([{ itemId: "I1", shown: { label: "", faces: [], occurrence: null } }]);
+    expect(shown).toEqual([{ itemId: "I1", shown: { label: "", faces: [], occurrence: null, ids: [] } }]);
     // A change of the cost's inputs leaves the model, and what is lit up on it, alone.
     await sendToAgent("50,000 a year", part, all);
     expect(shown).toHaveLength(1);

@@ -5,7 +5,7 @@ import { validate, type ValidationError } from 'class-validator';
 import { CHANGE_SETTINGS, appliedRevision, type CostChange } from './cost-change';
 import { CostChangeBodyDto } from './dto/cost-change.dto';
 import { LOOK_WORDS, MODEL_RECIPE_KEY, builtByTheApplication, changedRecipe, recipeFrom, sameRecipe, type ModelChange } from './model-recipe';
-import { partFeatures, type PartFeature } from './part-features';
+import { MAX_SELECTED, partFeatures, type PartFeature } from './part-features';
 import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
 import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
@@ -299,8 +299,8 @@ export class StudioToolRunner {
   private async show(input: Row, title: string): Promise<StudioToolOutcome> {
     const refused = (why: string): StudioToolOutcome => ({ content: JSON.stringify({ shown: false, error: why }), isError: true, title, detail: why });
     const ids = Array.isArray(input['ids']) ? [...new Set(input['ids'].map(id => words(id, 40)).filter(id => id !== ''))] : null;
-    if (ids === null || ids.length > 12) return refused('ids is a list of at most 12 ids from get_part_features.');
-    if (ids.length === 0) return { title: 'Clearing the highlight', detail: 'Nothing is highlighted', content: JSON.stringify({ shown: [] }), show: { label: '', faces: [], occurrence: null } };
+    if (ids === null || ids.length > MAX_SELECTED) return refused(`ids is a list of at most ${MAX_SELECTED} ids from get_part_features.`);
+    if (ids.length === 0) return { title: 'Clearing the highlight', detail: 'Nothing is highlighted', content: JSON.stringify({ shown: [] }), show: { label: '', faces: [], occurrence: null, ids: [] } };
     const features = await this.features();
     const wanted = ids.map(id => features.find(f => f.id === id));
     const unknown = ids.filter((_, index) => !wanted[index]);
@@ -315,7 +315,7 @@ export class StudioToolRunner {
     return {
       title, detail: nth === null ? label : `${label}: ${nth as number} of ${faces.length}`,
       content: JSON.stringify({ shown: found.map(f => ({ id: f.id, name: f.label, count: f.occurrences.length })), ...(nth === null ? {} : { occurrence: nth }) }),
-      show: { label, faces, occurrence: nth === null ? null : (nth as number) - 1 },
+      show: { label, faces, occurrence: nth === null ? null : (nth as number) - 1, ids: found.map(f => f.id) },
     };
   }
 

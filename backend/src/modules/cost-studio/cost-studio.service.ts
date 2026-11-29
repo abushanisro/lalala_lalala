@@ -16,8 +16,8 @@ import { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import { VendorsService } from '../vendors/vendors.service';
 
 import { CostChangeService } from './cost-change.service';
-import { partFeatures, type PartFeature } from './part-features';
-import { STUDIO_SYSTEM_PROMPT, studioPartCard } from './studio-prompt';
+import { partFeatures, selectionWords, type PartFeature } from './part-features';
+import { STUDIO_SYSTEM_PROMPT, studioPartCard, studioSelection } from './studio-prompt';
 import { STUDIO_TOOLS, TOOL_TITLES, StudioToolRunner, type StudioToolOutcome } from './studio-tools';
 import { MAX_ROUNDS, type StudioErrorCode, type StudioEvent, type StudioUsage } from './studio-turn';
 
@@ -84,6 +84,8 @@ export class CostStudioService {
       bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials, costing: this.costing, routes: this.scenarios,
       lookups: new IntakeToolRunner({ materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators }, { userId, accessToken }),
     }, { userId, organizationId: organizationId ?? '', accessToken }, said);
+    // What the person has selected in the 3D model, read from the part's own analysis: the ids are theirs, the words are the server's.
+    const selected = dto.about ? selectionWords((prepared.item as { featureGraph?: unknown }).featureGraph, dto.about.ids, dto.about.occurrence ?? null) : null;
     const usage: StudioUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, iterations: 0 };
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)]);
     let steps = 0;
@@ -95,7 +97,7 @@ export class CostStudioService {
           model: this.model,
           output_config: { effort: 'medium' },
           // The tools and this first block are the cached start of every request; the part's card below it differs per part.
-          system: [{ type: 'text', text: STUDIO_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }, { type: 'text', text: studioPartCard(prepared.item) }],
+          system: [{ type: 'text', text: STUDIO_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }, { type: 'text', text: studioPartCard(prepared.item) + (selected ? `\n\n${studioSelection(selected)}` : '') }],
           tools: STUDIO_TOOLS,
           // The last round must be words: whatever was done is told, and nothing more is started.
           ...(last ? { tool_choice: { type: 'none' as const } } : {}),
