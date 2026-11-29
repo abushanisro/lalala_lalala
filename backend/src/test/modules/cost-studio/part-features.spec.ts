@@ -1,4 +1,4 @@
-import { MAX_PART_FEATURES, featureTypeWords, partFeatures } from '../../../modules/cost-studio/part-features';
+import { MAX_PART_FEATURES, featureTypeWords, partFeatures, selectionWords } from '../../../modules/cost-studio/part-features';
 
 const faces = (count: number) => Array.from({ length: count }, (_, face_id) => ({ face_id, tri_start: face_id * 2, tri_count: 2 }));
 const surface = (surface_type: string) => ({ surface_type, area_mm2: 10 });
@@ -65,6 +65,29 @@ describe('partFeatures', () => {
     const kept = partFeatures(many);
     expect(kept).toHaveLength(MAX_PART_FEATURES);
     expect(kept.every(f => f.occurrences.length === 2)).toBe(true);
+  });
+
+  it('says a selection in words: what it is, how many there are, what the analysis says of it, and what was measured of the one zoomed in on', () => {
+    const graph = { ...GRAPH, feature_graph_v2: { ...GRAPH.feature_graph_v2, features: [
+      { id: 'im_undrafted', feature_type: 'im_undrafted', label: 'Undrafted Faces', description: '2 face(s) with <0.3° draft — ejection risk', severity: 'medium',
+        occurrences: [{ centroid: [0, 0, 0], face_ids: [0], angle_deg: 0 }, { centroid: [0, 0, 5], face_ids: [1], angle_deg: 0.21234 }] },
+      { id: 'h1', feature_type: 'SimpleHole', diameter_mm: 6.6, occurrences: [{ centroid: [1, 1, 0], face_ids: [2], depth_mm: 12, through: true }] },
+    ] } };
+    expect(selectionWords(graph, ['f2'], null)).toBe('Undrafted Faces (id f2; 2 in the part). The analysis says: 2 face(s) with <0.3° draft — ejection risk');
+    // One occurrence: what was measured of it, never where it is or which face it is.
+    expect(selectionWords(graph, ['f2'], 1)).toBe('Undrafted Faces (id f2; 2 in the part). The analysis says: 2 face(s) with <0.3° draft — ejection risk Selected: number 2 of 2, measured as: angle_deg 0.212.');
+    expect(selectionWords(graph, ['f1'], 0)).toBe('Simple holes Ø6.6 mm (id f1; 1 in the part). Selected: number 1 of 1, measured as: depth_mm 12, through true.');
+    expect(selectionWords(graph, ['s:plane'], 0)).toBe('Flat faces (id s:plane; 2 in the part). Selected: number 1 of 2, measured as: surface_type plane, area_mm2 10.');
+    // Several at once are named one to a line; an occurrence then names none of them.
+    expect(selectionWords(graph, ['f1', 's:cylinder', 'f1'], 0)).toBe('Simple holes Ø6.6 mm (id f1; 1 in the part).\nCylindrical faces (id s:cylinder; 3 in the part).');
+  });
+
+  it('says nothing for a selection that is not the part\'s: an id it does not have, an occurrence it does not have, a part with no numbered faces', () => {
+    expect(selectionWords(GRAPH, ['f99'], null)).toBeNull();
+    expect(selectionWords(GRAPH, [], null)).toBeNull();
+    expect(selectionWords(null, ['f1'], 0)).toBeNull();
+    expect(selectionWords(GRAPH, ['f3'], 7)).toBe('Simple holes Ø6.6 mm, through (id f3; 2 in the part).');
+    expect(selectionWords(GRAPH, ['f3'], -1)).toBe('Simple holes Ø6.6 mm, through (id f3; 2 in the part).');
   });
 
   it('names a feature type as the part page does', () => {

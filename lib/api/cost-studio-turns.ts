@@ -28,7 +28,13 @@ export interface PartFeature { id: string; kind: "feature" | "surface"; label: s
  * What the 3D model beside the chat lights up and zooms to (backend cost-studio/studio-turn.ts): the faces of each occurrence under
  * one name. `occurrence` (counted from 0) is the one to zoom in on, or null for all of them. No faces: nothing is shown.
  */
-export interface ShownFeatures { label: string; faces: number[][]; occurrence: number | null }
+export interface ShownFeatures {
+  label: string; faces: number[][]; occurrence: number | null;
+  /** The ids of what is shown (PartFeature.id). What is shown is what is selected: they go back with the next message. */
+  ids: string[];
+}
+/** What a message is about: the ids of what is selected in the 3D model, and the occurrence zoomed in on (counted from 0). */
+export interface StudioAbout { ids: string[]; occurrence: number | null }
 
 export type StudioErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "internal";
 /** What one turn of the chat beside a part tells the page, in order (backend cost-studio/studio-turn.ts). */
@@ -60,7 +66,7 @@ export const costStudioTurnsApi = {
    * the promise ends with the stream. It goes through the app's own API route like every other call (the session's token is added
    * there), read with fetch because the answer is a stream. Spends the caller's AI budget.
    */
-  turn: async (body: { bomItemId: string; messages: StudioMessage[] }, onEvent: (event: StudioEvent) => void, signal: AbortSignal): Promise<void> => {
+  turn: async (body: { bomItemId: string; messages: StudioMessage[]; about?: StudioAbout }, onEvent: (event: StudioEvent) => void, signal: AbortSignal): Promise<void> => {
     try {
       const response = await fetch(`${BFF_PATH}/cost-studio-turns`, {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(body), signal, credentials: "same-origin",

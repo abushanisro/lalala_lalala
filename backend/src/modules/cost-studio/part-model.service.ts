@@ -62,7 +62,14 @@ export class PartModelService {
       bomItemId, { ...(files.file3dPath ? { file3dPath: files.file3dPath } : {}), ...(files.fileStepPath ? { fileStepPath: files.fileStepPath } : {}) },
       caller.userId, caller.token,
     );
-    // The features are those of the model that is now the part's; then whatever else its process needs (a casting analysis) is made current.
+    await this.analyse(bomItemId, caller);
+  }
+
+  /**
+   * Analyses the part again: its features are those of the model it has now, read for the process it is made by now; then whatever
+   * else that process needs (a casting analysis) is made current. Run after the model or the process changed, before the Apply.
+   */
+  async analyse(bomItemId: string, caller: ModelCaller): Promise<void> {
     await this.reanalysis.reanalyze(bomItemId, caller.userId, caller.token);
     await this.analyses.ensureCurrent({ bomItemId, userId: caller.userId, organizationId: caller.organizationId, token: caller.token });
   }

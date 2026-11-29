@@ -2,16 +2,17 @@
 // joins the conversation as it happens (its words, each step, a change with the stored cost before and after, a question). A fixed
 // order of work, outside React like the build (lib/intake/build.ts), so it goes on while the page is not on screen. What it calls is
 // given as `deps`, so it is tested without a server.
-import type { ShownFeatures, StudioErrorCode, StudioEvent, StudioMessage, TurnCostChange } from "@/lib/api/cost-studio-turns";
+import type { ShownFeatures, StudioAbout, StudioErrorCode, StudioEvent, StudioMessage, TurnCostChange } from "@/lib/api/cost-studio-turns";
 import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft } from "@/lib/intake/draft";
 
+import { aboutOf, aboutWords } from "./features";
 import { money } from "./mini-mi";
 
 import type { WorkspacePart } from "./workspace";
 
 export interface AgentDeps {
-  turn(body: { bomItemId: string; messages: StudioMessage[] }, onEvent: (event: StudioEvent) => void, signal: AbortSignal): Promise<void>;
+  turn(body: { bomItemId: string; messages: StudioMessage[]; about?: StudioAbout }, onEvent: (event: StudioEvent) => void, signal: AbortSignal): Promise<void>;
   restore(checkpointId: string, force?: boolean): Promise<TurnCostChange>;
   /** The part's cost was changed on the server: what shows it reads it again. */
   changed(itemId: string): void;
@@ -67,14 +68,18 @@ export function stopAgent(): boolean {
   return true;
 }
 
-/** Sends the person's message about the part to the agent, and lets what comes back join the conversation. */
-export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemId">, deps: AgentDeps): Promise<void> {
+/**
+ * Sends the person's message about the part to the agent, and lets what comes back join the conversation. `selected` is what is lit
+ * up in the 3D model as the message is sent: the message is about it, and says so under its bubble.
+ */
+export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemId">, deps: AgentDeps, selected: ShownFeatures | null = null): Promise<void> {
   const said = text.trim();
   if (said === "" || running || intakeDraft.get().working) return;
   const run = newId();
   // A question the agent asked is answered by this message, whatever way it was sent.
   intakeDraft.setThread(thread => thread.map(e => (e.kind === "ask" && !e.answered ? { ...e, answered: true } : e)));
-  push({ kind: "user", id: run, text: said, files: [], agent: true });
+  const about = aboutOf(selected);
+  push({ kind: "user", id: run, text: said, files: [], agent: true, ...(about ? { about: aboutWords(selected) } : {}) });
   intakeDraft.setNote("");
   intakeDraft.setWorking(true);
   const stop = new AbortController();
@@ -96,18 +101,18 @@ export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemI
       push({ kind: "change", id: newId(), itemId: bomItemId, ...change });
       deps.changed(bomItemId);
       // A model built again numbers its faces anew: what was lit up on the old one is cleared.
-      if (change.model) deps.show(bomItemId, { label: "", faces: [], occurrence: null });
+      if (change.model) deps.show(bomItemId, { label: "", faces: [], occurrence: null, ids: [] });
       words = null;
     } else if (event.type === "question") {
       push({ kind: "ask", id: newId(), text: event.text, options: event.options });
     } else if (event.type === "show") {
-      deps.show(part.itemId, { label: event.label, faces: event.faces, occurrence: event.occurrence });
+      deps.show(part.itemId, { label: event.label, faces: event.faces, occurrence: event.occurrence, ids: event.ids });
     } else if (event.type === "error") {
       push({ kind: "say", id: newId(), text: WHY[event.code] });
     }
   };
   try {
-    await deps.turn({ bomItemId: part.itemId, messages: historyOf(intakeDraft.get().thread) }, onEvent, stop.signal);
+    await deps.turn({ bomItemId: part.itemId, messages: historyOf(intakeDraft.get().thread), ...(about ? { about } : {}) }, onEvent, stop.signal);
   } catch (error) {
     if (!stop.signal.aborted) push({ kind: "say", id: newId(), text: messageOf(error) });
   } finally {

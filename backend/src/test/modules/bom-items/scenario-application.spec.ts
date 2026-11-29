@@ -190,6 +190,12 @@ describe('ScenarioApplicationService.apply', () => {
     expect(never.toolingCosts.retire).not.toHaveBeenCalled();
   });
 
+  it('says which route the part\'s operations were written from, and whether a person built it by hand', async () => {
+    expect(await build({ notes: [{ notes: 'x' }, { notes: 'auto_fill_from_route:im-large-500t' }, { notes: 'auto_fill_from_route:im-large-500t' }] }).svc.appliedRoute('i1', 't')).toEqual({ routeId: 'im-large-500t', custom: false });
+    expect(await build({ notes: [{ notes: 'auto_fill_from_custom_route:i1' }, { notes: null }] }).svc.appliedRoute('i1', 't')).toEqual({ routeId: null, custom: true });
+    expect(await build({ notes: [] }).svc.appliedRoute('i1', 't')).toEqual({ routeId: null, custom: false });
+  });
+
   it('applying again after a failure converges: the second apply succeeds from the same revision', async () => {
     const first = build({ routeError: new Error('refused') });
     await expect(first.svc.apply(input({}))).rejects.toThrow();

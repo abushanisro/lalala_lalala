@@ -5,8 +5,9 @@ import { validate, type ValidationError } from 'class-validator';
 import { CHANGE_SETTINGS, appliedRevision, type CostChange } from './cost-change';
 import { CostChangeBodyDto } from './dto/cost-change.dto';
 import { LOOK_WORDS, MODEL_RECIPE_KEY, builtByTheApplication, changedRecipe, recipeFrom, sameRecipe, type ModelChange } from './model-recipe';
-import { partFeatures, type PartFeature } from './part-features';
+import { MAX_SELECTED, partFeatures, type PartFeature } from './part-features';
 import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
+import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
 import { fitToBudget } from '../copilot/copilot.tools';
 import { INTAKE_TOOLS, type IntakeToolRunner } from '../drawing-readings/intake-tools';
@@ -14,6 +15,7 @@ import { QueryRawMaterialsDto } from '../raw-materials/dto/raw-materials.dto';
 
 import type { CostChangeResult, CostChangeService } from './cost-change.service';
 import type { DatabaseService } from '../../common/database/database.service';
+import type { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import type { BOMItemsService } from '../bom-items/bom-items.service';
 import type { CostRow } from '../bom-items/costing/shared/cost-table';
 import type { CostTableService } from '../bom-items/services/cost-table.service';
@@ -82,7 +84,18 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
         type: 'array', description: "The part's own value for another field of a stored calculator, in the field's own unit. null returns the field to its calculator. For a cycle or phase time use `times`.",
         items: object({ calculator: { type: 'string' }, field: { type: 'string' }, value: { type: ['number', 'null'] } }, ['calculator', 'field', 'value']),
       },
+      processGroup: {
+        type: 'string', enum: costedProcessGroups(),
+        description: 'The process the part is made by. The part is analysed again for it and costed on the route its engine recommends. Its material may not be one of the new process: the result says what it was priced as.',
+      },
+      routeId: { type: 'string', description: "The id of one of the part's routes, from get_routes: the part is costed on it." },
     }, ['reason']),
+  },
+  {
+    name: 'get_routes',
+    description:
+      "The routes the part's process offers, as the cost engines price them now: each with its id, its name (the process and the machine), its cost per part without tooling, its cycle, whether it can make the part, and which one is applied and which one the engine recommends. Use it before changing the route, and when asked what other ways there are to make the part.",
+    input_schema: object({}),
   },
   {
     name: 'get_part_features',
@@ -114,7 +127,10 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
   },
 ];
 
-export interface StudioToolServices { bomItems: BOMItemsService; costTables: CostTableService; changes: CostChangeService; database: DatabaseService; materials: RawMaterialsService; lookups: IntakeToolRunner }
+export interface StudioToolServices {
+  bomItems: BOMItemsService; costTables: CostTableService; changes: CostChangeService; database: DatabaseService; materials: RawMaterialsService; lookups: IntakeToolRunner;
+  costing: BomItemCostingService; routes: { appliedRoute(id: string, token: string): Promise<{ routeId: string | null; custom: boolean }> };
+}
 export interface StudioToolCaller { userId: string; organizationId: string; accessToken: string }
 
 /** What a tool gave the model, and what the page is told of it: a line of progress, and a change or a question when there is one. */
@@ -151,7 +167,7 @@ const refusal = (title: string, why: string): StudioToolOutcome => ({ content: J
 export const TOOL_TITLES: Record<string, string> = {
   get_part: 'Reading the part', get_applied_cost: 'Reading the applied cost', search_raw_materials: 'Looking up Raw Materials', search_machine_rates: 'Looking up HR Rates',
   search_calculators: 'Looking up Calculators', list_processes: 'Looking up Process', change_cost_inputs: 'Changing the cost inputs', ask_person: 'Asking you',
-  get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', rebuild_model: 'Building the 3D model again',
+  get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', rebuild_model: 'Building the 3D model again', get_routes: "Reading the part's routes",
 };
 
 /** Runs the tool calls of one turn for one part, as the person who is chatting. */
@@ -237,8 +253,40 @@ export class StudioToolRunner {
     }
     if (name === 'show_features') return this.show(input, title);
     if (name === 'rebuild_model') return this.rebuild(input, title);
+    if (name === 'get_routes') return this.routes(title);
     if (name === 'change_cost_inputs') return this.change(input, title);
     return refusal(title, `There is no tool called ${name}.`);
+  }
+
+  /**
+   * The routes the part's process offers, priced by the cost engines as the part stands now, with the one that is applied and the one
+   * the engine recommends. Money is written in the comparison's own currency; a route's cost is without its tooling.
+   */
+  private async routes(title: string): Promise<StudioToolOutcome> {
+    const { userId, accessToken } = this.caller;
+    const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as { scenarioOverrides?: Row | null };
+    const location = words(item.scenarioOverrides?.['location']);
+    if (location === '') return refusal(title, 'The part has no place it is made in yet, so its routes are not priced. Ask where it is made.');
+    const [comparison, applied] = await Promise.all([
+      this.services.costing.getRouteComparison(this.bomItemId, userId, accessToken, undefined, location),
+      this.services.routes.appliedRoute(this.bomItemId, accessToken),
+    ]);
+    const { currency, currencySymbol } = comparison as unknown as { currency?: string; currencySymbol?: string };
+    const money = (value: number | null | undefined): string | null => (typeof value === 'number' && Number.isFinite(value)
+      ? `${currencySymbol ?? ''}${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(value) >= 1 ? 2 : 3 })}` : null);
+    const routes = comparison.routes.map(route => ({
+      id: route.routeId, name: route.routeLabel, costPerPartWithoutTooling: money(route.totalCost), cycleMinutes: Math.round(route.cycleTimes.totalMin * 1000) / 1000,
+      canMakeThePart: route.isFeasible && route.capability.overallCapable && route.compatibility?.status !== 'incompatible', fullyCosted: route.dataComplete,
+      ...(route.routeId === applied.routeId ? { applied: true } : {}), ...(route.routeId === comparison.recommendedRouteId ? { recommended: true } : {}),
+      ...(route.capability.warnings[0] ? { note: route.capability.warnings[0] } : {}),
+    }));
+    return {
+      title, detail: `${routes.length} ${routes.length === 1 ? 'route' : 'routes'}`,
+      content: fitToBudget({
+        currency: currency ?? 'USD', appliedRouteId: applied.routeId, ...(applied.custom ? { appliedRouteBuiltByHand: true } : {}), recommendedRouteId: comparison.recommendedRouteId,
+        routes, ...(comparison.noCompatibleProcessMessage ? { note: comparison.noCompatibleProcessMessage } : {}),
+      }),
+    };
   }
 
   /** What of the part its 3D model can show, read from the part's stored analysis. */
@@ -251,8 +299,8 @@ export class StudioToolRunner {
   private async show(input: Row, title: string): Promise<StudioToolOutcome> {
     const refused = (why: string): StudioToolOutcome => ({ content: JSON.stringify({ shown: false, error: why }), isError: true, title, detail: why });
     const ids = Array.isArray(input['ids']) ? [...new Set(input['ids'].map(id => words(id, 40)).filter(id => id !== ''))] : null;
-    if (ids === null || ids.length > 12) return refused('ids is a list of at most 12 ids from get_part_features.');
-    if (ids.length === 0) return { title: 'Clearing the highlight', detail: 'Nothing is highlighted', content: JSON.stringify({ shown: [] }), show: { label: '', faces: [], occurrence: null } };
+    if (ids === null || ids.length > MAX_SELECTED) return refused(`ids is a list of at most ${MAX_SELECTED} ids from get_part_features.`);
+    if (ids.length === 0) return { title: 'Clearing the highlight', detail: 'Nothing is highlighted', content: JSON.stringify({ shown: [] }), show: { label: '', faces: [], occurrence: null, ids: [] } };
     const features = await this.features();
     const wanted = ids.map(id => features.find(f => f.id === id));
     const unknown = ids.filter((_, index) => !wanted[index]);
@@ -267,7 +315,7 @@ export class StudioToolRunner {
     return {
       title, detail: nth === null ? label : `${label}: ${nth as number} of ${faces.length}`,
       content: JSON.stringify({ shown: found.map(f => ({ id: f.id, name: f.label, count: f.occurrences.length })), ...(nth === null ? {} : { occurrence: nth }) }),
-      show: { label, faces, occurrence: nth === null ? null : (nth as number) - 1 },
+      show: { label, faces, occurrence: nth === null ? null : (nth as number) - 1, ids: found.map(f => f.id) },
     };
   }
 

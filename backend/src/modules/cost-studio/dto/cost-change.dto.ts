@@ -1,10 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested,
+  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested,
 } from 'class-validator';
 
 import { LOCATION_INFO } from '../../bom-items/costing/shared/core/default-rates.constants';
+import { costedProcessGroups } from '../../bom-items/costing/shared/core/part-family-process-group';
 import { CHANGE_SETTINGS, type ChangeSetting, type SettingValue } from '../cost-change';
 
 const SUPPORTED_LOCATIONS = Object.keys(LOCATION_INFO);
@@ -62,6 +63,14 @@ export class CostChangeBodyDto {
 
   @ApiPropertyOptional({ type: [CalculatorInputChangeDto] }) @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => CalculatorInputChangeDto)
   calculatorInputs?: CalculatorInputChangeDto[];
+
+  @ApiPropertyOptional({ description: 'The process the part is made by: a process group with a cost model. The part is analysed for it and costed on the route its engine recommends.' })
+  @IsOptional() @IsIn(costedProcessGroups())
+  processGroup?: string;
+
+  @ApiPropertyOptional({ description: "One of the routes the part's process offers: the part is costed on it." })
+  @IsOptional() @IsString() @MaxLength(80) @Matches(/^[a-z0-9][a-z0-9_-]*$/i)
+  routeId?: string;
 }
 
 /** A change to the inputs of one part's cost, as the route takes it. */

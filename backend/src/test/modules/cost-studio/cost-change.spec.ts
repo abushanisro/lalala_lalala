@@ -3,7 +3,7 @@ import { plainToInstance } from 'class-transformer';
 
 import { CostChangeDto } from '../../../modules/cost-studio/dto/cost-change.dto';
 import {
-  CHANGE_SETTINGS, appliedRevision, changedFields, changedRows, isEmpty, keptScenario, modelMoved, restorePlan, totalsOf, type CostInputs,
+  CHANGE_SETTINGS, appliedRevision, changedFields, changedRows, isEmpty, keptScenario, modelMoved, restorePlan, routeMoved, totalsOf, type CostInputs,
 } from '../../../modules/cost-studio/cost-change';
 
 import type { CostRow, CostTable } from '../../../modules/bom-items/costing/shared/cost-table';
@@ -56,6 +56,26 @@ describe('a change holds inputs only', () => {
     // Only the chat builds a model again, for a model the application built: a request to the route with a model in it is refused.
     const refused = await validate(plainToInstance(CostChangeDto, { bomItemId: '00000000-0000-4000-8000-000000000001', reason: 'rounded', model }), { whitelist: true, forbidNonWhitelisted: true });
     expect(refused.length).toBeGreaterThan(0);
+  });
+
+  it('may set the process and the route: a process with a cost model, a route by its id', async () => {
+    const errorsOf = async (body: Record<string, unknown>) => (await validate(plainToInstance(CostChangeDto, { bomItemId: '00000000-0000-4000-8000-000000000001', reason: 'why', ...body }), { whitelist: true, forbidNonWhitelisted: true })).length;
+    expect(await errorsOf({ processGroup: 'Plastic Molding' })).toBe(0);
+    expect(await errorsOf({ processGroup: 'Machining', routeId: 'cnc-3axis' })).toBe(0);
+    expect(await errorsOf({ routeId: 'im-large-500t' })).toBe(0);
+    for (const bad of [{ processGroup: 'Alchemy' }, { processGroup: '' }, { processGroup: 12 }, { routeId: 'a route; drop table' }, { routeId: '' }, { routeId: 'x'.repeat(81) }]) expect(await errorsOf(bad)).toBeGreaterThan(0);
+    expect(isEmpty({ reason: 'x', processGroup: 'Machining' })).toBe(false);
+    expect(isEmpty({ reason: 'x', routeId: 'cnc-3axis' })).toBe(false);
+    expect(changedFields({ reason: 'x', processGroup: 'Machining', routeId: 'cnc-3axis' })).toEqual(['processGroup', 'route']);
+  });
+
+  it('knows when the part is not costed on the route a checkpoint kept', () => {
+    expect(routeMoved({ ...inputs(), routeId: 'im-standard-200t' }, { ...inputs(), routeId: 'im-standard-200t' })).toBe(false);
+    expect(routeMoved({ ...inputs(), routeId: 'im-standard-200t' }, { ...inputs(), routeId: 'im-large-500t' })).toBe(true);
+    expect(routeMoved({ ...inputs(), routeId: null }, { ...inputs(), routeId: 'im-large-500t' })).toBe(true);
+    expect(routeMoved({ ...inputs(), routeId: null }, { ...inputs(), routeId: null })).toBe(false);
+    // A checkpoint made before a route could be changed kept none: the route is left as it is.
+    expect(routeMoved(inputs(), { ...inputs(), routeId: 'im-large-500t' })).toBe(false);
   });
 
   it('knows when the part\'s model is not the one a checkpoint kept', () => {

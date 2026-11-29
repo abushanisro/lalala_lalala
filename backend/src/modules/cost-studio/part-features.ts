@@ -17,18 +17,40 @@ export interface PartFeature {
   occurrences: number[][];
 }
 
+/** What the analysis measured of one occurrence, as it stored it: sizes, angles, a kind. Never a position or a face number. */
+type Facts = Record<string, number | string | boolean>;
+/** An entry with what the analysis says of it: its own words for the feature, and the facts of each occurrence. */
+interface Entry extends PartFeature { detail: string | null; facts: Facts[] }
+
 /** A longer list is one nobody reads: the features with the most occurrences stay. */
 export const MAX_PART_FEATURES = 60;
+/** How many ids a selection or a request to show may name. */
+export const MAX_SELECTED = 12;
 
 /** The kinds of surface an analysis names, in the order they are listed; any other kind (a spline, a swept or revolved face) is free-form. */
 const SURFACES: readonly (readonly [string, string])[] = [
   ['plane', 'Flat faces'], ['cylinder', 'Cylindrical faces'], ['cone', 'Conical faces'], ['sphere', 'Spherical faces'], ['torus', 'Toroidal faces'],
 ];
 const FREE_FORM = ['free', 'Free-form faces'] as const;
+/** What says where an occurrence is, not what it is: left out of its facts. */
+const NOT_FACTS = new Set(['centroid', 'face_ids', 'faces', 'normal', 'axis', 'position', 'bbox', 'id']);
+const MAX_FACTS = 10;
 
 const row = (value: unknown): Row => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Row : {});
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const positive = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null);
+
+/** The plain values of a stored record: numbers to three decimals, short words, yes or no. */
+function factsOf(stored: Row): Facts {
+  const facts: Facts = {};
+  for (const [key, value] of Object.entries(stored)) {
+    if (NOT_FACTS.has(key) || Object.keys(facts).length >= MAX_FACTS) continue;
+    if (typeof value === 'number' && Number.isFinite(value)) facts[key] = Math.round(value * 1000) / 1000;
+    else if (typeof value === 'boolean') facts[key] = value;
+    else if (typeof value === 'string' && value.trim() !== '' && value.length <= 60) facts[key] = value.trim();
+  }
+  return facts;
+}
 
 /**
  * A catalog feature type as words, in the plural: "SimpleHole" is "Simple holes", "PocketV2" is "Pockets". The same rule as the
@@ -52,42 +74,71 @@ function labelOf(feature: Row): string {
   return [[featureTypeWords(type), size].filter(Boolean).join(' '), variant].filter(Boolean).join(', ');
 }
 
+/** The entries of the part with what the analysis says of each: see partFeatures for which there are. */
+function entriesOf(featureGraph: unknown): Entry[] {
+  const graph = row(featureGraph), v2 = row(graph['feature_graph_v2']);
+  const map = list(row(v2['metadata'])['face_map']).length > 0 ? list(row(v2['metadata'])['face_map']) : list(row(graph['machining_features'])['face_map']);
+  const drawn = new Set(map.map(entry => row(entry)['face_id']).filter((id): id is number => Number.isInteger(id)));
+  if (drawn.size === 0) return [];
+
+  const byLabel = new Map<string, { occurrences: number[][]; facts: Facts[]; detail: string | null }>();
+  for (const feature of list(v2['features']).map(row)) {
+    const found = list(feature['occurrences']).map(row)
+      .map(occurrence => ({ faces: list(occurrence['face_ids']).filter((id): id is number => typeof id === 'number' && drawn.has(id)), facts: factsOf(occurrence) }))
+      .filter(occurrence => occurrence.faces.length > 0);
+    if (found.length === 0) continue;
+    const label = labelOf(feature), was = byLabel.get(label);
+    const detail = typeof feature['description'] === 'string' && feature['description'].trim() !== '' ? feature['description'].trim().slice(0, 300) : null;
+    byLabel.set(label, {
+      occurrences: [...(was?.occurrences ?? []), ...found.map(o => o.faces)], facts: [...(was?.facts ?? []), ...found.map(o => o.facts)], detail: was?.detail ?? detail,
+    });
+  }
+  const features = [...byLabel].sort((a, b) => b[1].occurrences.length - a[1].occurrences.length).slice(0, MAX_PART_FEATURES).sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([label, entry], index): Entry => ({ id: `f${index + 1}`, kind: 'feature', label, ...entry }));
+
+  // Each face is one occurrence of its kind of surface; a face's number is its place in the analysis's list of faces.
+  const byKind = new Map<string, { occurrences: number[][]; facts: Facts[] }>();
+  list(row(graph['face_graph'])['face_attributes']).forEach((face, id) => {
+    if (!drawn.has(id)) return;
+    const stated = row(face)['surface_type'];
+    const kind = typeof stated === 'string' ? stated.trim().toLowerCase() : '';
+    if (!kind) return;
+    const key = SURFACES.some(([known]) => known === kind) ? kind : FREE_FORM[0], was = byKind.get(key);
+    byKind.set(key, { occurrences: [...(was?.occurrences ?? []), [id]], facts: [...(was?.facts ?? []), factsOf(row(face))] });
+  });
+  const surfaces = [...SURFACES, FREE_FORM].flatMap(([kind, label]): Entry[] => {
+    const entry = byKind.get(kind);
+    return entry ? [{ id: `s:${kind}`, kind: 'surface', label, detail: null, ...entry }] : [];
+  });
+  return [...features, ...surfaces];
+}
+
 /**
  * The part's features and surfaces that its 3D model can show. Only faces the model draws count (its face map): a part with no face
  * map has nothing to point at, and an occurrence none of whose faces is drawn is left out. Features the analysis lists under one
  * name are one entry.
  */
 export function partFeatures(featureGraph: unknown): PartFeature[] {
-  const graph = row(featureGraph), v2 = row(graph['feature_graph_v2']);
-  const map = list(row(v2['metadata'])['face_map']).length > 0 ? list(row(v2['metadata'])['face_map']) : list(row(graph['machining_features'])['face_map']);
-  const drawn = new Set(map.map(entry => row(entry)['face_id']).filter((id): id is number => Number.isInteger(id)));
-  if (drawn.size === 0) return [];
+  return entriesOf(featureGraph).map(({ id, kind, label, occurrences }) => ({ id, kind, label, occurrences }));
+}
 
-  const byLabel = new Map<string, number[][]>();
-  for (const feature of list(v2['features']).map(row)) {
-    const occurrences = list(feature['occurrences'])
-      .map(occurrence => list(row(occurrence)['face_ids']).filter((id): id is number => typeof id === 'number' && drawn.has(id)))
-      .filter(faces => faces.length > 0);
-    if (occurrences.length === 0) continue;
-    const label = labelOf(feature);
-    byLabel.set(label, [...(byLabel.get(label) ?? []), ...occurrences]);
-  }
-  const features = [...byLabel].sort((a, b) => b[1].length - a[1].length).slice(0, MAX_PART_FEATURES).sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([label, occurrences], index): PartFeature => ({ id: `f${index + 1}`, kind: 'feature', label, occurrences }));
-
-  // Each face is one occurrence of its kind of surface; a face's number is its place in the analysis's list of faces.
-  const byKind = new Map<string, number[][]>();
-  list(row(graph['face_graph'])['face_attributes']).forEach((face, id) => {
-    if (!drawn.has(id)) return;
-    const stated = row(face)['surface_type'];
-    const kind = typeof stated === 'string' ? stated.trim().toLowerCase() : '';
-    if (!kind) return;
-    const key = SURFACES.some(([known]) => known === kind) ? kind : FREE_FORM[0];
-    byKind.set(key, [...(byKind.get(key) ?? []), [id]]);
-  });
-  const surfaces = [...SURFACES, FREE_FORM].flatMap(([kind, label]): PartFeature[] => {
-    const occurrences = byKind.get(kind);
-    return occurrences ? [{ id: `s:${kind}`, kind: 'surface', label, occurrences }] : [];
-  });
-  return [...features, ...surfaces];
+/**
+ * What the person has selected in the 3D model, in words for the chat: each selected entry with how many there are and what the
+ * analysis says of it, and for one occurrence what was measured of it. `occurrence` counts from 0 and needs exactly one id. An id
+ * the part does not have (the part was analysed again since) is left out; null when nothing of the selection is the part's.
+ */
+export function selectionWords(featureGraph: unknown, ids: readonly string[], occurrence: number | null): string | null {
+  const entries = entriesOf(featureGraph);
+  const selected = [...new Set(ids)].slice(0, MAX_SELECTED).flatMap(id => entries.filter(entry => entry.id === id));
+  if (selected.length === 0) return null;
+  const one = selected.length === 1 ? selected[0] : undefined;
+  const at = one && occurrence !== null && Number.isInteger(occurrence) && occurrence >= 0 && occurrence < one.occurrences.length ? occurrence : null;
+  return selected.map(entry => {
+    const facts = entry === one && at !== null ? Object.entries(entry.facts[at] ?? {}).map(([key, value]) => `${key} ${String(value)}`).join(', ') : '';
+    return [
+      `${entry.label} (id ${entry.id}; ${entry.occurrences.length} in the part).`,
+      entry.detail ? `The analysis says: ${entry.detail}` : '',
+      entry === one && at !== null ? `Selected: number ${at + 1} of ${entry.occurrences.length}${facts ? `, measured as: ${facts}` : ''}.` : '',
+    ].filter(Boolean).join(' ');
+  }).join('\n');
 }

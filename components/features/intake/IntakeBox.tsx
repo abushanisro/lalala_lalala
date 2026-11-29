@@ -11,7 +11,7 @@ import { PartSwitcher } from '@/components/features/workspace/PartSwitcher';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, FileText, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Pencil, Plus, Square, Upload, X } from '@/components/ui/icons';
+import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, Crosshair, FileText, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Pencil, Plus, Square, Upload, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-turns';
@@ -36,6 +36,7 @@ import {
 import { runIntake } from '@/lib/intake/run';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
 import { sendToAgent, stopAgent, undoChange, type AgentDeps } from '@/lib/workspace/agent';
+import { aboutWords } from '@/lib/workspace/features';
 import { shownPart, workspaceParts } from '@/lib/workspace/workspace';
 
 import { ChatMenu, ChatTitleEdit } from './ChatMenu';
@@ -192,7 +193,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     },
     show: (itemId, shown) => { setShownIn(shown.faces.length > 0 ? { itemId, shown, at: Date.now() } : null); },
   });
-  const toAgent = (said: string) => { if (part) void sendToAgent(said, part, agentDeps()); };
+  /** What is lit up in the shown part's 3D model: it is what is selected, and the next message is about it. */
+  const selected = part && shownIn?.itemId === part.itemId ? shownIn.shown : null;
+  const about = aboutPart ? aboutWords(selected) : '';
+  const toAgent = (said: string) => { if (part) void sendToAgent(said, part, agentDeps(), selected); };
   const undo = (id: number, force: boolean): Promise<UndoRefusal> => undoChange(id, agentDeps(), force);
 
   /** What the send button does: in Ask, ask; else answer the open question, or start the conversation (Build creates at its end, Plan shows the plan). */
@@ -235,6 +239,17 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           <Upload className="h-5 w-5 text-primary" />
           <p className="text-sm font-semibold text-foreground">Drop to add</p>
           <p className="text-xs text-muted-foreground">Drawings, pictures, STEP files or a zip</p>
+        </div>
+      )}
+      {about !== '' && (
+        <div className="px-4 pt-3">
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-xs text-foreground" role="status" aria-label={`About: ${about}`}>
+            <Crosshair className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 break-words">About: {about}</span>
+            <button type="button" aria-label="Clear the selection" title="Clear the selection" className="rounded-full p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground" onClick={() => { setShownIn(null); }}>
+              <X className="h-3 w-3" />
+            </button>
+          </span>
         </div>
       )}
       <Textarea
@@ -460,6 +475,7 @@ function Conversation({ thread, busy, onAnswer, onUndo, onChoose }: {
                 </ul>
               )}
               {entry.text && <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-primary/10 px-4 py-2 text-sm text-foreground">{entry.text}</p>}
+              {entry.about && <p className="max-w-[85%] break-words text-right text-xs text-muted-foreground">About: {entry.about}</p>}
             </div>
           );
         }
