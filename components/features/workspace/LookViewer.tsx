@@ -1,6 +1,6 @@
 "use client";
 
-import { OrbitControls } from "@react-three/drei";
+import { ContactShadows, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
@@ -12,15 +12,20 @@ import { fitCameraToBox, type Box3Like } from "@/lib/geometry/camera-fit";
 
 /** A look is kept at up to 40 MB (backend look-models/look-model.ts); a file beyond that is not one we stored. */
 const MAX_GLB_BYTES = 40 * 1024 * 1024;
-/** One neutral metal for every look, whatever texture the model that made it painted: the look shows a shape, not a finish. */
-const METAL = { color: "#8f97a3", metalness: 0.7, roughness: 0.38 } as const;
+/**
+ * One matte grey clay for every look, whatever texture the model that made it painted: the look shows a shape, not a finish. A shiny
+ * metal's reflections hide the form and make the soft bumps of a generated mesh read as real detail; clay shows the shape as it is.
+ */
+const CLAY = { color: "#a3aab3", metalness: 0.05, roughness: 0.7 } as const;
+/** How much of its light the clay takes from the room around it: the rest comes from the studio lights, so each face keeps its own shade. */
+const ROOM_LIGHT = 0.35;
 /** The shared camera fit leaves room for labels around a model; a look has none, so the camera stands this much nearer. */
 const NEARER = 0.62;
 
 interface Loaded { object: THREE.Group | null; bounds: Box3Like | null; loading: boolean; error: string | null }
 
 /**
- * A part's look: the mesh an open image-to-3D model made from the part's picture, shaded smooth in one neutral metal, to turn and
+ * A part's look: the mesh an open image-to-3D model made from the part's picture, shaded smooth in one matte clay on a soft shadow, to turn and
  * zoom. It is its own small viewer: the app's main viewer shows the costed solid and lights up its faces, which a look does not have.
  * Nothing is measured here.
  */
@@ -38,9 +43,15 @@ export function LookViewer({ url }: { url: string }) {
       {look.object && (
         <Canvas dpr={[1, 2]} camera={{ fov: 40 }} gl={{ antialias: true, alpha: true }}>
           <Surroundings />
-          <directionalLight position={[2.5, 3, 2]} intensity={1.1} />
-          <directionalLight position={[-2, 1, -1.5]} intensity={0.35} />
+          {/*
+            A studio: the key light mostly overhead and off to one side (not behind the camera, where every face it sees would be lit
+            alike), a low fill from the right, and a rim from behind: the top, the sides and the front each take their own shade.
+          */}
+          <directionalLight position={[1.2, 4, -1.2]} intensity={1.6} />
+          <directionalLight position={[3, 0.6, 0.5]} intensity={0.45} />
+          <directionalLight position={[-2, 1, -3]} intensity={0.2} />
           <primitive object={look.object} />
+          {look.bounds && <Ground bounds={look.bounds} />}
           <CameraRig bounds={look.bounds} nonce={nonce} />
           <OrbitControls makeDefault enableDamping />
         </Canvas>
@@ -58,7 +69,7 @@ function Status({ text, busy = false }: { text: string; busy?: boolean }) {
   );
 }
 
-/** A plain lit room for the metal to reflect, made in the browser (no file is fetched for it). */
+/** A plain lit room for the clay to take its soft light from, made in the browser (no file is fetched for it). */
 function Surroundings() {
   const { gl, scene } = useThree();
   useEffect(() => {
@@ -66,14 +77,23 @@ function Surroundings() {
     const room = new RoomEnvironment();
     const target = maker.fromScene(room, 0.04);
     scene.environment = target.texture;
+    scene.environmentIntensity = ROOM_LIGHT;
     return () => {
       scene.environment = null;
+      scene.environmentIntensity = 1;
       target.dispose();
       room.dispose();
       maker.dispose();
     };
   }, [gl, scene]);
   return null;
+}
+
+/** A soft shadow under the part, on the plane it stands on, so it reads as an object on a surface and not one floating in space. */
+function Ground({ bounds }: { bounds: Box3Like }) {
+  const [minX, minY, minZ] = bounds.min, [maxX, , maxZ] = bounds.max;
+  const span = Math.max(maxX - minX, maxZ - minZ) * 1.6;
+  return <ContactShadows position={[(minX + maxX) / 2, minY - span * 0.002, (minZ + maxZ) / 2]} scale={span} far={span * 0.5} blur={2.4} opacity={0.38} resolution={512} frames={1} />;
 }
 
 function CameraRig({ bounds, nonce }: { bounds: Box3Like | null; nonce: number }) {
@@ -116,7 +136,7 @@ function useLook(url: string): Loaded {
         const buffer = await response.arrayBuffer();
         if (buffer.byteLength > MAX_GLB_BYTES) throw new Error("The 3D look is larger than expected.");
         const gltf = await new GLTFLoader().parseAsync(buffer, "");
-        const metal = new THREE.MeshStandardMaterial(METAL);
+        const clay = new THREE.MeshStandardMaterial(CLAY);
         gltf.scene.traverse(node => {
           if (!(node instanceof THREE.Mesh)) return;
           const geometry = node.geometry as THREE.BufferGeometry;
@@ -125,7 +145,7 @@ function useLook(url: string): Loaded {
             for (const value of Object.values(material as unknown as Record<string, unknown>)) if (value instanceof THREE.Texture) value.dispose();
             (material as THREE.Material).dispose();
           }
-          node.material = metal;
+          node.material = clay;
         });
         gltf.scene.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(gltf.scene);
