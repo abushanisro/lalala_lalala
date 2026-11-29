@@ -34,18 +34,58 @@ export const MAX_MESSAGE_CHARS = 4000;
 
 const TIMES: Record<string, number> = { k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, million: 1e6, mn: 1e6, crore: 1e7, crores: 1e7 };
 
+/** The words that scale a number, in the order they are tried ("lakhs" before "lakh", as a greedy `s?` would). */
+const SCALES = ['k', 'thousand', 'lakhs', 'lakh', 'lacs', 'lac', 'million', 'mn', 'crores', 'crore'];
+const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
+/** A-Z, a-z or 0-9: what `[a-z0-9]` matches with the `i` flag (no other letter). */
+const isWordChar = (c: string | undefined): boolean => c !== undefined && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'));
+const ASCII_SPACES = new Set([' ', '\t', '\n', '\r', '\v', '\f']);
+/** What `\s` matches: the ASCII spaces, and beyond ASCII whatever the engine counts as one. */
+const isSpace = (c: string | undefined): boolean => c !== undefined && (ASCII_SPACES.has(c) || (c > '\u007f' && /\s/.test(c)));
+
 /**
  * The numbers a text holds, as people and records write them: "50,000", "12.5", "50k", "1.5 lakh" (both the number written and the
  * quantity it means). Used to tell whether a value the model wants to set was given by someone.
+ *
+ * One pass over the text, each character looked at a bounded number of times: the text is the person's own (up to the message limit),
+ * so it is never matched with a pattern that can backtrack (a run of digits followed by a letter made the regular expression this
+ * replaced take time in the square of its length). A number is digits and commas, then a decimal part, then a scale word, and it ends
+ * where no letter or digit follows; where a letter does follow, the number is cut back to before its decimal point, or to before its
+ * last comma, and is none when it has neither ("12.5x" is 12, "50,000x" is 50, "50x" is nothing).
  */
 export function numbersIn(text: string): number[] {
   const found: number[] = [];
-  for (const match of text.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|lakhs?|lacs?|million|mn|crores?)?(?![a-z0-9])/gi)) {
-    const written = Number((match[1] ?? '').replace(/,/g, ''));
-    if (!Number.isFinite(written)) continue;
-    found.push(written);
-    const times = TIMES[(match[2] ?? '').toLowerCase()];
-    if (times) found.push(written * times);
+  const push = (written: string, scale: string | null) => {
+    const n = Number(written.replace(/,/g, ''));
+    if (!Number.isFinite(n)) return;
+    found.push(n);
+    const times = scale ? TIMES[scale.toLowerCase()] : undefined;
+    if (times) found.push(n * times);
+  };
+  const scaleAt = (at: number): string | null => {
+    const first = text[at]?.toLowerCase();
+    if (first !== 'k' && first !== 't' && first !== 'l' && first !== 'm' && first !== 'c') return null;
+    return SCALES.find(w => text.slice(at, at + w.length).toLowerCase() === w && !isWordChar(text[at + w.length])) ?? null;
+  };
+
+  let i = 0;
+  while (i < text.length) {
+    if (!isDigit(text[i])) { i++; continue; }
+    let whole = i + 1;                                                   // digits and commas
+    while (whole < text.length && (isDigit(text[whole]) || text[whole] === ',')) whole++;
+    let end = whole;                                                     // and a decimal part
+    if (text[end] === '.' && isDigit(text[end + 1])) { end += 2; while (isDigit(text[end])) end++; }
+    let after = end;
+    while (isSpace(text[after])) after++;
+    const scale = scaleAt(after);
+    if (scale !== null) { push(text.slice(i, end), scale); i = after + scale.length; continue; }
+    if (after > end || !isWordChar(text[end])) { push(text.slice(i, end), null); i = end; continue; }
+    // A letter follows: the number stops before its decimal point, or before its last comma, or it is none.
+    if (end > whole) { push(text.slice(i, whole), null); i = whole; continue; }
+    let comma = whole - 1;                                               // within this number only
+    while (comma > i && text[comma] !== ',') comma--;
+    if (comma > i) { push(text.slice(i, comma), null); i = comma; continue; }
+    i = whole;
   }
   return found;
 }
