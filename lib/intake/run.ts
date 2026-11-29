@@ -18,6 +18,11 @@ export interface IntakeApi {
     location: string; route: { mode: "auto" }; materialGrade: string; annualVolume?: number; productionLifeYears?: number; batchSize?: number; scenarioPatch: Record<string, unknown>;
   }): Promise<unknown>;
   importCad(bomId: string, file: File): Promise<unknown>;
+  /**
+   * Asks for the part's 3D look: a mesh an open model makes from the part's picture, shown beside its cost (lib/workspace/look.ts).
+   * Optional, never waited for, and its refusal is nothing: a part and its cost do not depend on a look.
+   */
+  startLook?(itemId: string): Promise<unknown>;
 }
 
 export type StepState = "running" | "done" | "failed";
@@ -43,6 +48,16 @@ export function partPath(result: IntakeResult): string | null {
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The server did not answer.");
+
+/** A file a 3D look can be made from: a picture of the part (PNG or JPEG). A PDF drawing is not one. */
+const isPicture = (name: string): boolean => /\.(png|jpe?g)$/i.test(name);
+
+/** Asks for the part's look and goes on at once. Whatever comes of it (no generator set up, the day's looks used, a failure) is left alone. */
+function askForLook(api: IntakeApi, itemId: string): void {
+  try {
+    void api.startLook?.(itemId).catch(() => undefined);
+  } catch { /* nothing: the part does not depend on its look */ }
+}
 
 /** The STEP of a built solid as a file to upload. */
 export function stepFile(solid: Pick<DrawingSolid, "fileName" | "stepBase64">): File {
@@ -107,6 +122,8 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       say("running", "Attaching the drawing and the model");
       const made = itemId;
       await patiently(() => api.uploadFiles(made, { ...(drawing ? { file2d: drawing } : {}), ...(model ? { file3d: model } : {}) }), wait);
+      // The picture is stored with the part: its look is asked for now, so it is made while the part is analysed and costed.
+      if (drawing && isPicture(drawing.name)) askForLook(api, made);
     }
 
     const cost = costable(part);

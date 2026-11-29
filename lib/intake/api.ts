@@ -5,6 +5,7 @@ import { cadUploadsApi } from "@/lib/api/cad-uploads";
 import { apiClient } from "@/lib/api/client";
 import { drawingReadingsApi } from "@/lib/api/drawing-readings";
 import { createBOMItem } from "@/lib/api/hooks/useBOMItems";
+import { lookModelsApi } from "@/lib/api/look-models";
 import { projectsApi } from "@/lib/api/projects";
 
 import type { IntakeApi } from "./run";
@@ -24,4 +25,5 @@ export const intakeApi: IntakeApi = {
   analyse: itemId => apiClient.post(`/bom-items/${itemId}/analysis-runs`, {}, { timeout: 150_000, retry: false }),
   applyScenario: (itemId, request) => apiClient.post(`/bom-items/${itemId}/scenario-applications`, request, { timeout: 240_000, retry: false }),
   importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
+  startLook: itemId => lookModelsApi.make(itemId),
 };
