@@ -8,7 +8,7 @@ export type UserEntry = Extract<Entry, { kind: "user" }>;
 export type SentVia = NonNullable<UserEntry["via"]> | "agent";
 
 /** A message that began a build (Build or Plan): what the build asked and made after it is its own. */
-const beganBuild = (entry: Entry): boolean => entry.kind === "user" && !entry.agent && entry.via !== "ask";
+const beganBuild = (entry: Entry): boolean => entry.kind === "user" && !entry.agent && entry.via !== "ask" && entry.to !== "planner";
 /** Something a build did on its way to the parts: a question it asked, the creation it began, what it made. */
 const ofABuild = (entry: Entry): boolean => entry.kind === "question" || entry.kind === "result" || (entry.kind === "step" && entry.key.startsWith("make:"));
 
@@ -39,6 +39,8 @@ export function whyNotEditable(thread: readonly Entry[], entryId: number, workin
   const entry = thread[at];
   if (entry?.kind !== "user") return "Only a message you sent can be edited.";
   if (working) return "Wait until this is finished, or stop it.";
+  // What was said to the planner while it made a plan is one step of that plan: the plan is corrected by saying the next thing.
+  if (entry.to === "planner") return "A correction of the plan is not edited. Type the next correction below.";
   // A message with no record of how it was sent (a chat kept from before messages could be edited) is taken back only where it is
   // the first message of the conversation: everything after it then goes with it, whatever way it was sent.
   if (!entry.agent && !entry.via && thread.findIndex(other => other.kind === "user") !== at) {

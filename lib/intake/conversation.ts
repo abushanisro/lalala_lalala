@@ -3,12 +3,14 @@
 // the person submits or skips. Everything here is pure: lib/intake/build.ts carries the conversation out.
 import type { TurnCostChange, TurnCostRowChange, TurnCostTotals } from "@/lib/api/cost-studio-turns";
 import type { DrawingReading, DrawingShape, IntakeBrief, IntakePick, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { WrittenPlan } from "@/lib/api/intake-plans";
 
 import { gradeFor, processGroupFor, shapeSummary, sketchWords, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeResult, StepState } from "./run";
 
-export type NeedKind = "process" | "size" | "wall" | "grade" | "location" | "volume" | "life";
+/** "ask" is a question of Plan mode's planner (planner.ts): its answers are the planner's own, and any typed answer is taken. */
+export type NeedKind = "process" | "size" | "wall" | "grade" | "location" | "volume" | "life" | "ask";
 /** Something a cost needs that only the person can say: about one part (its drawing's file name), or about the whole job (null). */
 export interface Need { kind: NeedKind; part: string | null }
 export const needKey = (need: Need): string => `${need.kind}:${need.part ?? ""}`;
@@ -37,6 +39,8 @@ export type Entry =
     about?: string;
     /** How it was sent, so it can be edited and sent again the same way (lib/intake/edit.ts): to build, to plan, or as a question. */
     via?: "build" | "plan" | "ask";
+    /** Said to Plan mode's planner while a plan was being made: a correction, or what to do next (planner.ts). */
+    to?: "planner";
   }
   /** What the chat beside a part says, as it is written. `streaming` while more is coming. */
   | { kind: "agent"; id: number; text: string; streaming?: boolean }
@@ -50,6 +54,8 @@ export type Entry =
   | { kind: "step"; id: number; key: string; title: string; state: StepState; detail: string }
   | { kind: "say"; id: number; text: string }
   | { kind: "question"; id: number; question: Question; answer: Answer | null }
+  /** A plan the planner wrote, for the person to approve or correct. The last one in the conversation is the one that is created. */
+  | { kind: "plan"; id: number; written: WrittenPlan }
   /** `restored`: it came back with the conversation after a reload, so it is shown and not opened again. */
   | { kind: "result"; id: number; result: IntakeResult; restored?: boolean };
 

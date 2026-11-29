@@ -1,0 +1,88 @@
+import { notifyAiUsage } from "@/lib/ai/usage-events";
+import { sseFrames } from "@/lib/workspace/sse";
+
+import { BFF_PATH } from "./bff";
+
+/** A question the planner asks: why it matters, and the answers offered, the recommended one first, each with what it rests on (backend intake-plan.ts). */
+export interface PlanQuestion { text: string; why: string; options: { label: string; why: string }[] }
+export interface PlanSource { title: string; url: string }
+export type PlannedSize = { kind: "block"; lengthMm: number; widthMm: number; heightMm: number } | { kind: "round"; diameterMm: number; lengthMm: number };
+/** What the platform creates and costs the part from. */
+export interface PlannedPart {
+  name: string; processGroup: string; materialGrade: string; size: PlannedSize;
+  /** The wall of a hollow part, mm. Null: solid. */
+  wallMm: number | null;
+  location: string; annualVolume: number; productionLifeYears: number;
+}
+/** Where a value of the plan comes from: the person, the picture, a Master Data record, a web page, or an assumption. */
+export type PlanDecisionFrom = "you" | "picture" | "master_data" | "web" | "assumed";
+export interface PlanDecision { what: string; value: string; from: PlanDecisionFrom; why: string }
+/** The plan as the person reads it, with the part it creates. It holds no cost: the cost engines compute that once the part is created. */
+export interface WrittenPlan { part: PlannedPart; understood: string; decisions: PlanDecision[]; costing: string; open: string[]; sources: PlanSource[] }
+
+export type PlanErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "internal";
+/** What one turn of the planner tells the page, in order. */
+export type PlanEvent =
+  | { type: "text"; delta: string }
+  | { type: "step"; id: string; tool: string; title: string; state: "running" | "done" | "failed"; detail?: string }
+  | { type: "question"; question: PlanQuestion }
+  | { type: "plan"; plan: WrittenPlan }
+  | { type: "searches"; used: number; sources: PlanSource[] }
+  | { type: "usage" }
+  | { type: "done" }
+  | { type: "error"; code: PlanErrorCode };
+
+/** What is known of the part when a turn starts (backend intake-plan.ts PlanPartContext). */
+export interface PlanPartContext {
+  file: string; name: string; seen: string; unsure: string[]; sketch: string; proportions: string; materialRead: string; sizeRead: string; stated: string[];
+}
+export interface PlanState {
+  messages: { role: "user" | "assistant"; content: string }[];
+  part: PlanPartContext;
+  processGroups: string[];
+  locations: string[];
+  searchesUsed: number;
+  sources: PlanSource[];
+  webResearch: boolean;
+}
+
+/** A turn that could not start: the reason in words, with the server's code when it gave one. */
+export class PlanTurnError extends Error {
+  constructor(message: string, readonly code?: string) { super(message); }
+}
+
+const REFUSALS: Record<number, string> = {
+  401: "You are signed out. Sign in again.", 413: "This file is too large to plan from.", 415: "This file is not a drawing or a picture.",
+  429: "Too many requests just now. Try again in a moment.", 503: "The AI is not available just now.",
+};
+
+export const intakePlansApi = {
+  /**
+   * POST /intake-plans: one turn of the planner, read as it streams. The state goes as JSON beside the drawing or picture, when
+   * there is one. Each event is handed to `onEvent` as it arrives; the promise ends with the stream. It goes through the app's own
+   * API route like every other call (the session's token is added there). Spends the caller's AI budget.
+   */
+  turn: async (state: PlanState, file: File | undefined, onEvent: (event: PlanEvent) => void, signal: AbortSignal): Promise<void> => {
+    const form = new FormData();
+    form.append("state", JSON.stringify(state));
+    if (file) form.append("file", file);
+    try {
+      const response = await fetch(`${BFF_PATH}/intake-plans`, { method: "POST", headers: { Accept: "text/event-stream" }, body: form, signal, credentials: "same-origin" });
+      if (!response.ok || !response.body) {
+        const refused = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string }; message?: string } | null;
+        throw new PlanTurnError(refused?.error?.message ?? refused?.message ?? REFUSALS[response.status] ?? "The planner could not be reached.", refused?.error?.code);
+      }
+      const reader = response.body.getReader(), decoder = new TextDecoder("utf-8");
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const read = sseFrames(buffer + decoder.decode(value, { stream: true }));
+        buffer = read.rest;
+        for (const event of read.events) onEvent(event as PlanEvent);
+      }
+    } finally {
+      notifyAiUsage();
+    }
+  },
+};

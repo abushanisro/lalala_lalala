@@ -9,6 +9,7 @@
 // person's kept chats, to go back to one or start a new one. The build's functions write to the open chat, so a chat is not left
 // while it is busy.
 import type { IntakeBrief, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { PlanSource } from "@/lib/api/intake-plans";
 
 import { bomPath, partPath } from "./run";
 
@@ -30,6 +31,11 @@ export interface BuildState {
    * "ready" once the plan is theirs to check and correct.
    */
   review?: "asking" | "ready";
+  /**
+   * Set when Plan mode's planner makes the plan (planner.ts), in place of the fixed questions: the web searches the plan has used and
+   * the pages they returned, which go back with each turn.
+   */
+  planner?: { searchesUsed: number; sources: PlanSource[] };
 }
 
 export interface IntakeDraft {
@@ -177,6 +183,13 @@ function update(change: (current: IntakeDraft) => IntakeDraft): void {
   }
   for (const listener of listeners) listener();
 }
+
+let lastEntryId = 0;
+/**
+ * A new id for an entry of the conversation. The build, the planner and the chat beside a part all write into one conversation, so
+ * they take their ids from one place: two entries made in the same millisecond still have different ids.
+ */
+export const newEntryId = (): number => (lastEntryId = Math.max(lastEntryId + 1, Date.now()));
 
 export const intakeDraft = {
   /** What a page shows before the browser's own draft is known (on the server, and for the first paint). */

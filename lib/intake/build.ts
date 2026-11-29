@@ -9,8 +9,9 @@ import {
   answeredFromList, applyAnswer, LIVES, matchesNone, narrative, needKey, nextNeed, questionFor, sizeOf, SOLID, statedAnswer, VOLUMES, WALLS, withBrief,
   type Answer, type Entry,
 } from "./conversation";
-import { intakeChats, intakeDraft } from "./draft";
+import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
 import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, shapeSummary, sketchProportions, type IntakePlan, type PlanPart } from "./plan";
+import { answerPlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
 
 import type { IntakeEvent, IntakeResult, StepState } from "./run";
 
@@ -25,6 +26,10 @@ export interface BuildDeps {
   madeIn: string;
   /** Two words that name the chat, from what was sent and what the drawing shows. */
   title: (said: string, about: string) => Promise<string>;
+  /** One turn of Plan mode's planner (planner.ts). Absent: Plan mode asks the fixed questions, as Build does. */
+  planner?: PlannerDeps["turn"];
+  /** False when the person has switched the planner's web research off. */
+  webResearch?: boolean;
   /** What the person's own words state that a cost needs (how many, for how long, where, a wall, a size): each only when stated. */
   brief(said: string, places: string[]): Promise<IntakeBrief>;
   /** The model's picks from a list: what is likely for a part (its process, material, wall, quantity, life), or the listed answer the person's own words mean. */
@@ -35,9 +40,6 @@ export interface BuildDeps {
 
 const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The server did not answer.");
 
-let lastId = 0;
-/** An id no other entry has, rising with time. */
-const newId = (): number => (lastId = Math.max(lastId + 1, Date.now()));
 const push = (entry: Entry): void => { intakeDraft.setThread(thread => [...thread, entry]); };
 const say = (text: string): void => { push({ kind: "say", id: newId(), text }); };
 /** One line of progress, written again in place as its state changes. */
@@ -141,8 +143,23 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
     location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
   }, called), stated, deps.locations, deps.groups);
   if (taken.length > 0) say(`From what you wrote: ${taken.join(", ")}.`);
-  intakeDraft.setBuild({ plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}) });
+  // Plan mode plans one part with the planner: it reasons from this part, asks what it must, and writes the plan. A job of several
+  // files, and a page with no planner, is asked the fixed questions.
+  const planned = mode === "plan" && deps.planner !== undefined && plannerFits(plan);
+  intakeDraft.setBuild({ plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}), ...(planned ? { planner: { searchesUsed: 0, sources: [] } } : {}) });
+  if (planned) { await planTurn(plannerDeps(deps)); return; }
   await advance(deps);
+}
+
+/** What the planner calls, from what the build calls. */
+function plannerDeps(deps: BuildDeps): PlannerDeps {
+  if (!deps.planner) throw new Error("This page has no planner.");
+  return { turn: deps.planner, groups: deps.groups, locations: deps.locations, webResearch: deps.webResearch !== false };
+}
+
+/** What the person types to the planner while a plan is being made or waits: a correction, an answer in their own words, what to do next. */
+export async function tellPlan(text: string, deps: BuildDeps): Promise<void> {
+  if (deps.planner) await tellPlanner(text, plannerDeps(deps));
 }
 
 /** Plan mode's Create: the person has checked the plan, and it is made as it now stands. */
@@ -323,6 +340,8 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
   const { build, thread } = intakeDraft.get();
   const entry = thread.find(e => e.kind === "question" && e.id === entryId && e.answer === null);
   if (!build || entry?.kind !== "question") return null;
+  // A question of the planner is answered to the planner: it reasons on from the answer.
+  if (entry.question.need.kind === "ask") return deps.planner ? answerPlanner(entryId, answer, plannerDeps(deps)) : null;
   const mine = stops;
   let given = answer;
   let after = "";
