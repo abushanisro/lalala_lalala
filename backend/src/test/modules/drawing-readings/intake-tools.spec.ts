@@ -62,17 +62,65 @@ describe('the Master Data tools', () => {
     expect(out.looked).toBe('HR Rates: "toyo" in Plastic Molding, India, 1 record');
   });
 
-  it('lists vendors and processes, and says so when there are none', async () => {
+  it('lists vendors, and says so when there are none', async () => {
     const vendors = { findAll: jest.fn().mockResolvedValue({ total: 0, vendors: [] }) };
-    const processes = { findAll: jest.fn().mockResolvedValue({ count: 2, processes: [{ id: 'p1', processName: 'Injection Molding', processCategory: 'Plastic Molding', description: null }, { id: 'p2', processName: 'Gate Trimming', processCategory: 'Plastic Molding' }] }) };
-    const runner = new IntakeToolRunner(services({ vendors, processes }), caller);
-    const none = await runner.run('search_vendors', { country: 'India' });
+    const none = await new IntakeToolRunner(services({ vendors }), caller).run('search_vendors', { country: 'India' });
     expect(vendors.findAll).toHaveBeenCalledWith({ limit: 8, country: 'India' }, 'u', 't');
     expect(read(none.content)).toEqual({ total: 0, vendors: [] });
     expect(none.looked).toBe('Vendors: all in India, 0 records');
-    const listed = await runner.run('list_processes', { search: 'mold', category: 'Plastic Molding' });
-    expect(read(listed.content).processes).toEqual([{ id: 'p1', processName: 'Injection Molding', processCategory: 'Plastic Molding' }, { id: 'p2', processName: 'Gate Trimming', processCategory: 'Plastic Molding' }]);
-    expect(listed.looked).toBe('Process: "mold" in Plastic Molding, 2 records');
+  });
+
+  describe('the Process lookup', () => {
+    const row = (processGroup: string, process: string, active = true) => ({ processGroup, process, active });
+    /** The catalogue as the Process page shows it. The old lookup read another table, which held 2 rows for "casting". */
+    const CATALOGUE = [
+      row('Die Casting', 'High Pressure Die Casting'), row('Die Casting', 'Gravity Die Casting'), row('Sand Casting', 'Pour'), row('Casting', 'PM Molding', false),
+      row('Plastic Molding', 'Injection Molding'), row('Plastic Molding', 'Reaction Injection Molding'), row('Composites', 'Vacuum Bag'), row('Sheet Plastic', 'Single Station Thermoforming', false),
+    ];
+    const lookup = () => {
+      const processes = { catalogue: jest.fn().mockResolvedValue(CATALOGUE), findAll: jest.fn() };
+      return { processes, runner: new IntakeToolRunner(services({ processes }), caller) };
+    };
+
+    it('searches the process catalogue as the person, and says of each process whether it is modelled and its group costed', async () => {
+      const { processes, runner } = lookup();
+      const out = await runner.run('list_processes', { search: 'mold', processGroup: 'Plastic Molding' });
+      expect(processes.catalogue).toHaveBeenCalledWith('t');
+      expect(processes.findAll).not.toHaveBeenCalled();
+      expect(read(out.content)).toMatchObject({
+        total: 2,
+        processes: [
+          { processGroup: 'Plastic Molding', process: 'Injection Molding', modelled: true, groupHasCostEngine: true },
+          { processGroup: 'Plastic Molding', process: 'Reaction Injection Molding', modelled: true, groupHasCostEngine: true },
+        ],
+      });
+      expect(out.looked).toBe('Process: "mold" in Plastic Molding, 2 records');
+      const sheet = await runner.run('list_processes', { search: 'thermoforming' });
+      expect(read(sheet.content).processes).toEqual([{ processGroup: 'Sheet Plastic', process: 'Single Station Thermoforming', modelled: false, groupHasCostEngine: false }]);
+    });
+
+    it('finds every casting process for "casting", and tells the model that none is named "vacuum casting"', async () => {
+      const { runner } = lookup();
+      const casting = await runner.run('list_processes', { search: 'casting' });
+      expect(read(casting.content).total).toBe(4);
+      expect(casting.looked).toBe('Process: "casting", 4 records');
+      const vacuum = await runner.run('list_processes', { search: 'vacuum casting', limit: 3 });
+      expect(read(vacuum.content)).toMatchObject({
+        total: 5,
+        note: 'No process is named "vacuum casting": none holds both words. "vacuum" is in Vacuum Bag (Composites); "casting" is in High Pressure Die Casting (Die Casting), Gravity Die Casting (Die Casting), Pour (Sand Casting), PM Molding (Casting).',
+      });
+      expect((read(vacuum.content).processes as unknown[])).toHaveLength(3);
+      expect(vacuum.looked).toBe('Process: "vacuum casting", 3 of 5 records, none named "vacuum casting"');
+      const none = await runner.run('list_processes', { search: 'urethane' });
+      expect(read(none.content)).toMatchObject({ total: 0, wordsInNoProcess: ['urethane'], processes: [] });
+    });
+
+    it('is described to the model as the catalogue, with the note it must read', () => {
+      const tool = INTAKE_TOOLS.find(one => one.name === 'list_processes');
+      expect(tool?.description).toMatch(/the process catalogue, every process with its process group and whether it is modelled/);
+      expect(tool?.description).toMatch(/read that note before you say a process is or is not there/);
+      expect(Object.keys((tool?.input_schema as { properties: Record<string, unknown> }).properties)).toEqual(['search', 'processGroup', 'limit']);
+    });
   });
 
   it('finds calculators, and reads one in full with its inputs and formulas', async () => {

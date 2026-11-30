@@ -25,6 +25,7 @@ const WHY: Record<PlanErrorCode, string> = {
   upstream_unavailable: "The AI could not be reached. Try again in a moment.",
   refused: "The AI declined to plan this.",
   tool_limit: "That took more steps than one turn may. Say what to do next.",
+  cut_short: "The planner ran out of room before it asked its question or wrote the plan, so what it wrote above is not whole. Nothing was created. Say \"go on\", or say what to do next.",
   internal: "Something went wrong while planning. Nothing was created.",
 };
 /** What a skipped question tells the planner. */

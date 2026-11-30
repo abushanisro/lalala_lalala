@@ -30,7 +30,7 @@ export interface WrittenAssemblyPlan {
   understood: string; decisions: PlanDecision[]; costing: string; open: string[]; sources: PlanSource[];
 }
 
-export type PlanErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "internal";
+export type PlanErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "cut_short" | "internal";
 /** What one turn of the planner tells the page, in order. */
 export type PlanEvent =
   | { type: "text"; delta: string }

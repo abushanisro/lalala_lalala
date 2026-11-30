@@ -3,7 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 
 import {
   ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_ASSEMBLY_PARTS, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_END_TOOLS, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, groupsCard, planCard,
-  costedGroupsOf, planQuestionFrom, planStateFrom, sourceFrom, writtenAssemblyPlanFrom, writtenPlanFrom, type PlanEvent, type PlanState,
+  costedGroupsOf, planQuestionFrom, planStateFrom, sentences, sourceFrom, writtenAssemblyPlanFrom, writtenPlanFrom, type PlanEvent, type PlanState,
 } from '../../../modules/drawing-readings/intake-plan';
 import { INTAKE_PLAN_MODEL, IntakePlansService } from '../../../modules/drawing-readings/intake-plans.service';
 import { compatRules } from '../../../modules/raw-materials/process-material-compat';
@@ -104,6 +104,35 @@ describe('a question of the planner', () => {
     expect((planQuestionFrom(many) as { question: { options: unknown[] } }).question.options).toHaveLength(5);
     // The same answer twice is one answer.
     expect(planQuestionFrom({ ...asked, options: [...asked.options, { label: 'ALUMINUM, ansi 6061', why: 'again' }] })).toMatchObject({ question: { options: asked.options } });
+  });
+
+  it('never stops in the middle of a word: a long reason ends where a sentence does, else where a word does', () => {
+    // The reason the person saw end at "Master Data hol".
+    const long = 'The file name says vacuum casting. Vacuum casting pours two-part polyurethane resin into silicone moulds under vacuum. RIM uses the same kind of two-part polyurethane, ' +
+      'but in a harder mould and under pressure, so its tooling will differ from a silicone mould. Master Data holds two reaction injection machines and one polyurethane grade for it.';
+    expect(long.length).toBeGreaterThan(300);
+    const shown = sentences(long, 300);
+    expect(shown).toBe('The file name says vacuum casting. Vacuum casting pours two-part polyurethane resin into silicone moulds under vacuum. RIM uses the same kind of two-part polyurethane, ' +
+      'but in a harder mould and under pressure, so its tooling will differ from a silicone mould.');
+    const question = planQuestionFrom({ ...asked, options: [{ label: 'Plastic Molding: Reaction Injection Molding in polyurethane', why: long }, asked.options[1]] });
+    expect((question as { question: { options: { why: string }[] } }).question.options[0]?.why).toBe(shown);
+
+    // One long sentence: cut at a word, and marked as cut.
+    const one = `It rests on ${'a very long list of things '.repeat(20)}and more`;
+    expect(sentences(one, 80)).toBe('It rests on a very long list of things a very long list of things a very long…');
+    expect(sentences(one, 80).length).toBeLessThanOrEqual(80);
+    // A first sentence that would keep less than half is not what is kept.
+    expect(sentences(`No. ${'x'.repeat(40)} ${'y'.repeat(40)}`, 60)).toBe(`No. ${'x'.repeat(40)}…`);
+    expect(sentences('  Short   one. ', 300)).toBe('Short one.');
+    expect(sentences(7, 300)).toBe('');
+  });
+
+  it('tells the model how long a question, an answer and a reason may be', () => {
+    const tool = PLAN_END_TOOLS.find(one => one.name === 'ask_person');
+    expect(tool?.description).toMatch(/up to 300 characters and an answer up to 120: write within that, in whole sentences, because longer text is cut/);
+    const schema = tool?.input_schema as { properties: { options: { items: { properties: { label: { description: string }; why: { description: string } } } } } };
+    expect(schema.properties.options.items.properties.label.description).toMatch(/at most 120 characters/);
+    expect(schema.properties.options.items.properties.why.description).toMatch(/at most 300 characters/);
   });
 
   it('is refused back to the model when it has no words, fewer than two answers, or an answer with no reason', () => {
@@ -422,6 +451,13 @@ describe('IntakePlansService', () => {
     const events = await run();
     expect(materials.findAll).not.toHaveBeenCalled();
     expect(kinds(events).filter(kind => kind === 'question' || kind === 'step')).toEqual(['question']);
+  });
+
+  it('says the answer was cut short when the model ran out of room, instead of showing the turn as finished', async () => {
+    const { run } = planner([{ stop_reason: 'max_tokens', content: [{ type: 'text', text: 'The part is a flange, and the question I would ask is whether' }] }]);
+    const events = await run();
+    expect(events.at(-1)).toEqual({ type: 'error', code: 'cut_short' });
+    expect(events.some(event => event.type === 'done' || event.type === 'question' || event.type === 'plan')).toBe(false);
   });
 
   it('refuses a state that is not one, or a file that is not a drawing, before any AI is spent, and says so when the model declines', async () => {
