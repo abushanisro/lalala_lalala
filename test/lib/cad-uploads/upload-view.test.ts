@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import type { AssemblyNode, CadUpload } from '@/lib/api/cad-uploads';
-import { describeFailure, isInFlight, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
+import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, describeFailure, extensionOf, isInFlight, isPackedArchive, nativeCadFormat, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
 
 const node = (name: string, kind: AssemblyNode['kind'], quantity = 1, children: AssemblyNode[] = []): AssemblyNode => ({
   definition: name, name, kind, quantity, file: 'a.step', children,
@@ -39,6 +42,35 @@ describe('describeFailure', () => {
   });
   it('never shows an empty message for an unknown code', () => {
     expect(describeFailure({ errorCode: 'something_new', errorDetail: null })).toBe('Processing failed.');
+  });
+});
+
+describe('the files that are not read', () => {
+  /** The extensions a pattern of the server lists, as its own source writes it: `const NAME = /\\.(a|b|c)$/i;`. */
+  const listed = (file: string, name: string): string[] => {
+    const source = readFileSync(resolve(__dirname, '../../../backend/src', file), 'utf8');
+    const at = source.indexOf(`const ${name} = /\\.(`);
+    if (at < 0) throw new Error(`${name} is not in ${file} as a list of extensions`);
+    const from = source.indexOf('(', at) + 1;
+    return source.slice(from, source.indexOf(')', from)).split('|').sort();
+  };
+
+  it('are the server\'s own lists: a format the server leaves out is one the page says so of, and no other', () => {
+    expect(Object.keys(NATIVE_CAD_FORMATS).sort()).toEqual(listed('modules/cad-uploads/check-upload.ts', 'NATIVE_CAD'));
+    // the server's list of archives has the zip in it, the one archive that is read
+    expect([...PACKED_ARCHIVES, 'zip'].sort()).toEqual(listed('common/archive/expand-archive.ts', 'PACKED_ARCHIVE'));
+  });
+
+  it('names the system a native CAD file is from, whatever the case of its name', () => {
+    expect(nativeCadFormat('Front Top Cover.x_t')).toBe('Parasolid');
+    expect(nativeCadFormat('Pack/Housing.SLDPRT')).toBe('SolidWorks');
+    expect(nativeCadFormat('door.CATPart')).toBe('CATIA');
+    expect(nativeCadFormat('Back cover.STEP')).toBeNull();
+    expect(nativeCadFormat('noextension')).toBeNull();
+    expect(extensionOf('parts.tar.GZ')).toBe('gz');
+    expect(extensionOf('noextension')).toBe('');
+    expect(isPackedArchive('parts.7z')).toBe(true);
+    expect(isPackedArchive('parts.zip')).toBe(false);
   });
 });
 

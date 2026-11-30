@@ -39,7 +39,7 @@ import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_
 import { pastedNames, pasteIsOfFiles } from '@/lib/intake/paste';
 import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
 import {
-  carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, shapeSummary, type IntakePlan, type PlanPart,
+  carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, refusedFiles, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
 import { stopPlanner } from '@/lib/intake/planner';
 import { beginIntake, runIntake } from '@/lib/intake/run';
@@ -468,11 +468,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   );
   const notices = (
     <>
-      {refused.length > 0 && (
-        <p className="text-center text-xs text-destructive" role="alert">
-          Not taken: {refused.join(', ')}. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP files and zips.
-        </p>
-      )}
+      {/* Each kind of file that was not taken, with what it is and what to add instead: a native CAD file is sent to a STEP export. */}
+      {refusedFiles(refused).map(line => <p key={line} className="break-words text-center text-xs text-destructive" role="alert">{line}</p>)}
       {dictation.problem && <p className="text-center text-xs text-destructive" role="alert">{dictation.problem}</p>}
       {typedWhy && <p className="text-center text-xs text-destructive" role="alert">{typedWhy}</p>}
     </>

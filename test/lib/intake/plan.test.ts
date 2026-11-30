@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DrawingReading, PartSketch } from "@/lib/api/drawing-readings";
 import {
-  carriesFiles, costable, fileFacts, gradeFor, intakeFileKind, isPicture, namedAfter, namelessFile, planBlockers, planPart, processGroupFor, shapeSummary, type IntakePlan, type PlanPart, sketchProportions, sketchWords,
+  carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, namedAfter, namelessFile, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, type IntakePlan, type PlanPart, sketchProportions, sketchWords,
 } from "@/lib/intake/plan";
 
 const GROUPS = ["Die Casting", "Forging", "Machining", "Plastic Molding", "Sand Casting", "Sheet Metal"];
@@ -19,6 +19,45 @@ describe("intakeFileKind", () => {
     expect(["bracket.PNG", "scan.jpeg", "shaft.pdf", "photo.webp"].map(intakeFileKind)).toEqual(["drawing", "drawing", "drawing", "drawing"]);
     expect(["part.step", "PART.STP", "assembly.zip"].map(intakeFileKind)).toEqual(["cad", "cad", "cad"]);
     expect(["notes.docx", "model.sldprt", "noextension"].map(intakeFileKind)).toEqual([null, null, null]);
+  });
+});
+
+describe("the files the picker offers and the box does not take", () => {
+  const offered = INTAKE_ACCEPT.split(",");
+
+  it("offers what the box reads, and the CAD files and archives it does not read, so none is greyed out without a word", () => {
+    for (const read of [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip"]) expect(offered).toContain(read);
+    // a folder of parts exported from a CAD system: every one of them can be chosen, and each is then answered
+    for (const unread of [".x_t", ".x_b", ".sldprt", ".sldasm", ".catpart", ".prt", ".ipt", ".3dm", ".rar", ".7z"]) expect(offered).toContain(unread);
+    expect(new Set(offered).size).toBe(offered.length);
+    // offered is not taken: what is not read stays out of the files that are sent
+    expect(offered.filter(extension => intakeFileKind(`part${extension}`) !== null).sort()).toEqual([".gif", ".jpeg", ".jpg", ".pdf", ".png", ".step", ".stp", ".webp", ".zip"]);
+  });
+
+  it("says of several native CAD files of one format what they are and what to add instead, in one line", () => {
+    const parasolid = ["Front Bottom cover.x_t", "Front Top Cover.x_t", "Light Guide.x_t", "On-Off Button.x_t", "PCB Bracket.x_t", "Strap Button LH.x_t", "Strap Button RH.x_t"];
+    expect(refusedFiles(parasolid)).toEqual([
+      "7 files are Parasolid (.x_t), not STEP, and are not read: Front Bottom cover.x_t, Front Top Cover.x_t, Light Guide.x_t, On-Off Button.x_t, PCB Bracket.x_t, Strap Button LH.x_t, Strap Button RH.x_t. "
+      + "Export them from your CAD system as STEP (AP242) and add those.",
+    ]);
+  });
+
+  it("names one native CAD file by the system it is from, each format in its own line", () => {
+    expect(refusedFiles(["Housing.SLDPRT", "Arm.ipt", "Cover.X_T"])).toEqual([
+      "Housing.SLDPRT is a SolidWorks file (.sldprt), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.",
+      "Arm.ipt is an Inventor file (.ipt), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.",
+      "Cover.X_T is a Parasolid file (.x_t), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.",
+    ]);
+    expect(refusedFiles(["Body.prt"])[0]).toMatch(/^Body\.prt is an NX or Creo file \(\.prt\)/);
+  });
+
+  it("sends an archive that is not a zip to one, and says what the box takes for anything else", () => {
+    expect(refusedFiles(["parts.rar", "notes.docx", "noextension", "Top.x_b"])).toEqual([
+      "Top.x_b is a Parasolid file (.x_b), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.",
+      "parts.rar is a .rar archive, which is not read. Unpack it and add a .zip of the STEP files.",
+      "Not taken: notes.docx, noextension. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP files and zips.",
+    ]);
+    expect(refusedFiles([])).toEqual([]);
   });
 });
 
