@@ -1,6 +1,9 @@
 // The assembly structure of a STEP file, read through XDE. A STEP assembly is part *definitions* plus *instances* that reference
 // them; reading it as one merged shape loses that. Here instances of one definition under one parent collapse into a node with a
 // quantity, and each distinct part definition is returned once, so it is measured and exported once however often it is used.
+// A product is one part, whatever its shape is made of: one written as several bodies in representations of their own (a solid
+// with loose surfaces beside it) comes back from the kernel as if it were an assembly of a "SOLID" and a "COMPOUND". It is read
+// as one part, made of its solid bodies.
 // Port of cad-engine/shared/assembly.py.
 #pragma once
 
