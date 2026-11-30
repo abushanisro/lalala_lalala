@@ -200,16 +200,26 @@ export class BOMItemsService {
     } as BOMItemListResponseDto;
   }
 
-  /** The latest snapshot cost of each item (an assembly's is rolled up). A snapshot that cannot be read leaves the item without one; it never hides the item. */
+  /**
+   * The latest snapshot cost of each item (an assembly's is rolled up). A snapshot that cannot be read leaves the item without one; it never hides the item.
+   *
+   * Only a snapshot whose roll-up was trusted is a cost. When a roll-up is refused (an input in a currency nobody declared), the row
+   * keeps whatever it held before: an older or partial total, under a currency code that is only the column's default. Handed out,
+   * that showed as a part's cost with the wrong figure and the wrong currency sign. Such an item is left without a cost, as the BOM's
+   * own total already leaves it out (bom-totals.ts).
+   */
   private async computedCosts(client: DbClient, itemIds: string[]): Promise<Map<string, { amount: number; currency: string | null }>> {
     const costs = new Map<string, { amount: number; currency: string | null }>();
     for (let start = 0; start < itemIds.length; start += 200) {
-      const { data, error } = await client.from('bom_item_costs').select('bom_item_id, total_cost, currency_code').in('bom_item_id', itemIds.slice(start, start + 200));
+      const { data, error } = await client.from('bom_item_costs').select('bom_item_id, total_cost, currency_code, currency_integrity').in('bom_item_id', itemIds.slice(start, start + 200));
       if (error) {
         this.logger.warn(`BOM item costs not read: ${error.message}`);
         break;
       }
-      for (const row of data ?? []) costs.set(row.bom_item_id, { amount: Number(row.total_cost), currency: row.currency_code ?? null });
+      for (const row of data ?? []) {
+        if (row.currency_integrity !== 'consistent') continue;
+        costs.set(row.bom_item_id, { amount: Number(row.total_cost), currency: row.currency_code ?? null });
+      }
     }
     return costs;
   }
