@@ -49,7 +49,7 @@ export class CadUploadsController {
   constructor(private readonly uploads: CadUploadsService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Upload a .zip of STEP files, or one STEP file; it is processed in the background' })
+  @ApiOperation({ summary: 'Upload a .zip of STEP and Parasolid files, or one STEP or Parasolid (.x_t / .x_b) file; it is processed in the background' })
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
   async create(

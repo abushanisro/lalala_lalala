@@ -16871,7 +16871,7 @@
             "bearer": []
           }
         ],
-        "summary": "Upload a .zip of STEP files, or one STEP file; it is processed in the background",
+        "summary": "Upload a .zip of STEP and Parasolid files, or one STEP or Parasolid (.x_t / .x_b) file; it is processed in the background",
         "tags": [
           "CAD uploads"
         ]

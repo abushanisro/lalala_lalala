@@ -1,21 +1,42 @@
 import { isPackedArchiveName } from '../../common/archive/expand-archive';
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 
-export type UploadCheck = { ok: true; kind: 'zip' | 'step' } | { ok: false; code: string; message: string };
+export type UploadKind = 'zip' | 'step' | 'parasolid';
+export type UploadCheck = { ok: true; kind: UploadKind } | { ok: false; code: string; message: string };
 
-const NATIVE_CAD = /\.(sldasm|sldprt|catpart|catproduct|prt|asm|ipt|iam|x_t|x_b|3dm|dwg)$/i;
+/** Native CAD files nothing here reads: each needs its own system's kernel. A Parasolid file is not among them (see below). */
+const NATIVE_CAD = /\.(sldasm|sldprt|catpart|catproduct|prt|asm|ipt|iam|3dm|dwg)$/i;
+/**
+ * A Parasolid transmit file (text .x_t, binary .x_b): what SolidWorks, NX, Solid Edge and Onshape write natively. The CAD engine
+ * converts one to STEP (POST /convert/parasolid-to-step), so it is read like a STEP file: on its own, or inside a zip.
+ */
+const PARASOLID = /\.(x_t|x_b)$/i;
+
+export const isParasolidName = (fileName: string): boolean => PARASOLID.test(fileName);
+export const isStepName = (fileName: string): boolean => /\.(step|stp)$/i.test(fileName);
 
 /**
- * Why a file of a zip that is not STEP is left out. A native CAD file (Parasolid, SolidWorks, CATIA...) is a part the user expects in the BOM, so
- * the reason names its format and what to do; anything else (a drawing, a note) is just "not a STEP file". The Rust core says the same words
- * (core/crates/runner/src/job.rs `skip_reason`), and the parity harness checks that they agree.
+ * Whether the bytes open as a Parasolid transmit file: the text form with a line of stars around the alphabet (its own check that
+ * no character was lost in transfer), the binary form with "PS" and a "TRANSMIT FILE" banner. The engine's own test
+ * (cad-engine/parasolid/convert.py `looks_like_parasolid`).
+ */
+export function looksLikeParasolid(bytes: Buffer): boolean {
+  const head = bytes.subarray(0, 256).toString('latin1');
+  return head.startsWith('**ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz') || (head.startsWith('PS') && head.includes('TRANSMIT FILE'));
+}
+
+/**
+ * Why a file of a zip that is not read is left out. A native CAD file (SolidWorks, CATIA...) is a part the user expects in the BOM, so the
+ * reason names its format and what to do; anything else (a drawing, a note) is just "not a STEP file". The Rust core says the same words
+ * (core/crates/runner/src/job.rs `skip_reason`) but for a Parasolid file: its worker has no reader for one, so there it is still a native
+ * file that is not read, while here it is converted.
  */
 export function skipReason(fileName: string): string {
   const extension = /\.([a-z0-9_]+)$/i.exec(fileName)?.[1]?.toLowerCase();
   return NATIVE_CAD.test(fileName) ? `a native CAD file (.${extension}), not read: export it as STEP (AP242) and upload that` : 'not a STEP file';
 }
 
-/** What the API accepts: a zip of STEP files, or one STEP file. Content is checked, not just the name. */
+/** What the API accepts: a zip of STEP and Parasolid files, or one STEP or Parasolid file. Content is checked, not just the name. */
 export function checkUpload(name: string, bytes: Buffer): UploadCheck {
   const reject = (code: string, message: string): UploadCheck => ({ ok: false, code, message });
   if (bytes.length === 0) return reject('empty_file', `${name} is empty.`);
@@ -28,13 +49,16 @@ export function checkUpload(name: string, bytes: Buffer): UploadCheck {
     const head = bytes.subarray(0, 64).toString('utf8').replace(/^﻿/, '').trimStart();
     return head.startsWith('ISO-10303-21') ? { ok: true, kind: 'step' } : reject('not_a_step', `${name} is not a STEP file.`);
   }
+  if (PARASOLID.test(name)) {
+    return looksLikeParasolid(bytes) ? { ok: true, kind: 'parasolid' } : reject('not_parasolid', `${name} is not a Parasolid file.`);
+  }
   if (NATIVE_CAD.test(name)) {
     return reject('native_cad_not_supported', `${name} is a native CAD file. Export it as STEP (AP242) and upload that.`);
   }
   if (isPackedArchiveName(name)) {
     return reject('unsupported_type', `${name} is a ${extensionOf(name)} archive, which is not read. Unpack it and upload a .zip of the STEP files.`);
   }
-  return reject('unsupported_type', `${name}: upload a .zip of STEP files, or a .step / .stp file.`);
+  return reject('unsupported_type', `${name}: upload a .zip of STEP files, or a .step / .stp file (a Parasolid .x_t / .x_b file is read too).`);
 }
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);

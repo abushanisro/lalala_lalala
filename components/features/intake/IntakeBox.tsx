@@ -388,7 +388,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-0.5 rounded-3xl border-2 border-dashed border-primary bg-card/95 text-center">
           <Upload className="h-5 w-5 text-primary" />
           <p className="text-sm font-semibold text-foreground">Drop to add</p>
-          <p className="text-xs text-muted-foreground">Drawings, pictures, STEP files or a zip</p>
+          <p className="text-xs text-muted-foreground">Drawings, pictures, STEP or Parasolid files, or a zip</p>
         </div>
       )}
       {about !== '' && (
@@ -447,7 +447,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
             <DropdownMenuContent align="start" className="w-64">
               <DropdownMenuItem onSelect={() => { picker.current?.click(); }} className="items-start gap-2">
                 <Upload className="mt-0.5 h-4 w-4" />
-                <span><span className="block font-medium">Attach files</span><span className="block text-xs text-muted-foreground">Drawings, pictures, STEP files or a zip</span></span>
+                <span><span className="block font-medium">Attach files</span><span className="block text-xs text-muted-foreground">Drawings, pictures, STEP or Parasolid files, or a zip</span></span>
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { setPicking(true); }} className="items-start gap-2">
                 <Search className="mt-0.5 h-4 w-4" />
@@ -620,7 +620,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       <div className="mx-auto w-full max-w-3xl space-y-4">
         <div className="text-center">
           <h1 className="text-balance text-3xl font-semibold tracking-tight text-foreground sm:text-4xl lg:text-5xl">{title}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">Drop a drawing, a picture of a part, STEP files or a zip. The project, the BOM and the parts are made for you.</p>
+          <p className="mt-2 text-sm text-muted-foreground">Drop a drawing, a picture of a part, STEP or Parasolid files, or a zip. The project, the BOM and the parts are made for you.</p>
         </div>
         {prompt}
         <div className="flex flex-wrap items-center justify-center gap-2">

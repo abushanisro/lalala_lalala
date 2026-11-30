@@ -14,7 +14,7 @@ import { BOMItemsService } from '../bom-items/bom-items.service';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
 import { parseAssemblyReport, type AssemblyNode, type AssemblyReport } from './assembly-report';
 import { CAD_BUCKET, type CadUploadRow } from './cad-upload.types';
-import { noStepFilesMessage, skipReason } from './check-upload';
+import { isParasolidName, isStepName, noStepFilesMessage, skipReason } from './check-upload';
 import { planItems, withPackRoot, type PlannedItem } from './plan-items';
 import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
 import { observeQueueDepth, recordCadUploadDuration, type CadUploadOutcome } from '../../telemetry/metrics';
@@ -35,11 +35,11 @@ const ENGINE_TIMEOUT_MS = 600_000;
 // A zip is unpacked in a heavy-work worker; what it may expand to is the one archive budget (ARCHIVE_MAX_EXPANDED_MB).
 const CAD_ARCHIVE_LIMITS: ArchiveLimits = { maxEntries: 10_000, maxEntryBytes: MAX_CAD_FILE_BYTES, maxTotalBytes: RESOURCE_LIMITS.archiveMaxExpandedBytes };
 /**
- * An uploaded pack is read for its STEP files only. Nothing else in it is unpacked, so a drawing of any size beside the parts (a
- * 70 MB DXF) costs nothing and is listed as left out; and a STEP file that expands past what one file may be is left out by name,
- * with the rest of the pack read. Before, either refused the whole pack.
+ * An uploaded pack is read for its STEP and Parasolid files only. Nothing else in it is unpacked, so a drawing of any size beside
+ * the parts (a 70 MB DXF) costs nothing and is listed as left out; and a file of a kind that is read but expands past what one file
+ * may be is left out by name, with the rest of the pack read. Before, either refused the whole pack.
  */
-const CAD_PACK_LIMITS: ArchiveLimits = { ...CAD_ARCHIVE_LIMITS, readSuffixes: ['.step', '.stp'], oversized: 'leave' };
+const CAD_PACK_LIMITS: ArchiveLimits = { ...CAD_ARCHIVE_LIMITS, readSuffixes: ['.step', '.stp', '.x_t', '.x_b'], oversized: 'leave' };
 const tooLargeToRead = `expands to more than ${Math.round(MAX_CAD_FILE_BYTES / 1024 / 1024)} MB, the most one file of a pack may be: not read`;
 
 /** The entry name the engine gives a part in /assembly/parts (cad-engine shared/assembly_report.py part_file_name). */
@@ -48,6 +48,59 @@ interface PlacedItem { id: string; definition: string | null }
 
 /** How many parts one export call to the engine writes: a large assembly is exported in batches, each expanded under its own limits. */
 const EXPORT_BATCH = 8;
+/**
+ * A file that was not STEP and was converted to it (a Parasolid file, by the engine's POST /convert/parasolid-to-step): the result
+ * names it with what the engine's report says of the solid built, so the part's record says where its model came from and how
+ * exactly it was built. `path` is the file as it was uploaded; the part's own model is the STEP made from it.
+ */
+export interface ConvertedFile {
+  path: string;
+  from: 'parasolid';
+  /** The system that wrote the file, as its header says ("SOLIDWORKS 2021-2021301"); empty when it does not say. */
+  writtenBy: string;
+  faces: number | null;
+  /** The largest tolerance of the solid built, and of the source file itself (mm): the first is no wider than the second, or than 0.1 mm. */
+  maxToleranceMm: number | null;
+  sourceToleranceMm: number | null;
+  /** Fillets that were approximated instead of built exactly. */
+  filletsApproximated: number;
+}
+/** What the engine made of a Parasolid file: the STEP, the reason it was refused, or that this engine has no reader. */
+type FromParasolid = { kind: 'converted'; bytes: Buffer; report: Record<string, unknown> } | { kind: 'refused'; reason: string } | { kind: 'no_reader' };
+
+/** The engine's own sentence for a file it did not convert (`detail.message` of its 422), whether the body arrived as JSON or as raw bytes. */
+function refusalOf(data: unknown): string | undefined {
+  try {
+    const body = Buffer.isBuffer(data) || data instanceof ArrayBuffer ? JSON.parse(Buffer.from(data as ArrayBuffer).toString('utf8')) : data;
+    const detail = (body as { detail?: unknown } | null)?.detail;
+    if (typeof detail === 'string') return detail;
+    const message = (detail as { message?: unknown } | null)?.message;
+    return typeof message === 'string' ? message : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const finite = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+
+/** The engine's conversion report (the X-Conversion-Report header) as the result keeps it. A report that cannot be read leaves the figures empty. */
+function convertedFile(path: string, report: Record<string, unknown>): ConvertedFile {
+  return {
+    path, from: 'parasolid',
+    writtenBy: typeof report['written_by'] === 'string' ? report['written_by'] : '',
+    faces: finite(report['faces']),
+    maxToleranceMm: finite(report['max_tolerance_mm']),
+    sourceToleranceMm: finite(report['source_tolerance_mm']),
+    filletsApproximated: finite(report['fillets_approximated']) ?? 0,
+  };
+}
+
+/** The name a converted file goes on under: its own with .step, or, where a STEP file of that name is already in the pack, its whole name with .step added. */
+function stepNameFor(path: string, taken: ReadonlySet<string>): string {
+  const renamed = path.replace(/\.[^./]+$/, '.step');
+  return taken.has(renamed.toLowerCase()) ? `${path}.step` : renamed;
+}
+
 /** A part whose own STEP file could not be kept: it is created without a 3D model, and the result names it and why. */
 export interface PartWithoutModel { definition: string; name: string; reason: string }
 /** The export answered a file too large to keep (the archive's per-file or whole limit): a verdict on that part, not a failure of the engine. */
@@ -301,7 +354,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     if (row.source_deleted_at) throw new PermanentFailure('source_expired', 'The original upload was removed to save space. Upload the file again.');
     const original = await this.objects.get(CAD_BUCKET, row.storage_path);
     if (!original) throw new Error('could not read the stored upload: not found');
-    const { files, skipped } = await this.stepFiles(row, original);
+    const { files, skipped, converted } = await this.stepFiles(row, original);
 
     const analysed = await this.analyse(files);
     if (analysed.assembly.length === 0) throw new PermanentFailure('no_solids', 'None of the STEP files could be read as a part or assembly.');
@@ -312,13 +365,13 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     const names = new Map(items.flatMap((i) => (i.definition ? [[i.definition, i.name] as const] : [])));
     const { exported, withoutModel } = await this.exportParts(files, [...new Set(needsFile)], names);
     if (row.held) {
-      await this.hold(row, analysed, skipped, items, files, exported, withoutModel);
+      await this.hold(row, analysed, skipped, items, files, exported, withoutModel, converted);
       return;
     }
     const placed = await this.createItems(row, items, files, exported);
     const { error } = await this.admin
       .from('cad_uploads')
-      .update({ status: 'done', result: { report, skipped, items: placed, ...(withoutModel.length > 0 ? { withoutModel } : {}) }, finished_at: new Date().toISOString() })
+      .update({ status: 'done', result: { report, skipped, items: placed, ...(withoutModel.length > 0 ? { withoutModel } : {}), ...(converted.length > 0 ? { converted } : {}) }, finished_at: new Date().toISOString() })
       .eq('id', row.id);
     if (error) throw new Error(`could not save the result: ${error.message}`);
     await this.dropSource(row);
@@ -339,7 +392,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
    * approved, with no second analysis. Until then the chat reads the report (GET /cad-uploads/:id) to reason over its parts.
    */
   private async hold(row: CadUploadRow, report: AssemblyReport, skipped: { path: string; reason: string }[], items: PlannedItem[], files: StepFile[],
-    exported: Map<string, Buffer>, withoutModel: PartWithoutModel[] = []): Promise<void> {
+    exported: Map<string, Buffer>, withoutModel: PartWithoutModel[] = [], converted: ConvertedFile[] = []): Promise<void> {
     const kept = new Set(withoutModel.map((part) => part.definition));
     const bytesOf = new Map(files.map((f) => [f.name, f.bytes]));
     const partsPrefix = `cad-uploads/${row.organization_id}/${row.id}/parts`;
@@ -351,7 +404,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       await this.objects.put(CAD_BUCKET, `${partsPrefix}/${partFileName(item.definition)}`, bytes, { upsert: true });
       stored.add(item.definition);
     }
-    const { error } = await this.admin.from('cad_uploads').update({ status: 'analysed', result: { report, skipped, ...(withoutModel.length > 0 ? { withoutModel } : {}) } }).eq('id', row.id);
+    const { error } = await this.admin.from('cad_uploads').update({ status: 'analysed', result: { report, skipped, ...(withoutModel.length > 0 ? { withoutModel } : {}), ...(converted.length > 0 ? { converted } : {}) } }).eq('id', row.id);
     if (error) throw new Error(`could not save the analysis: ${error.message}`);
     this.logger.log(`CAD upload ${row.id} read and held for its approval: ${row.file_name}, ${report.parts.length} distinct parts`);
   }
@@ -398,26 +451,87 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async stepFiles(row: CadUploadRow, bytes: Buffer): Promise<{ files: StepFile[]; skipped: { path: string; reason: string }[] }> {
-    if (!isZipName(row.file_name)) return { files: [{ name: row.file_name, bytes }], skipped: [] };
+  /**
+   * A Parasolid file as STEP, by the engine. A refusal (the engine's verdict on the file, with its own sentence) and an engine
+   * that has no reader (an older build: no such route, or no parser) are answers, not failures: the caller says which file was left
+   * out and why. Anything else (busy past the client's own waits, down, a timeout) is the attempt's, as for every engine call.
+   */
+  private async fromParasolid(fileName: string, bytes: Buffer): Promise<FromParasolid> {
+    const form = new FormData();
+    form.append('file', bytes, { filename: fileName.split('/').pop() ?? fileName, contentType: 'application/octet-stream' });
+    try {
+      const response = await cadEngineHttp.post(`${this.engineUrl}/convert/parasolid-to-step`, form, {
+        timeout: ENGINE_TIMEOUT_MS,
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+        responseType: 'arraybuffer' as const,
+        headers: { ...form.getHeaders(), ...(this.engineKey && { 'X-API-Key': this.engineKey }) },
+      });
+      let report: Record<string, unknown> = {};
+      try {
+        const parsed: unknown = JSON.parse(String((response.headers as Record<string, unknown> | undefined)?.['x-conversion-report'] ?? '{}'));
+        if (typeof parsed === 'object' && parsed !== null) report = parsed as Record<string, unknown>;
+      } catch {
+        // the STEP is what matters; a report that cannot be read leaves the record's figures empty
+      }
+      return { kind: 'converted', bytes: Buffer.from(response.data as ArrayBuffer), report };
+    } catch (error: any) {
+      const status: number | undefined = error?.response?.status;
+      if (status === 501 || status === 404) return { kind: 'no_reader' };
+      if (status && FILE_PROBLEM_STATUSES.has(status)) return { kind: 'refused', reason: refusalOf(error.response.data) ?? `the CAD engine answered ${status}` };
+      throw error;
+    }
+  }
+
+  private async stepFiles(row: CadUploadRow, bytes: Buffer): Promise<{ files: StepFile[]; skipped: { path: string; reason: string }[]; converted: ConvertedFile[] }> {
+    if (!isZipName(row.file_name)) {
+      if (!isParasolidName(row.file_name)) return { files: [{ name: row.file_name, bytes }], skipped: [], converted: [] };
+      const made = await this.fromParasolid(row.file_name, bytes);
+      if (made.kind === 'no_reader') {
+        throw new PermanentFailure('parasolid_no_reader', `${row.file_name} is a Parasolid file, and this installation's CAD engine cannot read one yet. Export the part as STEP (AP242) and upload that.`);
+      }
+      if (made.kind === 'refused') throw new PermanentFailure('parasolid_not_converted', `${row.file_name} could not be converted from Parasolid: ${made.reason}`);
+      return { files: [{ name: stepNameFor(row.file_name, new Set()), bytes: made.bytes }], skipped: [], converted: [convertedFile(row.file_name, made.report)] };
+    }
 
     const archive = await this.expand(row.file_name, bytes);
     if (!archive.ok) throw new PermanentFailure(archive.code, archive.message);
     const skipped = [...archive.skipped];
     const files: StepFile[] = [];
+    const converted: ConvertedFile[] = [];
     const notStep: string[] = []; // what the zip holds instead, for the error when it holds no STEP file
+    const refused: { path: string; reason: string }[] = []; // Parasolid files the engine did not convert
+    const innerOf = (path: string): string => path.slice(archive.root.length + 1);
+    // The names the STEP files of the pack go under: a Parasolid file beside a STEP file of the same name keeps its own.
+    const taken = new Set(archive.entries.filter((entry) => isStepName(entry.name)).map((entry) => innerOf(entry.path).toLowerCase()));
     for (const entry of archive.entries) {
-      const inner = entry.path.slice(archive.root.length + 1);
-      if (/\.(step|stp)$/i.test(entry.name)) files.push({ name: inner, bytes: entry.bytes });
-      else {
+      const inner = innerOf(entry.path);
+      if (isStepName(entry.name)) {
+        files.push({ name: inner, bytes: entry.bytes });
+      } else if (isParasolidName(entry.name)) {
+        const made = await this.fromParasolid(entry.name, entry.bytes);
+        if (made.kind === 'converted') {
+          const name = stepNameFor(inner, taken);
+          taken.add(name.toLowerCase());
+          files.push({ name, bytes: made.bytes });
+          converted.push(convertedFile(inner, made.report));
+        } else if (made.kind === 'refused') {
+          skipped.push({ path: inner, reason: `a Parasolid file that could not be converted: ${made.reason}` });
+          refused.push({ path: inner, reason: made.reason });
+        } else {
+          // an engine with no reader: the file is what it was before there was one
+          skipped.push({ path: inner, reason: `a native CAD file (.${entry.name.split('.').pop()?.toLowerCase()}), not read: export it as STEP (AP242) and upload that` });
+          notStep.push(inner);
+        }
+      } else {
         skipped.push({ path: inner, reason: skipReason(entry.name) });
         notStep.push(inner);
       }
     }
-    // What was never unpacked: files of another kind (a drawing, a native CAD file), and STEP files larger than one file may be.
+    // What was never unpacked: files of another kind (a drawing, a native CAD file), and files larger than one file may be.
     const tooLarge: string[] = [];
     for (const left of archive.unread) {
-      const inner = left.path.slice(archive.root.length + 1);
+      const inner = innerOf(left.path);
       if (left.why === 'size') {
         skipped.push({ path: inner, reason: tooLargeToRead });
         tooLarge.push(inner);
@@ -427,14 +541,19 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       }
     }
     if (files.length === 0 && tooLarge.length > 0) {
-      const more = tooLarge.length > 1 ? `, and so ${tooLarge.length === 2 ? 'does 1 more STEP file' : `do ${tooLarge.length - 1} more STEP files`}` : '';
+      const more = tooLarge.length > 1 ? `, and so ${tooLarge.length === 2 ? 'does 1 more file' : `do ${tooLarge.length - 1} more files`}` : '';
       throw new PermanentFailure('archive_entry_too_large', `${tooLarge[0]} expands to more than ${Math.round(MAX_CAD_FILE_BYTES / 1024 / 1024)} MB${more}.`);
+    }
+    if (files.length === 0 && refused.length > 0) {
+      const first = refused[0]!;
+      const more = refused.length > 1 ? ` (${refused.length - 1} more Parasolid ${refused.length === 2 ? 'file was' : 'files were'} not converted either.)` : '';
+      throw new PermanentFailure('parasolid_not_converted', `${first.path} could not be converted from Parasolid: ${first.reason}${more}`);
     }
     if (files.length === 0) {
       const nested = archive.skipped.filter((s) => s.reason === NESTED_ARCHIVE_REASON).map((s) => s.path);
       throw new PermanentFailure('no_step_files', noStepFilesMessage(notStep, nested));
     }
-    return { files, skipped };
+    return { files, skipped, converted };
   }
 
   /** One call to the engine with the same files, in the same order every time (part ids start with the file's position). */

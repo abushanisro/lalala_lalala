@@ -1,6 +1,6 @@
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 
-import { checkUpload, noStepFilesMessage, skipReason } from './check-upload';
+import { checkUpload, isParasolidName, looksLikeParasolid, noStepFilesMessage, skipReason } from './check-upload';
 
 const STEP = Buffer.from('ISO-10303-21;\nHEADER;');
 const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(30)]);
@@ -15,6 +15,21 @@ describe('checkUpload', () => {
   it('refuses a name that lies about its content', () => {
     expect(checkUpload('part.step', Buffer.from('<html>'))).toMatchObject({ ok: false, code: 'not_a_step' });
     expect(checkUpload('pack.zip', Buffer.from('not a zip at all'))).toMatchObject({ ok: false, code: 'not_a_zip' });
+  });
+
+  it('accepts a Parasolid file, text or binary, by its content: the CAD engine converts it to STEP', () => {
+    const text = Buffer.from('**ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz**************************\n**PARASOLID !"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~0123456789**\n**PART1;\nAPPL=SOLIDWORKS 2021;\n');
+    const binary = Buffer.from('PS\x00\x00\x00?: TRANSMIT FILE (deltas) created by modeller version 3201255', 'latin1');
+    expect(checkUpload('Front Top Cover.x_t', text)).toEqual({ ok: true, kind: 'parasolid' });
+    expect(checkUpload('BRACKET.X_B', binary)).toEqual({ ok: true, kind: 'parasolid' });
+    expect(looksLikeParasolid(STEP)).toBe(false);
+    expect(isParasolidName('a/b/Cover.x_t')).toBe(true);
+    expect(isParasolidName('Cover.step')).toBe(false);
+  });
+
+  it('refuses a file named Parasolid that is not one inside', () => {
+    expect(checkUpload('part.x_t', STEP)).toEqual({ ok: false, code: 'not_parasolid', message: 'part.x_t is not a Parasolid file.' });
+    expect(checkUpload('part.x_b', Buffer.from('PS and nothing more'))).toMatchObject({ ok: false, code: 'not_parasolid' });
   });
 
   it('tells the user to export native CAD as STEP', () => {
@@ -70,8 +85,8 @@ describe('noStepFilesMessage', () => {
 
 describe('skipReason', () => {
   it('names a native CAD format and says to export it as STEP', () => {
-    expect(skipReason('Plastic Components/Front Top Cover.x_t')).toBe('a native CAD file (.x_t), not read: export it as STEP (AP242) and upload that');
     expect(skipReason('Pack/Housing.SLDPRT')).toBe('a native CAD file (.sldprt), not read: export it as STEP (AP242) and upload that');
+    expect(skipReason('Pack/Rotor.CATPart')).toBe('a native CAD file (.catpart), not read: export it as STEP (AP242) and upload that');
   });
 
   it('keeps the plain reason for a drawing or a note', () => {

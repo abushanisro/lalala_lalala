@@ -2,7 +2,7 @@
 // before the project can be created. Pure: the box renders this and lib/intake/run.ts carries it out.
 import type { DrawingHole, DrawingReading, DrawingShape, OuterForm, PartSketch, ProcessFamily } from "@/lib/api/drawing-readings";
 import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
-import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, extensionOf, isPackedArchive, nativeCadFormat } from "@/lib/cad-uploads/upload-view";
+import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, extensionOf, isPackedArchive, nativeCadFormat } from "@/lib/cad-uploads/upload-view";
 
 export type IntakeFileKind = "drawing" | "cad";
 
@@ -10,11 +10,11 @@ export type IntakeFileKind = "drawing" | "cad";
 export function intakeFileKind(fileName: string): IntakeFileKind | null {
   const extension = fileName.toLowerCase().split(".").pop() ?? "";
   if (["png", "jpg", "jpeg", "webp", "gif", "pdf"].includes(extension)) return "drawing";
-  if (["step", "stp", "zip"].includes(extension)) return "cad";
+  if (["step", "stp", "zip", ...PARASOLID_EXTENSIONS].includes(extension)) return "cad";
   return null;
 }
 /** What the box reads. */
-const INTAKE_READS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip"];
+const INTAKE_READS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip", ...PARASOLID_EXTENSIONS.map(extension => `.${extension}`)];
 /**
  * What the file picker lets a person choose: what the box reads, and the CAD files and archives it is known not to read. Those are
  * left choosable on purpose. A file the picker greys out says nothing, and a person looking at a folder of parts takes it for a
@@ -46,7 +46,7 @@ export function refusedFiles(names: readonly string[]): string[] {
       : `${of.length} files are ${format} (.${extension}), not STEP, and are not read: ${of.join(", ")}. Export them from your CAD system as STEP (AP242) and add those.`);
   }
   for (const name of archives) lines.push(`${name} is a .${extensionOf(name)} archive, which is not read. Unpack it and add a .zip of the STEP files.`);
-  if (others.length > 0) lines.push(`Not taken: ${others.join(", ")}. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP files and zips.`);
+  if (others.length > 0) lines.push(`Not taken: ${others.join(", ")}. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP and Parasolid files and zips.`);
   return lines;
 }
 
@@ -55,7 +55,7 @@ export function isPicture(fileName: string): boolean {
   return ["png", "jpg", "jpeg", "webp", "gif"].includes(fileName.toLowerCase().split(".").pop() ?? "");
 }
 
-const FILE_KIND_WORDS: Partial<Record<string, string>> = { zip: "CAD pack", step: "STEP model", stp: "STEP model", pdf: "PDF drawing" };
+const FILE_KIND_WORDS: Partial<Record<string, string>> = { zip: "CAD pack", step: "STEP model", stp: "STEP model", x_t: "Parasolid model", x_b: "Parasolid model", pdf: "PDF drawing" };
 
 /**
  * What a file that is shown by its name is, under that name: its kind and its size ("CAD pack · ZIP · 4.2 MB"). A size of zero (a
