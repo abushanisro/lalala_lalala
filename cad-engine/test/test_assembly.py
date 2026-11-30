@@ -49,6 +49,59 @@ def test_a_written_part_reads_back_with_the_same_volume(tmp_path):
     assert round(measure_solid(StepReader().read(path))["volume"]) == BOX_VOLUME
 
 
+def _rounded_block():
+    """A block with every edge rounded: nearly all of its faces are curved, as a moulded cover's are."""
+    from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet
+    from OCC.Core.TopAbs import TopAbs_EDGE
+    from OCC.Core.TopExp import TopExp_Explorer
+    from OCC.Core.TopoDS import topods
+
+    block = BRepPrimAPI_MakeBox(60, 40, 20).Shape()
+    rounded = BRepFilletAPI_MakeFillet(block)
+    edges = TopExp_Explorer(block, TopAbs_EDGE)
+    while edges.More():
+        rounded.Add(3.0, topods.Edge(edges.Current()))
+        edges.Next()
+    return rounded.Shape()
+
+
+def test_a_written_part_carries_no_second_copy_of_its_edges(tmp_path):
+    # The kernel's writer writes every edge again as a 2D curve on each surface beside it unless told not to. That copy made one part
+    # of a 23 MB assembly a 50 MB file of its own, over the limit, and the import of the whole assembly was refused for it.
+    from OCC.Core.Interface import Interface_Static
+    from OCC.Core.STEPControl import STEPControl_AsIs, STEPControl_Writer
+
+    part = _rounded_block()
+    lean = tmp_path / "lean.step"
+    write_step(part, str(lean))
+    text = lean.read_text()
+    assert "PCURVE" not in text and "SURFACE_CURVE" not in text and "SEAM_CURVE" not in text
+    # the same part written the kernel's own way, to compare with: it is a good deal larger and holds nothing more
+    Interface_Static.SetIVal("write.surfacecurve.mode", 1)
+    try:
+        writer = STEPControl_Writer()
+        writer.Transfer(part, STEPControl_AsIs)
+        full = tmp_path / "full.step"
+        writer.Write(str(full))
+    finally:
+        Interface_Static.SetIVal("write.surfacecurve.mode", 0)
+    assert "PCURVE" in full.read_text()
+    assert lean.stat().st_size < 0.75 * full.stat().st_size
+    as_written, kernels_way, true = (measure_solid(shape) for shape in (StepReader().read(str(lean)), StepReader().read(str(full)), part))
+    assert as_written["volume"] == pytest.approx(true["volume"], rel=1e-4) and kernels_way["volume"] == pytest.approx(true["volume"], rel=1e-4)
+    assert as_written["surface_area"] == pytest.approx(true["surface_area"], rel=1e-4)
+
+
+def test_a_part_is_written_lean_whatever_was_written_before(tmp_path):
+    # the setting is the kernel's for the whole process: a writer elsewhere that changed it must not change what is written here
+    from OCC.Core.Interface import Interface_Static
+
+    Interface_Static.SetIVal("write.surfacecurve.mode", 1)
+    path = tmp_path / "after.step"
+    write_step(_rounded_block(), str(path))
+    assert "PCURVE" not in path.read_text()
+
+
 def test_prefix_keeps_definition_ids_unique_across_files(nested_assembly):
     a = read_assembly(nested_assembly, prefix="0:")
     b = read_assembly(nested_assembly, prefix="1:")

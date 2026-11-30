@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List
 
 from OCC.Core.IFSelect import IFSelect_RetDone
+from OCC.Core.Interface import Interface_Static
 from OCC.Core.STEPCAFControl import STEPCAFControl_Reader
 from OCC.Core.STEPControl import STEPControl_AsIs, STEPControl_Writer
 from OCC.Core.TCollection import TCollection_AsciiString
@@ -121,8 +122,18 @@ def part_totals(roots: List[Node]) -> Dict[str, int]:
 
 
 def write_step(shape: TopoDS_Shape, path: str) -> None:
+    """
+    Writes a shape as a STEP file: its faces with their surfaces and their edges with their 3D curves.
+
+    The kernel's writer also writes, by default, every edge a second and a third time as a 2D curve on each of the two surfaces it
+    lies between. That copy says nothing the surfaces and the 3D curves do not (a reader works it out again), and most CAD systems
+    leave it out. Written, it made one part of a 23 MB assembly a 50 MB file of its own, over the limit a part's file may have, and
+    the whole import was refused for it. It is left out: the same part is then 17 MB, with the same volume, area and size read back.
+    """
     if shape.IsNull():
         raise StepWriteError("Cannot write a null shape")
+    # The kernel keeps this setting for the whole process, so it is given before every write, whatever was written before.
+    Interface_Static.SetIVal("write.surfacecurve.mode", 0)
     writer = STEPControl_Writer()
     if writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone:
         raise StepWriteError("Failed to transfer the shape to the STEP model")
