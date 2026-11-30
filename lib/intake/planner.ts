@@ -115,7 +115,10 @@ export function plannerState(thread: readonly Entry[], build: BuildState, deps: 
     part: {
       file: part?.file ?? "", name: part?.name ?? "", seen: seen?.kind === "say" ? seen.text : "", unsure: part?.unsure ?? [],
       sketch: part?.sketch ? sketchWords(part.sketch) : "", proportions: part?.sketch ? sketchProportions(part.sketch) : "",
-      materialRead: part?.materialRead ?? "", sizeRead: part?.shape ? shapeSummary(part.shape, part.holes) : "", stated: statedWords(build.stated, part),
+      // A part with its own 3D model has its size and its walls in the model: the planner is told so, and asks for neither.
+      materialRead: part?.materialRead ?? "", stated: statedWords(build.stated, part),
+      sizeRead: part?.model !== undefined ? `given by the part's own 3D model (${part.model.slice(0, 80)}): its size and walls are in the model and are not asked`
+        : part?.shape ? shapeSummary(part.shape, part.holes) : "",
     },
     processGroups: [...deps.groups], locations: [...deps.locations],
     searchesUsed: build.planner?.searchesUsed ?? 0, sources: build.planner?.sources ?? [], webResearch: deps.webResearch,

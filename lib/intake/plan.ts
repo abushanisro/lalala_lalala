@@ -101,6 +101,11 @@ export interface PlanPart {
   sizeAssumed?: boolean;
   /** Whether the file is a line drawing or a shaded picture of the part, when the reading told: a 3D model is made from a picture only. */
   shows?: "line_drawing" | "shaded_picture";
+  /**
+   * The CAD file (STEP) that is this part's own 3D model, given beside its drawing (pairWithModels). The part is analysed and costed
+   * from it, and the drawing is kept with it as its reference: nothing is built from the drawing's reading, and nothing is generated.
+   */
+  model?: string;
   holes: DrawingHole[];
   /** What the reader could not read clearly, in its own words. */
   unsure: string[];
@@ -239,9 +244,46 @@ export interface IntakePlan {
   assembly?: { file: string; uploadId: string; plan: WrittenAssemblyPlan | null };
 }
 
+/** Whether a part has a model to be costed from: its own (a STEP given with its drawing), or one that can be built from its stated size. */
+export const modelled = (part: Pick<PlanPart, "shape" | "model">): boolean => part.model !== undefined || part.shape != null;
+
+const stemOfFile = (name: string): string => name.replace(/\.[^.]+$/, "");
+/** A name with everything but its letters and figures taken out, in small letters: "Back cover" and "BACK-COVER" are the same name. */
+const nameKey = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+/**
+ * Gives each drawn part the STEP file that is its own 3D model, when the person added one: a drawing and the model of the same part
+ * are one part, not two. A model is a part's own when its file is named as the part, as its part number or as its drawing; and one
+ * drawing and one model that are left over are the 2D and the 3D of one part. Only a STEP file of one part is given (`onePart`): a
+ * zip and an assembly hold several parts and are imported as they are. A file that was given to a part is taken out of the CAD
+ * files, so it is not imported a second time.
+ */
+export function pairWithModels(parts: readonly PlanPart[], cadFiles: readonly string[], onePart: (file: string) => boolean): { parts: PlanPart[]; cadFiles: string[] } {
+  const free = cadFiles.filter(name => /\.(step|stp)$/i.test(name) && onePart(name));
+  const given = new Map<string, string>();
+  const take = (part: PlanPart, model: string): void => { given.set(part.file, model); free.splice(free.indexOf(model), 1); };
+  for (const part of parts) {
+    const names = [part.name, part.partNumber, stemOfFile(part.file)].map(nameKey).filter(name => name.length >= 3);
+    const own = free.find(model => {
+      const named = nameKey(stemOfFile(model));
+      // the same name, or one within the other when both are long enough to be a name and not a chance of letters
+      return named.length >= 3 && names.some(name => name === named || (Math.min(name.length, named.length) >= 5 && (name.includes(named) || named.includes(name))));
+    });
+    if (own !== undefined) take(part, own);
+  }
+  const alone = parts.filter(part => !given.has(part.file));
+  const [left] = free;
+  if (alone.length === 1 && alone[0] && free.length === 1 && left !== undefined) take(alone[0], left);
+  const taken = new Set(given.values());
+  return {
+    parts: parts.map(part => { const model = given.get(part.file); return model === undefined ? part : { ...part, model }; }),
+    cadFiles: cadFiles.filter(name => !taken.has(name)),
+  };
+}
+
 /** Whether a part of the plan will be costed, and if not, why. A part with no size is still created, with its drawing. */
 export function costable(part: PlanPart): { ok: true } | { ok: false; why: string } {
-  if (!part.shape) return { ok: false, why: "The drawing gives no overall size, so no model can be built: the part is created without a cost." };
+  if (!modelled(part)) return { ok: false, why: "The drawing gives no overall size, so no model can be built: the part is created without a cost." };
   if (!part.processGroup) return { ok: false, why: "Choose the process to cost this part." };
   if (!part.grade) return { ok: false, why: "Choose the material grade to cost this part." };
   return { ok: true };
@@ -254,6 +296,6 @@ export function planBlockers(plan: IntakePlan): string[] {
   if (!plan.bomName.trim()) blockers.push("Give the BOM a name.");
   if (plan.parts.length === 0 && plan.cadFiles.length === 0) blockers.push("Nothing to create: no part was read and no CAD file was added.");
   if (plan.parts.some(p => !p.name.trim() || !p.partNumber.trim())) blockers.push("Every part needs a name and a part number.");
-  if (plan.parts.some(p => p.shape && p.processGroup && p.grade) && !plan.location) blockers.push("Choose where the parts are made.");
+  if (plan.parts.some(p => modelled(p) && p.processGroup && p.grade) && !plan.location) blockers.push("Choose where the parts are made.");
   return blockers;
 }

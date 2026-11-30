@@ -33,6 +33,15 @@ describe("nextNeed", () => {
     expect(nextNeed(plan(costable, { location: "India", annualVolume: 10_000, productionLifeYears: 5 }), [])).toBeNull();
   });
 
+  it("asks neither the size nor the wall of a part that has its own 3D model: both are in the model", () => {
+    const own = { model: "Mirror cover.step" };
+    expect(nextNeed(plan([part(own)]), [])).toEqual({ kind: "process", part: "mirror.png" });           // how it is made is still asked
+    expect(nextNeed(plan([part({ ...own, processGroup: "Plastic Molding" })]), [])).toEqual({ kind: "grade", part: "mirror.png" });
+    expect(nextNeed(plan([part({ ...own, processGroup: "Plastic Molding", shape: block })]), [])).toEqual({ kind: "grade", part: "mirror.png" });   // a block read from the drawing is not what is costed
+    expect(nextNeed(plan([part({ ...own, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), [])).toEqual({ kind: "location", part: null });
+    expect(nextNeed(plan([part({ ...own, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })], { location: "India" }), [])).toEqual({ kind: "volume", part: null });
+  });
+
   it("goes on to the production life when the yearly quantity is skipped, and asks neither once the place is skipped: there is then no cost", () => {
     const costable = [part({ processGroup: "Plastic Molding", shape: shell, grade: "ABS, General Purpose" })];
     expect(nextNeed(plan(costable, { location: "India" }), ["volume:"])).toEqual({ kind: "life", part: null });

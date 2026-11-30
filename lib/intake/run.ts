@@ -95,8 +95,9 @@ const isPicture = (name: string): boolean => /\.(png|jpe?g)$/i.test(name);
  * A part whose 3D model can be made from its file: a picture that shows the part itself (a photograph, a render, a shaded view).
  * A line drawing saved as a picture is not one: an image-to-3D model cannot read views and dimensions and makes a lump of them, so
  * such a part is built from what the drawing states, as a PDF drawing is. A picture the reading could not tell is taken as one.
+ * A part that was given its own 3D model (a STEP beside its picture) needs none made.
  */
-export const fromPicture = (part: Pick<PlanPart, "file" | "shows">): boolean => isPicture(part.file) && part.shows !== "line_drawing";
+export const fromPicture = (part: Pick<PlanPart, "file" | "shows" | "model">): boolean => isPicture(part.file) && part.shows !== "line_drawing" && part.model === undefined;
 
 /** Asks for the part's look and goes on at once. Whatever comes of it (no generator set up, the day's looks used, a failure) is left alone. */
 function askForLook(api: IntakeApi, itemId: string): void {
@@ -154,8 +155,13 @@ const blockSize = (shape: DrawingShape): [number, number, number] | null => {
   return [shape.lengthMm, shape.widthMm, shape.heightMm];
 };
 
+/**
+ * `own` is the part's own 3D model, a STEP file the person gave beside its drawing: it is attached as the part's model as it is,
+ * and the part is analysed and costed from it. Nothing is then built from the drawing's reading or from a generated model.
+ */
 async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawing: File | undefined, api: IntakeApi,
-  say: (state: StepState, detail: string) => void, wait: (ms: number) => Promise<void>, stopped: () => boolean, early?: { itemId: string; approved: boolean }): Promise<PartOutcome> {
+  say: (state: StepState, detail: string) => void, wait: (ms: number) => Promise<void>, stopped: () => boolean, early?: { itemId: string; approved: boolean },
+  own?: File): Promise<PartOutcome> {
   let itemId: string | null = early?.itemId ?? null;
   let doing = "creating the part";
   /** Before each step that follows the part's creation: a stop is honoured between steps, never in the middle of one. */
@@ -185,8 +191,14 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     let recipe = true;
     // An approved 3D model is what the part is costed from where it is sound: a solid body, rebuilt as CAD at the stated size.
     const size = part.shape ? blockSize(part.shape) : null;
-    const unfit = early?.approved ? whyNotFromLook(part.shape, part.form) : null;
-    if (early?.approved && part.shape && size && unfit === null && api.lookSolid) {
+    const unfit = early?.approved && !own ? whyNotFromLook(part.shape, part.form) : null;
+    if (own) {
+      // The person's own model of the part: it is the model, as it is. The drawing says what the model cannot (its material, its
+      // notes), and is kept with the part as its reference.
+      model = own;
+      recipe = false;
+      source = `Costed from your 3D model (${own.name})${drawing ? `, with ${drawing.name} kept as its drawing` : ""}.`;
+    } else if (early?.approved && part.shape && size && unfit === null && api.lookSolid) {
       goOn();
       doing = "rebuilding the 3D model as CAD";
       say("running", "Rebuilding your 3D model as CAD");
@@ -222,7 +234,7 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     if (picture || model) {
       goOn();
       doing = "attaching the files";
-      say("running", early ? "Attaching the model" : "Attaching the drawing and the model");
+      say("running", early ? "Attaching the model" : own ? "Attaching the drawing and your 3D model" : "Attaching the drawing and the model");
       const made = itemId;
       await patiently(() => api.uploadFiles(made, { ...(picture ? { file2d: picture } : {}), ...(model ? { file3d: model } : {}) }), wait);
       // The picture is stored with the part: its look is asked for now, so it is made while the part is analysed and costed.
@@ -237,7 +249,7 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     }
     goOn();
     doing = "analysing the model";
-    say("running", `Analysing the model for ${part.processGroup}`);
+    say("running", own ? `Analysing your 3D model for ${part.processGroup}` : `Analysing the model for ${part.processGroup}`);
     const item = itemId, { grade, processGroup } = part;
     await api.setProcessGroup(item, processGroup);          // before the analysis: it extracts the features of the chosen process
     for (let attempt = 1; ; attempt++) {
@@ -270,6 +282,12 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     return { file: part.file, itemId, costed: false, detail };
   }
 }
+
+/** The part's own 3D model among the files, when it was given one and the file's bytes are here (a chat kept from before has only its name). */
+const ownModel = (part: PlanPart, files: ReadonlyMap<string, File>): File | undefined => {
+  const file = part.model !== undefined ? files.get(part.model) : undefined;
+  return file && file.size > 0 ? file : undefined;
+};
 
 /** How often an import is asked after, and for how long, before the chat goes on and leaves its parts to appear in the BOM. */
 const IMPORT_POLL_MS = 3000;
@@ -493,7 +511,7 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
     const title = part.name.trim();
     const itemId = made?.items[part.file];
     parts.push(await createPart(part, plan, bom.id, files.get(part.file), api, (state, detail) => { onEvent({ key: `part:${part.file}`, title, state, detail }); }, wait, stopped,
-      itemId ? { itemId, approved: made.approved.includes(part.file) } : undefined));
+      itemId ? { itemId, approved: made.approved.includes(part.file) } : undefined, ownModel(part, files)));
   }
   let cadImported = 0;
   for (const name of plan.cadFiles) {

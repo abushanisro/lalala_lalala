@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { DrawingReading, PartSketch } from "@/lib/api/drawing-readings";
 import {
-  carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, namedAfter, namelessFile, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, type IntakePlan, type PlanPart, sketchProportions, sketchWords,
+  carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, modelled, namedAfter, namelessFile, pairWithModels, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, type IntakePlan,
+  type PlanPart, sketchProportions, sketchWords,
 } from "@/lib/intake/plan";
 
 const GROUPS = ["Die Casting", "Forging", "Machining", "Plastic Molding", "Sand Casting", "Sheet Metal"];
@@ -58,6 +59,54 @@ describe("the files the picker offers and the box does not take", () => {
       "Not taken: notes.docx, noextension. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP files and zips.",
     ]);
     expect(refusedFiles([])).toEqual([]);
+  });
+});
+
+describe("a drawing and the STEP of the same part", () => {
+  const drawn = (file: string, over: Partial<PlanPart> = {}): PlanPart =>
+    ({ file, name: "Back Cover", partNumber: "BC-01", quantity: 1, materialRead: "ABS", grade: null, processGroup: null, processReason: null, shape: null, holes: [], unsure: [], ...over });
+  const any = () => true;
+
+  it("are one part: the STEP named as the part is its 3D model, and is no longer a file to import", () => {
+    const paired = pairWithModels([drawn("Mave - Device Part Drawing.pdf")], ["Back cover.STEP"], any);
+    expect(paired.parts).toEqual([drawn("Mave - Device Part Drawing.pdf", { model: "Back cover.STEP" })]);
+    expect(paired.cadFiles).toEqual([]);
+  });
+
+  it("gives each model to the part it is named after: by the part's name, its number or its drawing's file, whatever the case and the dashes", () => {
+    const parts = [drawn("p1.pdf", { name: "Front Top Cover", partNumber: "FTC-7" }), drawn("p2.pdf", { name: "Light guide", partNumber: "LG-200" }), drawn("strap button lh.png", { name: "Strap", partNumber: "S-1" })];
+    const paired = pairWithModels(parts, ["LG-200.stp", "Front-Top-Cover_rev2.step", "Strap Button LH.step", "pack.zip", "Bracket.step"], any);
+    expect(paired.parts.map(part => part.model)).toEqual(["Front-Top-Cover_rev2.step", "LG-200.stp", "Strap Button LH.step"]);
+    expect(paired.cadFiles).toEqual(["pack.zip", "Bracket.step"]);                       // a zip, and a model no drawing is of, are imported as they are
+  });
+
+  it("takes one drawing and one model that are left over as the 2D and the 3D of one part, whatever they are called", () => {
+    expect(pairWithModels([drawn("scan.pdf", { name: "Housing", partNumber: "H-9" })], ["export_final.step"], any).parts[0]?.model).toBe("export_final.step");
+    // two drawings and one model named after neither: whose it is cannot be told, so it is given to none
+    const unsure = pairWithModels([drawn("a.pdf", { name: "Housing", partNumber: "H-9" }), drawn("b.pdf", { name: "Lid", partNumber: "L-2" })], ["export_final.step"], any);
+    expect(unsure.parts.every(part => part.model === undefined)).toBe(true);
+    expect(unsure.cadFiles).toEqual(["export_final.step"]);
+    // a name within a name counts only when it is long enough to be a name
+    expect(pairWithModels([drawn("a.pdf", { name: "Lid", partNumber: "L-2" }), drawn("b.pdf", { name: "Cap", partNumber: "C-3" })], ["solid.step", "x.step"], any).cadFiles).toEqual(["solid.step", "x.step"]);
+  });
+
+  it("never gives a zip or an assembly to a drawing: they hold several parts and are imported as they are", () => {
+    const part = drawn("Back cover.pdf");
+    expect(pairWithModels([part], ["Back cover.zip"], any)).toEqual({ parts: [part], cadFiles: ["Back cover.zip"] });
+    expect(pairWithModels([part], ["Back cover.step"], () => false)).toEqual({ parts: [part], cadFiles: ["Back cover.step"] });
+    expect(pairWithModels([], ["Back cover.step"], any)).toEqual({ parts: [], cadFiles: ["Back cover.step"] });
+    expect(pairWithModels([part], [], any)).toEqual({ parts: [part], cadFiles: [] });
+  });
+
+  it("is costed from its model: a part with its own model needs no stated size, only its process and its grade", () => {
+    const own = drawn("Back cover.pdf", { model: "Back cover.STEP" });
+    expect(modelled(own)).toBe(true);
+    expect(modelled(drawn("Back cover.pdf"))).toBe(false);
+    expect(costable(own)).toEqual({ ok: false, why: "Choose the process to cost this part." });
+    expect(costable({ ...own, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })).toEqual({ ok: true });
+    expect(costable(drawn("Back cover.pdf", { processGroup: "Plastic Molding", grade: "ABS, General Purpose" }))).toMatchObject({ ok: false });   // no model at all
+    const plan: IntakePlan = { projectName: "Back cover", bomName: "Parts", location: "", annualVolume: null, batchSize: null, parts: [{ ...own, processGroup: "Plastic Molding", grade: "ABS, General Purpose" }], cadFiles: [] };
+    expect(planBlockers(plan)).toEqual(["Choose where the parts are made."]);
   });
 });
 

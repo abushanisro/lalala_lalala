@@ -602,6 +602,58 @@ describe("a question in the conversation", () => {
 });
 
 
+describe("a drawing sent with the STEP of the same part", () => {
+  beforeEach(() => { intakeDraft.clear(); });
+  const both = () => [file("mirror.png"), file("Car side mirror cover.step")];
+  const says = (start: string) => thread().some(e => e.kind === "say" && e.text.startsWith(start));
+
+  it("is one part with that STEP as its model: it is said, neither its size nor its wall is asked, and the STEP is not imported", async () => {
+    const asked: string[] = [];
+    const { all, created } = deps({ onePartStep: f => { asked.push(f.name); return Promise.resolve(true); } });
+    await startBuild("cost this cover", both(), all);
+    expect(asked).toEqual(["Car side mirror cover.step"]);
+    expect(says("Car side mirror cover.step is the 3D model of Car side mirror cover: the part is analysed and costed from it, and mirror.png is kept with it as its drawing. Nothing is built from the drawing.")).toBe(true);
+    // the photo gives no size and the part is moulded: with no model both would be asked (the test above); here its material is next
+    expect(openQuestion().question.need).toEqual({ kind: "grade", part: "mirror.png" });
+    await answerQuestion(openQuestion().id, { action: "accept", value: "pc abs" }, all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
+    await skipJob(all);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ cadFiles: [], parts: [{ file: "mirror.png", model: "Car side mirror cover.step", processGroup: "Plastic Molding", grade: "PC/ABS Blend", shape: null }] });
+    expect(questions().map(e => e.question.need.kind)).toEqual(["grade", "location", "volume", "life"]);
+  });
+
+  it("asks how the part is made, with the likely answers, when the drawing does not say, and then costs it from the model", async () => {
+    const { all, created } = deps({
+      onePartStep: () => Promise.resolve(true), read: () => Promise.resolve({ ...photo, process: null }),
+      pick: request => Promise.resolve(request.purpose === "process" ? [{ choice: "Plastic Molding", why: "A thin cover with ribs and bosses is moulded." }] : []),
+    });
+    await startBuild("cost this cover", both(), all);
+    // the recommended answer, with the reason for it, is the first one offered
+    expect(openQuestion().question).toMatchObject({ need: { kind: "process", part: "mirror.png" }, pick: "Plastic Molding" });
+    expect(openQuestion().question.options[0]).toMatchObject({ value: "Plastic Molding" });
+    await answerQuestion(openQuestion().id, { action: "accept", value: "Plastic Molding" }, all);
+    expect(openQuestion().question.need.kind).toBe("grade");
+    await answerQuestion(openQuestion().id, { action: "accept", value: "pc abs" }, all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
+    await skipJob(all);
+    expect(created[0]?.parts[0]).toMatchObject({ model: "Car side mirror cover.step", processGroup: "Plastic Molding", grade: "PC/ABS Blend" });
+  });
+
+  it("leaves an assembly's STEP to the import, and a page that cannot tell pairs nothing: the drawing is then built from what it states, as before", async () => {
+    for (const onePartStep of [() => Promise.resolve(false), () => Promise.reject(new Error("unreadable")), undefined]) {
+      intakeDraft.clear();
+      const { all, created } = deps({ onePartStep });
+      await startBuild("cost this cover", both(), all);
+      expect(says("Car side mirror cover.step is the 3D model")).toBe(false);
+      expect(openQuestion().question.need).toEqual({ kind: "size", part: "mirror.png" });
+      await answerQuestion(openQuestion().id, { action: "skip" }, all);
+      expect(created[0]).toMatchObject({ cadFiles: ["Car side mirror cover.step"] });
+      expect(created[0]?.parts[0]).not.toHaveProperty("model");
+    }
+  });
+});
+
 describe("a build of a picture shows the part's 3D model first", () => {
   beforeEach(() => { intakeDraft.clear(); });
 

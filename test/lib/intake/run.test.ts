@@ -284,6 +284,41 @@ describe("stepFile", () => {
 });
 
 
+describe("a part given its own 3D model with its drawing", () => {
+  const own = part("cover.pdf", { name: "Back Cover", model: "Back cover.STEP", shape: null, processGroup: "Plastic Molding", grade: "ABS, General Purpose" });
+
+  it("is one part, costed from that model: nothing is built from the drawing, and the STEP is not imported as a second part", async () => {
+    const s = server();
+    const patches: Record<string, unknown>[] = [];
+    const inner = s.api;
+    s.api = { ...inner, applyScenario: (id, request) => { patches.push(request.scenarioPatch); return inner.applyScenario(id, request); } };
+    const { result, events } = await run(plan({ parts: [own], cadFiles: [] }), s, ["cover.pdf", "Back cover.STEP"]);
+    expect(s.calls.slice(2, 6)).toEqual(["item PN-cover.pdf qty 2 vol 5000 grade ABS, General Purpose", "upload I1 cover.pdf + Back cover.STEP", "group I1 Plastic Molding", "analyse I1"]);
+    expect(s.calls.some(call => call.startsWith("solid") || call.startsWith("import"))).toBe(false);
+    expect(s.calls.at(-1)).toMatch(/^apply I1 India auto ABS, General Purpose/);
+    expect(patches).toEqual([{}]);                                                       // no recipe: the model is the person's own, not one to build again
+    expect(result).toMatchObject({ cadImported: 0, parts: [{ file: "cover.pdf", itemId: "I1", costed: true, detail: "Costed from your 3D model (Back cover.STEP), with cover.pdf kept as its drawing." }] });
+    expect(events.map(e => e.detail)).toContain("Analysing your 3D model for Plastic Molding");
+    expect(fromPicture({ file: "cover.png", shows: "shaded_picture", model: "Back cover.STEP" })).toBe(false);   // it needs no model made of its picture
+  });
+
+  it("is still created, with its drawing and its model, when its process or its grade is not known: it only has no cost yet", async () => {
+    const s = server();
+    const { result } = await run(plan({ parts: [{ ...own, grade: null }], cadFiles: [] }), s, ["cover.pdf", "Back cover.STEP"]);
+    expect(s.calls).toContain("upload I1 cover.pdf + Back cover.STEP");
+    expect(s.calls.some(call => call.startsWith("apply") || call.startsWith("solid"))).toBe(false);
+    expect(result.parts).toEqual([{ file: "cover.pdf", itemId: "I1", costed: false, detail: "Choose the material grade to cost this part." }]);
+  });
+
+  it("is built from what the drawing states when the model's file is not here any more (a chat kept from before has only its name)", async () => {
+    const s = server();
+    const stated = { ...own, shape: { kind: "block", lengthMm: 170, widthMm: 94, heightMm: 48 } as const };
+    await runIntake(plan({ parts: [stated], cadFiles: [] }), new Map([["cover.pdf", file("cover.pdf")], ["Back cover.STEP", new File([], "Back cover.STEP")]]), s.api, () => undefined, () => Promise.resolve());
+    expect(s.calls).toContain("solid PN-cover.pdf");
+    expect(s.calls).toContain("upload I1 cover.pdf + PN-cover.pdf (from drawing).step");
+  });
+});
+
 describe("a conversation that makes the parts first, for their 3D models", () => {
   const SOLID = { fileName: "PN-a.png (from 3D model).step", stepBase64: btoa("ISO-10303-21;"), volumeMm3: 117700, surfaceAreaMm2: 30000, sizeMm: [120, 83.74, 40] as [number, number, number], kept: 1,
     holes: [{ xMm: 0, yMm: 0, diameterMm: 16.8, fromMm: 0, toMm: 40 }, { xMm: 46.8, yMm: 27.2, diameterMm: 7.8, fromMm: 0, toMm: 10 }] };

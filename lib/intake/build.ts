@@ -14,7 +14,7 @@ import {
   type Answer, type Entry,
 } from "./conversation";
 import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
-import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, shapeSummary, sketchProportions, type IntakePlan, type PlanPart } from "./plan";
+import { gradeFor, intakeFileKind, modelled, namedAfter, pairWithModels, planBlockers, planPart, shapeSummary, sketchProportions, type IntakePlan, type PlanPart } from "./plan";
 import { answerPlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
 import { fromPicture, type IntakeEvent, type IntakeResult, type Made, type StepState } from "./run";
 
@@ -58,6 +58,11 @@ export interface BuildDeps {
    * answer) nothing is made first, so a conversation left unfinished leaves no part behind for a model that would never come.
    */
   models?(): Promise<boolean>;
+  /**
+   * Whether a STEP file holds one part and not an assembly of several. A drawing is given the STEP that is its own 3D model only
+   * when the file is one part; absent, no file is given to a drawing and each is imported as it is.
+   */
+  onePartStep?(file: File): Promise<boolean>;
   /** Where a part's 3D model stands. Null when it cannot be read. */
   look?(itemId: string): Promise<LookState | null>;
   /** Asks for a part's 3D model to be made again. */
@@ -176,7 +181,22 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
       step(key, `Could not read ${file.name}`, "failed", messageOf(error));
     }
   }
-  const cadFiles = files.filter(f => intakeFileKind(f.name) === "cad").map(f => f.name);
+  let cadFiles = files.filter(f => intakeFileKind(f.name) === "cad").map(f => f.name);
+  // A drawing and the STEP of the same part are one part: the STEP is its 3D model and the drawing its reference. Without this the
+  // drawing had a block built from its reading and costed, and the real model beside it was imported as a second part with no cost.
+  if (parts.length > 0 && cadFiles.length > 0 && deps.onePartStep) {
+    const single = new Set<string>();
+    for (const file of files.filter(f => /\.(step|stp)$/i.test(f.name))) {
+      if (await deps.onePartStep(file).catch(() => false)) single.add(file.name);
+      if (stops !== mine) return;
+    }
+    const paired = pairWithModels(parts, cadFiles, name => single.has(name));
+    for (const part of paired.parts.filter(p => p.model !== undefined)) {
+      say(`${part.model ?? ""} is the 3D model of ${part.name}: the part is analysed and costed from it, and ${part.file} is kept with it as its drawing. Nothing is built from the drawing.`);
+    }
+    parts.splice(0, parts.length, ...paired.parts);
+    cadFiles = paired.cadFiles;
+  }
   const naming = nameChat(deps.title, note.trim(), told.length > 0 ? told.join(" ") : files.map(f => f.name).join(", "));
   if (parts.length === 0 && cadFiles.length === 0) {
     say("Nothing here can be made into a part, so nothing was created.");
@@ -541,7 +561,7 @@ async function advance(deps: BuildDeps): Promise<void> {
     }
     if (need.kind === "volume" || need.kind === "life") {
       // Asked of the first part that can be costed: what it is says how many are likely made, and for how long.
-      const subject = build.plan.parts.find(p => p.shape && p.processGroup && p.grade);
+      const subject = build.plan.parts.find(p => modelled(p) && p.processGroup && p.grade);
       if (subject) {
         const seen = `${build.reads[subject.file]?.reason ?? ""} Material: ${subject.grade ?? ""}.${build.plan.location ? ` Made in ${build.plan.location}.` : ""}`.trim();
         suggested = need.kind === "volume"
