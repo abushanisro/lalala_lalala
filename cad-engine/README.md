@@ -89,6 +89,31 @@ Convert STEP file to STL and return as base64
 }
 ```
 
+### `POST /convert/parasolid-to-step`
+Convert a Parasolid transmit file to the STEP file every other route reads
+
+The kernel (OpenCascade) has no Parasolid reader. The file is parsed by `parasolid-kit` (its parser only) and each solid body is
+built by the engine itself (`parasolid/solid_builder.py`): one kernel surface per source surface, shared vertices and edges,
+intersection curves found on their two surfaces, rolling-ball fillets laid through the ball's arcs along their spine. The STEP is
+returned only when the checks in `parasolid/convert.py` pass: every face built, one valid closed solid per body, tolerances no
+wider than the source's own (or 0.1 mm), and the STEP read back as the same solid.
+
+**Request:**
+- Content-Type: `multipart/form-data`
+- File field: `file`
+- Supported extensions: `.x_t`, `.x_b`, `.xmt_txt`, `.xmt_bin`
+
+**Response:**
+- Content-Type: `model/step`
+- Header `X-Conversion-Report` (JSON): bodies, faces, volume and area (adaptive integration), the largest tolerance of the result
+  and of the source, how far the built edges stray from their faces, fillets built exactly and approximated, the writing system
+- `422` with `{"code", "message"}` where the file is not converted: `unreadable`, `incomplete`, `assembly`, `not_solid`,
+  `unbuilt`, `not_a_solid`, `too_loose`, `surface_off`, `reread_differs`
+- `501` where this build has no parser
+
+Not read yet: assemblies of placed parts, sheet and wire bodies. A conversion takes 0.2 to 15 s and up to about 550 MB for a
+5 MB file. Real files are not in the repository: run `PARASOLID_SAMPLES=/path pytest test/test_parasolid.py` on your own.
+
 ## Local Development
 
 The engine runs in a Linux container, not natively on the host, and the same

@@ -51,6 +51,7 @@ from shared.exceptions import (
 from shared import telemetry
 from shared.error_reporting import report_failure
 from shared import sldprt_converter
+from parasolid.convert import PARASOLID_EXTENSIONS, ParasolidRefused, ParasolidUnavailable, convert_to_step, looks_like_parasolid
 from shared.drawing_analyzer import router as drawing_router
 from pcb.extraction.board import ExtractionError, extract_board
 from pcb.extraction.render import render_board
@@ -332,6 +333,8 @@ async def health() -> Dict[str, Any]:
             "max_files": config.max_board_files,
             "libraries": {"gerbonara": _package_version("gerbonara"), "openpyxl": _package_version("openpyxl")},
         },
+        # Parasolid transmit files are converted to STEP (POST /convert/parasolid-to-step); "unknown" where this build has no parser.
+        "parasolid": {"extensions": sorted(PARASOLID_EXTENSIONS), "parser": _package_version("parasolid-kit")},
         "performance_targets": {
             "analysis_time_large_files": "< 10 seconds",
             "memory_reduction": "50-80%",
@@ -457,6 +460,71 @@ def convert_step_to_stl(
             status_code=500,
             detail="Internal server error during conversion"
         )
+
+
+def parasolid_refusal(refused: ParasolidRefused) -> HTTPException:
+    """The 422 for a Parasolid file that is not converted: the refusal's own code and sentence."""
+    return HTTPException(status_code=422, detail={"code": refused.code, "message": refused.message})
+
+
+@app.post("/convert/parasolid-to-step")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def convert_parasolid_to_step(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> FileResponse:
+    """
+    Convert a Parasolid transmit file (.x_t text, .x_b binary) to the STEP file every other route reads.
+
+    The kernel has no Parasolid reader: the file is parsed and each solid body is built from the source's own surfaces, curves
+    and topology (parasolid/convert.py). The STEP is returned only when the built solid passes every check there and reads back
+    as the same solid; otherwise 422 with the reason and its code, as a part is costed from what its model measures and a wrong
+    solid is worse than none. The report of what was built goes in the X-Conversion-Report header (JSON).
+
+    A plain `def` holding an analysis slot, like every heavy OpenCascade route.
+    """
+    file_validator: FileValidator = request.app.state.file_validator
+    file_ext, content = read_checked_upload(file, file_validator, PARASOLID_EXTENSIONS)
+    if not looks_like_parasolid(content[:512]):
+        raise HTTPException(status_code=400, detail="File content does not match the Parasolid transmit format. Please upload a valid .x_t or .x_b file.")
+
+    logger.info(f"Received Parasolid conversion request: {file.filename} from {get_remote_address(request)}")
+    source_path = None
+    step_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_source:
+            source_path = temp_source.name
+            temp_source.write(content)
+        step_path = str(Path(source_path).with_suffix(".step"))
+        stem = Path(file.filename or "part").stem
+        try:
+            made = convert_to_step(source_path, step_path, stem)
+        except ParasolidRefused as refused:
+            # The engine's own refusal: its code and its sentence were written for the caller (parasolid/convert.py), no library's text.
+            cleanup_files(source_path, step_path)
+            logger.warning(f"Parasolid conversion refused ({refused.code}): {refused.message}")
+            raise parasolid_refusal(refused)
+        except ParasolidUnavailable:
+            cleanup_files(source_path, step_path)
+            raise HTTPException(status_code=501, detail={"code": "no_reader", "message": "This build of the CAD engine has no Parasolid reader."})
+
+        logger.info(f"Parasolid conversion successful: {file.filename} → STEP ({made.report.get('faces')} faces, {made.report.get('seconds')} s)")
+        background_tasks.add_task(cleanup_files, source_path, step_path)
+        return FileResponse(
+            step_path,
+            media_type="model/step",
+            filename=stem + ".step",
+            headers={"X-Conversion-Report": json.dumps(made.report, separators=(",", ":"))},
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        cleanup_files(source_path, step_path)
+        logger.error(f"Unexpected error in Parasolid conversion: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error during conversion")
 
 
 @app.post("/convert/step-to-stl-base64")

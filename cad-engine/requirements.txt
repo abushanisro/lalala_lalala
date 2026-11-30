@@ -61,3 +61,9 @@ shapely>=2.2.0,<3.0
 # Printed circuit boards (pcb/): Gerber RS-274X and Excellon drill files, and Pick Place / BOM workbooks.
 gerbonara==1.6.3
 openpyxl==3.1.5
+
+
+# Parasolid transmit files (.x_t, .x_b): the parser only (parasolid/convert.py builds the solids with the kernel above). The
+# kernel itself has no Parasolid reader. Pinned to the exact release the conversion was verified with; its wheels are for
+# x86-64 Linux, so on ARM the Dockerfile builds it from its source in a separate stage.
+parasolid-kit==0.4.0
