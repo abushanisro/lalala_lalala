@@ -8,6 +8,7 @@
 // Each conversation is kept as a chat of its own. The tab has one open (the draft below); `intakeChats` is the list of the
 // person's kept chats, to go back to one or start a new one. The build's functions write to the open chat, so a chat is not left
 // while it is busy.
+import { provideAiSubject } from "@/lib/ai/subject";
 import type { IntakeBrief, ProcessFamily } from "@/lib/api/drawing-readings";
 import type { AssemblyContext, PlanSource } from "@/lib/api/intake-plans";
 
@@ -212,6 +213,10 @@ function update(change: (current: IntakeDraft) => IntakeDraft): void {
   }
   for (const listener of listeners) listener();
 }
+
+// What the New page's AI calls are spent on (lib/ai/subject.ts): the chat that is open, and the BOM the build under way has made.
+// A build that has made nothing yet names only its chat; the server gives the chat's calls to the BOM once there is one.
+provideAiSubject(() => ({ chatId: storage?.open ?? null, bomId: draft?.build?.made?.bomId ?? null }));
 
 let lastEntryId = 0;
 /**

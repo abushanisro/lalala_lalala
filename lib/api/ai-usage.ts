@@ -35,8 +35,11 @@ export interface AiAccountModel { model: string; tokens: number; requests: numbe
 export type AiAccount = { configured: false } | {
   configured: true;
   asOf: string | null;
-  /** The calendar month so far (UTC); `limitUsd` is the account's monthly spend limit, null when none is known. */
-  month: { startsAt: string; resetsAt: string; spendUsd: number; limitUsd: number | null };
+  /**
+   * The calendar month so far (UTC); `limitUsd` is the account's monthly spend limit, null when none is known. `budgetUsd` is where
+   * the app stops calling the model until the month ends, a little before that limit; null when there is no budget.
+   */
+  month: { startsAt: string; resetsAt: string; spendUsd: number; limitUsd: number | null; budgetUsd: number | null };
   /** The last seven days. Input tokens are in three parts: not cached, read from the cache, written to it. */
   week: {
     startsAt: string; tokens: number; uncachedInputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number;
@@ -44,7 +47,36 @@ export type AiAccount = { configured: false } | {
   };
 };
 
+/**
+ * What was spent on AI: the model calls, their tokens and their price in US dollars. `tokens` is every token of every kind; the kinds
+ * are given apart because they are priced apart (input read from the prompt cache costs a twentieth of new input, output five times as much).
+ */
+export interface AiSpend {
+  calls: number;
+  tokens: number;
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+/**
+ * GET /ai-usage-projects/:id: what a project has cost in AI, in all and for each BOM AI was spent on (a BOM that is not listed has
+ * cost nothing). Counted: the New page's chat that made the BOM, Copilot and the chat beside a part. Working out a cost is not AI.
+ */
+export interface ProjectAiSpend {
+  projectId: string;
+  /** The moment calls began to be kept one by one: AI spent on a project before it is not in these figures. Null: none kept yet. */
+  countedSince: string | null;
+  project: AiSpend;
+  boms: (AiSpend & { bomId: string })[];
+}
+
 export const aiUsageApi = {
   get: () => apiClient.get<AiUsage>("/ai-usage-totals"),
   account: () => apiClient.get<AiAccount>("/ai-account-totals", { retry: false }),
+  project: (projectId: string) => apiClient.get<ProjectAiSpend>(`/ai-usage-projects/${projectId}`, { retry: false }),
+  /** PUT /ai-usage-chats/:id: the New page's chat has made this BOM, so the chat's AI calls so far were spent on it. */
+  linkChat: (chatId: string, bomId: string) => apiClient.put<{ linkedCalls: number }>(`/ai-usage-chats/${chatId}`, { bomId }, { retry: false }),
 };

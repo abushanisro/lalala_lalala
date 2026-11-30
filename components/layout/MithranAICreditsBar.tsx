@@ -5,7 +5,7 @@ import { useState } from 'react';
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
-  cacheReadShare, featureRows, historyTotals, resetDay, resetsIn, shareLabel, shareUsed, tokenCount, tokenShort, usageLevel, usd, usdLimit, wholePercent,
+  budgetNote, cacheReadShare, featureRows, historyTotals, resetDay, resetsIn, shareLabel, shareUsed, tokenCount, tokenShort, usageLevel, usd, usdLimit, wholePercent,
   type UsageLevel,
 } from '@/lib/ai/usage';
 import { useAiAccount, useAiUsage } from '@/lib/api/hooks/useAiUsage';
@@ -90,6 +90,8 @@ export function MithranAICreditsBar() {
   /** The Claude account's figures, once the server has an Admin API key to read them with. */
   const claude = account?.configured ? account : null;
   const spendShare = claude?.month.limitUsd ? shareUsed(claude.month.spendUsd, claude.month.limitUsd) : null;
+  /** Where the app stops calling the model this month, before the account's own limit does (the backend's monthly budget). */
+  const pausesAt = claude ? budgetNote(claude.month.budgetUsd) : null;
   const cacheShare = claude ? cacheReadShare(claude.week) : null;
   // Cost savings as the dashboard reads them: read only while the panel is open, so the top bar adds no load to every page.
   const analytics = useCostAnalytics({ enabled: expanded });
@@ -180,9 +182,12 @@ export function MithranAICreditsBar() {
             {claude ? (
               <div className={TILE_GRID}>
                 <AccountTile label="Spend this month" value={usd(claude.month.spendUsd)} share={spendShare}
-                  note={claude.month.limitUsd && spendShare !== null
-                    ? `${wholePercent(spendShare)} of ${usdLimit(claude.month.limitUsd)} · resets ${resetDay(claude.month.resetsAt)}`
-                    : `No limit known · resets ${resetDay(claude.month.resetsAt)}`} />
+                  {...(pausesAt ? { title: `The app stops calling the model once this month's spend reaches ${usdLimit(claude.month.budgetUsd ?? 0)}, a little before the account's limit, so nobody is cut off in the middle of a request. It starts again on ${resetDay(claude.month.resetsAt)} (UTC).` } : {})}
+                  note={[
+                    claude.month.limitUsd && spendShare !== null ? `${wholePercent(spendShare)} of ${usdLimit(claude.month.limitUsd)}` : 'No limit known',
+                    ...(pausesAt ? [pausesAt] : []),
+                    `resets ${resetDay(claude.month.resetsAt)}`,
+                  ].join(' · ')} />
                 <AccountTile label="Tokens, 7 days" value={tokenShort(claude.week.tokens)} note={requests(claude.week.requests)} />
                 <AccountTile label="Prompt caching" value={cacheShare === null ? '—' : wholePercent(cacheShare)} note="input read from cache · 7 days" />
                 <AccountTile label="Spend, 7 days" value={usd(claude.week.spendUsd)} note={`${tokenShort(claude.week.outputTokens)} output tokens`} />

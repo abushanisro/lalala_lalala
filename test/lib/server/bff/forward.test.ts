@@ -45,6 +45,8 @@ const browserRequest = (init: { method?: string; body?: string } = {}) =>
       'x-organization-id': 'org-1',
       'x-request-id': 'req-1',
       'x-user-id': 'someone-else',
+      'x-ai-chat-id': 'chat-1',
+      'x-ai-bom-id': 'bom-1',
       'content-type': 'application/json',
     },
   });
@@ -68,6 +70,9 @@ describe('forwardRequest', () => {
     expect(headers.get('cookie')).toBeNull();
     expect(headers.get('x-user-id')).toBeNull();
     expect(headers.get('x-organization-id')).toBe('org-1');
+    // what an AI call is spent on (lib/ai/subject.ts): the API records it with the call
+    expect(headers.get('x-ai-chat-id')).toBe('chat-1');
+    expect(headers.get('x-ai-bom-id')).toBe('bom-1');
     expect(headers.get('x-request-id')).toBe('req-1');
     expect(headers.get('content-type')).toBe('application/json');
   });

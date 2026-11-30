@@ -68,6 +68,7 @@ platform_admin  GET /api/health/db  HealthController.checkDatabase
 public          GET /api/health/live  HealthController.live
 public          GET /api/health/ready  HealthController.ready
 authenticated   GET /api/v1/ai-account-totals  AiAccountController.totals
+org:viewer      GET /api/v1/ai-usage-projects/:projectId  AiUsageProjectsController.project
 org:viewer      GET /api/v1/ai-usage-totals  AiUsageController.summary
 org:admin       GET /api/v1/audit-events  AuditController.list
 authenticated   GET /api/v1/auth/me  AuthController.me
@@ -440,6 +441,7 @@ org:member      POST /api/v1/vendors/equipment  VendorsController.createEquipmen
 org:member      POST /api/v1/vendors/imports  VendorsController.uploadCsv
 org:member      POST /api/v1/vendors/matches  VendorsController.matchForPart
 org:member      POST /api/v1/vendors/services  VendorsController.createService
+org:member      PUT /api/v1/ai-usage-chats/:chatId  AiUsageChatsController.link
 org:member      PUT /api/v1/balloon-diagrams/:diagramId/annotations/:annotationId  ProjectReportsController.updateAnnotation
 org:member      PUT /api/v1/balloon-diagrams/:id  ProjectReportsController.updateBalloonDiagram
 org:member      PUT /api/v1/benchmark-sessions/:id  BenchmarkSessionsController.update

@@ -14,7 +14,7 @@ idempotent and run in numeric order with `npm run db:migrate` (the runner applie
      connection and the database connection, e.g. `emithran-auth,Username-Password-Authentication`) and `BFF_FORWARD_SECRET`
      (`openssl rand -hex 32`; the same value reaches the frontend and the backend).
    - AI: `ANTHROPIC_API_KEY` (unset = AI answers 503); optional `AI_DISABLED`, `AI_USER_DAILY_TOKENS`, `AI_ORG_DAILY_TOKENS`,
-     `AI_GLOBAL_DAILY_TOKENS`, `AI_MAX_CONCURRENT_PER_USER`.
+     `AI_GLOBAL_DAILY_TOKENS`, `AI_MAX_CONCURRENT_PER_USER`, `AI_MONTHLY_BUDGET_USD` (unset = 90% of the account's monthly limit).
    - Optional, defaults shown in the templates: `AUTH_DECISION_CACHE_SECONDS`, `ORG_THROTTLE_LIMIT`, `ORG_THROTTLE_TTL`,
      `ARCHIVE_MAX_EXPANDED_MB`, `HEAVY_WORK_MAX_CONCURRENT`, `HEAVY_WORK_MAX_PER_TENANT`, `FX_RATE_MAX_CHANGE_PERCENT`.
    - `TRUST_PROXY` stays `0` (set in `docker-compose.prod.yml`; never `true`).

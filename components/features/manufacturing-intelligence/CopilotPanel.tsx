@@ -109,6 +109,7 @@ const HTTP_ERROR_TEXT: Record<number, string> = {
 /** The backend's AI budget codes (passed on by the copilot route) and what they mean to the user. */
 const AI_CODE_TEXT: Record<string, string> = {
   AI_BUDGET_EXHAUSTED: "The daily AI allowance is used up. It resets at 00:00 UTC.",
+  AI_MONTH_BUDGET_EXHAUSTED: "This month's AI budget is used up. It starts again on the 1st of next month at 00:00 UTC.",
   AI_TOO_MANY_REQUESTS: "You already have the maximum number of AI requests running. Wait for one to finish.",
   AI_DISABLED: "AI features are switched off by the operator.",
   AI_NOT_CONFIGURED: "The copilot is not configured.",

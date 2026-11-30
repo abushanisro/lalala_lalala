@@ -1,7 +1,7 @@
 import { BadGatewayException } from '@nestjs/common';
 
-import { NO_MODEL, accountRanges, accountTotals, monthlyLimitUsd, usdFromCents, type CostRow, type LimitRow, type UsageRow } from '../../../modules/ai-usage/ai-account';
-import { AiAccountService } from '../../../modules/ai-usage/ai-account.service';
+import { NO_MODEL, accountRanges, accountTotals, monthlyLimitUsd, usdFromCents, type CostRow, type LimitRow, type UsageRow } from './ai-account';
+import { AiAccountService } from './ai-account.service';
 
 import type { ConfigService } from '@nestjs/config';
 
@@ -38,7 +38,7 @@ describe('the periods and the money', () => {
 describe('the figures from the reports', () => {
   it('adds the week up in all and for each model, the dearest first, and keeps the month and its limit', () => {
     const totals = accountTotals({
-      now: NOW, monthSpendUsd: 3.51, asOf: '2026-11-28T08:00:00Z', limitUsd: 20,
+      now: NOW, monthSpendUsd: 3.51, asOf: '2026-11-28T08:00:00Z', limitUsd: 20, budgetUsd: 18,
       weekUsage: [
         usage('claude-sonnet-5-5', 900_000, { uncached: 300_000, read: 500_000, write5m: 40_000, write1h: 10_000, output: 50_000, requests: 120 }),
         usage('claude-opus-5-5', 400_000, { uncached: 350_000, output: 50_000, requests: 30 }),
@@ -47,7 +47,7 @@ describe('the figures from the reports', () => {
       weekCost: [cost('claude-sonnet-5-5', '95.5'), cost('claude-opus-5-5', '210'), cost(null, '1.5')],
     });
     expect(totals.asOf).toBe('2026-11-28T08:00:00Z');
-    expect(totals.month).toEqual({ startsAt: '2026-11-01T00:00:00.000Z', resetsAt: '2026-12-01T00:00:00.000Z', spendUsd: 3.51, limitUsd: 20 });
+    expect(totals.month).toEqual({ startsAt: '2026-11-01T00:00:00.000Z', resetsAt: '2026-12-01T00:00:00.000Z', spendUsd: 3.51, limitUsd: 20, budgetUsd: 18 });
     expect(totals.week).toMatchObject({ startsAt: '2026-11-21T09:00:00.000Z', tokens: 1_300_000, uncachedInputTokens: 650_000, cacheReadTokens: 500_000, cacheWriteTokens: 50_000, outputTokens: 100_000, requests: 150 });
     expect(totals.week.spendUsd).toBeCloseTo(3.07, 6);
     expect(totals.week.models.map(m => m.model)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5', NO_MODEL]);
@@ -55,8 +55,8 @@ describe('the figures from the reports', () => {
   });
 
   it('is zeros for an account with nothing in its reports', () => {
-    expect(accountTotals({ now: NOW, monthSpendUsd: 0, asOf: null, limitUsd: null, weekUsage: [], weekCost: [] })).toMatchObject({
-      asOf: null, month: { spendUsd: 0, limitUsd: null }, week: { tokens: 0, requests: 0, spendUsd: 0, models: [] },
+    expect(accountTotals({ now: NOW, monthSpendUsd: 0, asOf: null, limitUsd: null, budgetUsd: null, weekUsage: [], weekCost: [] })).toMatchObject({
+      asOf: null, month: { spendUsd: 0, limitUsd: null, budgetUsd: null }, week: { tokens: 0, requests: 0, spendUsd: 0, models: [] },
     });
   });
 });
@@ -93,7 +93,7 @@ describe('AiAccountService', () => {
     const calls = answering();
     const account = service({ ANTHROPIC_ADMIN_API_KEY: 'admin-key' }, calls);
     const read = await account.read(NOW);
-    expect(read).toMatchObject({ configured: true, asOf: '2026-11-28T08:00:00Z', month: { spendUsd: 3.51, limitUsd: 20 }, week: { tokens: 900_000, cacheReadTokens: 500_000, requests: 120 } });
+    expect(read).toMatchObject({ configured: true, asOf: '2026-11-28T08:00:00Z', month: { spendUsd: 3.51, limitUsd: 20, budgetUsd: 18 }, week: { tokens: 900_000, cacheReadTokens: 500_000, requests: 120 } });
     expect(calls.cost).toHaveBeenCalledWith({ starting_at: '2026-11-01T00:00:00.000Z' });
     expect(calls.cost).toHaveBeenCalledWith({ starting_at: '2026-11-21T09:00:00.000Z', group_by: ['model'], limit: 1000 });
     expect(calls.usage).toHaveBeenCalledWith({ starting_at: '2026-11-21T09:00:00.000Z', group_by: ['model'], limit: 1000 });
@@ -138,5 +138,53 @@ describe('AiAccountService', () => {
     expect(JSON.stringify((refused as BadGatewayException).getResponse())).toMatch(/Check the Admin API key/);
     await expect(account.read(NOW)).rejects.toBeInstanceOf(BadGatewayException);   // a failure is not kept: it is asked again
     expect(calls.usage).toHaveBeenCalledTimes(2);
+  });
+
+  describe('for the monthly budget', () => {
+    const settled = (): Promise<void> => new Promise(resolve => { setImmediate(resolve); });
+
+    it('gives the last reading at once, and asks for a new one behind it when that is older than five minutes', async () => {
+      const calls = answering();
+      const account = service({ ANTHROPIC_ADMIN_API_KEY: 'admin-key' }, calls);
+      expect(account.latest(NOW)).toBeNull();                       // nothing read yet: asked for, not waited for
+      await settled();
+      expect(account.latest(NOW)).toMatchObject({ asOf: '2026-11-28T08:00:00Z', month: { spendUsd: 3.51, budgetUsd: 18 } });
+      expect(calls.usage).toHaveBeenCalledTimes(1);
+
+      const later = new Date(NOW.getTime() + 6 * 60_000);
+      expect(account.latest(later)).toMatchObject({ month: { spendUsd: 3.51 } });   // the old reading, while the new one is on its way
+      await settled();
+      expect(calls.usage).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not ask again for a minute after a reading that failed, and keeps what it had', async () => {
+      const calls = answering({ usage: jest.fn(() => { throw new Error('reports are down'); }) });
+      const account = service({ ANTHROPIC_ADMIN_API_KEY: 'admin-key' }, calls);
+      expect(account.latest(NOW)).toBeNull();
+      await settled();
+      expect(account.latest(new Date(NOW.getTime() + 30_000))).toBeNull();
+      await settled();
+      expect(calls.usage).toHaveBeenCalledTimes(1);
+      account.latest(new Date(NOW.getTime() + 61_000));
+      await settled();
+      expect(calls.usage).toHaveBeenCalledTimes(2);
+    });
+
+    it('has a budget with no Admin API key: nine tenths of the limit in the settings, or the budget set outright', () => {
+      expect(service({}, answering()).latest(NOW)).toBeNull();
+      expect(service({}, answering()).monthBudgetUsd()).toBeNull();
+      expect(service({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '20' }, answering()).monthBudgetUsd()).toBe(18);
+      expect(service({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '20', AI_MONTHLY_BUDGET_USD: '12.5' }, answering()).monthBudgetUsd()).toBe(12.5);
+      // an empty setting reads as 0: it is "not set", never "no budget"
+      expect(service({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '20', AI_MONTHLY_BUDGET_USD: '' }, answering()).monthBudgetUsd()).toBe(18);
+      expect(service({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '20', AI_MONTHLY_BUDGET_USD: '0' }, answering()).monthBudgetUsd()).toBe(18);
+    });
+
+    it("takes the limit Anthropic reports over the one in the settings, once it has read it", async () => {
+      const account = service({ ANTHROPIC_ADMIN_API_KEY: 'admin-key', ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '100' }, answering());
+      expect(account.monthBudgetUsd()).toBe(90);
+      await account.read(NOW);
+      expect(account.monthBudgetUsd()).toBe(18);
+    });
   });
 });
