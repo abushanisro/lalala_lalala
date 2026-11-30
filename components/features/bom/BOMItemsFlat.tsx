@@ -656,8 +656,9 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
                 </span>
               )}
               <div className="min-w-0">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-[13px] font-medium leading-5 text-foreground" title={item.name}>{marked(item.name)}</span>
+                {/* The whole name, wrapping onto a second line where the column is narrow (the BOM beside the chat): never cut short. */}
+                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+                  <span className="min-w-0 break-words text-[13px] font-medium leading-5 text-foreground" title={item.name}>{marked(item.name)}</span>
                   {getItemTypeBadge(item.itemType)}
                   {hasChildren && (
                     <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
