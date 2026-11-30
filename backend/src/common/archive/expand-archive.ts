@@ -4,7 +4,9 @@
 // Both layers of the shared gate apply (inspect-zip.ts): the whole archive is measured before any entry is inflated (entry count,
 // per-file limit, total budget, overlapping data, unsafe paths, encryption), then each entry is inflated capped at its stated size,
 // which must be honoured exactly. Folders are kept as paths. Entries that are not design files of the pack (a nested archive, macOS
-// resource forks) are listed as skipped, never silently dropped.
+// resource forks) are listed as skipped, never silently dropped. An entry the gate marked `unread` (of a kind the caller does not
+// read, or declared larger than one file may be, where the caller asked for such entries to be left) is never inflated: it is listed
+// under `unread`, for the caller to say in its own words why the file is not among the pack's.
 import { inflateEntry, inspectZip, type ZipLimits } from './inspect-zip';
 
 /** What the caller allows: each domain has its own file sizes (a Gerber is small, a CAD part is not). */
@@ -18,8 +20,15 @@ export interface ArchiveEntry {
   bytes: Buffer;
 }
 
+/** An entry that was never inflated: of a kind the caller does not read ('kind'), or declared larger than one file may be ('size'). */
+export interface UnreadEntry {
+  name: string;
+  path: string;
+  why: 'kind' | 'size';
+}
+
 export type ExpandedArchive =
-  | { ok: true; root: string; entries: ArchiveEntry[]; skipped: { path: string; reason: string }[] }
+  | { ok: true; root: string; entries: ArchiveEntry[]; skipped: { path: string; reason: string }[]; unread: UnreadEntry[] }
   | { ok: false; code: 'archive_unreadable' | 'archive_encrypted' | 'archive_entry_too_large' | 'archive_too_large' | 'archive_empty'; message: string };
 
 /** Why an archive inside the archive is left packed; callers that need to tell the user about it match on this. */
@@ -71,6 +80,7 @@ export function expandArchive(fileName: string, buf: Buffer, limits: ArchiveLimi
   const root = archiveRootName(fileName);
   const entries: ArchiveEntry[] = [];
   const skipped: { path: string; reason: string }[] = [];
+  const unread: UnreadEntry[] = [];
   for (const entry of inspected.entries) {
     if (entry.name.endsWith('/')) continue; // a directory entry: folders come from the file paths
     const segments = entry.name.split('/');
@@ -84,13 +94,18 @@ export function expandArchive(fileName: string, buf: Buffer, limits: ArchiveLimi
       skipped.push({ path, reason: NESTED_ARCHIVE_REASON });
       continue;
     }
+    if (entry.unread) {
+      unread.push({ name, path, why: entry.unread });
+      continue;
+    }
     const inflated = inflateEntry(buf, entry);
     if (!inflated.ok) return unreadable(inflated.message);
     entries.push({ name, path, bytes: inflated.bytes });
   }
-  if (entries.length === 0) {
+  // An archive whose only files are ones the caller does not read is not empty: the caller says what it holds instead.
+  if (entries.length === 0 && unread.length === 0) {
     const nested = skipped.filter((s) => s.reason === NESTED_ARCHIVE_REASON).map((s) => s.path);
     return { ok: false, code: 'archive_empty', message: emptyArchiveMessage(nested) };
   }
-  return { ok: true, root, entries, skipped };
+  return { ok: true, root, entries, skipped, unread };
 }

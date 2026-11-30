@@ -6,6 +6,12 @@
 //! which must be honoured; unsafe paths and encrypted entries are refused. Folders are
 //! kept as paths, and entries that are not design files (a nested archive, macOS resource forks) are listed as skipped, never
 //! silently dropped.
+//!
+//! A caller that reads only some kinds of entry (a CAD pack is read for its STEP files) names them (`Limits::read_suffixes`). An
+//! entry of another kind is never inflated, so what it would expand to is held against no limit, and neither its compression
+//! method nor its encryption matters: a 70 MB drawing beside the parts does not refuse the pack. The same holds, when the caller
+//! asks for it (`Limits::leave_oversized`), for an entry of a kind it reads that is declared larger than one entry may be. Both
+//! are listed under `Expanded::unread`, for the caller to say in its own words why the file is not among the pack's.
 
 #![cfg_attr(
     test,
@@ -25,6 +31,28 @@ pub struct Limits {
     pub max_entries: usize,
     pub max_entry_bytes: u64,
     pub max_total_bytes: u64,
+    /// The endings (lower case, with the dot) of the names of the entries the caller reads; empty: every entry is read. An
+    /// entry of another kind is never inflated and is listed as unread (`Why::Kind`); its place in the archive is still checked.
+    pub read_suffixes: &'static [&'static str],
+    /// An entry the caller reads that is declared larger than one entry may be is left unread (`Why::Size`) and the rest of
+    /// the archive is read; false: the archive is refused.
+    pub leave_oversized: bool,
+}
+
+/// Why an entry was never inflated: of a kind the caller does not read, or declared larger than one entry may be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    Kind,
+    Size,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Unread {
+    /// File name (last path segment).
+    pub name: String,
+    /// `/`-separated path starting with the archive's own name.
+    pub path: String,
+    pub why: Why,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -47,6 +75,8 @@ pub struct Expanded {
     pub root: String,
     pub entries: Vec<Entry>,
     pub skipped: Vec<Skipped>,
+    /// Entries that were never inflated (see `Why`).
+    pub unread: Vec<Unread>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -178,6 +208,8 @@ struct Measured {
     size: u64,
     data_start: usize,
     compressed_size: usize,
+    /// Set on an entry that is never inflated.
+    unread: Option<Why>,
 }
 
 /// Reads the central directory without inflating anything, as `inspect-zip.ts` does: the entry count, each entry's and the
@@ -250,17 +282,32 @@ fn measure(buf: &[u8], limits: Limits) -> Result<Vec<Measured>, Error> {
             return Err(unreadable("ZIP64 archives are not accepted."));
         }
         let size = u64::from(size);
-        if size > limits.max_entry_bytes {
-            return Err(Error::EntryTooLarge(format!(
-                "An entry expands to more than {} MB.",
-                limits.max_entry_bytes / (1024 * 1024)
-            )));
+        // An entry the caller does not read is never inflated: only its place in the archive is checked (below).
+        let lower = raw_name.to_ascii_lowercase();
+        let reads = limits.read_suffixes.is_empty()
+            || lower.ends_with('/')
+            || lower.ends_with('\\')
+            || limits
+                .read_suffixes
+                .iter()
+                .any(|suffix| lower.ends_with(suffix));
+        let mut unread = if reads { None } else { Some(Why::Kind) };
+        if unread.is_none() && size > limits.max_entry_bytes {
+            if !limits.leave_oversized {
+                return Err(Error::EntryTooLarge(format!(
+                    "An entry expands to more than {} MB.",
+                    limits.max_entry_bytes / (1024 * 1024)
+                )));
+            }
+            unread = Some(Why::Size);
         }
-        total = total.saturating_add(size);
-        if total > limits.max_total_bytes {
-            return Err(Error::TooLarge(
-                "Archive expands beyond the allowed size.".to_string(),
-            ));
+        if unread.is_none() {
+            total = total.saturating_add(size);
+            if total > limits.max_total_bytes {
+                return Err(Error::TooLarge(
+                    "Archive expands beyond the allowed size.".to_string(),
+                ));
+            }
         }
 
         // The entry's own bytes: local header, name, extra field and compressed data, all before the central directory.
@@ -288,6 +335,7 @@ fn measure(buf: &[u8], limits: Limits) -> Result<Vec<Measured>, Error> {
             size,
             data_start,
             compressed_size,
+            unread,
         });
     }
 
@@ -317,6 +365,7 @@ pub fn expand(file_name: &str, buf: &[u8], limits: Limits) -> Result<Expanded, E
     let root = root_name(file_name);
     let mut entries = Vec::new();
     let mut skipped = Vec::new();
+    let mut unread = Vec::new();
     for entry in measured {
         let inner = entry.raw_name.replace('\\', "/");
         let inner = inner.trim_start_matches('/');
@@ -343,6 +392,23 @@ pub fn expand(file_name: &str, buf: &[u8], limits: Limits) -> Result<Expanded, E
             });
             continue;
         }
+        // An entry of a kind the caller does not read: never inflated, so its encryption does not matter. An archive inside
+        // the archive keeps its own reason.
+        if entry.unread == Some(Why::Kind) {
+            if is_packed_archive_name(&name) {
+                skipped.push(Skipped {
+                    path,
+                    reason: NESTED_ARCHIVE_REASON,
+                });
+            } else {
+                unread.push(Unread {
+                    name,
+                    path,
+                    why: Why::Kind,
+                });
+            }
+            continue;
+        }
         if entry.flags & 0x1 != 0 {
             return Err(Error::Encrypted(format!(
                 "{inner} is encrypted; upload an unencrypted archive."
@@ -352,6 +418,14 @@ pub fn expand(file_name: &str, buf: &[u8], limits: Limits) -> Result<Expanded, E
             skipped.push(Skipped {
                 path,
                 reason: NESTED_ARCHIVE_REASON,
+            });
+            continue;
+        }
+        if entry.unread == Some(Why::Size) {
+            unread.push(Unread {
+                name,
+                path,
+                why: Why::Size,
             });
             continue;
         }
@@ -380,7 +454,8 @@ pub fn expand(file_name: &str, buf: &[u8], limits: Limits) -> Result<Expanded, E
         }
         entries.push(Entry { name, path, bytes });
     }
-    if entries.is_empty() {
+    // An archive whose only files are ones the caller does not read is not empty: the caller says what it holds instead.
+    if entries.is_empty() && unread.is_empty() {
         let nested: Vec<&str> = skipped
             .iter()
             .filter(|s| s.reason == NESTED_ARCHIVE_REASON)
@@ -392,6 +467,7 @@ pub fn expand(file_name: &str, buf: &[u8], limits: Limits) -> Result<Expanded, E
         root,
         entries,
         skipped,
+        unread,
     })
 }
 
@@ -405,6 +481,14 @@ mod tests {
         max_entries: 5000,
         max_entry_bytes: 25 * 1024 * 1024,
         max_total_bytes: 1024 * 1024 * 1024,
+        read_suffixes: &[],
+        leave_oversized: false,
+    };
+    /// A CAD pack's limits: read for its STEP files only, an oversized one left out.
+    const STEP_ONLY: Limits = Limits {
+        read_suffixes: &[".step", ".stp"],
+        leave_oversized: true,
+        ..LIMITS
     };
     const GERBER: &str = "%FSLAX25Y25*%\n%MOIN*%\nM02*\n";
 
@@ -698,6 +782,135 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_file_the_caller_does_not_read_is_never_inflated_and_is_held_against_nothing() {
+        let bytes = zip(&[
+            E {
+                stated_size: Some(70 * 1024 * 1024),
+                ..e("Frames/back.dxf", "x")
+            },
+            E {
+                deflate: true,
+                ..e("Frames/back.stp", "ISO-10303-21;")
+            },
+            E {
+                encrypted: true,
+                ..e("Frames/BACK.pdf", "pdf")
+            },
+            E {
+                stated_size: Some(26 * 1024 * 1024),
+                ..e("Frames/huge.step", "x")
+            },
+            e("Frames/old.zip", "PK"),
+            e("__MACOSX/Frames/._back.stp", "fork"),
+        ]);
+        // a caller that reads everything refuses the pack for its drawing
+        assert_eq!(
+            code(expand("RFQ.zip", &bytes, LIMITS)),
+            "archive_entry_too_large"
+        );
+        let result = expand("RFQ.zip", &bytes, STEP_ONLY).unwrap();
+        let read: Vec<(&str, &str)> = result
+            .entries
+            .iter()
+            .map(|x| (x.path.as_str(), std::str::from_utf8(&x.bytes).unwrap()))
+            .collect();
+        assert_eq!(read, vec![("RFQ/Frames/back.stp", "ISO-10303-21;")]);
+        let unread: Vec<(&str, &str, Why)> = result
+            .unread
+            .iter()
+            .map(|x| (x.name.as_str(), x.path.as_str(), x.why))
+            .collect();
+        assert_eq!(
+            unread,
+            vec![
+                ("back.dxf", "RFQ/Frames/back.dxf", Why::Kind),
+                ("BACK.pdf", "RFQ/Frames/BACK.pdf", Why::Kind),
+                ("huge.step", "RFQ/Frames/huge.step", Why::Size),
+            ]
+        );
+        // an archive inside the archive and the archiving tool's own files keep their own reasons
+        let skipped: Vec<(&str, &str)> = result
+            .skipped
+            .iter()
+            .map(|x| (x.path.as_str(), x.reason))
+            .collect();
+        assert_eq!(
+            skipped,
+            vec![
+                ("RFQ/Frames/old.zip", NESTED_ARCHIVE_REASON),
+                (
+                    "RFQ/__MACOSX/Frames/._back.stp",
+                    "system metadata written by the archiving tool"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_the_entries_read_count_toward_the_total_and_an_oversized_one_is_refused_unless_left() {
+        let drawings = zip(&[
+            E {
+                stated_size: Some(20 * 1024 * 1024),
+                ..e("a.dxf", "x")
+            },
+            E {
+                stated_size: Some(20 * 1024 * 1024),
+                ..e("b.dxf", "x")
+            },
+            e("p.step", "y"),
+        ]);
+        let tight = Limits {
+            max_total_bytes: 30 * 1024 * 1024,
+            ..STEP_ONLY
+        };
+        assert_eq!(
+            code(expand(
+                "p.zip",
+                &drawings,
+                Limits {
+                    read_suffixes: &[],
+                    ..tight
+                }
+            )),
+            "archive_too_large"
+        );
+        assert_eq!(expand("p.zip", &drawings, tight).unwrap().entries.len(), 1);
+
+        let oversized = zip(&[
+            e("small.step", "y"),
+            E {
+                stated_size: Some(26 * 1024 * 1024),
+                ..e("huge.step", "x")
+            },
+        ]);
+        assert_eq!(
+            code(expand(
+                "p.zip",
+                &oversized,
+                Limits {
+                    leave_oversized: false,
+                    ..STEP_ONLY
+                }
+            )),
+            "archive_entry_too_large"
+        );
+    }
+
+    #[test]
+    fn an_archive_of_files_the_caller_does_not_read_is_not_empty() {
+        let bytes = zip(&[e("a.dxf", "x"), e("b.pdf", "y")]);
+        let result = expand("drawings.zip", &bytes, STEP_ONLY).unwrap();
+        assert!(result.entries.is_empty());
+        assert_eq!(result.unread.len(), 2);
+        assert_eq!(
+            code(expand("folders.zip", &zip(&[e("a/", "")]), STEP_ONLY)),
+            "archive_empty"
+        );
+        // a caller that reads everything has nothing unread
+        assert!(expand("p.zip", &bytes, LIMITS).unwrap().unread.is_empty());
     }
 
     #[test]

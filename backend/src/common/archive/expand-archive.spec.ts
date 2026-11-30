@@ -99,6 +99,46 @@ describe('expandArchive', () => {
   });
 });
 
+describe('expandArchive for a caller that reads only some kinds of file', () => {
+  const STEP_ONLY: ArchiveLimits = { ...LIMITS, readSuffixes: ['.step', '.stp'], oversized: 'leave' };
+
+  it('unpacks the files it reads and lists the others as unread, without inflating them', () => {
+    const result = expandArchive('RFQ.zip', zip([
+      { name: 'Frames/back.dxf', data: 'x', statedSize: 70 * 1024 * 1024 },
+      { name: 'Frames/back.stp', data: 'ISO-10303-21;', deflate: true },
+      { name: 'Frames/BACK.pdf', data: 'pdf' },
+      { name: 'Frames/huge.step', data: 'x', statedSize: 26 * 1024 * 1024 },
+      { name: 'Frames/old.zip', data: 'PK' },
+      { name: '__MACOSX/Frames/._back.stp', data: 'fork' },
+    ]), STEP_ONLY);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.entries.map((e) => [e.path, e.bytes.toString('utf8')])).toEqual([['RFQ/Frames/back.stp', 'ISO-10303-21;']]);
+    expect(result.unread).toEqual([
+      { name: 'back.dxf', path: 'RFQ/Frames/back.dxf', why: 'kind' },
+      { name: 'BACK.pdf', path: 'RFQ/Frames/BACK.pdf', why: 'kind' },
+      { name: 'huge.step', path: 'RFQ/Frames/huge.step', why: 'size' },
+    ]);
+    // an archive inside the archive and the archiving tool's own files keep their own reasons
+    expect(result.skipped).toEqual([
+      { path: 'RFQ/Frames/old.zip', reason: NESTED_ARCHIVE_REASON },
+      { path: 'RFQ/__MACOSX/Frames/._back.stp', reason: 'system metadata written by the archiving tool' },
+    ]);
+  });
+
+  it('an archive that holds only files the caller does not read is not empty: the caller says what it holds', () => {
+    const result = expandArchive('drawings.zip', zip([{ name: 'a.dxf', data: 'x' }, { name: 'b.pdf', data: 'x' }]), STEP_ONLY);
+    expect(result).toMatchObject({ ok: true, entries: [], unread: [{ name: 'a.dxf', why: 'kind' }, { name: 'b.pdf', why: 'kind' }] });
+    expect(expandArchive('folders.zip', zip([{ name: 'a/', data: '' }]), STEP_ONLY)).toMatchObject({ ok: false, code: 'archive_empty' });
+  });
+
+  it('a caller that reads every kind has nothing unread', () => {
+    const result = expandArchive('p.zip', zip([{ name: 'a.dxf', data: 'x' }, { name: 'p.step', data: 'y' }]));
+    expect(result).toMatchObject({ ok: true, unread: [] });
+    if (result.ok) expect(result.entries).toHaveLength(2);
+  });
+});
+
 describe('expandArchive limits are the caller\'s', () => {
   it('lets a CAD caller allow an entry that a Gerber caller would refuse', () => {
     const bytes = zip([{ name: 'big.step', data: GERBER, statedSize: 60 * 1024 * 1024 }]);
