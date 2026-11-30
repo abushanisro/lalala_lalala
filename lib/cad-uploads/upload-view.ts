@@ -37,6 +37,20 @@ export const extensionOf = (fileName: string): string => /\.([^.]+)$/.exec(fileN
 export const nativeCadFormat = (fileName: string): string | null => NATIVE_CAD_FORMATS[extensionOf(fileName)] ?? null;
 export const isPackedArchive = (fileName: string): boolean => PACKED_ARCHIVES.includes(extensionOf(fileName));
 
+/** Whether the import reads the file: a .zip of STEP files, or a STEP file. */
+export const isReadUpload = (fileName: string): boolean => /\.(zip|step|stp)$/i.test(fileName);
+
+/**
+ * What the upload card's file chooser offers: the files the import reads, and the native CAD files and other archives too, so they
+ * are not greyed out in the chooser without a word. Those are refused on the card with the reason (rejectedFileMessage), as a dropped
+ * one is.
+ */
+export const UPLOAD_CARD_ACCEPT: Readonly<Record<string, string[]>> = {
+  'application/zip': ['.zip'],
+  'application/step': ['.step', '.stp'],
+  'application/octet-stream': ['.step', '.stp', ...Object.keys(NATIVE_CAD_FORMATS).map(extension => `.${extension}`), ...PACKED_ARCHIVES.map(extension => `.${extension}`)],
+};
+
 /** Why a file dropped on the upload card is not sent: the same words the server would answer with. */
 export function rejectedFileMessage(file: { name: string; size: number }, maxMb: number): string {
   const extension = /\.[^.]+$/.exec(file.name)?.[0].toLowerCase() ?? '';
