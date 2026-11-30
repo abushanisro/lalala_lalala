@@ -79,6 +79,8 @@ export interface DraftStorage {
   save(draft: Omit<SavedDraft, "savedAt">): void;
   /** The person's kept chats, the newest first. */
   chats(): Promise<ChatSummary[]>;
+  /** A kept chat as it was kept, without opening it. */
+  read?(chat: string): Promise<SavedDraft | null>;
   /** Makes another kept chat the open one, and gives it as it was kept. */
   turnTo(chat: string): Promise<SavedDraft | null>;
   /** Opens a new, empty chat: what the tab had stays kept. */
@@ -301,9 +303,12 @@ export const intakeChats = {
     setChats(ordered(chats.map(c => (c.id === chat ? { ...c, pinned } : c))));
     await storage?.label(chat, { pinned });
   },
-  /** Signing out: nothing of the person's chats stays in this browser. */
+  /** Signing out: nothing of the person's chats stays in this browser. The chats kept with the account stay there. */
   forget: async (): Promise<void> => {
     const kept = storage;
+    // Let go of the storage first: emptying the open chat must not be kept as a change to it (it would empty it in the account too).
+    storage = null;
+    restoring = null;
     update(() => EMPTY);
     setChats([]);
     await kept?.forget();

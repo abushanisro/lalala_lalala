@@ -19,6 +19,7 @@ org:admin       DELETE /api/v1/calculators/:id/formulas/:formulaId  CalculatorsC
 org:member      DELETE /api/v1/child-part-costs/:id  ChildPartCostController.remove
 org:member      DELETE /api/v1/copilot/memory  CopilotController.clearMemory
 org:member      DELETE /api/v1/copilot/memory/preferences  CopilotController.deleteMemoryItem
+org:viewer      DELETE /api/v1/intake-chats/:id  IntakeChatsController.remove
 org:admin       DELETE /api/v1/labour-rates  LHRController.removeAll
 org:admin       DELETE /api/v1/labour-rates/:id  LHRController.remove
 org:admin       DELETE /api/v1/machine-rates  MHRController.removeAll
@@ -145,6 +146,8 @@ org:viewer      GET /api/v1/exchange-rates/effective  FxController.getRate
 org:viewer      GET /api/v1/factories  FxController.listFactories
 org:viewer      GET /api/v1/factory-currencies  FxController.getFactoryCurrency
 org:viewer      GET /api/v1/feature-process-mappings  ManufacturingKnowledgeController.getFeatureProcessMapping
+org:viewer      GET /api/v1/intake-chats  IntakeChatsController.list
+org:viewer      GET /api/v1/intake-chats/:id  IntakeChatsController.get
 org:viewer      GET /api/v1/labour-rates  LHRController.findAll
 org:viewer      GET /api/v1/labour-rates/:id  LHRController.findOne
 org:viewer      GET /api/v1/labour-rates/benchmark  LHRController.getBenchmarkRates
@@ -289,6 +292,7 @@ public          GET /ping  AppController.ping
 org:member      PATCH /api/v1/bom-items/:id/scenario-overrides  BOMItemsController.patchScenarioOverrides
 org:member      PATCH /api/v1/bom-items/:id/thumbnail  BOMItemsController.updateThumbnail
 org:member      PATCH /api/v1/bom-items/reorder  BOMItemsController.updateSortOrder
+org:viewer      PATCH /api/v1/intake-chats/:id  IntakeChatsController.label
 org:admin       PATCH /api/v1/organizations/:id  OrganizationsController.update
 org:admin       PATCH /api/v1/organizations/:id/workspaces/:workspaceId  OrganizationsController.updateWorkspace
 org:member      PATCH /api/v1/production-lots/:id/vendor-assignments/:assignmentId  ProductionPlanningController.updateVendorAssignment
@@ -454,6 +458,7 @@ org:admin       PUT /api/v1/calculators/:id/fields/:fieldId  CalculatorsControll
 org:admin       PUT /api/v1/calculators/:id/formulas/:formulaId  CalculatorsController.updateFormula
 org:member      PUT /api/v1/child-part-costs/:id  ChildPartCostController.update
 org:admin       PUT /api/v1/exchange-rates/:currency  FxController.setExchangeRate
+org:viewer      PUT /api/v1/intake-chats/:id  IntakeChatsController.keep
 org:admin       PUT /api/v1/labour-rates/:id  LHRController.update
 org:admin       PUT /api/v1/machine-rates/:id  MHRController.update
 org:member      PUT /api/v1/packaging-logistics-costs/:id  PackagingLogisticsCostController.update
