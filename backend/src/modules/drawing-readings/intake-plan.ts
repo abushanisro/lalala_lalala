@@ -184,6 +184,18 @@ export function sourceFrom(raw: unknown): PlanSource | null {
   return /^https?:\/\/[^\s]+$/i.test(url) ? { title: title || url, url } : null;
 }
 
+/**
+ * The process groups a plan may name: of those the page sent, the ones that have a cost engine (`costed`,
+ * part-family-process-group.ts costedProcessGroups). The page sends every group of the process catalogue; a group with no engine
+ * was once told to the model as one "the platform can cost", and a part planned with it was created and never costed.
+ */
+export function costedGroupsOf(sent: readonly string[], costed: readonly string[]): string[] {
+  const has = new Set(costed.map(group => group.toLowerCase()));
+  const groups = sent.filter(group => has.has(group.toLowerCase()));
+  if (groups.length === 0) throw new IntakePlanError('None of the process groups sent has a cost engine, so nothing could be planned.');
+  return groups;
+}
+
 /** What the page sent, checked. Throws IntakePlanError when it is not a turn's state. */
 export function planStateFrom(raw: unknown): PlanState {
   if (!isRecord(raw)) throw new IntakePlanError('Send the state of the plan.');

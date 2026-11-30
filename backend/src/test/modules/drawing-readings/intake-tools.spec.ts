@@ -32,6 +32,27 @@ describe('the Master Data tools', () => {
     expect(out.isError).toBeUndefined();
   });
 
+  it('says a process group is not one with materials, and gives none, when the search names a group no material is linked to', async () => {
+    // The search itself drops a filter it cannot apply and answers with every material on record: the model took those for the group's.
+    const materials = {
+      findAll: jest.fn().mockResolvedValue({ total: 1925, processMaterialGroups: [], items: [{ id: 'm1', material: 'Aluminum, ANSI 1050A' }] }),
+      processMaterialGroups: jest.fn().mockResolvedValue([
+        { processGroup: 'Plastic Molding', materialGroup: 'Plastic & Rubber' }, { processGroup: 'Die Casting', materialGroup: 'Die Casting' }, { processGroup: 'Plastic Molding', materialGroup: 'Sheet Plastic' },
+      ]),
+    };
+    const out = await new IntakeToolRunner(services({ materials }), caller).run('search_raw_materials', { search: 'polyurethane', processGroup: 'Vacuum Casting' });
+    expect(out.isError).toBe(true);
+    expect(read(out.content)).toEqual({ error: 'No materials are on record for a process group named "Vacuum Casting", so nothing was searched. Process groups with materials: Die Casting, Plastic Molding.' });
+    expect(out.looked).toBe('Raw Materials: "polyurethane" in Vacuum Casting, not a process group with materials');
+
+    // A group that has materials is searched as before, whatever the search finds.
+    const known = { findAll: jest.fn().mockResolvedValue({ total: 0, processMaterialGroups: ['Plastic & Rubber'], items: [] }), processMaterialGroups: jest.fn() };
+    const found = await new IntakeToolRunner(services({ materials: known }), caller).run('search_raw_materials', { search: 'unobtainium', processGroup: 'Plastic Molding' });
+    expect(found.isError).toBeUndefined();
+    expect(found.looked).toBe('Raw Materials: "unobtainium" in Plastic Molding, 0 records');
+    expect(known.processMaterialGroups).not.toHaveBeenCalled();
+  });
+
   it('gives a machine\'s hour rates with their units, kept to a place and a process group when asked', async () => {
     const rates = { findAll: jest.fn().mockResolvedValue({ total: 1, records: [{ id: 'r1', machineName: 'Toyo TM-180H2', location: 'India', processGroup: 'Plastic Molding', mhrUsdPerHour: 14.2, usdLaborRatePerHr: 3.1, landedMachineCost: 90000, operators: 1 }] }) };
     const out = await new IntakeToolRunner(services({ rates }), caller).run('search_machine_rates', { search: 'toyo', location: 'India', processGroup: 'Plastic Molding' });

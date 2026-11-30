@@ -74,6 +74,16 @@ const messageOf = (error: unknown): string => (error instanceof Error && error.m
 
 const push = (entry: Entry): void => { intakeDraft.setThread(thread => [...thread, entry]); };
 const say = (text: string): void => { push({ kind: "say", id: newId(), text }); };
+/**
+ * Says a line once: not again while it was already said since the person last wrote. For what several steps of one build each find
+ * out by themselves: that the material a drawing states rules a process out is found by the pick of the process, and again by the
+ * pick of the material.
+ */
+export function sayOnce(text: string): void {
+  const thread = intakeDraft.get().thread;
+  const since = thread.slice(thread.map(entry => entry.kind).lastIndexOf("user") + 1);
+  if (!since.some(entry => entry.kind === "say" && entry.text === text)) say(text);
+}
 /** One line of progress, written again in place as its state changes. */
 function step(key: string, title: string, state: StepState, detail: string): void {
   intakeDraft.setThread(thread => (thread.some(e => e.kind === "step" && e.key === key)

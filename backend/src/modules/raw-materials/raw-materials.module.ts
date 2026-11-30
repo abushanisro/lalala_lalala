@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MulterModule } from '@nestjs/platform-express';
+import { ProcessMaterialCompatService } from './process-material-compat.service';
 import { RawMaterialsController } from './raw-materials.controller';
 import { RawMaterialsService } from './raw-materials.service';
 import { RawMaterialCostController } from './controllers/raw-material-cost.controller';
@@ -27,10 +28,12 @@ import { ExchangeRateModule } from '../../common/exchange-rate/exchange-rate.mod
     RawMaterialCostService,
     MaterialStockPricesService,
     RawMaterialEditorService,
+    ProcessMaterialCompatService,
   ],
   exports: [
     RawMaterialsService, 
     RawMaterialCostService,
+    ProcessMaterialCompatService,
   ],
 })
 export class RawMaterialsModule { }

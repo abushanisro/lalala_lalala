@@ -4,17 +4,20 @@ import { ConfigService } from '@nestjs/config';
 
 import { drawingBlock } from './drawing-readings.service';
 import {
-  ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, planCard, planQuestionFrom, planStateFrom, sourceFrom, writtenAssemblyPlanFrom, writtenPlanFrom,
+  ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_PLAN_ROUNDS, costedGroupsOf, MAX_WEB_SEARCHES, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, planCard, planQuestionFrom, planStateFrom, sourceFrom, writtenAssemblyPlanFrom, writtenPlanFrom,
   type PlanErrorCode, type PlanEvent, type PlanSource, type PlanState, type PlanUsage,
 } from './intake-plan';
 import { IntakeToolRunner } from './intake-tools';
 import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
+import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
 import { BOMsService } from '../boms/boms.service';
 import { CalculatorsServiceV2 } from '../calculators/calculators.service';
 import { MHRService } from '../mhr/mhr.service';
 import { ProcessesService } from '../processes/processes.service';
 import { QueryRawMaterialsDto } from '../raw-materials/dto/raw-materials.dto';
+import { planRuledOut, resolveStatedMaterial, type CompatRules } from '../raw-materials/process-material-compat';
+import { ProcessMaterialCompatService } from '../raw-materials/process-material-compat.service';
 import { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import { VendorsService } from '../vendors/vendors.service';
 
@@ -50,6 +53,7 @@ export class IntakePlansService {
     private readonly calculators: CalculatorsServiceV2,
     private readonly boms: BOMsService,
     private readonly items: BOMItemsService,
+    private readonly compat: ProcessMaterialCompatService,
   ) {
     const model = config.get<string>('INTAKE_PLAN_MODEL');
     this.model = model !== undefined && model !== '' ? model : INTAKE_PLAN_MODEL;
@@ -61,6 +65,8 @@ export class IntakePlansService {
     let state: PlanState;
     try {
       state = planStateFrom(typeof rawState === 'string' ? JSON.parse(rawState) : rawState);
+      // Only a group with a cost engine may be planned with, whatever the page listed.
+      state.processGroups = costedGroupsOf(state.processGroups, costedProcessGroups());
     } catch (error) {
       if (error instanceof IntakePlanError || error instanceof SyntaxError) throw new BadRequestException({ code: 'bad_plan_state', message: error instanceof IntakePlanError ? error.message : 'The state of the plan is not JSON.' });
       throw error;
@@ -98,6 +104,9 @@ export class IntakePlansService {
       index === 0 && drawing ? { role: 'user', content: [drawing, { type: 'text', text: message.content }] } : { role: message.role, content: message.content }
     ));
     const usage: PlanUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, iterations: 0 };
+    // Which materials each process group can make, read once in a turn and only when a plan is written.
+    let readRules: Promise<CompatRules> | null = null;
+    const materialRules = (): Promise<CompatRules> => (readRules ??= this.compat.rules(session.caller));
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)]);
     const found: PlanSource[] = [...state.sources];
     let searches = state.searchesUsed, steps = 0;
@@ -177,18 +186,31 @@ export class IntakePlansService {
             if ('refused' in written) { answer({ error: written.refused }, true); continue; }
             const grade = await this.gradeOnRecord(written.plan.part.materialGrade, userId, accessToken);
             if (!grade) { answer({ error: `"${written.plan.part.materialGrade}" is not the name of a Raw Materials record. Search the Raw Materials and give a record's name exactly as it is written.` }, true); continue; }
-            emit({ type: 'plan', plan: { ...written.plan, part: { ...written.plan.part, materialGrade: grade } } });
+            // The process must be one that can make the part's material: by the drawing's own words, and by the grade the plan names.
+            const rules = await materialRules();
+            const drawn = resolveStatedMaterial(state.part.materialRead, rules);
+            const ruledOut = planRuledOut(rules, written.plan.part.processGroup, grade, drawn ? { written: state.part.materialRead, material: drawn } : null, state.processGroups);
+            if (ruledOut) { answer({ error: ruledOut }, true); continue; }
+            emit({ type: 'plan', plan: { ...written.plan, part: { ...written.plan.part, materialGrade: grade.name } } });
             ended = true;
           } else if (call.name === 'write_assembly_plan') {
             const written = writtenAssemblyPlanFrom(call.input, state, found);
             if ('refused' in written) { answer({ error: written.refused }, true); continue; }
             // Every grade the plan names is a Raw Materials record, written as the record writes it.
-            const grades = new Map<string, string | null>();
+            const grades = new Map<string, { name: string; materialClass: string | null } | null>();
             for (const name of new Set([written.plan.fallback.materialGrade, ...written.plan.parts.map(part => part.materialGrade)])) grades.set(name, await this.gradeOnRecord(name, userId, accessToken));
             const unknown = [...grades].filter(([, record]) => record === null).map(([name]) => `"${name}"`);
             if (unknown.length > 0) { answer({ error: `${unknown.join(', ')} ${unknown.length === 1 ? 'is not the name of a Raw Materials record' : 'are not names of Raw Materials records'}. Search the Raw Materials and give each record's name exactly as it is written.` }, true); continue; }
-            const record = (name: string) => grades.get(name) ?? name;
+            const record = (name: string) => grades.get(name)?.name ?? name;
             const { plan } = written;
+            // Each part's process must be one that can make the grade the plan gives it.
+            const rules = await materialRules();
+            const wrong = [{ of: 'fallback', ...plan.fallback }, ...plan.parts.map(part => ({ of: part.key, processGroup: part.processGroup, materialGrade: part.materialGrade }))].flatMap(part => {
+              const grade = grades.get(part.materialGrade);
+              const ruledOut = grade ? planRuledOut(rules, part.processGroup, grade, null, state.processGroups) : null;
+              return ruledOut ? [`${part.of}: ${ruledOut}`] : [];
+            });
+            if (wrong.length > 0) { answer({ error: wrong.slice(0, 6).join(' ') }, true); continue; }
             emit({ type: 'assembly_plan', plan: { ...plan, fallback: { ...plan.fallback, materialGrade: record(plan.fallback.materialGrade) }, parts: plan.parts.map(part => ({ ...part, materialGrade: record(part.materialGrade) })) } });
             ended = true;
           } else {
@@ -219,13 +241,13 @@ export class IntakePlansService {
     }
   }
 
-  /** The grade as the Raw Materials record writes it, when the name is a record's. Null when no record has that name. */
-  private async gradeOnRecord(name: string, userId: string, accessToken: string): Promise<string | null> {
+  /** The grade as the Raw Materials record writes it, with the record's class, when the name is a record's. Null when no record has that name. */
+  private async gradeOnRecord(name: string, userId: string, accessToken: string): Promise<{ name: string; materialClass: string | null } | null> {
     try {
       const list = await this.materials.findAll(Object.assign(new QueryRawMaterialsDto(), { limit: 20, search: name }), userId, accessToken);
       const wanted = name.trim().toLowerCase();
-      const match = (list.items as { material?: unknown }[]).find(item => typeof item.material === 'string' && item.material.trim().toLowerCase() === wanted);
-      return typeof match?.material === 'string' ? match.material : null;
+      const match = (list.items as { material?: unknown; materialClass?: unknown }[]).find(item => typeof item.material === 'string' && item.material.trim().toLowerCase() === wanted);
+      return typeof match?.material === 'string' ? { name: match.material, materialClass: typeof match.materialClass === 'string' ? match.materialClass : null } : null;
     } catch {
       return null;
     }
