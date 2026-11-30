@@ -16821,6 +16821,32 @@
         ]
       }
     },
+    "/api/v1/cad-previews": {
+      "post": {
+        "operationId": "CadPreviewsController_preview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The mesh, model/stl"
+          },
+          "415": {
+            "description": "Not a STEP file"
+          },
+          "422": {
+            "description": "The CAD engine could not read the file"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The 3D mesh (binary STL) of a STEP file, to preview it before anything is created. Nothing is stored.",
+        "tags": [
+          "CAD previews"
+        ]
+      }
+    },
     "/api/v1/cad-uploads": {
       "post": {
         "operationId": "CadUploadsController_create_v1",
