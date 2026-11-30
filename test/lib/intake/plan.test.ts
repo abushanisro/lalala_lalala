@@ -230,9 +230,9 @@ describe("namedAfter", () => {
     expect(performance.now() - start).toBeLessThan(500);
   });
 
-  it("leaves a name the person or the drawing gave", () => {
-    const given = plan("Pump frame brackets", [part("a.png", "MOUNTING BRACKET")]);
-    expect(namedAfter(given, "Pump Bracket")).toEqual(given);
+  it("always names the project after the chat, and leaves a part name the drawing gave", () => {
+    const given = plan("MOUNTING BRACKET", [part("a.png", "MOUNTING BRACKET")]);
+    expect(namedAfter(given, "Pump Bracket")).toEqual({ ...given, projectName: "Pump Bracket" });
   });
 
   it("does not give several nameless parts one name, and does nothing without a title", () => {

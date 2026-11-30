@@ -11,7 +11,7 @@ import { projectsApi } from "@/lib/api/projects";
 import type { IntakeApi } from "./run";
 
 export const intakeApi: IntakeApi = {
-  createProject: name => projectsApi.create({ name }),
+  createProject: (name, description) => projectsApi.create({ name, ...(description ? { description } : {}) }),
   createBom: (projectId, name) => bomApi.create({ name, projectId }),
   createItem: item => createBOMItem({ ...item, itemType: "child_part", unit: "pcs" }),
   buildSolid: body => drawingReadingsApi.solid(body),

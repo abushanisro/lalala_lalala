@@ -90,7 +90,7 @@ describe("a build as a conversation", () => {
 
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({
-      projectName: "i want to build costing", location: "India", annualVolume: 25_000, productionLifeYears: 5,
+      projectName: "Mirror Cover", projectDescription: "i want to build costing", location: "India", annualVolume: 25_000, productionLifeYears: 5,
       parts: [{ name: "Car side mirror cover", processGroup: "Plastic Molding", grade: "PC/ABS Blend", shape: { kind: "shell", lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 2.5 } }],
     });
     expect(kinds().slice(-2)).toEqual(["step", "result"]);
@@ -108,7 +108,7 @@ describe("a build as a conversation", () => {
     await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);
     await skipJob(all);
     expect(kinds().slice(-2)).toEqual(["step", "result"]);
-    expect(created[0]).toMatchObject({ projectName: "MOUNTING BRACKET", location: "USA", annualVolume: null, productionLifeYears: null, parts: [{ grade: "Aluminum, ANSI 6061", processGroup: "Machining" }] });
+    expect(created[0]).toMatchObject({ projectName: "Mirror Cover", location: "USA", annualVolume: null, productionLifeYears: null, parts: [{ grade: "Aluminum, ANSI 6061", processGroup: "Machining" }] });
   });
 
   it("offers the places as they come when no part was made before", async () => {
@@ -187,13 +187,18 @@ describe("a build as a conversation", () => {
     expect(asked.find(request => request.purpose === "size")).toMatchObject({ part: { name: "Gearbox Housing", processGroup: "Machining" } });
   });
 
-  it("names the project by a short first line the person wrote, but not by a question", async () => {
+  it("names the project after the chat's title, never the prompt, and keeps the prompt as its description", async () => {
     const { all } = deps({ title: () => Promise.resolve("Gearbox Housing"), read: () => Promise.resolve({ ...photo, partName: null }) });
-    await startBuild("Pump frame housings", [file("Pasted image 1.png")], all);
-    expect(intakeDraft.get().build?.plan).toMatchObject({ projectName: "Pump frame housings", parts: [{ name: "Gearbox Housing" }] });
+    await startBuild("Maintain the should-cost model for this part", [file("Pasted image 1.png")], all);
+    expect(intakeDraft.get().build?.plan).toMatchObject({ projectName: "Gearbox Housing", projectDescription: "Maintain the should-cost model for this part", parts: [{ name: "Gearbox Housing" }] });
     intakeDraft.clear();
     await startBuild("What would this part cost?", [file("Pasted image 1.png")], all);
     expect(intakeDraft.get().build?.plan.projectName).toBe("Gearbox Housing");
+    // With no title, the part's (or the file's) name stands in, not the prompt.
+    intakeDraft.clear();
+    const untitled = deps({ title: () => Promise.reject(new Error("no AI")) });
+    await startBuild("Pump frame housings", [file("bracket.png")], untitled.all);
+    expect(intakeDraft.get().build?.plan.projectName).not.toBe("Pump frame housings");
   });
 
   it("asks about a nameless part by its file when the chat cannot be named, as before", async () => {
@@ -420,7 +425,7 @@ describe("a build as a conversation", () => {
   it("imports CAD files as they are, with no question", async () => {
     const { all, created } = deps();
     await startBuild("Pump frame", [file("frame.step")], all);
-    expect(created[0]).toMatchObject({ projectName: "Pump frame", bomName: "Imported parts", parts: [], cadFiles: ["frame.step"] });
+    expect(created[0]).toMatchObject({ projectName: "Mirror Cover", projectDescription: "Pump frame", bomName: "Imported parts", parts: [], cadFiles: ["frame.step"] });
   });
 
   it("says why when creating stops", async () => {
@@ -638,7 +643,7 @@ describe("a build of a picture shows the part's 3D model first", () => {
   it("makes the project and the part at once, shows the model as it is made, and waits for the person's word before it asks anything", async () => {
     const { all, calls, asks } = first([MAKING, MAKING, READY]);
     await start(all);
-    expect(calls).toEqual(["begin Pump frame brackets"]);
+    expect(calls).toEqual(["begin Mirror Cover"]);
     expect(asks()).toBe(3);                                                              // asked after until it was ready
     expect(models()).toEqual([{ kind: "model", id: expect.any(Number) as number, itemId: "I1", projectId: "P1", bomId: "B1", file: "bracket.png", name: "MOUNTING BRACKET", state: "ready" }]);
     expect(questions()).toEqual([]);                                                     // nothing is asked before the model
@@ -698,7 +703,7 @@ describe("a build of a picture shows the part's 3D model first", () => {
     await start(all);
     const id = models().at(0)?.id ?? -1;
     await remakeModel(id, all);
-    expect(calls).toEqual(["begin Pump frame brackets", "again I1"]);
+    expect(calls).toEqual(["begin Mirror Cover", "again I1"]);
     expect(models().at(0)?.state).toBe("ready");                                         // the earlier model was not taken for the new one
     expect(questions()).toEqual([]);
     expect(intakeDraft.get().working).toBe(false);
@@ -760,7 +765,7 @@ describe("a build of a picture shows the part's 3D model first", () => {
     intakeDraft.clear();
     const shaded = first([READY], { read: () => Promise.resolve({ ...drawing, shows: "shaded_picture" as const }) });
     await start(shaded.all);
-    expect(shaded.calls).toEqual(["begin Pump frame brackets"]);
+    expect(shaded.calls).toEqual(["begin Mirror Cover"]);
     expect(models().at(0)?.state).toBe("ready");
   });
 
