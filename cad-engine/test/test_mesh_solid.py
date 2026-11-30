@@ -21,7 +21,7 @@ from OCC.Core.TopLoc import TopLoc_Location  # noqa: E402
 from OCC.Core.TopoDS import topods  # noqa: E402
 
 from shared.drawing_solid import step_bytes  # noqa: E402
-from shared.mesh_solid import NotAStack, circle_fit, mesh_volume, read_glb, sized, solid_from_mesh, upright  # noqa: E402
+from shared.mesh_solid import NotAStack, circle_fit, levels_of, mesh_volume, read_glb, section, sized, solid_from_mesh, upright  # noqa: E402
 from shared.part_compare import compare  # noqa: E402
 from shared.solid_measures import measure_solid  # noqa: E402
 
@@ -249,6 +249,33 @@ def test_the_outlines_are_drawn_true_whatever_the_wobble_and_the_triangles(name,
     made = solid_from_mesh(vertices, faces, size)
     assert made["outlines"]["corners"] == 0 and made["outlines"]["curves"] == 0
     assert len(made["holes"]) == (5 if name == "flange_boss" else 0)
+
+
+@pytest.mark.parametrize("seed, deflection", [(2, 0.03), (15, 0.04), (24, 0.05), (1, 0.06), (20, 0.04)])
+def test_a_thin_wall_stays_a_ring_and_a_side_parted_by_a_bump_stays_one_side(seed, deflection):
+    # Each of these lids came back with an outline kept as corners (one variant in nine did, and on the CI processor one of the five
+    # above). In four, cleaning the cut cut through the 2 mm wall, so the wall's ring was open and the hollow gone; in the last, a bump
+    # of the surface parted one straight side into two along the same line, which no corner joins.
+    vertices, faces, _, size = generated("lid", seed=seed, deflection=deflection)
+    made = solid_from_mesh(vertices, faces, size)
+    assert made["outlines"] == {"fillets": 5, "curves": 0, "corners": 0}
+
+
+def test_cleaning_a_cut_never_opens_a_thin_wall():
+    from shapely.geometry import Polygon
+
+    vertices, faces, _, size = generated("lid", seed=2, deflection=0.03)
+    turn, _ = upright(vertices, faces)
+    standing, _, _ = sized(vertices @ turn.T, faces, size)
+    levels = levels_of(standing, faces)
+    height = (levels[1] + levels[2]) / 2                                 # just under the lid's plate, where its inner edge is rounded and the cut ragged
+    as_cut = section(standing, faces, height)
+    cleaned = section(standing, faces, height, thin=0.004 * 180.0)
+    regions = [region for region in getattr(cleaned, "geoms", [cleaned]) if not region.is_empty]
+    assert len(regions) == 1 and len(regions[0].interiors) == 1          # one wall, a ring around the one hollow
+    hollow = Polygon(regions[0].interiors[0])
+    assert hollow.area == pytest.approx(max(Polygon(ring).area for region in getattr(as_cut, "geoms", [as_cut]) for ring in region.interiors), rel=0.02)
+    assert sum(len(region.interiors) for region in getattr(as_cut, "geoms", [as_cut])) > 10      # the pinholes of the ragged cut are cleaned away all the same
 
 
 def test_a_solid_block_with_round_edges_comes_back_almost_as_it_is():
