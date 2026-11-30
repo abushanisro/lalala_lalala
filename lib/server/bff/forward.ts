@@ -39,6 +39,9 @@ const FORWARDED_REQUEST_HEADERS = [
   'range',
   'traceparent',
   'tracestate',
+  // What an AI call is spent on (lib/ai/subject.ts): the New page's chat, and the BOM it has made. Ids of the caller's own things.
+  'x-ai-bom-id',
+  'x-ai-chat-id',
   'x-organization-id',
   'x-request-id',
 ];

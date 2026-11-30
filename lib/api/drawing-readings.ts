@@ -1,3 +1,4 @@
+import { aiSubjectHeaders } from "@/lib/ai/subject";
 import { spendingAi } from "@/lib/ai/usage-events";
 import { apiClient } from "@/lib/api/client";
 
@@ -60,13 +61,14 @@ export type IntakePickRequest =
   | { purpose: "process" | "material" | "volume" | "life"; choices: string[]; part: { name: string; processGroup: string; materialRead: string; seen: string; note: string; size?: string } }
   | { purpose: "answer"; choices: string[]; question: string; said: string };
 
+/** Every call here spends AI, and says what on: the chat of the New page it was sent in, and the BOM that chat has made (lib/ai/subject.ts). */
 export const drawingReadingsApi = {
   /** POST /drawing-readings: one drawing (image or PDF) read by the vision model. Spends the caller's AI budget. */
   read: (file: File, note?: string) => {
     const form = new FormData();
     form.append("file", file);
     if (note?.trim()) form.append("note", note.trim());
-    return spendingAi(apiClient.uploadFiles<DrawingReadingResult>("/drawing-readings", form, { timeout: 240_000 }));   // a dense drawing takes the reader up to three minutes
+    return spendingAi(apiClient.uploadFiles<DrawingReadingResult>("/drawing-readings", form, { timeout: 240_000, headers: aiSubjectHeaders() }));   // a dense drawing takes the reader up to three minutes
   },
   /** POST /intake-answers: one question, about the attached drawing or picture when there is one. Spends the caller's AI budget. */
   ask: (question: string, file?: File, picked: readonly { id: string; name: string }[] = []) => {
@@ -75,15 +77,15 @@ export const drawingReadingsApi = {
     if (file) form.append("file", file);
     // BOMs and parts of the person's own work to compare with: the answer reads them as the person (read_your_work).
     if (picked.length > 0) form.append("picked", JSON.stringify(picked));
-    return spendingAi(apiClient.uploadFiles<IntakeAnswer>("/intake-answers", form, { timeout: 150_000 }));
+    return spendingAi(apiClient.uploadFiles<IntakeAnswer>("/intake-answers", form, { timeout: 150_000, headers: aiSubjectHeaders() }));
   },
   /** POST /intake-picks: up to three likely materials, or the answer the person's words mean (a few when they could mean several); none is a valid answer. Spends the caller's AI budget. */
   pick: (body: IntakePickRequest) =>
-    spendingAi(apiClient.post<{ picks: IntakePick[]; model: string }>("/intake-picks", body, { timeout: 75_000, retry: false })),
+    spendingAi(apiClient.post<{ picks: IntakePick[]; model: string }>("/intake-picks", body, { timeout: 75_000, retry: false, headers: aiSubjectHeaders() })),
   /** POST /intake-briefs: what the person's words state that a cost needs (quantity, life, place, how it is made). Spends the caller's AI budget. */
   brief: (body: { said: string; places: string[] }) =>
-    spendingAi(apiClient.post<{ brief: IntakeBrief; model: string }>("/intake-briefs", body, { timeout: 40_000, retry: false })),
+    spendingAi(apiClient.post<{ brief: IntakeBrief; model: string }>("/intake-briefs", body, { timeout: 40_000, retry: false, headers: aiSubjectHeaders() })),
   /** POST /intake-titles: two words that name a chat, from what was sent and what the drawing shows. Spends the caller's AI budget. */
   title: (body: { said: string; about: string }) =>
-    spendingAi(apiClient.post<{ title: string; model: string }>("/intake-titles", body, { timeout: 40_000, retry: false })),
+    spendingAi(apiClient.post<{ title: string; model: string }>("/intake-titles", body, { timeout: 40_000, retry: false, headers: aiSubjectHeaders() })),
 };

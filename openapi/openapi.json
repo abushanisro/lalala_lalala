@@ -35,6 +35,19 @@
         ],
         "type": "object"
       },
+      "AiUsageChatDto": {
+        "properties": {
+          "bomId": {
+            "description": "The BOM the chat made.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bomId"
+        ],
+        "type": "object"
+      },
       "ApplyCustomRouteDto": {
         "properties": {},
         "type": "object"
@@ -12823,6 +12836,74 @@
           }
         ],
         "summary": "The Anthropic account's spend this month against its limit, and the last seven days' tokens by model, from Anthropic's own reports.",
+        "tags": [
+          "AI usage"
+        ]
+      }
+    },
+    "/api/v1/ai-usage-chats/{chatId}": {
+      "put": {
+        "operationId": "AiUsageChatsController_link_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chatId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiUsageChatDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "404": {
+            "description": "bom_not_found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The chat has made this BOM: the caller's AI calls of the chat that belong to nothing yet belong to it and to its project.",
+        "tags": [
+          "AI usage"
+        ]
+      }
+    },
+    "/api/v1/ai-usage-projects/{projectId}": {
+      "get": {
+        "operationId": "AiUsageProjectsController_project_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "project_not_found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A project's AI calls, tokens and dollars: in all, and for each BOM AI was spent on.",
         "tags": [
           "AI usage"
         ]

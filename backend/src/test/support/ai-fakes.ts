@@ -1,6 +1,7 @@
 import type { ConfigService } from '@nestjs/config';
 import type Anthropic from '@anthropic-ai/sdk';
 
+import { AiAccountService } from '../../common/ai/ai-account.service';
 import { AiBudgetService } from '../../common/ai/ai-budget.service';
 import type { DatabaseService } from '../../common/database/database.service';
 import { fakeClient, type Handler, type Result } from './fake-db-client';
@@ -10,15 +11,18 @@ import { fakeClient, type Handler, type Result } from './fake-db-client';
  * test (AiBudgetService, CopilotService, CopilotMemoryService, VaveAiService) are the real ones.
  */
 
+/** What ai_budget_state answers: today's tokens, and the deployment's dollars this month (all of them, and since a moment). */
 export interface UsageToday {
   user_tokens: number;
   organization_tokens: number;
   global_tokens: number;
+  month_cost_usd?: number;
+  cost_since_usd?: number | null;
 }
 
-/** A database whose ai_usage_today answers `today` (mutable) and whose other rpcs succeed; tables are answered by `tables`. */
+/** A database whose ai_budget_state and ai_usage_today answer `today` (mutable) and whose other rpcs succeed; tables are answered by `tables`. */
 export function fakeAiDatabase(tables: Handler = () => ({ data: null, error: null }), today: UsageToday = { user_tokens: 0, organization_tokens: 0, global_tokens: 0 }) {
-  const rpc = (fn: string): Result => (fn === 'ai_usage_today' ? { data: [today], error: null } : { data: null, error: null });
+  const rpc = (fn: string): Result => (fn === 'ai_budget_state' || fn === 'ai_usage_today' ? { data: [{ month_cost_usd: 0, cost_since_usd: null, ...today }], error: null } : { data: null, error: null });
   const fake = fakeClient(tables, rpc);
   const database = { getUserClient: () => fake.client, getClient: () => fake.client, getPrivilegedClient: () => fake.client } as unknown as DatabaseService;
   return { database, today, ...fake };
@@ -67,9 +71,12 @@ export function fakeAnthropic(turns: ScriptedTurn[]) {
   return { client, requests };
 }
 
-/** A real AiBudgetService over the given database, calling the given (fake) Anthropic client. */
-export function aiBudget(database: DatabaseService, anthropic: unknown, limits: Record<string, unknown> = AI_TEST_LIMITS): AiBudgetService {
-  const service = new AiBudgetService(configOf(limits), database);
+/**
+ * A real AiBudgetService over the given database, calling the given (fake) Anthropic client. Its account service is the real one
+ * too: with no Admin API key in `limits` it reads nothing from Anthropic, and the month's budget comes from the settings alone.
+ */
+export function aiBudget(database: DatabaseService, anthropic: unknown, limits: Record<string, unknown> = AI_TEST_LIMITS, account: AiAccountService = new AiAccountService(configOf(limits))): AiBudgetService {
+  const service = new AiBudgetService(configOf(limits), database, account);
   (service as unknown as { client: unknown }).client = anthropic;
   return service;
 }

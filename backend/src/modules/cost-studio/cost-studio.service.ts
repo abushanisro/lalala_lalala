@@ -65,7 +65,7 @@ export class CostStudioService {
   async prepare(dto: StudioTurnDto, caller: AiCaller): Promise<PreparedTurn> {
     conversationOf(dto);
     const item = await this.bomItems.findOne(dto.bomItemId, caller.userId, caller.accessToken);
-    const session = await this.ai.open(caller, 'copilot_studio');
+    const session = await this.ai.open(caller, 'copilot_studio', { bomItemId: dto.bomItemId });
     return { item, session };
   }
 

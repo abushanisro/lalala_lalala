@@ -1065,7 +1065,7 @@ class ApiClient {
   async uploadFiles<T>(
     endpoint: string,
     formData: FormData,
-    options: { timeout?: number; signal?: AbortSignal; priority?: RequestOptions['priority'] } = {},
+    options: { timeout?: number; signal?: AbortSignal; priority?: RequestOptions['priority']; headers?: Record<string, string> } = {},
   ): Promise<T> {
     const { timeout: customTimeout, signal: customSignal, priority = 'normal' } = options;
     const method = 'POST';
@@ -1075,7 +1075,7 @@ class ApiClient {
     // Initialize metrics tracker
     const tracker = requestMetrics.startRequest(endpoint, method);
 
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { ...options.headers };
 
     // Create abort controller for timeout and cancellation
     const abortController = new AbortController();

@@ -21,8 +21,11 @@ export interface AiAccountModel { model: string; tokens: number; requests: numbe
 export interface AiAccountTotals {
   /** The moment Anthropic's data is complete up to; null when it does not say. */
   asOf: string | null;
-  /** The calendar month so far (UTC). `limitUsd` is the account's monthly spend limit, null when none is known. */
-  month: { startsAt: string; resetsAt: string; spendUsd: number; limitUsd: number | null };
+  /**
+   * The calendar month so far (UTC). `limitUsd` is the account's monthly spend limit, null when none is known. `budgetUsd` is where
+   * the app stops calling the model, before that limit is reached (ai-month-budget.ts); null when there is no budget.
+   */
+  month: { startsAt: string; resetsAt: string; spendUsd: number; limitUsd: number | null; budgetUsd: number | null };
   /** The last seven days, to the hour. Input tokens are in three parts: not cached, read from the cache, written to it. */
   week: {
     startsAt: string; tokens: number; uncachedInputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number;
@@ -60,7 +63,7 @@ export function monthlyLimitUsd(limits: readonly LimitRow[]): number | null {
 
 /** The figures from the reports' rows: the month's spend, and the week's tokens and spend, in all and for each model (dearest first). */
 export function accountTotals(input: {
-  now: Date; monthSpendUsd: number; asOf: string | null; limitUsd: number | null; weekUsage: readonly UsageRow[]; weekCost: readonly CostRow[];
+  now: Date; monthSpendUsd: number; asOf: string | null; limitUsd: number | null; budgetUsd: number | null; weekUsage: readonly UsageRow[]; weekCost: readonly CostRow[];
 }): AiAccountTotals {
   const ranges = accountRanges(input.now);
   const models = new Map<string, AiAccountModel>();
@@ -89,7 +92,7 @@ export function accountTotals(input: {
   }
   return {
     asOf: input.asOf,
-    month: { startsAt: ranges.monthStart, resetsAt: ranges.resetsAt, spendUsd: input.monthSpendUsd, limitUsd: input.limitUsd },
+    month: { startsAt: ranges.monthStart, resetsAt: ranges.resetsAt, spendUsd: input.monthSpendUsd, limitUsd: input.limitUsd, budgetUsd: input.budgetUsd },
     week: { startsAt: ranges.weekStart, ...week, models: [...models.values()].sort((a, b) => b.spendUsd - a.spendUsd || b.tokens - a.tokens || a.model.localeCompare(b.model)) },
   };
 }

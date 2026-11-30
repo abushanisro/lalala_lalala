@@ -155,6 +155,8 @@ services:
       # (models are never called with it), and the Console's monthly spend limit for an account Anthropic reports no limit for.
       ANTHROPIC_ADMIN_API_KEY: ${ANTHROPIC_ADMIN_API_KEY:-}
       ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: ${ANTHROPIC_MONTHLY_SPEND_LIMIT_USD:-}
+      # What the deployment may spend on AI in a month, in USD, before it stops calling the model. Empty: 90% of the limit above.
+      AI_MONTHLY_BUDGET_USD: ${AI_MONTHLY_BUDGET_USD:-}
       # python: this backend analyses uploads with the Python cad-engine. rust: the cad-core service does, and this backend only creates the BOM items.
       CAD_CORE: ${CAD_CORE:-python}
       # Empty: casting analyses stay queued. /run/casting-worker/worker.sock with the sand-casting profile running (casting-worker service below).

@@ -1,3 +1,4 @@
+import { aiSubjectHeaders } from "@/lib/ai/subject";
 import { notifyAiUsage } from "@/lib/ai/usage-events";
 import { sseFrames } from "@/lib/workspace/sse";
 
@@ -84,7 +85,7 @@ export const intakePlansApi = {
     form.append("state", JSON.stringify(state));
     if (file) form.append("file", file);
     try {
-      const response = await fetch(`${BFF_PATH}/intake-plans`, { method: "POST", headers: { Accept: "text/event-stream" }, body: form, signal, credentials: "same-origin" });
+      const response = await fetch(`${BFF_PATH}/intake-plans`, { method: "POST", headers: { Accept: "text/event-stream", ...aiSubjectHeaders() }, body: form, signal, credentials: "same-origin" });
       if (!response.ok || !response.body) {
         const refused = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string }; message?: string } | null;
         throw new PlanTurnError(refused?.error?.message ?? refused?.message ?? REFUSALS[response.status] ?? "The planner could not be reached.", refused?.error?.code);

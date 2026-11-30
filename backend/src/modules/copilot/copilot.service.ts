@@ -76,7 +76,7 @@ export class CopilotService {
       this.memory.load(caller.userId, caller.accessToken).catch((): string[] => []),
     ]);
     // A deep dive or a plan is written out in full, so it gets the larger output backstop.
-    const session = await this.ai.open(caller, dto.mode === 'deep_dive' || dto.mode === 'plan' ? 'copilot_detailed' : 'copilot');
+    const session = await this.ai.open(caller, dto.mode === 'deep_dive' || dto.mode === 'plan' ? 'copilot_detailed' : 'copilot', { bomItemId: dto.bomItemId });
     return { item, preferences, session };
   }
 
