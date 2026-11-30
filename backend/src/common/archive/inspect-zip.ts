@@ -8,6 +8,11 @@
 // must not overlap or repeat another entry's: otherwise many directory records can point at one small deflate stream, and the
 // archive would expand far past what its real size suggests while every declared number still looks reasonable.
 //
+// A caller that reads only some kinds of entry (a CAD pack is read for its STEP files) names them (`readSuffixes`). An entry of
+// another kind is never inflated, so nothing about what it would expand to is held against the archive: a 70 MB drawing beside
+// the parts does not refuse the pack. It is marked `unread`, and inflateEntry refuses it. The same holds, when the caller asks
+// for it (`oversized: 'leave'`), for an entry of a kind it reads that is declared larger than one entry may be.
+//
 // Layer 2, inflateEntry: an entry is inflated with its output capped at the size it declared (already within the caller's limits),
 // and the output must match that size exactly. A size the archive lies about therefore costs at most the declared bytes before it is
 // refused: the cap is the measured number, never something the inflater reads from the stream. verifyZip runs both layers over a
@@ -24,6 +29,17 @@ export interface ZipLimits {
   maxRatio?: number;
   /** Tighter per-entry limits for entries whose path starts with a prefix (an .xlsx's xl/media/ pictures). */
   prefixLimits?: readonly { prefix: string; maxBytes: number }[];
+  /**
+   * The endings (lower case, with the dot) of the names of the entries the caller reads. Omitted: every entry is read. An entry
+   * of another kind is never inflated: what it would expand to is held against no limit, and its compression method and its
+   * encryption do not matter. It comes back marked `unread: 'kind'`; its place in the archive is checked like any entry's.
+   */
+  readSuffixes?: readonly string[];
+  /**
+   * What becomes of an entry the caller reads that is declared larger than one entry may be. 'refuse' (the default): the archive
+   * is refused. 'leave': the entry is never inflated and comes back marked `unread: 'size'`, and the rest of the archive is read.
+   */
+  oversized?: 'refuse' | 'leave';
 }
 
 export interface ZipEntryInfo {
@@ -35,6 +51,8 @@ export interface ZipEntryInfo {
   size: number;
   /** Where the entry's compressed data starts in the buffer. */
   dataStart: number;
+  /** Set on an entry that is never inflated: of a kind the caller does not read, or declared larger than one entry may be. */
+  unread?: 'kind' | 'size';
 }
 
 export type ZipRejection =
@@ -92,6 +110,7 @@ export function inspectZip(buf: Buffer, limits: ZipLimits): ZipInspection {
   const ranges: { start: number; end: number }[] = [];
   let total = 0;
   let compressedTotal = 0;
+  let readCompressed = 0;
   let cursor = dirOffset;
   for (let n = 0; n < count; n++) {
     if (cursor + 46 > dirEnd || buf.readUInt32LE(cursor) !== CENTRAL) return unreadable('Archive central directory is corrupt.');
@@ -112,15 +131,25 @@ export function inspectZip(buf: Buffer, limits: ZipLimits): ZipInspection {
       return reject('archive_zip64', 'ZIP64 archives are not accepted.');
     }
     if (!safePath(name)) return reject('archive_unsafe_path', 'Archive contains an unsafe file path.');
-    if (flags & 0x1) return reject('archive_encrypted', `${name} is encrypted; upload an unencrypted archive.`);
-    if (method !== STORED && method !== DEFLATE) {
-      return reject('archive_unsupported_method', `${name}: compression method ${method} is not supported (stored and deflate are).`);
+    // An entry the caller does not read is never inflated: only its place in the archive is checked (below).
+    const lower = name.toLowerCase();
+    let unread: ZipEntryInfo['unread'] = limits.readSuffixes === undefined || name.endsWith('/') || limits.readSuffixes.some((suffix) => lower.endsWith(suffix)) ? undefined : 'kind';
+    if (unread === undefined) {
+      if (flags & 0x1) return reject('archive_encrypted', `${name} is encrypted; upload an unencrypted archive.`);
+      if (method !== STORED && method !== DEFLATE) {
+        return reject('archive_unsupported_method', `${name}: compression method ${method} is not supported (stored and deflate are).`);
+      }
+      const prefixLimit = limits.prefixLimits?.find((p) => name.startsWith(p.prefix))?.maxBytes ?? Infinity;
+      const entryLimit = Math.min(prefixLimit, limits.maxEntryBytes);
+      if (size > entryLimit) {
+        if (limits.oversized !== 'leave') return reject('archive_entry_too_large', `${name} expands to more than ${megabytes(entryLimit)} MB.`);
+        unread = 'size';
+      }
     }
-    const prefixLimit = limits.prefixLimits?.find((p) => name.startsWith(p.prefix))?.maxBytes ?? Infinity;
-    const entryLimit = Math.min(prefixLimit, limits.maxEntryBytes);
-    if (size > entryLimit) return reject('archive_entry_too_large', `${name} expands to more than ${megabytes(entryLimit)} MB.`);
-    total += size;
-    if (total > limits.maxTotalBytes) return reject('archive_too_large', 'Archive expands beyond the allowed size.');
+    if (unread === undefined) {
+      total += size;
+      if (total > limits.maxTotalBytes) return reject('archive_too_large', 'Archive expands beyond the allowed size.');
+    }
 
     // The entry's own bytes: local header, name, extra field and compressed data, all before the central directory.
     if (localOffset + 30 > dirOffset || buf.readUInt32LE(localOffset) !== LOCAL) return unreadable('An entry\'s local header is missing.');
@@ -129,7 +158,8 @@ export function inspectZip(buf: Buffer, limits: ZipLimits): ZipInspection {
     if (end > dirOffset) return unreadable('An entry\'s data is truncated.');
     ranges.push({ start: localOffset, end });
     compressedTotal += compressedSize;
-    entries.push({ name, flags, method, compressedSize, size, dataStart });
+    if (unread === undefined) readCompressed += compressedSize;
+    entries.push({ name, flags, method, compressedSize, size, dataStart, ...(unread ? { unread } : {}) });
   }
 
   ranges.sort((a, b) => a.start - b.start);
@@ -139,7 +169,8 @@ export function inspectZip(buf: Buffer, limits: ZipLimits): ZipInspection {
   // Follows from the ranges being disjoint and inside the buffer; kept as the explicit statement of the rule.
   if (compressedTotal > buf.length) return reject('archive_overlap', 'Archive entries share or overlap their data.');
 
-  if (limits.maxRatio !== undefined && total > RATIO_FLOOR_BYTES && total / Math.max(compressedTotal, 1) > limits.maxRatio) {
+  // The ratio is of what will be inflated: `total` counts the entries read, so their own compressed bytes are what it is held against.
+  if (limits.maxRatio !== undefined && total > RATIO_FLOOR_BYTES && total / Math.max(readCompressed, 1) > limits.maxRatio) {
     return reject('archive_ratio', 'Archive compression ratio is implausibly high.');
   }
   return { ok: true, entries };
@@ -149,6 +180,7 @@ export type InflatedEntry = { ok: true; bytes: Buffer } | { ok: false; message: 
 
 /** Layer 2: the bytes of one entry inspectZip accepted, never more than it declared, and refused unless exactly that many. */
 export function inflateEntry(buf: Buffer, entry: ZipEntryInfo): InflatedEntry {
+  if (entry.unread) return { ok: false, message: `${entry.name}: is not an entry to inflate.` };
   const data = buf.subarray(entry.dataStart, entry.dataStart + entry.compressedSize);
   let bytes: Buffer;
   if (entry.method === STORED) {
@@ -174,6 +206,7 @@ export function verifyZip(buf: Buffer, limits: ZipLimits): ZipInspection {
   const inspected = inspectZip(buf, limits);
   if (!inspected.ok) return inspected;
   for (const entry of inspected.entries) {
+    if (entry.unread) continue;
     const inflated = inflateEntry(buf, entry);
     if (!inflated.ok) return { ok: false, code: 'archive_size_mismatch', message: inflated.message };
   }

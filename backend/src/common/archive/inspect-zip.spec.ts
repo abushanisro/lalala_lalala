@@ -91,6 +91,63 @@ describe('inspectZip (layer 1: the central directory, nothing inflated)', () => 
   });
 });
 
+describe('inspectZip: an entry the caller does not read is never inflated, so it is held against nothing', () => {
+  const STEP_ONLY: ZipLimits = { ...LIMITS, readSuffixes: ['.step', '.stp'] };
+
+  it('accepts a pack whose drawing is declared larger than one entry may be, and marks the drawing unread', () => {
+    const bytes = zip([{ name: 'Frames/back.dxf', data: 'x', statedSize: 70 * MB }, { name: 'Frames/BACK.STP', data: 'ISO-10303-21;' }]);
+    expect(inspectZip(bytes, LIMITS)).toMatchObject({ ok: false, code: 'archive_entry_too_large', message: 'Frames/back.dxf expands to more than 25 MB.' });
+    const result = inspectZip(bytes, STEP_ONLY);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.entries.map((e) => [e.name, e.unread])).toEqual([['Frames/back.dxf', 'kind'], ['Frames/BACK.STP', undefined]]);
+  });
+
+  it('counts only the entries read toward the total and the ratio', () => {
+    const drawings = zip([0, 1, 2].map((i) => ({ name: `d${i}.dxf`, data: 'x', statedSize: 20 * MB })).concat([{ name: 'p.step', data: 'x', statedSize: 20 * MB }]));
+    expect(inspectZip(drawings, { ...LIMITS, maxRatio: undefined })).toMatchObject({ ok: false, code: 'archive_too_large' });
+    expect(inspectZip(drawings, { ...STEP_ONLY, maxRatio: undefined }).ok).toBe(true);
+    const compressible = zip([{ name: 'zeros.dxf', data: zeros(5 * MB), deflate: true }, { name: 'p.step', data: 'ISO-10303-21;' }]);
+    expect(inspectZip(compressible, LIMITS)).toMatchObject({ ok: false, code: 'archive_ratio' });
+    expect(inspectZip(compressible, STEP_ONLY).ok).toBe(true);
+    // the entries read are still held to the total
+    const parts = zip([0, 1, 2].map((i) => ({ name: `p${i}.step`, data: 'x', statedSize: 20 * MB })));
+    expect(inspectZip(parts, { ...STEP_ONLY, maxRatio: undefined })).toMatchObject({ ok: false, code: 'archive_too_large' });
+  });
+
+  it('does not mind how an unread entry is compressed or that it is encrypted, and still minds for an entry it reads', () => {
+    const bytes = zip([{ name: 'notes.pdf', data: 'x', encrypted: true }, { name: 'big.dwg', data: 'x', method: 9 }, { name: 'p.step', data: 'ISO-10303-21;' }]);
+    expect(inspectZip(bytes, STEP_ONLY).ok).toBe(true);
+    expect(inspectZip(zip([{ name: 'p.step', data: 'x', encrypted: true }]), STEP_ONLY)).toMatchObject({ ok: false, code: 'archive_encrypted' });
+    expect(inspectZip(zip([{ name: 'p.step', data: 'x', method: 9 }]), STEP_ONLY)).toMatchObject({ ok: false, code: 'archive_unsupported_method' });
+  });
+
+  it('still checks the place of an unread entry in the archive: one that shares another entry\'s data refuses the archive', () => {
+    const bytes = zip([{ name: 'p.step', data: 'ISO-10303-21;' }, { name: 'copy.dxf', sharesWith: 0 }]);
+    expect(inspectZip(bytes, STEP_ONLY)).toMatchObject({ ok: false, code: 'archive_overlap' });
+    expect(inspectZip(zip([{ name: '../up.dxf', data: 'x' }, { name: 'p.step', data: 'x' }]), STEP_ONLY)).toMatchObject({ ok: false, code: 'archive_unsafe_path' });
+  });
+
+  it('refuses an oversized entry of a kind it reads, unless the caller asks for it to be left: then it is marked and the rest is read', () => {
+    const bytes = zip([{ name: 'small.step', data: 'ISO-10303-21;' }, { name: 'huge.step', data: 'x', statedSize: 26 * MB }]);
+    expect(inspectZip(bytes, STEP_ONLY)).toMatchObject({ ok: false, code: 'archive_entry_too_large' });
+    const left = inspectZip(bytes, { ...STEP_ONLY, oversized: 'leave' });
+    expect(left.ok).toBe(true);
+    if (!left.ok) return;
+    expect(left.entries.map((e) => [e.name, e.unread])).toEqual([['small.step', undefined], ['huge.step', 'size']]);
+  });
+
+  it('never inflates an entry marked unread, whoever asks', () => {
+    const bytes = zip([{ name: 'back.dxf', data: 'drawing' }, { name: 'p.step', data: 'ISO-10303-21;' }]);
+    const result = inspectZip(bytes, STEP_ONLY);
+    if (!result.ok) throw new Error(result.message);
+    expect(inflateEntry(bytes, result.entries[0])).toEqual({ ok: false, message: 'back.dxf: is not an entry to inflate.' });
+    expect(inflateEntry(bytes, result.entries[1])).toMatchObject({ ok: true });
+    // a lying unread entry costs nothing: verifyZip does not inflate it either
+    expect(verifyZip(zip([{ name: 'lie.dxf', data: 'x', statedSize: 3 }, { name: 'p.step', data: 'ok' }]), STEP_ONLY).ok).toBe(true);
+  });
+});
+
 describe('inflateEntry and verifyZip (layer 2: actual output, capped at the declared size)', () => {
   it('returns exactly the declared bytes', () => {
     const bytes = zip([{ name: 'a.txt', data: 'hello world', deflate: true }]);

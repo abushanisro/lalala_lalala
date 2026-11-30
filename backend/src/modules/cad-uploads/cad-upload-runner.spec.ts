@@ -330,6 +330,40 @@ describe('CadUploadRunner', () => {
     ]);
   });
 
+  it('reads the STEP files of a pack that also holds a drawing far larger than one file may be: the drawing is not unpacked', async () => {
+    engineAnswers(report());
+    const { runner, updates } = setup(row({ file_name: 'RFQ.zip' }));
+    (runner as any).objects.get = async () => zip([
+      { name: 'Frames/backframe.dxf', data: 'x', statedSize: 70 * 1024 * 1024 }, { name: 'Frames/gear.step', data: STEP }, { name: 'Frames/BACKFRAME.pdf', data: 'x' },
+    ]);
+    await runner.tick();
+    expect(last(updates)).toMatchObject({ status: 'done' });
+    expect((last(updates) as { result: { skipped: unknown } }).result.skipped).toEqual([
+      { path: 'Frames/backframe.dxf', reason: 'not a STEP file' },
+      { path: 'Frames/BACKFRAME.pdf', reason: 'not a STEP file' },
+    ]);
+  });
+
+  it('leaves out, by name, a STEP file that expands past what one file may be, and reads the rest of the pack', async () => {
+    engineAnswers(report());
+    const { runner, updates } = setup(row({ file_name: 'pack.zip' }));
+    (runner as any).objects.get = async () => zip([{ name: 'a/gear.step', data: STEP }, { name: 'a/whole machine.step', data: 'x', statedSize: 60 * 1024 * 1024 }]);
+    await runner.tick();
+    expect(last(updates)).toMatchObject({ status: 'done' });
+    expect((last(updates) as { result: { skipped: unknown } }).result.skipped).toEqual([
+      { path: 'a/whole machine.step', reason: 'expands to more than 50 MB, the most one file of a pack may be: not read' },
+    ]);
+  });
+
+  it('fails a pack whose only STEP files are too large with their name, not with "no STEP files"', async () => {
+    const { runner, updates } = setup(row({ file_name: 'pack.zip' }));
+    (runner as any).objects.get = async () => zip([
+      { name: 'a/one.step', data: 'x', statedSize: 60 * 1024 * 1024 }, { name: 'a/two.stp', data: 'x', statedSize: 70 * 1024 * 1024 }, { name: 'a/notes.pdf', data: 'x' },
+    ]);
+    await runner.tick();
+    expect(last(updates)).toMatchObject({ status: 'failed', error_code: 'archive_entry_too_large', error_detail: 'a/one.step expands to more than 50 MB, and so does 1 more STEP file.' });
+  });
+
   it('says what a zip with no STEP file does hold, including an archive inside it that is not unpacked', async () => {
     const original = Buffer.from('x');
     const { runner, updates } = setup(row({ file_name: 'pack.zip' }));

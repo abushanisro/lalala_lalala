@@ -124,6 +124,48 @@ fn step_files(
             not_step.push(inner);
         }
     }
+    // What was never unpacked: files of another kind (a drawing, a native CAD file), and STEP files larger than one file may be.
+    // The same words as the backend's runner (cad-upload-runner.ts `stepFiles`).
+    let megabytes = limits.max_entry_bytes / (1024 * 1024);
+    let mut too_large: Vec<String> = Vec::new();
+    for left in expanded.unread {
+        let inner = left
+            .path
+            .get(expanded.root.len() + 1..)
+            .unwrap_or(&left.path)
+            .to_string();
+        match left.why {
+            archive::Why::Size => {
+                skipped.push(Skip {
+                    path: inner.clone(),
+                    reason: format!(
+                        "expands to more than {megabytes} MB, the most one file of a pack may be: not read"
+                    ),
+                });
+                too_large.push(inner);
+            }
+            archive::Why::Kind => {
+                skipped.push(Skip {
+                    path: inner.clone(),
+                    reason: skip_reason(&left.name),
+                });
+                not_step.push(inner);
+            }
+        }
+    }
+    if files.is_empty()
+        && let Some(first) = too_large.first()
+    {
+        let more = match too_large.len() {
+            1 => String::new(),
+            2 => ", and so does 1 more STEP file".to_string(),
+            n => format!(", and so do {} more STEP files", n - 1),
+        };
+        return Err(Failure::permanent(
+            "archive_entry_too_large",
+            format!("{first} expands to more than {megabytes} MB{more}."),
+        ));
+    }
     if files.is_empty() {
         let others: Vec<&str> = not_step.iter().map(String::as_str).collect();
         let nested: Vec<&str> = nested.iter().map(String::as_str).collect();
@@ -521,6 +563,8 @@ mod tests {
                 max_entries: 100,
                 max_entry_bytes: 1 << 20,
                 max_total_bytes: 8 << 20,
+                read_suffixes: &[".step", ".stp"],
+                leave_oversized: true,
             },
         }
     }
@@ -654,6 +698,74 @@ mod tests {
         assert_eq!(value["report"]["parts"][0]["file"], "sub/plate.step");
         assert_eq!(value["skipped"][0]["path"], "readme.txt");
         assert_eq!(value["skipped"][0]["reason"], "not a STEP file");
+    }
+
+    #[tokio::test]
+    async fn a_drawing_larger_than_one_file_may_be_is_not_unpacked_and_does_not_fail_the_pack() {
+        let dir = tempfile::tempdir().unwrap();
+        // The test limits allow 1 MB a file: the drawing is 2 MB, and is never read.
+        let drawing = vec![b'0'; 2 << 20];
+        let zipped = zip(&[
+            ("sub/frame.dxf", &drawing),
+            ("sub/plate.step", b"STEP"),
+            ("sub/FRAME.pdf", b"pdf"),
+        ]);
+        let backend = fake("RFQ.zip", 1, &zipped);
+        assert!(
+            run_once(&backend, &config(worker(dir.path(), &writes(ONE_PART))))
+                .await
+                .unwrap()
+        );
+        let (_, value) = backend.analysed.borrow().clone().unwrap();
+        assert_eq!(value["report"]["parts"][0]["file"], "sub/plate.step");
+        assert_eq!(value["skipped"][0]["path"], "sub/frame.dxf");
+        assert_eq!(value["skipped"][0]["reason"], "not a STEP file");
+        assert_eq!(value["skipped"][1]["path"], "sub/FRAME.pdf");
+    }
+
+    #[tokio::test]
+    async fn a_step_file_too_large_is_left_out_by_name_and_the_rest_of_the_pack_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let machine = vec![b'0'; 2 << 20];
+        let zipped = zip(&[
+            ("a/plate.step", b"STEP"),
+            ("a/whole machine.step", &machine),
+        ]);
+        let backend = fake("Pack.zip", 1, &zipped);
+        assert!(
+            run_once(&backend, &config(worker(dir.path(), &writes(ONE_PART))))
+                .await
+                .unwrap()
+        );
+        let (_, value) = backend.analysed.borrow().clone().unwrap();
+        assert_eq!(value["skipped"][0]["path"], "a/whole machine.step");
+        assert_eq!(
+            value["skipped"][0]["reason"],
+            "expands to more than 1 MB, the most one file of a pack may be: not read"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pack_whose_only_step_files_are_too_large_fails_with_their_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = vec![b'0'; 2 << 20];
+        let zipped = zip(&[
+            ("a/one.step", &big),
+            ("a/two.stp", &big),
+            ("a/notes.pdf", b"x"),
+        ]);
+        let backend = fake("Pack.zip", 1, &zipped);
+        assert!(
+            run_once(&backend, &config(worker(dir.path(), "exit 0")))
+                .await
+                .unwrap()
+        );
+        let failed = backend.failed.borrow().clone().unwrap();
+        assert_eq!(failed.2, "archive_entry_too_large");
+        assert_eq!(
+            failed.3,
+            "a/one.step expands to more than 1 MB, and so does 1 more STEP file."
+        );
     }
 
     #[tokio::test]

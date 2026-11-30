@@ -34,6 +34,13 @@ const MATERIALIZE_STALE_SECONDS = 900;
 const ENGINE_TIMEOUT_MS = 600_000;
 // A zip is unpacked in a heavy-work worker; what it may expand to is the one archive budget (ARCHIVE_MAX_EXPANDED_MB).
 const CAD_ARCHIVE_LIMITS: ArchiveLimits = { maxEntries: 10_000, maxEntryBytes: MAX_CAD_FILE_BYTES, maxTotalBytes: RESOURCE_LIMITS.archiveMaxExpandedBytes };
+/**
+ * An uploaded pack is read for its STEP files only. Nothing else in it is unpacked, so a drawing of any size beside the parts (a
+ * 70 MB DXF) costs nothing and is listed as left out; and a STEP file that expands past what one file may be is left out by name,
+ * with the rest of the pack read. Before, either refused the whole pack.
+ */
+const CAD_PACK_LIMITS: ArchiveLimits = { ...CAD_ARCHIVE_LIMITS, readSuffixes: ['.step', '.stp'], oversized: 'leave' };
+const tooLargeToRead = `expands to more than ${Math.round(MAX_CAD_FILE_BYTES / 1024 / 1024)} MB, the most one file of a pack may be: not read`;
 
 /** The entry name the engine gives a part in /assembly/parts (cad-engine shared/assembly_report.py part_file_name). */
 /** One created BOM item and the part it is (`definition`, the report's part id; null for an assembly): how a plan's choice per part finds its item. */
@@ -384,7 +391,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
    */
   private async expand(fileName: string, bytes: Buffer): Promise<ExpandedArchive> {
     try {
-      return await expandArchiveInWorker(fileName, bytes, CAD_ARCHIVE_LIMITS);
+      return await expandArchiveInWorker(fileName, bytes, CAD_PACK_LIMITS);
     } catch (error) {
       if (error instanceof PayloadTooLargeException) throw new PermanentFailure('archive_too_large', error.message);
       throw error;
@@ -406,6 +413,22 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
         skipped.push({ path: inner, reason: skipReason(entry.name) });
         notStep.push(inner);
       }
+    }
+    // What was never unpacked: files of another kind (a drawing, a native CAD file), and STEP files larger than one file may be.
+    const tooLarge: string[] = [];
+    for (const left of archive.unread) {
+      const inner = left.path.slice(archive.root.length + 1);
+      if (left.why === 'size') {
+        skipped.push({ path: inner, reason: tooLargeToRead });
+        tooLarge.push(inner);
+      } else {
+        skipped.push({ path: inner, reason: skipReason(left.name) });
+        notStep.push(inner);
+      }
+    }
+    if (files.length === 0 && tooLarge.length > 0) {
+      const more = tooLarge.length > 1 ? `, and so ${tooLarge.length === 2 ? 'does 1 more STEP file' : `do ${tooLarge.length - 1} more STEP files`}` : '';
+      throw new PermanentFailure('archive_entry_too_large', `${tooLarge[0]} expands to more than ${Math.round(MAX_CAD_FILE_BYTES / 1024 / 1024)} MB${more}.`);
     }
     if (files.length === 0) {
       const nested = archive.skipped.filter((s) => s.reason === NESTED_ARCHIVE_REASON).map((s) => s.path);
