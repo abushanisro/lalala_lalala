@@ -126,6 +126,10 @@ describe("the chat beside a part", () => {
     expect(of("say").at(-1)?.text).toBe("The AI allowance for today is used up.");
     expect(of("step")[0]).toMatchObject({ state: "failed", detail: "Stopped" });
     intakeDraft.clear();
+    const cut = deps([[{ type: "text", delta: "The piece cost is made of" }, { type: "error", code: "cut_short" }]]);
+    await sendToAgent("what is it made of?", part, cut.all);
+    expect(of("say").at(-1)?.text).toMatch(/^The answer ran out of room, so what is written above is not whole\./);
+    intakeDraft.clear();
     const refused = deps([], { turn: () => Promise.reject(new Error("You may not change this part.")) });
     await sendToAgent("make it 5", part, refused.all);
     expect(of("say").at(-1)?.text).toBe("You may not change this part.");

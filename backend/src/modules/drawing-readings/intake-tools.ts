@@ -1,9 +1,10 @@
 import { HttpException } from '@nestjs/common';
 
+import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
 import { QueryCalculatorDto } from '../calculators/dto/calculator.dto';
 import { fitToBudget } from '../copilot/copilot.tools';
 import { QueryMHRDto } from '../mhr/dto/mhr.dto';
-import { QueryProcessesDto } from '../processes/dto/processes.dto';
+import { catalogueEntries, searchCatalogue } from '../processes/process-catalogue-search';
 import { QueryRawMaterialsDto } from '../raw-materials/dto/raw-materials.dto';
 import { QueryVendorsDto } from '../vendors/dto/vendor.dto';
 
@@ -57,8 +58,8 @@ export const INTAKE_TOOLS: Anthropic.Tool[] = [
   {
     name: 'list_processes',
     description:
-      'Process of this organization\'s Master Data: manufacturing processes with their category and description. Use for any question about which processes the platform knows or how one is named. Search by name ("molding", "turning"), or give a `category` to keep to it.',
-    input_schema: object({ search, category: { type: 'string', description: 'A process category, to keep to its processes.' }, limit }),
+      'Process of this organization\'s Master Data: the process catalogue, every process with its process group and whether it is modelled (a calculator works out its time or cost). Use for any question about which processes the platform knows, what one is called here, or whether a process someone names exists. Search by words ("molding", "vacuum casting"); a process must hold every word. When none does, the answer says so and what each word is in by itself: read that note before you say a process is or is not there. Give a `processGroup` to keep to one group; with no words its processes are listed.',
+    input_schema: object({ search, processGroup: { type: 'string', description: 'A process group, to keep to its processes.' }, limit }),
   },
   {
     name: 'search_calculators',
@@ -100,7 +101,6 @@ const found = (shown: number, total: number): string => (total > shown ? `${show
 const MATERIAL = ['id', 'material', 'materialGrade', 'materialGroup', 'materialClass', 'materialType', 'densityKgM3', 'cost', 'currency', 'costUsa', 'costIndia', 'costChina', 'costGermany', 'costMexico', 'scrapFactor'];
 const MACHINE = ['id', 'machineName', 'machineDescription', 'location', 'processGroup', 'machineClass', 'mhrUsdPerHour', 'usdLaborRatePerHr', 'usdLhrTotal', 'operators', 'setupTimeHr', 'powerKwhPerHour', 'currency'];
 const VENDOR = ['id', 'name', 'supplier_code', 'city', 'state', 'country', 'vendor_type', 'status', 'process', 'industries', 'certifications'];
-const PROCESS = ['id', 'processName', 'processCategory', 'description', 'machineType'];
 const CALCULATOR = ['id', 'name', 'description', 'calc_category', 'calculator_type', 'process_groups'];
 
 /** Runs one tool call as the person who asked. A lookup that fails is told to the model as an error, so it can say so and go on. */
@@ -143,9 +143,18 @@ export class IntakeToolRunner {
       return { content: fitToBudget({ total: list.total, vendors: vendors.map(v => fields(v, VENDOR)) }), looked: `Vendors: ${said(words, country)}, ${found(vendors.length, list.total)}` };
     }
     if (name === 'list_processes') {
-      const category = text(input.category);
-      const list = await this.services.processes.findAll(query(QueryProcessesDto, { limit: take, ...(words ? { search: words } : {}), ...(category ? { category } : {}) }), userId, accessToken);
-      return { content: fitToBudget({ total: list.count, processes: list.processes.map(p => fields(p, PROCESS)) }), looked: `Process: ${said(words, category)}, ${found(list.processes.length, list.count)}` };
+      // The catalogue the Process page shows, not the old per-person `processes` list: process-catalogue-search.ts says why.
+      const processGroup = text(input.processGroup);
+      const list = searchCatalogue(catalogueEntries(await this.services.processes.catalogue(accessToken)), words, { limit: take, ...(processGroup ? { processGroup } : {}) });
+      const costed = new Set(costedProcessGroups());
+      return {
+        content: fitToBudget({
+          meaning: '`modelled`: a calculator works out the process. `groupHasCostEngine`: a part can be planned with that process group and is costed.',
+          total: list.total, ...(list.note ? { note: list.note } : {}), ...(list.unmatched.length > 0 ? { wordsInNoProcess: list.unmatched } : {}),
+          processes: list.processes.map(process => ({ ...process, groupHasCostEngine: costed.has(process.processGroup) })),
+        }),
+        looked: `Process: ${said(words, processGroup)}, ${found(list.processes.length, list.total)}${list.note ? `, none named ${words ? `"${words}"` : 'so'}` : ''}`,
+      };
     }
     if (name === 'search_calculators') {
       const id = text(input.calculatorId);

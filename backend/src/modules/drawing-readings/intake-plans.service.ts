@@ -157,6 +157,8 @@ export class IntakePlansService {
         if (message.stop_reason === 'refusal') { emit({ type: 'error', code: 'refused' }); return; }
         // A long run of searches is paused by the API: the same conversation is sent on, and it goes on where it stopped.
         if (message.stop_reason === 'pause_turn') { said(messages, message.content); continue; }
+        // Out of room: what was written stops mid-way, with no question asked and no plan written. That is not a finished turn.
+        if (message.stop_reason === 'max_tokens') { emit({ type: 'error', code: 'cut_short' }); return; }
         if (message.stop_reason !== 'tool_use') { emit({ type: 'done', usage }); return; }
 
         said(messages, message.content);

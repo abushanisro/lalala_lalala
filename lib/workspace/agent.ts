@@ -29,6 +29,7 @@ const WHY: Record<StudioErrorCode, string> = {
   upstream_unavailable: "The AI could not be reached. Try again in a moment.",
   refused: "The AI declined to answer that.",
   tool_limit: "That took more steps than one message may. What was done so far is kept: say what to do next.",
+  cut_short: "The answer ran out of room, so what is written above is not whole. What was changed so far is kept: ask for the rest, or ask a narrower question.",
   internal: "Something went wrong while answering. Nothing more was changed.",
 };
 

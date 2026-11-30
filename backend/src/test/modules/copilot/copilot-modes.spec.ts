@@ -10,7 +10,7 @@ import { COPILOT_MODE_INSTRUCTIONS, COPILOT_SYSTEM_PROMPT } from '../../../modul
 import { CopilotService, type CopilotEvent } from '../../../modules/copilot/copilot.service';
 import { CopilotChatDto, type CopilotMode } from '../../../modules/copilot/dto/chat.dto';
 import type { CostAggregationService } from '../../../modules/costing/cost-aggregation.service';
-import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic } from '../../support/ai-fakes';
+import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } from '../../support/ai-fakes';
 
 const ITEM_ID = '00000000-0000-4000-8000-000000000001';
 const CONVERSATION = '00000000-0000-4000-8000-0000000000c1';
@@ -20,10 +20,10 @@ const body = (mode?: unknown) => ({
   ...(mode === undefined ? {} : { mode }),
 });
 
-/** One chat request in `mode`, against a model that answers at once: what the model was sent. */
-async function ask(mode?: CopilotMode) {
+/** One chat request in `mode`, against a model that answers at once (or as `turn` says): what the model was sent. */
+async function ask(mode?: CopilotMode, turn: ScriptedTurn = { stop_reason: 'end_turn', content: [{ type: 'text', text: 'answer' }] }) {
   const db = fakeAiDatabase();
-  const model = fakeAnthropic([{ stop_reason: 'end_turn', content: [{ type: 'text', text: 'answer' }] }]);
+  const model = fakeAnthropic([turn]);
   const bomItems = { findOne: async () => ({ id: ITEM_ID, name: 'Bracket' }) as unknown as BOMItemResponseDto } as unknown as BOMItemsService;
   const memory = new CopilotMemoryService(db.database, new AuditService(db.database));
   const service = new CopilotService(configOf({}), bomItems, bomItems as never, memory, {} as CostAggregationService, aiBudget(db.database, model.client));
@@ -35,6 +35,11 @@ async function ask(mode?: CopilotMode) {
 }
 
 describe('copilot answer modes', () => {
+  it('says the answer was cut short when the model ran out of room, instead of ending as if it were whole', async () => {
+    const { events } = await ask('deep_dive', { stop_reason: 'max_tokens', content: [{ type: 'text', text: 'The cost of the bracket is made of' }] });
+    expect(events).toContainEqual({ type: 'error', code: 'cut_short' });
+  });
+
   it('sends the prompt as it stands for "ask" and when no mode is given', async () => {
     for (const mode of [undefined, 'ask'] as const) {
       const { request, system, events } = await ask(mode);

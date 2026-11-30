@@ -28,7 +28,8 @@ export const MAX_QUESTION_OPTIONS = 5;
 const MAX_MM = 20_000;
 
 export interface PlanUsage { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; iterations: number }
-export type PlanErrorCode = 'rate_limited' | 'budget_exhausted' | 'upstream_unavailable' | 'refused' | 'tool_limit' | 'internal';
+/** `cut_short`: the model's answer ran out of room before it asked or wrote the plan; the person is told, and can say to go on. */
+export type PlanErrorCode = 'rate_limited' | 'budget_exhausted' | 'upstream_unavailable' | 'refused' | 'tool_limit' | 'cut_short' | 'internal';
 
 /** A question to the person: why it matters, and the answers offered, the recommended one first, each with what it rests on. */
 export interface PlanQuestion { text: string; why: string; options: { label: string; why: string }[] }
@@ -157,6 +158,21 @@ export class IntakePlanError extends Error {}
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const words = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const prose = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+/**
+ * A sentence or two as a person reads them: on one line, and when longer than `max`, cut where a sentence ends, else where a word
+ * ends with an ellipsis. Never in the middle of a word: a reason that stopped at "Master Data hol" read as a fault of the page.
+ */
+export function sentences(v: unknown, max: number): string {
+  const text = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  // The last sentence end that keeps at least half of what may be shown; a shorter keep would throw away most of the reason.
+  const ends = [...cut.matchAll(/[.!?](?=\s|$)/g)].map(match => match.index + 1).filter(end => end >= max / 2);
+  const end = ends.at(-1);
+  if (end !== undefined) return cut.slice(0, end);
+  const word = cut.slice(0, max - 1).replace(/\s+\S*$/, '');
+  return `${word || cut.slice(0, max - 1)}…`;
+}
 const list = (v: unknown, max: number, chars: number): string[] => (Array.isArray(v) ? v.flatMap(entry => { const text = words(entry, chars); return text ? [text] : []; }).slice(0, max) : []);
 const within = (v: unknown, min: number, max: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : null);
 const listed = (given: unknown, allowed: readonly string[]): string | null => { const name = words(given, 120).toLowerCase(); return allowed.find(entry => entry.toLowerCase() === name) ?? null; };
@@ -269,13 +285,16 @@ function partCard(state: PlanState): string {
   ].join('\n');
 }
 
+/** How long a question, an answer and a reason may be on the page. The model is told (the tool's schema), and longer text is cut at a sentence. */
+export const MAX_QUESTION_CHARS = 300, MAX_LABEL_CHARS = 120, MAX_REASON_CHARS = 300;
+
 /** A question as the model asked it, checked: two to five answers, each with its reason. */
 export function planQuestionFrom(raw: unknown): { question: PlanQuestion } | { refused: string } {
   const given = isRecord(raw) ? raw : {};
-  const text = words(given.question, 300), why = words(given.why, 300);
+  const text = sentences(given.question, MAX_QUESTION_CHARS), why = sentences(given.why, MAX_REASON_CHARS);
   const seen = new Set<string>();
   const options = (Array.isArray(given.options) ? given.options : []).flatMap((option): PlanQuestion['options'] => {
-    const label = isRecord(option) ? words(option.label, 120) : '', reason = isRecord(option) ? words(option.why, 300) : '';
+    const label = isRecord(option) ? sentences(option.label, MAX_LABEL_CHARS) : '', reason = isRecord(option) ? sentences(option.why, MAX_REASON_CHARS) : '';
     if (!label || seen.has(label.toLowerCase())) return [];
     seen.add(label.toLowerCase());
     return [{ label, why: reason }];
@@ -327,13 +346,16 @@ const text = { type: 'string' };
 export const PLAN_END_TOOLS: Anthropic.Tool[] = [
   {
     name: 'ask_person',
-    description: 'Ask the person one question you cannot settle yourself, with two to five answers to choose from, the one you recommend first. The turn ends: their answer is the next message.',
+    description: 'Ask the person one question you cannot settle yourself, with two to five answers to choose from, the one you recommend first. The turn ends: their answer is the next message. The page shows a question and a reason up to 300 characters and an answer up to 120: write within that, in whole sentences, because longer text is cut.',
     input_schema: object({
-      question: text,
-      why: { type: 'string', description: 'One sentence: what in the cost this answer changes.' },
+      question: { type: 'string', description: 'The question, at most 300 characters.' },
+      why: { type: 'string', description: 'One sentence, at most 300 characters: what in the cost this answer changes.' },
       options: {
         type: 'array',
-        items: object({ label: text, why: { type: 'string', description: "What this answer rests on: the person's words, something seen in the file, a record or a page you found." } }, ['label', 'why']),
+        items: object({
+          label: { type: 'string', description: 'The answer, at most 120 characters.' },
+          why: { type: 'string', description: "One or two sentences, at most 300 characters: what this answer rests on (the person's words, something seen in the file, a record or a page you found)." },
+        }, ['label', 'why']),
       },
     }, ['question', 'why', 'options']),
   },

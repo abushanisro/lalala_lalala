@@ -197,6 +197,13 @@ describe('CostStudioService', () => {
     expect(errorOf(refused.model, 't1')).toMatch(/^Raw Materials has no grade written "Polycarbonate"\. Close ones: PC\/ABS Blend; ABS, High Impact\./);
   });
 
+  it('says the answer was cut short when the model ran out of room, instead of showing it as finished', async () => {
+    const { run } = studio([{ stop_reason: 'max_tokens', content: [{ type: 'text', text: 'The piece cost is made of the material and' }] }]);
+    const events = await run('what is this cost made of?');
+    expect(events.at(-1)).toEqual({ type: 'error', code: 'cut_short' });
+    expect(kinds(events)).not.toContain('done');
+  });
+
   it('tells the model why the change service refused, and goes on', async () => {
     const { run, changes, model } = studio([use('t1', 'change_cost_inputs', { reason: 'made in 12 places', scenario: { annualVolume: 12 } }), say('It could not be applied.')]);
     changes.change.mockRejectedValueOnce(new UnprocessableEntityException({ code: 'no_location', message: 'The part has no place it is made in yet: say where it is made.' }));

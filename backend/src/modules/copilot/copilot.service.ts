@@ -25,7 +25,8 @@ export type CopilotEvent =
   | { type: 'done'; usage: CopilotUsage }
   | { type: 'error'; code: CopilotErrorCode };
 
-export type CopilotErrorCode = 'rate_limited' | 'budget_exhausted' | 'upstream_unavailable' | 'refused' | 'tool_limit' | 'internal';
+/** `cut_short`: the answer ran out of room and stops mid-way. */
+export type CopilotErrorCode = 'rate_limited' | 'budget_exhausted' | 'upstream_unavailable' | 'refused' | 'tool_limit' | 'cut_short' | 'internal';
 
 export interface CopilotUsage {
   inputTokens: number;
@@ -137,6 +138,8 @@ export class CopilotService {
         emit({ type: 'usage', usage: { ...usage } });
 
         if (message.stop_reason === 'refusal') return this.finish(emit, usage, userId, dto, startedAt, 'refused');
+        // Out of room: the answer stops mid-way. The person is told it is not whole, instead of being shown it as finished.
+        if (message.stop_reason === 'max_tokens') { this.finish(emit, usage, userId, dto, startedAt, 'cut_short'); return; }
         if (message.stop_reason !== 'tool_use') return this.finish(emit, usage, userId, dto, startedAt);
 
         // Thinking blocks must go back unchanged, so the whole content array is appended.
