@@ -9112,6 +9112,15 @@
             "nullable": true,
             "type": "string"
           },
+          "costCurrencyBasis": {
+            "description": "What the record's money can be trusted as: 'local' or 'converted' when its currency is declared (a tool the cost engines priced), 'legacy_unverified' when it is not (a tool typed in with no currency). Only a declared record is added into the part's total.",
+            "enum": [
+              "legacy_unverified",
+              "converted",
+              "local"
+            ],
+            "type": "string"
+          },
           "createdAt": {
             "description": "Created at",
             "format": "date-time",
@@ -9219,6 +9228,7 @@
           "subProcess",
           "catalogSource",
           "isActive",
+          "costCurrencyBasis",
           "createdAt",
           "updatedAt"
         ],
