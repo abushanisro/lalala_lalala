@@ -6,7 +6,7 @@ import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
 import type { LookSolid, LookState } from "@/lib/api/look-models";
 
 import { planForPart } from "./assembly";
-import { costable, type IntakePlan, type PlanPart } from "./plan";
+import { costable, modelOnly, type IntakePlan, type PlanPart } from "./plan";
 
 export interface IntakeApi {
   createProject(name: string, description?: string): Promise<{ id: string }>;
@@ -510,7 +510,8 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
     if (stopped()) break;
     const title = part.name.trim();
     const itemId = made?.items[part.file];
-    parts.push(await createPart(part, plan, bom.id, files.get(part.file), api, (state, detail) => { onEvent({ key: `part:${part.file}`, title, state, detail }); }, wait, stopped,
+    // A part that is only its own 3D model has no drawing: its file is the model, attached as the model and not as a 2D drawing.
+    parts.push(await createPart(part, plan, bom.id, modelOnly(part) ? undefined : files.get(part.file), api, (state, detail) => { onEvent({ key: `part:${part.file}`, title, state, detail }); }, wait, stopped,
       itemId ? { itemId, approved: made.approved.includes(part.file) } : undefined, ownModel(part, files)));
   }
   let cadImported = 0;

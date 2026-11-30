@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DrawingReading, PartSketch } from "@/lib/api/drawing-readings";
 import {
-  carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, modelled, namedAfter, namelessFile, pairWithModels, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, type IntakePlan,
+  carriesFiles, costable, modelOnly, modelOnlyParts, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, modelled, namedAfter, namelessFile, pairWithModels, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, type IntakePlan,
   type PlanPart, sketchProportions, sketchWords,
 } from "@/lib/intake/plan";
 
@@ -88,6 +88,15 @@ describe("a drawing and the STEP of the same part", () => {
     expect(unsure.cadFiles).toEqual(["export_final.step"]);
     // a name within a name counts only when it is long enough to be a name
     expect(pairWithModels([drawn("a.pdf", { name: "Lid", partNumber: "L-2" }), drawn("b.pdf", { name: "Cap", partNumber: "C-3" })], ["solid.step", "x.step"], any).cadFiles).toEqual(["solid.step", "x.step"]);
+  });
+
+  it("makes a STEP of one part that no drawing is of a part of its own, costed from its model; a zip or an assembly stays an import", () => {
+    const alone = modelOnlyParts(["Bracket.step", "pack.zip", "frame.stp"], name => name !== "frame.stp");
+    expect(alone.parts).toEqual([{ file: "Bracket.step", model: "Bracket.step", name: "Bracket", partNumber: "Bracket", quantity: 1, materialRead: null, grade: null, processGroup: null, processReason: null, shape: null, holes: [], unsure: [] }]);
+    expect(alone.cadFiles).toEqual(["pack.zip", "frame.stp"]);
+    expect(modelled(alone.parts[0] ?? drawn("x"))).toBe(true);
+    expect(modelOnly(alone.parts[0] ?? drawn("x"))).toBe(true);
+    expect(modelOnly(drawn("a.pdf", { model: "a.step" }))).toBe(false);
   });
 
   it("never gives a zip or an assembly to a drawing: they hold several parts and are imported as they are", () => {

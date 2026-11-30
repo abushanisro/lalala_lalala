@@ -640,6 +640,23 @@ describe("a drawing sent with the STEP of the same part", () => {
     expect(created[0]?.parts[0]).toMatchObject({ model: "Car side mirror cover.step", processGroup: "Plastic Molding", grade: "PC/ABS Blend" });
   });
 
+  it("makes a STEP no drawing is of a part of its own, asks its process and material, and costs it from its model with no drawing", async () => {
+    const { all, created } = deps({ onePartStep: () => Promise.resolve(true) });
+    await startBuild("cost these", [file("mirror.png"), file("Car side mirror cover.step"), file("Hinge bracket.step")], all);
+    expect(says("Hinge bracket.step has no drawing of its own: it is a part of its own, Hinge bracket, analysed and costed from its 3D model.")).toBe(true);
+    const need = () => openQuestion().question.need;
+    expect(need()).toEqual({ kind: "grade", part: "mirror.png" });
+    await answerQuestion(openQuestion().id, { action: "accept", value: "pc abs" }, all);
+    // the bracket's process is asked (no drawing says it); its size and wall are never asked: they are in its model
+    expect(need()).toEqual({ kind: "process", part: "Hinge bracket.step" });
+    await answerQuestion(openQuestion().id, { action: "accept", value: "Machining" }, all);
+    expect(need()).toEqual({ kind: "grade", part: "Hinge bracket.step" });
+    await answerQuestion(openQuestion().id, { action: "accept", value: "6061" }, all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
+    await skipJob(all);
+    expect(created[0]).toMatchObject({ cadFiles: [], parts: [{ file: "mirror.png", model: "Car side mirror cover.step" }, { file: "Hinge bracket.step", model: "Hinge bracket.step", name: "Hinge bracket", processGroup: "Machining", grade: "Aluminum, ANSI 6061" }] });
+  });
+
   it("leaves an assembly's STEP to the import, and a page that cannot tell pairs nothing: the drawing is then built from what it states, as before", async () => {
     for (const onePartStep of [() => Promise.resolve(false), () => Promise.reject(new Error("unreadable")), undefined]) {
       intakeDraft.clear();

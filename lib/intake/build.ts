@@ -14,7 +14,7 @@ import {
   type Answer, type Entry,
 } from "./conversation";
 import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
-import { gradeFor, intakeFileKind, modelled, namedAfter, pairWithModels, planBlockers, planPart, shapeSummary, sketchProportions, type IntakePlan, type PlanPart } from "./plan";
+import { gradeFor, intakeFileKind, modelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, sketchProportions, type IntakePlan, type PlanPart } from "./plan";
 import { answerPlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
 import { fromPicture, type IntakeEvent, type IntakeResult, type Made, type StepState } from "./run";
 
@@ -195,7 +195,11 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
       say(`${part.model ?? ""} is the 3D model of ${part.name}: the part is analysed and costed from it, and ${part.file} is kept with it as its drawing. Nothing is built from the drawing.`);
     }
     parts.splice(0, parts.length, ...paired.parts);
-    cadFiles = paired.cadFiles;
+    // A STEP of one part that no drawing is of is a part of its own, costed from its model like the others, not only imported.
+    const alone = modelOnlyParts(paired.cadFiles, name => single.has(name));
+    for (const part of alone.parts) say(`${part.file} has no drawing of its own: it is a part of its own, ${part.name}, analysed and costed from its 3D model.`);
+    parts.push(...alone.parts);
+    cadFiles = alone.cadFiles;
   }
   const naming = nameChat(deps.title, note.trim(), told.length > 0 ? told.join(" ") : files.map(f => f.name).join(", "));
   if (parts.length === 0 && cadFiles.length === 0) {

@@ -180,7 +180,8 @@ export const stemOf = (file: string): string => file.replace(/\.[^.]+$/, "");
 export function namedAfter(plan: IntakePlan, title: string | null): IntakePlan {
   const name = title?.trim() ?? "";
   if (name === "") return plan;
-  const nameless = plan.parts.filter(p => p.name === stemOf(p.file));
+  // A STEP's file name is the part's name as its maker gave it, not a picture's nameless one: a part that is only its model keeps it.
+  const nameless = plan.parts.filter(p => p.name === stemOf(p.file) && !modelOnly(p));
   const only = nameless.length === 1 ? nameless[0] : undefined;
   return {
     ...plan,
@@ -280,6 +281,24 @@ export function pairWithModels(parts: readonly PlanPart[], cadFiles: readonly st
     cadFiles: cadFiles.filter(name => !taken.has(name)),
   };
 }
+
+/**
+ * The STEP files of one part each that no drawing is of (what pairWithModels left over), made parts of their own: each is the part's
+ * own 3D model (`file` and `model` are both its name), costed from it once its process and grade are chosen, as a STEP of a part with
+ * its drawing is. Before, such a file beside drawings was only imported, and never costed. A zip or an assembly stays a file to
+ * import as it is.
+ */
+export function modelOnlyParts(cadFiles: readonly string[], onePart: (file: string) => boolean): { parts: PlanPart[]; cadFiles: string[] } {
+  const own = cadFiles.filter(name => /\.(step|stp)$/i.test(name) && onePart(name));
+  const parts = own.map((name): PlanPart => {
+    const stem = stemOfFile(name).trim() || name;
+    return { file: name, model: name, name: stem, partNumber: stem, quantity: 1, materialRead: null, grade: null, processGroup: null, processReason: null, shape: null, holes: [], unsure: [] };
+  });
+  return { parts, cadFiles: cadFiles.filter(name => !own.includes(name)) };
+}
+
+/** Whether the part is only its own 3D model, with no drawing (modelOnlyParts): its file is that model. */
+export const modelOnly = (part: Pick<PlanPart, "file" | "model">): boolean => part.model !== undefined && part.model === part.file;
 
 /** Whether a part of the plan will be costed, and if not, why. A part with no size is still created, with its drawing. */
 export function costable(part: PlanPart): { ok: true } | { ok: false; why: string } {
