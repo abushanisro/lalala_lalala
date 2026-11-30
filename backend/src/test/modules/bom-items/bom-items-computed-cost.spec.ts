@@ -23,13 +23,26 @@ const row = (id: string, unitCost: number) => ({ id, bom_id: 'b1', name: id, par
 describe('BOMItemsService.findAll computedCost', () => {
   it("carries each item's snapshot cost beside its own unit cost, which stays the bought price", async () => {
     const list = await service([row('asm', 0), row('part', 0), row('bought', 5)], [
-      { bom_item_id: 'asm', total_cost: '2620.53', currency_code: 'USD' },
-      { bom_item_id: 'part', total_cost: '145.12', currency_code: 'INR' },
+      { bom_item_id: 'asm', total_cost: '2620.53', currency_code: 'USD', currency_integrity: 'consistent' },
+      { bom_item_id: 'part', total_cost: '145.12', currency_code: 'INR', currency_integrity: 'consistent' },
     ]).findAll('b1');
     expect(list.items.map((i) => [i.partNumber, i.unitCost, i.computedCost, i.computedCostCurrency])).toEqual([
       ['asm', 0, 2620.53, 'USD'],
       ['part', 0, 145.12, 'INR'],
       ['bought', 5, undefined, undefined],
+    ]);
+  });
+
+  it('gives no cost to an item whose total was refused: what its row still holds is an older figure under a default currency', async () => {
+    const list = await service([row('molded', 0), row('machined', 0), row('never', 0)], [
+      { bom_item_id: 'molded', total_cost: '0.3557', currency_code: 'INR', currency_integrity: 'unverified' },      // 0.3557 US dollars of a partial total, labelled INR
+      { bom_item_id: 'machined', total_cost: '30.41', currency_code: 'USD', currency_integrity: 'consistent' },
+      { bom_item_id: 'never', total_cost: '0', currency_code: 'INR', currency_integrity: null },
+    ]).findAll('b1');
+    expect(list.items.map((i) => [i.partNumber, i.computedCost, i.computedCostCurrency])).toEqual([
+      ['molded', undefined, undefined],
+      ['machined', 30.41, 'USD'],
+      ['never', undefined, undefined],
     ]);
   });
 
