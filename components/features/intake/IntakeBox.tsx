@@ -44,6 +44,7 @@ import {
 } from '@/lib/intake/plan';
 import { stopPlanner } from '@/lib/intake/planner';
 import { beginIntake, runIntake } from '@/lib/intake/run';
+import { isOnePartStep } from '@/lib/intake/step-file';
 import { cutBack, holdsIn, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
 import { cn } from '@/lib/utils';
@@ -259,6 +260,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
     begin: (planned, byName, onEvent) => beginIntake(planned, byName, intakeApi, onEvent).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),
     models: () => lookModelsApi.setup().then(setup => setup?.enabled === true),
+    onePartStep: isOnePartStep,
     look: itemId => lookModelsApi.latest(itemId),
     makeLook: itemId => lookModelsApi.make(itemId, true).then(state => { queryClient.setQueryData(['bom-items', itemId, 'look-model'], state); }),
     create: async (made, byName, onEvent, stopped, first) => {
@@ -1171,7 +1173,7 @@ function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[];
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">From</dt><dd className="break-all text-foreground">{part.file}</dd></div>
-        <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Model</dt><dd className="text-foreground">{shapeSummary(part.shape, part.holes)}</dd></div>
+        <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Model</dt><dd className="break-all text-foreground">{part.model !== undefined ? `Your 3D model, ${part.model}` : shapeSummary(part.shape, part.holes)}</dd></div>
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Material on the drawing</dt><dd className="text-foreground">{part.materialRead ?? 'Not stated'}</dd></div>
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Quantity</dt><dd className="tabular-nums text-foreground">{part.quantity}</dd></div>
         {part.processReason && <div className="flex gap-2 sm:col-span-2"><dt className="shrink-0 text-muted-foreground">Why this process</dt><dd className="text-foreground">{part.processReason}</dd></div>}

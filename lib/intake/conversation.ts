@@ -5,7 +5,7 @@ import type { TurnCostChange, TurnCostRowChange, TurnCostTotals } from "@/lib/ap
 import type { DrawingReading, DrawingShape, IntakeBrief, IntakePick, ProcessFamily } from "@/lib/api/drawing-readings";
 import type { AssemblyPartContext, PickedWork, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 
-import { gradeFor, processGroupFor, shapeSummary, sketchWords, type IntakePlan, type PlanPart } from "./plan";
+import { gradeFor, modelled, processGroupFor, shapeSummary, sketchWords, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeResult, StepState } from "./run";
 
@@ -88,12 +88,13 @@ export function nextNeed(plan: IntakePlan, closed: readonly string[]): Need | nu
   for (const part of plan.parts) {
     if (NEEDED_FOR_A_COST.some(kind => closed.includes(needKey({ kind, part: part.file })))) continue;
     if (!part.processGroup) return { kind: "process", part: part.file };
-    if (!part.shape) return { kind: "size", part: part.file };
+    // A part with its own 3D model (a STEP given with its drawing) has its size and its walls in the model: neither is asked.
+    if (!modelled(part)) return { kind: "size", part: part.file };
     const wall: Need = { kind: "wall", part: part.file };
-    if (part.shape.kind === "block" && hollowProne(part.processGroup) && !closed.includes(needKey(wall))) return wall;
+    if (part.model === undefined && part.shape?.kind === "block" && hollowProne(part.processGroup) && !closed.includes(needKey(wall))) return wall;
     if (!part.grade) return { kind: "grade", part: part.file };
   }
-  if (!plan.parts.some(p => p.shape && p.processGroup && p.grade)) return null;
+  if (!plan.parts.some(p => modelled(p) && p.processGroup && p.grade)) return null;
   const job = (kind: NeedKind): Need => ({ kind, part: null });
   const left = (kind: NeedKind): boolean => !closed.includes(needKey(job(kind)));
   // With no place there is no cost at all, so a skipped place ends the questions.
