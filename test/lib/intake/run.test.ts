@@ -302,6 +302,15 @@ describe("a part given its own 3D model with its drawing", () => {
     expect(fromPicture({ file: "cover.png", shows: "shaded_picture", model: "Back cover.STEP" })).toBe(false);   // it needs no model made of its picture
   });
 
+  it("is costed from its model alone when it has no drawing: the STEP is its model, never sent as a 2D drawing", async () => {
+    const s = server();
+    const alone = part("Hinge bracket.step", { name: "Hinge bracket", model: "Hinge bracket.step", shape: null, processGroup: "Machining", grade: "Aluminum, ANSI 6061" });
+    const { result } = await run(plan({ parts: [alone], cadFiles: [] }), s, ["Hinge bracket.step"]);
+    expect(s.calls).toContain("upload I1 Hinge bracket.step");
+    expect(s.calls.some(call => call.startsWith("solid") || call.startsWith("import"))).toBe(false);
+    expect(result).toMatchObject({ cadImported: 0, parts: [{ file: "Hinge bracket.step", costed: true, detail: "Costed from your 3D model (Hinge bracket.step)." }] });
+  });
+
   it("is still created, with its drawing and its model, when its process or its grade is not known: it only has no cost yet", async () => {
     const s = server();
     const { result } = await run(plan({ parts: [{ ...own, grade: null }], cadFiles: [] }), s, ["cover.pdf", "Back cover.STEP"]);

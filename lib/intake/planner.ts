@@ -6,7 +6,7 @@ import type { IntakeBrief } from "@/lib/api/drawing-readings";
 import type { PlanErrorCode, PlanEvent, PlanState, PlannedPart, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 
 import { intakeDraft, newEntryId as newId, type BuildState } from "./draft";
-import { intakeFileKind, shapeSummary, sketchProportions, sketchWords, type IntakePlan, type PlanPart } from "./plan";
+import { intakeFileKind, modelOnly, shapeSummary, sketchProportions, sketchWords, type IntakePlan, type PlanPart } from "./plan";
 
 import type { Entry, Question } from "./conversation";
 
@@ -153,7 +153,7 @@ export function planFromWritten(plan: IntakePlan, written: WrittenPlan): IntakeP
   const reason = written.decisions.find(decision => /process/i.test(decision.what))?.why ?? null;
   // A size nobody stated is an assumption the cost stands on: the made part says so.
   const sizeFrom = written.decisions.find(decision => /size/i.test(decision.what))?.from;
-  const nameless = (part: PlanPart): boolean => part.name === part.file.replace(/\.[^.]+$/, "");
+  const nameless = (part: PlanPart): boolean => part.name === part.file.replace(/\.[^.]+$/, "") && !modelOnly(part);
   return {
     ...plan,
     location: planned.location, annualVolume: planned.annualVolume, productionLifeYears: planned.productionLifeYears,
