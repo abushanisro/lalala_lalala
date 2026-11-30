@@ -22,6 +22,8 @@ CASES = {
     "nested assembly": ["nested-assembly.step"],
     "single part": ["plate.step"],
     "three files, one product": ["plate.step", "pin.step", "nested-assembly.step"],
+    "one product written as a solid and loose surfaces": ["frame-as-bodies.step"],
+    "a pack with such a part in it": ["frame-as-bodies.step", "plate.step", "nested-assembly.step"],
 }
 PYTHON = (
     "import json,sys; sys.path.insert(0,'/engine'); from shared.assembly_report import build_report; "

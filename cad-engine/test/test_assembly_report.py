@@ -20,6 +20,40 @@ def test_report_counts_and_measures_each_distinct_part_once(nested_assembly):
     assert top["name"] == "Top" and {c["name"]: c["quantity"] for c in top["children"]} == {"Sub": 2, "Cyl": 1}
 
 
+def test_a_pack_of_part_files_written_as_bodies_is_one_part_a_file_and_never_a_part_of_loose_surfaces(solid_with_surfaces, tmp_path):
+    """A zip of sheet-metal STEP files, each one product with its solid and a set of loose surfaces beside it: each file is one
+    part, named as its product and measured from its solid. No file becomes an assembly of a "SOLID" and a "COMPOUND"."""
+    import zipfile
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from conftest import compound_of, loose_surfaces, write_as_bodies
+    from shared.assembly_report import export_parts
+    from shared.services import StepReader
+    flat = write_as_bodies(compound_of(BRepPrimAPI_MakeBox(40, 20, 2).Shape(), loose_surfaces()), str(tmp_path / "frame_flat.step"), "FRAME_FLAT")
+    report = build_report([("frame.step", solid_with_surfaces), ("frame_flat.step", flat)])
+    assert report["status"] == "complete" and report["problems"] == []
+    assert [(node["name"], node["kind"], node["children"]) for node in report["assembly"]] == [("FRAME", "part", []), ("FRAME_FLAT", "part", [])]
+    assert {p["name"]: (p["quantity_total"], round(p["volume_mm3"]), round(p["surface_area_mm2"])) for p in report["parts"]} == {
+        "FRAME": (1, 6000, 2200), "FRAME_FLAT": (1, 1600, 1840)}
+    assert [p["id"] for p in report["parts"]] == [node["definition"] for node in report["assembly"]]
+
+    # The file a part is stored as holds its solid alone.
+    from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_SOLID
+    from OCC.Core.TopExp import TopExp_Explorer
+    zip_path = str(tmp_path / "parts.zip")
+    export_parts([("frame.step", solid_with_surfaces), ("frame_flat.step", flat)], [p["id"] for p in report["parts"]], zip_path, str(tmp_path))
+    with zipfile.ZipFile(zip_path) as archive:
+        assert len(archive.namelist()) == 2
+        archive.extract(archive.namelist()[0], str(tmp_path))
+        stored = StepReader().read(str(tmp_path / archive.namelist()[0]))
+    def count(kind):
+        found, walk = 0, TopExp_Explorer(stored, kind)
+        while walk.More():
+            found += 1
+            walk.Next()
+        return found
+    assert (count(TopAbs_SOLID), count(TopAbs_FACE)) == (1, 6)
+
+
 def test_a_loose_part_already_inside_the_assembly_is_not_counted_twice(nested_assembly, named_box):
     report = build_report([("assembly.step", nested_assembly), ("box.step", named_box)])
     assert [r["name"] for r in report["assembly"]] == ["Top"]

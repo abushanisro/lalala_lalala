@@ -10,6 +10,8 @@ STEP upload (backend runner, or the browser through the backend)
      -> analysis_gate (shared/analysis_gate.py): at most MAX_CONCURRENT_ANALYSES at once, otherwise 429 + Retry-After
         -> POST /analyze/assembly : shared/assembly.py reads the STEP through OpenCascade XDE
               (definitions + instances; repeated instances collapse into a quantity; each distinct part once)
+              a product is one part: one written as several bodies (a solid with loose surfaces beside it) is read as
+              one part made of its solid bodies, never as an assembly of "SOLID" and "COMPOUND"
               shared/assembly_report.py measures each distinct part and returns the contract JSON
         -> POST /assembly/parts   : a zip with one STEP per requested part id (same files, same order as /analyze/assembly)
         -> POST /analyze/geometry : shared/part_analysis.py analyze_part() (one part: features, DFM, PMI, component features)

@@ -117,6 +117,116 @@ def test_missing_and_garbage_files_raise_step_read_error(tmp_path):
         read_assembly(str(garbage))
 
 
+def _labels(path):
+    """How the kernel itself hands a file back: (name, is an assembly, the names of its components) of each free shape."""
+    from OCC.Core.STEPCAFControl import STEPCAFControl_Reader
+    from OCC.Core.TDF import TDF_Label, TDF_LabelSequence
+    from OCC.Core.TDocStd import TDocStd_Document
+    from OCC.Core.XCAFDoc import XCAFDoc_DocumentTool
+    doc = TDocStd_Document("as-read")
+    reader = STEPCAFControl_Reader()
+    reader.SetNameMode(True)
+    reader.ReadFile(path)
+    reader.Transfer(doc)
+    tool = XCAFDoc_DocumentTool.ShapeTool(doc.Main())
+    free = TDF_LabelSequence()
+    tool.GetFreeShapes(free)
+    seen = []
+    for i in range(1, free.Length() + 1):
+        label, components, names = free.Value(i), TDF_LabelSequence(), []
+        tool.GetComponents(label, components)
+        for n in range(1, components.Length() + 1):
+            referred = TDF_Label()
+            tool.GetReferredShape(components.Value(n), referred)
+            names.append(referred.GetLabelName())
+        seen.append((label.GetLabelName(), tool.IsAssembly(label), names))
+    return seen
+
+
+def _count(shape, kind):
+    from OCC.Core.TopExp import TopExp_Explorer
+    found, walk = 0, TopExp_Explorer(shape, kind)
+    while walk.More():
+        found += 1
+        walk.Next()
+    return found
+
+
+def test_a_product_written_as_a_solid_and_loose_surfaces_is_one_part_made_of_its_solid(solid_with_surfaces):
+    """A sheet-metal part exported with its solid and, beside it, a set of loose surfaces: the kernel hands the two bodies back
+    as the components of an assembly, named after their kind. It is one part, named as its product, and its model is the solid."""
+    from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_SOLID
+    # The file is what the reader is given in the field: the kernel sees an assembly of a "SOLID" and a "COMPOUND".
+    assert _labels(solid_with_surfaces) == [("FRAME", True, ["SOLID", "COMPOUND"])]
+
+    assembly = read_assembly(solid_with_surfaces)
+    (root,) = assembly.roots
+    assert (root.name, root.kind, root.quantity, root.children) == ("FRAME", "part", 1, [])
+    assert list(assembly.shapes) == [root.definition]                    # one part: no "SOLID", no "COMPOUND" beside it
+    shape = assembly.shapes[root.definition]
+    assert (_count(shape, TopAbs_SOLID), _count(shape, TopAbs_FACE)) == (1, 6)   # the box alone: the three loose surfaces are left out
+    measured = measure_solid(shape)
+    assert round(measured["volume"]) == BOX_VOLUME
+    assert round(measured["surface_area"]) == 2 * (10 * 20 + 20 * 30 + 10 * 30)   # the area of the box, not of the surfaces too
+    assert part_totals(assembly.roots) == {root.definition: 1}
+
+
+def test_a_product_written_as_several_solid_bodies_is_one_part_of_those_solids(tmp_path):
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCC.Core.TopAbs import TopAbs_SOLID
+    from conftest import compound_of, loose_surfaces, write_as_bodies
+    path = write_as_bodies(compound_of(BRepPrimAPI_MakeBox(10, 20, 30).Shape(), BRepPrimAPI_MakeCylinder(5, 40).Shape(), loose_surfaces()),
+                           str(tmp_path / "weldment.step"), "WELDMENT", one_solid_each=True)
+    assert _labels(path) == [("WELDMENT", True, ["SOLID", "SOLID", "COMPOUND"])]
+    assembly = read_assembly(path)
+    (root,) = assembly.roots
+    assert (root.name, root.kind, root.children) == ("WELDMENT", "part", [])
+    assert _count(assembly.shapes[root.definition], TopAbs_SOLID) == 2
+    assert round(measure_solid(assembly.shapes[root.definition])["volume"]) == round(BOX_VOLUME + 3.141592653589793 * 25 * 40)
+
+
+def test_bodies_with_surfaces_and_no_solid_are_a_part_of_those_surfaces_and_points_alone_are_no_part():
+    from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCC.Core.gp import gp_Pnt
+    from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_SOLID
+    from conftest import loose_surfaces
+    from shared.assembly import _part_shape
+    point = BRepBuilderAPI_MakeVertex(gp_Pnt(0, 0, 0)).Vertex()
+    kept = _part_shape([loose_surfaces(), point], "QUILT")
+    assert (_count(kept, TopAbs_SOLID), _count(kept, TopAbs_FACE)) == (0, 3)
+    with pytest.raises(StepReadError, match="no solid and no surface"):
+        _part_shape([point], "POINTS")
+
+
+def test_an_assembly_whose_parts_carry_no_name_stays_an_assembly(tmp_path):
+    """A kernel that writes an unnamed part names its product "SOLID". Those are products placed in an assembly, not the
+    bodies of one part: they stay components, with their quantities."""
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCC.Core.STEPCAFControl import STEPCAFControl_Writer
+    from OCC.Core.TDocStd import TDocStd_Document
+    from OCC.Core.XCAFDoc import XCAFDoc_DocumentTool
+    from conftest import _at
+    doc = TDocStd_Document("unnamed")
+    tool = XCAFDoc_DocumentTool.ShapeTool(doc.Main())
+    box = tool.AddShape(BRepPrimAPI_MakeBox(10, 20, 30).Shape(), False)
+    cyl = tool.AddShape(BRepPrimAPI_MakeCylinder(5, 40).Shape(), False)
+    top = tool.NewShape()
+    tool.AddComponent(top, box, _at(0))
+    tool.AddComponent(top, box, _at(50))
+    tool.AddComponent(top, cyl, _at(100))
+    tool.UpdateAssemblies()
+    path = str(tmp_path / "unnamed.step")
+    writer = STEPCAFControl_Writer()
+    writer.Transfer(doc)
+    writer.Write(path)
+    assert [names for _, _, names in _labels(path)] == [["SOLID", "SOLID", "SOLID"]]      # named as the bodies of a part would be
+    assembly = read_assembly(path)
+    (root,) = assembly.roots
+    assert root.kind == "assembly"
+    assert sorted(child.quantity for child in root.children) == [1, 2]
+    assert len(assembly.shapes) == 2
+
+
 def _leaves(nodes):
     for n in nodes:
         if n.kind == "part":

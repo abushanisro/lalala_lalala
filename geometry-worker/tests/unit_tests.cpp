@@ -64,6 +64,22 @@ void single_part_plate() {
   CHECK(near(p["bounding_box"]["diagonal"], std::sqrt(40.0 * 40 + 30 * 30 + 3 * 3), 0.001));
 }
 
+// One product written as a 10 x 20 x 30 box and, beside it, three loose surfaces, each kind in a representation of its own (as
+// some CAD systems export a sheet-metal part). The kernel hands the two bodies back as the components of an assembly named
+// "SOLID" and "COMPOUND". It is one part, named as its product and measured from its solid alone.
+void a_product_written_as_a_solid_and_loose_surfaces_is_one_part() {
+  const json r = report_of({fixture("frame-as-bodies.step")});
+  CHECK(r["status"] == "complete" && r["problems"].empty());
+  CHECK(r["assembly"].size() == 1);
+  CHECK(r["assembly"][0]["name"] == "Frame" && r["assembly"][0]["kind"] == "part" && r["assembly"][0]["children"].empty());
+  CHECK(r["parts"].size() == 1);                                                   // no "SOLID", no "COMPOUND" beside it
+  const json& p = r["parts"][0];
+  CHECK(p["name"] == "Frame" && p["id"] == r["assembly"][0]["definition"] && p["quantity_total"] == 1);
+  CHECK(near(p["volume_mm3"], 10.0 * 20.0 * 30.0, 0.01));                          // 6000: the box
+  CHECK(near(p["surface_area_mm2"], 2.0 * (10 * 20 + 20 * 30 + 10 * 30), 0.01));   // 2200: the box, not the loose surfaces too
+  CHECK(near(p["bounding_box"]["length"], 30.0, 0.001) && near(p["bounding_box"]["height"], 10.0, 0.001));
+}
+
 void nested_assembly_quantities_multiply_down_the_tree() {
   const json r = report_of({fixture("nested-assembly.step")});
   CHECK(r["status"] == "complete");
@@ -159,6 +175,7 @@ void nesting_past_the_bound_is_refused() {
 
 int main() {
   single_part_plate();
+  a_product_written_as_a_solid_and_loose_surfaces_is_one_part();
   nested_assembly_quantities_multiply_down_the_tree();
   several_files_form_one_product_with_unique_ids();
   a_missing_or_garbage_file_is_unreadable_not_fatal();
