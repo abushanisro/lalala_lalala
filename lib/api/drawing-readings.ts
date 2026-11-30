@@ -120,10 +120,12 @@ export const drawingReadingsApi = {
     return spendingAi(apiClient.uploadFiles<DrawingReadingResult>("/drawing-readings", form, { timeout: 240_000 }));   // a dense drawing takes the reader up to three minutes
   },
   /** POST /intake-answers: one question, about the attached drawing or picture when there is one. Spends the caller's AI budget. */
-  ask: (question: string, file?: File) => {
+  ask: (question: string, file?: File, picked: readonly { id: string; name: string }[] = []) => {
     const form = new FormData();
     form.append("question", question);
     if (file) form.append("file", file);
+    // BOMs and parts of the person's own work to compare with: the answer reads them as the person (read_your_work).
+    if (picked.length > 0) form.append("picked", JSON.stringify(picked));
     return spendingAi(apiClient.uploadFiles<IntakeAnswer>("/intake-answers", form, { timeout: 150_000 }));
   },
   /** POST /intake-picks: up to three likely materials, or the answer the person's words mean (a few when they could mean several); none is a valid answer. Spends the caller's AI budget. */

@@ -2,8 +2,10 @@ import { BadGatewayException, BadRequestException, Injectable } from '@nestjs/co
 
 import { drawingBlock } from './drawing-readings.service';
 import { INTAKE_ANSWER_SYSTEM, IntakeQuestionError, answerFrom, questionFrom } from './intake-answer';
-import { INTAKE_TOOLS, IntakeToolRunner } from './intake-tools';
+import { INTAKE_TOOLS, IntakeToolRunner, pickedCard, pickedFrom } from './intake-tools';
 import { AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
+import { BOMItemsService } from '../bom-items/bom-items.service';
+import { BOMsService } from '../boms/boms.service';
 import { CalculatorsServiceV2 } from '../calculators/calculators.service';
 import { MHRService } from '../mhr/mhr.service';
 import { ProcessesService } from '../processes/processes.service';
@@ -35,9 +37,11 @@ export class IntakeAnswersService {
     private readonly vendors: VendorsService,
     private readonly processes: ProcessesService,
     private readonly calculators: CalculatorsServiceV2,
+    private readonly boms: BOMsService,
+    private readonly items: BOMItemsService,
   ) {}
 
-  async ask(rawQuestion: unknown, file: { buffer: Buffer; originalname: string } | undefined, caller: AiCaller): Promise<IntakeAnswer> {
+  async ask(rawQuestion: unknown, file: { buffer: Buffer; originalname: string } | undefined, caller: AiCaller, rawPicked?: unknown): Promise<IntakeAnswer> {
     let question: string;
     try {
       question = questionFrom(rawQuestion);
@@ -48,11 +52,14 @@ export class IntakeAnswersService {
     // Refused here, before any AI is spent, when the file is not a drawing the model can take.
     const drawing = file ? drawingBlock(file.buffer) : null;
 
+    // BOMs and parts of their own work the person picked to compare with: named to the model, read with read_your_work, as the person.
+    const picked = pickedFrom(rawPicked);
     const tools = new IntakeToolRunner(
-      { materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators },
-      { userId: caller.userId, accessToken: caller.accessToken },
+      { materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators, work: { boms: this.boms, items: this.items } },
+      { userId: caller.userId, accessToken: caller.accessToken, picked: picked.map(pick => pick.id) },
     );
-    const messages: Anthropic.MessageParam[] = [{ role: 'user', content: drawing ? [drawing, { type: 'text', text: question }] : question }];
+    const asked = picked.length > 0 ? `${question}\n\n${pickedCard(picked).join('\n')}` : question;
+    const messages: Anthropic.MessageParam[] = [{ role: 'user', content: drawing ? [drawing, { type: 'text', text: asked }] : asked }];
     const lookups: string[] = [];
     const session = await this.ai.open(caller, 'drawing_question');
     try {

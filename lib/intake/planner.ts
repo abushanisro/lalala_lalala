@@ -108,6 +108,8 @@ export function plannerState(thread: readonly Entry[], build: BuildState, deps: 
   const start = planStart(thread);
   // What the drawing reader said of the file is the first thing said after the message that began the plan.
   const seen = thread.slice(Math.max(start, 0)).find(entry => entry.kind === "say");
+  const began = thread[start];
+  const picked = began?.kind === "user" ? began.picked ?? [] : [];
   return {
     messages: plannerMessages(thread),
     part: {
@@ -119,6 +121,8 @@ export function plannerState(thread: readonly Entry[], build: BuildState, deps: 
     searchesUsed: build.planner?.searchesUsed ?? 0, sources: build.planner?.sources ?? [], webResearch: deps.webResearch,
     // A CAD file's parts, read before anything was created: the planner plans each of them (write_assembly_plan).
     ...(build.cad ? { assembly: build.cad.context } : {}),
+    // What the person picked from their own work with the message that began the plan: compared with, and reused where alike.
+    ...(picked.length > 0 ? { picked } : {}),
   };
 }
 

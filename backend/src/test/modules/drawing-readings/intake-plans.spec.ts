@@ -147,7 +147,7 @@ describe('what the planner is told', () => {
   });
 
   it('with the Master Data lookups and the two ways a turn ends, and no money field in the plan', () => {
-    expect(PLAN_TOOLS.map(tool => tool.name)).toEqual(['search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'ask_person', 'write_plan']);
+    expect(PLAN_TOOLS.map(tool => tool.name)).toEqual(['search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'read_your_work', 'ask_person', 'write_plan']);
     expect(PLAN_END_TOOLS.map(tool => tool.name)).toEqual(['ask_person', 'write_plan']);
     const plan = PLAN_END_TOOLS[1]?.input_schema as { properties: Record<string, unknown> };
     expect(Object.keys(plan.properties).filter(name => /cost$|price|rate|amount|total/i.test(name))).toEqual([]);
@@ -162,7 +162,7 @@ describe('IntakePlansService', () => {
   function planner(turns: ScriptedTurn[], settings: Record<string, unknown> = {}) {
     const model = fakeAnthropic(turns);
     const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Aluminum, ANSI 6061' }, { material: 'Generic Aluminum, AA 380' }], total: 2 })) };
-    const service = new IntakePlansService(configOf(settings), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never);
+    const service = new IntakePlansService(configOf(settings), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     const run = async (over: Record<string, unknown> = {}, file: { buffer: Buffer } | null = { buffer: PNG }, signal = new AbortController().signal) => {
       const events: PlanEvent[] = [];
       await service.stream(await service.prepare(JSON.stringify(sent(over)), file ?? undefined, caller), event => { events.push(event); }, signal);
@@ -367,7 +367,7 @@ describe('the plan of a CAD file', () => {
   it('is planned with the same lookups and question and its own end tool, and its grades are given back as the records write them', async () => {
     const model = fakeAnthropic([{ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'write_assembly_plan', input: plan({ fallback: { processGroup: 'Machining', materialGrade: 'aluminum, ansi 6061' } }) }] }]);
     const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Aluminum, ANSI 6061' }, { material: 'Generic Aluminum, AA 380' }], total: 2 })) };
-    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never);
+    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     const events: PlanEvent[] = [];
     await service.stream(await service.prepare(JSON.stringify(sent({ assembly })), undefined, caller), event => { events.push(event); }, new AbortController().signal);
     const tools = (model.requests[0]?.tools as { name: string }[]).map(tool => tool.name);
@@ -382,7 +382,7 @@ describe('the plan of a CAD file', () => {
       { stop_reason: 'end_turn', content: [{ type: 'text', text: 'I will look it up.' }] },
     ]);
     const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Aluminum, ANSI 6061' }], total: 1 })) };
-    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never);
+    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     const events: PlanEvent[] = [];
     await service.stream(await service.prepare(JSON.stringify(sent({ assembly })), undefined, caller), event => { events.push(event); }, new AbortController().signal);
     expect(events.some(event => event.type === 'assembly_plan')).toBe(false);

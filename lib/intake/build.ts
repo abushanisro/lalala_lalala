@@ -5,6 +5,7 @@
 // be tested without a server.
 import type { AssemblyReport } from "@/lib/api/cad-uploads";
 import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
+import type { PickedWork } from "@/lib/api/intake-plans";
 import type { LookState } from "@/lib/api/look-models";
 
 import { assemblyContext, assemblyWords } from "./assembly";
@@ -151,9 +152,9 @@ const NAME_WAIT_MS = 8000;
  * build goes as far as it can by itself. In Plan mode ("plan") the same is asked, and then the plan waits for the person to check
  * it: nothing is created until they say so (createPlanned).
  */
-export async function startBuild(note: string, files: File[], deps: BuildDeps, mode: "build" | "plan" = "build"): Promise<void> {
+export async function startBuild(note: string, files: File[], deps: BuildDeps, mode: "build" | "plan" = "build", picked: readonly PickedWork[] = []): Promise<void> {
   const run = newId(), mine = stops;
-  push({ kind: "user", id: run, text: note.trim(), files, via: mode });
+  push({ kind: "user", id: run, text: note.trim(), files, via: mode, ...(picked.length > 0 ? { picked: [...picked] } : {}) });
   intakeDraft.clearInputs();
   intakeDraft.setWorking(true);
   const parts: PlanPart[] = [];
@@ -735,16 +736,18 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
  * Ask: the question goes to the model with the drawing or picture added, if there is one, and its answer joins the conversation,
  * under a line for each thing it looked up in the Master Data to give it. Nothing is created.
  */
-export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File) => Promise<{ answer: string; lookups: string[] }>, title?: BuildDeps["title"]): Promise<void> {
+export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File, picked?: readonly PickedWork[]) => Promise<{ answer: string; lookups: string[] }>,
+  title?: BuildDeps["title"], picked: readonly PickedWork[] = []): Promise<void> {
   const run = newId(), mine = stops;
-  push({ kind: "user", id: run, text: question, files: drawing ? [drawing] : [], via: "ask" });
+  push({ kind: "user", id: run, text: question, files: drawing ? [drawing] : [], via: "ask", ...(picked.length > 0 ? { picked: [...picked] } : {}) });
   if (title) void nameChat(title, question, drawing ? drawing.name : "");
   intakeDraft.setNote("");
   intakeDraft.setWorking(true);
   const key = `ask:${run}`;
   step(key, "Answering", "running", "");
   try {
-    const { answer, lookups } = await ask(question, drawing);
+    // The picks go only when there are some: a question with none is asked as it always was.
+    const { answer, lookups } = picked.length > 0 ? await ask(question, drawing, picked) : await ask(question, drawing);
     if (stops !== mine) return;
     dropStep(key);
     lookups.forEach((looked, i) => { step(`looked:${run}:${i}`, `Looked up ${looked}`, "done", ""); });

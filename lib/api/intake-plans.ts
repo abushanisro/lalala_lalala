@@ -15,7 +15,9 @@ export interface PlannedPart {
   location: string; annualVolume: number; productionLifeYears: number;
 }
 /** Where a value of the plan comes from: the person, the picture, a Master Data record, a web page, or an assumption. */
-export type PlanDecisionFrom = "you" | "picture" | "master_data" | "web" | "assumed";
+export type PlanDecisionFrom = "you" | "picture" | "master_data" | "web" | "assumed" | "your_work";
+/** A BOM or a part of the organization's own work the person picked to compare with: its id ("bom:<id>", "part:<id>") and name. */
+export interface PickedWork { id: string; name: string }
 export interface PlanDecision { what: string; value: string; from: PlanDecisionFrom; why: string }
 /** The plan as the person reads it, with the part it creates. It holds no cost: the cost engines compute that once the part is created. */
 export interface WrittenPlan { part: PlannedPart; understood: string; decisions: PlanDecision[]; costing: string; open: string[]; sources: PlanSource[] }
@@ -60,6 +62,8 @@ export interface PlanState {
   webResearch: boolean;
   /** A CAD file's parts, when the plan is of one: the planner then writes an assembly plan. */
   assembly?: AssemblyContext;
+  /** BOMs and parts the person picked to compare with: the planner reads them (read_your_work) and compares, or reuses their process and material. */
+  picked?: PickedWork[];
 }
 
 /** A turn that could not start: the reason in words, with the server's code when it gave one. */

@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 
-import { INTAKE_TOOLS, IntakeToolRunner, MAX_ROWS, type IntakeToolServices } from '../../../modules/drawing-readings/intake-tools';
+import { INTAKE_TOOLS, IntakeToolRunner, MAX_PICKED, MAX_ROWS, pickedCard, pickedFrom, type IntakeToolServices } from '../../../modules/drawing-readings/intake-tools';
 
 const caller = { userId: 'u', accessToken: 't' };
 /** The five services, each answering from what the test gives it and recording what it was asked. */
@@ -11,11 +11,11 @@ function services(over: Partial<Record<keyof IntakeToolServices, Record<string, 
 const read = (content: string) => JSON.parse(content) as Record<string, unknown>;
 
 describe('the Master Data tools', () => {
-  it('are five read-only lookups, each taking only the inputs it names', () => {
-    expect(INTAKE_TOOLS.map(tool => tool.name)).toEqual(['search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators']);
+  it('are five read-only Master Data lookups and one of the work the person picked, each taking only the inputs it names', () => {
+    expect(INTAKE_TOOLS.map(tool => tool.name)).toEqual(['search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'read_your_work']);
     for (const tool of INTAKE_TOOLS) {
       expect(tool.input_schema).toMatchObject({ type: 'object', additionalProperties: false });
-      expect(tool.description).toMatch(/Master Data/);
+      expect(tool.description).toMatch(tool.name === 'read_your_work' ? /the person picked/ : /Master Data/);
       expect(tool.name).not.toMatch(/create|update|delete|set|write/);
     }
   });
@@ -85,5 +85,55 @@ describe('the Master Data tools', () => {
     expect(await runner.run('search_calculators', { calculatorId: 'nope' })).toEqual({ content: '{"error":"Calculator not found"}', isError: true, looked: 'search_calculators: not read' });
     expect((await runner.run('search_machine_rates', {})).content).toBe('{"error":"The lookup did not answer."}');
     expect(await runner.run('drop_tables', {})).toMatchObject({ isError: true, content: '{"error":"There is no tool called drop_tables."}' });
+  });
+});
+
+
+describe('the work the person picked to compare with', () => {
+  const BOM = 'bom:11111111-1111-4111-8111-111111111111', PART = 'part:22222222-2222-4222-8222-222222222222';
+  const work = () => ({
+    boms: { findOne: jest.fn().mockResolvedValue({ id: '11111111-1111-4111-8111-111111111111', name: 'Liner Archive', totalCost: 412.7, status: 'active' }) },
+    items: {
+      findOne: jest.fn().mockResolvedValue({ id: '22222222-2222-4222-8222-222222222222', bomId: '11111111-1111-4111-8111-111111111111', name: 'LINEAR BRACKET' }),
+      findAll: jest.fn().mockResolvedValue({ items: [
+        { id: 'a1', name: 'liner', itemType: 'assembly' },
+        { id: '22222222-2222-4222-8222-222222222222', name: 'LINEAR BRACKET', partNumber: 'LB-9', itemType: 'child_part', quantity: 2, annualVolume: 5000, materialGrade: 'Generic Aluminum, AA 380',
+          maxLength: 41.2, maxWidth: 90.05, maxHeight: 30, computedCost: 30.41, computedCostCurrency: 'USD', scenarioOverrides: { processGroup: 'Machining' }, file3dPath: 'p.step' },
+      ] }),
+    },
+  });
+
+  it('reads a picked BOM and a picked part as the person, each part with its process, material, true size and stored cost', async () => {
+    const w = work();
+    const runner = new IntakeToolRunner({ ...services(), work: w } as unknown as IntakeToolServices, { ...caller, picked: [BOM, PART] });
+    const bom = await runner.run('read_your_work', { id: BOM });
+    expect(w.boms.findOne).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', 'u', 't');
+    const bracket = { name: 'LINEAR BRACKET', partNumber: 'LB-9', itemType: 'child_part', quantity: 2, annualVolume: 5000, processGroup: 'Machining', materialGrade: 'Generic Aluminum, AA 380',
+      sizeMm: [90.1, 41.2, 30], unitCost: 30.41, currency: 'USD', hasModel: true };
+    expect(read(bom.content)).toMatchObject({ bom: { name: 'Liner Archive', totalCost: 412.7 }, parts: [bracket] });   // the assembly is made of its parts
+    expect(bom.looked).toBe('Your work: BOM Liner Archive, 1 record');
+    const part = await runner.run('read_your_work', { id: PART });
+    expect(read(part.content)).toMatchObject({ part: bracket });
+  });
+
+  it('reads nothing the person did not pick, and nothing at all without the services', async () => {
+    const w = work();
+    const runner = new IntakeToolRunner({ ...services(), work: w } as unknown as IntakeToolServices, { ...caller, picked: [PART] });
+    const refused = await runner.run('read_your_work', { id: BOM });
+    expect(refused.isError).toBe(true);
+    expect(w.boms.findOne).not.toHaveBeenCalled();
+    expect((await new IntakeToolRunner(services(), { ...caller, picked: [PART] }).run('read_your_work', { id: PART })).isError).toBe(true);
+  });
+
+  it('takes the picks a request sends, checked and capped, and tells the model what to do with them', () => {
+    const many = Array.from({ length: 8 }, (_, n) => ({ id: `part:00000000-0000-4000-8000-00000000000${n}`, name: `P${n}` }));
+    expect(pickedFrom(JSON.stringify([{ id: BOM, name: 'Liner Archive' }, { id: 'bom:not-an-id', name: 'x' }, { id: BOM, name: 'again' }]))).toEqual([{ id: BOM, name: 'Liner Archive' }]);
+    expect(pickedFrom(many)).toHaveLength(MAX_PICKED);
+    expect(pickedFrom('not json')).toEqual([]);
+    const card = pickedCard([{ id: BOM, name: 'Liner Archive' }]).join('\n');
+    expect(card).toContain(`- [${BOM}] Liner Archive (a BOM)`);
+    expect(card).toContain('never a cost of your own');
+    expect(card).toContain('recommend making it the same way');
+    expect(pickedCard([])).toEqual([]);
   });
 });
