@@ -37,7 +37,7 @@ import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_
 import { pastedNames, pasteIsOfFiles } from '@/lib/intake/paste';
 import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
 import {
-  carriesFiles, costable, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, shapeSummary, type IntakePlan, type PlanPart,
+  carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
 import { stopPlanner } from '@/lib/intake/planner';
 import { beginIntake, runIntake } from '@/lib/intake/run';
@@ -145,10 +145,32 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const part = shownPart(parts, chosenPart);
   const madeSoFar = useMemo(() => workspaceParts(thread), [thread]);
   /** The BOM a CAD file was put in, by the latest result that imported one: beside the chat it is shown as a BOM, not as one part. */
+  /** A CAD file a build is importing or has imported first: its BOM is beside the chat from then on, before any result. */
+  const importing = build?.made?.cad !== undefined && !dropped ? build.made : null;
   const importedBom = useMemo(() => {
+    if (importing) return { projectId: importing.projectId, bomId: importing.bomId };
     const result = [...shown].reverse().find((e): e is Extract<Entry, { kind: 'result' }> => e.kind === 'result');
     return result && result.result.cadImported > 0 ? { projectId: result.result.projectId, bomId: result.result.bomId } : null;
-  }, [shown]);
+  }, [shown, importing]);
+  // The file's parts are created, and later costed, one after the other: while that goes on the BOM beside the chat is read again
+  // every few seconds (less often the larger it is), and once more when the work pauses or ends, so each part and each cost shows
+  // as it arrives.
+  const livingBom = importing && working ? importing.bomId : null;
+  useEffect(() => {
+    if (!livingBom) return undefined;
+    const again = (): void => {
+      void queryClient.invalidateQueries({ queryKey: ['bom-items', 'list', livingBom] });
+      void queryClient.invalidateQueries({ queryKey: ['bom', 'detail', livingBom] });
+    };
+    let timer: ReturnType<typeof setTimeout>;
+    const turn = (): void => {
+      again();
+      const rows = queryClient.getQueryData<{ items?: unknown[] }>(['bom-items', 'list', livingBom])?.items?.length ?? 0;
+      timer = setTimeout(turn, Math.min(30_000, Math.max(4_000, rows * 100)));
+    };
+    timer = setTimeout(turn, 4_000);
+    return () => { clearTimeout(timer); again(); };
+  }, [livingBom, queryClient]);
   /** A part pressed in that BOM: its Manufacturing Intelligence is shown in the panel until the person goes back to the BOM. */
   const [fromBom, setFromBom] = useState<string | null>(null);
   const beside = part ?? shownPart(madeSoFar, chosenPart);
@@ -225,6 +247,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     // A zip or STEP file in Plan is read before anything is created, and planned from its own parts.
     holdCad: file => cadUploadsApi.startHeld(file),
     cadUpload: uploadId => cadUploadsApi.get(uploadId),
+    // A zip or STEP file in Build is imported first, so its parts and their 3D models stand beside the chat while the planner asks.
+    importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
     begin: (planned, byName, onEvent) => beginIntake(planned, byName, intakeApi, onEvent).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),
     models: () => lookModelsApi.setup().then(setup => setup?.enabled === true),
     look: itemId => lookModelsApi.latest(itemId),
@@ -235,7 +259,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         return await runIntake(made, byName, intakeApi, onEvent, undefined, stopped, first);
       } finally {
         // A part made first, for its 3D model, is already beside the chat: what was read of it then is read again now it is costed.
-        if (first) void queryClient.invalidateQueries({ queryKey: ['bom-items'] });
+        // So is the BOM a file was imported into first: its rows and its total now have their costs.
+        if (first) {
+          void queryClient.invalidateQueries({ queryKey: ['bom-items'] });
+          void queryClient.invalidateQueries({ queryKey: ['bom'] });
+        }
         void queryClient.invalidateQueries({ queryKey: ['projects'] });
         void queryClient.invalidateQueries({ queryKey: ['cost-analytics'] });
       }
@@ -372,17 +400,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           {files.map(file => {
             const remove = idle ? () => { setFiles(current => current.filter(f => f.name !== file.name)); } : null;
             // A picture is shown as the picture; a PDF or a CAD file, which the page cannot draw, by its name.
-            return isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={remove} /> : (
-              <li key={file.name} className="flex max-w-full items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-xs text-foreground">
-                {intakeFileKind(file.name) === 'cad' ? <Box className="h-3.5 w-3.5 shrink-0" /> : <FileText className="h-3.5 w-3.5 shrink-0" />}
-                <span className="break-all">{file.name}</span>
-                {remove && (
-                  <button type="button" aria-label={`Remove ${file.name}`} className="rounded-full p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground" onClick={remove}>
-                    <X className="h-3 w-3" />
-                  </button>
-                )}
-              </li>
-            );
+            return isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={remove} /> : <FileTile key={file.name} file={file} onRemove={remove} />;
           })}
         </ul>
       )}
@@ -592,12 +610,7 @@ function UserMessage({ entry, why, busy, onEdit }: {
       <div className="flex min-w-0 flex-1 flex-col items-end gap-2">
         {entry.files.length > 0 && (
           <ul className="flex flex-wrap items-end justify-end gap-2" aria-label="Files sent">
-            {entry.files.map(file => (isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={null} /> : (
-              <li key={file.name} className="flex max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs text-foreground">
-                {intakeFileKind(file.name) === 'cad' ? <Box className="h-3.5 w-3.5 shrink-0" /> : <FileText className="h-3.5 w-3.5 shrink-0" />}
-                <span className="break-all">{file.name}</span>
-              </li>
-            )))}
+            {entry.files.map(file => (isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={null} /> : <FileTile key={file.name} file={file} onRemove={null} />))}
           </ul>
         )}
         {entry.text && <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-primary/10 px-4 py-2 text-sm text-foreground">{entry.text}</p>}
@@ -731,8 +744,10 @@ function PlanFooter({ current, blocker, onCreate, onStartOver }: { current: bool
  * The plan of a CAD file: the product, where, how many and how long, then each part as the CAD has it (name, quantity, true size)
  * with the process and material it is costed with and why, and the rest of the file's parts as the plan's fallback.
  */
-function AssemblyPlanCard({ written, parts, partsTotal, current, blocker, onCreate, onStartOver }: {
-  written: WrittenAssemblyPlan; parts: AssemblyPartContext[]; partsTotal: number; current: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void;
+function AssemblyPlanCard({ written, parts, partsTotal, current, carried, blocker, onCreate, onStartOver }: {
+  written: WrittenAssemblyPlan; parts: AssemblyPartContext[]; partsTotal: number; current: boolean;
+  /** Written in Build: the parts are in the BOM already and the plan is carried out at once, so nothing waits for a Create. */
+  carried: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void;
 }) {
   const facts = [`Made in ${written.location}`, `${written.annualVolume.toLocaleString('en-US')} a year`, `${written.productionLifeYears} ${written.productionLifeYears === 1 ? 'year' : 'years'}`,
     `${partsTotal} ${partsTotal === 1 ? 'part' : 'parts'}`];
@@ -775,7 +790,13 @@ function AssemblyPlanCard({ written, parts, partsTotal, current, blocker, onCrea
         </section>
         <PlanDetails written={written} />
       </div>
-      <PlanFooter current={current} blocker={blocker} onCreate={onCreate} onStartOver={onStartOver} />
+      {carried
+        ? (
+          <footer className="border-t border-border p-5 pt-4">
+            <p className="text-sm text-muted-foreground">Each part is costed with these choices, and its cost shows in the BOM beside this chat. To change one, open the part there and say what to change.</p>
+          </footer>
+        )
+        : <PlanFooter current={current} blocker={blocker} onCreate={onCreate} onStartOver={onStartOver} />}
     </article>
   );
 }
@@ -809,7 +830,7 @@ function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onE
         }
         if (entry.kind === 'assembly_plan') {
           return <AssemblyPlanCard key={entry.id} written={entry.written} parts={entry.parts} partsTotal={entry.partsTotal} current={written.ready && entry.id === lastPlan}
-            blocker={written.blocker} onCreate={written.onCreate} onStartOver={written.onStartOver} />;
+            carried={entry.carried === true} blocker={written.blocker} onCreate={written.onCreate} onStartOver={written.onStartOver} />;
         }
         // The chat beside a made part: its words as they are written, a change it made, a question it asks.
         if (entry.kind === 'agent') {
@@ -901,6 +922,32 @@ function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'ques
         </div>
       </div>
     </form>
+  );
+}
+
+/**
+ * An added file the page cannot draw (a zip of CAD files, a STEP model, a PDF drawing), as a tile the size of a picture's: its
+ * kind's icon, its whole name, and under it what it is and how large. A name alone in a small pill was easy to miss.
+ */
+function FileTile({ file, onRemove }: { file: File; onRemove: (() => void) | null }) {
+  const cad = intakeFileKind(file.name) === 'cad';
+  const facts = fileFacts(file.name, file.size);
+  return (
+    <li className="flex h-20 min-w-56 max-w-full items-center gap-3 rounded-xl border border-border bg-card py-2 pl-3 pr-2 shadow-sm sm:max-w-sm" title={file.name}>
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        {cad ? <Box className="h-6 w-6" aria-hidden /> : <FileText className="h-6 w-6" aria-hidden />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 break-all text-sm font-semibold leading-snug text-foreground">{file.name}</span>
+        {facts && <span className="mt-0.5 block text-xs text-muted-foreground">{facts}</span>}
+      </span>
+      {onRemove && (
+        <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove}
+          className="shrink-0 self-start rounded-full border border-border bg-background p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </li>
   );
 }
 

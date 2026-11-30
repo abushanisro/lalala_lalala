@@ -19,8 +19,8 @@ import { fromPicture, type IntakeEvent, type IntakeResult, type Made, type StepS
 
 import type { BuildState } from "./draft";
 
-/** A held CAD upload as the build reads it: where its reading stands, and the report once it is read. */
-export interface HeldCad { id: string; status: string; errorDetail: string | null; result: { report: AssemblyReport } | null }
+/** A CAD upload as the build reads it: where it stands, the report once it is read, and the parts it has created so far when it is being imported. */
+export interface HeldCad { id: string; status: string; errorDetail: string | null; result: { report: AssemblyReport } | null; createdItemIds?: string[] }
 
 export interface BuildDeps {
   read(file: File, note: string): Promise<DrawingReading>;
@@ -69,6 +69,12 @@ export interface BuildDeps {
    */
   holdCad?(file: File): Promise<HeldCad>;
   cadUpload?(uploadId: string): Promise<HeldCad>;
+  /**
+   * Imports a CAD file into a BOM that exists (cad-uploads). With `begin`, `cadUpload` and the planner, Build mode shows a zip or
+   * STEP file's parts first (the project and its BOM are made, the file imported, each part's 3D model beside the chat), then the
+   * planner asks what a cost needs, and every part is costed as it answers. Without it the file is imported and left uncosted.
+   */
+  importCad?(bomId: string, file: File): Promise<HeldCad>;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The server did not answer.");
@@ -108,8 +114,15 @@ export function stopBuild(): void {
  * The build ends here. What it made first (the project, its BOM, the parts of its pictures) stays, with no cost: it is told as
  * what was made, so the parts stay beside the chat. With nothing made first, `nothing` is said.
  */
-function leaveMade(nothing: string): void {
+function leaveMade(nothing: string, imported?: string): void {
   const made = intakeDraft.get().build?.made;
+  if (made?.cad) {
+    // A CAD file imported first: its project, its BOM and its parts stay beside the chat, with no cost. `imported` says why the
+    // build ends there when it was not the person who stopped it.
+    push({ kind: "result", id: newId(), result: { projectId: made.projectId, bomId: made.bomId, cadImported: 1, stopped: true, parts: [] } });
+    say(imported ?? `Stopped. The project and the parts of ${made.cad.file} stay in its BOM, with no cost.`);
+    return;
+  }
   if (!made || Object.keys(made.items).length === 0) { say(nothing); return; }
   intakeDraft.setThread(thread => thread.map(e => (e.kind === "model" && (e.state === "making" || e.state === "ready") ? { ...e, state: "unused" as const } : e)));
   push({ kind: "result", id: newId(), result: { projectId: made.projectId, bomId: made.bomId, cadImported: 0, stopped: true,
@@ -176,6 +189,17 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
     cad = await readCad(cadFile, deps, run);
     if (stops !== mine) return;
   }
+  // Build mode shows a CAD file's parts first: the project and its BOM are made and the file imported, so every part and its 3D
+  // model stand beside the chat; then the planner asks what a cost needs, and every part is costed as it answers.
+  const firstLine = note.trim().split("\n")[0] ?? "";
+  // A short first line names the project, as the person wrote it. A question is not a name: the part's name stands in.
+  const projectName = firstLine.length > 0 && firstLine.length <= 60 && !firstLine.includes("?") ? firstLine : parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "";
+  let made: Made | undefined;
+  if (mode === "build" && deps.planner !== undefined && cadFile && deps.begin && deps.importCad && deps.cadUpload) {
+    const first = await importFirst(cadFile, deps, run, mine, { projectName, bomName: "Imported parts", location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts: [], cadFiles }, naming);
+    if (stops !== mine || first === "ended") return;
+    if (first) ({ cad, made } = first);
+  }
   // What the person's own words state (how many a year, for how long, where, a wall, a size) is taken, so it is not asked again.
   let stated: IntakeBrief = NO_BRIEF;
   if ((parts.length > 0 || cad) && note.trim() !== "") {
@@ -188,10 +212,8 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
   // A part its picture left nameless ("Pasted image 1") is called what the chat is called, before anything is asked about it.
   const called = await Promise.race([naming, new Promise<null>(resolve => { setTimeout(() => { resolve(null); }, NAME_WAIT_MS); })]);
   if (stops !== mine) return;
-  const firstLine = note.trim().split("\n")[0] ?? "";
   const { plan, taken } = withBrief(namedAfter({
-    // A short first line names the project, as the person wrote it. A question is not a name: the part's name stands in.
-    projectName: firstLine.length > 0 && firstLine.length <= 60 && !firstLine.includes("?") ? firstLine : parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "",
+    projectName,
     bomName: parts.length > 0 ? "Parts from drawings" : "Imported parts",
     location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
     ...(cad && cadFile ? { assembly: { file: cadFile.name, uploadId: cad.uploadId, plan: null } } : {}),
@@ -199,9 +221,17 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
   if (taken.length > 0) say(`From what you wrote: ${taken.join(", ")}.`);
   // Plan mode plans one part with the planner: it reasons from this part, asks what it must, and writes the plan. A job of several
   // files, and a page with no planner, is asked the fixed questions.
-  const planned = mode === "plan" && deps.planner !== undefined && (plannerFits(plan) || cad !== undefined);
-  intakeDraft.setBuild({ plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}), ...(planned ? { planner: { searchesUsed: 0, sources: [] } } : {}), ...(cad ? { cad } : {}) });
-  if (planned) { await planTurn(plannerDeps(deps)); return; }
+  const planned = deps.planner !== undefined && (mode === "plan" ? plannerFits(plan) || cad !== undefined : made !== undefined && cad !== undefined);
+  intakeDraft.setBuild({
+    plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}), ...(planned ? { planner: { searchesUsed: 0, sources: [] } } : {}), ...(cad ? { cad } : {}),
+    ...(made ? { made, madeRun: run } : {}),
+  });
+  if (planned) {
+    if (made) say("Now the questions a cost needs. Each has a recommended answer; every part is costed as soon as they are answered.");
+    await planTurn(plannerDeps(deps));
+    await carryOut(deps);
+    return;
+  }
   // A build of pictures shows each part's 3D model first: the questions follow once the person has chosen to use it or not.
   if (mode === "build" && deps.begin && deps.look && deps.models && plan.parts.some(fromPicture)) {
     const can = await deps.models().catch(() => false);
@@ -219,36 +249,98 @@ const CAD_READ_WAIT_MS = 6 * 60_000;
 const CAD_READ_POLL_MS = 3_000;
 
 /**
- * Reads a CAD file before anything is created: sent held, and asked after until its parts are read. The reading is said in a
- * sentence. Undefined when it could not be read (the file is then imported on Create, as before), or the person stopped.
+ * Reads a CAD file and waits for it. With no `bomId` it is read before anything is created (sent held, until its parts are read).
+ * With one it is imported into that BOM (until its parts are created there), and each look tells how many parts are in so far. The
+ * reading is said in a sentence. Undefined when it could not be read or did not finish in time, or the person stopped.
  */
-async function readCad(file: File, deps: BuildDeps, run: number): Promise<BuildState["cad"]> {
-  if (!deps.holdCad || !deps.cadUpload) return undefined;
-  const hold: (cad: File) => Promise<HeldCad> = deps.holdCad.bind(deps), ask: (uploadId: string) => Promise<HeldCad> = deps.cadUpload.bind(deps);
+async function readCad(file: File, deps: BuildDeps, run: number, bomId?: string, onStarted?: (uploadId: string) => void): Promise<BuildState["cad"]> {
+  const send = bomId === undefined ? deps.holdCad?.bind(deps) : (cad: File) => deps.importCad?.(bomId, cad) ?? Promise.reject(new Error("This page cannot import a CAD file."));
+  if (!send || !deps.cadUpload) return undefined;
+  const ask: (uploadId: string) => Promise<HeldCad> = deps.cadUpload.bind(deps);
+  const importing = bomId !== undefined, ended = importing ? "done" : "analysed";
   const mine = stops;
   const key = `cad:${run}:${file.name}`;
   const pause = (ms: number): Promise<void> => (deps.pause ? deps.pause(ms) : new Promise<void>(resolve => { setTimeout(resolve, ms); }));
-  step(key, `Reading ${file.name}`, "running", "Its parts, their quantities and true sizes, from the CAD");
+  const doing = importing ? `Importing ${file.name}` : `Reading ${file.name}`;
+  step(key, doing, "running", importing ? "Reading its parts from the CAD" : "Its parts, their quantities and true sizes, from the CAD");
   try {
-    let held: HeldCad = await hold(file);
-    for (const until = Date.now() + CAD_READ_WAIT_MS; held.status !== "analysed" && held.status !== "failed"; ) {
-      if (Date.now() > until) { step(key, `Still reading ${file.name}`, "failed", "It is imported as it is when you create the project."); return undefined; }
+    let held: HeldCad = await send(file);
+    onStarted?.(held.id);
+    for (const until = Date.now() + CAD_READ_WAIT_MS; held.status !== ended && held.status !== "failed"; ) {
+      if (Date.now() > until) {
+        step(key, importing ? `Still importing ${file.name}` : `Still reading ${file.name}`, "failed", importing ? "Its parts appear in the BOM as it finishes." : "It is imported as it is when you create the project.");
+        return undefined;
+      }
       await pause(CAD_READ_POLL_MS);
       if (stops !== mine) return undefined;
       const was: HeldCad = held;
       held = await ask(was.id).catch(() => was);                      // not answered just now: asked again
+      const inBom = held.createdItemIds?.length ?? 0;
+      // Its parts are created one after the other, each with its 3D model: the line counts them as they arrive in the BOM.
+      if (importing && inBom > 0 && held.status !== ended) step(key, doing, "running", `${inBom} ${inBom === 1 ? "item" : "items"} in the BOM so far`);
     }
     if (stops !== mine) return undefined;
-    if (held.status === "failed" || !held.result) { step(key, `Could not read ${file.name}`, "failed", held.errorDetail ?? "The file could not be read."); return undefined; }
+    if (held.status === "failed" || !held.result) { step(key, importing ? `Could not import ${file.name}` : `Could not read ${file.name}`, "failed", held.errorDetail ?? "The file could not be read."); return undefined; }
     const context = assemblyContext(file.name, held.result.report);
-    step(key, `Read ${file.name}`, "done", `${context.partsTotal} distinct ${context.partsTotal === 1 ? "part" : "parts"}`);
+    step(key, importing ? `Imported ${file.name}` : `Read ${file.name}`, "done", `${context.partsTotal} distinct ${context.partsTotal === 1 ? "part" : "parts"}${importing ? ", each with its 3D model, in the BOM beside this chat" : ""}`);
     say(assemblyWords(context));
     return { uploadId: held.id, context };
   } catch (error) {
     if (stops !== mine) return undefined;
-    step(key, `Could not read ${file.name}`, "failed", messageOf(error));
+    step(key, importing ? `Could not import ${file.name}` : `Could not read ${file.name}`, "failed", messageOf(error));
     return undefined;
   }
+}
+
+/**
+ * Build mode's first step for a CAD file: the project and its BOM are made and the file is imported into it, so its parts stand
+ * beside the chat, each with its 3D model, before anything is asked. Returns what was made and what the file holds; null when the
+ * project or its BOM could not be made (the file is then imported after the questions, as before); "ended" when the build is over
+ * (the person stopped, or the import failed or is still running: what was made stays, and is said).
+ */
+async function importFirst(file: File, deps: BuildDeps, run: number, mine: number, plan: IntakePlan, naming: Promise<string | null>): Promise<{ made: Made; cad: NonNullable<BuildState["cad"]> } | null | "ended"> {
+  if (!deps.begin) return null;
+  // The project is named as the chat is, when the person's words gave it no name of its own.
+  const called = await Promise.race([naming, new Promise<null>(resolve => { setTimeout(() => { resolve(null); }, NAME_WAIT_MS); })]);
+  if (stops !== mine) return "ended";
+  let made: Made;
+  creating = true;
+  try {
+    made = await deps.begin(namedAfter(plan, called), new Map([[file.name, file]]), event => { step(`make:${run}:${event.key}`, event.title, event.state, event.detail); });
+  } catch {
+    return null;                                           // its line says why
+  } finally {
+    creating = false;
+  }
+  const ends = (why?: string): "ended" => {
+    // With the file in the BOM (or on its way there) the BOM stays beside the chat; with nothing sent yet it is empty, and said so.
+    if (made.cad) leaveMade("", why);
+    else say(why ?? "Stopped. The project and its BOM were created and are empty.");
+    intakeDraft.setBuild(null);
+    intakeDraft.setStopping(false);
+    intakeDraft.setWorking(false);
+    return "ended";
+  };
+  // The BOM is beside the chat from now on: its parts appear in it as the import creates them.
+  const hold = (now: Made): void => { intakeDraft.setBuild({ plan, files: [file], reads: {}, closed: [], made: now, madeRun: run }); };
+  hold(made);
+  if (intakeDraft.get().stopping) return ends();
+  const cad = await readCad(file, deps, run, made.bomId, uploadId => { made = { ...made, cad: { file: file.name, uploadId } }; hold(made); });
+  if (stops !== mine) return "ended";                      // stopped while it was imported: stopBuild has said what stays
+  // Not imported (its line says why), or still on its way: the questions need the file's parts, so nothing is asked or costed now.
+  if (!cad) return ends(`Nothing was costed: the questions for a cost need the parts of ${file.name}, and they are not all in the BOM. The project and its BOM stay as they are.`);
+  return { made, cad };
+}
+
+/**
+ * Build mode with the planner: the plan it wrote is carried out at once. Nothing waits for a Create: the parts are in the BOM
+ * already, and each is costed as the plan says.
+ */
+async function carryOut(deps: BuildDeps): Promise<void> {
+  const { build, working } = intakeDraft.get();
+  if (!build?.made?.cad || build.review !== undefined || working || !build.plan.assembly?.plan) return;
+  say("The plan is written. Each part is now costed with it: its cost appears in the BOM beside this chat as it is done.");
+  await create(deps);
 }
 
 /** How long a 3D model is waited for before the build goes on without it, and how often it is asked after. */
@@ -400,7 +492,9 @@ function plannerDeps(deps: BuildDeps): PlannerDeps {
 
 /** What the person types to the planner while a plan is being made or waits: a correction, an answer in their own words, what to do next. */
 export async function tellPlan(text: string, deps: BuildDeps): Promise<void> {
-  if (deps.planner) await tellPlanner(text, plannerDeps(deps));
+  if (!deps.planner) return;
+  await tellPlanner(text, plannerDeps(deps));
+  await carryOut(deps);
 }
 
 /** Plan mode's Create: the person has checked the plan, and it is made as it now stands. */
@@ -588,7 +682,12 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
   const entry = thread.find(e => e.kind === "question" && e.id === entryId && e.answer === null);
   if (!build || entry?.kind !== "question") return null;
   // A question of the planner is answered to the planner: it reasons on from the answer.
-  if (entry.question.need.kind === "ask") return deps.planner ? answerPlanner(entryId, answer, plannerDeps(deps)) : null;
+  if (entry.question.need.kind === "ask") {
+    if (!deps.planner) return null;
+    const why = await answerPlanner(entryId, answer, plannerDeps(deps));
+    await carryOut(deps);
+    return why;
+  }
   const mine = stops;
   let given = answer;
   let after = "";

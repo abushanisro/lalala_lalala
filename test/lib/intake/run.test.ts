@@ -534,4 +534,63 @@ describe("a zip planned before anything was created, on Create", () => {
     expect(result.parts[0]?.detail).toBe("Not costed: the analysis failed");
     expect(events.filter(e => e.key === "cad:liner.zip").at(-1)).toMatchObject({ state: "failed", detail: "3 items in the BOM; 1 of 2 parts costed." });
   });
+
+  /** What a build made before it asked anything: the project, its BOM, and the file imported into it. */
+  const importedFirst = { projectId: "P9", bomId: "B9", items: {}, approved: [], cad: { file: "liner.zip", uploadId: "U1" } };
+  const carryOn = (p: IntakePlan, s: ReturnType<typeof server>) => {
+    const events: IntakeEvent[] = [];
+    return runIntake(p, new Map([["liner.zip", file("liner.zip")]]), s.api, e => events.push(e), () => Promise.resolve(), () => false, importedFirst).then(result => ({ result, events }));
+  };
+
+  it("costs the parts of a file that was imported before the questions, without creating, importing or approving anything again", async () => {
+    const s = approving();
+    const { result, events } = await carryOn(planned(), s);
+    expect(s.calls).toEqual([
+      "upload state U1", "upload state U1",
+      "group S1 Die Casting", "analyse S1", "apply S1 India auto Generic Aluminum, AA 380 vol 5000 batch - life 5",
+      "group F1 Machining", "analyse F1", "apply F1 India auto Aluminum, ANSI 6061 vol 5000 batch - life 5",
+    ]);
+    expect(result).toMatchObject({ projectId: "P9", bomId: "B9", cadImported: 1 });
+    expect(result.parts.map(p => [p.itemId, p.costed])).toEqual([["S1", true], ["F1", true]]);
+    expect(events.some(e => e.detail === "Putting its parts in the BOM" || e.detail === "Sending to the CAD import")).toBe(false);
+    expect(events.at(-1)).toMatchObject({ key: "cad:liner.zip", state: "done", detail: "3 items in the BOM; 2 of 2 parts costed." });
+  });
+
+  it("has the BOM's shown costs computed again when the parts are costed, so they are not left at 0.00, and never for a job that costed nothing", async () => {
+    const s = approving();
+    s.api.recalculateBom = bomId => { s.calls.push(`recalculate ${bomId}`); return Promise.resolve(null); };
+    await carryOn(planned(), s);
+    // once, after the last part: a file of two parts is too small for a look in between
+    expect(s.calls.filter(call => call.startsWith("recalculate"))).toEqual(["recalculate B9"]);
+    expect(s.calls.at(-1)).toBe("recalculate B9");
+
+    const none = approving("analyse S1");
+    none.api.recalculateBom = bomId => { none.calls.push(`recalculate ${bomId}`); return Promise.resolve(null); };
+    none.api.analyse = () => Promise.reject(new Error("the engine is away"));
+    const { result } = await carryOn(planned(), none);
+    expect(result.parts.some(p => p.costed)).toBe(false);
+    expect(none.calls.filter(call => call.startsWith("recalculate"))).toEqual([]);
+  });
+
+  it("shows the costs of a larger file as they come, a few parts at a time, and goes on when that asking fails", async () => {
+    const s = server();
+    const ids = Array.from({ length: 7 }, (_, n) => `I${n + 1}`);
+    s.api.cadUpload = () => Promise.resolve({ status: "done", createdItemIds: ids, errorDetail: null, result: { items: ids.map((id, n) => ({ id, definition: `0:${n + 2}` })) } });
+    let asked = 0;
+    s.api.recalculateBom = bomId => { s.calls.push(`recalculate ${bomId}`); return ++asked === 1 ? Promise.reject(new Error("busy")) : Promise.resolve(null); };
+    const { result } = await carryOn(planned(), s);
+    expect(result.parts.filter(p => p.costed)).toHaveLength(7);
+    const order = s.calls.filter(call => call.startsWith("apply") || call.startsWith("recalculate")).map(call => call.split(" ").slice(0, 2).join(" "));
+    expect(order).toEqual(["apply I1", "apply I2", "apply I3", "recalculate B9", "apply I4", "apply I5", "apply I6", "recalculate B9", "apply I7", "recalculate B9"]);
+  });
+
+  it("does not import a file twice when it was imported first and no plan came of it: its parts are analysed and wait for their material", async () => {
+    const s = approving();
+    s.api.importCad = () => { s.calls.push("import again"); return Promise.resolve({ id: "U2" }); };
+    const { result } = await carryOn(plan({ parts: [], cadFiles: ["liner.zip"] }), s);
+    expect(s.calls).not.toContain("import again");
+    expect(s.calls.filter(call => call.startsWith("apply"))).toEqual([]);
+    expect(result.cadImported).toBe(1);
+    expect(result.parts.every(p => !p.costed && p.detail.includes("Name its material"))).toBe(true);
+  });
 });

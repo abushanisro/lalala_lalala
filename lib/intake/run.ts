@@ -34,13 +34,27 @@ export interface IntakeApi {
   updateItem?(itemId: string, fields: { annualVolume?: number; material?: string; materialGrade?: string }): Promise<unknown>;
   /** The part's approved 3D model rebuilt as a solid with true faces, at the stated size. Refused for a part that is not a stack of levels. */
   lookSolid?(itemId: string, body: { sizeMm: [number, number, number]; name: string }): Promise<LookSolid>;
+  /**
+   * Has the BOM's costs computed again (POST /boms/:id/cost-recalculations). A BOM shows each part's cost, an assembly's rolled-up
+   * cost and its total from a stored figure that costing a part only marks as out of date: until this is asked, a part costed a
+   * moment ago shows 0.00 there.
+   */
+  recalculateBom?(bomId: string): Promise<unknown>;
+}
+
+/** Asks for the BOM's shown costs to be computed again. A help to what is on screen: its failure is nothing (the costs stand in the parts' own records). */
+async function showCosts(api: IntakeApi, bomId: string): Promise<void> {
+  try {
+    await api.recalculateBom?.(bomId);
+  } catch { /* shown when the BOM is next recalculated */ }
 }
 
 /**
  * What a conversation made before it asked anything: the project, its BOM, and a part for each picture, so each part's 3D model could
- * be made and shown first. `approved` names the pictures whose model the person chose to use.
+ * be made and shown first. `approved` names the pictures whose model the person chose to use. `cad` is a CAD file imported into
+ * that BOM first, so its parts and their 3D models stand beside the chat while the questions are asked: it is not imported again.
  */
-export interface Made { projectId: string; bomId: string; items: Record<string, string>; approved: string[] }
+export interface Made { projectId: string; bomId: string; items: Record<string, string>; approved: string[]; cad?: { file: string; uploadId: string } }
 
 /** The state of a part's look, as the conversation asks after it. */
 export type LookOf = (itemId: string) => Promise<LookState | null>;
@@ -327,7 +341,7 @@ async function partsImported(file: string, uploadId: string | null, api: IntakeA
  * parts') is costed as the plan says: its process and material grade, where, how many and for how long, analysed from its own 3D
  * model and applied by the cost engines. One part that cannot be costed is said and the others go on.
  */
-async function partsPlanned(file: string, uploadId: string, written: WrittenAssemblyPlan, plan: IntakePlan, api: IntakeApi, say: (state: StepState, detail: string) => void,
+async function partsPlanned(file: string, uploadId: string, written: WrittenAssemblyPlan, plan: IntakePlan, bomId: string, api: IntakeApi, say: (state: StepState, detail: string) => void,
   wait: (ms: number) => Promise<void>, stopped: () => boolean): Promise<PartOutcome[]> {
   let placed: { id: string; definition: string | null }[] | null = null;
   for (let waited = 0; waited <= IMPORT_WAIT_MS && !stopped(); waited += IMPORT_POLL_MS) {
@@ -340,6 +354,9 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
   const own = placed.filter((item): item is { id: string; definition: string } => item.definition !== null);
   const outcomes: PartOutcome[] = [];
   let costed = 0;
+  // The BOM beside the chat shows the costs as they come: every few parts for a small file, a handful of times for a large one
+  // (each asking computes the whole BOM again). The last one is asked for when everything is made (runIntake).
+  const showEvery = Math.max(SHOW_COSTS_EVERY, Math.ceil(own.length / SHOW_COSTS_TIMES));
   for (const [n, item] of own.entries()) {
     if (stopped()) break;
     const chosen = planForPart(written, item.definition);
@@ -360,6 +377,7 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
       }), wait);
       costed++;
       outcomes.push({ file, itemId: item.id, costed: true, detail: `Costed from its own 3D model as ${chosen.processGroup}, ${chosen.materialGrade}.` });
+      if (costed % showEvery === 0 && n + 1 < own.length) await showCosts(api, bomId);
     } catch (error) {
       outcomes.push({ file, itemId: item.id, costed: false, detail: `Not costed: ${messageOf(error)}` });
     }
@@ -367,6 +385,10 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
   say(costed === own.length ? "done" : "failed", `${placed.length} ${placed.length === 1 ? "item" : "items"} in the BOM; ${costed} of ${own.length} ${own.length === 1 ? "part" : "parts"} costed${stopped() && costed < own.length ? " (stopped)" : ""}.`);
   return outcomes;
 }
+
+/** How often the BOM's shown costs are computed again while a file's parts are costed: after this many parts, and at most this many times a file. */
+const SHOW_COSTS_EVERY = 3;
+const SHOW_COSTS_TIMES = 8;
 
 /** How many names are tried for a project whose name is taken: "Name", "Name (2)" ... */
 const NAME_TRIES = 20;
@@ -465,27 +487,34 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
     if (!file) continue;
     if (stopped()) break;
     const say = (state: StepState, detail: string) => { onEvent({ key: `cad:${name}`, title: name, state, detail }); };
-    // Read and planned before anything was created: put in the BOM from that reading, and each part costed as the plan says.
+    // Imported before the questions (a build shows a file's parts first): it is in the BOM already, and is not sent again.
+    const imported = made?.cad?.file === name ? made.cad.uploadId : null;
+    // Planned from its own parts: each part is costed as the plan says. A file read before anything was created (held) is put in
+    // the BOM from that reading first.
     const planned = plan.assembly?.file === name && plan.assembly.plan ? plan.assembly : null;
-    if (planned?.plan && api.approveCad && api.cadUpload) {
+    if (planned?.plan && api.cadUpload && (imported !== null || api.approveCad)) {
       try {
-        say("running", "Putting its parts in the BOM");
-        await api.approveCad(planned.uploadId, bom.id);
+        if (imported === null) {
+          say("running", "Putting its parts in the BOM");
+          await api.approveCad?.(planned.uploadId, bom.id);
+        }
         cadImported++;
-        parts.push(...await partsPlanned(name, planned.uploadId, planned.plan, plan, api, say, wait, stopped));
+        parts.push(...await partsPlanned(name, imported ?? planned.uploadId, planned.plan, plan, bom.id, api, say, wait, stopped));
       } catch (error) {
         say("failed", messageOf(error));
       }
       continue;
     }
     try {
-      onEvent({ key: `cad:${name}`, title: name, state: "running", detail: "Sending to the CAD import" });
-      const upload = await api.importCad(bom.id, file);
+      if (imported === null) say("running", "Sending to the CAD import");
+      const uploadId = imported ?? uploadIdOf(await api.importCad(bom.id, file));
       cadImported++;
-      parts.push(...await partsImported(name, uploadIdOf(upload), api, (state, detail) => { onEvent({ key: `cad:${name}`, title: name, state, detail }); }, wait, stopped));
+      parts.push(...await partsImported(name, uploadId, api, say, wait, stopped));
     } catch (error) {
-      onEvent({ key: `cad:${name}`, title: name, state: "failed", detail: messageOf(error) });
+      say("failed", messageOf(error));
     }
   }
+  // Every cost that was made is shown in the BOM: each part's own, the assemblies' rolled up, and the total.
+  if (parts.some(part => part.costed)) await showCosts(api, bom.id);
   return { projectId: project.id, bomId: bom.id, parts, cadImported, ...(stopped() ? { stopped: true } : {}) };
 }

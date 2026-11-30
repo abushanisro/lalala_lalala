@@ -64,7 +64,8 @@ export type Entry =
   /** A plan the planner wrote, for the person to approve or correct. The last one in the conversation is the one that is created. */
   | { kind: "plan"; id: number; written: WrittenPlan }
   /** The plan of a CAD file the planner wrote (its parts as read from the CAD, each part's process and material), for the person to approve or correct. */
-  | { kind: "assembly_plan"; id: number; written: WrittenAssemblyPlan; parts: AssemblyPartContext[]; partsTotal: number }
+  /** `carried`: written in Build, where the file's parts are in the BOM already and the plan is carried out at once (no Create waits). */
+  | { kind: "assembly_plan"; id: number; written: WrittenAssemblyPlan; parts: AssemblyPartContext[]; partsTotal: number; carried?: true }
   /** `restored`: it came back with the conversation after a reload, so it is shown and not opened again. */
   | { kind: "result"; id: number; result: IntakeResult; restored?: boolean };
 
