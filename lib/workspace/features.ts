@@ -1,5 +1,6 @@
-// What the 3D model beside the chat lights up and zooms to. It comes from the part's list of features (GET /cost-studio-features,
-// a press on one of them) or from the chat (the agent's `show` event), and becomes what the app's viewer paints. Pure.
+// What the 3D model beside the chat lights up and zooms to. It comes from the part's list of features (GET /cost-studio-features:
+// a click on a face of the model selects the feature that has it) or from the chat (the agent's `show` event), and becomes what
+// the app's viewer paints. Pure.
 import type { PartFeature, ShownFeatures, StudioAbout } from "@/lib/api/cost-studio-turns";
 
 /**
