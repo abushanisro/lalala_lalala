@@ -40,6 +40,7 @@ import { OrganizationsModule } from './modules/organizations/organizations.modul
 import { AiUsageModule } from './modules/ai-usage/ai-usage.module';
 import { CopilotModule } from './modules/copilot/copilot.module';
 import { CostStudioModule } from './modules/cost-studio/cost-studio.module';
+import { IntakeChatsModule } from './modules/intake-chats/intake-chats.module';
 import { DrawingReadingsModule } from './modules/drawing-readings/drawing-readings.module';
 import { ModelPreviewsModule } from './modules/model-previews/model-previews.module';
 import { ManufacturingKnowledgeModule } from './modules/manufacturing-knowledge/manufacturing-knowledge.module';
@@ -112,6 +113,7 @@ import { AppController } from './app.controller';
     CopilotModule,
     DrawingReadingsModule,
     CostStudioModule,
+    IntakeChatsModule,
     ModelPreviewsModule,
     ManufacturingKnowledgeModule,
     CostingModule,

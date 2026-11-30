@@ -5098,6 +5098,50 @@
         ],
         "type": "object"
       },
+      "IntakeChatDto": {
+        "properties": {
+          "chat": {
+            "additionalProperties": true,
+            "description": "The conversation as the New page keeps it: no file contents and no cost.",
+            "type": "object"
+          },
+          "made": {
+            "description": "The page of what the chat made: a part's Manufacturing Intelligence page, else its BOM.",
+            "type": "string"
+          },
+          "named": {
+            "type": "boolean"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "type": "object"
+      },
+      "IntakeChatLabelDto": {
+        "properties": {
+          "made": {
+            "description": "The page of what the chat made: a part's Manufacturing Intelligence page, else its BOM.",
+            "type": "string"
+          },
+          "named": {
+            "type": "boolean"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "InviteMemberDto": {
         "properties": {
           "email": {
@@ -18578,6 +18622,156 @@
         "summary": "Read what a cost needs out of the person's own words: yearly quantity, production life, place and how the part is made, each only when stated.",
         "tags": [
           "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/intake-chats": {
+      "get": {
+        "operationId": "IntakeChatsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's own chats of the New page, the pinned first, then the newest (at most 200).",
+        "tags": [
+          "Intake chats"
+        ]
+      }
+    },
+    "/api/v1/intake-chats/{id}": {
+      "delete": {
+        "operationId": "IntakeChatsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a chat.",
+        "tags": [
+          "Intake chats"
+        ]
+      },
+      "get": {
+        "operationId": "IntakeChatsController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "intake_chat_not_found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One of the caller's chats, with its conversation.",
+        "tags": [
+          "Intake chats"
+        ]
+      },
+      "patch": {
+        "operationId": "IntakeChatsController_label_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntakeChatLabelDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "404": {
+            "description": "intake_chat_not_found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change how a chat is listed: its title, whether it is pinned, the page of what it made.",
+        "tags": [
+          "Intake chats"
+        ]
+      },
+      "put": {
+        "operationId": "IntakeChatsController_keep_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntakeChatDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Keep a chat as it now is (written when new, else changed).",
+        "tags": [
+          "Intake chats"
         ]
       }
     },
