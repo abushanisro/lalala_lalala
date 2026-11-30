@@ -341,6 +341,16 @@ export class BomItemCostService {
   }
 
   /**
+   * Computes again what a BOM shows of a part after its cost records changed: the part's own stored cost, then the rolled-up cost
+   * of every assembly above it. The cost records' triggers only mark that figure as out of date (migration 709); it is this that
+   * makes it current, and every total above the part (its assemblies', its BOM's, its project's) is withheld while it is not.
+   */
+  async refreshUpward(bomItemId: string, userId: string, accessToken: string, organizationId?: string): Promise<void> {
+    await this.recalculateCost(bomItemId, userId, accessToken, organizationId);
+    await this.recalculateParentCosts(bomItemId, userId, accessToken, organizationId);
+  }
+
+  /**
    * Recursively recalculate costs for all parents up the tree
    */
   async recalculateParentCosts(bomItemId: string, userId: string, accessToken: string, organizationId?: string): Promise<void> {

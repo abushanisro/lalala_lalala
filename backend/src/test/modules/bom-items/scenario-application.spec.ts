@@ -62,8 +62,9 @@ function build(over: {
     applyCustomRoute: jest.fn().mockImplementation(() => { calls.push('custom-route'); return Promise.resolve({ created: 2, operations: ['x'], routeLabel: 'Custom', needsManualCycleTime: [] }); }),
   };
   const audit = { recordBestEffort: jest.fn().mockResolvedValue(undefined) };
-  const svc = new ScenarioApplicationService(bomItems as never, bomItems as never, bomItems as never, database as never, materials as never, toolingCosts as never, routes as never, audit as never);
-  return { svc, calls, patches, bomItems, materials, toolingCosts, routes, audit };
+  const shownCosts = { refreshUpward: jest.fn().mockImplementation(() => { calls.push('shown-cost'); return Promise.resolve(); }) };
+  const svc = new ScenarioApplicationService(bomItems as never, bomItems as never, bomItems as never, database as never, materials as never, toolingCosts as never, routes as never, audit as never, shownCosts as never);
+  return { svc, calls, patches, bomItems, materials, toolingCosts, routes, audit, shownCosts };
 }
 const input = (request: object) => ({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't', request: { location: 'USA', route: { mode: 'auto' }, ...request } as never });
 const stateWritten = (patches: Array<Record<string, unknown>>) => patches.map((p) => p['appliedScenario']).filter(Boolean) as Array<Record<string, unknown>>;
@@ -72,7 +73,23 @@ describe('ScenarioApplicationService.apply', () => {
   it('runs the steps in order: the analysis check, begin, fields, material, route, tooling, then the applied state', async () => {
     const { svc, calls } = build();
     await svc.apply(input({ materialGrade: 'ABS', annualVolume: 5000 }));
-    expect(calls).toEqual(['analysis', 'begin', 'item.update', 'overrides', 'cost-summary', 'material', 'route', 'cost-summary', 'tooling', 'overrides']);
+    expect(calls).toEqual(['analysis', 'begin', 'item.update', 'overrides', 'cost-summary', 'material', 'route', 'cost-summary', 'tooling', 'overrides', 'shown-cost']);
+  });
+
+  it('makes the cost the BOM shows current once everything is written: the part, then the assemblies above it, as the caller', async () => {
+    const { svc, shownCosts } = build();
+    await svc.apply(input({ materialGrade: 'ABS' }));
+    expect(shownCosts.refreshUpward).toHaveBeenCalledTimes(1);
+    expect(shownCosts.refreshUpward).toHaveBeenCalledWith('i1', 'u', 't', 'o');
+  });
+
+  it('still applies when that refresh fails, and says so: the costs stand in the records', async () => {
+    const { svc, shownCosts, patches } = build();
+    shownCosts.refreshUpward.mockRejectedValue(new Error('rates unavailable'));
+    const result = await svc.apply(input({ materialGrade: 'ABS' }));
+    expect(result.scenario.status).toBe('applied');
+    expect(result.warnings.some((warning) => warning.includes('rates unavailable'))).toBe(true);
+    expect(stateWritten(patches).at(-1)).toMatchObject({ status: 'applied' });
   });
 
   it('returns the canonical result: revision + 1, the material and the route', async () => {

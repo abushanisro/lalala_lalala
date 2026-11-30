@@ -57,6 +57,7 @@ import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 import { FileStorageService } from './services/file-storage.service';
+import { BomItemCostService } from './services/bom-item-cost.service';
 import { StepConverterService } from './services/step-converter.service';
 import { PartModelFileService } from './services/part-model-file.service';
 import { CADAnalysisService } from './services/cad-analysis.service';
@@ -147,6 +148,7 @@ export class BOMItemsController {
     private readonly scenarioApplications: ScenarioApplicationService,
     private readonly costTables: CostTableService,
     private readonly machiningAllowance: MachiningAllowanceService,
+    private readonly shownCosts: BomItemCostService,
   ) {}
 
   // ── Stateless CAD auto-fill (no DB writes) ──────────────────────────────────
@@ -1676,7 +1678,9 @@ export class BOMItemsController {
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ): Promise<ApplyRouteResult> {
-    return this.routeApplications.applyRoute(id, dto, user, token);
+    const applied = await this.routeApplications.applyRoute(id, dto, user, token);
+    await this.refreshShownCost(id, user.id, token);
+    return applied;
   }
 
   @Post(':id/custom-route-applications')
@@ -1694,6 +1698,20 @@ export class BOMItemsController {
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ): Promise<ApplyCustomRouteResult> {
-    return this.routeApplications.applyCustomRoute(id, dto, user, token);
+    const applied = await this.routeApplications.applyCustomRoute(id, dto, user, token);
+    await this.refreshShownCost(id, user.id, token);
+    return applied;
+  }
+
+  /**
+   * After a route's cost records were written: what the BOM shows of the part (and of the assemblies above it) is computed again,
+   * as an apply of a whole scenario does (ScenarioApplicationService). The records stand whatever comes of it, so a failure is logged.
+   */
+  private async refreshShownCost(id: string, userId: string, token: string): Promise<void> {
+    try {
+      await this.shownCosts.refreshUpward(id, userId, token);
+    } catch (error) {
+      this.logger.warn(`The cost shown in the BOM for ${id} was not refreshed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 }

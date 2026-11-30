@@ -11,6 +11,7 @@ import { AUTO_ROUTE_ID } from '../dto/apply-route.dto';
 import type { AppliedScenarioState, ApplyScenarioDto, ScenarioApplicationResult } from '../dto/apply-scenario.dto';
 import { MaterialCostSnapshotService } from './material-cost-snapshot.service';
 import { ToolingCostSnapshotService } from './tooling-cost-snapshot.service';
+import { BomItemCostService } from './bom-item-cost.service';
 import { RouteApplicationService } from './route-application.service';
 
 export interface ScenarioApplicationInput {
@@ -56,6 +57,7 @@ export class ScenarioApplicationService {
     private readonly toolingCosts: ToolingCostSnapshotService,
     private readonly routes: RouteApplicationService,
     private readonly audit: AuditService,
+    private readonly shownCosts: BomItemCostService,
   ) {}
 
   async apply(input: ScenarioApplicationInput): Promise<ScenarioApplicationResult> {
@@ -159,6 +161,15 @@ export class ScenarioApplicationService {
         organizationId,
         meta: { revision: scenario.revision, route: route.routeId ?? route.mode, material: grade ?? null },
       });
+      // 8. What the BOM shows of the part is made current: its stored cost, and the rolled-up cost of every assembly above it.
+      //    Writing the cost records only marks that figure as out of date; left so, the part showed 0.00 in its BOM and every
+      //    total above it (the assembly's, the BOM's, the project's "Actual cost") was withheld until somebody asked for a
+      //    recalculation. The costs themselves stand in the records whatever comes of this, so its failure is a warning.
+      try {
+        await this.shownCosts.refreshUpward(id, userId, token, organizationId);
+      } catch (e: unknown) {
+        warnings.push(`The cost shown in the BOM was not refreshed (${e instanceof Error ? e.message : String(e)}); it is refreshed when the BOM is next recalculated.`);
+      }
       return { scenario, material, tooling, route, machineOverrides, warnings };
     } catch (e: unknown) {
       await this.fail(id, revision, startedAt, e, token);
