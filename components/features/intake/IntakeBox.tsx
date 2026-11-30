@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 
+import { FilePreview } from '@/components/features/intake/FilePreview';
 import { ImportedPartsCard } from '@/components/features/intake/ImportedPartsCard';
 import { BomPanel } from '@/components/features/workspace/BomPanel';
 import { AskOptions, ChangeCard, type UndoRefusal } from '@/components/features/workspace/ChangeCard';
@@ -174,6 +175,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   }, [livingBom, queryClient]);
   /** A part pressed in that BOM: its Manufacturing Intelligence is shown in the panel until the person goes back to the BOM. */
   const [fromBom, setFromBom] = useState<string | null>(null);
+  /** A file added or sent, opened to look at (FilePreview). */
+  const [previewing, setPreviewing] = useState<File | null>(null);
   const beside = part ?? shownPart(madeSoFar, chosenPart);
   /** What the 3D model beside the chat lights up, and of which part. `at` is when the chat last set it (a press in the preview keeps it). */
   const [shownIn, setShownIn] = useState<{ itemId: string; shown: ShownFeatures; at: number } | null>(null);
@@ -356,6 +359,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const chat = thread.length > 0;
   const prompt = (
     <div className={`relative rounded-3xl border bg-card shadow-lg transition-colors ${dragging ? 'border-primary ring-2 ring-primary/30' : 'border-border'}`}>
+      {/* A file added or sent, opened to look at: drawn over the page (a dialog), so it is mounted here, in every state of the page. */}
+      <FilePreview file={previewing} onClose={() => { setPreviewing(null); }} />
       {dragging && (
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-0.5 rounded-3xl border-2 border-dashed border-primary bg-card/95 text-center">
           <Upload className="h-5 w-5 text-primary" />
@@ -401,7 +406,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           {files.map(file => {
             const remove = idle ? () => { setFiles(current => current.filter(f => f.name !== file.name)); } : null;
             // A picture is shown as the picture; a PDF or a CAD file, which the page cannot draw, by its name.
-            return isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={remove} /> : <FileTile key={file.name} file={file} onRemove={remove} />;
+            return isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={remove} onOpen={() => { setPreviewing(file); }} /> : <FileTile key={file.name} file={file} onRemove={remove} onOpen={() => { setPreviewing(file); }} />;
           })}
         </ul>
       )}
@@ -534,6 +539,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
             <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onUndo={undo} onChoose={toAgent} onEdit={edit}
               models={{ waits: modelOpen, onUse: id => { void decideModel(id, true, buildDeps()); }, onSkip: id => { void decideModel(id, false, buildDeps()); },
                 onAgain: id => { void remakeModel(id, buildDeps()); }, onPreview: itemId => { setChosenPart(itemId); setPreviewAsked(Date.now()); } }}
+              onOpenFile={setPreviewing}
               imported={importedBom ? { ...importedBom, working, onOpen: itemId => { setFromBom(itemId); setPreviewAsked(Date.now()); } } : null}
               written={{ ready: writtenReady && !working, blocker: build && writtenReady ? planBlockers(build.plan)[0] ?? null : null, onCreate: () => { void createPlanned(buildDeps()); }, onStartOver: reset }} />
             {planCard}
@@ -602,8 +608,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
  * edited (edit.ts) the pencil takes it back into the prompt box. Where it may not, a paler pencil says why when pressed: a change
  * to the part is undone first. While the conversation is busy no pencil shows.
  */
-function UserMessage({ entry, why, busy, onEdit }: {
-  entry: UserEntry; /** Why it cannot be edited (edit.ts), or null when it can. */ why: string | null; busy: boolean; onEdit: () => void;
+function UserMessage({ entry, why, busy, onEdit, onOpenFile }: {
+  entry: UserEntry; /** Why it cannot be edited (edit.ts), or null when it can. */ why: string | null; busy: boolean; onEdit: () => void; onOpenFile: (file: File) => void;
 }) {
   const canEdit = why === null;
   const [told, setTold] = useState(false);                          // the reason it cannot be edited was asked for
@@ -612,7 +618,7 @@ function UserMessage({ entry, why, busy, onEdit }: {
       <div className="flex min-w-0 flex-1 flex-col items-end gap-2">
         {entry.files.length > 0 && (
           <ul className="flex flex-wrap items-end justify-end gap-2" aria-label="Files sent">
-            {entry.files.map(file => (isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={null} /> : <FileTile key={file.name} file={file} onRemove={null} />))}
+            {entry.files.map(file => (isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={null} onOpen={() => { onOpenFile(file); }} /> : <FileTile key={file.name} file={file} onRemove={null} onOpen={() => { onOpenFile(file); }} />))}
           </ul>
         )}
         {entry.text && <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-primary/10 px-4 py-2 text-sm text-foreground">{entry.text}</p>}
@@ -803,13 +809,15 @@ function AssemblyPlanCard({ written, parts, partsTotal, current, carried, blocke
   );
 }
 
-function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onEdit, written, models, imported }: {
+function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onEdit, onOpenFile, written, models, imported }: {
   thread: Entry[]; busy: boolean; /** A plan is waiting to be checked: the box is the plan's. */ planWaits: boolean;
   /** A part's 3D model made first: whether the build waits for the person's word on it, and what their word does. */
   models: { waits: boolean; onUse: (id: number) => void; onSkip: (id: number) => void; onAgain: (id: number) => void; onPreview: (itemId: string) => void };
   onAnswer: (id: number, answer: Answer) => Promise<string | null>;
   onUndo: (id: number, force: boolean) => Promise<UndoRefusal>; onChoose: (option: string) => void;
   onEdit: (entry: UserEntry) => void;
+  /** Opens a file sent with a message to look at. */
+  onOpenFile: (file: File) => void;
   /** The planner's plan: whether the last one written waits to be created, what keeps it from being created, and its two buttons. */
   written: { ready: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void };
   /** A CAD file's BOM: its parts are shown in the chat as boxes under the file's step, and open beside the chat. */
@@ -822,7 +830,7 @@ function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onE
     <div aria-label="Conversation" className="space-y-5">
       {thread.map(entry => {
         if (entry.kind === 'user') {
-          return <UserMessage key={entry.id} entry={entry} why={whyNotEditable(thread, entry.id, busy, planWaits)} busy={busy} onEdit={() => { onEdit(entry); }} />;
+          return <UserMessage key={entry.id} entry={entry} why={whyNotEditable(thread, entry.id, busy, planWaits)} busy={busy} onEdit={() => { onEdit(entry); }} onOpenFile={onOpenFile} />;
         }
         if (entry.kind === 'step') {
           const line = <Line key={entry.id} state={entry.state} title={entry.title} detail={entry.detail} />;
@@ -947,18 +955,20 @@ function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'ques
  * An added file the page cannot draw (a zip of CAD files, a STEP model, a PDF drawing), as a tile the size of a picture's: its
  * kind's icon, its whole name, and under it what it is and how large. A name alone in a small pill was easy to miss.
  */
-function FileTile({ file, onRemove }: { file: File; onRemove: (() => void) | null }) {
+function FileTile({ file, onRemove, onOpen }: { file: File; onRemove: (() => void) | null; /** Opens the file to look at (FilePreview). */ onOpen: () => void }) {
   const cad = intakeFileKind(file.name) === 'cad';
   const facts = fileFacts(file.name, file.size);
   return (
     <li className="flex h-20 min-w-56 max-w-full items-center gap-3 rounded-xl border border-border bg-card py-2 pl-3 pr-2 shadow-sm sm:max-w-sm" title={file.name}>
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-        {cad ? <Box className="h-6 w-6" aria-hidden /> : <FileText className="h-6 w-6" aria-hidden />}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 break-all text-sm font-semibold leading-snug text-foreground">{file.name}</span>
-        {facts && <span className="mt-0.5 block text-xs text-muted-foreground">{facts}</span>}
-      </span>
+      <button type="button" onClick={onOpen} title={`Open ${file.name}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          {cad ? <Box className="h-6 w-6" aria-hidden /> : <FileText className="h-6 w-6" aria-hidden />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 break-all text-sm font-semibold leading-snug text-foreground">{file.name}</span>
+          {facts && <span className="mt-0.5 block text-xs text-muted-foreground">{facts}</span>}
+        </span>
+      </button>
       {onRemove && (
         <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove}
           className="shrink-0 self-start rounded-full border border-border bg-background p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
@@ -970,7 +980,7 @@ function FileTile({ file, onRemove }: { file: File; onRemove: (() => void) | nul
 }
 
 /** An added picture, shown as the picture itself in a small box, with its name for a screen reader and on hover. */
-function PictureTile({ file, onRemove }: { file: File; onRemove: (() => void) | null }) {
+function PictureTile({ file, onRemove, onOpen }: { file: File; onRemove: (() => void) | null; /** Opens the picture to look at (FilePreview). */ onOpen: () => void }) {
   // The browser's own address for the file's bytes, made when the tile appears and given back when it goes.
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -980,8 +990,10 @@ function PictureTile({ file, onRemove }: { file: File; onRemove: (() => void) | 
   }, [file]);
   return (
     <li className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-border bg-muted" title={file.name}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- a file held in the browser, not one Next can optimise */}
-      {url ? <img src={url} alt={file.name} className="h-full w-full object-cover" /> : <ImageIcon className="m-auto h-full w-5 text-muted-foreground" aria-label={file.name} />}
+      <button type="button" onClick={onOpen} title={`Open ${file.name}`} className="block h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a file held in the browser, not one Next can optimise */}
+        {url ? <img src={url} alt={file.name} className="h-full w-full object-cover" /> : <ImageIcon className="m-auto h-full w-5 text-muted-foreground" aria-label={file.name} />}
+      </button>
       {onRemove && (
         <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove}
           className="absolute right-1 top-1 rounded-full border border-border bg-background/90 p-0.5 text-foreground shadow-sm hover:bg-background">

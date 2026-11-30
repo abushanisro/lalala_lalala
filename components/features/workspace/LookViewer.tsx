@@ -6,12 +6,15 @@ import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 
 import { Home, Loader2 } from "@/components/ui/icons";
 import { fitCameraToBox, type Box3Like } from "@/lib/geometry/camera-fit";
 
 /** A look is kept at up to 40 MB (backend look-models/look-model.ts); a file beyond that is not one we stored. */
 const MAX_GLB_BYTES = 40 * 1024 * 1024;
+/** A CAD preview's mesh is at most 100 MB (backend step-converter.service.ts MAX_MESH_BYTES). */
+const MAX_STL_BYTES = 100 * 1024 * 1024;
 /**
  * One matte grey clay for every look, whatever texture the model that made it painted: the look shows a shape, not a finish. A shiny
  * metal's reflections hide the form and make the soft bumps of a generated mesh read as real detail; clay shows the shape as it is.
@@ -29,8 +32,12 @@ interface Loaded { object: THREE.Group | null; bounds: Box3Like | null; loading:
  * zoom. It is its own small viewer: the app's main viewer shows the costed solid and lights up its faces, which a look does not have.
  * Nothing is measured here.
  */
-export function LookViewer({ url }: { url: string }) {
-  const look = useLook(url);
+export function LookViewer({ url, format = 'glb', bytes }: {
+  url: string; /** A look is a GLB; a CAD file's preview mesh is a binary STL (cad-previews), Z up. */ format?: 'glb' | 'stl';
+  /** The mesh itself, when the page already holds it (a preview made in this tab): it is not fetched, and `url` only names it. */
+  bytes?: ArrayBuffer;
+}) {
+  const look = useLook(url, format, bytes);
   const [nonce, setNonce] = useState(0);
   return (
     <div className="relative h-full w-full bg-linear-to-b from-[#eef0f3] to-[#c9ced6]" data-testid="look-viewer">
@@ -121,8 +128,20 @@ function dispose(root: THREE.Object3D): void {
   });
 }
 
+/** A binary STL as a scene: CAD is Z up and the viewer Y up, so the part is turned to stand as it was drawn. */
+function stlScene(buffer: ArrayBuffer): THREE.Group {
+  const geometry = new STLLoader().parse(buffer);
+  geometry.computeVertexNormals();
+  const scene = new THREE.Group();
+  const holder = new THREE.Group();
+  holder.rotation.x = -Math.PI / 2;
+  holder.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial()));
+  scene.add(holder);
+  return scene;
+}
+
 /** The mesh at the link, read once per file: the link's own address names the file, so a fresh signature of it loads nothing again. */
-function useLook(url: string): Loaded {
+function useLook(url: string, format: 'glb' | 'stl', bytes?: ArrayBuffer): Loaded {
   const [state, setState] = useState<Loaded>({ object: null, bounds: null, loading: true, error: null });
   const file = useMemo(() => { try { return new URL(url, "http://local").pathname; } catch { return url; } }, [url]);
   useEffect(() => {
@@ -131,11 +150,14 @@ function useLook(url: string): Loaded {
     setState({ object: null, bounds: null, loading: true, error: null });
     void (async () => {
       try {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`The 3D look could not be fetched (${response.status}).`);
-        const buffer = await response.arrayBuffer();
-        if (buffer.byteLength > MAX_GLB_BYTES) throw new Error("The 3D look is larger than expected.");
-        const gltf = await new GLTFLoader().parseAsync(buffer, "");
+        let buffer = bytes;
+        if (!buffer) {
+          const response = await fetch(url);
+          if (!response.ok) throw new Error(`The 3D look could not be fetched (${response.status}).`);
+          buffer = await response.arrayBuffer();
+        }
+        if (buffer.byteLength > (format === 'stl' ? MAX_STL_BYTES : MAX_GLB_BYTES)) throw new Error("The 3D model is larger than expected.");
+        const gltf = format === 'stl' ? { scene: stlScene(buffer) } : await new GLTFLoader().parseAsync(buffer, "");
         const clay = new THREE.MeshStandardMaterial(CLAY);
         gltf.scene.traverse(node => {
           if (!(node instanceof THREE.Mesh)) return;
@@ -165,6 +187,6 @@ function useLook(url: string): Loaded {
       if (loaded) dispose(loaded);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the file, not the link: a new signature of the same file is the same mesh
-  }, [file]);
+  }, [file, bytes]);
   return state;
 }
