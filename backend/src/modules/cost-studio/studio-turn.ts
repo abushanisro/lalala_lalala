@@ -8,7 +8,8 @@ import type { CostChangeResult } from './cost-change.service';
 import type { CostChange } from './cost-change';
 
 export interface StudioUsage { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; iterations: number }
-export type StudioErrorCode = 'rate_limited' | 'budget_exhausted' | 'upstream_unavailable' | 'refused' | 'tool_limit' | 'internal';
+/** `cut_short`: the answer ran out of room and stops mid-way. */
+export type StudioErrorCode = 'rate_limited' | 'budget_exhausted' | 'upstream_unavailable' | 'refused' | 'tool_limit' | 'cut_short' | 'internal';
 
 /** What the page is told, in order. A change's figures are the cost engines' stored ones; the model's own words are only `text`. */
 export type StudioEvent =

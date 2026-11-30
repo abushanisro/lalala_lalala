@@ -95,6 +95,7 @@ const ERROR_TEXT: Record<string, string> = {
   upstream_unavailable: "The AI service is unavailable. Try again shortly.",
   refused: "The copilot could not answer that question.",
   tool_limit: "That question needed too many steps. Try a narrower question.",
+  cut_short: "The answer ran out of room, so what is written above is not whole. Ask for the rest, or ask a narrower question.",
 };
 
 const HTTP_ERROR_TEXT: Record<number, string> = {

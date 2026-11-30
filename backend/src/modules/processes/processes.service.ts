@@ -42,6 +42,8 @@ import {
 } from './dto/process-calculator-mapping.dto';
 import { orIlikeContains, quoteFilterValue } from '../../common/db/postgrest-filter';
 
+import type { CatalogueRow } from './process-catalogue-search';
+
 @Injectable()
 export class ProcessesService {
   constructor(
@@ -934,6 +936,32 @@ export class ProcessesService {
   // ============================================================================
   // PROCESS CALCULATOR MAPPING METHODS
   // ============================================================================
+
+  /**
+   * The whole process catalogue as its rows: every process of every group, live or not (process_calculator_mappings). What the New
+   * page's Process lookup searches (process-catalogue-search.ts): the old `processes` table it searched before is a list each person
+   * once imported, and held 2 rows for "casting" where the catalogue has 89.
+   */
+  async catalogue(accessToken: string): Promise<CatalogueRow[]> {
+    const client = this.databaseService.getClient(accessToken);
+    const rows: CatalogueRow[] = [];
+    const PAGE = 1000;
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await client
+        .from('process_calculator_mappings')
+        .select('process_group, process_route, is_active')
+        .order('process_group', { ascending: true })
+        .order('display_order', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error) throw new Error(`The process catalogue could not be read: ${error.message}`);
+      for (const row of data as { process_group: string | null; process_route: string | null; is_active: boolean | null }[]) {
+        if (row.process_group && row.process_route) rows.push({ processGroup: row.process_group, process: row.process_route, active: row.is_active === true });
+      }
+      if (data.length < PAGE) break;
+    }
+    return rows;
+  }
 
   /**
    * The processes each process group holds, as the catalogue lists them: group -> its distinct processes, in the catalogue's order.

@@ -233,6 +233,12 @@ describe("Plan mode with the planner", () => {
     expect(thread().at(-1)).toEqual({ kind: "say", id: expect.any(Number) as number, text: "The AI allowance for today is used up." });
     expect(draft().working).toBe(false);
     intakeDraft.clear();
+    // Out of room mid-answer: what was written is not whole, and the person is told so and what to do.
+    const cut = deps([[{ type: "text", delta: "The question I would ask is whether" }, { type: "error", code: "cut_short" }]]);
+    await start(cut.all);
+    expect(thread().at(-1)).toMatchObject({ kind: "say", text: expect.stringMatching(/^The planner ran out of room before it asked its question or wrote the plan.*Nothing was created\. Say "go on"/) as string });
+    expect(cut.created).toHaveLength(0);
+    intakeDraft.clear();
     const down = deps([], { planner: () => Promise.reject(new Error("The planner could not be reached.")) });
     await start(down.all);
     expect(thread().at(-1)).toMatchObject({ kind: "say", text: "The planner could not be reached." });
