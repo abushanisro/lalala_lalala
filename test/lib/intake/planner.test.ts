@@ -11,27 +11,23 @@ import { PLANNER_SKIP, planFromWritten, plannerFits, plannerMessages, plannerQue
 import type { IntakeEvent, IntakeResult, Made } from "@/lib/intake/run";
 
 const file = (name: string) => new File(["x"], name);
-/** A picture of a flange: what it is and how it is put together, but no size and no material. */
+/** A picture of a flange: what it is, but no size and no material. It is sent with the STEP file that is the part's own 3D model. */
 const photo: DrawingReading = {
   isDrawing: true, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null,
   process: { family: "machining", reason: "A plate with a bored boss." }, shape: null, holes: [], tightestToleranceMm: null,
-  surfaceFinishRaUm: null, notes: [], unsure: ["No size is given.", "The bore diameter is not given."],
-  sketch: { solids: [
-    { op: "add", kind: "box", axis: "z", lo: [0, 0, 0], hi: [100, 62, 8], corner: 5, what: "base plate" },
-    { op: "add", kind: "cylinder", axis: "z", lo: [33, 14, 8], hi: [67, 48, 34], corner: 0, what: "boss" },
-  ] },
+  surfaceFinishRaUm: null, notes: [], unsure: ["No material is given.", "The bore tolerance is not legible."],
 };
 const written: WrittenPlan = {
-  part: { name: "Flange Boss", processGroup: "Machining", materialGrade: "Aluminum, ANSI 6061", size: { kind: "block", lengthMm: 100, widthMm: 62, heightMm: 34 }, wallMm: null, location: "India", annualVolume: 1000, productionLifeYears: 5 },
+  part: { name: "Flange Boss", processGroup: "Machining", materialGrade: "Aluminum, ANSI 6061", location: "India", annualVolume: 1000, productionLifeYears: 5 },
   understood: "A machined aluminium flange with a bored boss.",
   decisions: [
     { what: "Process group", value: "Machining", from: "you", why: "You wrote that it is made by machining." },
-    { what: "Overall size", value: "100 × 62 × 34 mm", from: "web", why: "A common size of flange shaft supports." },
+    { what: "Material", value: "Aluminum, ANSI 6061", from: "web", why: "The usual alloy of flange shaft supports." },
   ],
-  costing: "A 6061 block is milled around the boss, and the bore and the holes are drilled.", open: ["The bore diameter is taken from the picture."],
+  costing: "A 6061 block is milled around the boss, and the bore and the holes are drilled.", open: ["The bore tolerance could not be read."],
   sources: [{ title: "Flange shaft supports", url: "https://example.com/supports" }],
 };
-const question = { text: "What is the overall size?", why: "It sets the stock.", options: [{ label: "100 × 62 × 34 mm", why: "The proportions seen." }, { label: "150 × 93 × 51 mm", why: "The same, larger." }] };
+const question = { text: "Which aluminium is it?", why: "It sets the price of the stock.", options: [{ label: "Aluminum, ANSI 6061", why: "The usual alloy of machined flanges." }, { label: "Aluminum, ANSI 7075", why: "For a highly loaded one." }] };
 const made: IntakeResult = { projectId: "P1", bomId: "B1", parts: [{ file: "Pasted image 1.png", itemId: "I1", costed: true, detail: "" }], cadImported: 0 };
 
 /** A planner whose turns are scripted: each call hands back the events of the next turn, and what it was sent is kept. */
@@ -47,6 +43,7 @@ function deps(turns: PlanEvent[][], over: Partial<BuildDeps> = {}) {
     groups: ["Die Casting", "Machining", "Plastic Molding"], locations: ["India", "USA"],
     grades: () => Promise.resolve(["Aluminum, ANSI 6061"]),
     madeIn: "",
+    onePartStep: () => Promise.resolve(true),
     create: plan => { created.push(plan); return Promise.resolve(made); },
     planner: (state, drawing, onEvent) => {
       sent.push({ state, file: drawing });
@@ -62,17 +59,22 @@ const draft = () => intakeDraft.get();
 const thread = () => draft().thread;
 const kinds = () => thread().map(entry => entry.kind);
 const openQuestion = () => { const q = thread().find(e => e.kind === "question" && e.answer === null); if (q?.kind !== "question") throw new Error("no question is open"); return q; };
-const start = (all: BuildDeps) => startBuild("What would this part cost? It is machined.", [file("Pasted image 1.png")], all, "plan");
+/** What is sent to be planned: the picture and the part's own STEP file. A part with no CAD file is not planned. */
+const sending = () => [file("Pasted image 1.png"), file("flange.step")];
+const start = (all: BuildDeps) => startBuild("What would this part cost? It is machined.", sending(), all, "plan");
 
 describe("what the planner is sent and what comes of its plan", () => {
   const part = (over: Partial<PlanPart> = {}): PlanPart => ({
     file: "Pasted image 1.png", name: "Pasted image 1", partNumber: "Pasted image 1", quantity: 1, materialRead: null, grade: null, processGroup: "Machining", processReason: "seen",
-    shape: null, holes: [], unsure: [], ...over,
+    shape: null, holes: [], unsure: [], model: "flange.step", ...over,
   });
+  /** The same part with no CAD file: only its picture. */
+  const drawn = (): PlanPart => { const { model: _model, ...only } = part(); return only; };
   const job = (parts: PlanPart[], cadFiles: string[] = []): IntakePlan => ({ projectName: "Flange", bomName: "Parts from drawings", location: "", annualVolume: null, batchSize: null, parts, cadFiles });
 
-  it("plans one part from one file: a job of several files, or of CAD files, keeps the fixed questions", () => {
+  it("plans one part that has its own CAD file: a job of several files, or of CAD files, keeps the fixed questions, and a part with only a picture is not planned", () => {
     expect(plannerFits(job([part()]))).toBe(true);
+    expect(plannerFits(job([drawn()]))).toBe(false);                 // no 3D model is made from a picture, so there is no cost to plan
     expect(plannerFits(job([part(), part({ file: "b.png" })]))).toBe(false);
     expect(plannerFits(job([part()], ["a.step"]))).toBe(false);
     expect(plannerFits(job([]))).toBe(false);
@@ -80,9 +82,9 @@ describe("what the planner is sent and what comes of its plan", () => {
 
   it("shows a question of the planner as the conversation's question: its answers with their reasons, the first recommended, any typed answer taken", () => {
     expect(plannerQuestion(question)).toEqual({
-      need: { kind: "ask", part: null }, text: "What is the overall size?", hint: "It sets the stock.",
-      options: [{ value: "100 × 62 × 34 mm", why: "The proportions seen." }, { value: "150 × 93 × 51 mm", why: "The same, larger." }],
-      pick: "100 × 62 × 34 mm", choices: [], skip: "Skip, and the planner decides it and says what it assumed.",
+      need: { kind: "ask", part: null }, text: "Which aluminium is it?", hint: "It sets the price of the stock.",
+      options: [{ value: "Aluminum, ANSI 6061", why: "The usual alloy of machined flanges." }, { value: "Aluminum, ANSI 7075", why: "For a highly loaded one." }],
+      pick: "Aluminum, ANSI 6061", choices: [], skip: "Skip, and the planner decides it and says what it assumed.",
     });
   });
 
@@ -94,18 +96,19 @@ describe("what the planner is sent and what comes of its plan", () => {
       { kind: "step", id: 3, key: "read:2:a.png", title: "Reviewed a.png", state: "done", detail: "" },
       { kind: "say", id: 4, text: "This is a picture of a part." },
       { kind: "agent", id: 5, text: "I looked up the materials." },
-      asked(6, { action: "accept", value: "100 × 62 × 34 mm" }),
+      asked(6, { action: "accept", value: "Aluminum, ANSI 6061" }),
       asked(7, { action: "skip" }),
-      { kind: "plan", id: 8, written },
+      { kind: "plan", id: 8, written: { ...written, part: { ...written.part, size: { kind: "block", lengthMm: 100, widthMm: 62, heightMm: 34 }, wallMm: null } as WrittenPlan["part"] } },
       { kind: "user", id: 9, text: "make it 5,000 a year", files: [], via: "plan", to: "planner" },
     ];
     expect(plannerMessages(said)).toEqual([
       { role: "user", content: "What would this part cost? It is machined." },
-      { role: "assistant", content: "I looked up the materials.\n\nI asked: What is the overall size?" },
-      { role: "user", content: "100 × 62 × 34 mm" },
-      { role: "assistant", content: "I asked: What is the overall size?" },
+      { role: "assistant", content: "I looked up the materials.\n\nI asked: Which aluminium is it?" },
+      { role: "user", content: "Aluminum, ANSI 6061" },
+      { role: "assistant", content: "I asked: Which aluminium is it?" },
       { role: "user", content: PLANNER_SKIP },
-      { role: "assistant", content: 'I wrote this plan: {"name":"Flange Boss","processGroup":"Machining","materialGrade":"Aluminum, ANSI 6061","sizeMm":[100,62,34],"wallMm":null,"location":"India","annualVolume":1000,"productionLifeYears":5}' },
+      // The plan it wrote holds no size and no wall, also when it is one kept from an earlier version, which had both.
+      { role: "assistant", content: 'I wrote this plan: {"name":"Flange Boss","processGroup":"Machining","materialGrade":"Aluminum, ANSI 6061","location":"India","annualVolume":1000,"productionLifeYears":5}' },
       { role: "user", content: "make it 5,000 a year" },
     ]);
     // A file sent with no words still begins the plan with the person's turn.
@@ -117,34 +120,31 @@ describe("what the planner is sent and what comes of its plan", () => {
 
   it("tells the planner what is known of the part, what the person's words state, and what the platform can cost with", () => {
     const build: BuildState = {
-      plan: job([part({ name: "Flange Boss", unsure: ["No size is given."], ...(photo.sketch ? { sketch: photo.sketch } : {}) })]), files: [], reads: {}, closed: [],
+      plan: job([part({ name: "Flange Boss", unsure: ["No material is given."], shape: { kind: "block", lengthMm: 100, widthMm: 62, heightMm: 34 }, holes: [{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }] })]), files: [], reads: {}, closed: [],
       stated: { ...NO_BRIEF, process: "machining", annualVolume: 5000, location: "India" }, review: "asking", planner: { searchesUsed: 2, sources: written.sources },
     };
     const said: Entry[] = [{ kind: "user", id: 1, text: "cost this", files: [], via: "plan" }, { kind: "say", id: 2, text: "This is a picture of a part. A plate with a bored boss." }];
     expect(plannerState(said, build, { groups: ["Machining"], locations: ["India", "USA"], webResearch: false })).toEqual({
       messages: [{ role: "user", content: "cost this" }],
       part: {
-        file: "Pasted image 1.png", name: "Flange Boss", seen: "This is a picture of a part. A plate with a bored boss.", unsure: ["No size is given."],
-        sketch: "base plate, boss", proportions: "100 : 62 : 34", materialRead: "", sizeRead: "", stated: ["made by Machining", "5,000 a year", "made in India"],
+        file: "Pasted image 1.png", name: "Flange Boss", seen: "This is a picture of a part. A plate with a bored boss.", unsure: ["No material is given."],
+        // What the drawing states of the size is told as a fact; the part's own CAD file is what it is costed from.
+        materialRead: "", sizeRead: "Block 100 × 62 × 34 mm, 4 holes", model: "flange.step", stated: ["made by Machining", "5,000 a year", "made in India"],
       },
       processGroups: ["Machining"], locations: ["India", "USA"], searchesUsed: 2, sources: written.sources, webResearch: false,
     });
   });
 
-  it("makes the job the platform creates from a written plan, keeping what was read from the file", () => {
-    const before = job([part({ ...(photo.sketch ? { sketch: photo.sketch } : {}) })]);
+  it("makes the job the platform creates from a written plan, keeping the part's CAD file as its model and what was read from the drawing as it was read", () => {
+    const read = { shape: { kind: "block" as const, lengthMm: 100, widthMm: 62, heightMm: 34 }, holes: [{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }] };
+    const before = job([part(read)]);
     const after = planFromWritten(before, written);
     expect(after).toMatchObject({ location: "India", annualVolume: 1000, productionLifeYears: 5, projectName: "Flange" });
-    expect(after.parts[0]).toMatchObject({
-      file: "Pasted image 1.png", name: "Flange Boss", processGroup: "Machining", processReason: "You wrote that it is made by machining.", grade: "Aluminum, ANSI 6061",
-      shape: { kind: "block", lengthMm: 100, widthMm: 62, heightMm: 34 }, sketch: photo.sketch, sizeAssumed: true,      // the size came from the web, not from the person
-    });
-    // A hollow part is a shell with the plan's wall; a round part is turned; a size the person gave is not said to be assumed.
-    const hollow = planFromWritten(before, { ...written, part: { ...written.part, wallMm: 3 }, decisions: [{ what: "Overall size", value: "x", from: "you", why: "" }] });
-    expect(hollow.parts[0]).toMatchObject({ shape: { kind: "shell", lengthMm: 100, widthMm: 62, heightMm: 34, wallMm: 3 } });
-    expect(hollow.parts[0]).not.toHaveProperty("sizeAssumed");
-    expect(planFromWritten(before, { ...written, part: { ...written.part, size: { kind: "round", diameterMm: 40, lengthMm: 120 } } }).parts[0]?.shape)
-      .toEqual({ kind: "turned", segments: [{ diameterMm: 40, lengthMm: 120 }], boreDiameterMm: null });
+    expect(after.parts[0]).toEqual({ ...part(read), name: "Flange Boss", processGroup: "Machining", processReason: "You wrote that it is made by machining.", grade: "Aluminum, ANSI 6061" });
+    // A plan holds no size: one kept from an earlier version, which had a size and a wall, changes nothing of what the drawing states.
+    const older = { ...written, part: { ...written.part, size: { kind: "round", diameterMm: 40, lengthMm: 120 }, wallMm: 3 } as WrittenPlan["part"] };
+    expect(planFromWritten(before, older).parts[0]).toMatchObject({ ...read, model: "flange.step" });
+    expect(planFromWritten(before, older).parts[0]).not.toHaveProperty("sizeAssumed");
     // A name the drawing gave stays.
     expect(planFromWritten(job([part({ name: "MOUNTING FLANGE" })]), written).parts[0]?.name).toBe("MOUNTING FLANGE");
   });
@@ -164,18 +164,20 @@ describe("Plan mode with the planner", () => {
       { type: "done" },
     ]]);
     await start(all);
-    expect(kinds()).toEqual(["user", "step", "say", "say", "step", "step", "agent", "question"]);
+    // The reading, then that the STEP is the part's 3D model, then what the person's words state; then the planner's own steps.
+    expect(kinds()).toEqual(["user", "step", "say", "say", "say", "step", "step", "agent", "question"]);
+    expect(thread()[3]).toMatchObject({ kind: "say", text: "flange.step is the 3D model of Pasted image 1: the part is analysed and costed from it, and Pasted image 1.png is kept with it as its drawing." });
     expect(thread().filter((e): e is Extract<Entry, { kind: "step" }> => e.kind === "step").map(e => `${e.title}${e.detail ? `: ${e.detail}` : ""}`)).toEqual([
       "Reviewed Pasted image 1.png", "Searched the web: flange shaft support sizes", 'Looked up Raw Materials: "6061", 1 record',
     ]);
-    expect(thread()[6]).toEqual({ kind: "agent", id: expect.any(Number) as number, text: "I looked up what this kind of part is.", streaming: false });
+    expect(thread()[7]).toEqual({ kind: "agent", id: expect.any(Number) as number, text: "I looked up what this kind of part is.", streaming: false });
     expect(openQuestion().question).toEqual(plannerQuestion(question));
     expect(draft()).toMatchObject({ working: false, build: { review: "asking", planner: { searchesUsed: 1, sources: written.sources } } });
-    // What the planner was sent: the picture, the part by the chat's name, what the person stated, and web research on.
+    // What the planner was sent: the picture, the part by the chat's name with its own CAD file, what the person stated, and web research on.
     expect(sent[0]?.file?.name).toBe("Pasted image 1.png");
     expect(sent[0]?.state).toMatchObject({
       messages: [{ role: "user", content: "What would this part cost? It is machined." }],
-      part: { name: "Flange Boss", sketch: "base plate, boss", stated: ["made by Machining"], unsure: photo.unsure },
+      part: { name: "Flange Boss", model: "flange.step", sizeRead: "", stated: ["made by Machining"], unsure: photo.unsure },
       searchesUsed: 0, webResearch: true, processGroups: ["Die Casting", "Machining", "Plastic Molding"],
     });
   });
@@ -184,17 +186,17 @@ describe("Plan mode with the planner", () => {
     const { all, sent, created } = deps([[{ type: "question", question }], [{ type: "question", question: { ...question, text: "Which material?" } }], [{ type: "text", delta: "Here is the plan." }, { type: "plan", plan: written }]]);
     await start(all);
     expect(await answerQuestion(openQuestion().id, { action: "accept", value: "  " }, all)).toBe("Choose an answer, or type your own.");
-    expect(await answerQuestion(openQuestion().id, { action: "accept", value: " 120 x 80 x 40 " }, all)).toBeNull();
-    expect(sent[1]?.state.messages.slice(-2)).toEqual([{ role: "assistant", content: "I asked: What is the overall size?" }, { role: "user", content: "120 x 80 x 40" }]);
+    expect(await answerQuestion(openQuestion().id, { action: "accept", value: " 6082, as on the old drawing " }, all)).toBeNull();
+    expect(sent[1]?.state.messages.slice(-2)).toEqual([{ role: "assistant", content: "I asked: Which aluminium is it?" }, { role: "user", content: "6082, as on the old drawing" }]);
     await answerQuestion(openQuestion().id, { action: "skip" }, all);
     expect(sent[2]?.state.messages.at(-1)).toEqual({ role: "user", content: PLANNER_SKIP });
     // The plan is written into the conversation, and the build is ready to create with the plan's values.
     expect(kinds().slice(-2)).toEqual(["agent", "plan"]);
-    expect(draft().build).toMatchObject({ review: "ready", plan: { location: "India", annualVolume: 1000, parts: [{ grade: "Aluminum, ANSI 6061", processGroup: "Machining", shape: { kind: "block", lengthMm: 100 } }] } });
+    expect(draft().build).toMatchObject({ review: "ready", plan: { location: "India", annualVolume: 1000, parts: [{ grade: "Aluminum, ANSI 6061", processGroup: "Machining", model: "flange.step", shape: null }] } });
     expect(created).toHaveLength(0);                     // nothing is created until the person says so
     await createPlanned(all);
     expect(created).toHaveLength(1);
-    expect(created[0]).toMatchObject({ location: "India", productionLifeYears: 5, parts: [{ name: "Flange Boss", grade: "Aluminum, ANSI 6061", sketch: photo.sketch }] });
+    expect(created[0]).toMatchObject({ location: "India", productionLifeYears: 5, parts: [{ name: "Flange Boss", grade: "Aluminum, ANSI 6061", model: "flange.step" }] });
     expect(kinds()).toContain("result");
   });
 
@@ -219,10 +221,10 @@ describe("Plan mode with the planner", () => {
   it("takes what is typed while a question is open as its answer", async () => {
     const { all, sent } = deps([[{ type: "question", question }], [{ type: "plan", plan: written }]]);
     await start(all);
-    await tellPlan("it is 90 x 60 x 30", all);
+    await tellPlan("it is 6082", all);
     expect(thread().filter(e => e.kind === "user")).toHaveLength(1);       // no second message: the question holds the answer
-    expect(thread().find(e => e.kind === "question")).toMatchObject({ answer: { action: "accept", value: "it is 90 x 60 x 30" } });
-    expect(sent[1]?.state.messages.at(-1)).toEqual({ role: "user", content: "it is 90 x 60 x 30" });
+    expect(thread().find(e => e.kind === "question")).toMatchObject({ answer: { action: "accept", value: "it is 6082" } });
+    expect(sent[1]?.state.messages.at(-1)).toEqual({ role: "user", content: "it is 6082" });
   });
 
   it("says why when the planner fails or cannot be reached, and creates nothing", async () => {
@@ -257,19 +259,35 @@ describe("Plan mode with the planner", () => {
     expect(stopPlanner()).toBe(false);
   });
 
-  it("keeps the fixed questions for a job of several files, in Build mode, and where the page has no planner", async () => {
+  it("keeps the fixed questions for a job of several parts, in Build mode, and where the page has no planner", async () => {
     const two = deps([[{ type: "question", question }]]);
-    await startBuild("cost these", [file("a.png"), file("b.png")], two.all, "plan");
+    await startBuild("cost these", [file("bracket.png"), file("bracket.step"), file("flange.png"), file("flange.step")], two.all, "plan");
     expect(two.sent).toHaveLength(0);
     expect(draft().build).not.toHaveProperty("planner");
+    expect(draft().build?.plan.parts.map(part => part.model)).toEqual(["bracket.step", "flange.step"]);
     intakeDraft.clear();
     const build = deps([[{ type: "question", question }]]);
-    await startBuild("cost this", [file("a.png")], build.all, "build");
+    await startBuild("cost this", [file("a.png"), file("a.step")], build.all, "build");
     expect(build.sent).toHaveLength(0);
     intakeDraft.clear();
     const { planner: _planner, ...without } = deps([]).all;
-    await startBuild("cost this", [file("a.png")], without, "plan");
-    expect(openQuestion().question.need.kind).toBe("size");
+    await startBuild("cost this", [file("a.png"), file("a.step")], without, "plan");
+    expect(openQuestion().question.need.kind).toBe("grade");
+  });
+
+  it("does not plan a part that has only a picture: it has no CAD file, so no 3D model and no cost, and the planner is never asked", async () => {
+    const { all, sent, created } = deps([[{ type: "question", question }]]);
+    await startBuild("What would this part cost? It is machined.", [file("Pasted image 1.png")], all, "plan");
+    expect(sent).toHaveLength(0);
+    expect(draft().build).not.toHaveProperty("planner");
+    expect(thread().some(e => e.kind === "question")).toBe(false);          // nothing is asked for a cost that cannot be made
+    expect(thread().some(e => e.kind === "say" && e.text.includes('has no CAD file. No 3D model is made from a picture or a drawing'))).toBe(true);
+    // Plan mode still waits for the person before anything is created: the part is then created with its picture, and no cost.
+    expect(draft().build?.review).toBe("ready");
+    expect(created).toHaveLength(0);
+    await createPlanned(all);
+    expect(created).toHaveLength(1);
+    expect(created[0]?.parts[0]).not.toHaveProperty("model");
   });
 });
 
@@ -357,10 +375,10 @@ describe("a zip in Build: imported first, then planned, then costed at once", ()
   function importing(outcome: "done" | "failed" = "done", over: Partial<BuildDeps> = {}) {
     let looks = 0;
     const carried: { plan: IntakePlan; made: Made | undefined }[] = [];
-    const begin = vi.fn((planned: IntakePlan, _files: ReadonlyMap<string, File>, onEvent: (event: IntakeEvent) => void): Promise<Made> => {
+    const begin = vi.fn((planned: IntakePlan, onEvent: (event: IntakeEvent) => void): Promise<Made> => {
       onEvent({ key: "project", title: `Project "${planned.projectName}"`, state: "done", detail: "Created" });
       onEvent({ key: "bom", title: `BOM "${planned.bomName}"`, state: "done", detail: "Created" });
-      return Promise.resolve({ projectId: "P1", bomId: "B1", items: {}, approved: [] });
+      return Promise.resolve({ projectId: "P1", bomId: "B1" });
     });
     const importCad = vi.fn((_bomId: string, _cad: File) => Promise.resolve({ id: "U1", status: "queued", errorDetail: null, result: null }));
     const cadUpload = vi.fn(() => Promise.resolve(++looks < 2 ? { id: "U1", status: "running", errorDetail: null, result: null, createdItemIds: ["A1"] }
@@ -377,13 +395,13 @@ describe("a zip in Build: imported first, then planned, then costed at once", ()
     await startBuild("", [file("liner.zip")], all, "build");
     // The project is named as the chat is (the person wrote nothing), and the file goes into its BOM.
     expect(page.begin).toHaveBeenCalledTimes(1);
-    expect(page.begin).toHaveBeenCalledWith(expect.objectContaining({ projectName: "Flange Boss", bomName: "Imported parts", cadFiles: ["liner.zip"] }), expect.anything(), expect.anything());
+    expect(page.begin).toHaveBeenCalledWith(expect.objectContaining({ projectName: "Flange Boss", bomName: "Imported parts", cadFiles: ["liner.zip"] }), expect.anything());
     expect(page.importCad).toHaveBeenCalledWith("B1", expect.any(File));
     expect(steps()).toEqual([
       'Project "Flange Boss" | done | Created', 'BOM "Imported parts" | done | Created',
       "Imported liner.zip | done | 2 distinct parts, each with its 3D model, in the BOM beside this chat",
     ]);
-    expect(draft().build?.made).toEqual({ projectId: "P1", bomId: "B1", items: {}, approved: [], cad: { file: "liner.zip", uploadId: "U1" } });
+    expect(draft().build?.made).toEqual({ projectId: "P1", bomId: "B1", cad: { file: "liner.zip", uploadId: "U1" } });
     // Only then the reasoning: the planner is told the file's parts with their true sizes, and asks with a recommended answer first.
     expect(sent).toHaveLength(1);
     expect(sent[0]?.state.assembly?.parts.map(p => p.key)).toEqual(["0:3", "0:2"]);
@@ -400,7 +418,7 @@ describe("a zip in Build: imported first, then planned, then costed at once", ()
     await startBuild("cost this liner", [file("liner.zip")], all, "build");
     await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
     expect(carried).toHaveLength(1);
-    expect(carried[0]?.made).toEqual({ projectId: "P1", bomId: "B1", items: {}, approved: [], cad: { file: "liner.zip", uploadId: "U1" } });
+    expect(carried[0]?.made).toEqual({ projectId: "P1", bomId: "B1", cad: { file: "liner.zip", uploadId: "U1" } });
     expect(carried[0]?.plan).toMatchObject({ location: "India", annualVolume: 5000, productionLifeYears: 5, cadFiles: ["liner.zip"],
       assembly: { file: "liner.zip", uploadId: "U1", plan: { name: "Cylinder liner" } } });
     // The plan is shown as carried out (no Create), and the result ends the build.
@@ -483,16 +501,16 @@ describe("what the person picked from their own work", () => {
 
   it("goes with the message that began the plan, and with every turn of the planner after it", async () => {
     const { all, sent } = deps([[{ type: "question", question }], [{ type: "plan", plan: written }]]);
-    await startBuild("What would this part cost? It is machined.", [file("Pasted image 1.png")], all, "plan", picks);
+    await startBuild("What would this part cost? It is machined.", sending(), all, "plan", picks);
     expect(thread().find(e => e.kind === "user")).toMatchObject({ picked: picks });
     expect(sent[0]?.state.picked).toEqual(picks);
-    await answerQuestion(openQuestion().id, { action: "accept", value: "100 × 62 × 34 mm" }, all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "Aluminum, ANSI 6061" }, all);
     expect(sent[1]?.state.picked).toEqual(picks);                  // the planner still compares on the next turn
   });
 
   it("is left out when nothing was picked", async () => {
     const { all, sent } = deps([[{ type: "question", question }]]);
-    await startBuild("What would this part cost?", [file("Pasted image 1.png")], all, "plan");
+    await startBuild("What would this part cost?", sending(), all, "plan");
     expect(sent[0]?.state.picked).toBeUndefined();
     expect(thread().find(e => e.kind === "user")).not.toHaveProperty("picked");
   });

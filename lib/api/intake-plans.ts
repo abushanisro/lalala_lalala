@@ -6,14 +6,8 @@ import { BFF_PATH } from "./bff";
 /** A question the planner asks: why it matters, and the answers offered, the recommended one first, each with what it rests on (backend intake-plan.ts). */
 export interface PlanQuestion { text: string; why: string; options: { label: string; why: string }[] }
 export interface PlanSource { title: string; url: string }
-export type PlannedSize = { kind: "block"; lengthMm: number; widthMm: number; heightMm: number } | { kind: "round"; diameterMm: number; lengthMm: number };
-/** What the platform creates and costs the part from. */
-export interface PlannedPart {
-  name: string; processGroup: string; materialGrade: string; size: PlannedSize;
-  /** The wall of a hollow part, mm. Null: solid. */
-  wallMm: number | null;
-  location: string; annualVolume: number; productionLifeYears: number;
-}
+/** What the platform creates and costs the part with. Its size, its walls and its features are its CAD file's: none is planned. */
+export interface PlannedPart { name: string; processGroup: string; materialGrade: string; location: string; annualVolume: number; productionLifeYears: number }
 /** Where a value of the plan comes from: the person, the picture, a Master Data record, a web page, or an assumption. */
 export type PlanDecisionFrom = "you" | "picture" | "master_data" | "web" | "assumed" | "your_work";
 /** A BOM or a part of the organization's own work the person picked to compare with: its id ("bom:<id>", "part:<id>") and name. */
@@ -48,9 +42,12 @@ export type PlanEvent =
   | { type: "done" }
   | { type: "error"; code: PlanErrorCode };
 
-/** What is known of the part when a turn starts (backend intake-plan.ts PlanPartContext). */
+/**
+ * What is known of the part when a turn starts (backend intake-plan.ts PlanPartContext). `model` is the name of the part's own CAD
+ * file: a part with none is not planned (the server refuses it), as no 3D model is made from a picture or a drawing.
+ */
 export interface PlanPartContext {
-  file: string; name: string; seen: string; unsure: string[]; sketch: string; proportions: string; materialRead: string; sizeRead: string; stated: string[];
+  file: string; name: string; seen: string; unsure: string[]; materialRead: string; sizeRead: string; model: string; stated: string[];
 }
 export interface PlanState {
   messages: { role: "user" | "assistant"; content: string }[];

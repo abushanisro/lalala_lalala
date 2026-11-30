@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import type { IntakePlan, PlanPart } from "@/lib/intake/plan";
-import { beginIntake, bomPath, fromPicture, partPath, runIntake, stepFile, whyNotFromLook, type IntakeApi, type IntakeEvent, type Made, type PartOutcome } from "@/lib/intake/run";
+import { NO_CAD_FILE, type IntakePlan, type PlanPart } from "@/lib/intake/plan";
+import { beginIntake, bomPath, partPath, runIntake, type IntakeApi, type IntakeEvent, type PartOutcome } from "@/lib/intake/run";
 
-const part = (file: string, over: Partial<PlanPart> = {}): PlanPart => ({
+/** A part with its drawing and no CAD file: it has no 3D model, so no cost. */
+const drawn = (file: string, over: Partial<PlanPart> = {}): PlanPart => ({
   file, name: file.replace(".png", ""), partNumber: `PN-${file}`, quantity: 2, materialRead: "AL 6061-T6", grade: "Aluminum, ANSI 6061", processGroup: "Machining",
   processReason: null, shape: { kind: "block", lengthMm: 120, widthMm: 60, heightMm: 12 }, holes: [], unsure: [], ...over,
 });
+/** The same part with its own STEP file beside the drawing ("a.png" with "a.step"): it is costed from that file. */
+const part = (file: string, over: Partial<PlanPart> = {}): PlanPart => drawn(file, { model: file.replace(/\.[^.]+$/, ".step"), ...over });
 const plan = (over: Partial<IntakePlan> = {}): IntakePlan =>
   ({ projectName: " Bracket job ", bomName: "From drawings", location: "India", annualVolume: 5000, batchSize: null, parts: [part("a.png")], cadFiles: [], ...over });
 const file = (name: string) => new File(["x"], name);
@@ -24,9 +27,6 @@ function server(fail?: (call: string) => string | null, analysis: boolean[] = [t
     createProject: name => say(`project ${name}`, { id: "P" }),
     createBom: (projectId, name) => say(`bom ${projectId} ${name}`, { id: "B" }),
     createItem: dto => say(`item ${dto.partNumber} qty ${dto.quantity} vol ${dto.annualVolume ?? "-"} grade ${dto.materialGrade ?? "-"}`, { id: `I${++item}` }),
-    buildSolid: body => say(`solid ${body.name}${body.form ? ` as ${[body.form.corners, body.form.top].join("+")}` : ""}`, { fileName: `${body.name} (from drawing).step`, stepBase64: btoa("ISO-10303-21;"), volumeMm3: 1, surfaceAreaMm2: 1,
-      boundingBox: { length: 1, width: 1, height: 1, diagonal: 1 }, holesPlaced: 0, holesLeftOut: body.name.includes("tight") ? 2 : 0,
-      ...(body.form ? { form: { assumptions: ["Corners rounded at 14.4 mm (the picture shows rounded corners; the radius is assumed)."], notes: ["Rounded at 2.9 mm: 5.8 mm does not fit this body."] } } : {}) }),
     uploadFiles: (id, files) => say(`upload ${id} ${[files.file2d?.name, files.file3d?.name].filter(Boolean).join(" + ")}`, null),
     setProcessGroup: (id, group) => say(`group ${id} ${group}`, null),
     analyse: id => say(`analyse ${id}`, { status: { ready: analysis[Math.min(checks++, analysis.length - 1)] ?? true, missing: ["cad_features"] } }),
@@ -35,116 +35,70 @@ function server(fail?: (call: string) => string | null, analysis: boolean[] = [t
   };
   return { api, calls };
 }
-const run = (p: IntakePlan, s: ReturnType<typeof server>, names = ["a.png", "b.png", "asm.zip"]) => {
+const run = (p: IntakePlan, s: ReturnType<typeof server>, names = ["a.png", "a.step", "b.png", "b.step", "asm.zip"]) => {
   const events: IntakeEvent[] = [];
   return runIntake(p, new Map(names.map(n => [n, file(n)])), s.api, e => events.push(e), () => Promise.resolve()).then(result => ({ result, events }));
 };
+const COSTED_A = "Costed from your 3D model (a.step), with a.png kept as its drawing.";
 
 describe("runIntake", () => {
-  it("creates the project and its BOM, then takes a drawing all the way to a cost, in the order the engines need", async () => {
+  it("creates the project and its BOM, then takes a part with its drawing and its CAD file all the way to a cost, in the order the engines need", async () => {
     const s = server();
     const { result, events } = await run(plan(), s);
     expect(s.calls).toEqual([
       "project Bracket job", "bom P From drawings",
       "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061",
-      "solid PN-a.png", "upload I1 a.png + PN-a.png (from drawing).step",
+      "upload I1 a.png + a.step",
       "group I1 Machining", "analyse I1", "apply I1 India auto Aluminum, ANSI 6061 vol 5000 batch -",
     ]);
-    expect(result).toEqual({ projectId: "P", bomId: "B", cadImported: 0, parts: [{ file: "a.png", itemId: "I1", costed: true, detail: "" }] });
-    expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "done", detail: "Costed from a model built from the drawing (approximate)." });
+    expect(result).toEqual({ projectId: "P", bomId: "B", cadImported: 0, parts: [{ file: "a.png", itemId: "I1", costed: true, detail: COSTED_A }] });
+    expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "done", detail: COSTED_A });
+    expect(events.map(e => e.detail)).toContain("Analysing your 3D model for Machining");
   });
 
-  it("asks for a picture's 3D look as soon as the picture is stored, goes on without waiting, and never fails a part for it", async () => {
+  it("creates a part that has only a drawing or a picture with that file kept, and makes no 3D model and no cost for it, whatever size it states", async () => {
     const s = server();
-    let answer: () => Promise<unknown> = () => new Promise(() => undefined);          // a look that is never ready
-    const looks: string[] = [];
-    s.api.startLook = id => { looks.push(id); s.calls.push(`look ${id}`); return answer(); };
-    const waited = await run(plan({ parts: [part("a.png"), part("b.jpg")] }), s, ["a.png", "b.jpg"]);
-    expect(s.calls.slice(2, 7)).toEqual(["item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "solid PN-a.png", "upload I1 a.png + PN-a.png (from drawing).step", "look I1", "group I1 Machining"]);
-    expect(looks).toEqual(["I1", "I2"]);
-    expect(waited.result.parts.map(p => p.costed)).toEqual([true, true]);
-
-    // refused (no generator set up, the day's looks used), or thrown outright: the part is costed all the same
-    for (const refusal of [() => Promise.reject(new Error("The 3D look is not set up on this server.")), () => { throw new Error("no network"); }]) {
-      const again = server();
-      answer = refusal;
-      again.api.startLook = () => answer();
-      const { result, events } = await run(plan(), again);
-      expect(result.parts).toEqual([{ file: "a.png", itemId: "I1", costed: true, detail: "" }]);
-      expect(events.some(e => e.state === "failed")).toBe(false);
-    }
+    const { result, events } = await run(plan({ parts: [drawn("a.png"), drawn("sheet.pdf", { shape: null })] }), s, ["a.png", "sheet.pdf"]);
+    expect(s.calls).toEqual([
+      "project Bracket job", "bom P From drawings",
+      "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 a.png",
+      "item PN-sheet.pdf qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I2 sheet.pdf",
+    ]);
+    // nothing is built, generated, analysed or costed: there is no model to do it from
+    expect(s.calls.some(call => /^(group|analyse|apply|import)/.test(call))).toBe(false);
+    expect(result.parts).toEqual([
+      { file: "a.png", itemId: "I1", costed: false, detail: NO_CAD_FILE },
+      { file: "sheet.pdf", itemId: "I2", costed: false, detail: NO_CAD_FILE },
+    ]);
+    expect(events.at(-1)).toEqual({ key: "part:sheet.pdf", title: "sheet.pdf", state: "done", detail: `Created without a cost. ${NO_CAD_FILE}` });
+    expect(events.every(e => e.state !== "failed")).toBe(true);
   });
 
-  it("asks for no look of a PDF drawing: it is not a picture of the part", async () => {
-    const s = server();
-    const looks: string[] = [];
-    s.api.startLook = id => { looks.push(id); return Promise.resolve(null); };
-    await run(plan({ parts: [part("drawing.pdf")] }), s, ["drawing.pdf"]);
-    expect(looks).toEqual([]);
-  });
-
-  it("keeps the recipe the model was built from with the part's settings, so the chat beside the part can build it again", async () => {
+  it("sends the cost request no recipe of a model: the model is the person's own file, and nothing is ever built again from settings", async () => {
     const s = server();
     const applied: Record<string, unknown>[] = [];
     const inner = s.api;
     s.api = { ...inner, applyScenario: (id, request) => { applied.push(request.scenarioPatch); return inner.applyScenario(id, request); } };
-    const p = plan();
-    await run(p, s);
-    const made = p.parts.find(part => part.shape);
-    expect(applied).toEqual([{ modelRecipe: { shape: made?.shape, holes: made?.holes, form: made?.form ?? null } }]);
+    await run(plan(), s);
+    expect(applied).toEqual([{}]);
   });
 
-  it("builds a part that was seen to be put together from bodies and cuts from that sketch, and keeps the sketch in its recipe", async () => {
+  it("creates a part it cannot cost yet with its files, and does not analyse or cost it", async () => {
     const s = server();
-    const sketch = { solids: [
-      { op: "add" as const, kind: "box" as const, axis: "z" as const, lo: [0, 0, 0] as [number, number, number], hi: [100, 62, 8] as [number, number, number], corner: 5, what: "base plate" },
-      { op: "add" as const, kind: "cylinder" as const, axis: "z" as const, lo: [33, 14, 8] as [number, number, number], hi: [67, 48, 34] as [number, number, number], corner: 0, what: "boss" },
-    ] };
-    const built: unknown[] = [], applied: Record<string, unknown>[] = [];
-    const build = s.api.buildSolid.bind(s.api), apply = s.api.applyScenario.bind(s.api);
-    s.api.buildSolid = async body => {
-      built.push(body.sketch ?? null);
-      const solid = await build(body);
-      return body.sketch ? { ...solid, form: { assumptions: ["Put together from what the file shows: base plate, boss."], notes: [] } } : solid;
-    };
-    s.api.applyScenario = (id, request) => { applied.push(request.scenarioPatch); return apply(id, request); };
-    const p = plan();
-    const seen = p.parts.find(candidate => candidate.shape);
-    if (!seen) throw new Error("the plan has no part with a shape");
-    seen.sketch = sketch;
-    const { result } = await run(p, s);
-    expect(built).toContain(sketch);
-    expect(applied).toContainEqual({ modelRecipe: { shape: seen.shape, holes: seen.holes, form: seen.form ?? null, sketch } });
-    expect(result.parts.find(made => made.file === seen.file)?.detail).toContain("Built as the picture shows it, with these assumed: Put together from what the file shows: base plate, boss.");
-  });
-
-  it("says so when the part's size is a typical one chosen from the suggestions, as the cost stands on it", async () => {
-    const s = server();
-    const p = plan();
-    const assumed = { ...p, parts: p.parts.map(part => (part.shape ? { ...part, sizeAssumed: true } : part)) };
-    const { events } = await run(assumed, s);
-    expect(events.at(-1)?.detail).toBe("Costed from a model built from the drawing (approximate). Its overall size is a typical one chosen from the suggestions, not a measured one.");
-    // A size the drawing states or the person typed says nothing of the kind.
-    expect((await run(plan(), server())).events.at(-1)?.detail).toBe("Costed from a model built from the drawing (approximate).");
-  });
-
-  it("creates a part it cannot cost with its drawing, and does not analyse or cost it", async () => {
-    const s = server();
-    const { result } = await run(plan({ parts: [part("a.png", { shape: null }), part("b.png", { grade: null })] }), s);
+    const { result } = await run(plan({ parts: [part("a.png", { processGroup: null }), part("b.png", { grade: null })] }), s);
     expect(s.calls.slice(2)).toEqual([
-      "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 a.png",
-      "item PN-b.png qty 2 vol 5000 grade -", "solid PN-b.png", "upload I2 b.png + PN-b.png (from drawing).step",
+      "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 a.png + a.step",
+      "item PN-b.png qty 2 vol 5000 grade -", "upload I2 b.png + b.step",
     ]);
-    expect(result.parts.map(p => [p.costed, p.detail])).toEqual([
-      [false, "The drawing gives no overall size, so no model can be built: the part is created without a cost."], [false, "Choose the material grade to cost this part."]]);
+    expect(result.parts.map(p => [p.costed, p.detail])).toEqual([[false, "Choose the process to cost this part."], [false, "Choose the material grade to cost this part."]]);
   });
 
   it("goes on to the next part when one fails, and says where it stopped", async () => {
-    const s = server(call => (call === "solid PN-a.png" ? "The CAD engine did not answer." : null));
+    const s = server(call => (call === "analyse I1" ? "The CAD engine did not answer." : null));
     const { result, events } = await run(plan({ parts: [part("a.png"), part("b.png")] }), s);
     expect(result.parts).toEqual([
-      { file: "a.png", itemId: "I1", costed: false, detail: "Stopped while building the 3D model: The CAD engine did not answer." },
-      { file: "b.png", itemId: "I2", costed: true, detail: "" },
+      { file: "a.png", itemId: "I1", costed: false, detail: "Stopped while analysing the model: The CAD engine did not answer." },
+      { file: "b.png", itemId: "I2", costed: true, detail: "Costed from your 3D model (b.step), with b.png kept as its drawing." },
     ]);
     expect(events.filter(e => e.state === "failed")).toHaveLength(1);
   });
@@ -179,13 +133,22 @@ describe("runIntake", () => {
     expect((await run(plan(), refused)).result.parts[0]).toMatchObject({ costed: false, detail: "Stopped while attaching the files: File type not allowed" });
   });
 
-  it("says when holes did not fit the model, and sends CAD files to the import after the parts", async () => {
+  it("sends the batch size with the cost request, and CAD files to the import after the parts", async () => {
     const s = server();
-    const { result } = await run(plan({ batchSize: 500, parts: [part("a.png", { partNumber: "tight" })], cadFiles: ["asm.zip", "missing.step"] }), s);
-    expect(result.parts[0]).toMatchObject({ costed: true, detail: "2 holes do not fit the model and are not in the cost." });
+    const { result } = await run(plan({ batchSize: 500, cadFiles: ["asm.zip", "missing.step"] }), s);
+    expect(result.parts[0]).toMatchObject({ costed: true, detail: COSTED_A });
     expect(s.calls.at(-2)).toBe("apply I1 India auto Aluminum, ANSI 6061 vol 5000 batch 500");
     expect(s.calls.at(-1)).toBe("import B asm.zip");
     expect(result.cadImported).toBe(1);
+  });
+
+  it("sends the production life with the cost request when the plan has one, and leaves it to the engine when it has none", async () => {
+    const stated = server();
+    await run(plan({ productionLifeYears: 7 }), stated);
+    expect(stated.calls.find(c => c.startsWith("apply "))).toMatch(/ vol 5000 batch - life 7$/);
+    const none = server();
+    await run(plan(), none);
+    expect(none.calls.find(c => c.startsWith("apply "))).toMatch(/ vol 5000 batch -$/);
   });
 });
 
@@ -213,20 +176,21 @@ describe("a project whose name is taken", () => {
 
 describe("a stop while it runs", () => {
   const stoppingAt = (s: ReturnType<typeof server>, call: RegExp) => () => s.calls.some(c => call.test(c));
+  const all = ["a.png", "a.step", "b.png", "b.step", "asm.zip"];
 
   it("ends the part in hand after its step, begins no other part or file, and says it was stopped", async () => {
     const s = server();
     const events: IntakeEvent[] = [];
-    const result = await runIntake(plan({ parts: [part("a.png"), part("b.png")], cadFiles: ["asm.zip"] }), new Map(["a.png", "b.png", "asm.zip"].map(n => [n, file(n)])), s.api,
+    const result = await runIntake(plan({ parts: [part("a.png"), part("b.png")], cadFiles: ["asm.zip"] }), new Map(all.map(n => [n, file(n)])), s.api,
       e => events.push(e), () => Promise.resolve(), stoppingAt(s, /^upload I1/));
-    expect(s.calls).toEqual(["project Bracket job", "bom P From drawings", "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "solid PN-a.png", "upload I1 a.png + PN-a.png (from drawing).step"]);
+    expect(s.calls).toEqual(["project Bracket job", "bom P From drawings", "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 a.png + a.step"]);
     expect(result).toEqual({ projectId: "P", bomId: "B", cadImported: 0, stopped: true, parts: [{ file: "a.png", itemId: "I1", costed: false, detail: "Stopped before it was costed." }] });
     expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "done", detail: "Created without a cost: stopped before it was costed." });
   });
 
   it("does not ask for the analysis again once stopped, and is not marked stopped when no stop was asked", async () => {
     const waiting = server(undefined, [false, false, true]);
-    const result = await runIntake(plan(), new Map([["a.png", file("a.png")]]), waiting.api, () => undefined, () => Promise.resolve(), stoppingAt(waiting, /^analyse I1/));
+    const result = await runIntake(plan(), new Map(all.map(n => [n, file(n)])), waiting.api, () => undefined, () => Promise.resolve(), stoppingAt(waiting, /^analyse I1/));
     expect(waiting.calls.filter(c => c.startsWith("analyse"))).toHaveLength(1);
     expect(waiting.calls.some(c => c.startsWith("apply"))).toBe(false);
     expect(result.parts[0]).toMatchObject({ costed: false, detail: "Stopped before it was costed." });
@@ -253,61 +217,27 @@ describe("partPath", () => {
   });
 });
 
-describe("stepFile", () => {
-  it("is the built STEP as an uploadable file under the name that says where it came from", async () => {
-    const made = stepFile({ fileName: "TEST-100 (from drawing).step", stepBase64: btoa("ISO-10303-21;") });
-    expect(made.name).toBe("TEST-100 (from drawing).step");
-    expect(await made.text()).toBe("ISO-10303-21;");
-  });
-
-  it("sends the production life with the cost request when the plan has one, and leaves it to the engine when it has none", async () => {
-    const stated = server();
-    await run(plan({ productionLifeYears: 7 }), stated);
-    expect(stated.calls.find(c => c.startsWith("apply "))).toMatch(/ vol 5000 batch - life 7$/);
-    const none = server();
-    await run(plan(), none);
-    expect(none.calls.find(c => c.startsWith("apply "))).toMatch(/ vol 5000 batch -$/);
-  });
-
-  it("builds a body as its picture shows it, and says what was assumed for it; a part with no such look is built as before", async () => {
-    const s = server();
-    const cover = part("cover.png", { form: { corners: "rounded", top: "domed", topEdge: null, taper: null, open: null } });
-    const { result, events } = await run(plan({ parts: [cover, part("tight.png", { form: { corners: "rounded", top: "flat", topEdge: null, taper: null, open: null } }), part("a.png")] }), s, ["cover.png", "tight.png", "a.png"]);
-    expect(s.calls.filter(c => c.startsWith("solid "))).toEqual(["solid PN-cover.png as rounded+domed", "solid PN-tight.png as rounded+flat", "solid PN-a.png"]);
-    expect(result.parts.map(p => p.detail)).toEqual([
-      "Built as the picture shows it, with these assumed: Corners rounded at 14.4 mm (the picture shows rounded corners; the radius is assumed). Rounded at 2.9 mm: 5.8 mm does not fit this body.",
-      "Built as the picture shows it, with these assumed: Corners rounded at 14.4 mm (the picture shows rounded corners; the radius is assumed). Rounded at 2.9 mm: 5.8 mm does not fit this body. 2 holes do not fit the model and are not in the cost.",
-      "",
-    ]);
-    expect(events.filter(e => e.state === "done" && e.key.includes("cover")).at(-1)?.detail).toMatch(/^Costed from a model built from the drawing \(approximate\)\. Built as the picture shows it, with these assumed: Corners rounded at 14\.4 mm/);
-  });
-});
-
-
 describe("a part given its own 3D model with its drawing", () => {
   const own = part("cover.pdf", { name: "Back Cover", model: "Back cover.STEP", shape: null, processGroup: "Plastic Molding", grade: "ABS, General Purpose" });
 
-  it("is one part, costed from that model: nothing is built from the drawing, and the STEP is not imported as a second part", async () => {
+  it("is one part, costed from that model, with the drawing kept as its reference: the STEP is not imported as a second part", async () => {
     const s = server();
-    const patches: Record<string, unknown>[] = [];
-    const inner = s.api;
-    s.api = { ...inner, applyScenario: (id, request) => { patches.push(request.scenarioPatch); return inner.applyScenario(id, request); } };
     const { result, events } = await run(plan({ parts: [own], cadFiles: [] }), s, ["cover.pdf", "Back cover.STEP"]);
     expect(s.calls.slice(2, 6)).toEqual(["item PN-cover.pdf qty 2 vol 5000 grade ABS, General Purpose", "upload I1 cover.pdf + Back cover.STEP", "group I1 Plastic Molding", "analyse I1"]);
-    expect(s.calls.some(call => call.startsWith("solid") || call.startsWith("import"))).toBe(false);
+    expect(s.calls.some(call => call.startsWith("import"))).toBe(false);
     expect(s.calls.at(-1)).toMatch(/^apply I1 India auto ABS, General Purpose/);
-    expect(patches).toEqual([{}]);                                                       // no recipe: the model is the person's own, not one to build again
     expect(result).toMatchObject({ cadImported: 0, parts: [{ file: "cover.pdf", itemId: "I1", costed: true, detail: "Costed from your 3D model (Back cover.STEP), with cover.pdf kept as its drawing." }] });
+    expect(events.map(e => e.detail)).toContain("Attaching the drawing and your 3D model");
     expect(events.map(e => e.detail)).toContain("Analysing your 3D model for Plastic Molding");
-    expect(fromPicture({ file: "cover.png", shows: "shaded_picture", model: "Back cover.STEP" })).toBe(false);   // it needs no model made of its picture
   });
 
   it("is costed from its model alone when it has no drawing: the STEP is its model, never sent as a 2D drawing", async () => {
     const s = server();
     const alone = part("Hinge bracket.step", { name: "Hinge bracket", model: "Hinge bracket.step", shape: null, processGroup: "Machining", grade: "Aluminum, ANSI 6061" });
-    const { result } = await run(plan({ parts: [alone], cadFiles: [] }), s, ["Hinge bracket.step"]);
+    const { result, events } = await run(plan({ parts: [alone], cadFiles: [] }), s, ["Hinge bracket.step"]);
     expect(s.calls).toContain("upload I1 Hinge bracket.step");
-    expect(s.calls.some(call => call.startsWith("solid") || call.startsWith("import"))).toBe(false);
+    expect(s.calls.some(call => call.startsWith("import"))).toBe(false);
+    expect(events.map(e => e.detail)).toContain("Attaching your 3D model");
     expect(result).toMatchObject({ cadImported: 0, parts: [{ file: "Hinge bracket.step", costed: true, detail: "Costed from your 3D model (Hinge bracket.step)." }] });
   });
 
@@ -315,154 +245,49 @@ describe("a part given its own 3D model with its drawing", () => {
     const s = server();
     const { result } = await run(plan({ parts: [{ ...own, grade: null }], cadFiles: [] }), s, ["cover.pdf", "Back cover.STEP"]);
     expect(s.calls).toContain("upload I1 cover.pdf + Back cover.STEP");
-    expect(s.calls.some(call => call.startsWith("apply") || call.startsWith("solid"))).toBe(false);
+    expect(s.calls.some(call => call.startsWith("apply"))).toBe(false);
     expect(result.parts).toEqual([{ file: "cover.pdf", itemId: "I1", costed: false, detail: "Choose the material grade to cost this part." }]);
   });
 
-  it("is built from what the drawing states when the model's file is not here any more (a chat kept from before has only its name)", async () => {
+  it("is created with its drawing and no cost when the model's file is not here any more (a chat kept from before has only its name): nothing is built in its place", async () => {
     const s = server();
     const stated = { ...own, shape: { kind: "block", lengthMm: 170, widthMm: 94, heightMm: 48 } as const };
-    await runIntake(plan({ parts: [stated], cadFiles: [] }), new Map([["cover.pdf", file("cover.pdf")], ["Back cover.STEP", new File([], "Back cover.STEP")]]), s.api, () => undefined, () => Promise.resolve());
-    expect(s.calls).toContain("solid PN-cover.pdf");
-    expect(s.calls).toContain("upload I1 cover.pdf + PN-cover.pdf (from drawing).step");
+    const events: IntakeEvent[] = [];
+    const result = await runIntake(plan({ parts: [stated], cadFiles: [] }), new Map([["cover.pdf", file("cover.pdf")], ["Back cover.STEP", new File([], "Back cover.STEP")]]), s.api, e => events.push(e), () => Promise.resolve());
+    expect(s.calls.slice(2)).toEqual(["item PN-cover.pdf qty 2 vol 5000 grade ABS, General Purpose", "upload I1 cover.pdf"]);
+    const why = "Its 3D model (Back cover.STEP) is not with this chat any more, so it has no cost. Add the file on the part's own page to cost it.";
+    expect(result.parts).toEqual([{ file: "cover.pdf", itemId: "I1", costed: false, detail: why }]);
+    expect(events.at(-1)?.detail).toBe(`Created without a cost. ${why}`);
   });
 });
 
-describe("a conversation that makes the parts first, for their 3D models", () => {
-  const SOLID = { fileName: "PN-a.png (from 3D model).step", stepBase64: btoa("ISO-10303-21;"), volumeMm3: 117700, surfaceAreaMm2: 30000, sizeMm: [120, 83.74, 40] as [number, number, number], kept: 1,
-    holes: [{ xMm: 0, yMm: 0, diameterMm: 16.8, fromMm: 0, toMm: 40 }, { xMm: 46.8, yMm: 27.2, diameterMm: 7.8, fromMm: 0, toMm: 10 }] };
-  /** The server of the tests above, with a look for each part and the calls a part made early needs. */
-  function early(lookSolid: IntakeApi["lookSolid"] = () => Promise.resolve(SOLID)) {
+describe("a conversation that makes the project first, for a CAD file", () => {
+  const begin = (p: IntakePlan, s: ReturnType<typeof server>) => {
+    const events: IntakeEvent[] = [];
+    return beginIntake(p, s.api, e => events.push(e)).then(made => ({ made, events }));
+  };
+
+  it("creates the project and its BOM, and nothing else: no part, no file, no cost", async () => {
     const s = server();
-    s.api.startLook = id => { s.calls.push(`look ${id}`); return Promise.resolve(null); };
-    s.api.updateItem = (id, fields) => { s.calls.push(`update ${id} ${JSON.stringify(fields)}`); return Promise.resolve(null); };
-    s.api.lookSolid = (id, body) => { s.calls.push(`look solid ${id} ${body.sizeMm.join("x")} ${body.name}`); return lookSolid(id, body); };
-    return s;
-  }
-  const begin = (p: IntakePlan, s: ReturnType<typeof server>, names = ["a.png"]) => {
-    const events: IntakeEvent[] = [];
-    return beginIntake(p, new Map(names.map(n => [n, file(n)])), s.api, e => events.push(e), () => Promise.resolve()).then(made => ({ made, events }));
-  };
-  const carryOn = (p: IntakePlan, s: ReturnType<typeof server>, made: Made, names = ["a.png"]) => {
-    const events: IntakeEvent[] = [];
-    return runIntake(p, new Map(names.map(n => [n, file(n)])), s.api, e => events.push(e), () => Promise.resolve(), () => false, made).then(result => ({ result, events }));
-  };
-
-  it("creates the project, the BOM and a part for each picture with the picture stored, asks for its look, and costs nothing yet", async () => {
-    const s = early();
-    const { made, events } = await begin(plan({ annualVolume: null, parts: [part("a.png", { grade: null, processGroup: null }), part("drawing.pdf")] }), s, ["a.png", "drawing.pdf"]);
-    expect(s.calls).toEqual(["project Bracket job", "bom P From drawings", "item PN-a.png qty 2 vol - grade -", "upload I1 a.png", "look I1"]);
-    expect(made).toEqual({ projectId: "P", bomId: "B", items: { "a.png": "I1" }, approved: [] });
-    expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "running", detail: "Created. Its cost follows your answers." });
+    const { made, events } = await begin(plan({ annualVolume: null, parts: [], cadFiles: ["liner.zip"] }), s);
+    expect(s.calls).toEqual(["project Bracket job", "bom P From drawings"]);
+    expect(made).toEqual({ projectId: "P", bomId: "B" });
+    expect(events.at(-1)).toEqual({ key: "bom", title: 'BOM "From drawings"', state: "done", detail: "Created" });
   });
 
-  it("makes no part first for a line drawing saved as a picture: a 3D model is made from a picture of the part itself only", async () => {
-    expect(fromPicture({ file: "a.png" })).toBe(true);                                  // not told: taken as a picture
-    expect(fromPicture({ file: "a.jpeg", shows: "shaded_picture" })).toBe(true);
-    expect(fromPicture({ file: "a.png", shows: "line_drawing" })).toBe(false);
-    expect(fromPicture({ file: "a.pdf", shows: "shaded_picture" })).toBe(false);          // only a picture file can be sent
-    const s = early();
-    const parts = [part("photo.png", { shows: "shaded_picture" }), part("sheet.png", { shows: "line_drawing" })];
-    const { made } = await begin(plan({ parts }), s, ["photo.png", "sheet.png"]);
-    expect(made.items).toEqual({ "photo.png": "I1" });
-    expect(s.calls.filter(call => call.startsWith("look"))).toEqual(["look I1"]);
-    // costed after the questions like a PDF drawing, and no look is asked for beside its cost either
-    s.calls.length = 0;
-    await carryOn(plan({ parts: [part("sheet.png", { shows: "line_drawing" })] }), s, { ...made, items: {} }, ["sheet.png"]);
-    expect(s.calls.some(call => call.startsWith("item PN-sheet.png"))).toBe(true);
-    expect(s.calls.some(call => call.startsWith("look"))).toBe(false);
+  it("makes no part first for a picture: nothing is generated from one, so a part is created only with the rest, after the questions", async () => {
+    const s = server();
+    const { made } = await begin(plan({ parts: [drawn("photo.png"), part("a.png")] }), s);
+    expect(s.calls).toEqual(["project Bracket job", "bom P From drawings"]);
+    expect(made).not.toHaveProperty("items");
   });
 
-  it("stops when the project cannot be created, and leaves out a part that cannot", async () => {
+  it("stops when the project or its BOM cannot be created, and says which", async () => {
     await expect(begin(plan(), server(call => (call.startsWith("project") ? "The database is away" : null)))).rejects.toThrow("The database is away");
-    const refused = early();
-    const inner = refused.api;
-    refused.api = { ...inner, createItem: dto => (dto.partNumber === "PN-a.png" ? Promise.reject(new Error("Part number taken")) : inner.createItem(dto)) };
-    const { made, events } = await begin(plan({ parts: [part("a.png"), part("b.png")] }), refused, ["a.png", "b.png"]);
-    expect(made.items).toEqual({ "b.png": "I1" });
-    expect(events.find(e => e.key === "part:a.png" && e.state === "failed")?.detail).toBe("Part number taken");
-  });
-
-  it("carries on with what was made: nothing is created twice, what was learnt is written to the part, and the picture is not sent again", async () => {
-    const s = early();
-    const { made } = await begin(plan({ annualVolume: null, parts: [part("a.png", { grade: null })] }), s);
-    s.calls.length = 0;
-    const { result } = await carryOn(plan(), s, made);
-    expect(s.calls).toEqual([
-      'update I1 {"annualVolume":5000,"material":"AL 6061-T6","materialGrade":"Aluminum, ANSI 6061"}',
-      "solid PN-a.png", "upload I1 PN-a.png (from drawing).step",
-      "group I1 Machining", "analyse I1", "apply I1 India auto Aluminum, ANSI 6061 vol 5000 batch -",
-    ]);
-    expect(result).toEqual({ projectId: "P", bomId: "B", cadImported: 0, parts: [{ file: "a.png", itemId: "I1", costed: true, detail: "" }] });
-  });
-
-  it("costs a solid part from its approved 3D model, rebuilt as CAD at the stated size, and says so", async () => {
-    const s = early();
-    const { made } = await begin(plan(), s);
-    s.calls.length = 0;
-    const applied: Record<string, unknown>[] = [];
-    const inner = s.api;
-    s.api = { ...inner, applyScenario: (id, request) => { applied.push(request.scenarioPatch); return inner.applyScenario(id, request); } };
-    const { result, events } = await carryOn(plan(), s, { ...made, approved: ["a.png"] });
-    expect(s.calls.slice(1, 3)).toEqual(["look solid I1 120x60x12 PN-a.png", "upload I1 PN-a.png (from 3D model).step"]);
-    expect(s.calls.some(call => call.startsWith("solid "))).toBe(false);                  // the recipe is not built as well
-    const said = "Costed from your approved 3D model, rebuilt as CAD at 120 × 83.7 × 40 mm with 2 round holes. It is as exact as the model, not as a drawing.";
-    expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "done", detail: said });
-    expect(result.parts).toEqual([{ file: "a.png", itemId: "I1", costed: true, detail: said }]);
-    expect(applied).toEqual([{}]);                                                        // no recipe is kept: the model was not built from one
-  });
-
-  it("builds the shape read from the picture when the 3D model cannot be rebuilt, and says why", async () => {
-    const s = early(() => Promise.reject(new Error("This part is not made of levels along one axis, so its 3D model cannot be rebuilt as a solid.")));
-    const { made } = await begin(plan(), s);
-    s.calls.length = 0;
-    const { result, events } = await carryOn(plan(), s, { ...made, approved: ["a.png"] });
-    expect(s.calls.slice(1, 4)).toEqual(["look solid I1 120x60x12 PN-a.png", "solid PN-a.png", "upload I1 PN-a.png (from drawing).step"]);
-    expect(events.at(-1)?.detail).toBe("Costed from a model built from the drawing (approximate). Your 3D model could not be rebuilt as CAD (This part is not made of levels along one axis, so its 3D model cannot be rebuilt as a solid), so the shape read from the picture was built.");
-    expect(result.parts.at(0)?.costed).toBe(true);
-  });
-
-  it("costs a thin-walled part from the shape read from the picture, with its stated wall, and says the model is only shown", async () => {
-    const s = early();
-    const shell = part("a.png", { shape: { kind: "shell", lengthMm: 180, widthMm: 120, heightMm: 40, wallMm: 2 }, processGroup: "Plastic Molding", grade: "ABS, High Impact" });
-    const { made } = await begin(plan({ parts: [shell] }), s);
-    s.calls.length = 0;
-    const { events } = await carryOn(plan({ parts: [shell] }), s, { ...made, approved: ["a.png"] });
-    expect(s.calls.some(call => call.startsWith("look solid"))).toBe(false);
-    expect(s.calls).toContain("solid PN-a.png");
-    expect(events.at(-1)?.detail).toBe("Costed from a model built from the drawing (approximate). Your 3D model is shown, and the cost is from the shape read from the picture: it is thin-walled, and a generated model cannot show a wall's thickness.");
-  });
-
-  it("costs a hollow body from the shape read from the picture although no wall was stated: a model made from outside is solid where the picture did not look", async () => {
-    const s = early();
-    const housing = part("a.png", { form: { corners: "rounded", top: "flat", topEdge: "sharp", taper: "none", open: "bottom" } });
-    const { made } = await begin(plan({ parts: [housing] }), s);
-    s.calls.length = 0;
-    const { events } = await carryOn(plan({ parts: [housing] }), s, { ...made, approved: ["a.png"] });
-    expect(s.calls.some(call => call.startsWith("look solid"))).toBe(false);
-    expect(s.calls).toContain("solid PN-a.png as rounded+flat");
-    expect(events.at(-1)?.detail).toContain("Your 3D model is shown, and the cost is from the shape read from the picture: it is hollow (open at the bottom), and a generated model cannot show how thick its wall is.");
-  });
-
-  it("does not use a 3D model the person did not approve", async () => {
-    const s = early();
-    const { made } = await begin(plan(), s);
-    s.calls.length = 0;
-    const { events } = await carryOn(plan(), s, made);
-    expect(s.calls.some(call => call.startsWith("look solid"))).toBe(false);
-    expect(events.at(-1)?.detail).toBe("Costed from a model built from the drawing (approximate).");
-  });
-
-  it("says which parts a generated model is sound for: a solid body, and no other", () => {
-    expect(whyNotFromLook({ kind: "block", lengthMm: 120, widthMm: 80, heightMm: 40 })).toBeNull();
-    expect(whyNotFromLook({ kind: "shell", lengthMm: 180, widthMm: 120, heightMm: 40, wallMm: 2 })).toMatch(/thin-walled/);
-    expect(whyNotFromLook({ kind: "sheet", lengthMm: 200, widthMm: 100, thicknessMm: 2 })).toMatch(/sheet/);
-    expect(whyNotFromLook({ kind: "turned", segments: [{ diameterMm: 30, lengthMm: 80 }], boreDiameterMm: null })).toMatch(/turned/);
-    expect(whyNotFromLook(null)).toMatch(/size is not known/);
-    const solid = { kind: "block", lengthMm: 120, widthMm: 80, heightMm: 40 } as const;
-    expect(whyNotFromLook(solid, { open: "top" })).toMatch(/hollow \(open at the top\)/);
-    expect(whyNotFromLook(solid, { open: null })).toBeNull();
-    expect(whyNotFromLook(solid, null)).toBeNull();
+    const s = server(call => (call.startsWith("bom") ? "No room" : null));
+    const events: IntakeEvent[] = [];
+    await expect(beginIntake(plan(), s.api, e => events.push(e))).rejects.toThrow("No room");
+    expect(events.at(-1)).toEqual({ key: "bom", title: 'BOM "From drawings"', state: "failed", detail: "No room" });
   });
 });
 
@@ -596,7 +421,7 @@ describe("a zip planned before anything was created, on Create", () => {
   });
 
   /** What a build made before it asked anything: the project, its BOM, and the file imported into it. */
-  const importedFirst = { projectId: "P9", bomId: "B9", items: {}, approved: [], cad: { file: "liner.zip", uploadId: "U1" } };
+  const importedFirst = { projectId: "P9", bomId: "B9", cad: { file: "liner.zip", uploadId: "U1" } };
   const carryOn = (p: IntakePlan, s: ReturnType<typeof server>) => {
     const events: IntakeEvent[] = [];
     return runIntake(p, new Map([["liner.zip", file("liner.zip")]]), s.api, e => events.push(e), () => Promise.resolve(), () => false, importedFirst).then(result => ({ result, events }));

@@ -97,7 +97,6 @@ org:viewer      GET /api/v1/bom-items/:id/file-url/dxf  BOMItemsController.getDx
 org:viewer      GET /api/v1/bom-items/:id/fill-simulation-inputs  BomItemFillSimulationController.inputs
 org:viewer      GET /api/v1/bom-items/:id/forging-dfm  BOMItemsController.getForgingDfm
 org:viewer      GET /api/v1/bom-items/:id/gdt-analysis  BOMItemsController.getGdtAnalysis
-org:viewer      GET /api/v1/bom-items/:id/look-models/latest  LookModelsController.latest
 org:viewer      GET /api/v1/bom-items/:id/machining-dfm  BOMItemsController.getMachiningDfm
 org:viewer      GET /api/v1/bom-items/:id/machining-need  BOMItemsController.getMachiningNeed
 org:viewer      GET /api/v1/bom-items/:id/manufacturing-implications  BOMItemsController.getManufacturingImplications
@@ -152,7 +151,6 @@ org:viewer      GET /api/v1/labour-rates/benchmark  LHRController.getBenchmarkRa
 org:viewer      GET /api/v1/labour-rates/code/:labourCode  LHRController.findByLabourCode
 org:viewer      GET /api/v1/labour-rates/count  LHRController.count
 org:viewer      GET /api/v1/labour-rates/effective-rate  LHRController.getEffectiveRate
-org:viewer      GET /api/v1/look-models/setup  LookSetupController.setup
 org:viewer      GET /api/v1/machine-capabilities  ManufacturingKnowledgeController.getMachineCapabilities
 org:viewer      GET /api/v1/machine-rates  MHRController.findAll
 org:viewer      GET /api/v1/machine-rates/:id  MHRController.findOne
@@ -314,8 +312,6 @@ org:member      POST /api/v1/bom-items/:id/custom-route-applications  BOMItemsCo
 org:member      POST /api/v1/bom-items/:id/drawing-analyses  BOMItemsController.analyzeDrawing
 org:member      POST /api/v1/bom-items/:id/files  BOMItemsController.uploadFiles
 org:member      POST /api/v1/bom-items/:id/fill-simulations  BomItemFillSimulationController.run
-org:member      POST /api/v1/bom-items/:id/look-models  LookModelsController.make
-org:member      POST /api/v1/bom-items/:id/look-solids  LookSolidsController.build
 org:member      POST /api/v1/bom-items/:id/machine-override  BOMItemsController.setMachineOverride
 org:member      POST /api/v1/bom-items/:id/machining-allowances  BOMItemsController.decideMachiningAllowance
 org:member      POST /api/v1/bom-items/:id/machining-calculator-inputs  BOMItemsController.resolveMachiningCalculatorInputs
@@ -349,7 +345,6 @@ org:member      POST /api/v1/cost-studio-changes  CostStudioChangesController.ch
 org:member      POST /api/v1/cost-studio-checkpoints/:id/restorations  CostStudioCheckpointsController.restore
 org:member      POST /api/v1/cost-studio-turns  CostStudioTurnsController.turn
 org:member      POST /api/v1/drawing-readings  DrawingReadingsController.read
-org:member      POST /api/v1/drawing-solids  DrawingSolidsController.build
 platform_admin  POST /api/v1/exchange-rates/refresh  FxController.refresh
 org:member      POST /api/v1/feature-process-mappings  ManufacturingKnowledgeController.createFeatureProcessMapping
 org:member      POST /api/v1/intake-answers  IntakeAnswersController.ask

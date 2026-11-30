@@ -1,12 +1,13 @@
-// Plan mode as a planner (backend intake-plan.ts): the model studies what the person wrote and their file, looks things up, asks what
-// it must, each question with reasoned answers, and writes a plan in the conversation. The person approves it (Create project), or
+// Plan mode as a planner (backend intake-plan.ts): the model studies what the person wrote and their files, looks things up, asks what
+// it must, each question with reasoned answers, and writes a plan in the conversation. A part is planned from its own CAD file: one
+// with only a picture or a drawing has no 3D model and no cost, so it is not planned. The person approves it (Create project), or
 // types a correction and the plan is written again. A fixed order of work outside React, like the build (build.ts) and the chat beside
 // a part (workspace/agent.ts), so it goes on while the page is not on screen. What it calls is given as `deps`.
 import type { IntakeBrief } from "@/lib/api/drawing-readings";
 import type { PlanErrorCode, PlanEvent, PlanState, PlannedPart, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 
 import { intakeDraft, newEntryId as newId, type BuildState } from "./draft";
-import { intakeFileKind, modelOnly, shapeSummary, sketchProportions, sketchWords, type IntakePlan, type PlanPart } from "./plan";
+import { intakeFileKind, modelOnly, modelled, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
 
 import type { Entry, Question } from "./conversation";
 
@@ -29,8 +30,11 @@ const WHY: Record<PlanErrorCode, string> = {
 /** What a skipped question tells the planner. */
 export const PLANNER_SKIP = "Skip this: decide it yourself, and say in the plan what you assumed.";
 
-/** The planner plans one part from one drawing or picture. A job of several files keeps the fixed questions. */
-export const plannerFits = (plan: IntakePlan): boolean => plan.parts.length === 1 && plan.cadFiles.length === 0;
+/**
+ * The planner plans one part that has its own CAD file (given beside its drawing or picture). A job of several files keeps the fixed
+ * questions, and a part with no CAD file is not planned: it has no 3D model, so no cost to plan.
+ */
+export const plannerFits = (plan: IntakePlan): boolean => plan.parts.length === 1 && plan.cadFiles.length === 0 && plan.parts.every(modelled);
 
 /** A question of the planner as the conversation's question card takes it: its answers offered with their reasons, the first recommended, and any typed answer taken. */
 export function plannerQuestion(asked: { text: string; why: string; options: { label: string; why: string }[] }): Question {
@@ -46,8 +50,6 @@ function statedWords(brief: IntakeBrief | undefined, part: PlanPart | undefined)
   if (!brief) return [];
   return [
     ...(brief.process && part?.processGroup ? [`made by ${part.processGroup}`] : []),
-    ...(brief.sizeMm ? [`overall size ${brief.sizeMm.join(" × ")} mm`] : []),
-    ...(brief.wallMm != null ? [`wall ${brief.wallMm} mm`] : []),
     ...(brief.annualVolume !== null ? [`${brief.annualVolume.toLocaleString("en-US")} a year`] : []),
     ...(brief.productionLifeYears !== null ? [`made for ${brief.productionLifeYears} years`] : []),
     ...(brief.location ? [`made in ${brief.location}`] : []),
@@ -65,8 +67,7 @@ function planStart(thread: readonly Entry[]): number {
 /** The values of a written plan, as the planner is reminded of them when the person corrects it. */
 const planInWords = (part: PlannedPart): string => JSON.stringify({
   name: part.name, processGroup: part.processGroup, materialGrade: part.materialGrade,
-  sizeMm: part.size.kind === "block" ? [part.size.lengthMm, part.size.widthMm, part.size.heightMm] : [part.size.diameterMm, part.size.lengthMm],
-  wallMm: part.wallMm, location: part.location, annualVolume: part.annualVolume, productionLifeYears: part.productionLifeYears,
+  location: part.location, annualVolume: part.annualVolume, productionLifeYears: part.productionLifeYears,
 });
 
 /** The values of a written plan of a CAD file, as the planner is reminded of them when the person corrects it. */
@@ -114,11 +115,11 @@ export function plannerState(thread: readonly Entry[], build: BuildState, deps: 
     messages: plannerMessages(thread),
     part: {
       file: part?.file ?? "", name: part?.name ?? "", seen: seen?.kind === "say" ? seen.text : "", unsure: part?.unsure ?? [],
-      sketch: part?.sketch ? sketchWords(part.sketch) : "", proportions: part?.sketch ? sketchProportions(part.sketch) : "",
-      // A part with its own 3D model has its size and its walls in the model: the planner is told so, and asks for neither.
       materialRead: part?.materialRead ?? "", stated: statedWords(build.stated, part),
-      sizeRead: part?.model !== undefined ? `given by the part's own 3D model (${part.model.slice(0, 80)}): its size and walls are in the model and are not asked`
-        : part?.shape ? shapeSummary(part.shape, part.holes) : "",
+      // What the drawing states of the size is a fact the planner is told. The part's own CAD file is what it is costed from: its
+      // true size, its walls and its features are in it, so the planner asks for and plans none of them.
+      sizeRead: part?.shape ? shapeSummary(part.shape, part.holes) : "",
+      model: part?.model?.slice(0, 200) ?? "",
     },
     processGroups: [...deps.groups], locations: [...deps.locations],
     searchesUsed: build.planner?.searchesUsed ?? 0, sources: build.planner?.sources ?? [], webResearch: deps.webResearch,
@@ -139,27 +140,19 @@ export function assemblyPlanned(plan: IntakePlan, written: WrittenAssemblyPlan):
 }
 
 /**
- * The job as the platform creates it, from a plan the planner wrote: the part's process, material, size and wall, and where, how many
- * and for how long. What was read from the file stays with the part (its file, what it was sketched as), so its model is built from it.
+ * The job as the platform creates it, from a plan the planner wrote: the part's process and material, and where, how many and for
+ * how long. What was read from the drawing stays with the part as it was read (its stated size, its holes), and the part's own CAD
+ * file stays its model: a plan holds no size.
  */
 export function planFromWritten(plan: IntakePlan, written: WrittenPlan): IntakePlan {
   const { part: planned } = written;
-  const { size } = planned;
-  const shape = size.kind === "round"
-    ? { kind: "turned" as const, segments: [{ diameterMm: size.diameterMm, lengthMm: size.lengthMm }], boreDiameterMm: null }
-    : planned.wallMm !== null
-      ? { kind: "shell" as const, lengthMm: size.lengthMm, widthMm: size.widthMm, heightMm: size.heightMm, wallMm: planned.wallMm }
-      : { kind: "block" as const, lengthMm: size.lengthMm, widthMm: size.widthMm, heightMm: size.heightMm };
   const reason = written.decisions.find(decision => /process/i.test(decision.what))?.why ?? null;
-  // A size nobody stated is an assumption the cost stands on: the made part says so.
-  const sizeFrom = written.decisions.find(decision => /size/i.test(decision.what))?.from;
   const nameless = (part: PlanPart): boolean => part.name === part.file.replace(/\.[^.]+$/, "") && !modelOnly(part);
   return {
     ...plan,
     location: planned.location, annualVolume: planned.annualVolume, productionLifeYears: planned.productionLifeYears,
     parts: plan.parts.map((part, index) => (index !== 0 ? part : {
       ...part, name: nameless(part) ? planned.name : part.name, processGroup: planned.processGroup, processReason: reason ?? part.processReason, grade: planned.materialGrade,
-      shape, holes: shape.kind === part.shape?.kind ? part.holes : [], ...(sizeFrom && sizeFrom !== "you" ? { sizeAssumed: true } : {}),
     })),
   };
 }

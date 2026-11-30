@@ -180,24 +180,6 @@ class EnvironmentVariables {
   @Min(0)
   ANTHROPIC_MONTHLY_SPEND_LIMIT_USD?: number;
 
-  // A part's 3D look (modules/look-models): a mesh an open image-to-3D model makes from the part's picture, on machines of our own
-  // (look-engine/). No fee per look, and the picture never leaves our machines. Off unless the workers are named.
-  /** The look engine's workers: one or more http(s) addresses, separated by commas. Unset = no look can be asked for (503). */
-  @IsString()
-  @IsOptional()
-  LOOK_ENGINE_URL?: string;
-
-  /** The key the workers ask for (their own LOOK_ENGINE_API_KEY). Needed with LOOK_ENGINE_URL. */
-  @IsString()
-  @IsOptional()
-  LOOK_ENGINE_API_KEY?: string;
-
-  /** Looks one organization may ask for per UTC day: each one is minutes of a worker's time. */
-  @IsNumber()
-  @IsOptional()
-  @Min(0)
-  LOOK_MODELS_PER_DAY: number = 50;
-
   @IsString()
   @IsOptional()
   @IsIn(['error', 'warn', 'info', 'debug', 'verbose'])

@@ -10,6 +10,8 @@ import type { IntakeResult } from "@/lib/intake/run";
 import { cutBack, holds, putBack, takeBack } from "@/lib/intake/take-back";
 
 const file = (name: string) => new File(["x"], name);
+/** What is sent: a picture of the part and the STEP file that is its own 3D model. A cost is asked about only for a part with a CAD file. */
+const sending = () => [file("flange.png"), file("flange.step")];
 /** A picture of a machined part: what it is and how it is made, but no size and no material. */
 const photo: DrawingReading = {
   isDrawing: true, partName: "Flange with boss", partNumber: null, revision: null, material: null, units: null, quantity: null,
@@ -29,6 +31,7 @@ function deps(over: Partial<BuildDeps> = {}) {
     groups: ["Machining", "Plastic Molding"], locations: ["India", "USA"],
     grades: () => Promise.resolve(["Aluminum, ANSI 6061"]),
     madeIn: "",
+    onePartStep: () => Promise.resolve(true),
     create: plan => { created.push(plan); return Promise.resolve(made); },
     ...over,
   };
@@ -46,10 +49,10 @@ const taking = (entry: UserEntry, box: "build" | "plan" | "ask" = "build") => { 
 describe("a sent message, taken back to be edited", () => {
   beforeEach(() => { intakeDraft.clear(); });
 
-  it("goes into the prompt box with its picture, and the conversation is left as it is until the message is sent again", async () => {
+  it("goes into the prompt box with its files, and the conversation is left as it is until the message is sent again", async () => {
     const { build, read, created } = deps();
-    await startBuild("cost this, it is machined", [file("flange.png")], build);
-    expect(kinds()).toEqual(["user", "step", "say", "question"]);
+    await startBuild("cost this, it is machined", sending(), build);
+    expect(kinds()).toEqual(["user", "step", "say", "say", "question"]);
     expect(first()).toMatchObject({ via: "build" });
     const old = first(), asked = openQuestion(), was = draft();
 
@@ -58,7 +61,7 @@ describe("a sent message, taken back to be edited", () => {
     expect(thread()).toBe(was.thread);                    // nothing is cut yet: the page stays where it is
     expect(draft().build).toBe(was.build);
     expect(draft()).toMatchObject({ note: "cost this, it is machined", working: false });
-    expect(draft().files.map(f => f.name)).toEqual(["flange.png"]);
+    expect(draft().files.map(f => f.name)).toEqual(["flange.png", "flange.step"]);
     expect(holds(taken)).toBe(true);
     expect(read).toHaveBeenCalledTimes(1);                // nothing runs until the person sends it
 
@@ -69,10 +72,10 @@ describe("a sent message, taken back to be edited", () => {
     expect(thread()).toEqual([]);
     expect(draft().build).toBeNull();
     await startBuild(draft().note, draft().files, build, "build");
-    expect(kinds()).toEqual(["user", "step", "say", "question"]);
+    expect(kinds()).toEqual(["user", "step", "say", "say", "question"]);
     expect(sent()).toHaveLength(1);
     expect(first()).toMatchObject({ text: "cost this machined flange, 5,000 a year", via: "build" });
-    expect(first().files.map(f => f.name)).toEqual(["flange.png"]);
+    expect(first().files.map(f => f.name)).toEqual(["flange.png", "flange.step"]);
     expect(read).toHaveBeenLastCalledWith(expect.any(File), "cost this machined flange, 5,000 a year");
     expect(openQuestion().id).not.toBe(asked.id);        // asked anew, not the old question left standing
     expect(draft()).toMatchObject({ note: "", files: [] });
@@ -86,8 +89,8 @@ describe("a sent message, taken back to be edited", () => {
 
   it("is cancelled by putting the box back: the conversation and its open question were never touched", async () => {
     const { build } = deps();
-    await startBuild("cost this", [file("flange.png")], build);
-    intakeDraft.setNote("120 x 80 x 40");                 // typed into the box as an answer, not yet sent
+    await startBuild("cost this", sending(), build);
+    intakeDraft.setNote("Aluminum, ANSI 6061");           // typed into the box as an answer, not yet sent
     const was = draft(), question = openQuestion();
 
     const taken = taking(first());
@@ -96,9 +99,9 @@ describe("a sent message, taken back to be edited", () => {
     expect(putBack(taken)).toBe(true);
     expect(thread()).toBe(was.thread);
     expect(draft().build).toBe(was.build);
-    expect(draft()).toMatchObject({ note: "120 x 80 x 40", files: [] });
+    expect(draft()).toMatchObject({ note: "Aluminum, ANSI 6061", files: [] });
     // The question is answered as if nothing had happened.
-    expect(await answerQuestion(question.id, { action: "accept", value: "120 x 80 x 40" }, build)).toBeNull();
+    expect(await answerQuestion(question.id, { action: "accept", value: "Aluminum, ANSI 6061" }, build)).toBeNull();
     // The conversation went on: the message is no longer being edited, and a late Cancel or Send of it does nothing.
     expect(holds(taken)).toBe(false);
     expect(cutBack(taken)).toBe(false);
@@ -106,12 +109,12 @@ describe("a sent message, taken back to be edited", () => {
 
   it("says how the message was sent, so the box sends it again the same way: a plan, a question, or to the chat beside a part", async () => {
     const { build, ask } = deps();
-    await startBuild("plan this", [file("flange.png")], build, "plan");
+    await startBuild("plan this", sending(), build, "plan");
     expect(takeBack(first(), "build")).toMatchObject({ via: "plan" });
 
     // A question asked while a build waits: cutting back to it leaves the build and its question as they are.
     intakeDraft.clear();
-    await startBuild("cost this", [file("flange.png")], build);
+    await startBuild("cost this", sending(), build);
     const waiting = openQuestion(), state = draft().build;
     await askQuestion("what steel is used for shafts?", undefined, ask, build.title);
     const question = sent()[1];
@@ -120,7 +123,7 @@ describe("a sent message, taken back to be edited", () => {
     expect(taken).toMatchObject({ via: "ask", left: false });
     expect(draft()).toMatchObject({ note: "what steel is used for shafts?", files: [] });
     expect(cutBack(taken)).toBe(true);
-    expect(kinds()).toEqual(["user", "step", "say", "question"]);
+    expect(kinds()).toEqual(["user", "step", "say", "say", "question"]);
     expect(openQuestion().id).toBe(waiting.id);
     expect(draft().build).toBe(state);
 

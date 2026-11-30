@@ -1,45 +1,28 @@
 /**
  * What the vision model reads off an engineering drawing or a picture of a part, and the checks on its answer.
  *
- * The reading creates a part record and, later, the simplified 3D model that is costed, so it holds only what a drawing states: a
- * value the drawing does not give is null, and what the model could not read clearly is listed in `unsure`. Nothing here costs
- * anything: the cost engines do, from the model built out of `shape` and `holes`.
+ * The reading creates a part record, so it holds only what a drawing states: a value the drawing does not give is null, and what the
+ * model could not read clearly is listed in `unsure`. A reading is facts about the part and is kept with it. No 3D model is made from
+ * it and nothing is costed from it: a part is shown and costed from its own CAD file only.
  *
  * Pure: no model call, no database.
  */
 
-import { CORNERS, NOT_SHOWN, OPEN_SIDES, TAPERS, TOPS, TOP_EDGES, outerFormFrom, type OuterForm } from './part-program';
-import type { PartSketch } from './part-sketch';
-
 export const PROCESS_FAMILIES = ['machining', 'sheet_metal', 'casting', 'forging', 'plastic_molding', 'other'] as const;
 export type ProcessFamily = (typeof PROCESS_FAMILIES)[number];
 
-/**
- * The overall form of the part, in millimetres. A shell is a hollow part open on one side (a cover, a cap, a housing): its outer size
- * and its wall thickness. The reader does not report shells (its schema below has none): a shell comes from the person, who says a
- * part is hollow and how thick its wall is.
- */
+/** The overall form of the part as the drawing dimensions it, in millimetres. */
 export type DrawingShape =
   | { kind: 'block'; lengthMm: number; widthMm: number; heightMm: number }
   | { kind: 'turned'; segments: { diameterMm: number; lengthMm: number }[]; boreDiameterMm: number | null }
-  | { kind: 'sheet'; lengthMm: number; widthMm: number; thicknessMm: number }
-  | { kind: 'shell'; lengthMm: number; widthMm: number; heightMm: number; wallMm: number };
+  | { kind: 'sheet'; lengthMm: number; widthMm: number; thicknessMm: number };
 
 /** One hole specification and how many holes have it. depthMm null is a through hole. */
 export interface DrawingHole { diameterMm: number; depthMm: number | null; count: number; thread: string | null }
 
-/** What kind of image a file is: line art with views and dimensions, or the part itself as a photograph, a render or a shaded view. */
-export const SHOWS = ['line_drawing', 'shaded_picture'] as const;
-export type Shows = (typeof SHOWS)[number];
-
 export interface DrawingReading {
   /** False when the file is not an engineering drawing or a picture of a manufactured part: nothing else is read then. */
   isDrawing: boolean;
-  /**
-   * Whether the file is a line drawing or a shaded picture of the part. A 3D model can be made from a shaded picture only: an
-   * image-to-3D model cannot read the views and dimensions of a drawing. Null when it could not be told.
-   */
-  shows: Shows | null;
   partName: string | null;
   partNumber: string | null;
   revision: string | null;
@@ -51,14 +34,6 @@ export interface DrawingReading {
   /** The process the drawing itself indicates, with the evidence for it. */
   process: { family: ProcessFamily; reason: string } | null;
   shape: DrawingShape | null;
-  /** How the outside of a moulded or cast body looks, as far as the picture shows it (part-program.ts). Null: nothing a box does not say. */
-  outerForm: OuterForm | null;
-  /**
-   * How the part is put together, as far as the file shows it: bodies joined and cuts taken out, in proportion (part-sketch.ts).
-   * It is asked for beside the reading, in a call of its own (the reading's answer form cannot hold it). Null: nothing more than
-   * the plain form.
-   */
-  sketch: PartSketch | null;
   holes: DrawingHole[];
   /** The narrowest tolerance band on any dimension (a dimension of ±0.05 has a band of 0.1). */
   tightestToleranceMm: number | null;
@@ -106,8 +81,6 @@ const list = (items: Record<string, unknown>) => ({ type: 'array', items });
 
 export const DRAWING_READING_SCHEMA = object({
   isDrawing: { type: 'boolean' },
-  // Its own word for "not told", as outerForm below: the answer form takes only a few fields that may be absent.
-  shows: { type: 'string', enum: [...SHOWS, NOT_SHOWN] },
   partName: orNull(text),
   partNumber: orNull(text),
   revision: orNull(text),
@@ -123,12 +96,6 @@ export const DRAWING_READING_SCHEMA = object({
       { type: 'null' },
     ],
   },
-  // Each field has its own word for "not shown" and none is nullable: an answer form takes only a few fields that may be absent
-  // (16 across the whole schema), and the reading already has 13.
-  outerForm: object({
-    corners: { type: 'string', enum: [...CORNERS, NOT_SHOWN] }, top: { type: 'string', enum: [...TOPS, NOT_SHOWN] }, topEdge: { type: 'string', enum: [...TOP_EDGES, NOT_SHOWN] },
-    taper: { type: 'string', enum: [...TAPERS, NOT_SHOWN] }, open: { type: 'string', enum: [...OPEN_SIDES, NOT_SHOWN] },
-  }),
   holes: list(object({ diameterMm: number, depthMm: orNull(number), count: number, thread: orNull(text) })),
   tightestToleranceMm: orNull(number),
   surfaceFinishRaUm: orNull(number),
@@ -136,24 +103,16 @@ export const DRAWING_READING_SCHEMA = object({
   unsure: list(text),
 });
 
-export const DRAWING_READING_SYSTEM = `You read engineering drawings and pictures of manufactured parts for a manufacturing cost estimator. Your reading creates the part record and a simplified 3D model that is then costed, so a wrong number becomes a wrong cost. Report what the file shows, and say what you could not read.
+export const DRAWING_READING_SYSTEM = `You read engineering drawings and pictures of manufactured parts for a manufacturing cost estimator. Your reading creates the part record and is kept with the part as what its drawing states, so a wrong number misleads the person who costs it. Report what the file shows, and say what you could not read.
 
 Rules:
 - Read only what is on the drawing. A field the drawing does not state is null. Never fill a gap with a typical or likely value.
 - Every length is in millimetres. If the drawing is dimensioned in inches, convert (1 in = 25.4 mm) and set units to "inch".
-- shows is what kind of image the file is: "line_drawing" for an engineering drawing (line art, one or more views, dimensions, a title block), also when it carries a small shaded view of the part; "shaded_picture" for a photograph, a render or a shaded view of the part itself, with or without a few dimensions written on it; "cannot_tell" when it is neither clearly.
 - shape is the overall form of the part:
   - "block": a prismatic part. Its overall length, width and height, largest first.
   - "turned": a part of revolution. Its diameter steps in order along the axis, each with its own length; boreDiameterMm when an axial hole runs through it, otherwise null.
   - "sheet": a flat or bent sheet part. The flat length and width, and the sheet thickness.
   If the overall size is not fully dimensioned, shape is null and unsure says which dimension is missing.
-- outerForm is how the outside of a moulded, cast or formed body looks, only as far as the file shows it. Each of its fields is "cannot_tell" when it cannot be seen, and every field is "cannot_tell" for a prismatic machined part, a turned part and a sheet part; never guess one:
-  - corners: the upright edges seen from above. "sharp", "rounded" for a visible radius, "very_rounded" when the outline is nearer an oval than a rectangle.
-  - top: "flat" or "domed".
-  - topEdge: the edge around the top, "sharp" or "rounded".
-  - taper: whether the walls lean in toward the top: "none", "slight" or "strong".
-  - open: the side a hollow part is open on: "bottom" for a cover or a cap, "top" for a tray, a box or a housing.
-  It gives no size: sizes are in shape only.
 - holes: one entry per distinct hole specification, with how many holes have it. depthMm null means a through hole. thread is the callout as written (M6x1, 1/4-20 UNC) or null. Do not list the axial bore of a turned part again.
 - process.family is what the drawing itself indicates (a note, the title block, the form of the part), and reason is one short sentence naming that evidence. process is null when nothing indicates it.
 - tightestToleranceMm is the narrowest tolerance band on any dimension (a dimension of ±0.05 has a band of 0.1). null when no dimension carries its own tolerance.
@@ -179,11 +138,6 @@ export function shapeFrom(raw: unknown): DrawingShape | null {
     const length = size(raw.lengthMm), width = size(raw.widthMm), third = size(raw.kind === 'block' ? raw.heightMm : raw.thicknessMm);
     if (length == null || width == null || third == null) return null;
     return raw.kind === 'block' ? { kind: 'block', lengthMm: length, widthMm: width, heightMm: third } : { kind: 'sheet', lengthMm: length, widthMm: width, thicknessMm: third };
-  }
-  if (raw.kind === 'shell') {
-    const length = size(raw.lengthMm), width = size(raw.widthMm), height = size(raw.heightMm), wall = size(raw.wallMm);
-    if (length == null || width == null || height == null || wall == null) return null;
-    return { kind: 'shell', lengthMm: length, widthMm: width, heightMm: height, wallMm: wall };
   }
   if (raw.kind === 'turned' && Array.isArray(raw.segments) && raw.segments.length > 0 && raw.segments.length <= 40) {
     const segments: { diameterMm: number; lengthMm: number }[] = [];
@@ -215,8 +169,8 @@ export function readingFromAi(raw: unknown): DrawingReading {
   if (!isRecord(raw) || typeof raw.isDrawing !== 'boolean') throw new DrawingReadingError('The AI answer is not a drawing reading.');
   const unsure = words(raw.unsure);
   if (!raw.isDrawing) {
-    return { isDrawing: false, shows: null, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null, outerForm: null,
-      sketch: null, holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure };
+    return { isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null,
+      holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure };
   }
   const shape = shapeFrom(raw.shape);
   if (raw.shape != null && shape == null) unsure.push('The overall size read from the drawing was not usable, so it is left out.');
@@ -227,10 +181,9 @@ export function readingFromAi(raw: unknown): DrawingReading {
   const quantity = typeof raw.quantity === 'number' && Number.isInteger(raw.quantity) && raw.quantity >= 1 && raw.quantity <= 1_000_000 ? raw.quantity : null;
   return {
     isDrawing: true,
-    shows: (SHOWS as readonly unknown[]).includes(raw.shows) ? raw.shows as Shows : null,
     partName: word(raw.partName), partNumber: word(raw.partNumber, 80), revision: word(raw.revision, 20), material: word(raw.material),
     units: raw.units === 'mm' || raw.units === 'inch' ? raw.units : null,
-    quantity, process, shape, outerForm: outerFormFrom(raw.outerForm), sketch: null, holes,
+    quantity, process, shape, holes,
     tightestToleranceMm: size(raw.tightestToleranceMm, 100), surfaceFinishRaUm: size(raw.surfaceFinishRaUm, 1000),
     notes: words(raw.notes), unsure,
   };

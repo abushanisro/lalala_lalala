@@ -98,8 +98,6 @@ export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemI
       const { type: _type, bomItemId, ...change } = event;
       push({ kind: "change", id: newId(), itemId: bomItemId, ...change });
       deps.changed(bomItemId);
-      // A model built again numbers its faces anew: what was lit up on the old one is cleared.
-      if (change.model) deps.show(bomItemId, { label: "", faces: [], occurrence: null, ids: [] });
       words = null;
     } else if (event.type === "question") {
       push({ kind: "ask", id: newId(), text: event.text, options: event.options });
