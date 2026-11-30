@@ -577,7 +577,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
         ].join(' ')}
       >
         <td className={`p-0 ${style.accent}`}>
-          <div className="flex h-14 min-w-0 items-stretch pr-2">
+          {/* At least one line high, and as high as the whole name needs where it wraps (the BOM beside the chat): it never runs into the next row. */}
+          <div className="flex min-h-14 min-w-0 items-stretch pr-2">
             {/* Drag handle: the whole row is draggable; the grip shows where to take it. */}
             <span className="flex w-6 shrink-0 items-center justify-center">
               <GripVertical
@@ -625,7 +626,7 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
                 <span className={`absolute left-1/2 top-1/2 w-2.5 border-t-2 ${style.line}`} />
               </span>
             )}
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2 py-1">
               {/* Expand / collapse, with the line down to the first child when open. */}
               <span className="relative flex w-5 shrink-0 items-center justify-center self-stretch">
                 {hasChildren ? (
