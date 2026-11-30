@@ -276,7 +276,10 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       items.length,
-      items.map(i => `${i.id}-${i.parentItemId}-${i.itemType}-${i.bomLevel}-${i.updatedAt}-${i.createdAt}-${i.sortOrder}`).join(','),
+      // What a row shows that changes while the item itself does not (its `updatedAt` stays): its cost, recomputed from its cost
+      // records; and its 3D model and picture, prepared in the background after it was stored. Left out, a part costed a moment
+      // ago stayed at 0.00 and a model made ready stayed a grey box until the page was loaded again.
+      items.map(i => `${i.id}-${i.parentItemId}-${i.itemType}-${i.bomLevel}-${i.updatedAt}-${i.createdAt}-${i.sortOrder}-${i.computedCost ?? ''}-${i.computedCostCurrency ?? ''}-${i.file3dPath ?? ''}-${i.thumbnailUrl?.length ?? 0}`).join(','),
       buildTree,
     ],
   );

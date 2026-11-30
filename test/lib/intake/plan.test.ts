@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DrawingReading, PartSketch } from "@/lib/api/drawing-readings";
 import {
-  carriesFiles, costable, gradeFor, intakeFileKind, isPicture, namedAfter, namelessFile, planBlockers, planPart, processGroupFor, shapeSummary, type IntakePlan, type PlanPart, sketchProportions, sketchWords,
+  carriesFiles, costable, fileFacts, gradeFor, intakeFileKind, isPicture, namedAfter, namelessFile, planBlockers, planPart, processGroupFor, shapeSummary, type IntakePlan, type PlanPart, sketchProportions, sketchWords,
 } from "@/lib/intake/plan";
 
 const GROUPS = ["Die Casting", "Forging", "Machining", "Plastic Molding", "Sand Casting", "Sheet Metal"];
@@ -19,6 +19,21 @@ describe("intakeFileKind", () => {
     expect(["bracket.PNG", "scan.jpeg", "shaft.pdf", "photo.webp"].map(intakeFileKind)).toEqual(["drawing", "drawing", "drawing", "drawing"]);
     expect(["part.step", "PART.STP", "assembly.zip"].map(intakeFileKind)).toEqual(["cad", "cad", "cad"]);
     expect(["notes.docx", "model.sldprt", "noextension"].map(intakeFileKind)).toEqual([null, null, null]);
+  });
+});
+
+describe("fileFacts", () => {
+  it("says what a file shown by its name is, and how large", () => {
+    expect(fileFacts("liner.zip", 4_404_019)).toBe("CAD pack · ZIP · 4.2 MB");
+    expect(fileFacts("Back cover.STEP", 256_191)).toBe("STEP model · STEP · 250 KB");
+    expect(fileFacts("shaft.stp", 52 * 1024 * 1024)).toBe("STEP model · STP · 52 MB");
+    expect(fileFacts("drawing.pdf", 900)).toBe("PDF drawing · PDF · 900 B");
+  });
+
+  it("leaves out what it does not know: a size of nothing, a kind it has no word for, a name with no ending", () => {
+    expect(fileFacts("liner.zip", 0)).toBe("CAD pack · ZIP");
+    expect(fileFacts("notes.txt", 2048)).toBe("TXT · 2 KB");
+    expect(fileFacts("noextension", Number.NaN)).toBe("");
   });
 });
 

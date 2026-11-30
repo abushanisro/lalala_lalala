@@ -30,4 +30,5 @@ export const intakeApi: IntakeApi = {
   startLook: itemId => lookModelsApi.make(itemId),
   updateItem: (itemId, fields) => updateBOMItem(itemId, fields),
   lookSolid: (itemId, body) => lookModelsApi.solid(itemId, body),
+  recalculateBom: bomId => apiClient.post(`/boms/${bomId}/cost-recalculations`, {}, { timeout: 240_000, retry: false }),
 };

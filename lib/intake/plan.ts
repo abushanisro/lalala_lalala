@@ -19,6 +19,21 @@ export function isPicture(fileName: string): boolean {
   return ["png", "jpg", "jpeg", "webp", "gif"].includes(fileName.toLowerCase().split(".").pop() ?? "");
 }
 
+const FILE_KIND_WORDS: Partial<Record<string, string>> = { zip: "CAD pack", step: "STEP model", stp: "STEP model", pdf: "PDF drawing" };
+
+/**
+ * What a file that is shown by its name is, under that name: its kind and its size ("CAD pack · ZIP · 4.2 MB"). A size of zero (a
+ * file that came back with a kept chat without its bytes) is left out.
+ */
+export function fileFacts(fileName: string, bytes: number): string {
+  const extension = fileName.includes(".") ? (fileName.toLowerCase().split(".").pop() ?? "") : "";
+  const size = !Number.isFinite(bytes) || bytes <= 0 ? ""
+    : bytes < 1024 ? `${Math.round(bytes)} B`
+      : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB`
+        : `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  return [FILE_KIND_WORDS[extension], extension.toUpperCase(), size].filter(Boolean).join(" · ");
+}
+
 /**
  * Whether a drag carries files (a DataTransfer's `types`), as opposed to selected text or a link: only then is it the prompt's to take.
  * The files themselves cannot be read until the drop.

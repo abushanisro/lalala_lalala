@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NO_BRIEF, type DrawingReading } from "@/lib/api/drawing-readings";
 import type { PlanEvent, PlanState, WrittenPlan } from "@/lib/api/intake-plans";
-import { answerQuestion, createPlanned, startBuild, tellPlan, type BuildDeps } from "@/lib/intake/build";
+import { answerQuestion, createPlanned, startBuild, stopBuild, tellPlan, type BuildDeps } from "@/lib/intake/build";
 import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft, type BuildState } from "@/lib/intake/draft";
 import { whyNotEditable } from "@/lib/intake/edit";
 import type { IntakePlan, PlanPart } from "@/lib/intake/plan";
 import { PLANNER_SKIP, planFromWritten, plannerFits, plannerMessages, plannerQuestion, plannerState, stopPlanner } from "@/lib/intake/planner";
-import type { IntakeResult } from "@/lib/intake/run";
+import type { IntakeEvent, IntakeResult, Made } from "@/lib/intake/run";
 
 const file = (name: string) => new File(["x"], name);
 /** A picture of a flange: what it is and how it is put together, but no size and no material. */
@@ -110,7 +110,9 @@ describe("what the planner is sent and what comes of its plan", () => {
     ]);
     // A file sent with no words still begins the plan with the person's turn.
     expect(plannerMessages([{ kind: "user", id: 1, text: "", files: [file("a.png")], via: "plan" }])).toEqual([{ role: "user", content: "Plan the cost of this part." }]);
-    expect(plannerMessages([{ kind: "user", id: 1, text: "cost this", files: [], via: "build" }])).toEqual([]);
+    // A build's message begins a plan too (a CAD file in Build is planned); a question asked of a drawing does not.
+    expect(plannerMessages([{ kind: "user", id: 1, text: "cost this", files: [], via: "build" }])).toEqual([{ role: "user", content: "cost this" }]);
+    expect(plannerMessages([{ kind: "user", id: 1, text: "what is this?", files: [], via: "ask" }])).toEqual([]);
   });
 
   it("tells the planner what is known of the part, what the person's words state, and what the platform can cost with", () => {
@@ -331,5 +333,146 @@ describe("a zip planned before anything is created", () => {
     await startBuild("cost this liner", [file("liner.zip")], without.all, "plan");
     expect(without.sent).toHaveLength(0);
     expect(draft().build?.plan.assembly).toBeUndefined();
+  });
+});
+
+describe("a zip in Build: imported first, then planned, then costed at once", () => {
+  beforeEach(() => { intakeDraft.clear(); });
+  const report = {
+    status: "complete" as const, inputs: [], problems: [],
+    parts: [
+      { id: "0:2", name: "Sleeve", quantityTotal: 1, volumeMm3: 450_000, boundingBox: { length: 180, width: 120, height: 120 } },
+      { id: "0:3", name: "Flange", quantityTotal: 2, volumeMm3: 300_000, boundingBox: { length: 160, width: 160, height: 20 } },
+    ],
+    assembly: [{ definition: "0:1", name: "Liner", kind: "assembly" as const, quantity: 1, file: "liner.step", children: [] }],
+  };
+  const plan = {
+    name: "Cylinder liner", location: "India", annualVolume: 5000, productionLifeYears: 5, fallback: { processGroup: "Machining", materialGrade: "Aluminum, ANSI 6061" },
+    parts: [{ key: "0:2", processGroup: "Die Casting", materialGrade: "Generic Aluminum, AA 380", why: "A thick round sleeve is cast." }],
+    understood: "A two-part liner.", decisions: [], costing: "Cast and machined.", open: [], sources: [],
+  };
+  const asked = { text: "Where are the parts made?", why: "Rates differ by place.", options: [{ label: "India", why: "Where your last parts were made." }, { label: "USA", why: "The other place on file." }] };
+  const imported: IntakeResult = { projectId: "P1", bomId: "B1", cadImported: 1, parts: [{ file: "liner.zip", itemId: "S1", costed: true, detail: "" }, { file: "liner.zip", itemId: "F1", costed: true, detail: "" }] };
+  /** A page that can make the project first and import into it: the import creates its items one after the other, and ends as `outcome`. */
+  function importing(outcome: "done" | "failed" = "done", over: Partial<BuildDeps> = {}) {
+    let looks = 0;
+    const carried: { plan: IntakePlan; made: Made | undefined }[] = [];
+    const begin = vi.fn((planned: IntakePlan, _files: ReadonlyMap<string, File>, onEvent: (event: IntakeEvent) => void): Promise<Made> => {
+      onEvent({ key: "project", title: `Project "${planned.projectName}"`, state: "done", detail: "Created" });
+      onEvent({ key: "bom", title: `BOM "${planned.bomName}"`, state: "done", detail: "Created" });
+      return Promise.resolve({ projectId: "P1", bomId: "B1", items: {}, approved: [] });
+    });
+    const importCad = vi.fn((_bomId: string, _cad: File) => Promise.resolve({ id: "U1", status: "queued", errorDetail: null, result: null }));
+    const cadUpload = vi.fn(() => Promise.resolve(++looks < 2 ? { id: "U1", status: "running", errorDetail: null, result: null, createdItemIds: ["A1"] }
+      : outcome === "failed" ? { id: "U1", status: "failed", errorDetail: "No solid in it.", result: null }
+        : { id: "U1", status: "done", errorDetail: null, result: { report }, createdItemIds: ["A1", "S1", "F1"] }));
+    const create: BuildDeps["create"] = (planned, _files, _onEvent, _stopped, made) => { carried.push({ plan: planned, made }); return Promise.resolve(imported); };
+    return { carried, page: { begin, importCad, cadUpload, create, pause: () => Promise.resolve(), ...over } };
+  }
+  const steps = () => thread().flatMap(e => (e.kind === "step" ? [`${e.title} | ${e.state} | ${e.detail}`] : []));
+
+  it("makes the project and imports the file before anything is asked, with its BOM beside the chat from then on", async () => {
+    const { page, carried } = importing();
+    const { all, sent } = deps([[{ type: "question", question: asked }]], page);
+    await startBuild("", [file("liner.zip")], all, "build");
+    // The project is named as the chat is (the person wrote nothing), and the file goes into its BOM.
+    expect(page.begin).toHaveBeenCalledTimes(1);
+    expect(page.begin).toHaveBeenCalledWith(expect.objectContaining({ projectName: "Flange Boss", bomName: "Imported parts", cadFiles: ["liner.zip"] }), expect.anything(), expect.anything());
+    expect(page.importCad).toHaveBeenCalledWith("B1", expect.any(File));
+    expect(steps()).toEqual([
+      'Project "Flange Boss" | done | Created', 'BOM "Imported parts" | done | Created',
+      "Imported liner.zip | done | 2 distinct parts, each with its 3D model, in the BOM beside this chat",
+    ]);
+    expect(draft().build?.made).toEqual({ projectId: "P1", bomId: "B1", items: {}, approved: [], cad: { file: "liner.zip", uploadId: "U1" } });
+    // Only then the reasoning: the planner is told the file's parts with their true sizes, and asks with a recommended answer first.
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.state.assembly?.parts.map(p => p.key)).toEqual(["0:3", "0:2"]);
+    expect(sent[0]?.state.messages).toEqual([{ role: "user", content: "Plan the cost of this part." }]);
+    expect(openQuestion().question).toMatchObject({ text: "Where are the parts made?", pick: "India" });
+    expect(draft().working).toBe(false);
+    expect(draft().build?.review).toBeUndefined();              // nothing waits for a Create in Build
+    expect(carried).toHaveLength(0);                             // and nothing is costed before the answers
+  });
+
+  it("costs every part the moment the plan is written, with the plan's choices, carrying on with what was imported", async () => {
+    const { page, carried } = importing();
+    const { all } = deps([[{ type: "question", question: asked }], [{ type: "assembly_plan", plan }]], page);
+    await startBuild("cost this liner", [file("liner.zip")], all, "build");
+    await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
+    expect(carried).toHaveLength(1);
+    expect(carried[0]?.made).toEqual({ projectId: "P1", bomId: "B1", items: {}, approved: [], cad: { file: "liner.zip", uploadId: "U1" } });
+    expect(carried[0]?.plan).toMatchObject({ location: "India", annualVolume: 5000, productionLifeYears: 5, cadFiles: ["liner.zip"],
+      assembly: { file: "liner.zip", uploadId: "U1", plan: { name: "Cylinder liner" } } });
+    // The plan is shown as carried out (no Create), and the result ends the build.
+    const card = thread().find(e => e.kind === "assembly_plan");
+    expect(card?.kind === "assembly_plan" && card.carried).toBe(true);
+    expect(kinds().at(-1)).toBe("result");
+    expect(draft().build).toBeNull();
+    expect(draft().working).toBe(false);
+  });
+
+  it("is costed as well when the plan comes at once, or after an answer the person typed", async () => {
+    const atOnce = importing();
+    await startBuild("cost this liner in India, 5,000 a year", [file("liner.zip")], deps([[{ type: "assembly_plan", plan }]], atOnce.page).all, "build");
+    expect(atOnce.carried).toHaveLength(1);
+    intakeDraft.clear();
+    const typed = importing();
+    const { all } = deps([[{ type: "question", question: asked }], [{ type: "assembly_plan", plan }]], typed.page);
+    await startBuild("cost this liner", [file("liner.zip")], all, "build");
+    await tellPlan("in India, 5,000 a year for 5 years", all);
+    expect(typed.carried).toHaveLength(1);
+  });
+
+  it("ends when the file cannot be imported: the project stays, and nothing is asked or costed", async () => {
+    const { page, carried } = importing("failed");
+    const { all, sent } = deps([[{ type: "assembly_plan", plan }]], page);
+    await startBuild("cost this liner", [file("liner.zip")], all, "build");
+    expect(steps().at(-1)).toBe("Could not import liner.zip | failed | No solid in it.");
+    expect(sent).toHaveLength(0);
+    expect(carried).toHaveLength(0);
+    expect(thread().at(-2)).toMatchObject({ kind: "result", result: { projectId: "P1", bomId: "B1", cadImported: 1, parts: [] } });
+    expect(draft().build).toBeNull();
+    expect(draft().working).toBe(false);
+  });
+
+  it("stops while it imports: what was made stays beside the chat, and the planner is never asked", async () => {
+    const { page, carried } = importing("done", { pause: () => { stopBuild(); return Promise.resolve(); } });
+    const { all, sent } = deps([[{ type: "assembly_plan", plan }]], page);
+    await startBuild("cost this liner", [file("liner.zip")], all, "build");
+    expect(sent).toHaveLength(0);
+    expect(carried).toHaveLength(0);
+    expect(thread().some(e => e.kind === "result" && e.result.bomId === "B1" && e.result.stopped === true)).toBe(true);
+    expect(thread().at(-1)).toMatchObject({ kind: "say", text: "Stopped. The project and the parts of liner.zip stay in its BOM, with no cost." });
+    expect(draft().working).toBe(false);
+  });
+
+  it("is imported after the questions and left for its material, as before, on a page that cannot import first or has no planner", async () => {
+    for (const lacking of ["importCad", "planner"] as const) {
+      intakeDraft.clear();
+      const { page } = importing();
+      const created: IntakePlan[] = [];
+      const { all, sent } = deps([[{ type: "assembly_plan", plan }]], { ...page, create: planned => { created.push(planned); return Promise.resolve(imported); } });
+      Reflect.deleteProperty(all, lacking);
+      await startBuild("cost this liner", [file("liner.zip")], all, "build");
+      expect(page.begin).not.toHaveBeenCalled();
+      expect(sent).toHaveLength(0);
+      expect(created).toHaveLength(1);
+      expect(created[0]?.assembly).toBeUndefined();
+    }
+  });
+
+  it("leaves Plan mode as it was: the file is read held, and the plan waits for Create", async () => {
+    const { page, carried } = importing();
+    let read = 0;
+    const holdCad = vi.fn(() => Promise.resolve({ id: "H1", status: "queued", errorDetail: null, result: null }));
+    const cadUpload = vi.fn(() => Promise.resolve(++read < 2 ? { id: "H1", status: "running", errorDetail: null, result: null } : { id: "H1", status: "analysed", errorDetail: null, result: { report } }));
+    const { all } = deps([[{ type: "assembly_plan", plan }]], { ...page, holdCad, cadUpload });
+    await startBuild("cost this liner", [file("liner.zip")], all, "plan");
+    expect(page.begin).not.toHaveBeenCalled();
+    expect(page.importCad).not.toHaveBeenCalled();
+    expect(draft().build).toMatchObject({ review: "ready", cad: { uploadId: "H1" } });
+    expect(carried).toHaveLength(0);
+    const card = thread().find(e => e.kind === "assembly_plan");
+    expect(card?.kind === "assembly_plan" && card.carried).toBeFalsy();
   });
 });

@@ -54,9 +54,12 @@ function statedWords(brief: IntakeBrief | undefined, part: PlanPart | undefined)
   ];
 }
 
-/** Where the plan under way began: the place of the last message that was sent to plan (not one said to the planner since). -1: none. */
+/**
+ * Where the plan under way began: the place of the last message that was sent to plan or to build (a build of a CAD file is planned
+ * too), not one said to the planner since. -1: none.
+ */
 function planStart(thread: readonly Entry[]): number {
-  return thread.reduce((found, entry, index) => (entry.kind === "user" && entry.via === "plan" && entry.to !== "planner" ? index : found), -1);
+  return thread.reduce((found, entry, index) => (entry.kind === "user" && (entry.via === "plan" || entry.via === "build") && entry.to !== "planner" ? index : found), -1);
 }
 
 /** The values of a written plan, as the planner is reminded of them when the person corrects it. */
@@ -203,8 +206,10 @@ export async function planTurn(deps: PlannerDeps): Promise<void> {
     } else if (event.type === "assembly_plan") {
       const now = intakeDraft.get().build;
       if (!now?.plan.assembly) return;
-      push({ kind: "assembly_plan", id: newId(), written: event.plan, parts: now.cad?.context.parts ?? [], partsTotal: now.cad?.context.partsTotal ?? 0 });
-      intakeDraft.setBuild({ ...now, plan: assemblyPlanned(now.plan, event.plan), review: "ready" });
+      // In Plan the plan waits for the person (review). In Build its parts are in the BOM already, and it is carried out at once (build.ts).
+      const waits = now.review !== undefined;
+      push({ kind: "assembly_plan", id: newId(), written: event.plan, parts: now.cad?.context.parts ?? [], partsTotal: now.cad?.context.partsTotal ?? 0, ...(waits ? {} : { carried: true as const }) });
+      intakeDraft.setBuild({ ...now, plan: assemblyPlanned(now.plan, event.plan), ...(waits ? { review: "ready" as const } : {}) });
     } else if (event.type === "error") {
       push({ kind: "say", id: newId(), text: WHY[event.code] });
     }
@@ -219,7 +224,8 @@ export async function planTurn(deps: PlannerDeps): Promise<void> {
     // Whatever was being written or looked up ended with the stream: nothing stays "running" on the page.
     intakeDraft.setThread(entries => entries.map(e => (e.kind === "agent" && e.streaming ? { ...e, streaming: false }
       : e.kind === "step" && e.key.startsWith(`plan:${run}:`) && e.state === "running" ? { ...e, state: "failed", detail: "Stopped" } : e)));
-    if (stopped) push({ kind: "say", id: newId(), text: "Stopped. Nothing was created. Say what to do next, or start over." });
+    // In a build the file's parts are in the BOM already: they stay, with no cost yet.
+    if (stopped) push({ kind: "say", id: newId(), text: intakeDraft.get().build?.made ? "Stopped. The parts stay in the BOM, with no cost yet. Say what to do next, or start over." : "Stopped. Nothing was created. Say what to do next, or start over." });
     intakeDraft.setWorking(false);
   }
 }
@@ -249,6 +255,7 @@ export async function tellPlanner(text: string, deps: PlannerDeps): Promise<void
   const answered = intakeDraft.get().thread.some(e => e.kind === "question" && e.question.need.kind === "ask" && e.answer?.action === "accept" && e.answer.value === said);
   if (!answered) push({ kind: "user", id: newId(), text: said, files: [], via: "plan", to: "planner" });
   intakeDraft.setNote("");
-  intakeDraft.setBuild({ ...build, review: "asking" });
+  // A plan that waited (Plan mode) waits no longer until it is written again. A build has no plan that waits.
+  if (build.review !== undefined) intakeDraft.setBuild({ ...build, review: "asking" });
   await planTurn(deps);
 }
