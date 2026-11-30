@@ -79,9 +79,13 @@ export const drawingReadingsApi = {
     if (picked.length > 0) form.append("picked", JSON.stringify(picked));
     return spendingAi(apiClient.uploadFiles<IntakeAnswer>("/intake-answers", form, { timeout: 150_000, headers: aiSubjectHeaders() }));
   },
-  /** POST /intake-picks: up to three likely materials, or the answer the person's words mean (a few when they could mean several); none is a valid answer. Spends the caller's AI budget. */
+  /**
+   * POST /intake-picks: up to three likely materials, or the answer the person's words mean (a few when they could mean several); none
+   * is a valid answer. Spends the caller's AI budget. `ruledOut`: why nothing was picked, when the material the part is stated to be made
+   * of rules it out by Master Data (a plastic part and a metal casting process): no model was asked then.
+   */
   pick: (body: IntakePickRequest) =>
-    spendingAi(apiClient.post<{ picks: IntakePick[]; model: string }>("/intake-picks", body, { timeout: 75_000, retry: false, headers: aiSubjectHeaders() })),
+    spendingAi(apiClient.post<{ picks: IntakePick[]; model: string; ruledOut?: string }>("/intake-picks", body, { timeout: 75_000, retry: false, headers: aiSubjectHeaders() })),
   /** POST /intake-briefs: what the person's words state that a cost needs (quantity, life, place, how it is made). Spends the caller's AI budget. */
   brief: (body: { said: string; places: string[] }) =>
     spendingAi(apiClient.post<{ brief: IntakeBrief; model: string }>("/intake-briefs", body, { timeout: 40_000, retry: false, headers: aiSubjectHeaders() })),

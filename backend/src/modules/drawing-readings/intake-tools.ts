@@ -123,6 +123,15 @@ export class IntakeToolRunner {
     if (name === 'search_raw_materials') {
       const processGroup = text(input.processGroup);
       const list = await this.services.materials.findAll(query(QueryRawMaterialsDto, { limit: take, ...(words ? { search: words } : {}), ...(processGroup ? { processGroup } : {}) }), userId, accessToken);
+      // A process group no material group is linked to filters nothing, so the search would answer with every material on record and
+      // the model would take them for that group's. It is told the group is not one, and which are.
+      if (processGroup && list.processMaterialGroups?.length === 0) {
+        const linked = [...new Set((await this.services.materials.processMaterialGroups(accessToken)).map(link => link.processGroup))].sort((a, b) => a.localeCompare(b));
+        return {
+          content: JSON.stringify({ error: `No materials are on record for a process group named "${processGroup}", so nothing was searched. Process groups with materials: ${linked.join(', ')}.` }),
+          isError: true, looked: `Raw Materials: ${said(words, processGroup)}, not a process group with materials`,
+        };
+      }
       return {
         content: fitToBudget({ unit: 'cost is per kg in `currency`; costUsa and the other country costs are USD per kg', total: list.total, materials: list.items.map(m => fields(m, MATERIAL)) }),
         looked: `Raw Materials: ${said(words, processGroup)}, ${found(list.items.length, list.total)}`,

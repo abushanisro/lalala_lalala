@@ -3,12 +3,26 @@ import Anthropic from '@anthropic-ai/sdk';
 
 import {
   ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_ASSEMBLY_PARTS, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_END_TOOLS, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, groupsCard, planCard,
-  planQuestionFrom, planStateFrom, sourceFrom, writtenAssemblyPlanFrom, writtenPlanFrom, type PlanEvent, type PlanState,
+  costedGroupsOf, planQuestionFrom, planStateFrom, sourceFrom, writtenAssemblyPlanFrom, writtenPlanFrom, type PlanEvent, type PlanState,
 } from '../../../modules/drawing-readings/intake-plan';
 import { INTAKE_PLAN_MODEL, IntakePlansService } from '../../../modules/drawing-readings/intake-plans.service';
+import { compatRules } from '../../../modules/raw-materials/process-material-compat';
 import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } from '../../support/ai-fakes';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+/** Master Data in small, as the services under test are given it: the casting groups make metal, moulding makes plastics, machining both. */
+const RULES = compatRules(
+  [
+    { material_type: 'Aluminum', material_class: 'Non-Ferrous', material_group: 'Die Casting' }, { material_type: 'Aluminum', material_class: 'Non-Ferrous', material_group: 'Machining' },
+    { material_type: 'Gray Iron', material_class: 'Ferrous', material_group: 'Sand Casting' }, { material_type: 'Aluminum', material_class: 'Non-Ferrous', material_group: 'Sand Casting' },
+    { material_type: 'Polycarbonate', material_class: 'Plastic & Rubber', material_group: 'Plastic & Rubber' }, { material_type: 'Polycarbonate', material_class: 'Plastic & Rubber', material_group: 'Machining' },
+  ],
+  [
+    { processGroup: 'Die Casting', materialGroup: 'Die Casting' }, { processGroup: 'Sand Casting', materialGroup: 'Sand Casting' },
+    { processGroup: 'Machining', materialGroup: 'Machining' }, { processGroup: 'Plastic Molding', materialGroup: 'Plastic & Rubber' },
+  ],
+);
+const compat = { rules: jest.fn(() => Promise.resolve(RULES)) };
 const caller = { userId: 'u', organizationId: 'o', accessToken: 't' };
 
 /** What the page sends for a drawing of a flange given with its STEP file, whose sender wrote that it is machined. */
@@ -226,7 +240,7 @@ describe('IntakePlansService', () => {
   function planner(turns: ScriptedTurn[], settings: Record<string, unknown> = {}) {
     const model = fakeAnthropic(turns);
     const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Aluminum, ANSI 6061' }, { material: 'Generic Aluminum, AA 380' }], total: 2 })) };
-    const service = new IntakePlansService(configOf(settings), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+    const service = new IntakePlansService(configOf(settings), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, compat as never);
     const run = async (over: Record<string, unknown> = {}, file: { buffer: Buffer } | null = { buffer: PNG }, signal = new AbortController().signal) => {
       const events: PlanEvent[] = [];
       await service.stream(await service.prepare(JSON.stringify(sent(over)), file ?? undefined, caller), event => { events.push(event); }, signal);
@@ -348,6 +362,45 @@ describe('IntakePlansService', () => {
     expect(events.find(event => event.type === 'plan')).toMatchObject({ plan: { part: { materialGrade: 'Aluminum, ANSI 6061', location: 'India' } } });
   });
 
+  it('plans only with process groups that have a cost engine, whatever the page lists', async () => {
+    expect(costedGroupsOf(['Die Casting', 'Sheet Plastic', 'machining', 'Made Up'], ['Die Casting', 'Machining', 'Plastic Molding'])).toEqual(['Die Casting', 'machining']);
+    expect(() => costedGroupsOf(['Sheet Plastic', 'Made Up'], ['Die Casting', 'Machining'])).toThrow(IntakePlanError);
+
+    const { service } = planner([say('x')]);
+    // Sheet Plastic is in the process catalogue and has no cost engine: a part planned with it was created and never costed.
+    const prepared = await service.prepare(JSON.stringify(sent({ processGroups: ['Die Casting', 'Machining', 'Sheet Plastic', 'Not A Group'] })), undefined, caller);
+    expect(prepared.state.processGroups).toEqual(['Die Casting', 'Machining']);
+    prepared.session.close();
+    await expect(service.prepare(JSON.stringify(sent({ processGroups: ['Sheet Plastic'] })), undefined, caller)).rejects.toMatchObject({ response: { code: 'bad_plan_state', message: expect.stringMatching(/has a cost engine/) as string } });
+  });
+
+  it("gives a plan back when its process cannot make the material the drawing states: a polycarbonate cover is not a die casting", async () => {
+    const part = { ...sent().part, materialRead: 'POLY CARBONATE (PC 2805)' };
+    const { run, message } = planner([use('t1', 'write_plan', written({ processGroup: 'Die Casting' })), use('t2', 'write_plan', written({ processGroup: 'Machining' }))]);
+    const events = await run({ part });
+    const refused = JSON.parse(((message(1, 2).content as unknown[])[0] as { is_error?: boolean; content: string }).content) as { error: string };
+    expect(refused.error).toBe(
+      'The drawing states "POLY CARBONATE (PC 2805)", which is Polycarbonate. Die Casting makes non-ferrous metal parts; Polycarbonate is plastic or rubber. ' +
+      'Listed process groups that make plastic or rubber parts: Machining. When the person asked for a process that is not listed, name the nearest of these and say how it differs.');
+    expect(events.filter(event => event.type === 'plan')).toHaveLength(1);
+    expect(events.find(event => event.type === 'plan')).toMatchObject({ plan: { part: { processGroup: 'Machining' } } });
+  });
+
+  it('gives a plan back when its process cannot make the grade it names, and reads the rules once a turn', async () => {
+    const { run, message, materials } = planner([use('t1', 'write_plan', written({ processGroup: 'Sand Casting', materialGrade: 'Generic Polycarbonate' })), use('t2', 'write_plan', written())]);
+    materials.findAll.mockImplementation(() => Promise.resolve({
+      items: [{ material: 'Generic Polycarbonate', materialClass: 'Plastic & Rubber' }, { material: 'Aluminum, ANSI 6061', materialClass: 'Non-Ferrous' }], total: 2,
+    }));
+    compat.rules.mockClear();
+    const events = await run();
+    const refused = JSON.parse(((message(1, 2).content as unknown[])[0] as { content: string }).content) as { error: string };
+    expect(refused.error).toBe(
+      'Sand Casting makes ferrous metal and non-ferrous metal parts; "Generic Polycarbonate" is plastic or rubber. Listed process groups that make plastic or rubber parts: Machining. ' +
+      'Choose one of them, or a grade Sand Casting can make.');
+    expect(events.find(event => event.type === 'plan')).toMatchObject({ plan: { part: { processGroup: 'Machining', materialGrade: 'Aluminum, ANSI 6061' } } });
+    expect(compat.rules).toHaveBeenCalledTimes(1);
+  });
+
   it('tells the model to stop looking things up after a few calls, and ends in words when it never asks or plans', async () => {
     const lookup = (n: number) => use(`t${n}`, 'search_raw_materials', { search: `grade ${n}` });
     const { model, run, message } = planner([...Array.from({ length: MAX_PLAN_ROUNDS - 1 }, (_, n) => lookup(n)), say('Where is it made?')]);
@@ -381,7 +434,7 @@ describe('IntakePlansService', () => {
   });
 
   it('reads the processes of the listed groups from the catalogue for the planner, and plans all the same when it cannot', async () => {
-    const build = (processes: object) => new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, fakeAnthropic([]).client), {} as never, {} as never, {} as never, processes as never, {} as never, {} as never, {} as never);
+    const build = (processes: object) => new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, fakeAnthropic([]).client), {} as never, {} as never, {} as never, processes as never, {} as never, {} as never, {} as never, compat as never);
     const catalogue = new Map([['Machining', ['Milling', 'Turning']], ['Sand Casting', ['Green Sand', 'No Bake']], ['Forging', ['Closed Die']]]);
     const asked: string[] = [];
     const read = await build({ processesByGroup: (token: string) => { asked.push(token); return Promise.resolve(catalogue); } }).prepare(JSON.stringify(sent()), undefined, caller);
@@ -446,7 +499,7 @@ describe('the plan of a CAD file', () => {
   it('is planned with the same lookups and question and its own end tool, and its grades are given back as the records write them', async () => {
     const model = fakeAnthropic([{ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'write_assembly_plan', input: plan({ fallback: { processGroup: 'Machining', materialGrade: 'aluminum, ansi 6061' } }) }] }]);
     const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Aluminum, ANSI 6061' }, { material: 'Generic Aluminum, AA 380' }], total: 2 })) };
-    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, compat as never);
     const events: PlanEvent[] = [];
     await service.stream(await service.prepare(JSON.stringify(sent({ assembly })), undefined, caller), event => { events.push(event); }, new AbortController().signal);
     const tools = (model.requests[0]?.tools as { name: string }[]).map(tool => tool.name);
@@ -455,13 +508,29 @@ describe('the plan of a CAD file', () => {
     expect(events.find(event => event.type === 'assembly_plan')).toMatchObject({ plan: { fallback: { materialGrade: 'Aluminum, ANSI 6061' }, parts: [{ materialGrade: 'Generic Aluminum, AA 380' }] } });
   });
 
+  it('gives the plan of a pack back when a part is given a process that cannot make its grade', async () => {
+    const model = fakeAnthropic([
+      { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'write_assembly_plan', input: plan({ parts: [{ key: '0:2', processGroup: 'Sand Casting', materialGrade: 'Generic Polycarbonate', why: 'x' }] }) }] },
+      { stop_reason: 'end_turn', content: [{ type: 'text', text: 'I will choose a moulding process.' }] },
+    ]);
+    const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Generic Polycarbonate', materialClass: 'Plastic & Rubber' }, { material: 'Aluminum, ANSI 6061', materialClass: 'Non-Ferrous' }], total: 2 })) };
+    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, compat as never);
+    const events: PlanEvent[] = [];
+    await service.stream(await service.prepare(JSON.stringify(sent({ assembly })), undefined, caller), event => { events.push(event); }, new AbortController().signal);
+    expect(events.some(event => event.type === 'assembly_plan')).toBe(false);
+    const result = ((model.requests[1].messages as { content: unknown }[])[2].content as { content: string }[])[0];
+    expect((JSON.parse(result.content) as { error?: string }).error).toBe(
+      '0:2: Sand Casting makes ferrous metal and non-ferrous metal parts; "Generic Polycarbonate" is plastic or rubber. Listed process groups that make plastic or rubber parts: Machining. ' +
+      'Choose one of them, or a grade Sand Casting can make.');
+  });
+
   it('gives a grade that is no record back to the model to put right', async () => {
     const model = fakeAnthropic([
       { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'write_assembly_plan', input: plan({ parts: [{ key: '0:2', processGroup: 'Machining', materialGrade: 'Unobtainium', why: 'x' }] }) }] },
       { stop_reason: 'end_turn', content: [{ type: 'text', text: 'I will look it up.' }] },
     ]);
     const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Aluminum, ANSI 6061' }], total: 1 })) };
-    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, compat as never);
     const events: PlanEvent[] = [];
     await service.stream(await service.prepare(JSON.stringify(sent({ assembly })), undefined, caller), event => { events.push(event); }, new AbortController().signal);
     expect(events.some(event => event.type === 'assembly_plan')).toBe(false);
