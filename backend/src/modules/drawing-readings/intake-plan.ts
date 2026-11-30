@@ -133,6 +133,30 @@ export interface PlanState {
   assembly?: AssemblyContext;
   /** BOMs and parts of the organization's own work the person picked to compare with (read with read_your_work). */
   picked?: PickedWork[];
+  /**
+   * The processes each listed group holds, read by the server from the process catalogue (never taken from the request): "Plastic
+   * Molding" holds Injection Molding, Reaction Injection Molding and the rest. Absent when the catalogue could not be read.
+   */
+  processesOf?: Record<string, string[]>;
+}
+
+/** How many of a group's processes are named to the planner; a group with more says how many more it holds. */
+const MOST_PROCESSES_NAMED = 12;
+/** A row of the catalogue that is not a way of making anything: what an operation with no data is written as. */
+const NOT_A_PROCESS = new Set(['No Cost Feature']);
+
+/** What the planner is told the platform can cost: the groups, and with each the processes it holds when the catalogue was read. */
+export function groupsCard(state: Pick<PlanState, 'processGroups' | 'processesOf'>): string[] {
+  const held = state.processesOf ?? {};
+  if (!state.processGroups.some(group => (held[group] ?? []).length > 0)) return [`Process groups the platform can cost: ${state.processGroups.join(', ')}`];
+  return [
+    'Process groups the platform can cost, each with the processes it holds. A part is planned by its group; the group\'s cost engine then chooses among its processes:',
+    ...state.processGroups.map(group => {
+      const processes = (held[group] ?? []).filter(process => !NOT_A_PROCESS.has(process));
+      const named = processes.slice(0, MOST_PROCESSES_NAMED).join(', ');
+      return processes.length === 0 ? `- ${group}` : `- ${group}: ${named}${processes.length > MOST_PROCESSES_NAMED ? `, and ${processes.length - MOST_PROCESSES_NAMED} more` : ''}`;
+    }),
+  ];
 }
 
 export class IntakePlanError extends Error {}
@@ -226,7 +250,7 @@ function partCard(state: PlanState): string {
       ...assemblyCard(state.assembly),
       `- What the person's own words state: ${part.stated.length > 0 ? part.stated.join('; ') : 'nothing a cost needs'}`,
       '',
-      `Process groups the platform can cost: ${state.processGroups.join(', ')}`,
+      ...groupsCard(state),
       `Places a part can be made in: ${state.locations.join(', ')}`,
       ...(state.sources.length > 0 ? ['', 'Pages your web searches returned earlier in this plan (cite the ones the plan relies on, with the link as it is here):', ...state.sources.slice(0, 20).map(source => `- ${source.title}: ${source.url}`)] : []),
     ].join('\n');
@@ -242,7 +266,7 @@ function partCard(state: PlanState): string {
     ...(part.unsure.length > 0 ? ['- What the reader could not make out:', ...part.unsure.map(doubt => `  - ${doubt}`)] : []),
     `- What the person's own words state: ${part.stated.length > 0 ? part.stated.join('; ') : 'nothing a cost needs'}`,
     '',
-    `Process groups the platform can cost: ${state.processGroups.join(', ')}`,
+    ...groupsCard(state),
     `Places a part can be made in: ${state.locations.join(', ')}`,
     // The pages earlier searches of this plan returned: a later turn has only its own words of them, so they are listed to be cited.
     ...(state.sources.length > 0 ? ['', 'Pages your web searches returned earlier in this plan (cite the ones the plan relies on, with the link as it is here):', ...state.sources.slice(0, 20).map(source => `- ${source.title}: ${source.url}`)] : []),
@@ -470,6 +494,7 @@ How to work
 Rules
 - No cost, price, rate or estimate of yours anywhere, not even a rough one. The cost engines compute the cost after the part is created.
 - processGroup is one of the listed process groups and location one of the listed places, each exactly as listed.
+- A process the person, the file or its name asks for that is not a listed group or a process one of them holds (vacuum casting, for one) is not left at "the platform does not have it". Say which listed group, and which process it holds, is nearest for this part's material and shape, and how it differs from what was asked; put that first as the recommended answer. A group must suit the part's material: a metal casting group is no answer for a plastic part.
 - Sizes are in millimetres. The overall size of a block is length, width and height; of a round part, diameter and length.
 - wallMm is for a hollow part only (a housing, a cover, a case). A solid part has null.
 - Say a few words to the person before a question or a plan when it helps them follow, in plain short sentences. Do not repeat the plan in words: the plan is shown to them.

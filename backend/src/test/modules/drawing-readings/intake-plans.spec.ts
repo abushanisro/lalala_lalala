@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 
 import {
-  ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_ASSEMBLY_PARTS, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_END_TOOLS, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, planCard,
+  ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_ASSEMBLY_PARTS, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_END_TOOLS, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, groupsCard, planCard,
   planQuestionFrom, planStateFrom, sourceFrom, writtenAssemblyPlanFrom, writtenPlanFrom, type PlanEvent, type PlanState,
 } from '../../../modules/drawing-readings/intake-plan';
 import { INTAKE_PLAN_MODEL, IntakePlansService } from '../../../modules/drawing-readings/intake-plans.service';
@@ -151,6 +151,47 @@ describe('what the planner is told', () => {
     expect(PLAN_END_TOOLS.map(tool => tool.name)).toEqual(['ask_person', 'write_plan']);
     const plan = PLAN_END_TOOLS[1]?.input_schema as { properties: Record<string, unknown> };
     expect(Object.keys(plan.properties).filter(name => /cost$|price|rate|amount|total/i.test(name))).toEqual([]);
+  });
+});
+
+describe('what the planner is told the platform can cost', () => {
+  const groups = ['Die Casting', 'Plastic Molding', 'Rapid Prototyping'];
+  const held = {
+    'Die Casting': ['Gravity Die Casting', 'High Pressure Die Casting', 'Melting', 'No Cost Feature', 'Trim'],
+    'Plastic Molding': ['Compression Molding', 'Injection Molding', 'Reaction Injection Molding', 'Structural foam molding'],
+  };
+
+  it('names the processes each group holds, so a process asked for under another name can be matched to the nearest one', () => {
+    expect(groupsCard({ processGroups: groups, processesOf: held })).toEqual([
+      "Process groups the platform can cost, each with the processes it holds. A part is planned by its group; the group's cost engine then chooses among its processes:",
+      '- Die Casting: Gravity Die Casting, High Pressure Die Casting, Melting, Trim',         // the row that is no process is left out
+      '- Plastic Molding: Compression Molding, Injection Molding, Reaction Injection Molding, Structural foam molding',
+      '- Rapid Prototyping',                                                                 // a group whose processes were not read is still listed
+    ]);
+    expect(planCard({ ...state({ processGroups: groups }), processesOf: held })).toContain('- Plastic Molding: Compression Molding, Injection Molding, Reaction Injection Molding, Structural foam molding');
+  });
+
+  it('names a dozen of a large group and says how many more it holds', () => {
+    const many = Array.from({ length: 43 }, (_, i) => `Process ${i + 1}`);
+    const [, line] = groupsCard({ processGroups: ['Machining'], processesOf: { Machining: many } });
+    expect(line).toBe(`- Machining: ${many.slice(0, 12).join(', ')}, and 31 more`);
+  });
+
+  it('tells the groups by name alone when the catalogue was not read, as before', () => {
+    const plain = ['Process groups the platform can cost: Die Casting, Plastic Molding, Rapid Prototyping'];
+    expect(groupsCard({ processGroups: groups })).toEqual(plain);
+    expect(groupsCard({ processGroups: groups, processesOf: {} })).toEqual(plain);
+    expect(groupsCard({ processGroups: groups, processesOf: { 'Sand Casting': ['Green Sand'] } })).toEqual(plain);   // of no listed group
+    expect(planCard(state())).toContain('Process groups the platform can cost: Die Casting, Machining, Sand Casting');
+  });
+
+  it('never takes the processes from the request: they are the server\'s reading of the catalogue', () => {
+    expect(planStateFrom(sent({ processesOf: { Machining: ['Anything the browser says'] } })).processesOf).toBeUndefined();
+  });
+
+  it('is told to name the nearest costed process when the one asked for is not there, and to keep to the part\'s material', () => {
+    expect(INTAKE_PLAN_SYSTEM).toMatch(/is not left at "the platform does not have it"\. Say which listed group, and which process it holds, is nearest for this part's material and shape/);
+    expect(INTAKE_PLAN_SYSTEM).toMatch(/put that first as the recommended answer\. A group must suit the part's material: a metal casting group is no answer for a plastic part\./);
   });
 });
 
@@ -313,6 +354,20 @@ describe('IntakePlansService', () => {
     await expect(service.prepare(JSON.stringify(sent()), { buffer: Buffer.from('ISO-10303-21;') }, caller)).rejects.toMatchObject({ status: 415 });
     expect(model.requests).toHaveLength(0);
     expect(await run()).toContainEqual({ type: 'error', code: 'refused' });
+  });
+
+  it('reads the processes of the listed groups from the catalogue for the planner, and plans all the same when it cannot', async () => {
+    const build = (processes: object) => new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, fakeAnthropic([]).client), {} as never, {} as never, {} as never, processes as never, {} as never, {} as never, {} as never);
+    const catalogue = new Map([['Machining', ['Milling', 'Turning']], ['Sand Casting', ['Green Sand', 'No Bake']], ['Forging', ['Closed Die']]]);
+    const asked: string[] = [];
+    const read = await build({ processesByGroup: (token: string) => { asked.push(token); return Promise.resolve(catalogue); } }).prepare(JSON.stringify(sent()), undefined, caller);
+    expect(asked).toEqual(['t']);                                                          // read as the person
+    expect(read.state.processesOf).toEqual({ Machining: ['Milling', 'Turning'], 'Sand Casting': ['Green Sand', 'No Bake'] });   // the listed groups only
+    for (const processes of [{ processesByGroup: () => Promise.reject(new Error('the database is away')) }, {}]) {
+      const plain = await build(processes).prepare(JSON.stringify(sent()), undefined, caller);
+      expect(plain.state.processesOf).toEqual({});
+      expect(planCard(plain.state)).toContain('Process groups the platform can cost: Die Casting, Machining, Sand Casting');
+    }
   });
 
   it('plans from words alone when there is no file', async () => {

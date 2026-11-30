@@ -67,7 +67,22 @@ export class IntakePlansService {
     }
     const drawing = file ? drawingBlock(file.buffer) : null;
     const session = await this.ai.open(caller, 'drawing_plan');
+    state.processesOf = await this.processesOf(state.processGroups, caller.accessToken);
     return { state, drawing, session };
+  }
+
+  /**
+   * The processes each listed group holds, from the process catalogue. A help to the planner's reasoning, never a condition of a
+   * plan: when the catalogue cannot be read the planner is told the groups by name alone, as it was before.
+   */
+  private async processesOf(groups: readonly string[], accessToken: string): Promise<Record<string, string[]>> {
+    try {
+      const held = await this.processes.processesByGroup(accessToken);
+      return Object.fromEntries(groups.flatMap(group => { const processes = held.get(group); return processes && processes.length > 0 ? [[group, processes]] : []; }));
+    } catch (error) {
+      this.logger.warn(`The processes of the groups were not read for a plan: ${error instanceof Error ? error.message : String(error)}`);
+      return {};
+    }
   }
 
   async stream(prepared: PreparedPlanTurn, emit: (event: PlanEvent) => void, signal: AbortSignal): Promise<void> {
