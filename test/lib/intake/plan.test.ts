@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { DrawingReading, PartSketch } from "@/lib/api/drawing-readings";
+import type { DrawingReading } from "@/lib/api/drawing-readings";
 import {
   carriesFiles, costable, modelOnly, modelOnlyParts, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, modelled, namedAfter, namelessFile, pairWithModels, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, type IntakePlan,
-  type PlanPart, sketchProportions, sketchWords,
+  NO_CAD_FILE, type PlanPart,
 } from "@/lib/intake/plan";
 
 const GROUPS = ["Die Casting", "Forging", "Machining", "Plastic Molding", "Sand Casting", "Sheet Metal"];
@@ -195,56 +195,51 @@ describe("planPart", () => {
     expect(planPart("cat.jpg", { ...bracket, isDrawing: false }, GROUPS)).toBeNull();
   });
 
-  it("keeps whether the file is a line drawing or a shaded picture of the part, when the reading told", () => {
-    expect(planPart("bracket.png", { ...bracket, shows: "line_drawing" }, GROUPS)?.shows).toBe("line_drawing");
-    expect(planPart("bracket.png", { ...bracket, shows: "shaded_picture" }, GROUPS)?.shows).toBe("shaded_picture");
-    expect(planPart("bracket.png", { ...bracket, shows: null }, GROUPS)).not.toHaveProperty("shows");
-    expect(planPart("bracket.png", bracket, GROUPS)).not.toHaveProperty("shows");        // a reading kept from before it was read
+  it("keeps what the drawing states as facts, and nothing a 3D model would be made from", () => {
+    // A reading kept from an earlier version may still say what kind of image it is, how the outside looks and how the part is put
+    // together: none of it goes with the part, as no model is built from a reading.
+    const older = { ...bracket, shows: "shaded_picture", outerForm: { corners: "rounded", top: "domed", topEdge: null, taper: null, open: null }, sketch: { solids: [] } } as DrawingReading;
+    const part = planPart("cover.png", older, GROUPS);
+    for (const gone of ["shows", "form", "sketch", "sizeAssumed"]) expect(part).not.toHaveProperty(gone);
+    expect(part).toMatchObject({ shape: bracket.shape, holes: bracket.holes });
+    expect(part).not.toHaveProperty("model");                  // a drawing is never a part's 3D model
   });
 
-  it("keeps how the body's outside looks in the picture, for the model that is built, and carries nothing when the reading has none", () => {
-    const cover = { corners: "rounded", top: "domed", topEdge: "rounded", taper: "slight", open: null } as const;
-    expect(planPart("cover.png", { ...bracket, outerForm: cover }, GROUPS)?.form).toEqual(cover);
-    // How the part is put together goes with the part too: the model is built from it.
-    const flange: PartSketch = { solids: [
-    { op: "add", kind: "box", axis: "z", lo: [0, 0, 0], hi: [100, 62, 8], corner: 5, what: "base plate" },
-    { op: "add", kind: "cylinder", axis: "z", lo: [33, 14, 8], hi: [67, 48, 34], corner: 0, what: "boss" },
-    { op: "cut", kind: "cylinder", axis: "z", lo: [42, 23, 0], hi: [58, 39, 34], corner: 0, what: "bore" },
-    { op: "cut", kind: "cylinder", axis: "z", lo: [5, 5, 0], hi: [11, 11, 8], corner: 0, what: "corner hole" },
-    { op: "cut", kind: "cylinder", axis: "z", lo: [89, 51, 0], hi: [95, 57, 8], corner: 0, what: "Corner hole" },
-  ] };
-    expect(planPart("flange.png", { ...bracket, sketch: flange }, GROUPS)?.sketch).toBe(flange);
-    expect(planPart("bracket.png", { ...bracket, sketch: null }, GROUPS)).not.toHaveProperty("sketch");
-    // In words, equal things counted whatever their capitals; and its proportions, the longest side as 100.
-    expect(sketchWords(flange)).toBe("base plate, boss, bore, 2 × corner hole");
-    expect(sketchWords({ solids: flange.solids.slice(0, 3).map(solid => ({ ...solid, what: "" })) })).toBe("block, round body, hole");
-    expect(sketchProportions(flange)).toBe("100 : 62 : 34");
-    expect(sketchProportions({ solids: flange.solids.map(solid => ({ ...solid, lo: [solid.lo[2], solid.lo[1], solid.lo[0] + 50], hi: [solid.hi[2], solid.hi[1], solid.hi[0] + 50] })) })).toBe("100 : 62 : 34");
-    expect(sketchProportions({ solids: flange.solids.filter(solid => solid.op === "cut") })).toBe("");
-    expect(planPart("bracket.png", { ...bracket, outerForm: null }, GROUPS)).not.toHaveProperty("form");
-    expect(planPart("bracket.png", bracket, GROUPS)).not.toHaveProperty("form");
+  it("says the size a drawing states in words, and no size for a form a reading does not have", () => {
+    expect(shapeSummary(bracket.shape, bracket.holes)).toBe("Block 120 × 60 × 12 mm, 6 holes");
+    expect(shapeSummary(null, [])).toBe("No overall size on the drawing");
+    // A chat kept from an earlier version may hold a hollow body with a wall, which the person stated for the model that was built.
+    expect(shapeSummary({ kind: "shell", lengthMm: 200, widthMm: 150, heightMm: 100, wallMm: 2.5 } as never, [])).toBe("No overall size on the drawing");
   });
 });
 
 describe("what a plan still needs", () => {
   const read = planPart("bracket.png", bracket, GROUPS);
   if (!read) throw new Error("the test drawing is a drawing");
-  const part = (over: Partial<PlanPart> = {}): PlanPart => ({ ...read, grade: "Aluminum, ANSI 6061", ...over });
+  /** The bracket with its own STEP file beside its drawing: the only way a drawn part has a 3D model. */
+  const part = (over: Partial<PlanPart> = {}): PlanPart => ({ ...read, grade: "Aluminum, ANSI 6061", model: "bracket.step", ...over });
+  const drawnOnly = (): PlanPart => { const { model: _model, ...drawn } = part(); return drawn; };
   const plan = (over: Partial<IntakePlan> = {}): IntakePlan =>
     ({ projectName: "Bracket", bomName: "From drawings", location: "India", annualVolume: null, batchSize: null, parts: [part()], cadFiles: [], ...over });
 
-  it("costs a part that has a size, a process and a grade, and says which is missing otherwise", () => {
+  it("costs a part that has its own CAD file, a process and a grade, and says which is missing otherwise", () => {
     expect(costable(part())).toEqual({ ok: true });
-    const sizeless = costable(part({ shape: null }));
-    expect(sizeless.ok ? "" : sizeless.why).toContain("no overall size");
+    expect(costable(part({ shape: null }))).toEqual({ ok: true });          // the size is the CAD file's: what the drawing states of it is not needed
     expect(costable(part({ processGroup: null }))).toEqual({ ok: false, why: "Choose the process to cost this part." });
     expect(costable(part({ grade: null }))).toEqual({ ok: false, why: "Choose the material grade to cost this part." });
+  });
+
+  it("never costs a part that has only a drawing or a picture, whatever size it states: no 3D model is made from one", () => {
+    expect(modelled(part())).toBe(true);
+    expect(modelled(drawnOnly())).toBe(false);
+    expect(costable(drawnOnly())).toEqual({ ok: false, why: NO_CAD_FILE });
+    expect(NO_CAD_FILE).toBe("It has no CAD file, so it has no 3D model and no cost: no model is made from a picture or a drawing. Add the part's STEP or Parasolid file to cost it.");
   });
 
   it("is ready with names and, when anything is to be costed, a place of manufacture", () => {
     expect(planBlockers(plan())).toEqual([]);
     expect(planBlockers(plan({ projectName: " ", location: "" }))).toEqual(["Give the project a name.", "Choose where the parts are made."]);
-    expect(planBlockers(plan({ location: "", parts: [part({ shape: null })] }))).toEqual([]);            // nothing to cost: no location needed
+    expect(planBlockers(plan({ location: "", parts: [drawnOnly()] }))).toEqual([]);                        // nothing to cost: no location needed
     expect(planBlockers(plan({ parts: [], cadFiles: [] }))).toEqual(["Nothing to create: no part was read and no CAD file was added."]);
     expect(planBlockers(plan({ parts: [], cadFiles: ["a.step"], location: "" }))).toEqual([]);
     expect(planBlockers(plan({ parts: [part({ name: "" })] }))).toEqual(["Every part needs a name and a part number."]);

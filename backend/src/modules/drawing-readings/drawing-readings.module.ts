@@ -1,10 +1,9 @@
 import { Module } from '@nestjs/common';
 
 import {
-  DrawingReadingsController, DrawingSolidsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeTitlesController,
+  DrawingReadingsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeTitlesController,
 } from './drawing-readings.controller';
 import { DrawingReadingsService } from './drawing-readings.service';
-import { DrawingSolidsService } from './drawing-solids.service';
 import { IntakeAnswersService } from './intake-answers.service';
 import { IntakeBriefsService } from './intake-briefs.service';
 import { IntakePicksService } from './intake-picks.service';
@@ -25,9 +24,7 @@ import { VendorsModule } from '../vendors/vendors.module';
  */
 @Module({
   imports: [DatabaseModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule, BOMsModule, BOMItemsModule],
-  controllers: [DrawingReadingsController, DrawingSolidsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeTitlesController],
-  providers: [DrawingReadingsService, DrawingSolidsService, IntakeAnswersService, IntakeBriefsService, IntakePicksService, IntakePlansService, IntakeTitlesService],
-  // The chat beside a part rebuilds a model with the same builder (modules/cost-studio).
-  exports: [DrawingSolidsService],
+  controllers: [DrawingReadingsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeTitlesController],
+  providers: [DrawingReadingsService, IntakeAnswersService, IntakeBriefsService, IntakePicksService, IntakePlansService, IntakeTitlesService],
 })
 export class DrawingReadingsModule {}

@@ -115,11 +115,6 @@ services:
       # (models are never called with it), and the Console's monthly spend limit for an account Anthropic reports no limit for.
       ANTHROPIC_ADMIN_API_KEY: ${ANTHROPIC_ADMIN_API_KEY:-}
       ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: ${ANTHROPIC_MONTHLY_SPEND_LIMIT_USD:-}
-      # A part's 3D look, made by our own look engine (look-engine/): the workers' addresses (comma separated) and their key.
-      # Empty: no look can be asked for. LOOK_MODELS_PER_DAY is per organization, per UTC day.
-      LOOK_ENGINE_URL: ${LOOK_ENGINE_URL:-}
-      LOOK_ENGINE_API_KEY: ${LOOK_ENGINE_API_KEY:-}
-      LOOK_MODELS_PER_DAY: ${LOOK_MODELS_PER_DAY:-50}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-15m}
       REFRESH_TOKEN_EXPIRATION: ${REFRESH_TOKEN_EXPIRATION:-7d}
 

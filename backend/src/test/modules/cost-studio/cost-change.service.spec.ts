@@ -8,8 +8,6 @@ import type { CostInputs } from '../../../modules/cost-studio/cost-change';
 import type { CostRow, CostTable } from '../../../modules/bom-items/costing/shared/cost-table';
 
 const caller = { userId: 'user-1', organizationId: 'org-1', token: 'token' };
-/** A cover built again as the person described it. */
-const RECIPE = { shape: { kind: 'shell' as const, lengthMm: 200, widthMm: 150, heightMm: 100, wallMm: 2.5 }, holes: [], form: { corners: 'rounded' as const, top: 'domed' as const, topEdge: null, taper: null, open: 'bottom' as const } };
 const row = (id: string, parentId: string | null, kind: CostRow['kind'], name: string, values: CostRow['values']): CostRow => ({ id, parentId, kind, name, status: 'ok', values });
 
 /**
@@ -19,15 +17,13 @@ const row = (id: string, parentId: string | null, kind: CostRow['kind'], name: s
 function world() {
   const state = {
     item: { id: 'I1', annualVolume: 10_000 as number | null, materialGrade: 'ABS, High Impact', materialSource: 'drawing',
-      file3dPath: 'u/p/bom-items/I1/3d/1_cover__from_drawing_.stl' as string | null, fileStepPath: 'u/p/bom-items/I1/3d/1_cover__from_drawing_.step' as string | null,
+      file3dPath: 'u/p/bom-items/I1/3d/1_cover.stl' as string | null, fileStepPath: 'u/p/bom-items/I1/3d/1_cover.step' as string | null,
       scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, appliedScenario: { revision: 3, status: 'applied' } } as Record<string, unknown> },
     rows: [] as CalculatorFieldOverrideRow[],
     applies: [] as Record<string, unknown>[],
     audits: [] as { action: string; meta?: Record<string, unknown> }[],
     checkpoints: [] as (Checkpoint & { organizationId: string })[],
     failApply: null as Error | null,
-    /** What was done to the part's model, in order. */
-    models: [] as string[],
     /** The route the part's operations were written from, and whether a person built it by hand. */
     route: { routeId: 'im-standard-200t' as string | null, custom: false },
     /** What was done, in order: the process set, the part analysed, an Apply. */
@@ -95,24 +91,10 @@ function world() {
   const costTables = { forItem: jest.fn(() => Promise.resolve(table())) };
   const audit = { recordBestEffort: jest.fn((event: { action: string; meta?: Record<string, unknown> }) => { state.audits.push(event); return Promise.resolve(); }) };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockImplementation(() => Promise.resolve(state.rows));
-  // The model service as the change sees it: a rebuild stores new files and makes them the part's; putting files back makes those the part's.
-  const models = {
-    rebuild: jest.fn((_id: string, recipe: { shape: { lengthMm: number; widthMm: number; heightMm: number } }) => {
-      const built = state.models.filter(m => m.startsWith('rebuild')).length + 2;
-      state.item.file3dPath = `u/p/bom-items/I1/3d/${built}_cover__from_drawing_.stl`;
-      state.item.fileStepPath = `u/p/bom-items/I1/3d/${built}_cover__from_drawing_.step`;
-      state.models.push(`rebuild:${state.item.file3dPath}`);
-      return Promise.resolve({ sizeMm: { length: recipe.shape.lengthMm, width: recipe.shape.widthMm, height: recipe.shape.heightMm }, assumptions: ['Corners rounded at 14.4 mm (assumed).'], notes: [], holesLeftOut: 0 });
-    }),
-    analyse: jest.fn(() => { state.order.push('analyse'); return Promise.resolve(); }),
-    use: jest.fn((_id: string, files: { file3dPath: string | null; fileStepPath: string | null }) => {
-      state.item.file3dPath = files.file3dPath; state.item.fileStepPath = files.fileStepPath;
-      state.models.push(`use:${files.file3dPath}`);
-      return Promise.resolve();
-    }),
-  };
-  const service = new CostChangeService(bomItems as never, scenarios as never, fields as never, costTables as never, store as never, { getUserClient: () => ({}) } as never, audit as never, models as never);
-  return { service, state, bomItems, scenarios, fields, store, models };
+  // The part's analysis as the change sees it: made current for the process the part is made by.
+  const analysis = { analyse: jest.fn(() => { state.order.push('analyse'); return Promise.resolve(); }) };
+  const service = new CostChangeService(bomItems as never, scenarios as never, fields as never, costTables as never, store as never, { getUserClient: () => ({}) } as never, audit as never, analysis as never);
+  return { service, state, bomItems, scenarios, fields, store, analysis };
 }
 
 describe('CostChangeService.change', () => {
@@ -124,8 +106,7 @@ describe('CostChangeService.change', () => {
 
     expect(store.insert.mock.invocationCallOrder[0]).toBeLessThan(scenarios.apply.mock.invocationCallOrder[0] ?? 0);
     expect(state.checkpoints[0]).toMatchObject({ summary: 'more parts, for longer', revisionBefore: 3, revisionAfter: 4,
-      snapshot: { annualVolume: 10_000, materialGrade: 'ABS, High Impact', materialSource: 'drawing', scenario: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5 }, calculatorValues: [],
-        model: { file3dPath: 'u/p/bom-items/I1/3d/1_cover__from_drawing_.stl', fileStepPath: 'u/p/bom-items/I1/3d/1_cover__from_drawing_.step' } } });
+      snapshot: { annualVolume: 10_000, materialGrade: 'ABS, High Impact', materialSource: 'drawing', scenario: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5 }, calculatorValues: [] } });
     expect(state.checkpoints[0]?.snapshot.scenario).not.toHaveProperty('appliedScenario');
     expect(scenarios.apply).toHaveBeenCalledTimes(1);
     expect(state.applies[0]).toEqual({ location: 'USA', expectedRevision: 3, route: { mode: 'keep' }, annualVolume: 50_000, productionLifeYears: 7, scenarioPatch: { cavityCount: 2 } });
@@ -137,42 +118,21 @@ describe('CostChangeService.change', () => {
       meta: { checkpointId: 'C1', revision: 4, fields: 'annualVolume, productionLifeYears, cavityCount', reason: 'more parts, for longer' } }]);
   });
 
-  it('builds the part\'s model again from the recipe before the Apply, keeps the recipe with the settings, and says what was built', async () => {
-    const { service, state, scenarios, models } = world();
-    const result = await service.change('I1', { reason: 'rounded with a domed top', model: RECIPE }, caller);
-    expect(models.rebuild).toHaveBeenCalledWith('I1', RECIPE, caller);
-    expect(models.rebuild.mock.invocationCallOrder[0]).toBeLessThan(scenarios.apply.mock.invocationCallOrder[0] ?? 0);
-    // The part's own grade goes with it: the Apply then writes the material record again, as the new model weighs something else.
-    expect(state.applies[0]).toEqual({ location: 'USA', expectedRevision: 3, route: { mode: 'keep' }, materialGrade: 'ABS, High Impact', scenarioPatch: { modelRecipe: RECIPE } });
-    expect(state.item.materialSource).toBe('drawing');
-    expect(state.item.scenarioOverrides['modelRecipe']).toEqual(RECIPE);
-    expect(result.model).toEqual({ sizeMm: { length: 200, width: 150, height: 100 }, assumptions: ['Corners rounded at 14.4 mm (assumed).'], notes: [], holesLeftOut: 0 });
-    // The checkpoint keeps the files the model was in, and no recipe: there was none.
-    expect(state.checkpoints[0]?.snapshot.model).toEqual({ file3dPath: 'u/p/bom-items/I1/3d/1_cover__from_drawing_.stl', fileStepPath: 'u/p/bom-items/I1/3d/1_cover__from_drawing_.step' });
-    expect(state.checkpoints[0]?.snapshot.scenario).not.toHaveProperty('modelRecipe');
-    expect(state.audits[0]?.meta).toMatchObject({ fields: '3D model' });
-    // A change with no model in it leaves the model alone.
+  it('never touches the part\'s 3D model: a change keeps no model files and writes none', async () => {
+    const { service, state, bomItems } = world();
     await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 20_000 } }, caller);
-    expect(models.rebuild).toHaveBeenCalledTimes(1);
-    expect(state.applies[1]?.['scenarioPatch']).toEqual({});
-    expect(state.applies[1]).not.toHaveProperty('materialGrade');
-  });
-
-  it('puts the model the part had back when the Apply fails after the model was built, and keeps no checkpoint', async () => {
-    const { service, state, models, scenarios } = world();
-    scenarios.apply.mockImplementationOnce(() => Promise.reject(new ConflictException({ code: 'analysis_not_ready' })));   // only the change's own Apply
-    await expect(service.change('I1', { reason: 'rounded', model: RECIPE }, caller)).rejects.toBeInstanceOf(ConflictException);
-    expect(state.models[0]).toBe('rebuild:u/p/bom-items/I1/3d/2_cover__from_drawing_.stl');
-    expect(models.use).toHaveBeenCalledWith('I1', { file3dPath: 'u/p/bom-items/I1/3d/1_cover__from_drawing_.stl', fileStepPath: 'u/p/bom-items/I1/3d/1_cover__from_drawing_.step' }, caller);
-    expect(state.item.file3dPath).toBe('u/p/bom-items/I1/3d/1_cover__from_drawing_.stl');
-    expect(state.checkpoints).toEqual([]);
+    expect(state.checkpoints[0]?.snapshot).not.toHaveProperty('model');
+    expect(state.applies[0]?.['scenarioPatch']).toEqual({});
+    expect(state.item.file3dPath).toBe('u/p/bom-items/I1/3d/1_cover.stl');
+    expect(state.item.fileStepPath).toBe('u/p/bom-items/I1/3d/1_cover.step');
+    expect(bomItems.update.mock.calls.every(([, patch]: [string, Record<string, unknown>]) => !('file3dPath' in patch) && !('fileStepPath' in patch))).toBe(true);
   });
 
   it('changes the process: the process is set, the part analysed for it, then one Apply on the route its engine recommends, with the part\'s own grade', async () => {
-    const { service, state, models } = world();
+    const { service, state, analysis } = world();
     const result = await service.change('I1', { reason: 'it is machined, not molded', processGroup: 'Machining' }, caller);
     expect(state.order).toEqual(['settings:processGroup', 'analyse', 'apply']);
-    expect(models.analyse).toHaveBeenCalledWith('I1', caller);
+    expect(analysis.analyse).toHaveBeenCalledWith('I1', caller);
     expect(state.applies[0]).toEqual({ location: 'USA', expectedRevision: 3, route: { mode: 'auto' }, materialGrade: 'ABS, High Impact', scenarioPatch: {} });
     expect(state.item.scenarioOverrides['processGroup']).toBe('Machining');
     expect(result.revision).toBe(4);
@@ -181,17 +141,11 @@ describe('CostChangeService.change', () => {
     expect(state.audits[0]?.meta).toMatchObject({ fields: 'processGroup' });
   });
 
-  it('does not analyse again for the process the part already has, and builds a model once when the process changes with it', async () => {
+  it('does not analyse again for the process the part already has', async () => {
     const same = world();
     await same.service.change('I1', { reason: 'still molded', processGroup: 'Plastic Molding', scenario: { annualVolume: 20_000 } }, caller);
     expect(same.state.order).toEqual(['apply']);
     expect(same.state.applies[0]).toMatchObject({ route: { mode: 'keep' } });
-    const both = world();
-    await both.service.change('I1', { reason: 'machined, and rounded', processGroup: 'Machining', model: RECIPE }, caller);
-    expect(both.models.rebuild).toHaveBeenCalledTimes(1);
-    expect(both.models.analyse).not.toHaveBeenCalled();           // the rebuild analyses the part itself, for the process already set
-    expect(both.state.order[0]).toBe('settings:processGroup');
-    expect(both.state.applies[0]).toMatchObject({ route: { mode: 'auto' }, scenarioPatch: { modelRecipe: RECIPE } });
   });
 
   it('costs the part on the route that was asked for', async () => {
@@ -276,27 +230,6 @@ describe('CostChangeService.restore', () => {
     expect(state.audits.at(-1)).toMatchObject({ action: 'cost_studio.checkpoint_restored', meta: { checkpointId: 'C1', revision: 5, forced: false } });
   });
 
-  it('undoing a rebuild makes the earlier files the part\'s model again, takes the recipe out of the settings, and applies once', async () => {
-    const { service, state, models, scenarios } = world();
-    const made = await service.change('I1', { reason: 'rounded with a domed top', model: RECIPE }, caller);
-    expect(state.item.file3dPath).toBe('u/p/bom-items/I1/3d/2_cover__from_drawing_.stl');
-    const applies = scenarios.apply.mock.calls.length;
-    const undone = await service.restore(made.checkpointId, caller);
-    expect(models.use).toHaveBeenCalledWith('I1', { file3dPath: 'u/p/bom-items/I1/3d/1_cover__from_drawing_.stl', fileStepPath: 'u/p/bom-items/I1/3d/1_cover__from_drawing_.step' }, caller);
-    expect(models.use.mock.invocationCallOrder[0]).toBeLessThan(scenarios.apply.mock.invocationCallOrder[applies] ?? 0);
-    expect(scenarios.apply).toHaveBeenCalledTimes(applies + 1);
-    expect(state.applies.at(-1)).toMatchObject({ materialGrade: 'ABS, High Impact', scenarioPatch: { modelRecipe: null } });   // the material of the earlier model, written again
-    expect(state.item.materialSource).toBe('drawing');
-    expect(state.item.file3dPath).toBe('u/p/bom-items/I1/3d/1_cover__from_drawing_.stl');
-    expect(state.item.scenarioOverrides).not.toHaveProperty('modelRecipe');
-    expect(undone.revision).toBe(5);
-    // Undoing a change that left the model alone does not touch the model.
-    const quantity = await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 20_000 } }, caller);
-    models.use.mockClear();
-    await service.restore(quantity.checkpointId, caller);
-    expect(models.use).not.toHaveBeenCalled();
-  });
-
   it('undoing a change of process sets the earlier process, analyses the part for it, and costs it on the route it had', async () => {
     const { service, state } = world();
     const made = await service.change('I1', { reason: 'it is machined', processGroup: 'Machining' }, caller);
@@ -311,12 +244,12 @@ describe('CostChangeService.restore', () => {
   });
 
   it('undoing a change of route costs the part on the route it had, without analysing it again', async () => {
-    const { service, state, models } = world();
+    const { service, state, analysis } = world();
     const made = await service.change('I1', { reason: 'the large press', routeId: 'im-large-500t' }, caller);
     expect(state.route.routeId).toBe('im-large-500t');
     await service.restore(made.checkpointId, caller);
     expect(state.applies.at(-1)).toMatchObject({ route: { mode: 'route', routeId: 'im-standard-200t' } });
-    expect(models.analyse).not.toHaveBeenCalled();
+    expect(analysis.analyse).not.toHaveBeenCalled();
     expect(state.route.routeId).toBe('im-standard-200t');
     // A change that left the route alone is undone on the route as it is: nothing asks for a route by id.
     const quantity = await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 20_000 } }, caller);

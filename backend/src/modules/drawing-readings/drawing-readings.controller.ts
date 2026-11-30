@@ -1,12 +1,10 @@
 import { BadRequestException, Body, Controller, HttpCode, Post, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
 
 import { MAX_DRAWING_BYTES } from './drawing-reading';
 import { DrawingReadingsService, type DrawingReadingResult } from './drawing-readings.service';
-import { DrawingSolidsService, type DrawingSolid } from './drawing-solids.service';
 import { IntakeAnswersService, type IntakeAnswer } from './intake-answers.service';
 import { IntakeBriefsService, type IntakeBriefResult } from './intake-briefs.service';
 import { IntakePicksService, type IntakePicks } from './intake-picks.service';
@@ -24,7 +22,8 @@ import type { Response } from 'express';
 
 /**
  * Reads an engineering drawing or a picture of a part with the vision model. A reading is made, not stored: the person checks it
- * before a project, a BOM or a part is created from it. It spends the caller's AI budget (429 when used up, 503 when AI is off).
+ * before a project, a BOM or a part is created from it. A reading is facts about the part (its material, its stated size, its notes):
+ * no 3D model is made from it. It spends the caller's AI budget (429 when used up, 503 when AI is off).
  */
 @ApiTags('Drawing readings')
 @ApiBearerAuth()
@@ -49,23 +48,6 @@ export class DrawingReadingsController {
   ): Promise<DrawingReadingResult> {
     if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the drawing as "file".' });
     return this.readings.read(file, { userId: user.id, organizationId, accessToken: token }, typeof body.note === 'string' ? body.note : undefined);
-  }
-}
-
-/** The simple 3D model of a part that has a drawing and no model, built from a reading's form and holes. Made, not stored. */
-@ApiTags('Drawing readings')
-@ApiBearerAuth()
-@OrgRole('member')
-@Controller({ path: 'drawing-solids', version: '1' })
-export class DrawingSolidsController {
-  constructor(private readonly solids: DrawingSolidsService) {}
-
-  @Post()
-  @HttpCode(200) // a model, answered in full: nothing is created
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @ApiOperation({ summary: "Build a solid (STEP) from a drawing reading's overall form, how its outside looks and its holes, to upload as the part's 3D model." })
-  build(@Body() body: { shape?: unknown; holes?: unknown; name?: unknown; form?: unknown; sketch?: unknown }): Promise<DrawingSolid> {
-    return this.solids.build(body);
   }
 }
 
@@ -153,7 +135,7 @@ export class IntakeTitlesController {
 
 /**
  * The brief of a job on the intake page: what the person's own words already state that a cost needs (the yearly quantity, the
- * production life, the place, a wall, a size), so the build does not ask for it again. Made, not stored. It spends the caller's AI
+ * production life, the place, how it is made), so the build does not ask for it again. Made, not stored. It spends the caller's AI
  * budget (429 when used up, 503 when AI is off).
  */
 @ApiTags('Drawing readings')
@@ -167,7 +149,7 @@ export class IntakeBriefsController {
   @Post()
   @HttpCode(200) // a brief, given in full: nothing is created
   @SpendsAi()
-  @ApiOperation({ summary: "Read what a cost needs out of the person's own words: yearly quantity, production life, place, wall and size, each only when stated." })
+  @ApiOperation({ summary: "Read what a cost needs out of the person's own words: yearly quantity, production life, place and how the part is made, each only when stated." })
   read(
     @Body() body: unknown,
     @CurrentUser() user: { id: string },

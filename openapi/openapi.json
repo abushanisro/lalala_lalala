@@ -679,28 +679,6 @@
         ],
         "type": "object"
       },
-      "BuildLookSolidDto": {
-        "properties": {
-          "name": {
-            "description": "The part's name or number, for the file's name.",
-            "maxLength": 120,
-            "type": "string"
-          },
-          "sizeMm": {
-            "description": "The stated overall size in millimetres: length, width, height. A generated model has no size of its own.",
-            "items": {
-              "type": "number"
-            },
-            "maxItems": 3,
-            "minItems": 3,
-            "type": "array"
-          }
-        },
-        "required": [
-          "sizeMm"
-        ],
-        "type": "object"
-      },
       "BulkCreateVaveIdeasDto": {
         "properties": {
           "ideas": {
@@ -5890,15 +5868,6 @@
         "required": [
           "calculatorId"
         ],
-        "type": "object"
-      },
-      "MakeLookDto": {
-        "properties": {
-          "again": {
-            "description": "Make a new look although one of the same picture is ready. The earlier look is replaced when the new one is ready.",
-            "type": "boolean"
-          }
-        },
         "type": "object"
       },
       "MatchVendorsDto": {
@@ -15162,125 +15131,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/{id}/look-models": {
-      "post": {
-        "operationId": "LookModelsController_make_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MakeLookDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The look being made, or the ready look of the same picture (reused)"
-          },
-          "409": {
-            "description": "look_no_picture or look_picture_too_large"
-          },
-          "429": {
-            "description": "look_daily_limit: the organization's looks for the day are used"
-          },
-          "503": {
-            "description": "LOOK_MODELS_OFF, look_generator_unreachable or look_generator_busy"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Make the part's 3D look from its stored picture (PNG or JPEG). Answers at once; the look is ready minutes later.",
-        "tags": [
-          "Look models"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/look-models/latest": {
-      "get": {
-        "operationId": "LookModelsController_latest_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "The part's look as it stands: the ready mesh (a link good for an hour), and the newest asking while it is being made or when it failed.",
-        "tags": [
-          "Look models"
-        ]
-      }
-    },
-    "/api/v1/bom-items/{id}/look-solids": {
-      "post": {
-        "operationId": "LookSolidsController_build_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BuildLookSolidDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "409": {
-            "description": "look_not_ready: the part has no ready 3D model"
-          },
-          "422": {
-            "description": "not_a_stack (a dome, a free-form body) or look_not_rebuilt"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Rebuild the part's ready 3D model as a solid with true faces, at the stated size (a STEP file, base64, with its measurements and round holes).",
-        "tags": [
-          "Look models"
-        ]
-      }
-    },
     "/api/v1/bom-items/{id}/machine-override": {
       "post": {
         "operationId": "BOMItemsController_setMachineOverride_v1",
@@ -18489,26 +18339,6 @@
         ]
       }
     },
-    "/api/v1/drawing-solids": {
-      "post": {
-        "operationId": "DrawingSolidsController_build_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Build a solid (STEP) from a drawing reading's overall form, how its outside looks and its holes, to upload as the part's 3D model.",
-        "tags": [
-          "Drawing readings"
-        ]
-      }
-    },
     "/api/v1/exchange-rates": {
       "get": {
         "operationId": "FxController_listExchangeRates_v1",
@@ -18745,7 +18575,7 @@
             "bearer": []
           }
         ],
-        "summary": "Read what a cost needs out of the person's own words: yearly quantity, production life, place, wall and size, each only when stated.",
+        "summary": "Read what a cost needs out of the person's own words: yearly quantity, production life, place and how the part is made, each only when stated.",
         "tags": [
           "Drawing readings"
         ]
@@ -19168,26 +18998,6 @@
         "summary": "Update LHR record",
         "tags": [
           "LHR"
-        ]
-      }
-    },
-    "/api/v1/look-models/setup": {
-      "get": {
-        "operationId": "LookSetupController_setup_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Whether a 3D model generator is set up on this server.",
-        "tags": [
-          "Look models"
         ]
       }
     },

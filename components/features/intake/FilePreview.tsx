@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { LookViewer } from '@/components/features/workspace/LookViewer';
+import { MeshViewer } from '@/components/features/workspace/MeshViewer';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Box, Download, FileText, Image as ImageIcon, Loader2 } from '@/components/ui/icons';
@@ -49,7 +49,7 @@ function StepPreview({ file }: { file: File }) {
   }
   if ('error' in mesh) return <p className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground" role="alert">{mesh.error}</p>;
   // The bytes are handed over as they are: the page's content policy lets no fetch read a blob: address.
-  return <LookViewer url={`preview:${file.name}:${file.size}`} format="stl" bytes={mesh.bytes} />;
+  return <MeshViewer url={`preview:${file.name}:${file.size}`} bytes={mesh.bytes} />;
 }
 
 /**

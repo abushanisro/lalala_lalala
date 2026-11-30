@@ -18,14 +18,20 @@ describe('a brief', () => {
     for (const bad of [null, {}, { said: '  ' }, { said: 7 }]) expect(() => briefRequestFrom(bad)).toThrow(IntakeBriefError);
   });
 
-  it('keeps only values the cost engines take, the place in its own spelling and the size largest first', () => {
+  it('keeps only values the cost engines take, the place in its own spelling, and never a size or a wall', () => {
+    // A size or a wall the words state is not kept: a part's size is its CAD file's, and no solid is built from a stated one.
     expect(briefFrom({ annualVolume: 10000.4, productionLifeYears: 5, location: ' india ', wallMm: 2.5, sizeMm: [90, 250, 120] }, request))
-      .toEqual({ annualVolume: 10000, productionLifeYears: 5, location: 'India', wallMm: 2.5, sizeMm: [250, 120, 90], process: null });
+      .toEqual({ annualVolume: 10000, productionLifeYears: 5, location: 'India', process: null });
+    for (const gone of ['wallMm', 'sizeMm']) {
+      expect(INTAKE_BRIEF_SCHEMA.properties).not.toHaveProperty(gone);
+      expect(INTAKE_BRIEF_SCHEMA.required).not.toContain(gone);
+      expect(INTAKE_BRIEF_SYSTEM).not.toContain(gone);
+    }
     // How the person says the part is made is kept when it is one of the ways the platform knows, and nothing else is.
     expect(briefFrom({ process: 'machining' }, request)).toEqual({ ...NO_BRIEF, process: 'machining' });
     for (const process of ['Machining', 'other', 'welding', 7, null]) expect(briefFrom({ process }, request).process).toBeNull();
-    expect(briefFrom({ annualVolume: 0, productionLifeYears: 400, location: 'Mars', wallMm: -1, sizeMm: [250, 120] }, request)).toEqual(NO_BRIEF);
-    expect(briefFrom({ annualVolume: '10000', productionLifeYears: null, location: 7, wallMm: null, sizeMm: [250, 120, 1e9] }, request)).toEqual(NO_BRIEF);
+    expect(briefFrom({ annualVolume: 0, productionLifeYears: 400, location: 'Mars' }, request)).toEqual(NO_BRIEF);
+    expect(briefFrom({ annualVolume: '10000', productionLifeYears: null, location: 7 }, request)).toEqual(NO_BRIEF);
     for (const raw of [null, 'x', []]) expect(briefFrom(raw, request)).toEqual(NO_BRIEF);
   });
 
@@ -48,7 +54,7 @@ describe('a brief', () => {
 
 describe('IntakeBriefsService', () => {
   function service(reply: { stop_reason?: string; text?: string } = {}) {
-    const text = reply.text ?? JSON.stringify({ annualVolume: 10000, productionLifeYears: null, location: 'India', wallMm: 2.5, sizeMm: null });
+    const text = reply.text ?? JSON.stringify({ annualVolume: 10000, productionLifeYears: null, location: 'India', process: null });
     const create = jest.fn().mockResolvedValue({ stop_reason: reply.stop_reason ?? 'end_turn', content: [{ type: 'text', text }] });
     const close = jest.fn();
     const open = jest.fn().mockResolvedValue({ create, close });
@@ -58,7 +64,7 @@ describe('IntakeBriefsService', () => {
   it('asks the model in the agreed form and gives back the checked brief', async () => {
     const { briefs, open, create, close } = service();
     expect(await briefs.read({ said: '10k a year in india, 2.5 mm wall', places: PLACES }, caller)).toEqual({
-      brief: { annualVolume: 10000, productionLifeYears: null, location: 'India', wallMm: 2.5, sizeMm: null, process: null }, model: INTAKE_BRIEF_MODEL,
+      brief: { annualVolume: 10000, productionLifeYears: null, location: 'India', process: null }, model: INTAKE_BRIEF_MODEL,
     });
     expect(open).toHaveBeenCalledWith(caller, 'drawing_brief');
     const [params] = create.mock.calls[0] as [{ system: string; output_config: unknown; messages: unknown }];

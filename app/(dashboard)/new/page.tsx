@@ -16,7 +16,8 @@ import { projectEntryHref } from '@/lib/projects/entry-href';
 
 /**
  * New: the generative way in. Drop drawings, pictures of parts, STEP files or a zip and say what the job is; the plan is shown to
- * check, and one click makes the project, its BOM and its parts, each costed from a model built from its drawing. The newest
+ * check, and one click makes the project, its BOM and its parts, each costed from its own CAD file (a drawing or a picture is
+ * read and kept with its part: no 3D model is made from one). The newest
  * projects are below, to go back into one. Once a conversation is open the page is the conversation alone, like a chat page.
  */
 /**

@@ -4,7 +4,6 @@ import {
   DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, readingFromAi, shapeFrom,
 } from '../../../modules/drawing-readings/drawing-reading';
 import { DRAWING_READING_MODEL, DrawingReadingsService } from '../../../modules/drawing-readings/drawing-readings.service';
-import { PART_SKETCH_SCHEMA, PART_SKETCH_SYSTEM } from '../../../modules/drawing-readings/part-sketch';
 
 import type { AiBudgetService } from '../../../common/ai/ai-budget.service';
 
@@ -13,7 +12,7 @@ const PDF = Buffer.from('%PDF-1.7 ...');
 
 /** A bracket as the model would report it. */
 const bracket = (over: Record<string, unknown> = {}) => ({
-  isDrawing: true, shows: 'line_drawing', partName: ' Mounting bracket ', partNumber: 'TEST-100', revision: 'B', material: 'AL 6061-T6', units: 'mm', quantity: 2,
+  isDrawing: true, partName: ' Mounting bracket ', partNumber: 'TEST-100', revision: 'B', material: 'AL 6061-T6', units: 'mm', quantity: 2,
   process: { family: 'machining', reason: 'The title block says MACHINED FROM BILLET.' },
   shape: { kind: 'block', lengthMm: 120, widthMm: 60, heightMm: 12 },
   holes: [{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }, { diameterMm: 5, depthMm: 10, count: 2, thread: 'M6x1' }],
@@ -37,7 +36,7 @@ describe('the schema the model answers in', () => {
       Object.values(schema).forEach(walk);
     };
     walk(DRAWING_READING_SCHEMA);
-    expect(objects).toBe(8);          // the reading, the process, three shapes, a turned segment, the outer form, a hole
+    expect(objects).toBe(7);          // the reading, the process, three shapes, a turned segment, a hole
   });
 
   it('keeps to the number of fields that may be absent an answer form takes (16): more is refused by the model\'s API', () => {
@@ -106,38 +105,19 @@ describe('readingFromAi', () => {
 
   it('reads nothing off a file that is not a drawing', () => {
     expect(readingFromAi(bracket({ isDrawing: false, unsure: ['A photograph of a cat.'] }))).toEqual({
-      isDrawing: false, shows: null, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null, outerForm: null,
-      sketch: null, holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure: ['A photograph of a cat.'],
+      isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null,
+      holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure: ['A photograph of a cat.'],
     });
   });
 
-  it('tells a line drawing from a shaded picture of the part, and neither when it was not told', () => {
-    expect(readingFromAi(bracket()).shows).toBe('line_drawing');
-    expect(readingFromAi(bracket({ shows: 'shaded_picture' })).shows).toBe('shaded_picture');
-    expect(readingFromAi(bracket({ shows: 'cannot_tell' })).shows).toBeNull();
-    expect(readingFromAi(bracket({ shows: 'a painting' })).shows).toBeNull();
-    const { shows: _left, ...older } = bracket();
-    expect(readingFromAi(older).shows).toBeNull();
-    // the answer form asks for it, with a word for "not told", and the instructions say what each means
-    expect(DRAWING_READING_SCHEMA.properties.shows).toEqual({ type: 'string', enum: ['line_drawing', 'shaded_picture', 'cannot_tell'] });
-    expect(DRAWING_READING_SCHEMA.required).toContain('shows');
-    expect(DRAWING_READING_SYSTEM).toContain('- shows is what kind of image the file is: "line_drawing"');
-  });
-
-  it('takes how the outside of a body looks in words only, and nothing when it says no more than a box', () => {
-    const cover = { corners: 'rounded', top: 'domed', topEdge: 'rounded', taper: 'slight', open: null };
-    expect(readingFromAi(bracket({ outerForm: { ...cover, open: 'cannot_tell' } })).outerForm).toEqual(cover);   // the reader's word for "not shown" is read as null
-    expect(readingFromAi(bracket({ outerForm: { corners: 'cannot_tell', top: 'cannot_tell', topEdge: 'cannot_tell', taper: 'cannot_tell', open: 'cannot_tell' } })).outerForm).toBeNull();
-    expect(readingFromAi(bracket({ outerForm: cover })).outerForm).toEqual(cover);
-    expect(readingFromAi(bracket({ outerForm: { ...cover, corners: 'wavy', top: 12, radiusMm: 40 } })).outerForm).toEqual({ ...cover, corners: null, top: null });
-    expect(readingFromAi(bracket()).outerForm).toBeNull();
-    expect(readingFromAi(bracket({ outerForm: { corners: 'sharp', top: 'flat', topEdge: null, taper: 'none', open: 'top' } })).outerForm).toBeNull();
-  });
-
-  it('tells the reader the outer form holds no size and is never guessed', () => {
-    expect(DRAWING_READING_SYSTEM).toMatch(/outerForm is how the outside of a moulded, cast or formed body looks, only as far as the file shows it\./);
-    expect(DRAWING_READING_SYSTEM).toMatch(/Each of its fields is "cannot_tell" when it cannot be seen, and every field is "cannot_tell" for a prismatic machined part, a turned part and a sheet part; never guess one/);
-    expect(DRAWING_READING_SYSTEM).toMatch(/It gives no size: sizes are in shape only\./);
+  it('holds facts only: nothing a 3D model would be made from (no kind of image, no outer look, no sketch), whatever the model answers', () => {
+    const reading = readingFromAi(bracket({ shows: 'shaded_picture', outerForm: { corners: 'rounded', top: 'domed', topEdge: 'rounded', taper: 'slight', open: 'bottom' }, sketch: { solids: [] } }));
+    expect(reading).not.toHaveProperty('shows');
+    expect(reading).not.toHaveProperty('outerForm');
+    expect(reading).not.toHaveProperty('sketch');
+    for (const gone of ['shows', 'outerForm', 'sketch']) expect(DRAWING_READING_SCHEMA.properties).not.toHaveProperty(gone);
+    expect(DRAWING_READING_SYSTEM).not.toMatch(/outerForm|shaded_picture|3D model/);
+    expect(DRAWING_READING_SYSTEM).toContain('kept with the part as what its drawing states');
   });
 
   it('refuses an answer that is not a reading at all', () => {
@@ -146,39 +126,25 @@ describe('readingFromAi', () => {
   });
 });
 
-describe('a shell: a hollow part open on one side', () => {
-  it('is a form a solid can be built from, with its outer size and its wall', () => {
-    expect(shapeFrom({ kind: 'shell', lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 2.5 })).toEqual({ kind: 'shell', lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 2.5 });
-    expect(shapeFrom({ kind: 'shell', lengthMm: 250, widthMm: 120, heightMm: 90 })).toBeNull();
-    expect(shapeFrom({ kind: 'shell', lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 0 })).toBeNull();
-  });
-
-  it('is not something the reader can report: it comes from the person who says the part is hollow', () => {
+describe('the overall size a drawing states', () => {
+  it('is a block, a turned part or a sheet: a hollow body with a wall is not a form a reading has', () => {
+    expect(shapeFrom({ kind: 'block', lengthMm: 250, widthMm: 120, heightMm: 90 })).toEqual({ kind: 'block', lengthMm: 250, widthMm: 120, heightMm: 90 });
+    expect(shapeFrom({ kind: 'shell', lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 2.5 })).toBeNull();
     expect(JSON.stringify(DRAWING_READING_SCHEMA)).not.toContain('shell');
   });
 });
 
 describe('DrawingReadingsService', () => {
   const caller = { userId: 'u', organizationId: 'o', accessToken: 't' };
-  /** What the service sent the model for the reading, and for the sketch it asks for beside it: the arguments of each call. */
+  /** What the service sent the model for the reading: the arguments of its one call. */
   interface Sent { model: string; system: string; output_config: unknown; messages: { content: [unknown, { text: string }] }[] }
-  const call = (create: jest.Mock, system: string): [Sent, { signal?: AbortSignal }] => {
-    const found = (create.mock.calls as [Sent, { signal?: AbortSignal }][]).find(([params]) => params.system === system);
+  const sent = (create: jest.Mock): [Sent, unknown] => {
+    const found = (create.mock.calls as [Sent, unknown][]).find(([params]) => params.system === DRAWING_READING_SYSTEM);
     if (!found) throw new Error('the model was not asked that');
     return found;
   };
-  const sent = (create: jest.Mock): [Sent, unknown] => call(create, DRAWING_READING_SYSTEM);
-  /** A plate with a boss, as the model would sketch it. */
-  const plateWithBoss = { solids: [
-    { op: 'add', kind: 'box', axis: 'z', x0: 0, y0: 0, z0: 0, x1: 100, y1: 60, z1: 10, corner: 0, what: 'plate' },
-    { op: 'add', kind: 'cylinder', axis: 'z', x0: 35, y0: 15, z0: 10, x1: 65, y1: 45, z1: 40, corner: 0, what: 'boss' },
-  ] };
-  function service(answer: { stop_reason?: string; text?: string; sketch?: { stop_reason?: string; text?: string } | Error }) {
-    const said = (given: { stop_reason?: string; text?: string }, text: string) => ({ stop_reason: given.stop_reason ?? 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: given.text ?? text }] });
-    const create = jest.fn((params: Sent) => {
-      if (params.system !== PART_SKETCH_SYSTEM) return Promise.resolve(said(answer, JSON.stringify(bracket())));
-      return answer.sketch instanceof Error ? Promise.reject(answer.sketch) : Promise.resolve(said(answer.sketch ?? {}, JSON.stringify({ solids: [] })));
-    });
+  function service(answer: { stop_reason?: string; text?: string }) {
+    const create = jest.fn((_params: Sent) => Promise.resolve({ stop_reason: answer.stop_reason ?? 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: answer.text ?? JSON.stringify(bracket()) }] }));
     const close = jest.fn();
     const open = jest.fn().mockResolvedValue({ create, close });
     return { readings: new DrawingReadingsService({ open } as unknown as AiBudgetService), open, create, close };
@@ -198,44 +164,11 @@ describe('DrawingReadingsService', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it('asks beside the reading how the part is put together, in a call of its own, and gives the sketch with the reading', async () => {
-    const { readings, create } = service({ sketch: { text: JSON.stringify(plateWithBoss) } });
-    const result = await readings.read({ buffer: PNG, originalname: 'flange.png' }, caller, '  it is machined  ');
-    expect(create).toHaveBeenCalledTimes(2);
-    const [params, options] = call(create, PART_SKETCH_SYSTEM);
-    expect(params.model).toBe(DRAWING_READING_MODEL);
-    expect(params.output_config).toEqual({ effort: 'high', format: { type: 'json_schema', schema: PART_SKETCH_SCHEMA } });
-    expect(params.messages[0]?.content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } });
-    expect(params.messages[0]?.content[1].text).toBe('Redraw this part.\nThe person who uploaded it wrote: "it is machined"');
-    expect(options).toMatchObject({ timeout: 150_000, maxRetries: 0 });
-    expect(result.reading.sketch?.solids).toEqual([
-      { op: 'add', kind: 'box', axis: 'z', lo: [0, 0, 0], hi: [100, 60, 10], corner: 0, what: 'plate' },
-      { op: 'add', kind: 'cylinder', axis: 'z', lo: [35, 15, 10], hi: [65, 45, 40], corner: 0, what: 'boss' },
-    ]);
-    expect(result.reading.partName).toBe('Mounting bracket');     // the reading is as it was
-  });
-
-  it.each([
-    ['fails', new Error('529 overloaded')],
-    ['is refused', { stop_reason: 'refusal' }],
-    ['is cut off at the token limit', { stop_reason: 'max_tokens', text: '{"solids":[' }],
-    ['is not JSON', { text: 'It is a flange.' }],
-    ['says nothing more than a plain body', { text: JSON.stringify({ solids: [plateWithBoss.solids[0]] }) }],
-    ['has no solids (the part is not of that kind)', {}],
-  ])('gives the reading with no sketch when the sketch %s: the reading never fails for it', async (_name, sketch) => {
-    const { readings, close } = service({ sketch });
-    const result = await readings.read({ buffer: PNG, originalname: 'x.png' }, caller);
-    expect(result.reading).toMatchObject({ partName: 'Mounting bracket', sketch: null });
-    expect(close).toHaveBeenCalledTimes(1);
-  });
-
-  it('gives no sketch of a file that is not a drawing, and stops waiting for the sketch when the reading fails', async () => {
-    const cat = service({ text: JSON.stringify(bracket({ isDrawing: false })), sketch: { text: JSON.stringify(plateWithBoss) } });
-    expect((await cat.readings.read({ buffer: PNG, originalname: 'cat.png' }, caller)).reading).toMatchObject({ isDrawing: false, sketch: null });
-    const refused = service({ stop_reason: 'refusal' });
-    await expect(refused.readings.read({ buffer: PNG, originalname: 'x.png' }, caller)).rejects.toBeInstanceOf(BadGatewayException);
-    expect(call(refused.create, PART_SKETCH_SYSTEM)[1].signal?.aborted).toBe(true);
-    expect(refused.close).toHaveBeenCalledTimes(1);
+  it('reads the file in one call: no second call asks how the part is put together, as no model is built from a reading', async () => {
+    const { readings, create } = service({});
+    const result = await readings.read({ buffer: PNG, originalname: 'flange.png' }, caller, 'it is machined');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(result.reading).not.toHaveProperty('sketch');
   });
 
   it('sends a PDF as a document', async () => {
