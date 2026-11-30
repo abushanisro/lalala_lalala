@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { AssemblyNode, CadUpload } from '@/lib/api/cad-uploads';
-import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, UPLOAD_CARD_ACCEPT, describeFailure, extensionOf, isInFlight, isPackedArchive, isReadUpload, nativeCadFormat, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
+import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, UPLOAD_CARD_ACCEPT, convertedLine, describeFailure, extensionOf, isInFlight, isPackedArchive, isParasolid, isReadUpload, nativeCadFormat, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
 
 const node = (name: string, kind: AssemblyNode['kind'], quantity = 1, children: AssemblyNode[] = []): AssemblyNode => ({
   definition: name, name, kind, quantity, file: 'a.step', children,
@@ -57,12 +57,17 @@ describe('the files that are not read', () => {
 
   it('are the server\'s own lists: a format the server leaves out is one the page says so of, and no other', () => {
     expect(Object.keys(NATIVE_CAD_FORMATS).sort()).toEqual(listed('modules/cad-uploads/check-upload.ts', 'NATIVE_CAD'));
+    // a Parasolid file is read (the engine converts it): it is on the server's own list of those, and on neither list of what is not read
+    expect([...PARASOLID_EXTENSIONS].sort()).toEqual(listed('modules/cad-uploads/check-upload.ts', 'PARASOLID'));
+    for (const extension of PARASOLID_EXTENSIONS) expect(NATIVE_CAD_FORMATS[extension]).toBeUndefined();
     // the server's list of archives has the zip in it, the one archive that is read
     expect([...PACKED_ARCHIVES, 'zip'].sort()).toEqual(listed('common/archive/expand-archive.ts', 'PACKED_ARCHIVE'));
   });
 
   it('names the system a native CAD file is from, whatever the case of its name', () => {
-    expect(nativeCadFormat('Front Top Cover.x_t')).toBe('Parasolid');
+    expect(nativeCadFormat('Front Top Cover.x_t')).toBeNull();
+    expect(isParasolid('Front Top Cover.X_T')).toBe(true);
+    expect(isParasolid('Front Top Cover.step')).toBe(false);
     expect(nativeCadFormat('Pack/Housing.SLDPRT')).toBe('SolidWorks');
     expect(nativeCadFormat('door.CATPart')).toBe('CATIA');
     expect(nativeCadFormat('Back cover.STEP')).toBeNull();
@@ -86,7 +91,7 @@ describe('rejectedFileMessage', () => {
     expect(rejectedFileMessage({ name: 'big.zip', size: 51 * 1024 * 1024 }, 50)).toBe('big.zip is larger than 50 MB.');
   });
   it('says what it accepts for anything else', () => {
-    expect(rejectedFileMessage({ name: 'notes.txt', size: 10 }, 50)).toBe('notes.txt: upload a .zip of STEP files, or a .step / .stp file.');
+    expect(rejectedFileMessage({ name: 'notes.txt', size: 10 }, 50)).toBe('notes.txt: upload a .zip of STEP files, or a .step / .stp file (a Parasolid .x_t / .x_b file is read too).');
   });
 });
 
@@ -128,13 +133,36 @@ describe('visibleRows', () => {
   });
 });
 
+describe('a file converted to STEP on the way in', () => {
+  const made = { path: 'Plastic Components/Front Top Cover.x_t', from: 'parasolid' as const, writtenBy: 'SOLIDWORKS 2021-2021301', faces: 595, maxToleranceMm: 0.06218, sourceToleranceMm: 0.06218, filletsApproximated: 0 };
+
+  it('is said with where its model came from and how exactly it was built', () => {
+    expect(convertedLine(made)).toBe('Plastic Components/Front Top Cover.x_t was converted from Parasolid (SOLIDWORKS 2021): 595 faces, within 0.062 mm.');
+    expect(convertedLine({ ...made, path: 'Strap Button LH.x_t', faces: 70, maxToleranceMm: 0.02626, filletsApproximated: 2 }))
+      .toBe('Strap Button LH.x_t was converted from Parasolid (SOLIDWORKS 2021): 70 faces, within 0.026 mm, 2 fillets approximated.');
+    // a report the server could not read leaves the figures out, never a made-up one
+    expect(convertedLine({ ...made, writtenBy: '', faces: null, maxToleranceMm: null })).toBe('Plastic Components/Front Top Cover.x_t was converted from Parasolid.');
+  });
+
+  it('is among the things the person is told of a finished upload, after what was skipped', () => {
+    const result = { ...withResult(upload()), skipped: [{ path: 'drawing.pdf', reason: 'not a STEP file' }], converted: [made] };
+    expect(summarize(upload({ result })).warnings).toEqual([
+      'drawing.pdf was skipped (not a STEP file).',
+      'Plastic Components/Front Top Cover.x_t was converted from Parasolid (SOLIDWORKS 2021): 595 faces, within 0.062 mm.',
+    ]);
+    expect(describeFailure({ errorCode: 'parasolid_not_converted', errorDetail: 'gear.x_t could not be converted from Parasolid: The file holds a sheet body.' }))
+      .toBe('The Parasolid file could not be converted to a solid. gear.x_t could not be converted from Parasolid: The file holds a sheet body.');
+  });
+});
+
 describe('the upload card\'s file chooser', () => {
   it('offers native CAD files and other archives so they are not greyed out, and sends only what the import reads', () => {
     const offered = Object.values(UPLOAD_CARD_ACCEPT).flat();
     for (const extension of ['.zip', '.step', '.stp', '.x_t', '.x_b', '.sldprt', '.catpart', '.rar', '.7z']) expect(offered).toContain(extension);
-    expect(['a.zip', 'B.STEP', 'c.stp'].map(isReadUpload)).toEqual([true, true, true]);
-    expect(['Back cover.x_t', 'pack.rar', 'notes.pdf'].map(isReadUpload)).toEqual([false, false, false]);
-    expect(rejectedFileMessage({ name: 'Back cover.x_t', size: 10 }, 100)).toBe('Back cover.x_t is a native CAD file. Export it as STEP (AP242) and upload that.');
+    expect(['a.zip', 'B.STEP', 'c.stp', 'Back cover.x_t', 'BRACKET.X_B'].map(isReadUpload)).toEqual([true, true, true, true, true]);
+    expect(['Housing.sldprt', 'pack.rar', 'notes.pdf'].map(isReadUpload)).toEqual([false, false, false]);
+    expect(rejectedFileMessage({ name: 'Housing.sldprt', size: 10 }, 100)).toBe('Housing.sldprt is a native CAD file. Export it as STEP (AP242) and upload that.');
+    expect(rejectedFileMessage({ name: 'Back cover.x_t', size: 101 * 1024 * 1024 }, 100)).toBe('Back cover.x_t is larger than 100 MB.');
   });
 });
 

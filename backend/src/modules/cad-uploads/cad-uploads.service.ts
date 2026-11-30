@@ -8,7 +8,7 @@ import { DatabaseService } from '../../common/database/database.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { CadUploadRunner } from './cad-upload-runner';
 import { CAD_BUCKET, type CadUploadRow } from './cad-upload.types';
-import { checkUpload } from './check-upload';
+import { checkUpload, type UploadKind } from './check-upload';
 
 
 export interface NewUpload {
@@ -27,6 +27,13 @@ export interface NewUpload {
 const ITEM_CHECK_BATCH = 200;
 
 // The API half of ZIP / STEP assembly upload: store the bytes, queue one row, never parse CAD. The runner does the rest.
+/** The extension the original is stored under: what it is, so the stored object is never a Parasolid file named .step. */
+function storedExtension(kind: UploadKind, fileName: string): string {
+  if (kind === 'zip') return 'zip';
+  if (kind === 'parasolid') return /\.x_b$/i.test(fileName) ? 'x_b' : 'x_t';
+  return 'step';
+}
+
 @Injectable()
 export class CadUploadsService {
   constructor(
@@ -65,7 +72,7 @@ export class CadUploadsService {
 
     const admin = this.database.getPrivilegedClient('cad-upload: store the uploaded file and queue its job after an RLS check of the BOM');
     const sha256 = createHash('sha256').update(input.bytes).digest('hex');
-    const storagePath = `cad-uploads/${input.organizationId}/${sha256}.${check.kind === 'zip' ? 'zip' : 'step'}`;
+    const storagePath = `cad-uploads/${input.organizationId}/${sha256}.${storedExtension(check.kind, input.fileName)}`;
 
     // The same bytes again must cost nothing: check for them BEFORE touching storage (a repeat used to re-upload the whole file).
     const existing = await this.find(admin, bomId, sha256);
@@ -106,7 +113,7 @@ export class CadUploadsService {
    * A held upload: stored and queued with no BOM, to be read before anything is created. The same bytes dropped again by the same
    * person, while their earlier one still waits for its approval, are that upload (one reading, not two).
    */
-  private async storeHeld(input: NewUpload, kind: 'zip' | 'step'): Promise<{ upload: CadUploadRow; duplicate: boolean }> {
+  private async storeHeld(input: NewUpload, kind: UploadKind): Promise<{ upload: CadUploadRow; duplicate: boolean }> {
     const admin = this.database.getPrivilegedClient('cad-upload: store a held upload of the caller and queue its reading');
     const sha256 = createHash('sha256').update(input.bytes).digest('hex');
     const waiting = await admin.from('cad_uploads').select('*')
@@ -115,7 +122,7 @@ export class CadUploadsService {
     if (waiting.error) throw new Error(`Could not look up the upload: ${waiting.error.message}`);
     if (waiting.data) return { upload: waiting.data as CadUploadRow, duplicate: true };
 
-    const storagePath = `cad-uploads/${input.organizationId}/${sha256}.${kind === 'zip' ? 'zip' : 'step'}`;
+    const storagePath = `cad-uploads/${input.organizationId}/${sha256}.${storedExtension(kind, input.fileName)}`;
     await this.objects.put(CAD_BUCKET, storagePath, input.bytes, { upsert: true });
     const inserted = await admin.from('cad_uploads').insert({
       organization_id: input.organizationId, created_by: input.userId, bom_id: null, project_id: null, held: true,

@@ -158,8 +158,8 @@ fn step_files(
     {
         let more = match too_large.len() {
             1 => String::new(),
-            2 => ", and so does 1 more STEP file".to_string(),
-            n => format!(", and so do {} more STEP files", n - 1),
+            2 => ", and so does 1 more file".to_string(),
+            n => format!(", and so do {} more files", n - 1),
         };
         return Err(Failure::permanent(
             "archive_entry_too_large",
@@ -179,7 +179,8 @@ fn step_files(
 
 /// Why a file of a zip that is not STEP is left out. A native CAD file (Parasolid, SolidWorks, CATIA...) is a part the user expects in the BOM,
 /// so the reason names its format and what to do; anything else (a drawing, a note) is just "not a STEP file". The same words as the backend's
-/// `skipReason` (check-upload.ts); the parity harness checks that the two cores agree.
+/// `skipReason` (check-upload.ts) but for a Parasolid file (.x_t, .x_b): the backend's runner has the Python engine convert one to STEP,
+/// and this core's worker has no reader for it, so here it stays a native file that is not read.
 fn skip_reason(file_name: &str) -> String {
     const NATIVE: [&str; 12] = [
         "sldasm",
@@ -764,7 +765,7 @@ mod tests {
         assert_eq!(failed.2, "archive_entry_too_large");
         assert_eq!(
             failed.3,
-            "a/one.step expands to more than 1 MB, and so does 1 more STEP file."
+            "a/one.step expands to more than 1 MB, and so does 1 more file."
         );
     }
 

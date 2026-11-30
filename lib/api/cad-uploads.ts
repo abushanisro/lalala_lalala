@@ -22,6 +22,19 @@ export interface AssemblyReport {
   problems: { part: string; code: string }[];
 }
 
+/** A file converted to STEP on the way in (backend cad-uploads/cad-upload-runner.ts ConvertedFile). */
+export interface ConvertedFile {
+  path: string;
+  from: 'parasolid';
+  /** The system that wrote the file, as its header says; empty when it does not say. */
+  writtenBy: string;
+  faces: number | null;
+  /** The largest tolerance of the solid built, and of the source file itself (mm). */
+  maxToleranceMm: number | null;
+  sourceToleranceMm: number | null;
+  filletsApproximated: number;
+}
+
 export interface CadUpload {
   id: string;
   bomId: string;
@@ -36,6 +49,8 @@ export interface CadUpload {
     report: AssemblyReport; skipped: { path: string; reason: string }[]; items?: { id: string; definition: string | null }[];
     /** Parts created without a 3D model of their own, as their own STEP was too large to keep: each named, with why. */
     withoutModel?: { definition: string; name: string; reason: string }[];
+    /** Files that were not STEP and were converted to it (a Parasolid file): each with what the engine says of the solid built. */
+    converted?: ConvertedFile[];
   } | null;
   /** Read before it is put in a BOM: analysed, then held at `analysed` until approved (startHeld / approve). */
   held?: boolean;

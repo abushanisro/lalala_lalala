@@ -78,6 +78,28 @@ const engineAnswers = (data: unknown, partsZip?: Buffer) =>
 const partsZip = () => zip([{ name: '0_2.step', data: 'ISO-10303-21; box' }, { name: '0_3.step', data: 'ISO-10303-21; cyl' }]);
 const engineFails = (status: number | undefined, detail?: string) =>
   jest.spyOn(cadEngineHttp, 'post').mockRejectedValue(Object.assign(new Error('engine'), status ? { response: { status, data: { detail } } } : {}));
+/** A refusal by the engine as axios hands it over. */
+const engineError = (status: number, body: unknown = {}) => Object.assign(new Error('engine'), { response: { status, data: Buffer.from(JSON.stringify(body)), headers: {} } });
+const XT_REPORT = { faces: 25, max_tolerance_mm: 0.0001, source_tolerance_mm: 0, fillets_approximated: 2, written_by: 'SOLIDWORKS 2021-2021301', volume_mm3: 141.6985 };
+/**
+ * An engine that reads Parasolid: POST /convert/parasolid-to-step answers the STEP made from the file with its report, refuses the
+ * files named in `refuses` with the sentence given (a 422 with a code), or, with `reader: false`, has no reader (a 501). Every other
+ * call answers as `engineAnswers` does. `calls` records each request: its route and the file names it carried.
+ */
+function engineConverts(data: unknown, options: { refuses?: Record<string, string>; reader?: boolean } = {}) {
+  const calls: { route: string; names: string[] }[] = [];
+  jest.spyOn(cadEngineHttp, 'post').mockImplementation((async (url: string, form: { getBuffer(): Buffer }) => {
+    const names = [...form.getBuffer().toString('latin1').matchAll(/filename="([^"]+)"/g)].map((m) => m[1]!);
+    const route = url.slice(url.indexOf('/', url.indexOf('//') + 2));
+    calls.push({ route, names });
+    if (route !== '/convert/parasolid-to-step') return { data: asArrived(data as AssemblyReport) };
+    if (options.reader === false) throw engineError(501, { detail: { code: 'no_reader', message: 'This build of the CAD engine has no Parasolid reader.' } });
+    const refusal = options.refuses?.[names[0]!];
+    if (refusal) throw engineError(422, { detail: { code: 'not_a_solid', message: refusal } });
+    return { data: Buffer.from(`ISO-10303-21; made from ${names[0]}`), headers: { 'x-conversion-report': JSON.stringify(XT_REPORT) } };
+  }) as never);
+  return calls;
+}
 /** The last status change; the cleanup that follows it (marking the original removed) is not one. */
 const last = (updates: Record<string, unknown>[]) => [...updates].reverse().find((u) => 'status' in u)!;
 
@@ -321,11 +343,11 @@ describe('CadUploadRunner', () => {
     engineAnswers(report());
     const { runner, updates } = setup(row({ file_name: 'pack.zip' }));
     (runner as any).objects.get = async () => zip([
-      { name: 'a/gear.step', data: STEP }, { name: 'a/Cover.x_t', data: 'x' }, { name: 'a/drawing.pdf', data: 'x' },
+      { name: 'a/gear.step', data: STEP }, { name: 'a/Cover.SLDPRT', data: 'x' }, { name: 'a/drawing.pdf', data: 'x' },
     ]);
     await runner.tick();
     expect((last(updates) as { result: { skipped: unknown } }).result.skipped).toEqual([
-      { path: 'a/Cover.x_t', reason: 'a native CAD file (.x_t), not read: export it as STEP (AP242) and upload that' },
+      { path: 'a/Cover.SLDPRT', reason: 'a native CAD file (.sldprt), not read: export it as STEP (AP242) and upload that' },
       { path: 'a/drawing.pdf', reason: 'not a STEP file' },
     ]);
   });
@@ -361,7 +383,94 @@ describe('CadUploadRunner', () => {
       { name: 'a/one.step', data: 'x', statedSize: 60 * 1024 * 1024 }, { name: 'a/two.stp', data: 'x', statedSize: 70 * 1024 * 1024 }, { name: 'a/notes.pdf', data: 'x' },
     ]);
     await runner.tick();
-    expect(last(updates)).toMatchObject({ status: 'failed', error_code: 'archive_entry_too_large', error_detail: 'a/one.step expands to more than 50 MB, and so does 1 more STEP file.' });
+    expect(last(updates)).toMatchObject({ status: 'failed', error_code: 'archive_entry_too_large', error_detail: 'a/one.step expands to more than 50 MB, and so does 1 more file.' });
+  });
+
+  describe('Parasolid files (.x_t, .x_b): converted to STEP by the engine, then read like any STEP file', () => {
+    const converted = { path: 'a/gear.x_t', from: 'parasolid', writtenBy: 'SOLIDWORKS 2021-2021301', faces: 25, maxToleranceMm: 0.0001, sourceToleranceMm: 0, filletsApproximated: 2 };
+
+    it('converts a Parasolid file uploaded on its own, analyses the STEP made from it, and records what it was made from', async () => {
+      const calls = engineConverts(report());
+      const { runner, updates, files } = setup(row({ file_name: 'gear.x_t', storage_path: 'cad-uploads/org/h.x_t' }));
+      await runner.tick();
+      expect(calls.map((c) => [c.route, c.names])).toEqual([['/convert/parasolid-to-step', ['gear.x_t']], ['/analyze/assembly', ['0000_gear.step']]]);
+      expect(last(updates)).toMatchObject({ status: 'done', result: { skipped: [], converted: [{ ...converted, path: 'gear.x_t' }] } });
+      // the part's own model is the STEP made from the file
+      const [stored] = (files.uploadFile.mock.calls as unknown as [{ originalname: string; buffer: Buffer }][])[0]!;
+      expect(stored.originalname).toMatch(/\.step$/);
+      expect(stored.buffer.toString()).toBe('ISO-10303-21; made from gear.x_t');
+    });
+
+    it('converts the Parasolid files of a pack beside its other files', async () => {
+      const calls = engineConverts(report());
+      const { runner, updates } = setup(row({ file_name: 'pack.zip' }));
+      (runner as any).objects.get = async () => zip([{ name: 'a/gear.x_t', data: 'parasolid' }, { name: 'a/drawing.pdf', data: 'x' }]);
+      await runner.tick();
+      expect(calls.map((c) => c.route)).toEqual(['/convert/parasolid-to-step', '/analyze/assembly']);
+      expect(last(updates)).toMatchObject({ status: 'done', result: { skipped: [{ path: 'a/drawing.pdf', reason: 'not a STEP file' }], converted: [converted] } });
+    });
+
+    it('leaves out, with the engine\'s own reason, a Parasolid file it did not convert, and reads the rest of the pack', async () => {
+      engineConverts(report(), { refuses: { 'Cover.x_t': 'The body did not close into one valid solid: 44 of 70 faces, 7 open boundaries, not valid.' } });
+      const { runner, updates } = setup(row({ file_name: 'pack.zip' }));
+      (runner as any).objects.get = async () => zip([{ name: 'a/gear.step', data: STEP }, { name: 'a/Cover.x_t', data: 'parasolid' }]);
+      await runner.tick();
+      const result = (last(updates) as { status: string; result: { skipped: unknown; converted?: unknown } }).result;
+      expect(last(updates)).toMatchObject({ status: 'done' });
+      expect(result.skipped).toEqual([
+        { path: 'a/Cover.x_t', reason: 'a Parasolid file that could not be converted: The body did not close into one valid solid: 44 of 70 faces, 7 open boundaries, not valid.' },
+      ]);
+      expect(result.converted).toBeUndefined();
+    });
+
+    it('fails a pack whose only parts are Parasolid files that were not converted, with the first one\'s reason', async () => {
+      engineConverts(report(), { refuses: { 'one.x_t': 'The file is an assembly of placed parts, which is not read yet.', 'two.x_b': 'no' } });
+      const { runner, updates } = setup(row({ file_name: 'pack.zip' }));
+      (runner as any).objects.get = async () => zip([{ name: 'a/one.x_t', data: 'p' }, { name: 'a/two.x_b', data: 'p' }, { name: 'a/notes.pdf', data: 'x' }]);
+      await runner.tick();
+      expect(last(updates)).toMatchObject({
+        status: 'failed', error_code: 'parasolid_not_converted',
+        error_detail: 'a/one.x_t could not be converted from Parasolid: The file is an assembly of placed parts, which is not read yet. (1 more Parasolid file was not converted either.)',
+      });
+    });
+
+    it('fails a lone Parasolid file the engine did not convert with the engine\'s reason, at once', async () => {
+      engineConverts(report(), { refuses: { 'gear.x_t': 'The file holds a sheet body: only solid bodies are read, as a cost needs a volume.' } });
+      const { runner, updates } = setup(row({ file_name: 'gear.x_t' }));
+      await runner.tick();
+      expect(last(updates)).toMatchObject({
+        status: 'failed', error_code: 'parasolid_not_converted',
+        error_detail: 'gear.x_t could not be converted from Parasolid: The file holds a sheet body: only solid bodies are read, as a cost needs a volume.',
+      });
+    });
+
+    it('with an engine that has no reader, a Parasolid file is what it was before: named as a native file in a pack, refused on its own', async () => {
+      engineConverts(report(), { reader: false });
+      const pack = setup(row({ file_name: 'pack.zip' }));
+      (pack.runner as any).objects.get = async () => zip([{ name: 'a/gear.step', data: STEP }, { name: 'a/Cover.x_t', data: 'p' }]);
+      await pack.runner.tick();
+      expect((last(pack.updates) as { result: { skipped: unknown } }).result.skipped).toEqual([
+        { path: 'a/Cover.x_t', reason: 'a native CAD file (.x_t), not read: export it as STEP (AP242) and upload that' },
+      ]);
+      const alone = setup(row({ file_name: 'gear.x_t' }));
+      await alone.runner.tick();
+      expect(last(alone.updates)).toMatchObject({ status: 'failed', error_code: 'parasolid_no_reader' });
+    });
+
+    it('a Parasolid file beside a STEP file of the same name keeps its own name, so neither stands for the other', async () => {
+      const calls = engineConverts({ ...report(), inputs: [{ file: 'gear.step', status: 'ok', inside: null }] });
+      const { runner } = setup(row({ file_name: 'pack.zip' }));
+      (runner as any).objects.get = async () => zip([{ name: 'a/gear.step', data: STEP }, { name: 'a/gear.x_t', data: 'p' }]);
+      await runner.tick();
+      expect(calls.find((c) => c.route === '/analyze/assembly')!.names).toEqual(['0000_gear.step', '0001_gear.x_t.step']);
+    });
+
+    it('retries, not fails, when the engine is down while converting', async () => {
+      jest.spyOn(cadEngineHttp, 'post').mockRejectedValue(engineError(503));
+      const { runner, updates } = setup(row({ file_name: 'gear.x_t' }));
+      await runner.tick();
+      expect(last(updates)).toMatchObject({ status: 'queued' });
+    });
   });
 
   it('says what a zip with no STEP file does hold, including an archive inside it that is not unpacked', async () => {

@@ -18,7 +18,7 @@ const bracket: DrawingReading = {
 describe("intakeFileKind", () => {
   it("sends drawings to the reader and CAD files to the import, and takes nothing else", () => {
     expect(["bracket.PNG", "scan.jpeg", "shaft.pdf", "photo.webp"].map(intakeFileKind)).toEqual(["drawing", "drawing", "drawing", "drawing"]);
-    expect(["part.step", "PART.STP", "assembly.zip"].map(intakeFileKind)).toEqual(["cad", "cad", "cad"]);
+    expect(["part.step", "PART.STP", "assembly.zip", "Front Top Cover.x_t", "BRACKET.X_B"].map(intakeFileKind)).toEqual(["cad", "cad", "cad", "cad", "cad"]);
     expect(["notes.docx", "model.sldprt", "noextension"].map(intakeFileKind)).toEqual([null, null, null]);
   });
 });
@@ -27,36 +27,38 @@ describe("the files the picker offers and the box does not take", () => {
   const offered = INTAKE_ACCEPT.split(",");
 
   it("offers what the box reads, and the CAD files and archives it does not read, so none is greyed out without a word", () => {
-    for (const read of [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip"]) expect(offered).toContain(read);
+    for (const read of [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip", ".x_t", ".x_b"]) expect(offered).toContain(read);
     // a folder of parts exported from a CAD system: every one of them can be chosen, and each is then answered
-    for (const unread of [".x_t", ".x_b", ".sldprt", ".sldasm", ".catpart", ".prt", ".ipt", ".3dm", ".rar", ".7z"]) expect(offered).toContain(unread);
+    for (const unread of [".sldprt", ".sldasm", ".catpart", ".prt", ".ipt", ".3dm", ".rar", ".7z"]) expect(offered).toContain(unread);
     expect(new Set(offered).size).toBe(offered.length);
     // offered is not taken: what is not read stays out of the files that are sent
-    expect(offered.filter(extension => intakeFileKind(`part${extension}`) !== null).sort()).toEqual([".gif", ".jpeg", ".jpg", ".pdf", ".png", ".step", ".stp", ".webp", ".zip"]);
+    expect(offered.filter(extension => intakeFileKind(`part${extension}`) !== null).sort()).toEqual([".gif", ".jpeg", ".jpg", ".pdf", ".png", ".step", ".stp", ".webp", ".x_b", ".x_t", ".zip"]);
   });
 
   it("says of several native CAD files of one format what they are and what to add instead, in one line", () => {
-    const parasolid = ["Front Bottom cover.x_t", "Front Top Cover.x_t", "Light Guide.x_t", "On-Off Button.x_t", "PCB Bracket.x_t", "Strap Button LH.x_t", "Strap Button RH.x_t"];
-    expect(refusedFiles(parasolid)).toEqual([
-      "7 files are Parasolid (.x_t), not STEP, and are not read: Front Bottom cover.x_t, Front Top Cover.x_t, Light Guide.x_t, On-Off Button.x_t, PCB Bracket.x_t, Strap Button LH.x_t, Strap Button RH.x_t. "
+    const catia = ["Front Bottom cover.CATPart", "Front Top Cover.CATPart", "Light Guide.CATPart"];
+    expect(refusedFiles(catia)).toEqual([
+      "3 files are CATIA (.catpart), not STEP, and are not read: Front Bottom cover.CATPart, Front Top Cover.CATPart, Light Guide.CATPart. "
       + "Export them from your CAD system as STEP (AP242) and add those.",
     ]);
+    // a Parasolid file is read (the CAD engine converts it), so a folder of them is taken and nothing is said of it here
+    expect(refusedFiles(["Front Bottom cover.x_t", "Front Top Cover.x_t", "Top.x_b"].filter(name => intakeFileKind(name) === null))).toEqual([]);
   });
 
   it("names one native CAD file by the system it is from, each format in its own line", () => {
-    expect(refusedFiles(["Housing.SLDPRT", "Arm.ipt", "Cover.X_T"])).toEqual([
+    expect(refusedFiles(["Housing.SLDPRT", "Arm.ipt", "Cover.3DM"])).toEqual([
       "Housing.SLDPRT is a SolidWorks file (.sldprt), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.",
       "Arm.ipt is an Inventor file (.ipt), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.",
-      "Cover.X_T is a Parasolid file (.x_t), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.",
+      "Cover.3DM is a Rhino file (.3dm), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.",
     ]);
     expect(refusedFiles(["Body.prt"])[0]).toMatch(/^Body\.prt is an NX or Creo file \(\.prt\)/);
   });
 
   it("sends an archive that is not a zip to one, and says what the box takes for anything else", () => {
-    expect(refusedFiles(["parts.rar", "notes.docx", "noextension", "Top.x_b"])).toEqual([
-      "Top.x_b is a Parasolid file (.x_b), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.",
+    expect(refusedFiles(["parts.rar", "notes.docx", "noextension", "Top.dwg"])).toEqual([
+      "Top.dwg is an AutoCAD file (.dwg), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.",
       "parts.rar is a .rar archive, which is not read. Unpack it and add a .zip of the STEP files.",
-      "Not taken: notes.docx, noextension. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP files and zips.",
+      "Not taken: notes.docx, noextension. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP and Parasolid files and zips.",
     ]);
     expect(refusedFiles([])).toEqual([]);
   });

@@ -83,10 +83,10 @@ export function AssemblyTreeGenerator({ className, bomId, onUploaded }: Assembly
         <input {...getInputProps()} />
         <UploadCloud className={cn('h-9 w-9', isDragActive ? 'text-primary' : 'text-muted-foreground')} />
         <div className="text-center">
-          <p className="text-sm font-medium">{isDragActive ? 'Release to upload' : 'Drop a .zip of STEP files, or STEP files'}</p>
-          <p className="text-xs text-muted-foreground mt-0.5">A zip or an assembly becomes a BOM with quantities. Native CAD: export as STEP (AP242) first.</p>
+          <p className="text-sm font-medium">{isDragActive ? 'Release to upload' : 'Drop a .zip of STEP or Parasolid files, or the files themselves'}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">A zip or an assembly becomes a BOM with quantities. Parasolid (.x_t, .x_b) is converted; other native CAD: export as STEP (AP242) first.</p>
         </div>
-        <p className="text-[11px] text-muted-foreground/60">.zip · .step · .stp · up to {MAX_UPLOAD_MB} MB</p>
+        <p className="text-[11px] text-muted-foreground/60">.zip · .step · .stp · .x_t · .x_b · up to {MAX_UPLOAD_MB} MB</p>
       </div>
 
       {entries.map((entry) => (
