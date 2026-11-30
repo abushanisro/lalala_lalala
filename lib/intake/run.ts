@@ -35,6 +35,11 @@ export interface IntakeApi {
   /** The part's approved 3D model rebuilt as a solid with true faces, at the stated size. Refused for a part that is not a stack of levels. */
   lookSolid?(itemId: string, body: { sizeMm: [number, number, number]; name: string }): Promise<LookSolid>;
   /**
+   * Writes how many are made a year to the project (its "Annual Volume" in the list of projects). The person states it once, in
+   * the conversation; without this it was kept on the parts only and the project's own figure stayed blank.
+   */
+  setProjectVolume?(projectId: string, annualVolume: number): Promise<unknown>;
+  /**
    * Has the BOM's costs computed again (POST /boms/:id/cost-recalculations). A BOM shows each part's cost, an assembly's rolled-up
    * cost and its total from a stored figure that costing a part only marks as out of date: until this is asked, a part costed a
    * moment ago shows 0.00 there.
@@ -472,6 +477,9 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
   };
   const project = made ? { id: made.projectId } : await createProject(plan.projectName.trim(), api, onEvent);
   const bom = made ? { id: made.bomId } : await step("bom", `BOM "${plan.bomName.trim()}"`, "Creating the BOM", () => api.createBom(project.id, plan.bomName.trim()));
+  // The yearly quantity is the project's too, whether the project was made just now or before the questions. A help to the list
+  // of projects: the parts are costed with it whatever comes of this.
+  if (plan.annualVolume != null && api.setProjectVolume) await api.setProjectVolume(project.id, plan.annualVolume).catch(() => undefined);
 
   const parts: PartOutcome[] = [];
   for (const part of plan.parts) {            // one at a time: the CAD engine limits how many analyses run at once

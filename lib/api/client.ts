@@ -967,6 +967,16 @@ class ApiClient {
         .catch(() => {});
     }
 
+    // A write changes what the reads return. Once it has settled, a read must be a new request: joined to a read that began
+    // before the write (the deduplication above), it was answered with what the server held then. That is how a total stayed
+    // "—" after the costs were computed: the read that followed the recalculation was handed the answer of a slower read from
+    // before it, and nothing asked again. The earlier reads still answer whoever started them; only their sharing ends here.
+    if (method !== 'GET') {
+      requestPromise
+        .finally(() => { this.pendingRequests.clear(); })
+        .catch(() => {});                          // this derived promise only does the clearing; the caller handles the failure
+    }
+
     return requestPromise.catch((error) => {
       // Enhance circuit breaker errors with helpful information
       if (error instanceof CircuitBreakerError) {
