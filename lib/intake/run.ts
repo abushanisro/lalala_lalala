@@ -9,7 +9,7 @@ import { planForPart } from "./assembly";
 import { costable, type IntakePlan, type PlanPart } from "./plan";
 
 export interface IntakeApi {
-  createProject(name: string): Promise<{ id: string }>;
+  createProject(name: string, description?: string): Promise<{ id: string }>;
   createBom(projectId: string, name: string): Promise<{ id: string }>;
   createItem(item: { bomId: string; name: string; partNumber: string; quantity: number; annualVolume?: number; material?: string; materialGrade?: string }): Promise<{ id: string }>;
   buildSolid(body: { shape: DrawingShape; holes: DrawingHole[]; name: string; form?: OuterForm; sketch?: PartSketch }): Promise<DrawingSolid>;
@@ -402,13 +402,19 @@ const NAME_TRIES = 20;
  * Creates the project. A project's name must be its own (the server answers 409 for one that is taken): the same part costed a
  * second time is then created as "Name (2)", "Name (3)" and so on, and the step says so.
  */
-async function createProject(name: string, api: IntakeApi, onEvent: (event: IntakeEvent) => void): Promise<{ id: string }> {
+/** What the person wrote when the job was started, as the project's description; none when they wrote nothing. */
+function descriptionOf(plan: IntakePlan): string | undefined {
+  const text = plan.projectDescription?.trim() ?? "";
+  return text === "" ? undefined : text;
+}
+
+async function createProject(name: string, description: string | undefined, api: IntakeApi, onEvent: (event: IntakeEvent) => void): Promise<{ id: string }> {
   const key = "project";
   onEvent({ key, title: `Project "${name}"`, state: "running", detail: "Creating the project" });
   for (let n = 1; ; n++) {
     const named = n === 1 ? name : `${name} (${n})`;
     try {
-      const made = await api.createProject(named);
+      const made = await api.createProject(named, description);
       onEvent({ key, title: `Project "${named}"`, state: "done", detail: n === 1 ? "Created" : `Created under this name: "${name}" is taken.` });
       return made;
     } catch (error) {
@@ -426,7 +432,7 @@ async function createProject(name: string, api: IntakeApi, onEvent: (event: Inta
  */
 export async function beginIntake(plan: IntakePlan, files: ReadonlyMap<string, File>, api: IntakeApi, onEvent: (event: IntakeEvent) => void,
   wait: (ms: number) => Promise<void> = ms => new Promise(resolve => { setTimeout(resolve, ms); })): Promise<Made> {
-  const project = await createProject(plan.projectName.trim(), api, onEvent);
+  const project = await createProject(plan.projectName.trim(), descriptionOf(plan), api, onEvent);
   onEvent({ key: "bom", title: `BOM "${plan.bomName.trim()}"`, state: "running", detail: "Creating the BOM" });
   let bomId: string;
   try {
@@ -475,7 +481,7 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
       throw error;
     }
   };
-  const project = made ? { id: made.projectId } : await createProject(plan.projectName.trim(), api, onEvent);
+  const project = made ? { id: made.projectId } : await createProject(plan.projectName.trim(), descriptionOf(plan), api, onEvent);
   const bom = made ? { id: made.bomId } : await step("bom", `BOM "${plan.bomName.trim()}"`, "Creating the BOM", () => api.createBom(project.id, plan.bomName.trim()));
   // The yearly quantity is the project's too, whether the project was made just now or before the questions. A help to the list
   // of projects: the parts are costed with it whatever comes of this.

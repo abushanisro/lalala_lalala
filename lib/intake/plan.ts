@@ -168,19 +168,18 @@ export function gradeFor(materialRead: string | null, grades: readonly string[])
 export const stemOf = (file: string): string => file.replace(/\.[^.]+$/, "");
 
 /**
- * The plan with a better name where it had only a file's: a picture names no part, so the part and the project were called after
- * the file ("Pasted image 1"). `title` is the chat's given name ("Mirror Cover"). It names the project when the project had a
- * file's name, and the part when exactly one part had its file's name (with several, one name would not tell them apart).
+ * The plan named as the chat is. `title` is the chat's given name ("Mirror Cover"), made by the AI from the prompt: it always names
+ * the project (the prompt itself is the project's description, never its name). It names the part too when exactly one part had only
+ * its file's name, as a picture names no part ("Pasted image 1"); with several, one name would not tell them apart.
  */
 export function namedAfter(plan: IntakePlan, title: string | null): IntakePlan {
   const name = title?.trim() ?? "";
   if (name === "") return plan;
-  const stems = [...plan.parts.map(p => stemOf(p.file)), ...plan.cadFiles.map(stemOf)];
   const nameless = plan.parts.filter(p => p.name === stemOf(p.file));
   const only = nameless.length === 1 ? nameless[0] : undefined;
   return {
     ...plan,
-    projectName: stems.includes(plan.projectName) ? name : plan.projectName,
+    projectName: name,
     // A part number that is only the name a picture was pasted or photographed under is not a part number: the part's name stands in.
     parts: plan.parts.map(p => (p === only ? { ...p, name, ...(p.partNumber === stemOf(p.file) && namelessFile(p.partNumber) ? { partNumber: name } : {}) } : p)),
   };
@@ -221,6 +220,8 @@ export function planPart(file: string, reading: DrawingReading, groups: readonly
 
 export interface IntakePlan {
   projectName: string;
+  /** What the person wrote when the job was started: the project's description (its name is the chat's title). */
+  projectDescription?: string;
   bomName: string;
   /** Where the parts are made: the scenario every part is costed in. */
   location: string;

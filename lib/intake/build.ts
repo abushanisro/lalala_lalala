@@ -192,12 +192,13 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
   }
   // Build mode shows a CAD file's parts first: the project and its BOM are made and the file imported, so every part and its 3D
   // model stand beside the chat; then the planner asks what a cost needs, and every part is costed as it answers.
-  const firstLine = note.trim().split("\n")[0] ?? "";
-  // A short first line names the project, as the person wrote it. A question is not a name: the part's name stands in.
-  const projectName = firstLine.length > 0 && firstLine.length <= 60 && !firstLine.includes("?") ? firstLine : parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "";
+  // The project is named as the chat is (its title, given by the AI from the prompt); until that name comes, or when none does, by
+  // its part or its file. The prompt is never the name: it is kept as the project's description.
+  const projectName = parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "";
+  const projectDescription = note.trim();
   let made: Made | undefined;
   if (mode === "build" && deps.planner !== undefined && cadFile && deps.begin && deps.importCad && deps.cadUpload) {
-    const first = await importFirst(cadFile, deps, run, mine, { projectName, bomName: "Imported parts", location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts: [], cadFiles }, naming);
+    const first = await importFirst(cadFile, deps, run, mine, { projectName, ...(projectDescription ? { projectDescription } : {}), bomName: "Imported parts", location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts: [], cadFiles }, naming);
     if (stops !== mine || first === "ended") return;
     if (first) ({ cad, made } = first);
   }
@@ -214,7 +215,7 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
   const called = await Promise.race([naming, new Promise<null>(resolve => { setTimeout(() => { resolve(null); }, NAME_WAIT_MS); })]);
   if (stops !== mine) return;
   const { plan, taken } = withBrief(namedAfter({
-    projectName,
+    projectName, ...(projectDescription ? { projectDescription } : {}),
     bomName: parts.length > 0 ? "Parts from drawings" : "Imported parts",
     location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
     ...(cad && cadFile ? { assembly: { file: cadFile.name, uploadId: cad.uploadId, plan: null } } : {}),
