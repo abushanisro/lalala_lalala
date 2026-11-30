@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 
+import { ImportedPartsCard } from '@/components/features/intake/ImportedPartsCard';
 import { BomPanel } from '@/components/features/workspace/BomPanel';
 import { AskOptions, ChangeCard, type UndoRefusal } from '@/components/features/workspace/ChangeCard';
 import { CostWorkspace } from '@/components/features/workspace/CostWorkspace';
@@ -533,6 +534,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
             <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onUndo={undo} onChoose={toAgent} onEdit={edit}
               models={{ waits: modelOpen, onUse: id => { void decideModel(id, true, buildDeps()); }, onSkip: id => { void decideModel(id, false, buildDeps()); },
                 onAgain: id => { void remakeModel(id, buildDeps()); }, onPreview: itemId => { setChosenPart(itemId); setPreviewAsked(Date.now()); } }}
+              imported={importedBom ? { ...importedBom, working, onOpen: itemId => { setFromBom(itemId); setPreviewAsked(Date.now()); } } : null}
               written={{ ready: writtenReady && !working, blocker: build && writtenReady ? planBlockers(build.plan)[0] ?? null : null, onCreate: () => { void createPlanned(buildDeps()); }, onStartOver: reset }} />
             {planCard}
             <div ref={foot} />
@@ -801,7 +803,7 @@ function AssemblyPlanCard({ written, parts, partsTotal, current, carried, blocke
   );
 }
 
-function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onEdit, written, models }: {
+function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onEdit, written, models, imported }: {
   thread: Entry[]; busy: boolean; /** A plan is waiting to be checked: the box is the plan's. */ planWaits: boolean;
   /** A part's 3D model made first: whether the build waits for the person's word on it, and what their word does. */
   models: { waits: boolean; onUse: (id: number) => void; onSkip: (id: number) => void; onAgain: (id: number) => void; onPreview: (itemId: string) => void };
@@ -810,7 +812,11 @@ function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onE
   onEdit: (entry: UserEntry) => void;
   /** The planner's plan: whether the last one written waits to be created, what keeps it from being created, and its two buttons. */
   written: { ready: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void };
+  /** A CAD file's BOM: its parts are shown in the chat as boxes under the file's step, and open beside the chat. */
+  imported?: { projectId: string; bomId: string; working: boolean; onOpen: (itemId: string) => void } | null;
 }) {
+  /** The step of the CAD file being imported (or imported last): its parts are shown under it. */
+  const lastImport = thread.reduce((found, entry) => (entry.kind === 'step' && entry.key.includes('cad:') ? entry.id : found), -1);
   const lastPlan = thread.reduce((found, entry) => (entry.kind === 'plan' || entry.kind === 'assembly_plan' ? entry.id : found), -1);
   return (
     <div aria-label="Conversation" className="space-y-5">
@@ -818,7 +824,19 @@ function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onE
         if (entry.kind === 'user') {
           return <UserMessage key={entry.id} entry={entry} why={whyNotEditable(thread, entry.id, busy, planWaits)} busy={busy} onEdit={() => { onEdit(entry); }} />;
         }
-        if (entry.kind === 'step') return <Line key={entry.id} state={entry.state} title={entry.title} detail={entry.detail} />;
+        if (entry.kind === 'step') {
+          const line = <Line key={entry.id} state={entry.state} title={entry.title} detail={entry.detail} />;
+          // Under the file's own step, its parts as they arrive: a box with each one's 3D model, then the list of them all.
+          if (imported && entry.id === lastImport) {
+            return (
+              <div key={entry.id} className="space-y-3">
+                {line}
+                <ImportedPartsCard projectId={imported.projectId} bomId={imported.bomId} working={imported.working} onOpen={imported.onOpen} />
+              </div>
+            );
+          }
+          return line;
+        }
         if (entry.kind === 'model') {
           return <ModelCard key={entry.id} entry={entry} waits={models.waits} busy={busy} onUse={() => { models.onUse(entry.id); }} onSkip={() => { models.onSkip(entry.id); }}
             onAgain={() => { models.onAgain(entry.id); }} onPreview={() => { models.onPreview(entry.itemId); }} />;
