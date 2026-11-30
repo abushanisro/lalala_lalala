@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { AssemblyNode, CadUpload } from '@/lib/api/cad-uploads';
-import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, describeFailure, extensionOf, isInFlight, isPackedArchive, nativeCadFormat, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
+import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, UPLOAD_CARD_ACCEPT, describeFailure, extensionOf, isInFlight, isPackedArchive, isReadUpload, nativeCadFormat, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
 
 const node = (name: string, kind: AssemblyNode['kind'], quantity = 1, children: AssemblyNode[] = []): AssemblyNode => ({
   definition: name, name, kind, quantity, file: 'a.step', children,
@@ -125,5 +125,15 @@ describe('visibleRows', () => {
   it('hides the children of a collapsed node but keeps the node', () => {
     expect(visibleRows(tree, new Set(['0.0'])).map((r) => r.name)).toEqual(['Top', 'Sub', 'Cyl']);
     expect(visibleRows(tree, new Set(['0'])).map((r) => r.name)).toEqual(['Top']);
+  });
+});
+
+describe('the upload card\'s file chooser', () => {
+  it('offers native CAD files and other archives so they are not greyed out, and sends only what the import reads', () => {
+    const offered = Object.values(UPLOAD_CARD_ACCEPT).flat();
+    for (const extension of ['.zip', '.step', '.stp', '.x_t', '.x_b', '.sldprt', '.catpart', '.rar', '.7z']) expect(offered).toContain(extension);
+    expect(['a.zip', 'B.STEP', 'c.stp'].map(isReadUpload)).toEqual([true, true, true]);
+    expect(['Back cover.x_t', 'pack.rar', 'notes.pdf'].map(isReadUpload)).toEqual([false, false, false]);
+    expect(rejectedFileMessage({ name: 'Back cover.x_t', size: 10 }, 100)).toBe('Back cover.x_t is a native CAD file. Export it as STEP (AP242) and upload that.');
   });
 });
