@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { ToolingCostService } from '../../tooling-costs/services/tooling-cost.service';
 import type { CostSummaryResponseDto } from '../dto/cost-breakdown.dto';
-import { ROUTE_TOOLING_NOTE_PREFIX, routeToolingItems, type RouteToolingItem } from '../costing/shared/route-tooling';
+import { ROUTE_TOOLING_CURRENCY, ROUTE_TOOLING_NOTE_PREFIX, routeToolingItems, type RouteToolingItem } from '../costing/shared/route-tooling';
 
 export interface ToolingSnapshotResult {
   /** kept: the part's tooling was already right. replaced: it was rewritten. none: the route needs no tooling and none is left. */
@@ -10,7 +10,7 @@ export interface ToolingSnapshotResult {
   items: string[];
 }
 
-interface OwnedRecord { id: string; description: string; unitCost: number; amortizationParts: number; notes: string }
+interface OwnedRecord { id: string; description: string; unitCost: number; amortizationParts: number; notes: string; costCurrencyBasis?: string }
 
 const sameMoney = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
@@ -19,6 +19,10 @@ const sameMoney = (a: number, b: number) => Math.abs(a - b) < 0.005;
  * the Cost Guide lists them and their amortisation is in the part's cost. Same shape as MaterialCostSnapshotService: the record is a snapshot of the
  * engine's cost summary. The records it writes carry ROUTE_TOOLING_NOTE_PREFIX; those, and only those, are replaced on the next apply, so a tool the
  * user added by hand is never touched. A record already right (same tool, investment and amortisation) is kept.
+ *
+ * Each record is written with the currency the engine priced the tool in (ROUTE_TOOLING_CURRENCY). A record with no declared currency
+ * cannot be added into anything: the part's total in the BOM is then refused whole, and the BOM shows an old figure or none. So a record
+ * of the engine's that was stored undeclared (every one was, before this was declared) is not "already right": it is written again.
  */
 @Injectable()
 export class ToolingCostSnapshotService {
@@ -40,7 +44,7 @@ export class ToolingCostSnapshotService {
           unitCost: w.investmentUsd, quantity: 1, amortizationParts: w.amortizationParts, usagePercentage: 100, isCustom: true,
           notes: `${ROUTE_TOOLING_NOTE_PREFIX}${w.key}`, isActive: true,
         } as never,
-        userId, token, organizationId,
+        userId, token, organizationId, { currency: ROUTE_TOOLING_CURRENCY },
       );
     }
     return { action: wanted.length === 0 ? 'none' : 'replaced', items: wanted.map((w) => w.description) };
@@ -56,6 +60,7 @@ export class ToolingCostSnapshotService {
 
   private isUpToDate(owned: OwnedRecord[], wanted: RouteToolingItem[]): boolean {
     if (owned.length !== wanted.length) return false;
-    return wanted.every((w) => owned.some((r) => r.notes === `${ROUTE_TOOLING_NOTE_PREFIX}${w.key}` && r.description === w.description && sameMoney(r.unitCost, w.investmentUsd) && r.amortizationParts === w.amortizationParts));
+    const declared = (r: OwnedRecord) => r.costCurrencyBasis === 'local' || r.costCurrencyBasis === 'converted';
+    return wanted.every((w) => owned.some((r) => r.notes === `${ROUTE_TOOLING_NOTE_PREFIX}${w.key}` && r.description === w.description && sameMoney(r.unitCost, w.investmentUsd) && r.amortizationParts === w.amortizationParts && declared(r)));
   }
 }

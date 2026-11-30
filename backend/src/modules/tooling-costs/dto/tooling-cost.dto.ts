@@ -323,6 +323,12 @@ export class ToolingCostResponseDto {
   @ApiProperty({ description: 'Is active' })
   isActive: boolean;
 
+  @ApiProperty({
+    description: "What the record's money can be trusted as: 'local' or 'converted' when its currency is declared (a tool the cost engines priced), 'legacy_unverified' when it is not (a tool typed in with no currency). Only a declared record is added into the part's total.",
+    enum: ['legacy_unverified', 'converted', 'local'],
+  })
+  costCurrencyBasis: 'legacy_unverified' | 'converted' | 'local';
+
   @ApiProperty({ description: 'Created at' })
   createdAt: Date;
 
@@ -354,6 +360,7 @@ export class ToolingCostResponseDto {
       subProcess: row.sub_process ?? null,
       catalogSource: row.catalog_source ?? null,
       isActive: row.is_active !== false,
+      costCurrencyBasis: row.cost_currency_basis === 'local' || row.cost_currency_basis === 'converted' ? row.cost_currency_basis : 'legacy_unverified',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

@@ -161,11 +161,17 @@ export class ToolingCostService {
   /**
    * Create new tooling cost
    */
+  /**
+   * `declared` is the currency `unitCost` is in, when the caller is one that knows it: the cost engines, which price a route's tool
+   * in a named currency (ToolingCostSnapshotService). A tool typed in on the Cost Guide comes with no currency (the form has no
+   * such field), so the request body cannot state one: only a caller inside the server can.
+   */
   async create(
     dto: CreateToolingCostDto,
     userId: string,
     accessToken: string,
     organizationId?: string,
+    declared?: { currency: string },
   ): Promise<ToolingCostResponseDto> {
     try {
       const client = this.databaseService.getClient(accessToken);
@@ -201,13 +207,16 @@ export class ToolingCostService {
         catalog_source: dto.catalogSource ?? null,
         is_active: dto.isActive ?? true,
 
-        // Currency provenance (migration 708, P1b-i). The stored value stays
-        // 'USD' so nothing existing changes, but the row is marked unverified,
-        // because that literal was demonstrably not describing the data: all
-        // three live tooling rows hold INR while this line asserted USD. The
-        // tooling DTO has no currency field, so there is nothing here to
-        // declare honestly -- adding one is the follow-up.
-        ...declareCostRecordCurrency({ storedCurrencyFallback: 'USD' }),
+        // Currency provenance (migration 708, P1b-i). A tool typed in by a person
+        // comes with no currency (the form has no such field): the stored value
+        // stays 'USD' so nothing existing changes, but the row is marked
+        // unverified, because that literal was demonstrably not describing the
+        // data (all three live hand-typed rows held INR while it asserted USD).
+        // A tool the cost engines priced is different: its currency is known,
+        // and the caller declares it. Left undeclared, every part with a mold or
+        // a die had a tooling row nothing could add up, and its total in the BOM
+        // was never written.
+        ...declareCostRecordCurrency({ declaredCurrency: declared?.currency ?? null, storedCurrencyFallback: 'USD' }),
       };
 
       const { data, error } = await client
