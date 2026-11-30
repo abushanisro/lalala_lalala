@@ -35,11 +35,11 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { useStarredBOMItems, useToggleBOMItemStar } from '@/lib/api/hooks/useBOMItemStars';
 import { useBOMItems, deleteBOMItem, updateBOMItem, updateBOMItemsSortOrder, type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { dropIntent, type DropIntent } from '@/lib/bom/drop-intent';
+import { BOM_TOTAL_CURRENCY, moneyOf, shownCostOf } from '@/lib/bom/item-cost';
 import { modelPartsOf } from '@/lib/bom/model-parts';
 import { rowFacts } from '@/lib/bom/row-summary';
 import { deletionOrder, namesInWords, selectionState, toggleAll, toggleOne } from '@/lib/bom/selection';
 import { filterTree, highlightParts, matchesQuery, visibleTreeRows } from '@/lib/bom/tree-rows';
-import { formatProjectMoney } from '@/lib/costing/project-costs';
 
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -132,25 +132,25 @@ function getDefaultBomLevel(itemType: string): string {
 /**
  * Each item type's colour: assembly green, sub-assembly blue, child part yellow. The row's left bar, its tree lines (an assembly's lines down
  * to its sub-assemblies are green, a sub-assembly's down to its parts blue), a faint tint on the parent rows, the type's name (coloured text,
- * no box; a shade darker in light mode, so it reads on white), the icon of a part with no file, and the legend's dot. Static class names: Tailwind
+ * no box; a shade darker in light mode, so it reads on white), and the icon of a part with no file. Static class names: Tailwind
  * cannot build them at runtime.
  */
 interface TypeStyle {
   label: string; Icon: React.ComponentType<{ className?: string }>;
-  accent: string; line: string; tint: string; badge: string; icon: string; dot: string;
+  accent: string; line: string; tint: string; badge: string; icon: string;
 }
 const TYPE_STYLE: Record<string, TypeStyle> = {
   assembly: {
     label: 'Assembly', Icon: Layers, accent: 'border-l-4 border-l-emerald-500', line: 'border-emerald-500', tint: 'bg-emerald-500/[0.04]',
-    badge: 'text-emerald-700 dark:text-emerald-400', icon: 'text-emerald-600 dark:text-emerald-400', dot: 'bg-emerald-500',
+    badge: 'text-emerald-700 dark:text-emerald-400', icon: 'text-emerald-600 dark:text-emerald-400',
   },
   sub_assembly: {
     label: 'Sub-Assembly', Icon: Layers3, accent: 'border-l-4 border-l-blue-500', line: 'border-blue-500', tint: 'bg-blue-500/[0.04]',
-    badge: 'text-blue-700 dark:text-blue-400', icon: 'text-blue-600 dark:text-blue-400', dot: 'bg-blue-500',
+    badge: 'text-blue-700 dark:text-blue-400', icon: 'text-blue-600 dark:text-blue-400',
   },
   child_part: {
     label: 'Child Part', Icon: Box, accent: 'border-l-4 border-l-yellow-400', line: 'border-yellow-400', tint: '',
-    badge: 'text-yellow-800 dark:text-yellow-300', icon: 'text-yellow-600 dark:text-yellow-400', dot: 'bg-yellow-400',
+    badge: 'text-yellow-800 dark:text-yellow-300', icon: 'text-yellow-600 dark:text-yellow-400',
   },
 };
 const LEGEND_TYPES = ['assembly', 'sub_assembly', 'child_part'] as const;
@@ -162,7 +162,7 @@ const SELECT_ALL_BOX = `${SELECT_BOX} relative data-[state=indeterminate]:[&_svg
 function typeStyleOf(type: string): TypeStyle {
   return TYPE_STYLE[type] ?? {
     label: type, Icon: Package, accent: 'border-l-4 border-l-border', line: 'border-border', tint: '',
-    badge: 'text-muted-foreground', icon: 'text-muted-foreground', dot: 'bg-muted-foreground',
+    badge: 'text-muted-foreground', icon: 'text-muted-foreground',
   };
 }
 
@@ -193,27 +193,9 @@ function getErrorMessage(error: unknown): string {
 // Component
 // ---------------------------------------------------------------------------
 
-/** The cost a row shows, with its currency: the item's latest computed cost (in its snapshot's currency), else its bought price (no currency is stored for it). */
-const costOf = (item: { computedCost?: number; computedCostCurrency?: string; unitCost?: number }): { amount: number | undefined; currency: string | undefined } =>
-  item.computedCost !== undefined && item.computedCost > 0
-    ? { amount: item.computedCost, currency: item.computedCostCurrency }
-    : { amount: item.unitCost, currency: undefined };
-
-/** The BOM total is reported in USD whatever its items' currencies (the backend's rollup reporting currency). */
-const BOM_TOTAL_CURRENCY = 'USD';
-
-/** An amount with its currency's symbol ("$2,623.89", "₹5,644.44"); without a known currency, the bare number. */
-const money = (amount: number | undefined, currency?: string): string | undefined => {
-  if (amount === undefined) return undefined;
-  if (currency) {
-    try {
-      return formatProjectMoney(amount, currency);
-    } catch {
-      return `${currency} ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    }
-  }
-  return amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-};
+// What a row shows as its cost, and how an amount is written: shared with the tree view (lib/bom/item-cost.ts).
+const costOf = shownCostOf;
+const money = moneyOf;
 
 export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, totalCost, toolbarActions }: BOMItemsFlatProps) {
   const { data, isLoading, refetch } = useBOMItems(bomId);
@@ -1028,25 +1010,21 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
               </>
             )}
           </tbody>
-          {/* The total under the costs; the item types, as the rows colour them, with how many of each. */}
+          {/* Under the list: how many items of each type at the left; at the right, under the costs, the total beside its own name. */}
           <tfoot>
             <tr>
-              <td colSpan={2} className="border-t py-2.5 pl-3 pr-3 text-xs">
+              <td colSpan={2} className="border-t py-2.5 pl-3 pr-3 text-xs text-muted-foreground">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span className="font-medium">
-                    Total cost <span className="font-normal text-muted-foreground">· {items.length} {items.length === 1 ? 'item' : 'items'}</span>
-                  </span>
+                  <span className="font-medium text-foreground">{items.length} {items.length === 1 ? 'item' : 'items'}</span>
                   {LEGEND_TYPES.map((t) => (
-                    <span key={t} className="inline-flex items-center gap-1.5 text-muted-foreground">
-                      <span className={`h-2 w-2 rounded-full ${typeStyleOf(t).dot}`} aria-hidden="true" />
-                      {typeStyleOf(t).label}
-                      <span className="tabular-nums text-muted-foreground/70">{items.filter((i) => i.itemType === t).length}</span>
+                    <span key={t}>
+                      {typeStyleOf(t).label} <span className="tabular-nums text-foreground">{items.filter((i) => i.itemType === t).length}</span>
                     </span>
                   ))}
                 </div>
               </td>
-              <td className="whitespace-nowrap border-t py-2.5 pl-2 pr-4 text-right text-xs font-semibold tabular-nums">
-                {totalLabel}
+              <td className="whitespace-nowrap border-t py-2.5 pl-2 pr-4 text-right text-xs tabular-nums">
+                <span className="text-muted-foreground">Total cost</span> <span className="ml-1 text-sm font-semibold text-foreground">{totalLabel}</span>
               </td>
             </tr>
           </tfoot>

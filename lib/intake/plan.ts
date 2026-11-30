@@ -2,6 +2,7 @@
 // before the project can be created. Pure: the box renders this and lib/intake/run.ts carries it out.
 import type { DrawingHole, DrawingReading, DrawingShape, OuterForm, PartSketch, ProcessFamily } from "@/lib/api/drawing-readings";
 import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
+import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, extensionOf, isPackedArchive, nativeCadFormat } from "@/lib/cad-uploads/upload-view";
 
 export type IntakeFileKind = "drawing" | "cad";
 
@@ -12,7 +13,42 @@ export function intakeFileKind(fileName: string): IntakeFileKind | null {
   if (["step", "stp", "zip"].includes(extension)) return "cad";
   return null;
 }
-export const INTAKE_ACCEPT = ".png,.jpg,.jpeg,.webp,.gif,.pdf,.step,.stp,.zip";
+/** What the box reads. */
+const INTAKE_READS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip"];
+/**
+ * What the file picker lets a person choose: what the box reads, and the CAD files and archives it is known not to read. Those are
+ * left choosable on purpose. A file the picker greys out says nothing, and a person looking at a folder of parts takes it for a
+ * fault; one that is chosen is answered with what it is and what to do instead (refusedFiles).
+ */
+export const INTAKE_ACCEPT = [...INTAKE_READS, ...Object.keys(NATIVE_CAD_FORMATS).map(extension => `.${extension}`), ...PACKED_ARCHIVES.map(extension => `.${extension}`)].join(",");
+
+/**
+ * What to tell the person of the files the box did not take, one line for each kind: a native CAD file is named by the system it
+ * is from and sent to a STEP export, files of one format together; an archive that is not a zip is sent to one; anything else is
+ * told what the box takes.
+ */
+export function refusedFiles(names: readonly string[]): string[] {
+  const native = new Map<string, { format: string; extension: string; names: string[] }>();
+  const archives: string[] = [], others: string[] = [];
+  for (const name of names) {
+    const format = nativeCadFormat(name), extension = extensionOf(name);
+    if (format !== null) {
+      const kind = native.get(extension) ?? { format, extension, names: [] };
+      kind.names.push(name);
+      native.set(extension, kind);
+    } else if (isPackedArchive(name)) archives.push(name);
+    else others.push(name);
+  }
+  const lines: string[] = [];
+  for (const { format, extension, names: of } of native.values()) {
+    lines.push(of.length === 1
+      ? `${of[0] ?? ""} is ${/^(?:[aeiou]|nx\b)/i.test(format) ? "an" : "a"} ${format} file (.${extension}), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.`
+      : `${of.length} files are ${format} (.${extension}), not STEP, and are not read: ${of.join(", ")}. Export them from your CAD system as STEP (AP242) and add those.`);
+  }
+  for (const name of archives) lines.push(`${name} is a .${extensionOf(name)} archive, which is not read. Unpack it and add a .zip of the STEP files.`);
+  if (others.length > 0) lines.push(`Not taken: ${others.join(", ")}. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP files and zips.`);
+  return lines;
+}
 
 /** Whether an added file is a picture the page can show as it is (a PDF drawing and a CAD file are named instead). */
 export function isPicture(fileName: string): boolean {

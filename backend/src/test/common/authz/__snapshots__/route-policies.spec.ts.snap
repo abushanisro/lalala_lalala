@@ -332,6 +332,7 @@ org:member      POST /api/v1/bom-items/measure-for-autofill  BOMItemsController.
 org:member      POST /api/v1/bom-items/process-step-file  BOMItemsController.processStepFile
 org:member      POST /api/v1/boms  BOMsController.create
 org:member      POST /api/v1/boms/:id/cost-recalculations  BOMsController.recalculateAllCosts
+org:member      POST /api/v1/cad-previews  CadPreviewsController.preview
 org:member      POST /api/v1/cad-uploads  CadUploadsController.create
 org:member      POST /api/v1/cad-uploads/:id/approvals  CadUploadsController.approve
 org:admin       POST /api/v1/calculators  CalculatorsController.create

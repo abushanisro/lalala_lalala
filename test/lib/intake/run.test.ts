@@ -584,6 +584,23 @@ describe("a zip planned before anything was created, on Create", () => {
     expect(order).toEqual(["apply I1", "apply I2", "apply I3", "recalculate B9", "apply I4", "apply I5", "apply I6", "recalculate B9", "apply I7", "recalculate B9"]);
   });
 
+  it("writes the yearly quantity to the project as well, made just now or before the questions, and goes on when that fails", async () => {
+    const s = approving();
+    s.api.setProjectVolume = (projectId, annualVolume) => { s.calls.push(`project volume ${projectId} ${annualVolume}`); return Promise.reject(new Error("refused")); };
+    const first = await carryOn(planned(), s);                      // the project was made before the questions
+    expect(s.calls).toContain("project volume P9 5000");
+    expect(first.result.parts.filter(p => p.costed)).toHaveLength(2);
+    const fresh = approving();
+    fresh.api.setProjectVolume = (projectId, annualVolume) => { fresh.calls.push(`project volume ${projectId} ${annualVolume}`); return Promise.resolve(null); };
+    await run(planned(), fresh, ["liner.zip"]);                     // the project is made now
+    expect(fresh.calls.filter(call => call.startsWith("project volume"))).toEqual(["project volume P 5000"]);
+    // no yearly quantity stated: nothing is written
+    const none = approving();
+    none.api.setProjectVolume = () => { none.calls.push("project volume"); return Promise.resolve(null); };
+    await run(plan({ parts: [], cadFiles: ["liner.zip"], annualVolume: null }), none, ["liner.zip"]);
+    expect(none.calls).not.toContain("project volume");
+  });
+
   it("does not import a file twice when it was imported first and no plan came of it: its parts are analysed and wait for their material", async () => {
     const s = approving();
     s.api.importCad = () => { s.calls.push("import again"); return Promise.resolve({ id: "U2" }); };

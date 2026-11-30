@@ -330,8 +330,25 @@ def section(vertices: np.ndarray, faces: np.ndarray, height: float, thin: float 
     if thin > 0 and not filled.is_empty:
         # Slivers, pinholes and folds thinner than `thin` are closed and opened away, with square corners kept square: where a
         # generated surface doubles back on itself the cut is a tangle of them, and none of it is the part.
-        filled = filled.buffer(thin / 2, join_style=2).buffer(-thin, join_style=2).buffer(thin / 2, join_style=2)
+        # A square corner on a ragged outline can reach several times `thin`, though, and cut through a thin wall: the wall's ring
+        # is then open, and the hollow inside it is no longer a hollow. A cleaning that loses a hollow of the part is not kept: a
+        # gentler one is made, and with none that keeps them the cut is left as it is.
+        hollows = _hollows(filled, thin)
+        for share in (1.0, 0.6, 0.35):
+            reach = share * thin
+            cleaned = filled.buffer(reach / 2, join_style=2).buffer(-reach, join_style=2).buffer(reach / 2, join_style=2)
+            kept = _hollows(cleaned, 0.0)
+            if all(any(one.intersection(hollow).area >= 0.8 * hollow.area for one in kept) for hollow in hollows):
+                return cleaned
     return filled
+
+
+def _hollows(cut: Any, least: float) -> List[Any]:
+    """The holes of a cut that are wider than twice `least` somewhere: a hollow or a hole of the part, not a pinhole or a fold of its surface."""
+    from shapely.geometry import Polygon
+
+    holes = [Polygon(ring) for region in getattr(cut, "geoms", [cut]) if not region.is_empty for ring in region.interiors]
+    return [hole for hole in holes if least <= 0 or not hole.buffer(-least).is_empty]
 
 
 def circle_of(ring: Any, tolerance: float) -> Optional[Tuple[float, float, float]]:
@@ -502,7 +519,20 @@ def lines_and_fillets(ring: Any, tolerance: float, shared: Optional[Outlines] = 
     # where each kept corner sits in the outline, and so which of the outline's points lie along each side
     at = [int(np.argmin(np.linalg.norm(dense - corner, axis=1))) for corner in coarse]
     least = max(8 * tolerance, 0.03 * ring.length)
-    sides: List[Dict[str, Any]] = []
+    def side_of(first: int, last: int) -> Dict[str, Any]:
+        """The straight side the outline's points from `first` to `last` lie along."""
+        span = np.arange(first, last if last > first else last + count) % count
+        even = _evenly(dense[span])
+        point, direction = _line_through(even[len(even) // 6: len(even) - len(even) // 6], snap_deg)      # its ends may already be turning into the corner
+        if shared is not None and abs(direction[0]) < 1e-12:
+            point = np.array([shared.offset("x", float(point[0])), point[1]])
+        if shared is not None and abs(direction[1]) < 1e-12:
+            point = np.array([point[0], shared.offset("y", float(point[1]))])
+        if np.dot(direction, dense[span[-1]] - dense[span[0]]) < 0:
+            direction = -direction
+        return {"point": point, "direction": direction, "first": int(span[0]), "last": int(span[-1])}
+
+    runs: List[Tuple[int, int]] = []
     straight = 0.0
     for i in range(len(coarse)):
         start, end = at[i], at[(i + 1) % len(coarse)]
@@ -512,15 +542,25 @@ def lines_and_fillets(ring: Any, tolerance: float, shared: Optional[Outlines] = 
         if len(span) < 4 or not _straight(dense[span]):
             continue
         straight += float(np.linalg.norm(coarse[(i + 1) % len(coarse)] - coarse[i]))
-        even = _evenly(dense[span])
-        point, direction = _line_through(even[len(even) // 6: len(even) - len(even) // 6], snap_deg)      # its ends may already be turning into the corner
-        if shared is not None and abs(direction[0]) < 1e-12:
-            point = np.array([shared.offset("x", float(point[0])), point[1]])
-        if shared is not None and abs(direction[1]) < 1e-12:
-            point = np.array([point[0], shared.offset("y", float(point[1]))])
-        if np.dot(direction, dense[span[-1]] - dense[span[0]]) < 0:
-            direction = -direction
-        sides.append({"point": point, "direction": direction, "first": int(span[0]), "last": int(span[-1])})
+        runs.append((int(span[0]), int(span[-1])))
+    sides = [side_of(first, last) for first, last in runs]
+
+    def one_line(before: Dict[str, Any], after: Dict[str, Any]) -> bool:
+        """Two sides that follow each other along the same line: one side of the part, parted by a bump of the surface."""
+        across = after["point"] - before["point"]
+        return (float(np.dot(before["direction"], after["direction"])) > math.cos(math.radians(8))
+                and abs(float(across[0] * before["direction"][1] - across[1] * before["direction"][0])) <= 2.0 * tolerance)
+
+    joined: List[Dict[str, Any]] = []
+    for side in sides:
+        if joined and one_line(joined[-1], side):
+            joined[-1] = side_of(joined[-1]["first"], side["last"])
+        else:
+            joined.append(side)
+    if len(joined) > 2 and one_line(joined[-1], joined[0]):          # the outline began in the middle of a side
+        joined[0] = side_of(joined[-1]["first"], joined[0]["last"])
+        joined.pop()
+    sides = joined
     if why is not None:
         why["straight_share"] = straight / ring.length if ring.length > 0 else 0.0
     if len(sides) < 2:

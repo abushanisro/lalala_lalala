@@ -16,16 +16,32 @@ const FAILURES: Record<string, string> = {
   processing_failed: 'Processing failed after several attempts.',
 };
 
-// The backend's lists (check-upload.ts NATIVE_CAD, expand-archive.ts PACKED_ARCHIVE): the server is the authority, this only spares
-// the user an upload the server would refuse, and says why instead of dropping the file silently.
-const NATIVE_CAD = /\.(sldasm|sldprt|catpart|catproduct|prt|asm|ipt|iam|x_t|x_b|3dm|dwg)$/i;
-const PACKED_ARCHIVE = /\.(rar|7z|tar|gz|tgz|bz2|tbz|tbz2|xz|txz|zst|cab|arj|lzh)$/i;
+// The backend's lists (cad-uploads/check-upload.ts NATIVE_CAD, common/archive/expand-archive.ts PACKED_ARCHIVE): the server is the authority, this only spares
+// the user an upload the server would refuse, and says why instead of dropping the file silently. They are kept here once, for
+// every place that takes CAD files (this card, and the New page's box).
+
+/**
+ * The CAD files that are a part's own model and are not read, by extension, with the system each is from. The import reads STEP: a
+ * native file needs its own system's kernel to open (Parasolid, CATIA, ...), so it is exported as STEP where it was made.
+ */
+export const NATIVE_CAD_FORMATS: Readonly<Record<string, string>> = {
+  sldasm: 'SolidWorks', sldprt: 'SolidWorks', catpart: 'CATIA', catproduct: 'CATIA', prt: 'NX or Creo', asm: 'Creo or Solid Edge',
+  ipt: 'Inventor', iam: 'Inventor', x_t: 'Parasolid', x_b: 'Parasolid', '3dm': 'Rhino', dwg: 'AutoCAD',
+};
+/** The archives that are not read: only a .zip is opened. */
+export const PACKED_ARCHIVES: readonly string[] = ['rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'tbz', 'tbz2', 'xz', 'txz', 'zst', 'cab', 'arj', 'lzh'];
+
+/** A file name's extension, in small letters and without its dot; empty when it has none. */
+export const extensionOf = (fileName: string): string => /\.([^.]+)$/.exec(fileName)?.[1]?.toLowerCase() ?? '';
+/** The system a native CAD file is from ("Parasolid" for .x_t); null when the file is not one. */
+export const nativeCadFormat = (fileName: string): string | null => NATIVE_CAD_FORMATS[extensionOf(fileName)] ?? null;
+export const isPackedArchive = (fileName: string): boolean => PACKED_ARCHIVES.includes(extensionOf(fileName));
 
 /** Why a file dropped on the upload card is not sent: the same words the server would answer with. */
 export function rejectedFileMessage(file: { name: string; size: number }, maxMb: number): string {
   const extension = /\.[^.]+$/.exec(file.name)?.[0].toLowerCase() ?? '';
-  if (PACKED_ARCHIVE.test(file.name)) return `${file.name} is a ${extension} archive, which is not read. Unpack it and upload a .zip of the STEP files.`;
-  if (NATIVE_CAD.test(file.name)) return `${file.name} is a native CAD file. Export it as STEP (AP242) and upload that.`;
+  if (isPackedArchive(file.name)) return `${file.name} is a ${extension} archive, which is not read. Unpack it and upload a .zip of the STEP files.`;
+  if (nativeCadFormat(file.name) !== null) return `${file.name} is a native CAD file. Export it as STEP (AP242) and upload that.`;
   if (/\.(zip|step|stp)$/i.test(file.name) && file.size > maxMb * 1024 * 1024) return `${file.name} is larger than ${maxMb} MB.`;
   return `${file.name}: upload a .zip of STEP files, or a .step / .stp file.`;
 }

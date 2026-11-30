@@ -4,7 +4,7 @@
 import { Portal as TooltipPortal } from '@radix-ui/react-tooltip';
 import { motion, AnimatePresence } from 'framer-motion';
 import dynamic from 'next/dynamic';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { BOMItem as BOMItemRecord } from '@/lib/api/hooks/useBOMItems';
+import { moneyOf, shownCostOf } from '@/lib/bom/item-cost';
 import { modelPartsOf } from '@/lib/bom/model-parts';
 import { familyToProcessGroupLabel } from '@/lib/features/process-group';
 import { BOMItemType } from '@/lib/types/bom.types';
@@ -55,12 +56,18 @@ interface BOMTreeViewProps {
   items: BOMItem[];
   projectName?: string;
   projectId?: string;
-  onAddItem: (parentId: string | null, type: BOMItemType) => void;
-  onEditItem: (item: BOMItem) => void;
+  /** Add, edit and delete: each is offered on the cards only when the page gives it. With none the tree is to look at and open from. */
+  onAddItem?: (parentId: string | null, type: BOMItemType) => void;
+  onEditItem?: (item: BOMItem) => void;
   /** Called after the user confirms the delete in the tree's own dialog. */
-  onDeleteItem: (id: string) => void;
+  onDeleteItem?: (id: string) => void;
   /** A click on an item's card: the page opens the item's Manufacturing Intelligence page. */
   onOpenItem?: (item: BOMItem) => void;
+  /**
+   * The tree is one panel of a page (the BOM beside a chat), not the page's own content: it takes the height it is given, starts
+   * zoomed out so more of it shows, and leaves out the structure check, which belongs to the page where a BOM is edited.
+   */
+  inPanel?: boolean;
 }
 
 type ValidationIssueType  = 'circular' | 'orphaned' | 'missing_quantity' | 'invalid_hierarchy' | 'duplicate_parts' | 'missing_data';
@@ -120,12 +127,26 @@ interface CalcStatsResult {
 // ---------------------------------------------------------------------------
 
 const CARD_W        = 288;
-const CARD_H        = 76;
+const CARD_H        = 84;   // tall enough for a name of two lines
 const COLUMN_GAP    = 72;   // room between a parent's card and its children's, for the connectors and the expand button
-const ROW_H         = 96;   // one card and the gap below it
+const ROW_H         = 104;  // one card and the gap below it
 const PAD_X         = 24;
 const PAD_Y         = 24;
 const LEVEL_SPACING = CARD_W + COLUMN_GAP;
+/** In a panel the tree is zoomed to the panel's width, within these: small enough to fit, never too small to read. */
+const PANEL_ZOOM_MIN = 0.6;
+const PANEL_ZOOM_MAX = 1;
+
+/** Every item of the tree with its descendants, each once. */
+function everyItem(items: readonly BOMItem[]): BOMItem[] {
+  return items.flatMap(item => [item, ...everyItem(item.children ?? [])]);
+}
+
+/** The cost a card shows, as the list shows it for the same item (lib/bom/item-cost.ts); undefined for an item with none. */
+function costWords(node: BOMItem): string | undefined {
+  const { amount, currency } = shownCostOf(node);
+  return amount !== undefined && amount > 0 ? moneyOf(amount, currency) : undefined;
+}
 
 interface TypeStyle {
   label: string;
@@ -325,6 +346,12 @@ function calculateHierarchicalPositions(
   startY = 0,
   level  = 1,
   parentPos?: NodePosition,
+  /**
+   * Where a card sits beside what is under it: level with the middle of it all (the tree on its own page, wide and seen whole), or
+   * level with the first item under it (in a panel: an assembly and its first parts are then on screen together, and the rest
+   * follow below as the panel is scrolled).
+   */
+  besideFirst = false,
 ): { nodes: TreeNode[]; totalHeight: number } {
   const nodes: TreeNode[] = [];
   let currentY            = startY;
@@ -333,14 +360,14 @@ function calculateHierarchicalPositions(
     const isExpanded      = expandedNodes.has(item.id);
     const descendantCount = countDescendants(item, expandedNodes);
     const nodeHeight      = Math.max(descendantCount * ROW_H, ROW_H);
-    const nodeY           = currentY + nodeHeight / 2;
+    const nodeY           = besideFirst ? currentY + ROW_H / 2 : currentY + nodeHeight / 2;
     const nodeX           = PAD_X + level * LEVEL_SPACING;
 
     const position: NodePosition = { x: nodeX, y: nodeY, level };
     nodes.push({ ...item, position, isExpanded, ...(parentPos !== undefined ? { parentPos } : {}) });
 
     if (isExpanded && item.children && item.children.length > 0) {
-      const childResult = calculateHierarchicalPositions(item.children, expandedNodes, currentY, level + 1, position);
+      const childResult = calculateHierarchicalPositions(item.children, expandedNodes, currentY, level + 1, position, besideFirst);
       nodes.push(...childResult.nodes);
     }
 
@@ -376,7 +403,7 @@ function CadDetails({ node, onOpen }: { node: BOMItem; onOpen?: () => void }) {
         ['Material', [node.material, node.materialGrade].filter(Boolean).join(' · ')],
         ['Process', familyToProcessGroupLabel(node.familyClassification) ?? ''],
         ['Make / Buy', node.makeBuy === 'buy' ? 'Buy' : node.makeBuy === 'make' ? 'Make' : ''],
-        ['Unit cost', typeof node.unitCost === 'number' ? node.unitCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''],
+        ['Cost', costWords(node) ?? ''],
         ['Revision', node.revision ?? ''],
       ],
     },
@@ -478,9 +505,9 @@ function HierarchicalNode({
 }: {
   node: TreeNode;
   onToggle: (id: string) => void;
-  onEdit:   (item: BOMItem) => void;
-  onAdd:    (parentId: string | null, type: BOMItemType) => void;
-  onRemove: (item: BOMItem) => void;
+  onEdit?:   (item: BOMItem) => void;
+  onAdd?:    (parentId: string | null, type: BOMItemType) => void;
+  onRemove?: (item: BOMItem) => void;
   onOpen?:  (item: BOMItem) => void;
 }) {
   const childCount = node.children?.length ?? 0;
@@ -494,6 +521,7 @@ function HierarchicalNode({
   const addParentId = node.itemType === BOMItemType.CHILD_PART ? (node.parentItemId ?? null) : node.id;
 
   const open = () => onOpen?.(node);
+  const cost = costWords(node);
   const actionButton = 'h-6 w-6 rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground';
 
   return (
@@ -532,32 +560,41 @@ function HierarchicalNode({
 
             <div className="min-w-0 flex-1">
               <div className={cn('text-[10px] font-semibold uppercase leading-none tracking-wider', style.text)}>{style.label}</div>
-              <div className="mt-1 truncate text-[13px] font-semibold leading-tight text-foreground">{node.name}</div>
+              {/* The name on up to two lines, so it is read whole (its full text is in the hover details too). */}
+              <div className="mt-1 line-clamp-2 break-words text-[13px] font-semibold leading-tight text-foreground">{node.name}</div>
               <div className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] leading-tight text-muted-foreground">
                 {node.partNumber && <span className="truncate font-mono">{node.partNumber}</span>}
                 {node.partNumber && <span aria-hidden="true">·</span>}
                 <span className="shrink-0 tabular-nums">{node.quantity} {node.unit ?? 'pcs'}</span>
               </div>
             </div>
+            {/* What the item costs, as its row in the list shows it: its own cost, an assembly's rolled up from what is under it. */}
+            {cost && <span className="shrink-0 self-end pb-0.5 text-[13px] font-semibold tabular-nums text-foreground" title="Cost">{cost}</span>}
 
-            {/* Actions on hover: add, edit, remove */}
-            <div
+            {/* Actions on hover: add, edit, remove (each only where the page offers it) */}
+            {(onAdd ?? onEdit ?? onRemove) && <div
               className="pointer-events-none absolute right-1.5 top-1.5 flex items-center opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
               onClick={e => { e.stopPropagation(); }}
             >
-              <Button variant="ghost" size="icon" className={actionButton} title="Add child part" aria-label="Add child part"
-                onClick={e => { e.stopPropagation(); onAdd(addParentId, BOMItemType.CHILD_PART); }}>
-                <Plus className="h-3.5 w-3.5" />
-              </Button>
-              <Button variant="ghost" size="icon" className={actionButton} title="Edit" aria-label={`Edit ${node.name}`}
-                onClick={e => { e.stopPropagation(); onEdit(node); }}>
-                <Edit2 className="h-3 w-3" />
-              </Button>
-              <Button variant="ghost" size="icon" className={cn(actionButton, 'hover:bg-destructive/10 hover:text-destructive')} title="Remove" aria-label={`Remove ${node.name}`}
-                onClick={e => { e.stopPropagation(); onRemove(node); }}>
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            </div>
+              {onAdd && (
+                <Button variant="ghost" size="icon" className={actionButton} title="Add child part" aria-label="Add child part"
+                  onClick={e => { e.stopPropagation(); onAdd(addParentId, BOMItemType.CHILD_PART); }}>
+                  <Plus className="h-3.5 w-3.5" />
+                </Button>
+              )}
+              {onEdit && (
+                <Button variant="ghost" size="icon" className={actionButton} title="Edit" aria-label={`Edit ${node.name}`}
+                  onClick={e => { e.stopPropagation(); onEdit(node); }}>
+                  <Edit2 className="h-3 w-3" />
+                </Button>
+              )}
+              {onRemove && (
+                <Button variant="ghost" size="icon" className={cn(actionButton, 'hover:bg-destructive/10 hover:text-destructive')} title="Remove" aria-label={`Remove ${node.name}`}
+                  onClick={e => { e.stopPropagation(); onRemove(node); }}>
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              )}
+            </div>}
           </div>
         </TooltipTrigger>
         <TooltipPortal>
@@ -583,13 +620,18 @@ function connectorPath(from: NodePosition, to: NodePosition): string {
 // BOMTreeView
 // ---------------------------------------------------------------------------
 
-export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditItem, onDeleteItem, onOpenItem }: BOMTreeViewProps) {
+export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditItem, onDeleteItem, onOpenItem, inPanel = false }: BOMTreeViewProps) {
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(() => {
     const expanded = new Set(items.map(i => i.id));
     expanded.add('project-root');
     return expanded;
   });
-  const [zoom,             setZoom]             = useState(0.9);
+  // In a panel the tree fits its width (fitZoom, below); on its own page it opens a little zoomed out, as before.
+  const [fitZoom,          setFitZoom]          = useState(0.9);
+  const homeZoom = inPanel ? fitZoom : 0.9;
+  const [zoom,             setZoom]             = useState(homeZoom);
+  const zoomedByHand = useRef(false);
+  const canvasBox    = useRef<HTMLDivElement>(null);
   const [showValidation,   setShowValidation]   = useState(true);
   const [validationResult, setValidationResult] = useState<BOMValidationResult | null>(null);
   // The item whose × was pressed, waiting for the user to confirm the delete.
@@ -615,6 +657,17 @@ export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditIt
     }
   }, [items]);
 
+  // Items that arrive after the tree was first drawn (a BOM still loading, a file still being imported) open as those there at
+  // the start do: the top items on the BOM's own page, every level in a panel, where the tree is what is being looked at. What the
+  // person closed stays closed: only items not seen before are opened.
+  const seenItems = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const arrived = (inPanel ? everyItem(items) : items).map(item => item.id).filter(id => !seenItems.current.has(id));
+    if (arrived.length === 0) return;
+    arrived.forEach(id => seenItems.current.add(id));
+    setExpandedNodes(open => new Set([...open, ...arrived]));
+  }, [items, inPanel]);
+
   const toggleNode = (id: string) => {
     setExpandedNodes(prev => {
       const next = new Set(prev);
@@ -635,11 +688,29 @@ export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditIt
       return { treeNodes: [] as TreeNode[], rootPos: root, canvas: { width: PAD_X * 2 + CARD_W + 24, height: height + PAD_Y * 2 } };
     }
 
-    const result = calculateHierarchicalPositions(items, expandedNodes, PAD_Y, 1, root);
+    // In a panel there is no card for the project: the panel is named already, and the room goes to the items.
+    const result = inPanel ? calculateHierarchicalPositions(items, expandedNodes, PAD_Y, 0, undefined, true) : calculateHierarchicalPositions(items, expandedNodes, PAD_Y, 1, root);
     const maxX   = Math.max(...result.nodes.map(n => n.position.x), root.x) + CARD_W + PAD_X + 24;
 
     return { treeNodes: result.nodes, rootPos: root, canvas: { width: maxX, height: result.totalHeight + PAD_Y * 2 } };
-  }, [items, expandedNodes, rootExpanded]);
+  }, [items, expandedNodes, rootExpanded, inPanel]);
+
+  // In a panel the tree is zoomed so its columns fit the panel's width, again whenever the panel or the tree changes width, until
+  // the person zooms by hand (Reset goes back to the fit).
+  useEffect(() => {
+    if (!inPanel) return undefined;
+    const box = canvasBox.current;
+    if (!box) return undefined;
+    const fit = (): void => {
+      const next = Math.min(PANEL_ZOOM_MAX, Math.max(PANEL_ZOOM_MIN, Math.floor(((box.clientWidth - 8) / canvas.width) * 20) / 20));
+      setFitZoom(next);
+      if (!zoomedByHand.current) setZoom(next);
+    };
+    fit();
+    const watching = new ResizeObserver(fit);
+    watching.observe(box);
+    return () => { watching.disconnect(); };
+  }, [inPanel, canvas.width]);
 
   const hasItems       = items.length > 0;
   const criticalIssues = validationResult?.issues.filter(i => i.severity === 'critical') ?? [];
@@ -653,10 +724,10 @@ export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditIt
   ] : [];
 
   return (
-    <div className="space-y-3">
+    <div className={inPanel ? 'flex h-full min-h-0 flex-col' : 'space-y-3'}>
 
       {/* ── Structure summary: one strip, with the issues under it when there are any ─────────── */}
-      {validationResult && showValidation && (
+      {!inPanel && validationResult && showValidation && (
         <div className="rounded-lg border bg-card">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
             {validationResult.isValid ? (
@@ -730,7 +801,7 @@ export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditIt
       )}
 
       {/* ── Collapsed summary bar ─────────────────────────────────────────── */}
-      {validationResult && !showValidation && (
+      {!inPanel && validationResult && !showValidation && (
         <div className="flex items-center justify-between rounded-lg border bg-card px-4 py-2">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
@@ -756,34 +827,36 @@ export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditIt
       )}
 
       {/* ── Canvas ───────────────────────────────────────────────────────── */}
-      <div className="relative h-[560px] w-full overflow-hidden rounded-lg border bg-muted/30 md:h-[640px] lg:h-[72vh]">
+      <div className={cn('relative w-full overflow-hidden rounded-lg border bg-muted/30', inPanel ? 'min-h-[320px] flex-1' : 'h-[560px] md:h-[640px] lg:h-[72vh]')}>
 
         {/* Legend and how to use it */}
         <div className="pointer-events-none absolute left-3 top-3 z-20 flex flex-wrap items-center gap-3 rounded-full border bg-background/90 px-3 py-1 text-[11px] text-muted-foreground shadow-xs backdrop-blur">
-          {[BOMItemType.ASSEMBLY, BOMItemType.SUB_ASSEMBLY, BOMItemType.CHILD_PART].map(t => (
+          {/* The key to the type colours, on the tree's own page. In a panel each card names its type, and the room is the tree's. */}
+          {!inPanel && [BOMItemType.ASSEMBLY, BOMItemType.SUB_ASSEMBLY, BOMItemType.CHILD_PART].map(t => (
             <span key={t} className="flex items-center gap-1.5">
               <span className={cn('h-2 w-2 rounded-full', typeStyleOf(t).bar)} aria-hidden="true" />
               {typeStyleOf(t).label}
             </span>
           ))}
-          <span className="hidden border-l pl-3 sm:inline">Hover for details · click to open</span>
+          <span className={inPanel ? '' : 'hidden border-l pl-3 sm:inline'}>Hover for details · click to open</span>
         </div>
 
         {/* Zoom controls */}
         <div className="absolute right-3 top-3 z-20 flex items-center gap-0.5 rounded-full border bg-background/90 p-0.5 shadow-xs backdrop-blur">
-          <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full" title="Zoom out" onClick={() => { setZoom(z => Math.max(z - 0.1, 0.4)); }}>
+          <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full" title="Zoom out" onClick={() => { zoomedByHand.current = true; setZoom(z => Math.max(z - 0.1, 0.4)); }}>
             <ZoomOut className="h-3.5 w-3.5" />
           </Button>
           <span className="w-10 text-center text-[11px] tabular-nums text-muted-foreground">{Math.round(zoom * 100)}%</span>
-          <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full" title="Zoom in" onClick={() => { setZoom(z => Math.min(z + 0.1, 1.5)); }}>
+          <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full" title="Zoom in" onClick={() => { zoomedByHand.current = true; setZoom(z => Math.min(z + 0.1, 1.5)); }}>
             <ZoomIn className="h-3.5 w-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full" title="Reset zoom" onClick={() => { setZoom(0.9); }}>
+          <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full" title="Reset zoom" onClick={() => { zoomedByHand.current = false; setZoom(homeZoom); }}>
             <Maximize2 className="h-3.5 w-3.5" />
           </Button>
         </div>
 
         <div
+          ref={canvasBox}
           className="h-full w-full overflow-auto [background-image:radial-gradient(hsl(var(--border))_1px,transparent_1px)] [background-size:20px_20px]"
         >
           {/* Sized to the zoomed tree, so the scroll bars match what is on screen */}
@@ -810,8 +883,8 @@ export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditIt
                 </AnimatePresence>
               </svg>
 
-              {/* Project root: as tall as its text, so the full name and ID show; centred on its connectors */}
-              <div
+              {/* Project root: as tall as its text, so the full name and ID show; centred on its connectors. Not in a panel. */}
+              {!inPanel && <div
                 className="absolute -translate-y-1/2"
                 style={{ left: rootPos.x, top: rootPos.y, width: CARD_W, minHeight: CARD_H }}
               >
@@ -836,7 +909,7 @@ export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditIt
                     </div>
                   )}
 
-                  <div className="pointer-events-none absolute right-1.5 top-1.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+                  {onAddItem && <div className="pointer-events-none absolute right-1.5 top-1.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
                     <Button
                       variant="ghost"
                       size="icon"
@@ -846,12 +919,12 @@ export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditIt
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </Button>
-                  </div>
+                  </div>}
                 </div>
                 {hasItems && (
                   <ExpandButton name="project" count={items.length} expanded={rootExpanded} onToggle={() => { toggleNode('project-root'); }} />
                 )}
-              </div>
+              </div>}
 
               {/* Item cards */}
               <AnimatePresence>
@@ -860,9 +933,9 @@ export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditIt
                     key={node.id}
                     node={node}
                     onToggle={toggleNode}
-                    onEdit={onEditItem}
-                    onAdd={onAddItem}
-                    onRemove={setPendingDelete}
+                    {...(onEditItem ? { onEdit: onEditItem } : {})}
+                    {...(onAddItem ? { onAdd: onAddItem } : {})}
+                    {...(onDeleteItem ? { onRemove: setPendingDelete } : {})}
                     {...(onOpenItem ? { onOpen: onOpenItem } : {})}
                   />
                 ))}
@@ -885,7 +958,7 @@ export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditIt
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => { if (pendingDelete) onDeleteItem(pendingDelete.id); setPendingDelete(null); }}
+              onClick={() => { if (pendingDelete) onDeleteItem?.(pendingDelete.id); setPendingDelete(null); }}
             >
               Delete
             </AlertDialogAction>
