@@ -1,6 +1,18 @@
 # Python CAD Engine - Production Dockerfile with Conda
 # Uses OpenCascade Technology (OCCT) for STEP file processing
 
+# The Parasolid parser (parasolid-kit, pinned in requirements.txt) as a wheel for this processor. It publishes wheels for x86-64
+# Linux only, so on ARM it is built from its source here (a Rust build of a few minutes), and the image below gets the wheel and
+# no compiler. On x86-64 this stage only downloads the published wheel.
+FROM continuumio/miniconda3:26.7.1-1@sha256:eca594d684f495c1a02beff33a9fab53aec8c5830eaf431bb149912dc6c9e4c1 AS parasolid-wheel
+WORKDIR /build
+COPY requirements.txt ./
+RUN if [ "$(uname -m)" != "x86_64" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends build-essential && rm -rf /var/lib/apt/lists/* \
+        && conda install -y -q -n base -c conda-forge "rust=1.99.1" && conda clean -afy; \
+    fi \
+    && pip wheel --no-cache-dir --no-deps --wheel-dir /wheels "$(grep -E '^parasolid-kit==' requirements.txt)"
+
 FROM continuumio/miniconda3:26.7.1-1@sha256:eca594d684f495c1a02beff33a9fab53aec8c5830eaf431bb149912dc6c9e4c1
 
 # Install system dependencies
@@ -36,7 +48,9 @@ COPY requirements.txt ./
 # its own older pins here (python-multipart 0.0.6, fastapi 0.109) and copy
 # requirements.txt without using it.
 # python-magic-bin / pywin32 carry Windows-only markers; libmagic1 is installed above.
-RUN conda run -n cad-env pip install --no-cache-dir -r requirements.txt
+# The wheel built (or downloaded) above is what pip installs for parasolid-kit: the version is the one pinned in requirements.txt.
+COPY --from=parasolid-wheel /wheels /tmp/wheels
+RUN conda run -n cad-env pip install --no-cache-dir --find-links /tmp/wheels -r requirements.txt && rm -rf /tmp/wheels
 
 # Copy all application source (feature extractors, converters)
 COPY . .
