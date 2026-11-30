@@ -16,6 +16,7 @@ import { highlightOf, occurrenceOf, pickedFeature } from '@/lib/workspace/featur
 import { lookLine, lookOffer, lookPolls, viewOf, type ModelView } from '@/lib/workspace/look';
 
 import { LookViewer } from './LookViewer';
+import { MiniDrawing } from './MiniDrawing';
 
 const TONE = { plain: 'text-muted-foreground', busy: 'text-muted-foreground', problem: 'text-destructive' } as const;
 
@@ -28,6 +29,9 @@ const TONE = { plain: 'text-muted-foreground', busy: 'text-muted-foreground', pr
  * file). `shown` is lit up and zoomed to (all of it, or the one occurrence it names): a lit feature belongs to the costed model, so
  * the preview turns to it. A click on a face of the costed model selects the feature of the part's list (`features`) that has the
  * face; a click on the empty space around the model clears the selection.
+ *
+ * A part with a 2D drawing attached (the drawing of its STEP model, or the drawing it was built from) has a third view, its drawing,
+ * in the same bar. A lit feature turns the preview back to the model, and turning to the drawing lets go of it.
  */
 export function MiniModel({ item, features, shown, onShown }: { item: BOMItem; features: PartFeature[]; shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void }) {
   const client = useQueryClient();
@@ -45,12 +49,22 @@ export function MiniModel({ item, features, shown, onShown }: { item: BOMItem; f
     onSuccess: (state: LookState) => { client.setQueryData(lookKey, state); },
   });
   const [chosen, setChosen] = useState<ModelView | null>(null);
+  const [onDrawing, setOnDrawing] = useState(false);
   const view = viewOf(look, chosen, shown);
+  const hasDrawing = !!item.file2dPath;
+  const lit = !!shown && shown.faces.length > 0;
+  const drawingShown = hasDrawing && onDrawing && !lit;
   const failed = make.error instanceof Error ? make.error.message : null;
   const line = failed && !make.isPending ? { text: failed, tone: 'problem' as const } : lookLine(look, view);
   const offer = lookOffer(look);
   const choose = (next: string) => {
+    if (next === 'drawing') {
+      setOnDrawing(true);
+      if (shown) onShown(null);
+      return;
+    }
     if (next !== 'look' && next !== 'costed') return;
+    setOnDrawing(false);
     setChosen(next);
     // The look has no faces to light up: going to it lets go of the feature that kept the costed model in view.
     if (next === 'look' && shown) onShown(null);
@@ -59,15 +73,17 @@ export function MiniModel({ item, features, shown, onShown }: { item: BOMItem; f
   return (
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1">
-        {view === 'look' && look?.look ? <LookViewer url={look.look.url} /> : <CostedModel item={item} features={features} shown={shown} onShown={onShown} />}
+        {drawingShown ? <MiniDrawing item={item} />
+          : view === 'look' && look?.look ? <LookViewer url={look.look.url} /> : <CostedModel item={item} features={features} shown={shown} onShown={onShown} />}
       </div>
-      {look && (look.look || line || offer) && (
+      {(hasDrawing || (!!look && (!!look.look || !!line || !!offer))) && (
         <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border bg-background px-3 py-1.5" data-testid="look-bar">
-          {look.look && (
-            <Tabs value={view} onValueChange={choose}>
+          {(!!look?.look || hasDrawing) && (
+            <Tabs value={drawingShown ? 'drawing' : view} onValueChange={choose}>
               <TabsList className="h-8">
-                <TabsTrigger value="look" className="px-2.5 py-1 text-xs">Real look</TabsTrigger>
-                <TabsTrigger value="costed" className="px-2.5 py-1 text-xs">Costed model</TabsTrigger>
+                {look?.look && <TabsTrigger value="look" className="px-2.5 py-1 text-xs">Real look</TabsTrigger>}
+                <TabsTrigger value="costed" className="px-2.5 py-1 text-xs">{look?.look ? 'Costed model' : '3D model'}</TabsTrigger>
+                {hasDrawing && <TabsTrigger value="drawing" className="px-2.5 py-1 text-xs">2D drawing</TabsTrigger>}
               </TabsList>
             </Tabs>
           )}

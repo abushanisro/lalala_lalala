@@ -85,6 +85,12 @@ describe("the inputs a cost was applied with", () => {
     expect(miniInputs({ scenarioOverrides: { productionLifeYears: 1, batchSize: null } }).slice(4).map(i => i.value)).toEqual(["1 year", "From the quantity"]);
   });
 
+  it("show the number the engine resolves when the batch size or production life was never set by hand", () => {
+    const item = { annualVolume: 15000, scenarioOverrides: { batchSize: null }, resolvedCostingInputs: { batchSize: 3750, productionLifeYears: 5 } };
+    expect(miniInputs(item).slice(4)).toEqual([{ label: "Production life", value: "5 years" }, { label: "Batch size", value: "3,750" }]);
+    expect(miniInputs({ ...item, scenarioOverrides: { batchSize: 500 } }).slice(5)).toEqual([{ label: "Batch size", value: "500" }]);
+  });
+
   it("carry the revision of the applied cost, which rises with every Apply", () => {
     expect(appliedRevision({ scenarioOverrides: { appliedScenario: { revision: 3, status: "applied" } } })).toBe(3);
     expect(appliedRevision({ scenarioOverrides: {} })).toBe(0);

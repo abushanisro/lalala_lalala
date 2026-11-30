@@ -98,15 +98,22 @@ export interface MiniItem {
   materialGrade?: string | null | undefined;
   annualVolume?: number | null | undefined;
   scenarioOverrides?: Record<string, unknown> | null | undefined;
+  /** What the cost engine resolves each input to (the server's own resolver): the number used when none was set by hand. */
+  resolvedCostingInputs?: { batchSize?: number | null; productionLifeYears?: number | null } | null | undefined;
 }
 export interface MiniInput { label: string; value: string }
 
-/** The inputs the cost was applied with, in words; one that was never set says so, as the engine then uses its own. */
+/**
+ * The inputs the cost was applied with, in words. A batch size or production life never set by hand is the number the engine
+ * resolves it to (the batch size from the quantity a year), as the full page shows it; only when there is none does it say so.
+ */
 export function miniInputs(item: MiniItem): MiniInput[] {
   const set = item.scenarioOverrides ?? {};
   const text = (key: string): string => (typeof set[key] === "string" ? (set[key]).trim() : "");
   const count = (key: string): number | null => num(set[key] as Value);
-  const life = count("productionLifeYears"), batch = count("batchSize");
+  const resolved = item.resolvedCostingInputs ?? {};
+  const life = count("productionLifeYears") ?? num(resolved.productionLifeYears);
+  const batch = count("batchSize") ?? num(resolved.batchSize);
   return [
     { label: "Material", value: (item.materialGrade ?? "").trim() || "Not chosen" },
     { label: "Process", value: text("processGroup") || "Not chosen" },
