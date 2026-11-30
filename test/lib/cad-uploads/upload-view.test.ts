@@ -137,3 +137,11 @@ describe('the upload card\'s file chooser', () => {
     expect(rejectedFileMessage({ name: 'Back cover.x_t', size: 10 }, 100)).toBe('Back cover.x_t is a native CAD file. Export it as STEP (AP242) and upload that.');
   });
 });
+
+describe('a done upload with a part created without its model', () => {
+  it('names the part and why among the warnings', () => {
+    const upload = { status: 'done', createdItemIds: ['a', 'b'], result: { report: { parts: [], inputs: [], problems: [] }, skipped: [],
+      withoutModel: [{ definition: '0:2', name: 'Front cover', reason: 'Its own 3D model is too large to keep (over 50 MB), so Front cover was created without one.' }] } };
+    expect(summarize(upload as never).warnings).toEqual(['Its own 3D model is too large to keep (over 50 MB), so Front cover was created without one.']);
+  });
+});

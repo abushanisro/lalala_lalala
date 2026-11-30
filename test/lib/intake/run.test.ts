@@ -571,6 +571,22 @@ describe("a zip planned before anything was created, on Create", () => {
     expect(events.filter(e => e.key === "cad:liner.zip").at(-1)).toMatchObject({ state: "done", detail: "3 items in the BOM; 2 of 2 parts costed." });
   });
 
+  it("says why a part put in the BOM without a model of its own (too large to keep) is not costed, and costs the others", async () => {
+    const s = approving();
+    const ask = s.api.cadUpload?.bind(s.api);
+    s.api.cadUpload = async id => {
+      const upload = await (ask ?? (() => Promise.reject(new Error("no upload"))))(id);
+      return upload.status !== "done" ? upload : { ...upload, result: { ...upload.result, withoutModel: [{ definition: "0:2", reason: "Its own 3D model is too large to keep (over 50 MB), so Front cover was created without one." }] } };
+    };
+    const { result, events } = await run(planned(), s, ["liner.zip"]);
+    expect(s.calls.some(call => call.endsWith(" S1") || call.includes(" S1 "))).toBe(false);
+    expect(result.parts).toEqual([
+      { file: "liner.zip", itemId: "S1", costed: false, detail: "Not costed: Its own 3D model is too large to keep (over 50 MB), so Front cover was created without one." },
+      { file: "liner.zip", itemId: "F1", costed: true, detail: "Costed from its own 3D model as Machining, Aluminum, ANSI 6061." },
+    ]);
+    expect(events.filter(e => e.key === "cad:liner.zip").at(-1)).toMatchObject({ state: "failed", detail: "3 items in the BOM; 1 of 2 parts costed." });
+  });
+
   it("says which part could not be costed and costs the others", async () => {
     const s = approving("analyse S1");
     const { result, events } = await run(planned(), s, ["liner.zip"]);

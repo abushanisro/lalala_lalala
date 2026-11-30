@@ -22,7 +22,7 @@ export interface IntakeApi {
   }): Promise<unknown>;
   importCad(bomId: string, file: File): Promise<unknown>;
   /** Where an import stands (GET /cad-uploads/:id): the parts it created once it is done, or why it failed. */
-  cadUpload?(uploadId: string): Promise<{ status: string; createdItemIds: string[]; errorDetail: string | null; result?: { items?: { id: string; definition: string | null }[] } | null }>;
+  cadUpload?(uploadId: string): Promise<{ status: string; createdItemIds: string[]; errorDetail: string | null; result?: { items?: { id: string; definition: string | null }[]; withoutModel?: { definition: string; reason: string }[] } | null }>;
   /** Puts a CAD file read before anything was created (held) in the BOM: its items are made from that reading. */
   approveCad?(uploadId: string, bomId: string): Promise<unknown>;
   /**
@@ -367,10 +367,16 @@ async function partsImported(file: string, uploadId: string | null, api: IntakeA
 async function partsPlanned(file: string, uploadId: string, written: WrittenAssemblyPlan, plan: IntakePlan, bomId: string, api: IntakeApi, say: (state: StepState, detail: string) => void,
   wait: (ms: number) => Promise<void>, stopped: () => boolean): Promise<PartOutcome[]> {
   let placed: { id: string; definition: string | null }[] | null = null;
+  /** Parts put in the BOM without a 3D model of their own (too large to keep): there is nothing to cost them from, and it is said why. */
+  let withoutModel = new Map<string, string>();
   for (let waited = 0; waited <= IMPORT_WAIT_MS && !stopped(); waited += IMPORT_POLL_MS) {
     const upload = await api.cadUpload?.(uploadId).catch(() => null);
     if (upload?.status === "failed") { say("failed", `The parts could not be put in the BOM: ${upload.errorDetail ?? "the file could not be read"}`); return []; }
-    if (upload?.status === "done") { placed = upload.result?.items ?? upload.createdItemIds.map(id => ({ id, definition: null })); break; }
+    if (upload?.status === "done") {
+      placed = upload.result?.items ?? upload.createdItemIds.map(id => ({ id, definition: null }));
+      withoutModel = new Map((upload.result?.withoutModel ?? []).map(part => [part.definition, part.reason]));
+      break;
+    }
     await wait(IMPORT_POLL_MS);
   }
   if (placed === null) { say("done", "Its parts are being put in the BOM and appear there as it finishes."); return []; }
@@ -382,6 +388,8 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
   const showEvery = Math.max(SHOW_COSTS_EVERY, Math.ceil(own.length / SHOW_COSTS_TIMES));
   for (const [n, item] of own.entries()) {
     if (stopped()) break;
+    const missing = withoutModel.get(item.definition);
+    if (missing !== undefined) { outcomes.push({ file, itemId: item.id, costed: false, detail: `Not costed: ${missing}` }); continue; }
     const chosen = planForPart(written, item.definition);
     say("running", `Costing part ${n + 1} of ${own.length} as ${chosen.processGroup}`);
     try {

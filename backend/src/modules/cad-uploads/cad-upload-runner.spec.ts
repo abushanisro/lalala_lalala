@@ -1,4 +1,5 @@
 import { zip } from '../../common/archive/test-zip';
+import * as heavyWork from '../../common/heavy-work/heavy-work';
 import { cadEngineHttp } from '../../common/resilience/engine-http';
 import * as telemetryMetrics from '../../telemetry/metrics';
 import { CadUploadRunner } from './cad-upload-runner';
@@ -406,6 +407,70 @@ describe('CadUploadRunner with CAD_CORE=rust (the Rust core analysed the upload;
     exhausted.bomItems.createForUpload.mockRejectedValue(new Error('database down'));
     await exhausted.runner.tick();
     expect(last(exhausted.updates)).toMatchObject({ status: 'failed', error_code: 'processing_failed' });
+  });
+});
+
+describe('CadUploadRunner exporting an assembly\'s parts', () => {
+  /** An assembly of `count` parts (0:2 ...); the engine answers each export with the parts it was asked for, `big` ones too large to keep. */
+  const many = (count: number): AssemblyReport => ({
+    ...report(),
+    assembly: [{ definition: '0:1', name: 'Front', kind: 'assembly', quantity: 1, file: 'gear.step', children: Array.from({ length: count }, (_, i) => (
+      { definition: `0:${i + 2}`, name: `Insert ${i + 2}`, kind: 'part' as const, quantity: 1, file: 'gear.step', children: [] })) }],
+  });
+  const asked = (call: unknown[]): string[] => JSON.parse((call[1] as { _streams: unknown[] })._streams.map(String).join('').match(/\[".*?\]/)![0]) as string[];
+  function engine(data: AssemblyReport, big: string[] = []) {
+    const post = jest.spyOn(cadEngineHttp, 'post').mockImplementation((async (url: string, form: unknown) => {
+      if (!url.endsWith('/assembly/parts')) return { data: asArrived(data) };
+      const parts = asked([url, form]);
+      return { data: zip(parts.map((d) => ({ name: `${d.replace(/:/g, '_')}.step`, data: big.includes(d) ? 'BIG' : `ISO-10303-21; ${d}` }))) };
+    }) as never);
+    const real = heavyWork.expandArchiveInWorker;
+    jest.spyOn(heavyWork, 'expandArchiveInWorker').mockImplementation(async (name, bytes, limits) => {
+      const archive = await real(name, bytes, limits);
+      return archive.ok && archive.entries.some((e) => e.bytes.toString() === 'BIG')
+        ? { ok: false, code: 'archive_entry_too_large', message: '0_3.step expands to more than 50 MB.' } : archive;
+    });
+    return post;
+  }
+  const exports = (post: jest.SpyInstance) => post.mock.calls.filter(([url]) => String(url).endsWith('/assembly/parts')).map(asked);
+
+  it('exports a large assembly\'s parts in batches, each expanded on its own', async () => {
+    const post = engine(many(10));
+    const { runner, updates, files } = setup(row());
+    await runner.tick();
+    expect(exports(post).map((batch) => batch.length)).toEqual([8, 2]);
+    expect(files.uploadFile).toHaveBeenCalledTimes(10);
+    expect(last(updates)).toMatchObject({ status: 'done' });
+    expect((last(updates) as { result: Record<string, unknown> }).result).not.toHaveProperty('withoutModel');
+  });
+
+  it('creates a part whose own file is too large to keep without a model, names it, and imports the rest', async () => {
+    const post = engine(many(3), ['0:3']);
+    const { runner, updates, bomItems, files } = setup(row());
+    await runner.tick();
+    // the refused batch is exported again a part at a time
+    expect(exports(post)).toEqual([['0:2', '0:3', '0:4'], ['0:2'], ['0:3'], ['0:4']]);
+    expect((bomItems.createForUpload.mock.calls as unknown as [Record<string, unknown>][]).map(([d]) => d.name)).toEqual(['Front', 'Insert 2', 'Insert 3', 'Insert 4']);
+    expect((files.uploadFile.mock.calls as unknown as [{ originalname: string }][]).map(([f]) => f.originalname)).toEqual(['Insert_2.step', 'Insert_4.step']);
+    expect(last(updates)).toMatchObject({ status: 'done', result: { withoutModel: [
+      { definition: '0:3', name: 'Insert 3', reason: 'Its own 3D model is too large to keep (over 50 MB), so Insert 3 was created without one.' }] } });
+  });
+
+  it('holds it the same way: the part without a model is not stored, and the approval creates it without one', async () => {
+    engine(many(2), ['0:3']);
+    const held = setup(row({ held: true, bom_id: null, project_id: null }));
+    await held.runner.tick();
+    expect([...held.stored.keys()]).toEqual(['cad-uploads/org/aaaaaa-1/parts/0_2.step']);
+    const saved = last(held.updates) as { status: string; result: Record<string, unknown> };
+    expect(saved).toMatchObject({ status: 'analysed', result: { withoutModel: [{ definition: '0:3', name: 'Insert 3' }] } });
+  });
+
+  it('fails the attempt as before when the engine answers something else it cannot read', async () => {
+    jest.spyOn(cadEngineHttp, 'post').mockImplementation((async (url: string) => ({ data: url.endsWith('/assembly/parts') ? Buffer.from('not a zip') : asArrived(asmReport()) })) as never);
+    const { runner, updates, bomItems } = setup(row());
+    await runner.tick();
+    expect(bomItems.createForUpload).not.toHaveBeenCalled();
+    expect(last(updates)).not.toMatchObject({ status: 'done' });
   });
 });
 

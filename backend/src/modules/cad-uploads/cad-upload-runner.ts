@@ -39,6 +39,13 @@ const CAD_ARCHIVE_LIMITS: ArchiveLimits = { maxEntries: 10_000, maxEntryBytes: M
 /** One created BOM item and the part it is (`definition`, the report's part id; null for an assembly): how a plan's choice per part finds its item. */
 interface PlacedItem { id: string; definition: string | null }
 
+/** How many parts one export call to the engine writes: a large assembly is exported in batches, each expanded under its own limits. */
+const EXPORT_BATCH = 8;
+/** A part whose own STEP file could not be kept: it is created without a 3D model, and the result names it and why. */
+export interface PartWithoutModel { definition: string; name: string; reason: string }
+/** The export answered a file too large to keep (the archive's per-file or whole limit): a verdict on that part, not a failure of the engine. */
+class ExportTooLarge extends Error {}
+
 const partFileName = (definition: string) => `${definition.replace(/:/g, '_')}.step`;
 
 /** The engine's `detail` from an error body, whether it arrived as JSON or as raw bytes (binary responses). */
@@ -232,7 +239,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       await this.removeItems(row.created_item_ids);
       await this.saveCreated(row.id, []);
     }
-    const stored = row.result as { report?: unknown; skipped?: { path: string; reason: string }[] } | null;
+    const stored = row.result as { report?: unknown; skipped?: { path: string; reason: string }[]; withoutModel?: PartWithoutModel[] } | null;
     let report: AssemblyReport;
     try {
       report = withPackRoot(parseAssemblyReport(stored?.report), row.file_name);
@@ -242,7 +249,9 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     const items = planItems(report, row.id.slice(0, 6));
     const partsPrefix = `cad-uploads/${row.organization_id}/${row.id}/parts`;
     const exported = new Map<string, Buffer>();
-    for (const definition of new Set(items.flatMap((i) => (i.definition ? [i.definition] : [])))) {
+    // A part held without a model of its own (too large to keep) is created without one, as the direct import does.
+    const kept = new Set((stored?.withoutModel ?? []).map((part) => part.definition));
+    for (const definition of new Set(items.flatMap((i) => (i.definition && !kept.has(i.definition) ? [i.definition] : [])))) {
       const stored = await this.objects.get(CAD_BUCKET, `${partsPrefix}/${partFileName(definition)}`);
       if (!stored) throw new Error(`could not read the stored part ${definition}: not found`);
       exported.set(definition, stored);
@@ -293,15 +302,16 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     const report = withPackRoot(analysed, row.file_name);
     const items = planItems(report, row.id.slice(0, 6));
     const needsFile = items.filter((i) => i.definition && !i.ownFile).map((i) => i.definition as string);
-    const exported = await this.exportParts(files, [...new Set(needsFile)]);
+    const names = new Map(items.flatMap((i) => (i.definition ? [[i.definition, i.name] as const] : [])));
+    const { exported, withoutModel } = await this.exportParts(files, [...new Set(needsFile)], names);
     if (row.held) {
-      await this.hold(row, analysed, skipped, items, files, exported);
+      await this.hold(row, analysed, skipped, items, files, exported, withoutModel);
       return;
     }
     const placed = await this.createItems(row, items, files, exported);
     const { error } = await this.admin
       .from('cad_uploads')
-      .update({ status: 'done', result: { report, skipped, items: placed }, finished_at: new Date().toISOString() })
+      .update({ status: 'done', result: { report, skipped, items: placed, ...(withoutModel.length > 0 ? { withoutModel } : {}) }, finished_at: new Date().toISOString() })
       .eq('id', row.id);
     if (error) throw new Error(`could not save the result: ${error.message}`);
     await this.dropSource(row);
@@ -322,18 +332,19 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
    * approved, with no second analysis. Until then the chat reads the report (GET /cad-uploads/:id) to reason over its parts.
    */
   private async hold(row: CadUploadRow, report: AssemblyReport, skipped: { path: string; reason: string }[], items: PlannedItem[], files: StepFile[],
-    exported: Map<string, Buffer>): Promise<void> {
+    exported: Map<string, Buffer>, withoutModel: PartWithoutModel[] = []): Promise<void> {
+    const kept = new Set(withoutModel.map((part) => part.definition));
     const bytesOf = new Map(files.map((f) => [f.name, f.bytes]));
     const partsPrefix = `cad-uploads/${row.organization_id}/${row.id}/parts`;
     const stored = new Set<string>();
     for (const item of items) {
-      if (!item.definition || stored.has(item.definition)) continue;
+      if (!item.definition || stored.has(item.definition) || kept.has(item.definition)) continue;
       const bytes = (item.ownFile ? bytesOf.get(item.ownFile) : undefined) ?? exported.get(item.definition);
       if (!bytes) throw new Error(`no bytes for part ${item.definition}`);
       await this.objects.put(CAD_BUCKET, `${partsPrefix}/${partFileName(item.definition)}`, bytes, { upsert: true });
       stored.add(item.definition);
     }
-    const { error } = await this.admin.from('cad_uploads').update({ status: 'analysed', result: { report, skipped } }).eq('id', row.id);
+    const { error } = await this.admin.from('cad_uploads').update({ status: 'analysed', result: { report, skipped, ...(withoutModel.length > 0 ? { withoutModel } : {}) } }).eq('id', row.id);
     if (error) throw new Error(`could not save the analysis: ${error.message}`);
     this.logger.log(`CAD upload ${row.id} read and held for its approval: ${row.file_name}, ${report.parts.length} distinct parts`);
   }
@@ -437,13 +448,50 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** A STEP file of its own for every part that exists only inside an assembly file: definition id -> bytes. */
-  private async exportParts(files: StepFile[], definitions: string[]): Promise<Map<string, Buffer>> {
+  /**
+   * A STEP file of its own for every part that exists only inside an assembly file: definition id -> bytes. The parts are exported in
+   * batches (EXPORT_BATCH), so one large assembly is not one all-or-nothing archive. A batch the archive limits refuse is exported again
+   * a part at a time, and a part whose own file is still too large to keep is left without a model (`withoutModel`, named by the part,
+   * not by the engine's file name): it is created all the same, with its sizes, and the rest of the import goes on. Any other failure
+   * of the engine is the attempt's, and fails it as before.
+   */
+  private async exportParts(files: StepFile[], definitions: string[], names: ReadonlyMap<string, string> = new Map()): Promise<{ exported: Map<string, Buffer>; withoutModel: PartWithoutModel[] }> {
+    const exported = new Map<string, Buffer>();
+    const withoutModel: PartWithoutModel[] = [];
+    const take = async (batch: string[]): Promise<void> => {
+      try {
+        for (const [definition, bytes] of await this.exportBatch(files, batch)) exported.set(definition, bytes);
+      } catch (error) {
+        if (!(error instanceof ExportTooLarge)) throw error;
+        if (batch.length > 1) {
+          for (const one of batch) await take([one]);
+          return;
+        }
+        const [definition] = batch as [string];
+        const name = names.get(definition) ?? definition;
+        withoutModel.push({ definition, name, reason: `Its own 3D model is too large to keep (${error.message}), so ${name} was created without one.` });
+        this.logger.warn(`a part of its own was not kept: ${name} (${definition}): ${error.message}`);
+      }
+    };
+    for (let start = 0; start < definitions.length; start += EXPORT_BATCH) await take(definitions.slice(start, start + EXPORT_BATCH));
+    return { exported, withoutModel };
+  }
+
+  /** One export call for some parts: definition id -> bytes. ExportTooLarge when the answer holds a file over the limits. */
+  private async exportBatch(files: StepFile[], definitions: string[]): Promise<Map<string, Buffer>> {
     const out = new Map<string, Buffer>();
-    if (definitions.length === 0) return out;
     const zipBytes = Buffer.from((await this.callEngine('/assembly/parts', files, { parts: JSON.stringify(definitions) }, true)) as ArrayBuffer);
-    const archive = await this.expand('parts.zip', zipBytes);
-    if (!archive.ok) throw new Error(`cad-engine returned an unreadable parts archive: ${archive.message}`);
+    let archive: ExpandedArchive;
+    try {
+      archive = await expandArchiveInWorker('parts.zip', zipBytes, CAD_ARCHIVE_LIMITS);
+    } catch (error) {
+      if (error instanceof PayloadTooLargeException) throw new ExportTooLarge(error.message);
+      throw error;
+    }
+    if (!archive.ok) {
+      if (archive.code === 'archive_entry_too_large' || archive.code === 'archive_too_large') throw new ExportTooLarge(`over ${Math.round(MAX_CAD_FILE_BYTES / 1024 / 1024)} MB`);
+      throw new Error(`cad-engine returned an unreadable parts archive: ${archive.message}`);
+    }
     const byName = new Map(archive.entries.map((e) => [e.name, e.bytes]));
     for (const definition of definitions) {
       const bytes = byName.get(partFileName(definition));

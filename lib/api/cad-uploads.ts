@@ -32,7 +32,11 @@ export interface CadUpload {
   errorDetail: string | null;
   createdItemIds: string[];
   /** `items` once done: each created BOM item and the part it is (`definition`; null for an assembly). */
-  result: { report: AssemblyReport; skipped: { path: string; reason: string }[]; items?: { id: string; definition: string | null }[] } | null;
+  result: {
+    report: AssemblyReport; skipped: { path: string; reason: string }[]; items?: { id: string; definition: string | null }[];
+    /** Parts created without a 3D model of their own, as their own STEP was too large to keep: each named, with why. */
+    withoutModel?: { definition: string; name: string; reason: string }[];
+  } | null;
   /** Read before it is put in a BOM: analysed, then held at `analysed` until approved (startHeld / approve). */
   held?: boolean;
   approvedAt?: string | null;
