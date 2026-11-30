@@ -12,6 +12,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 import { SpendsAi } from '../../common/throttling/throttlers';
 
+import type { PartFeature } from './part-features';
 import type { StudioEvent } from './studio-turn';
 import type { Response } from 'express';
 
@@ -77,6 +78,25 @@ export class CostStudioChangesController {
   change(@Body() dto: CostChangeDto, @CurrentUser() user: { id: string }, @AccessToken() token: string, @CurrentOrganization() organizationId: string): Promise<CostChangeResult> {
     const { bomItemId, expectedRevision, ...change } = dto;
     return this.changes.change(bomItemId, change, { userId: user.id, organizationId, token }, expectedRevision);
+  }
+}
+
+/**
+ * What of a part can be shown in its 3D model: the features its analysis recognised and its faces by kind of surface, each with the
+ * faces of every occurrence. The panel beside the chat lists them; the chat shows the same ones (the show_features tool).
+ */
+@ApiTags('Cost studio')
+@ApiBearerAuth()
+@OrgRole('viewer')
+@UseGuards(OrganizationContextGuard)
+@Controller({ path: 'cost-studio-features', version: '1' })
+export class CostStudioFeaturesController {
+  constructor(private readonly studio: CostStudioService) {}
+
+  @Get()
+  @ApiOperation({ summary: "A part's recognised features and its faces by kind of surface, with the faces of each occurrence in its 3D model." })
+  async list(@Query('bomItemId', ParseUUIDPipe) bomItemId: string, @CurrentUser() user: { id: string }, @AccessToken() token: string): Promise<{ features: PartFeature[] }> {
+    return { features: await this.studio.features(bomItemId, { userId: user.id, accessToken: token }) };
   }
 }
 

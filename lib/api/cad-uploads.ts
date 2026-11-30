@@ -2,7 +2,7 @@ import { apiClient } from './client';
 
 // The backend's CAD upload API (backend/src/modules/cad-uploads). The result's report follows
 // cad-engine/contract/assembly.schema.json, but the API camel-cases every key, so `quantity_total` arrives as `quantityTotal`.
-export type CadUploadStatus = 'queued' | 'running' | 'done' | 'failed';
+export type CadUploadStatus = 'queued' | 'running' | 'analysed' | 'materializing' | 'done' | 'failed';
 
 export interface AssemblyNode {
   definition: string;
@@ -17,8 +17,22 @@ export interface AssemblyReport {
   status: 'complete' | 'partial';
   inputs: { file: string; status: 'ok' | 'unreadable'; inside: string | null }[];
   assembly: AssemblyNode[];
-  parts: { id: string; name: string; quantityTotal: number }[];
+  /** Each distinct part, measured once: its bounding box in mm and its volume in mm³ when the engine could measure it. */
+  parts: { id: string; name: string; quantityTotal: number; volumeMm3?: number | null; boundingBox?: { length: number; width: number; height: number } | null }[];
   problems: { part: string; code: string }[];
+}
+
+/** A file converted to STEP on the way in (backend cad-uploads/cad-upload-runner.ts ConvertedFile). */
+export interface ConvertedFile {
+  path: string;
+  from: 'parasolid';
+  /** The system that wrote the file, as its header says; empty when it does not say. */
+  writtenBy: string;
+  faces: number | null;
+  /** The largest tolerance of the solid built, and of the source file itself (mm). */
+  maxToleranceMm: number | null;
+  sourceToleranceMm: number | null;
+  filletsApproximated: number;
 }
 
 export interface CadUpload {
@@ -30,7 +44,17 @@ export interface CadUpload {
   errorCode: string | null;
   errorDetail: string | null;
   createdItemIds: string[];
-  result: { report: AssemblyReport; skipped: { path: string; reason: string }[] } | null;
+  /** `items` once done: each created BOM item and the part it is (`definition`; null for an assembly). */
+  result: {
+    report: AssemblyReport; skipped: { path: string; reason: string }[]; items?: { id: string; definition: string | null }[];
+    /** Parts created without a 3D model of their own, as their own STEP was too large to keep: each named, with why. */
+    withoutModel?: { definition: string; name: string; reason: string }[];
+    /** Files that were not STEP and were converted to it (a Parasolid file): each with what the engine says of the solid built. */
+    converted?: ConvertedFile[];
+  } | null;
+  /** Read before it is put in a BOM: analysed, then held at `analysed` until approved (startHeld / approve). */
+  held?: boolean;
+  approvedAt?: string | null;
   /** True when these exact bytes were already uploaded to this BOM and the existing upload is returned. */
   duplicate?: boolean;
 }
@@ -43,6 +67,20 @@ export const cadUploadsApi = {
     form.append('bomId', bomId);
     // Not shorter than the server's real time for a 100 MB body.
     return apiClient.uploadFiles<CadUpload>('/cad-uploads', form, { timeout: 180_000 });
+  },
+  /**
+   * Stores the file and has it read with no BOM yet: its parts, tree, quantities and sizes are in `result.report` once its status is
+   * `analysed`, and nothing is created until `approve` puts it in a BOM. The same file dropped again is the same upload.
+   */
+  startHeld(file: File): Promise<CadUpload> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('held', 'true');
+    return apiClient.uploadFiles<CadUpload>('/cad-uploads', form, { timeout: 180_000 });
+  },
+  /** Puts a held upload in a BOM: its items are created from what its reading stored, with no second analysis. */
+  approve(id: string, bomId: string): Promise<CadUpload> {
+    return apiClient.post<CadUpload>(`/cad-uploads/${id}/approvals`, { bomId });
   },
   get(id: string): Promise<CadUpload> {
     return apiClient.get<CadUpload>(`/cad-uploads/${id}`);

@@ -28,6 +28,7 @@ import { useAuthEnabledWith } from '@/lib/api/hooks/useAuthEnabled';
 import { useBOMItems, type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { projectsApi } from '@/lib/api/projects';
 import { useDebounce } from '@/lib/hooks/useDebounce';
+import { isCommandShortcut } from '@/lib/keyboard/shortcut';
 import { cn } from '@/lib/utils';
 
 import { navGroups } from './AppSidebar';
@@ -78,7 +79,8 @@ export function CommandSearch() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
+      // Not every keydown names a key: the browser's own filling in of a field sends one that does not (lib/keyboard/shortcut.ts).
+      if (isCommandShortcut(e, 'k')) {
         e.preventDefault();
         setOpen((o) => !o);
       }

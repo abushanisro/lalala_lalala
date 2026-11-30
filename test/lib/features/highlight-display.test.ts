@@ -7,6 +7,11 @@ describe('highlightLabel', () => {
     expect(highlightLabel({ feature_type: 'SimpleHole', diameter_mm: 8 })).toBe('Ø8.0mm');
     expect(highlightLabel({ feature_type: 'StraightBend', radius_mm: 2.5 })).toBe('R2.5mm bend');
   });
+  it('shows a highlight that names itself by that name, whatever its type', () => {
+    expect(highlightLabel({ feature_type: 'Shown', label: 'Straight bends R2.0 mm' })).toBe('Straight bends R2.0 mm');
+    expect(highlightLabel({ feature_type: 'SimpleHole', diameter_mm: 8, label: 'Simple holes Ø8.0 mm, through' })).toBe('Simple holes Ø8.0 mm, through');
+    expect(highlightLabel({ feature_type: 'StraightBend', radius_mm: 2.5, label: '' })).toBe('R2.5mm bend');
+  });
   it('shows every other type by its own name, never as a bend', () => {
     for (const type of ['SharpEdge', 'PlanarFace', 'CurvedWall', 'CurvedSurface', 'Void']) {
       expect(highlightLabel({ feature_type: type })).toBe(type);

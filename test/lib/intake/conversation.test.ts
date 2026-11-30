@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { NO_BRIEF, type DrawingReading } from "@/lib/api/drawing-readings";
-import {
-  answeredFromList, applyAnswer, hollowProne, matchChoice, matchesNone, narrative, needKey, nextNeed, quantityFrom, questionFor, sizeFrom, statedAnswer, withBrief, type Lists,
-} from "@/lib/intake/conversation";
+import { answeredFromList, applyAnswer, matchChoice, matchesNone, narrative, NEED_KINDS, needKey, nextNeed, quantityFrom, questionFor, withBrief, type Lists, type Need } from "@/lib/intake/conversation";
 import type { IntakePlan, PlanPart } from "@/lib/intake/plan";
 
 const LISTS: Lists = {
@@ -11,52 +9,60 @@ const LISTS: Lists = {
   grades: ["ABS, General Purpose", "ABS, High Impact", "PC/ABS Blend", "Polypropylene, Homopolymer", "Aluminum, ANSI 6061", "Generic Aluminum, ANSI 6061 (LD30)"],
   locations: ["India", "USA", "Germany"],
 };
-const part = (over: Partial<PlanPart> = {}): PlanPart => ({
+/** A part with only its picture: it has no CAD file, so no 3D model and no cost. */
+const drawn = (over: Partial<PlanPart> = {}): PlanPart => ({
   file: "mirror.png", name: "Car side mirror cover", partNumber: "mirror", quantity: 1, materialRead: null, grade: null, processGroup: null,
   processReason: null, shape: null, holes: [], unsure: [], ...over,
 });
+/** The same part with its own STEP file beside the picture: it is costed from that file. */
+const part = (over: Partial<PlanPart> = {}): PlanPart => drawn({ model: "Mirror cover.step", ...over });
 const plan = (parts: PlanPart[], over: Partial<IntakePlan> = {}): IntakePlan =>
   ({ projectName: "Mirror", bomName: "Parts from drawings", location: "", annualVolume: null, batchSize: null, parts, cadFiles: [], ...over });
 const block = { kind: "block", lengthMm: 250, widthMm: 120, heightMm: 90 } as const;
-const shell = { kind: "shell", lengthMm: 250, widthMm: 120, heightMm: 90, wallMm: 2.5 } as const;
 
 describe("nextNeed", () => {
-  it("asks for a part's process, then its size, then whether it is hollow, then its material, then where it is made, how many a year and for how long", () => {
+  it("asks for the process and the material of a part that has its own CAD file, then where it is made, how many a year and for how long", () => {
     expect(nextNeed(plan([part()]), [])).toEqual({ kind: "process", part: "mirror.png" });
-    expect(nextNeed(plan([part({ processGroup: "Plastic Molding" })]), [])).toEqual({ kind: "size", part: "mirror.png" });
-    expect(nextNeed(plan([part({ processGroup: "Plastic Molding", shape: block })]), [])).toEqual({ kind: "wall", part: "mirror.png" });
-    expect(nextNeed(plan([part({ processGroup: "Plastic Molding", shape: shell })]), [])).toEqual({ kind: "grade", part: "mirror.png" });
-    expect(nextNeed(plan([part({ processGroup: "Plastic Molding", shape: shell, grade: "ABS, General Purpose" })]), [])).toEqual({ kind: "location", part: null });
-    const costable = [part({ processGroup: "Plastic Molding", shape: shell, grade: "ABS, General Purpose" })];
+    expect(nextNeed(plan([part({ processGroup: "Plastic Molding" })]), [])).toEqual({ kind: "grade", part: "mirror.png" });
+    const costable = [part({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })];
+    expect(nextNeed(plan(costable), [])).toEqual({ kind: "location", part: null });
     expect(nextNeed(plan(costable, { location: "India" }), [])).toEqual({ kind: "volume", part: null });
     expect(nextNeed(plan(costable, { location: "India", annualVolume: 10_000 }), [])).toEqual({ kind: "life", part: null });
     expect(nextNeed(plan(costable, { location: "India", annualVolume: 10_000, productionLifeYears: 5 }), [])).toBeNull();
   });
 
+  it("never asks the size or the wall of a part: both are in its CAD file, whatever the drawing states and however it is made", () => {
+    expect(NEED_KINDS).toEqual(["process", "grade", "location", "volume", "life", "ask"]);
+    for (const processGroup of ["Plastic Molding", "Die Casting", "Machining", "Sheet Metal"]) {
+      for (const shape of [null, block]) expect(nextNeed(plan([part({ processGroup, shape })]), [])).toEqual({ kind: "grade", part: "mirror.png" });
+    }
+  });
+
+  it("asks nothing about a part that has only a drawing or a picture: it has no 3D model, so no cost a question could serve", () => {
+    expect(nextNeed(plan([drawn()]), [])).toBeNull();
+    expect(nextNeed(plan([drawn({ shape: block, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), [])).toBeNull();   // not even where it is made
+    // Beside a part that has its CAD file, only that part is asked about.
+    const two = plan([drawn(), part({ file: "bracket.pdf", name: "Bracket", model: "bracket.step" })]);
+    expect(nextNeed(two, [])).toEqual({ kind: "process", part: "bracket.pdf" });
+  });
+
   it("goes on to the production life when the yearly quantity is skipped, and asks neither once the place is skipped: there is then no cost", () => {
-    const costable = [part({ processGroup: "Plastic Molding", shape: shell, grade: "ABS, General Purpose" })];
+    const costable = [part({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })];
     expect(nextNeed(plan(costable, { location: "India" }), ["volume:"])).toEqual({ kind: "life", part: null });
     expect(nextNeed(plan(costable, { location: "India" }), ["volume:", "life:"])).toBeNull();
     expect(nextNeed(plan(costable), ["location:"])).toBeNull();
   });
 
-  it("asks whether a part is hollow only when it is moulded or cast and known as a block, and only once", () => {
-    expect([null, "Machining", "Sheet Metal", "Forging"].map(hollowProne)).toEqual([false, false, false, false]);
-    expect(["Plastic Molding", "Die Casting", "Sand Casting", "Casting Investment", "Roto & Blow Molding"].map(hollowProne)).toEqual([true, true, true, true, true]);
-    expect(nextNeed(plan([part({ processGroup: "Machining", shape: block })]), [])).toEqual({ kind: "grade", part: "mirror.png" });
-    const settled = [needKey({ kind: "wall", part: "mirror.png" })];
-    expect(nextNeed(plan([part({ processGroup: "Die Casting", shape: block })]), settled)).toEqual({ kind: "grade", part: "mirror.png" });   // said to be solid: its other questions go on
-  });
-
   it("asks nothing more about a part the person skipped a question for, and does not ask where when no part can be costed", () => {
-    const skipped = [needKey({ kind: "size", part: "mirror.png" })];
-    expect(nextNeed(plan([part({ processGroup: "Plastic Molding" })]), skipped)).toBeNull();
-    const two = plan([part({ processGroup: "Plastic Molding" }), part({ file: "b.png", name: "Bracket" })]);
+    const skipped = [needKey({ kind: "process", part: "mirror.png" })];
+    expect(nextNeed(plan([part()]), skipped)).toBeNull();
+    const two = plan([part(), part({ file: "b.png", name: "Bracket", model: "b.step" })]);
     expect(nextNeed(two, skipped)).toEqual({ kind: "process", part: "b.png" });
+    expect(nextNeed(plan([part({ processGroup: "Plastic Molding" })]), [needKey({ kind: "grade", part: "mirror.png" })])).toBeNull();
   });
 
   it("does not ask again where the parts are made once that was skipped", () => {
-    const ready = plan([part({ processGroup: "Machining", shape: block, grade: "Aluminum, ANSI 6061" })]);
+    const ready = plan([part({ processGroup: "Machining", grade: "Aluminum, ANSI 6061" })]);
     expect(nextNeed(ready, [needKey({ kind: "location", part: null })])).toBeNull();
   });
 });
@@ -92,7 +98,7 @@ describe("questionFor", () => {
   });
 
   it("asks how many are made a year and for how long with what is suggested for the part first and recommended, else the usual ones with none picked", () => {
-    const job = plan([part({ processGroup: "Plastic Molding", shape: shell, grade: "ABS, General Purpose" })], { location: "India" });
+    const job = plan([part({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })], { location: "India" });
     const usual = questionFor({ kind: "volume", part: null }, job, LISTS);
     expect(usual).toMatchObject({ text: "How many are made in a year?", pick: null, options: [{ value: "1,000" }, { value: "10,000" }, { value: "50,000" }, { value: "100,000" }, { value: "500,000" }] });
     expect(usual.skip).toBe("Skip, and it is costed with no yearly quantity: as a batch of one.");
@@ -116,11 +122,7 @@ describe("questionFor", () => {
     expect(silent.choices).toEqual(LISTS.grades);
   });
 
-  it("asks a size in the person's own words, and the place from the list", () => {
-    const size = questionFor({ kind: "size", part: "mirror.png" }, plan([part({ processGroup: "Plastic Molding" })]), LISTS);
-    expect(size.options).toEqual([]);
-    expect(size.choices).toEqual([]);
-    expect(size.skip).toBe("Skip, and the part is created without a cost.");
+  it("asks the place from the list", () => {
     const where = questionFor({ kind: "location", part: null }, plan([part()]), LISTS);
     expect(where.options.map(o => o.value)).toEqual(["India", "USA", "Germany"]);
     expect(where.skip).toBe("Skip, and the parts are created without a cost.");
@@ -150,31 +152,10 @@ describe("questionFor", () => {
     expect(["injection moulding", "CNC", "  plastic moulding "].map(typed => matchesNone(typed, groups))).toEqual([true, true, true]);
     expect(["plastic", "molding", "Sheet Metal", "", "   "].map(typed => matchesNone(typed, groups))).toEqual([false, false, false, false, false]);
     const sized = plan([part({ processGroup: "Plastic Molding", shape: block })]);
-    const listed = (kind: "process" | "size" | "wall" | "grade" | "location") => answeredFromList(questionFor({ kind, part: kind === "location" ? null : "mirror.png" }, sized, LISTS));
-    expect((["process", "grade", "location", "size", "wall", "volume", "life"] as const).map(listed)).toEqual([true, true, true, false, false, false, false]);
+    const listed = (kind: Need["kind"]) => answeredFromList(questionFor({ kind, part: kind === "process" || kind === "grade" ? "mirror.png" : null }, sized, LISTS));
+    expect((["process", "grade", "location", "volume", "life"] as const).map(listed)).toEqual([true, true, true, false, false]);
   });
 
-  it("asks how thick a moulded part's wall is, offering the usual walls with Solid last, and says a skip costs it as a block", () => {
-    const wall = questionFor({ kind: "wall", part: "mirror.png" }, plan([part({ processGroup: "Plastic Molding", shape: block })]), LISTS);
-    expect(wall.text).toBe("How thick is the wall of Car side mirror cover?");
-    expect(wall.hint).toMatch(/Choose its wall thickness, or type one in mm/);
-    expect(wall.options).toEqual([{ value: "1.5 mm" }, { value: "2 mm" }, { value: "2.5 mm" }, { value: "3 mm" }, { value: "Solid", why: "Not hollow: all of the 250 × 120 × 90 mm is material." }]);   // five at most
-    expect(wall.choices).toEqual(["1.5 mm", "2 mm", "2.5 mm", "3 mm", "4 mm", "Solid"]);
-    expect(wall.pick).toBeNull();
-    expect(wall.skip).toBe("Skip, and it is costed as a solid block.");
-  });
-
-  it("picks the wall the model suggests first, and Solid only when the model itself names it first", () => {
-    const sized = plan([part({ processGroup: "Plastic Molding", shape: block })]);
-    const cover = questionFor({ kind: "wall", part: "mirror.png" }, sized, LISTS, null, [{ choice: "3 mm", why: "A large cover." }, { choice: "9 mm", why: "Not offered." }, { choice: "Solid", why: "" }]);
-    expect(cover.pick).toBe("3 mm");
-    expect(cover.options.map(o => o.value)).toEqual(["3 mm", "1.5 mm", "2 mm", "2.5 mm", "Solid"]);
-    expect(cover.options[0]).toEqual({ value: "3 mm", why: "Suggested. A large cover." });
-    const knob = questionFor({ kind: "wall", part: "mirror.png" }, sized, LISTS, null, [{ choice: "Solid", why: "A knob is a compact body." }, { choice: "4 mm", why: "If moulded hollow." }]);
-    expect(knob.pick).toBe("Solid");
-    expect(knob.options.at(-1)).toEqual({ value: "Solid", why: "Suggested. A knob is a compact body. Not hollow: all of the 250 × 120 × 90 mm is material." });
-    expect(knob.options[0]).toEqual({ value: "4 mm", why: "Suggested. If moulded hollow." });
-  });
 });
 
 describe("matchChoice", () => {
@@ -187,59 +168,24 @@ describe("matchChoice", () => {
   });
 });
 
-describe("sizeFrom", () => {
-  it("reads three numbers as a block, largest first, in millimetres", () => {
-    expect(sizeFrom("120 x 250 x 90", null)).toEqual({ kind: "block", lengthMm: 250, widthMm: 120, heightMm: 90 });
-    expect(sizeFrom("250×120×90 mm", "Plastic Molding")).toEqual(block);
-    expect(sizeFrom("250, 120, 90", null)).toEqual(block);
-    expect(sizeFrom("about 25 cm by 12 cm by 9 cm", null)).toEqual(block);
-    expect(sizeFrom('10" x 5" x 2"', null)).toEqual({ kind: "block", lengthMm: 254, widthMm: 127, heightMm: 50.8 });
-  });
-
-  it("reads a sheet when the process is sheet metal, and a round part from a diameter and a length", () => {
-    expect(sizeFrom("300 x 200 x 2", "Sheet Metal")).toEqual({ kind: "sheet", lengthMm: 300, widthMm: 200, thicknessMm: 2 });
-    expect(sizeFrom("⌀40 x 120", "Machining")).toEqual({ kind: "turned", segments: [{ diameterMm: 40, lengthMm: 120 }], boreDiameterMm: null });
-    expect(sizeFrom("dia 40 length 120", null)).toEqual({ kind: "turned", segments: [{ diameterMm: 40, lengthMm: 120 }], boreDiameterMm: null });
-  });
-
-  it("does not read the word in as inches, and refuses what is not a size", () => {
-    expect(sizeFrom("size in mm: 250 120 90", null)).toEqual(block);
-    for (const typed of ["big", "250 x 120", "0 x 10 x 10", "1 2 3 4", "99999 x 10 x 10"]) expect(sizeFrom(typed, null)).toBeNull();
-  });
-});
-
 describe("applyAnswer", () => {
-  const q = (kind: "process" | "size" | "wall" | "grade" | "location", p: IntakePlan) => questionFor({ kind, part: kind === "location" ? null : "mirror.png" }, p, LISTS);
+  const q = (kind: "process" | "grade" | "location", p: IntakePlan) => questionFor({ kind, part: kind === "location" ? null : "mirror.png" }, p, LISTS);
 
-  it("sets the process (and forgets a grade chosen for another one), the size, the grade and the place", () => {
+  it("sets the process (and forgets a grade chosen for another one), the grade and the place", () => {
     const start = plan([part({ grade: "Aluminum, ANSI 6061" })]);
     const processed = applyAnswer(start, q("process", start), "plastic molding");
     expect(processed).toMatchObject({ said: "Plastic Molding", plan: { parts: [{ processGroup: "Plastic Molding", grade: null }] } });
     if ("error" in processed) throw new Error(processed.error);
-    const sized = applyAnswer(processed.plan, q("size", processed.plan), "250 x 120 x 90");
-    expect(sized).toMatchObject({ said: "Block 250 × 120 × 90 mm", plan: { parts: [{ shape: block }] } });
-    if ("error" in sized) throw new Error(sized.error);
-    const graded = applyAnswer(sized.plan, q("grade", sized.plan), "ABS, High Impact");
-    expect(graded).toMatchObject({ said: "ABS, High Impact", plan: { parts: [{ grade: "ABS, High Impact" }] } });
+    const graded = applyAnswer(processed.plan, q("grade", processed.plan), "ABS, High Impact");
+    expect(graded).toMatchObject({ said: "ABS, High Impact", plan: { parts: [{ grade: "ABS, High Impact", model: "Mirror cover.step" }] } });
     if ("error" in graded) throw new Error(graded.error);
     expect(applyAnswer(graded.plan, q("location", graded.plan), "india")).toMatchObject({ said: "India", plan: { location: "India" } });
   });
 
-  it("makes a block a shell from its wall thickness, keeps it a block when it is solid, and refuses a wall that leaves nothing hollow", () => {
-    const sized = plan([part({ processGroup: "Plastic Molding", shape: block })]);
-    expect(applyAnswer(sized, q("wall", sized), "2.5 mm")).toMatchObject({ said: "Hollow 250 × 120 × 90 mm, 2.5 mm wall", plan: { parts: [{ shape: shell }] } });
-    expect(applyAnswer(sized, q("wall", sized), "solid")).toEqual({ plan: sized, said: "Solid" });
-    // Holes the drawing gave stay with the part, so the cost's note can say they are not in the shell.
-    const holed = plan([part({ processGroup: "Plastic Molding", shape: block, holes: [{ diameterMm: 4, depthMm: null, count: 4, thread: null }] })]);
-    expect(applyAnswer(holed, q("wall", holed), "2.5")).toMatchObject({ plan: { parts: [{ shape: shell, holes: [{ count: 4 }] }] } });
-    expect(applyAnswer(sized, q("wall", sized), "60")).toEqual({ error: "A wall of 60 mm leaves nothing hollow in a part 120 mm wide and 90 mm high." });
-    expect(applyAnswer(sized, q("wall", sized), "thin")).toEqual({ error: "Type the wall thickness in mm, like 2.5, or choose Solid." });
-  });
-
   it("says why an answer cannot be used, and leaves the plan as it was", () => {
     const start = plan([part({ processGroup: "Plastic Molding" })]);
-    expect(applyAnswer(start, q("size", start), "quite big")).toEqual({ error: expect.stringMatching(/does not read as a size/) as string });
     expect(applyAnswer(start, q("grade", start), "unobtainium")).toEqual({ error: 'Nothing here is called "unobtainium".' });
+    expect(applyAnswer(start, q("process", start), "welding")).toEqual({ error: 'Nothing here is called "welding".' });
   });
 });
 
@@ -254,6 +200,11 @@ describe("narrative", () => {
     expect(narrative(reading(), "mirror.png")).toBe("This is Car side mirror cover. The form is a thin moulded cover. It names no material. It gives no overall size.");
   });
 
+  it("says nothing of a 3D model: none is made from what was seen, whatever a reading kept from before still holds", () => {
+    const older = { ...reading({ partName: null, process: { family: "machining", reason: "A plate with a bored boss." }, unsure: ["No size is given."] }), sketch: { solids: [{ what: "boss" }] }, shows: "shaded_picture" } as DrawingReading;
+    expect(narrative(older, "flange.png")).toBe("This is a picture of a part. A plate with a bored boss. It names no material. It gives no overall size. Not clear to me: No size is given.");
+  });
+
   it("gives the material and the size when the drawing has them, and what was not clear", () => {
     const text = narrative(reading({ partNumber: "BRKT-1", material: "AL 6061-T6", process: null, shape: block, unsure: ["The drill depth is not stated."] }), "b.png");
     expect(text).toBe("This is Car side mirror cover (BRKT-1). Material on the drawing: AL 6061-T6. Overall: Block 250 × 120 × 90 mm. Not clear to me: The drill depth is not stated.");
@@ -265,7 +216,7 @@ describe("narrative", () => {
 });
 
 describe("the yearly quantity and the production life", () => {
-  const job = plan([part({ processGroup: "Plastic Molding", shape: shell, grade: "ABS, General Purpose" })], { location: "India" });
+  const job = plan([part({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })], { location: "India" });
   const volume = questionFor({ kind: "volume", part: null }, job, LISTS), life = questionFor({ kind: "life", part: null }, job, LISTS);
 
   it("reads a quantity as people write it", () => {
@@ -289,12 +240,24 @@ describe("the yearly quantity and the production life", () => {
 });
 
 describe("what the person's own words state", () => {
-  const brief = { annualVolume: 50_000, productionLifeYears: 5, location: "India", wallMm: 2, sizeMm: [250, 120, 90] as [number, number, number] };
+  const brief = { annualVolume: 50_000, productionLifeYears: 5, location: "India" };
 
   it("is put into the plan and told, so it is not asked again", () => {
     const stated = withBrief(plan([part()]), brief, LISTS.locations);
     expect(stated.plan).toMatchObject({ location: "India", annualVolume: 50_000, productionLifeYears: 5 });
     expect(stated.taken).toEqual(["made in India", "50,000 a year", "made for 5 years"]);
+  });
+
+  it("takes how the person says the part is made over what the picture suggests, and does not ask the process", () => {
+    const seen = plan([part({ processGroup: "Sand Casting", processReason: "The form is typical of a cast body." })]);
+    const stated = withBrief(seen, { ...NO_BRIEF, process: "machining" }, LISTS.locations, LISTS.groups);
+    expect(stated.plan.parts[0]).toMatchObject({ processGroup: "Machining", processReason: "You wrote how it is made: Machining." });
+    expect(stated.taken).toEqual(["made by Machining"]);
+    expect(nextNeed(withBrief(plan([part({ processGroup: null })]), { ...NO_BRIEF, process: "machining" }, LISTS.locations, LISTS.groups).plan, [])?.kind).not.toBe("process");
+    // A way of making it that the platform has no group for is not taken, and a brief kept from before it was read states none.
+    expect(withBrief(seen, { ...NO_BRIEF, process: "forging" }, LISTS.locations, ["Machining"]).plan).toEqual(seen);
+    const { process: _process, ...old } = NO_BRIEF;
+    expect(withBrief(seen, old, LISTS.locations, LISTS.groups)).toEqual({ plan: seen, taken: [] });
   });
 
   it("leaves the plan as it is when nothing is stated, and takes no place the parts cannot be made in", () => {
@@ -303,11 +266,10 @@ describe("what the person's own words state", () => {
     expect(withBrief(empty, { ...NO_BRIEF, location: "Atlantis" }, LISTS.locations)).toEqual({ plan: empty, taken: [] });
   });
 
-  it("gives a stated size or wall as the answer to that question, and nothing for the other questions", () => {
-    expect(statedAnswer("size", brief)).toBe("250 × 120 × 90 mm");
-    expect(statedAnswer("wall", brief)).toBe("2 mm");
-    expect(statedAnswer("grade", brief)).toBeNull();
-    expect(statedAnswer("size", NO_BRIEF)).toBeNull();
-    expect(statedAnswer("wall", undefined)).toBeNull();
+  it("takes no size and no wall from the words, also from a brief kept from before: neither is part of a plan", () => {
+    const older = { ...brief, wallMm: 2, sizeMm: [250, 120, 90] };
+    const stated = withBrief(plan([part({ shape: block })]), older, LISTS.locations);
+    expect(stated.plan.parts[0]?.shape).toEqual(block);          // what the drawing states stays as it was read
+    expect(stated.taken).toEqual(["made in India", "50,000 a year", "made for 5 years"]);
   });
 });

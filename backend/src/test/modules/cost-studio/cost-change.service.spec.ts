@@ -17,12 +17,17 @@ const row = (id: string, parentId: string | null, kind: CostRow['kind'], name: s
 function world() {
   const state = {
     item: { id: 'I1', annualVolume: 10_000 as number | null, materialGrade: 'ABS, High Impact', materialSource: 'drawing',
+      file3dPath: 'u/p/bom-items/I1/3d/1_cover.stl' as string | null, fileStepPath: 'u/p/bom-items/I1/3d/1_cover.step' as string | null,
       scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, appliedScenario: { revision: 3, status: 'applied' } } as Record<string, unknown> },
     rows: [] as CalculatorFieldOverrideRow[],
     applies: [] as Record<string, unknown>[],
     audits: [] as { action: string; meta?: Record<string, unknown> }[],
     checkpoints: [] as (Checkpoint & { organizationId: string })[],
     failApply: null as Error | null,
+    /** The route the part's operations were written from, and whether a person built it by hand. */
+    route: { routeId: 'im-standard-200t' as string | null, custom: false },
+    /** What was done, in order: the process set, the part analysed, an Apply. */
+    order: [] as string[],
   };
   const table = (): CostTable => {
     const life = Number(state.item.scenarioOverrides['productionLifeYears'] ?? 5), tooling = 27_500 / ((state.item.annualVolume ?? 1) * life);
@@ -38,13 +43,16 @@ function world() {
     findOne: jest.fn((id: string) => (id === 'I1' ? Promise.resolve(structuredClone(state.item)) : Promise.reject(new NotFoundException('no such item')))),
     update: jest.fn((_id: string, patch: Record<string, unknown>) => { Object.assign(state.item, patch); return Promise.resolve(state.item); }),
     patchScenarioOverrides: jest.fn((_id: string, patch: Record<string, unknown>) => {
+      state.order.push(`settings:${Object.keys(patch).join(',')}`);
       for (const [key, value] of Object.entries(patch)) { if (value === null) delete state.item.scenarioOverrides[key]; else state.item.scenarioOverrides[key] = value; }
       return Promise.resolve(state.item);
     }),
   };
   const scenarios = {
-    apply: jest.fn(({ request }: { request: Record<string, unknown> & { scenarioPatch?: Record<string, unknown> } }) => {
+    appliedRoute: jest.fn(() => Promise.resolve({ ...state.route })),
+    apply: jest.fn(({ request }: { request: Record<string, unknown> & { scenarioPatch?: Record<string, unknown>; route?: { mode: string; routeId?: string } } }) => {
       state.applies.push(request);
+      state.order.push('apply');
       if (state.failApply) return Promise.reject(state.failApply);
       const revision = (state.item.scenarioOverrides['appliedScenario'] as { revision: number }).revision;
       if (request['expectedRevision'] !== revision) return Promise.reject(new ConflictException({ code: 'scenario_revision_conflict' }));
@@ -54,6 +62,9 @@ function world() {
         ...(request['productionLifeYears'] !== undefined ? { productionLifeYears: request['productionLifeYears'] } : {}), ...(request.scenarioPatch ?? {}) };
       for (const [key, value] of Object.entries(patch)) { if (value === null) delete state.item.scenarioOverrides[key]; else state.item.scenarioOverrides[key] = value; }
       state.item.scenarioOverrides['appliedScenario'] = { revision: revision + 1, status: 'applied' };
+      // The route the operations are written from: the one asked for by id, or the engine's own for the part's process.
+      if (request.route?.mode === 'route') state.route = { routeId: request.route.routeId ?? null, custom: false };
+      if (request.route?.mode === 'auto') state.route = { routeId: state.item.scenarioOverrides['processGroup'] === 'Machining' ? 'cnc-3axis' : 'im-standard-200t', custom: false };
       return Promise.resolve({ scenario: { revision: revision + 1, status: 'applied' }, warnings: [] });
     }),
   };
@@ -80,8 +91,10 @@ function world() {
   const costTables = { forItem: jest.fn(() => Promise.resolve(table())) };
   const audit = { recordBestEffort: jest.fn((event: { action: string; meta?: Record<string, unknown> }) => { state.audits.push(event); return Promise.resolve(); }) };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockImplementation(() => Promise.resolve(state.rows));
-  const service = new CostChangeService(bomItems as never, scenarios as never, fields as never, costTables as never, store as never, { getUserClient: () => ({}) } as never, audit as never);
-  return { service, state, bomItems, scenarios, fields, store };
+  // The part's analysis as the change sees it: made current for the process the part is made by.
+  const analysis = { analyse: jest.fn(() => { state.order.push('analyse'); return Promise.resolve(); }) };
+  const service = new CostChangeService(bomItems as never, scenarios as never, fields as never, costTables as never, store as never, { getUserClient: () => ({}) } as never, audit as never, analysis as never);
+  return { service, state, bomItems, scenarios, fields, store, analysis };
 }
 
 describe('CostChangeService.change', () => {
@@ -103,6 +116,53 @@ describe('CostChangeService.change', () => {
     expect(result.rows).toEqual([{ id: 'tooling:T1', name: 'Injection mold', kind: 'tooling', before: expect.closeTo(0.55, 9) as number, after: expect.closeTo(27_500 / 350_000, 9) as number }]);
     expect(state.audits).toEqual([{ action: 'cost_studio.change_applied', targetType: 'bom_item', targetId: 'I1', organizationId: 'org-1',
       meta: { checkpointId: 'C1', revision: 4, fields: 'annualVolume, productionLifeYears, cavityCount', reason: 'more parts, for longer' } }]);
+  });
+
+  it('never touches the part\'s 3D model: a change keeps no model files and writes none', async () => {
+    const { service, state, bomItems } = world();
+    await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 20_000 } }, caller);
+    expect(state.checkpoints[0]?.snapshot).not.toHaveProperty('model');
+    expect(state.applies[0]?.['scenarioPatch']).toEqual({});
+    expect(state.item.file3dPath).toBe('u/p/bom-items/I1/3d/1_cover.stl');
+    expect(state.item.fileStepPath).toBe('u/p/bom-items/I1/3d/1_cover.step');
+    expect(bomItems.update.mock.calls.every(([, patch]: [string, Record<string, unknown>]) => !('file3dPath' in patch) && !('fileStepPath' in patch))).toBe(true);
+  });
+
+  it('changes the process: the process is set, the part analysed for it, then one Apply on the route its engine recommends, with the part\'s own grade', async () => {
+    const { service, state, analysis } = world();
+    const result = await service.change('I1', { reason: 'it is machined, not molded', processGroup: 'Machining' }, caller);
+    expect(state.order).toEqual(['settings:processGroup', 'analyse', 'apply']);
+    expect(analysis.analyse).toHaveBeenCalledWith('I1', caller);
+    expect(state.applies[0]).toEqual({ location: 'USA', expectedRevision: 3, route: { mode: 'auto' }, materialGrade: 'ABS, High Impact', scenarioPatch: {} });
+    expect(state.item.scenarioOverrides['processGroup']).toBe('Machining');
+    expect(result.revision).toBe(4);
+    // The checkpoint keeps the process and the route the part had.
+    expect(state.checkpoints[0]?.snapshot).toMatchObject({ scenario: { processGroup: 'Plastic Molding' }, routeId: 'im-standard-200t' });
+    expect(state.audits[0]?.meta).toMatchObject({ fields: 'processGroup' });
+  });
+
+  it('does not analyse again for the process the part already has', async () => {
+    const same = world();
+    await same.service.change('I1', { reason: 'still molded', processGroup: 'Plastic Molding', scenario: { annualVolume: 20_000 } }, caller);
+    expect(same.state.order).toEqual(['apply']);
+    expect(same.state.applies[0]).toMatchObject({ route: { mode: 'keep' } });
+  });
+
+  it('costs the part on the route that was asked for', async () => {
+    const { service, state } = world();
+    await service.change('I1', { reason: 'the large press', routeId: 'im-large-500t' }, caller);
+    expect(state.applies[0]).toEqual({ location: 'USA', expectedRevision: 3, route: { mode: 'route', routeId: 'im-large-500t' }, scenarioPatch: {} });
+    expect(state.checkpoints[0]?.snapshot.routeId).toBe('im-standard-200t');
+    expect(state.audits[0]?.meta).toMatchObject({ fields: 'route' });
+  });
+
+  it('never replaces a route a person built by hand in the Workflow Builder: the change is refused and nothing is written', async () => {
+    const { service, state, scenarios, store } = world();
+    state.route = { routeId: null, custom: true };
+    await expect(service.change('I1', { reason: 'more parts', scenario: { annualVolume: 50_000 } }, caller)).rejects.toMatchObject({ response: { code: 'custom_route' } });
+    expect(scenarios.apply).not.toHaveBeenCalled();
+    expect(store.insert).not.toHaveBeenCalled();
+    expect(state.item.annualVolume).toBe(10_000);
   });
 
   it('sets and clears the part\'s own calculator values with the reason, before the Apply', async () => {
@@ -168,6 +228,33 @@ describe('CostChangeService.restore', () => {
     expect(undone.after.total).toBeCloseTo(undone.after.tooling! + 0.412 + 0.9, 9);
     expect(state.checkpoints[0]?.restoredAt).not.toBeNull();
     expect(state.audits.at(-1)).toMatchObject({ action: 'cost_studio.checkpoint_restored', meta: { checkpointId: 'C1', revision: 5, forced: false } });
+  });
+
+  it('undoing a change of process sets the earlier process, analyses the part for it, and costs it on the route it had', async () => {
+    const { service, state } = world();
+    const made = await service.change('I1', { reason: 'it is machined', processGroup: 'Machining' }, caller);
+    expect(state.route.routeId).toBe('cnc-3axis');
+    state.order.length = 0;
+    await service.restore(made.checkpointId, caller);
+    expect(state.order).toEqual(['settings:processGroup', 'analyse', 'apply']);
+    expect(state.applies.at(-1)).toMatchObject({ route: { mode: 'route', routeId: 'im-standard-200t' }, materialGrade: 'ABS, High Impact' });
+    expect(state.applies.at(-1)?.['scenarioPatch']).not.toHaveProperty('processGroup');       // set before the analysis, not again by the Apply
+    expect(state.item.scenarioOverrides['processGroup']).toBe('Plastic Molding');
+    expect(state.route.routeId).toBe('im-standard-200t');
+  });
+
+  it('undoing a change of route costs the part on the route it had, without analysing it again', async () => {
+    const { service, state, analysis } = world();
+    const made = await service.change('I1', { reason: 'the large press', routeId: 'im-large-500t' }, caller);
+    expect(state.route.routeId).toBe('im-large-500t');
+    await service.restore(made.checkpointId, caller);
+    expect(state.applies.at(-1)).toMatchObject({ route: { mode: 'route', routeId: 'im-standard-200t' } });
+    expect(analysis.analyse).not.toHaveBeenCalled();
+    expect(state.route.routeId).toBe('im-standard-200t');
+    // A change that left the route alone is undone on the route as it is: nothing asks for a route by id.
+    const quantity = await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 20_000 } }, caller);
+    await service.restore(quantity.checkpointId, caller);
+    expect(state.applies.at(-1)).toMatchObject({ route: { mode: 'keep' } });
   });
 
   it('undoes every later change with it, and cannot be done twice', async () => {

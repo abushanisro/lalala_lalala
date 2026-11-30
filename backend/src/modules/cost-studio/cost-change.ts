@@ -28,6 +28,13 @@ export interface CostChange {
   settings?: { key: ChangeSetting; value: SettingValue }[];
   /** null returns a field to its calculator. */
   calculatorInputs?: { calculator: string; field: string; value: number | null }[];
+  /**
+   * The process the part is made by: a process group with a cost model. The part is analysed for it and costed on the route its
+   * engine recommends, unless `routeId` names another.
+   */
+  processGroup?: string;
+  /** One of the routes the part's process offers: the part is costed on it. */
+  routeId?: string;
 }
 
 /** One of the part's own calculator values, as it is kept and written back. */
@@ -41,6 +48,8 @@ export interface CostInputs {
   /** The scenario settings, without the applied state (the Apply owns that). */
   scenario: Record<string, unknown>;
   calculatorValues: KeptCalculatorValue[];
+  /** The engine route the part was costed on; null when none was applied. Absent in a checkpoint made before a route could be changed. */
+  routeId?: string | null;
 }
 
 /** The key of the applied state inside the scenario settings: never kept, never written back. */
@@ -58,9 +67,15 @@ export function appliedRevision(overrides: Record<string, unknown> | null | unde
   return typeof revision === 'number' && Number.isInteger(revision) && revision >= 0 ? revision : 0;
 }
 
-/** True when the change changes nothing: no scenario field, no setting, no calculator value. */
+/** True when the change changes nothing: no scenario field, no setting, no calculator value, no process, no route. */
 export function isEmpty(change: CostChange): boolean {
-  return Object.values(change.scenario ?? {}).every(v => v === undefined) && (change.settings ?? []).length === 0 && (change.calculatorInputs ?? []).length === 0;
+  return Object.values(change.scenario ?? {}).every(v => v === undefined) && (change.settings ?? []).length === 0 && (change.calculatorInputs ?? []).length === 0
+    && change.processGroup === undefined && change.routeId === undefined;
+}
+
+/** True when the route a checkpoint kept is not the route the part is costed on now. */
+export function routeMoved(kept: CostInputs, now: CostInputs): boolean {
+  return kept.routeId !== undefined && kept.routeId !== (now.routeId ?? null);
 }
 
 /** What the change sets, by name, for the audit event: names only, no values. */
@@ -69,6 +84,8 @@ export function changedFields(change: CostChange): string[] {
     ...Object.entries(change.scenario ?? {}).flatMap(([key, value]) => (value === undefined ? [] : [key])),
     ...(change.settings ?? []).map(s => s.key),
     ...(change.calculatorInputs ?? []).map(c => `${c.calculator}.${c.field}`),
+    ...(change.processGroup !== undefined ? ['processGroup'] : []),
+    ...(change.routeId !== undefined ? ['route'] : []),
   ];
 }
 

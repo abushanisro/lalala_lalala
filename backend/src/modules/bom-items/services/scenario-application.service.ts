@@ -11,6 +11,7 @@ import { AUTO_ROUTE_ID } from '../dto/apply-route.dto';
 import type { AppliedScenarioState, ApplyScenarioDto, ScenarioApplicationResult } from '../dto/apply-scenario.dto';
 import { MaterialCostSnapshotService } from './material-cost-snapshot.service';
 import { ToolingCostSnapshotService } from './tooling-cost-snapshot.service';
+import { BomItemCostService } from './bom-item-cost.service';
 import { RouteApplicationService } from './route-application.service';
 
 export interface ScenarioApplicationInput {
@@ -56,6 +57,7 @@ export class ScenarioApplicationService {
     private readonly toolingCosts: ToolingCostSnapshotService,
     private readonly routes: RouteApplicationService,
     private readonly audit: AuditService,
+    private readonly shownCosts: BomItemCostService,
   ) {}
 
   async apply(input: ScenarioApplicationInput): Promise<ScenarioApplicationResult> {
@@ -159,6 +161,15 @@ export class ScenarioApplicationService {
         organizationId,
         meta: { revision: scenario.revision, route: route.routeId ?? route.mode, material: grade ?? null },
       });
+      // 8. What the BOM shows of the part is made current: its stored cost, and the rolled-up cost of every assembly above it.
+      //    Writing the cost records only marks that figure as out of date; left so, the part showed 0.00 in its BOM and every
+      //    total above it (the assembly's, the BOM's, the project's "Actual cost") was withheld until somebody asked for a
+      //    recalculation. The costs themselves stand in the records whatever comes of this, so its failure is a warning.
+      try {
+        await this.shownCosts.refreshUpward(id, userId, token, organizationId);
+      } catch (e: unknown) {
+        warnings.push(`The cost shown in the BOM was not refreshed (${e instanceof Error ? e.message : String(e)}); it is refreshed when the BOM is next recalculated.`);
+      }
       return { scenario, material, tooling, route, machineOverrides, warnings };
     } catch (e: unknown) {
       await this.fail(id, revision, startedAt, e, token);
@@ -202,13 +213,23 @@ export class ScenarioApplicationService {
 
   /** The route id the active process records were written from (`auto_fill_from_route:<id>`), or null. */
   private async currentRouteId(id: string, token: string): Promise<string | undefined> {
+    return (await this.appliedRoute(id, token)).routeId ?? undefined;
+  }
+
+  /**
+   * The route the part's active operations were written from: the id of an engine route (`auto_fill_from_route:<id>`), and whether
+   * they are instead a route a person built in the Workflow Builder (`auto_fill_from_custom_route:`). An Apply that keeps the route
+   * cannot keep a hand-built one: it applies the engine's recommendation in its place, so a caller that must not replace it asks first.
+   */
+  async appliedRoute(id: string, token: string): Promise<{ routeId: string | null; custom: boolean }> {
     const { data, error } = await this.database.getUserClient(token).from('process_cost_records').select('notes').eq('bom_item_id', id).eq('is_active', true);
     if (error) throw new ConflictException(`Could not read the applied route: ${error.message}`);
+    let routeId: string | null = null, custom = false;
     for (const row of (data ?? []) as Array<{ notes: string | null }>) {
-      const m = /^auto_fill_from_route:(.+)$/.exec(row.notes ?? '');
-      if (m) return m[1];
+      routeId ??= /^auto_fill_from_route:(.+)$/.exec(row.notes ?? '')?.[1] ?? null;
+      if ((row.notes ?? '').startsWith('auto_fill_from_custom_route:')) custom = true;
     }
-    return undefined;
+    return { routeId, custom };
   }
 
   /** begin_scenario_application, with its refusals as 409s the caller can act on. */

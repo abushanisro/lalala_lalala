@@ -94,6 +94,19 @@
         ],
         "type": "object"
       },
+      "ApproveCadUploadDto": {
+        "properties": {
+          "bomId": {
+            "description": "The BOM the held upload is put in: one the caller can see",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bomId"
+        ],
+        "type": "object"
+      },
       "AutoFillResponseDto": {
         "properties": {},
         "type": "object"
@@ -1116,8 +1129,16 @@
             "description": "The revision of the applied cost the caller read. When it has moved since, the change is refused (409 scenario_revision_conflict).",
             "type": "number"
           },
+          "processGroup": {
+            "description": "The process the part is made by: a process group with a cost model. The part is analysed for it and costed on the route its engine recommends.",
+            "type": "string"
+          },
           "reason": {
             "description": "Why, in the person's words.",
+            "type": "string"
+          },
+          "routeId": {
+            "description": "One of the routes the part's process offers: the part is costed on it.",
             "type": "string"
           },
           "scenario": {
@@ -5077,6 +5098,50 @@
         ],
         "type": "object"
       },
+      "IntakeChatDto": {
+        "properties": {
+          "chat": {
+            "additionalProperties": true,
+            "description": "The conversation as the New page keeps it: no file contents and no cost.",
+            "type": "object"
+          },
+          "made": {
+            "description": "The page of what the chat made: a part's Manufacturing Intelligence page, else its BOM.",
+            "type": "string"
+          },
+          "named": {
+            "type": "boolean"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "type": "object"
+      },
+      "IntakeChatLabelDto": {
+        "properties": {
+          "made": {
+            "description": "The page of what the chat made: a part's Manufacturing Intelligence page, else its BOM.",
+            "type": "string"
+          },
+          "named": {
+            "type": "boolean"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "InviteMemberDto": {
         "properties": {
           "email": {
@@ -5907,6 +5972,84 @@
           "minusTolerance",
           "method",
           "sampleValues"
+        ],
+        "type": "object"
+      },
+      "ModelPreviewDto": {
+        "properties": {
+          "fileName": {
+            "description": "The mesh's file name, as the person named the model. Present when ready.",
+            "type": "string"
+          },
+          "message": {
+            "description": "Why the model could not be prepared. Present when failed.",
+            "type": "string"
+          },
+          "modelUrl": {
+            "description": "The mesh a browser draws (STL), as a link good for an hour. Present when ready.",
+            "type": "string"
+          },
+          "posterUrl": {
+            "description": "A picture of the model, to show while the mesh downloads. Present when ready and a picture could be drawn.",
+            "type": "string"
+          },
+          "status": {
+            "description": "none: the part has no 3D model that can be drawn. preparing: its mesh is being made, ask again shortly. ready: draw modelUrl. failed: see message.",
+            "enum": [
+              "none",
+              "preparing",
+              "ready",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "ModelViewDto": {
+        "properties": {
+          "file3dPath": {
+            "description": "The file the part shows as its 3D model: the mesh once it is prepared.",
+            "nullable": true,
+            "type": "string"
+          },
+          "fileStepPath": {
+            "description": "The CAD file the analysis reads.",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "description": "The part's picture, as a PNG data URL.",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "file3dPath",
+          "fileStepPath",
+          "thumbnailUrl"
+        ],
+        "type": "object"
+      },
+      "ModelViewsDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelViewDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -8408,6 +8551,25 @@
         ],
         "type": "object"
       },
+      "StudioAboutDto": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "occurrence": {
+            "description": "The occurrence zoomed in on, counted from 0; left out or null for all of them.",
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "StudioMessageDto": {
         "properties": {
           "content": {
@@ -8429,6 +8591,14 @@
       },
       "StudioTurnDto": {
         "properties": {
+          "about": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StudioAboutDto"
+              }
+            ],
+            "description": "What is selected in the part's 3D model: the message is about it."
+          },
           "bomItemId": {
             "type": "string"
           },
@@ -8955,6 +9125,15 @@
             "nullable": true,
             "type": "string"
           },
+          "costCurrencyBasis": {
+            "description": "What the record's money can be trusted as: 'local' or 'converted' when its currency is declared (a tool the cost engines priced), 'legacy_unverified' when it is not (a tool typed in with no currency). Only a declared record is added into the part's total.",
+            "enum": [
+              "legacy_unverified",
+              "converted",
+              "local"
+            ],
+            "type": "string"
+          },
           "createdAt": {
             "description": "Created at",
             "format": "date-time",
@@ -9062,6 +9241,7 @@
           "subProcess",
           "catalogSource",
           "isActive",
+          "costCurrencyBasis",
           "createdAt",
           "updatedAt"
         ],
@@ -15292,6 +15472,78 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/model-preview": {
+      "get": {
+        "operationId": "ModelPreviewsController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPreviewDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Where the part's 3D model stands for viewing, with the mesh and poster links once it is ready.",
+        "tags": [
+          "Model previews"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/model-preview/retries": {
+      "post": {
+        "operationId": "ModelPreviewsController_retry_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPreviewDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Try again to prepare a model that could not be prepared. A model that is ready or being prepared is left as it is.",
+        "tags": [
+          "Model previews"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/nre": {
       "get": {
         "operationId": "BOMItemsController_getNre_v1",
@@ -16030,38 +16282,6 @@
         ]
       }
     },
-    "/api/v1/bom-items/{id}/step-conversions": {
-      "post": {
-        "operationId": "BOMItemsController_convertStepFile_v1",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "STEP file converted successfully"
-          },
-          "400": {
-            "description": "No STEP file found or CAD engine unavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Manually convert STEP file to STL for 3D viewing",
-        "tags": [
-          "BOM Items"
-        ]
-      }
-    },
     "/api/v1/bom-items/{id}/thumbnail": {
       "patch": {
         "operationId": "BOMItemsController_updateThumbnail_v1",
@@ -16505,6 +16725,32 @@
         ]
       }
     },
+    "/api/v1/cad-previews": {
+      "post": {
+        "operationId": "CadPreviewsController_preview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The mesh, model/stl"
+          },
+          "415": {
+            "description": "Not a STEP file"
+          },
+          "422": {
+            "description": "The CAD engine could not read the file"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The 3D mesh (binary STL) of a STEP file, to preview it before anything is created. Nothing is stored.",
+        "tags": [
+          "CAD previews"
+        ]
+      }
+    },
     "/api/v1/cad-uploads": {
       "post": {
         "operationId": "CadUploadsController_create_v1",
@@ -16519,7 +16765,7 @@
             "bearer": []
           }
         ],
-        "summary": "Upload a .zip of STEP files, or one STEP file; it is processed in the background",
+        "summary": "Upload a .zip of STEP and Parasolid files, or one STEP or Parasolid (.x_t / .x_b) file; it is processed in the background",
         "tags": [
           "CAD uploads"
         ]
@@ -16549,6 +16795,45 @@
           }
         ],
         "summary": "Status of an upload: queued, running, done (with the result) or failed (with a code)",
+        "tags": [
+          "CAD uploads"
+        ]
+      }
+    },
+    "/api/v1/cad-uploads/{id}/approvals": {
+      "post": {
+        "operationId": "CadUploadsController_approve_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveCadUploadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "409": {
+            "description": "upload_already_approved, upload_failed or upload_already_in_bom"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Put a held upload in a BOM: its parts are created from its reading, with no second analysis",
         "tags": [
           "CAD uploads"
         ]
@@ -18000,6 +18285,35 @@
         ]
       }
     },
+    "/api/v1/cost-studio-features": {
+      "get": {
+        "operationId": "CostStudioFeaturesController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "bomItemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A part's recognised features and its faces by kind of surface, with the faces of each occurrence in its 3D model.",
+        "tags": [
+          "Cost studio"
+        ]
+      }
+    },
     "/api/v1/cost-studio-turns": {
       "post": {
         "operationId": "CostStudioTurnsController_turn_v1",
@@ -18064,26 +18378,6 @@
           }
         ],
         "summary": "Read one drawing (PNG, JPEG, WebP, GIF or PDF): part, material, overall shape, holes, tolerances, and what could not be read.",
-        "tags": [
-          "Drawing readings"
-        ]
-      }
-    },
-    "/api/v1/drawing-solids": {
-      "post": {
-        "operationId": "DrawingSolidsController_build_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Build a solid (STEP) from a drawing reading's overall form, how its outside looks and its holes, to upload as the part's 3D model.",
         "tags": [
           "Drawing readings"
         ]
@@ -18325,9 +18619,159 @@
             "bearer": []
           }
         ],
-        "summary": "Read what a cost needs out of the person's own words: yearly quantity, production life, place, wall and size, each only when stated.",
+        "summary": "Read what a cost needs out of the person's own words: yearly quantity, production life, place and how the part is made, each only when stated.",
         "tags": [
           "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/intake-chats": {
+      "get": {
+        "operationId": "IntakeChatsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's own chats of the New page, the pinned first, then the newest (at most 200).",
+        "tags": [
+          "Intake chats"
+        ]
+      }
+    },
+    "/api/v1/intake-chats/{id}": {
+      "delete": {
+        "operationId": "IntakeChatsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a chat.",
+        "tags": [
+          "Intake chats"
+        ]
+      },
+      "get": {
+        "operationId": "IntakeChatsController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "intake_chat_not_found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One of the caller's chats, with its conversation.",
+        "tags": [
+          "Intake chats"
+        ]
+      },
+      "patch": {
+        "operationId": "IntakeChatsController_label_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntakeChatLabelDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "404": {
+            "description": "intake_chat_not_found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change how a chat is listed: its title, whether it is pinned, the page of what it made.",
+        "tags": [
+          "Intake chats"
+        ]
+      },
+      "put": {
+        "operationId": "IntakeChatsController_keep_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntakeChatDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Keep a chat as it now is (written when new, else changed).",
+        "tags": [
+          "Intake chats"
         ]
       }
     },
@@ -18346,6 +18790,26 @@
           }
         ],
         "summary": "Pick from a list of choices: up to three likely material grades for a part (\"material\"), or the one a typed answer means (\"answer\"). No cost figures; nothing is created.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/intake-plans": {
+      "post": {
+        "operationId": "IntakePlansController_turn_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One turn of the intake planner: lookups and web research, then a question with reasoned answers or a written plan (event stream). `state` is the JSON state of the plan; `file` the drawing or picture, when there is one.",
         "tags": [
           "Drawing readings"
         ]
@@ -19317,6 +19781,41 @@
         "summary": "Get full machine_library reference detail for an MHR record (read-only)",
         "tags": [
           "MHR"
+        ]
+      }
+    },
+    "/api/v1/model-views": {
+      "get": {
+        "operationId": "ModelViewsController_list_v1",
+        "parameters": [
+          {
+            "description": "The ids of the parts, separated by commas (at most 100).",
+            "in": "query",
+            "name": "itemIds",
+            "required": true,
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelViewsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The shown model file and the picture of up to 100 parts, for the rows of a list whose model is being prepared.",
+        "tags": [
+          "Model previews"
         ]
       }
     },

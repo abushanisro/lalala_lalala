@@ -936,6 +936,38 @@ export class ProcessesService {
   // ============================================================================
 
   /**
+   * The processes each process group holds, as the catalogue lists them: group -> its distinct processes, in the catalogue's order.
+   * These are what the cost engines can cost a part by ("Plastic Molding" holds Injection Molding, Reaction Injection Molding and
+   * the rest). The New page's planner is told them: knowing the groups by name only, it could not say which costed process is
+   * nearest to one the platform does not have under that name.
+   */
+  async processesByGroup(accessToken: string): Promise<Map<string, string[]>> {
+    const client = this.databaseService.getClient(accessToken);
+    const held = new Map<string, string[]>();
+    const PAGE = 1000;
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await client
+        .from('process_calculator_mappings')
+        .select('process_group, process_route')
+        .eq('is_active', true)
+        .order('process_group', { ascending: true })
+        .order('display_order', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error) throw new Error(`The process catalogue could not be read: ${error.message}`);
+      for (const row of (data ?? []) as { process_group: string | null; process_route: string | null }[]) {
+        const group = row.process_group?.trim(), process = row.process_route?.trim();
+        if (!group || !process) continue;
+        const processes = held.get(group) ?? [];
+        if (!processes.includes(process)) processes.push(process);
+        held.set(group, processes);
+      }
+      if (!data || data.length < PAGE) break;
+    }
+    return held;
+  }
+
+  /**
    * Get all process calculator mappings with optional filters
    */
   async getProcessCalculatorMappings(

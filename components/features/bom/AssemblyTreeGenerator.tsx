@@ -7,14 +7,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, Box, CheckCircle2, ChevronDown, ChevronRight, Layers, Loader2, RefreshCw, UploadCloud, X, XCircle } from '@/components/ui/icons';
 import { useCadUpload, useStartCadUpload } from '@/lib/api/hooks/useCadUploads';
-import { describeFailure, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
+import { describeFailure, isReadUpload, rejectedFileMessage, summarize, UPLOAD_CARD_ACCEPT, visibleRows } from '@/lib/cad-uploads/upload-view';
 import { cn } from '@/lib/utils';
 
 // The one upload limit (MAX_UPLOAD_MB in the env file: the backend and the engine read the same value). Written as a literal
 // process.env reference so Next.js compiles it into the bundle; 50 matches the backend's MAX_UPLOAD_MB default.
 const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB) || 50;
 const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
-const ACCEPT = { 'application/zip': ['.zip'], 'application/octet-stream': ['.step', '.stp'], 'application/step': ['.step', '.stp'] };
 
 interface AssemblyTreeGeneratorProps {
   className?: string;
@@ -50,14 +49,17 @@ export function AssemblyTreeGenerator({ className, bomId, onUploaded }: Assembly
   };
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    accept: ACCEPT,
+    accept: UPLOAD_CARD_ACCEPT,
     maxSize: MAX_FILE_SIZE_BYTES,
     multiple: true,
     disabled: !bomId,
     onDrop: (files) => {
       // The same file dropped twice is one upload (the server also treats identical bytes as one).
-      const fresh = files.filter((f) => !entries.some((e) => e.key === fileKey(f))).map((file) => ({ key: fileKey(file), file, uploadId: null, error: null, refused: false }));
-      setEntries((prev) => [...prev, ...fresh]);
+      const unseen = files.filter((f) => !entries.some((e) => e.key === fileKey(f)));
+      // A native CAD file or an archive that is not a zip can be chosen, so it is not greyed out without a word: it is refused here, with why.
+      const fresh = unseen.filter((f) => isReadUpload(f.name)).map((file) => ({ key: fileKey(file), file, uploadId: null, error: null, refused: false }));
+      const refused = unseen.filter((f) => !isReadUpload(f.name)).map((file) => ({ key: fileKey(file), file, uploadId: null, error: rejectedFileMessage(file, MAX_UPLOAD_MB), refused: true }));
+      setEntries((prev) => [...prev, ...fresh, ...refused]);
       fresh.forEach(send);
     },
     onDropRejected: (rejections) => {
@@ -81,10 +83,10 @@ export function AssemblyTreeGenerator({ className, bomId, onUploaded }: Assembly
         <input {...getInputProps()} />
         <UploadCloud className={cn('h-9 w-9', isDragActive ? 'text-primary' : 'text-muted-foreground')} />
         <div className="text-center">
-          <p className="text-sm font-medium">{isDragActive ? 'Release to upload' : 'Drop a .zip of STEP files, or STEP files'}</p>
-          <p className="text-xs text-muted-foreground mt-0.5">A zip or an assembly becomes a BOM with quantities. Native CAD: export as STEP (AP242) first.</p>
+          <p className="text-sm font-medium">{isDragActive ? 'Release to upload' : 'Drop a .zip of STEP or Parasolid files, or the files themselves'}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">A zip or an assembly becomes a BOM with quantities. Parasolid (.x_t, .x_b) is converted; other native CAD: export as STEP (AP242) first.</p>
         </div>
-        <p className="text-[11px] text-muted-foreground/60">.zip · .step · .stp · up to {MAX_UPLOAD_MB} MB</p>
+        <p className="text-[11px] text-muted-foreground/60">.zip · .step · .stp · .x_t · .x_b · up to {MAX_UPLOAD_MB} MB</p>
       </div>
 
       {entries.map((entry) => (

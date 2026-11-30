@@ -1,7 +1,8 @@
 'use client';
 
+import { useVirtualizer } from '@tanstack/react-virtual';
 import dynamic from 'next/dynamic';
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import { flushSync } from 'react-dom';
 
 const BOMItemThumbnail = dynamic(
@@ -34,11 +35,11 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { useStarredBOMItems, useToggleBOMItemStar } from '@/lib/api/hooks/useBOMItemStars';
 import { useBOMItems, deleteBOMItem, updateBOMItem, updateBOMItemsSortOrder, type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { dropIntent, type DropIntent } from '@/lib/bom/drop-intent';
+import { BOM_TOTAL_CURRENCY, moneyOf, shownCostOf } from '@/lib/bom/item-cost';
 import { modelPartsOf } from '@/lib/bom/model-parts';
 import { rowFacts } from '@/lib/bom/row-summary';
 import { deletionOrder, namesInWords, selectionState, toggleAll, toggleOne } from '@/lib/bom/selection';
 import { filterTree, highlightParts, matchesQuery, visibleTreeRows } from '@/lib/bom/tree-rows';
-import { formatProjectMoney } from '@/lib/costing/project-costs';
 
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -57,6 +58,20 @@ interface BOMItemsFlatProps {
   totalCost?: number;
   /** The page's own buttons (add an item), shown at the right of the list's toolbar, as Gmail keeps its actions above the list. */
   toolbarActions?: React.ReactNode;
+}
+
+/** From how many open rows the list draws only those on screen (see `windowed` in the component). */
+const WINDOW_FROM = 200;
+/** A row's height before it is measured: one line of name and details. Rows that wrap are measured as they are drawn. */
+const ROW_ESTIMATE_PX = 56;
+
+/** The nearest element above that scrolls up and down, or null when the page itself does. */
+function scrollParentOf(node: HTMLElement): HTMLElement | null {
+  for (let at = node.parentElement; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && at.scrollHeight > at.clientHeight) return at;
+  }
+  return null;
 }
 
 interface TreeNode extends BOMItem {
@@ -117,25 +132,25 @@ function getDefaultBomLevel(itemType: string): string {
 /**
  * Each item type's colour: assembly green, sub-assembly blue, child part yellow. The row's left bar, its tree lines (an assembly's lines down
  * to its sub-assemblies are green, a sub-assembly's down to its parts blue), a faint tint on the parent rows, the type's name (coloured text,
- * no box; a shade darker in light mode, so it reads on white), the icon of a part with no file, and the legend's dot. Static class names: Tailwind
+ * no box; a shade darker in light mode, so it reads on white), and the icon of a part with no file. Static class names: Tailwind
  * cannot build them at runtime.
  */
 interface TypeStyle {
   label: string; Icon: React.ComponentType<{ className?: string }>;
-  accent: string; line: string; tint: string; badge: string; icon: string; dot: string;
+  accent: string; line: string; tint: string; badge: string; icon: string;
 }
 const TYPE_STYLE: Record<string, TypeStyle> = {
   assembly: {
     label: 'Assembly', Icon: Layers, accent: 'border-l-4 border-l-emerald-500', line: 'border-emerald-500', tint: 'bg-emerald-500/[0.04]',
-    badge: 'text-emerald-700 dark:text-emerald-400', icon: 'text-emerald-600 dark:text-emerald-400', dot: 'bg-emerald-500',
+    badge: 'text-emerald-700 dark:text-emerald-400', icon: 'text-emerald-600 dark:text-emerald-400',
   },
   sub_assembly: {
     label: 'Sub-Assembly', Icon: Layers3, accent: 'border-l-4 border-l-blue-500', line: 'border-blue-500', tint: 'bg-blue-500/[0.04]',
-    badge: 'text-blue-700 dark:text-blue-400', icon: 'text-blue-600 dark:text-blue-400', dot: 'bg-blue-500',
+    badge: 'text-blue-700 dark:text-blue-400', icon: 'text-blue-600 dark:text-blue-400',
   },
   child_part: {
     label: 'Child Part', Icon: Box, accent: 'border-l-4 border-l-yellow-400', line: 'border-yellow-400', tint: '',
-    badge: 'text-yellow-800 dark:text-yellow-300', icon: 'text-yellow-600 dark:text-yellow-400', dot: 'bg-yellow-400',
+    badge: 'text-yellow-800 dark:text-yellow-300', icon: 'text-yellow-600 dark:text-yellow-400',
   },
 };
 const LEGEND_TYPES = ['assembly', 'sub_assembly', 'child_part'] as const;
@@ -147,7 +162,7 @@ const SELECT_ALL_BOX = `${SELECT_BOX} relative data-[state=indeterminate]:[&_svg
 function typeStyleOf(type: string): TypeStyle {
   return TYPE_STYLE[type] ?? {
     label: type, Icon: Package, accent: 'border-l-4 border-l-border', line: 'border-border', tint: '',
-    badge: 'text-muted-foreground', icon: 'text-muted-foreground', dot: 'bg-muted-foreground',
+    badge: 'text-muted-foreground', icon: 'text-muted-foreground',
   };
 }
 
@@ -178,27 +193,9 @@ function getErrorMessage(error: unknown): string {
 // Component
 // ---------------------------------------------------------------------------
 
-/** The cost a row shows, with its currency: the item's latest computed cost (in its snapshot's currency), else its bought price (no currency is stored for it). */
-const costOf = (item: { computedCost?: number; computedCostCurrency?: string; unitCost?: number }): { amount: number | undefined; currency: string | undefined } =>
-  item.computedCost !== undefined && item.computedCost > 0
-    ? { amount: item.computedCost, currency: item.computedCostCurrency }
-    : { amount: item.unitCost, currency: undefined };
-
-/** The BOM total is reported in USD whatever its items' currencies (the backend's rollup reporting currency). */
-const BOM_TOTAL_CURRENCY = 'USD';
-
-/** An amount with its currency's symbol ("$2,623.89", "₹5,644.44"); without a known currency, the bare number. */
-const money = (amount: number | undefined, currency?: string): string | undefined => {
-  if (amount === undefined) return undefined;
-  if (currency) {
-    try {
-      return formatProjectMoney(amount, currency);
-    } catch {
-      return `${currency} ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    }
-  }
-  return amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-};
+// What a row shows as its cost, and how an amount is written: shared with the tree view (lib/bom/item-cost.ts).
+const costOf = shownCostOf;
+const money = moneyOf;
 
 export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, totalCost, toolbarActions }: BOMItemsFlatProps) {
   const { data, isLoading, refetch } = useBOMItems(bomId);
@@ -261,7 +258,10 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       items.length,
-      items.map(i => `${i.id}-${i.parentItemId}-${i.itemType}-${i.bomLevel}-${i.updatedAt}-${i.createdAt}-${i.sortOrder}`).join(','),
+      // What a row shows that changes while the item itself does not (its `updatedAt` stays): its cost, recomputed from its cost
+      // records; and its 3D model and picture, prepared in the background after it was stored. Left out, a part costed a moment
+      // ago stayed at 0.00 and a model made ready stayed a grey box until the page was loaded again.
+      items.map(i => `${i.id}-${i.parentItemId}-${i.itemType}-${i.bomLevel}-${i.updatedAt}-${i.createdAt}-${i.sortOrder}-${i.computedCost ?? ''}-${i.computedCostCurrency ?? ''}-${i.file3dPath ?? ''}-${i.thumbnailUrl?.length ?? 0}`).join(','),
       buildTree,
     ],
   );
@@ -499,7 +499,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
    * One row of the tree. `guides`: for each ancestor level below the root, whether its line continues past this row (that ancestor has
    * more children below); `isLast`: this row is the last of its parent's children, so its connector ends here (└) instead of going on (├).
    */
-  const renderRow = (item: TreeNode, depth: number, guides: boolean[] = [], isLast = true, path: TreeNode[] = []): React.ReactElement => {
+  const renderRow = (item: TreeNode, depth: number, guides: boolean[] = [], isLast = true, path: TreeNode[] = [],
+    windowAt?: { index: number; measure: (row: HTMLTableRowElement | null) => void }): React.ReactElement => {
     const hasChildren    = item.children.length > 0;
     const isExpanded     = expandedItems.has(item.id);
     const isDraggedOver  = dragOverItem === item.id;
@@ -526,6 +527,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     return (
       <tr
         key={item.id}
+        ref={windowAt?.measure}
+        data-index={windowAt?.index}
         aria-level={depth + 1}
         aria-expanded={hasChildren ? isExpanded : undefined}
         aria-selected={isSelected}
@@ -556,7 +559,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
         ].join(' ')}
       >
         <td className={`p-0 ${style.accent}`}>
-          <div className="flex h-14 min-w-0 items-stretch pr-2">
+          {/* At least one line high, and as high as the whole name needs where it wraps (the BOM beside the chat): it never runs into the next row. */}
+          <div className="flex min-h-14 min-w-0 items-stretch pr-2">
             {/* Drag handle: the whole row is draggable; the grip shows where to take it. */}
             <span className="flex w-6 shrink-0 items-center justify-center">
               <GripVertical
@@ -604,7 +608,7 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
                 <span className={`absolute left-1/2 top-1/2 w-2.5 border-t-2 ${style.line}`} />
               </span>
             )}
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2 py-1">
               {/* Expand / collapse, with the line down to the first child when open. */}
               <span className="relative flex w-5 shrink-0 items-center justify-center self-stretch">
                 {hasChildren ? (
@@ -635,8 +639,9 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
                 </span>
               )}
               <div className="min-w-0">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-[13px] font-medium leading-5 text-foreground" title={item.name}>{marked(item.name)}</span>
+                {/* The whole name, wrapping onto a second line where the column is narrow (the BOM beside the chat): never cut short. */}
+                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+                  <span className="min-w-0 break-words text-[13px] font-medium leading-5 text-foreground" title={item.name}>{marked(item.name)}</span>
                   {getItemTypeBadge(item.itemType)}
                   {hasChildren && (
                     <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
@@ -720,13 +725,61 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     );
   };
 
-  // The rows currently visible, with the tree each draws (lib/bom/tree-rows.ts).
-  const visibleRows = (nodes: TreeNode[], expanded: ReadonlySet<string>): React.ReactElement[] =>
-    visibleTreeRows(nodes, expanded).map((r) => renderRow(r.node, r.depth, r.guides, r.isLast, r.path));
   const rowsTree     = filtered ? filtered.nodes : treeData;
   const rowsExpanded = filtered ? new Set([...expandedItems, ...filtered.expand]) : expandedItems;
-  const shownIds     = visibleTreeRows(rowsTree, rowsExpanded).map(r => r.node.id);
+  // The rows currently visible, with the tree each draws (lib/bom/tree-rows.ts).
+  const treeRows     = visibleTreeRows(rowsTree, rowsExpanded);
+  const shownIds     = treeRows.map(r => r.node.id);
   const allState     = selectionState(shownIds, selected);
+
+  // A large BOM (an imported assembly of hundreds of parts) draws only the rows on screen and a little around them: every row is some
+  // 80 elements, so 2,000 open rows were 167,000 on the page. Spacer rows above and below keep the list's full height, so the page's
+  // own scroll (the list has none of its own) and its scrollbar stay true. A smaller BOM draws every row, as before.
+  const large = treeRows.length > WINDOW_FROM;
+  const listRef = useRef<HTMLDivElement>(null);
+  const [scrollParent, setScrollParent] = useState<HTMLElement | null>(null);
+  // Only inside a panel that scrolls (the app's main area): where the whole window scrolls instead, every row is drawn, as before.
+  const windowed = large && scrollParent !== null;
+  const [listTop, setListTop] = useState(0);
+  useLayoutEffect(() => {
+    if (!large || !listRef.current) return;
+    const parent = scrollParentOf(listRef.current);
+    setScrollParent(parent);
+    // Where the list starts within what scrolls: rows are placed from there.
+    const place = () => {
+      if (!listRef.current) return;
+      if (!parent) return;
+      const top = listRef.current.getBoundingClientRect().top - parent.getBoundingClientRect().top + parent.scrollTop;
+      setListTop(was => (Math.abs(was - top) > 0.5 ? top : was));
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    if (parent) watch.observe(parent);
+    return () => { watch.disconnect(); };
+  }, [large]);
+  const rowWindow = useVirtualizer({
+    count: treeRows.length,
+    enabled: windowed,
+    getScrollElement: () => scrollParent,
+    estimateSize: () => ROW_ESTIMATE_PX,
+    overscan: 12,
+    scrollMargin: listTop,
+    getItemKey: index => treeRows[index]?.node.id ?? index,
+  });
+  const visibleRows = (): React.ReactNode[] => {
+    if (!windowed) return treeRows.map(r => renderRow(r.node, r.depth, r.guides, r.isLast, r.path));
+    const shown = rowWindow.getVirtualItems();
+    const before = (shown[0]?.start ?? listTop) - listTop;
+    const after = rowWindow.getTotalSize() - ((shown.at(-1)?.end ?? listTop) - listTop);
+    return [
+      before > 0 ? <tr key="window-before" aria-hidden style={{ height: before }} /> : null,
+      ...shown.flatMap(v => {
+        const r = treeRows[v.index];
+        return r ? [renderRow(r.node, r.depth, r.guides, r.isLast, r.path, { index: v.index, measure: rowWindow.measureElement })] : [];
+      }),
+      after > 0 ? <tr key="window-after" aria-hidden style={{ height: after }} /> : null,
+    ];
+  };
 
   // -------------------------------------------------------------------------
   // Loading / empty states
@@ -909,6 +962,7 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
         subject and date, so the list always fits the page's width (no sideways scroll); only a phone-narrow screen scrolls it sideways.
       */}
       <div
+        ref={listRef}
         className="overflow-x-auto"
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOverItem(null); }}
       >
@@ -927,7 +981,7 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
             </tr>
           </thead>
           <tbody>
-            {visibleRows(rowsTree, rowsExpanded)}
+            {visibleRows()}
             {filtered?.matches.size === 0 && (
               <tr>
                 <td colSpan={3} className="px-3 py-6 text-center text-xs text-muted-foreground">
@@ -956,25 +1010,21 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
               </>
             )}
           </tbody>
-          {/* The total under the costs; the item types, as the rows colour them, with how many of each. */}
+          {/* Under the list: how many items of each type at the left; at the right, under the costs, the total beside its own name. */}
           <tfoot>
             <tr>
-              <td colSpan={2} className="border-t py-2.5 pl-3 pr-3 text-xs">
+              <td colSpan={2} className="border-t py-2.5 pl-3 pr-3 text-xs text-muted-foreground">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span className="font-medium">
-                    Total cost <span className="font-normal text-muted-foreground">· {items.length} {items.length === 1 ? 'item' : 'items'}</span>
-                  </span>
+                  <span className="font-medium text-foreground">{items.length} {items.length === 1 ? 'item' : 'items'}</span>
                   {LEGEND_TYPES.map((t) => (
-                    <span key={t} className="inline-flex items-center gap-1.5 text-muted-foreground">
-                      <span className={`h-2 w-2 rounded-full ${typeStyleOf(t).dot}`} aria-hidden="true" />
-                      {typeStyleOf(t).label}
-                      <span className="tabular-nums text-muted-foreground/70">{items.filter((i) => i.itemType === t).length}</span>
+                    <span key={t}>
+                      {typeStyleOf(t).label} <span className="tabular-nums text-foreground">{items.filter((i) => i.itemType === t).length}</span>
                     </span>
                   ))}
                 </div>
               </td>
-              <td className="whitespace-nowrap border-t py-2.5 pl-2 pr-4 text-right text-xs font-semibold tabular-nums">
-                {totalLabel}
+              <td className="whitespace-nowrap border-t py-2.5 pl-2 pr-4 text-right text-xs tabular-nums">
+                <span className="text-muted-foreground">Total cost</span> <span className="ml-1 text-sm font-semibold text-foreground">{totalLabel}</span>
               </td>
             </tr>
           </tfoot>

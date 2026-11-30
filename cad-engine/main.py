@@ -36,7 +36,7 @@ import uvicorn
 
 from shared.config import AppConfig
 from shared.services import StepReader, ShapeMesher, StlWriter, ConversionService
-from shared.validators import FileValidator
+from shared.validators import CONVERTIBLE_EXTENSIONS, FileValidator
 from shared.analysis_gate import AnalysisGate
 from shared.assembly_report import build_report, export_parts
 from shared.part_analysis import ComponentFeatureCache, analyze_part
@@ -51,6 +51,7 @@ from shared.exceptions import (
 from shared import telemetry
 from shared.error_reporting import report_failure
 from shared import sldprt_converter
+from parasolid.convert import PARASOLID_EXTENSIONS, ParasolidRefused, ParasolidUnavailable, convert_to_step, looks_like_parasolid
 from shared.drawing_analyzer import router as drawing_router
 from pcb.extraction.board import ExtractionError, extract_board
 from pcb.extraction.render import render_board
@@ -235,10 +236,13 @@ def cleanup_files(*file_paths):
             logger.warning(f"Cleanup error for {file_path}: {str(e)}")
 
 
-def read_checked_upload(file: UploadFile, file_validator: FileValidator) -> tuple:
+def read_checked_upload(file: UploadFile, file_validator: FileValidator, allowed: Optional[set] = None) -> tuple:
     """The upload's allowed extension and content, refused with 400 before any temp file exists (wrong extension, too large).
-    The temp file is then named with the checked extension, never the client's own suffix."""
+    The temp file is then named with the checked extension, never the client's own suffix. `allowed` is given by the one route
+    that reads more than the analysis routes do (the conversion: IGES too)."""
     try:
+        if allowed is not None:
+            return file_validator.read_upload(file.file, file.filename, allowed)
         return file_validator.read_upload(file.file, file.filename)
     except FileValidationError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -329,6 +333,8 @@ async def health() -> Dict[str, Any]:
             "max_files": config.max_board_files,
             "libraries": {"gerbonara": _package_version("gerbonara"), "openpyxl": _package_version("openpyxl")},
         },
+        # Parasolid transmit files are converted to STEP (POST /convert/parasolid-to-step); "unknown" where this build has no parser.
+        "parasolid": {"extensions": sorted(PARASOLID_EXTENSIONS), "parser": _package_version("parasolid-kit")},
         "performance_targets": {
             "analysis_time_large_files": "< 10 seconds",
             "memory_reduction": "50-80%",
@@ -343,14 +349,19 @@ async def health() -> Dict[str, Any]:
 
 @app.post("/convert/step-to-stl")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
-async def convert_step_to_stl(
+def convert_step_to_stl(
     request: Request,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    _auth: None = Security(require_api_key)
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
 ) -> FileResponse:
     """
-    Convert STEP file to STL with security validation
+    Convert a STEP or IGES file to the STL mesh a browser shows, with security validation
+
+    A plain `def` holding an analysis slot, like every heavy OpenCascade route: reading and meshing a model takes seconds
+    of CPU and hundreds of megabytes, so it runs in the threadpool (the event loop, and with it /health, stays free) and
+    counts against MAX_CONCURRENT_ANALYSES.
     
     Security features:
     - File size validation
@@ -376,7 +387,7 @@ async def convert_step_to_stl(
     
     step_path = None
     stl_path = None
-    file_ext, content = read_checked_upload(file, file_validator)
+    file_ext, content = read_checked_upload(file, file_validator, CONVERTIBLE_EXTENSIONS)
 
     try:
         # Create temporary file for uploaded content
@@ -389,7 +400,7 @@ async def convert_step_to_stl(
         
         # Validate file (size, extension, magic number)
         try:
-            validated_ext, file_size = file_validator.validate_file(step_path, file.filename)
+            validated_ext, file_size = file_validator.validate_file(step_path, file.filename, CONVERTIBLE_EXTENSIONS)
             logger.info(f"File validated: {file.filename} ({file_size} bytes)")
         except FileValidationError as e:
             cleanup_files(step_path)
@@ -451,12 +462,78 @@ async def convert_step_to_stl(
         )
 
 
+def parasolid_refusal(refused: ParasolidRefused) -> HTTPException:
+    """The 422 for a Parasolid file that is not converted: the refusal's own code and sentence."""
+    return HTTPException(status_code=422, detail={"code": refused.code, "message": refused.message})
+
+
+@app.post("/convert/parasolid-to-step")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def convert_parasolid_to_step(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> FileResponse:
+    """
+    Convert a Parasolid transmit file (.x_t text, .x_b binary) to the STEP file every other route reads.
+
+    The kernel has no Parasolid reader: the file is parsed and each solid body is built from the source's own surfaces, curves
+    and topology (parasolid/convert.py). The STEP is returned only when the built solid passes every check there and reads back
+    as the same solid; otherwise 422 with the reason and its code, as a part is costed from what its model measures and a wrong
+    solid is worse than none. The report of what was built goes in the X-Conversion-Report header (JSON).
+
+    A plain `def` holding an analysis slot, like every heavy OpenCascade route.
+    """
+    file_validator: FileValidator = request.app.state.file_validator
+    file_ext, content = read_checked_upload(file, file_validator, PARASOLID_EXTENSIONS)
+    if not looks_like_parasolid(content[:512]):
+        raise HTTPException(status_code=400, detail="File content does not match the Parasolid transmit format. Please upload a valid .x_t or .x_b file.")
+
+    logger.info(f"Received Parasolid conversion request: {file.filename} from {get_remote_address(request)}")
+    source_path = None
+    step_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_source:
+            source_path = temp_source.name
+            temp_source.write(content)
+        step_path = str(Path(source_path).with_suffix(".step"))
+        stem = Path(file.filename or "part").stem
+        try:
+            made = convert_to_step(source_path, step_path, stem)
+        except ParasolidRefused as refused:
+            # The engine's own refusal: its code and its sentence were written for the caller (parasolid/convert.py), no library's text.
+            cleanup_files(source_path, step_path)
+            logger.warning(f"Parasolid conversion refused ({refused.code}): {refused.message}")
+            raise parasolid_refusal(refused)
+        except ParasolidUnavailable:
+            cleanup_files(source_path, step_path)
+            raise HTTPException(status_code=501, detail={"code": "no_reader", "message": "This build of the CAD engine has no Parasolid reader."})
+
+        logger.info(f"Parasolid conversion successful: {file.filename} → STEP ({made.report.get('faces')} faces, {made.report.get('seconds')} s)")
+        background_tasks.add_task(cleanup_files, source_path, step_path)
+        return FileResponse(
+            step_path,
+            media_type="model/step",
+            filename=stem + ".step",
+            headers={"X-Conversion-Report": json.dumps(made.report, separators=(",", ":"))},
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        cleanup_files(source_path, step_path)
+        logger.error(f"Unexpected error in Parasolid conversion: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error during conversion")
+
+
 @app.post("/convert/step-to-stl-base64")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
-async def convert_step_to_stl_base64(
+def convert_step_to_stl_base64(
     request: Request,
     file: UploadFile = File(...),
-    _auth: None = Security(require_api_key)
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
 ) -> Dict[str, Any]:
     """
     Convert STEP file to STL and return as base64
@@ -815,67 +892,6 @@ def _stage_step_uploads(request: Request, files: List[UploadFile], paths: List[s
             raise HTTPException(status_code=400, detail=str(e))
         named.append((upload.filename, tmp.name))
     return named
-
-
-@app.post("/build/drawing-solid")
-@limiter.limit(f"{config.rate_limit_per_minute}/minute")
-def build_drawing_solid(request: Request, body: Dict[str, Any], _auth: None = Security(require_api_key)) -> Dict[str, Any]:
-    """
-    A simple solid from what a drawing states (shared/drawing_solid.py): the overall form (block, sheet or turned part) and its
-    holes, as a STEP file in base64 with its measurements. For a part that has a 2D drawing and no model: the stand-in the same
-    analysis and cost engines can take. Holes that do not fit the form are left out and counted in `holes_left_out`.
-    """
-    import base64
-
-    from pydantic import ValidationError
-
-    from shared.drawing_solid import DrawingSolidRequest, build, step_bytes
-    from shared.solid_measures import measure_solid
-
-    try:
-        solid, placed, left_out = build(DrawingSolidRequest.model_validate(body))
-    except (ValidationError, ValueError) as e:
-        raise HTTPException(status_code=422, detail=str(e))
-    measured = measure_solid(solid)
-    return {
-        "step_base64": base64.b64encode(step_bytes(solid)).decode("ascii"),
-        "volume_mm3": round(float(measured["volume"]), 4),
-        "surface_area_mm2": round(float(measured["surface_area"]), 4),
-        "bounding_box": measured["bounding_box"],
-        "holes_placed": placed,
-        "holes_left_out": left_out,
-    }
-
-
-@app.post("/build/part-program")
-@limiter.limit(f"{config.rate_limit_per_minute}/minute")
-def build_part_program(request: Request, body: Dict[str, Any], _auth: None = Security(require_api_key)) -> Dict[str, Any]:
-    """
-    A solid from a part recipe (shared/part_program.py): the overall size with the body's draft, rounding, domed top and hollow, as a
-    STEP file in base64 with its measurements. For a moulded or cast part known from a picture, which a plain box misrepresents.
-    `stages` says what became of each stage: applied, adjusted (with the value used) or left out (with the reason).
-    """
-    import base64
-
-    from pydantic import ValidationError
-
-    from shared.drawing_solid import step_bytes
-    from shared.part_program import PartProgram, build, extents
-    from shared.solid_measures import measure_solid
-
-    try:
-        solid, stages = build(PartProgram.model_validate(body))
-    except (ValidationError, ValueError) as e:
-        raise HTTPException(status_code=422, detail=str(e))
-    measured = measure_solid(solid)
-    return {
-        "step_base64": base64.b64encode(step_bytes(solid)).decode("ascii"),
-        "volume_mm3": round(float(measured["volume"]), 4),
-        "surface_area_mm2": round(float(measured["surface_area"]), 4),
-        "bounding_box": measured["bounding_box"],
-        "extent_mm": [round(side, 4) for side in extents(solid)],
-        "stages": stages,
-    }
 
 
 @app.post("/analyze/assembly")

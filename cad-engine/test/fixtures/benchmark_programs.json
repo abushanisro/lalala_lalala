@@ -1,0 +1,181 @@
+{
+  "mirror_cap": {
+    "shape": {
+      "kind": "shell",
+      "lengthMm": 250,
+      "widthMm": 120,
+      "heightMm": 90,
+      "wallMm": 2.5
+    },
+    "look": {
+      "corners": "very_rounded",
+      "top": "domed",
+      "topEdge": "rounded",
+      "taper": "strong",
+      "open": "bottom"
+    },
+    "program": {
+      "version": 1,
+      "envelope_mm": [
+        250,
+        120,
+        90
+      ],
+      "base": "box",
+      "draft_deg": 5,
+      "rounding": {
+        "vertical_mm": 36,
+        "top_mm": 14.4
+      },
+      "crown_mm": 13.5,
+      "shell": {
+        "wall_mm": 2.5,
+        "open": "bottom"
+      }
+    }
+  },
+  "tray": {
+    "shape": {
+      "kind": "shell",
+      "lengthMm": 300,
+      "widthMm": 200,
+      "heightMm": 60,
+      "wallMm": 3
+    },
+    "look": {
+      "corners": "rounded",
+      "top": "flat",
+      "topEdge": "sharp",
+      "taper": "slight",
+      "open": "top"
+    },
+    "program": {
+      "version": 1,
+      "envelope_mm": [
+        300,
+        200,
+        60
+      ],
+      "base": "box",
+      "draft_deg": 2,
+      "rounding": {
+        "vertical_mm": 24,
+        "top_mm": 0
+      },
+      "crown_mm": 0,
+      "shell": {
+        "wall_mm": 3,
+        "open": "top"
+      }
+    }
+  },
+  "rounded_block": {
+    "shape": {
+      "kind": "block",
+      "lengthMm": 120,
+      "widthMm": 60,
+      "heightMm": 30
+    },
+    "look": {
+      "corners": "rounded",
+      "top": "flat",
+      "topEdge": "rounded",
+      "taper": "none",
+      "open": null
+    },
+    "program": {
+      "version": 1,
+      "envelope_mm": [
+        120,
+        60,
+        30
+      ],
+      "base": "box",
+      "draft_deg": 0,
+      "rounding": {
+        "vertical_mm": 7.2,
+        "top_mm": 2.9
+      },
+      "crown_mm": 0,
+      "shell": null
+    }
+  },
+  "lid": {
+    "shape": {
+      "kind": "shell",
+      "lengthMm": 180,
+      "widthMm": 120,
+      "heightMm": 40,
+      "wallMm": 2
+    },
+    "look": {
+      "corners": "rounded",
+      "top": "flat",
+      "topEdge": "rounded",
+      "taper": "none",
+      "open": "bottom"
+    },
+    "program": {
+      "version": 1,
+      "envelope_mm": [
+        180,
+        120,
+        40
+      ],
+      "base": "box",
+      "draft_deg": 0,
+      "rounding": {
+        "vertical_mm": 14.4,
+        "top_mm": 5.8
+      },
+      "crown_mm": 0,
+      "shell": {
+        "wall_mm": 2,
+        "open": "bottom"
+      }
+    }
+  },
+  "flange_boss": {
+    "shape": {
+      "kind": "block",
+      "lengthMm": 120,
+      "widthMm": 80,
+      "heightMm": 40
+    },
+    "look": null,
+    "sketch": {
+      "solids": [
+        {"op": "add", "kind": "box", "axis": "z", "lo": [0, 0, 0], "hi": [100, 62, 8], "corner": 5, "what": "base plate"},
+        {"op": "add", "kind": "cylinder", "axis": "z", "lo": [33.5, 14.5, 8], "hi": [66.5, 47.5, 34], "corner": 0, "what": "boss"},
+        {"op": "cut", "kind": "cylinder", "axis": "z", "lo": [42.5, 23.5, 0], "hi": [57.5, 38.5, 34], "corner": 0, "what": "bore"},
+        {"op": "cut", "kind": "cylinder", "axis": "z", "lo": [5, 5, 0], "hi": [11, 11, 8], "corner": 0, "what": "corner hole"},
+        {"op": "cut", "kind": "cylinder", "axis": "z", "lo": [89, 5, 0], "hi": [95, 11, 8], "corner": 0, "what": "corner hole"},
+        {"op": "cut", "kind": "cylinder", "axis": "z", "lo": [5, 51, 0], "hi": [11, 57, 8], "corner": 0, "what": "corner hole"},
+        {"op": "cut", "kind": "cylinder", "axis": "z", "lo": [89, 51, 0], "hi": [95, 57, 8], "corner": 0, "what": "corner hole"},
+        {"op": "cut", "kind": "box", "axis": "z", "lo": [36, 0, 0], "hi": [62, 62, 3], "corner": 0, "what": "underside channel"}
+      ]
+    },
+    "program": {
+      "version": 1,
+      "envelope_mm": [120, 80, 40],
+      "base": "box",
+      "draft_deg": 0,
+      "rounding": {
+        "vertical_mm": 0,
+        "top_mm": 0
+      },
+      "crown_mm": 0,
+      "shell": null,
+      "solids": [
+        {"op": "add", "kind": "box", "axis": "z", "lo_mm": [0, 0, 0], "hi_mm": [120, 80, 9.41], "corner_mm": 6, "label": "base plate"},
+        {"op": "add", "kind": "cylinder", "axis": "z", "lo_mm": [40.2, 18.71, 9.41], "hi_mm": [79.8, 61.29, 40], "corner_mm": 0, "label": "boss"},
+        {"op": "cut", "kind": "cylinder", "axis": "z", "lo_mm": [51, 30.32, 0], "hi_mm": [69, 49.68, 40], "corner_mm": 0, "label": "bore"},
+        {"op": "cut", "kind": "cylinder", "axis": "z", "lo_mm": [6, 6.45, 0], "hi_mm": [13.2, 14.19, 9.41], "corner_mm": 0, "label": "corner hole"},
+        {"op": "cut", "kind": "cylinder", "axis": "z", "lo_mm": [106.8, 6.45, 0], "hi_mm": [114, 14.19, 9.41], "corner_mm": 0, "label": "corner hole"},
+        {"op": "cut", "kind": "cylinder", "axis": "z", "lo_mm": [6, 65.81, 0], "hi_mm": [13.2, 73.55, 9.41], "corner_mm": 0, "label": "corner hole"},
+        {"op": "cut", "kind": "cylinder", "axis": "z", "lo_mm": [106.8, 65.81, 0], "hi_mm": [114, 73.55, 9.41], "corner_mm": 0, "label": "corner hole"},
+        {"op": "cut", "kind": "box", "axis": "z", "lo_mm": [43.2, 0, 0], "hi_mm": [74.4, 80, 3.53], "corner_mm": 0, "label": "underside channel"}
+      ]
+    }
+  }
+}

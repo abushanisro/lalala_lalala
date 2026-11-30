@@ -40,6 +40,18 @@ describe("miniMiFrom", () => {
     expect(op).toMatchObject({ id: "process:R1", name: "Injection Molding", group: "Plastic Molding", machine: "Injection press 350 t", cycleSec: 38.4, attention: null });
     expect(op?.cost).toBeCloseTo(0.95, 10);
     expect(op?.phases).toEqual([{ name: "Cooling", seconds: 21 }, { name: "Fill", seconds: 2.4 }]);
+    expect(op?.machineCycleSec).toBeNull();
+  });
+
+  it("gives one cycle of the machine beside the time per part, where a cycle makes several parts", () => {
+    const cell = (fieldSeconds?: number) => ({ laborTimeSec: { kind: "calculator" as const, calculator: "Injection Molding - Cycle Time", field: "Cycle Time", secondsPerUnit: 1, ...(fieldSeconds === undefined ? {} : { fieldSeconds }) } });
+    const withCell = (edits: CostRow["edits"]): CostTable => ({ ...table, rows: table.rows.map(r => (r.id === "process:R1" ? { ...r, edits } : r)) });
+    // Two cavities: one shot takes 76.8 s, which is 38.4 s per part.
+    expect(miniMiFrom(withCell(cell(76.8)))?.operations[0]?.machineCycleSec).toBe(76.8);
+    // One cavity: the machine's cycle is the time per part, said once. A run that states no value says nothing.
+    expect(miniMiFrom(withCell(cell(38.4)))?.operations[0]?.machineCycleSec).toBeNull();
+    expect(miniMiFrom(withCell(cell()))?.operations[0]?.machineCycleSec).toBeNull();
+    expect(miniMiFrom(withCell({ batchSize: { kind: "scenario", field: "batchSize" } }))?.operations[0]?.machineCycleSec).toBeNull();
   });
 
   it("gives the material and the tooling with where the tool's price came from", () => {
@@ -71,6 +83,12 @@ describe("the inputs a cost was applied with", () => {
   it("say what is used when one was never set", () => {
     expect(miniInputs({}).map(i => i.value)).toEqual(["Not chosen", "Not chosen", "Not chosen", "Not stated", "Engine's own", "From the quantity"]);
     expect(miniInputs({ scenarioOverrides: { productionLifeYears: 1, batchSize: null } }).slice(4).map(i => i.value)).toEqual(["1 year", "From the quantity"]);
+  });
+
+  it("show the number the engine resolves when the batch size or production life was never set by hand", () => {
+    const item = { annualVolume: 15000, scenarioOverrides: { batchSize: null }, resolvedCostingInputs: { batchSize: 3750, productionLifeYears: 5 } };
+    expect(miniInputs(item).slice(4)).toEqual([{ label: "Production life", value: "5 years" }, { label: "Batch size", value: "3,750" }]);
+    expect(miniInputs({ ...item, scenarioOverrides: { batchSize: 500 } }).slice(5)).toEqual([{ label: "Batch size", value: "500" }]);
   });
 
   it("carry the revision of the applied cost, which rises with every Apply", () => {

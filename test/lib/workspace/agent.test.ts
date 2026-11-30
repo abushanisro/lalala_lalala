@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { StudioEvent, StudioMessage, TurnCostChange } from "@/lib/api/cost-studio-turns";
+import type { ShownFeatures, StudioEvent, StudioMessage, TurnCostChange } from "@/lib/api/cost-studio-turns";
 import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft } from "@/lib/intake/draft";
 import { agentBusy, historyOf, sendToAgent, stopAgent, undoChange, type AgentDeps } from "@/lib/workspace/agent";
@@ -16,14 +16,16 @@ const changed: TurnCostChange = {
 function deps(turns: StudioEvent[][], over: Partial<AgentDeps> = {}) {
   const sent: { bomItemId: string; messages: StudioMessage[] }[] = [];
   const refreshed: string[] = [];
+  const shown: { itemId: string; shown: ShownFeatures }[] = [];
   let i = 0;
   const all: AgentDeps = {
     turn: (body, onEvent) => { sent.push(body); for (const event of turns[i++] ?? []) onEvent(event); return Promise.resolve(); },
     restore: () => Promise.resolve({ ...changed, before: changed.after, after: changed.before, revision: 5 }),
     changed: itemId => { refreshed.push(itemId); },
+    show: (itemId, what) => { shown.push({ itemId, shown: what }); },
     ...over,
   };
-  return { all, sent, refreshed };
+  return { all, sent, refreshed, shown };
 }
 const thread = () => intakeDraft.get().thread;
 const kinds = () => thread().map(e => e.kind);
@@ -31,6 +33,44 @@ const of = <K extends Entry["kind"]>(kind: K) => thread().filter((e): e is Extra
 
 describe("the chat beside a part", () => {
   beforeEach(() => { intakeDraft.clear(); });
+
+  it("hands what the chat points at to the 3D model beside it, and a cleared highlight too", async () => {
+    const { all, shown, refreshed } = deps([[
+      { type: "step", id: "1", tool: "show_features", title: "Showing it in the 3D model", state: "done", detail: "Simple holes Ø6.6 mm" },
+      { type: "show", label: "Simple holes Ø6.6 mm", faces: [[2], [3]], occurrence: 1, ids: ["f1"] },
+      { type: "text", delta: "The second of the two holes is highlighted." },
+      { type: "show", label: "", faces: [], occurrence: null, ids: [] },
+      { type: "done" },
+    ]]);
+    await sendToAgent("show me the second hole", part, all);
+    expect(shown).toEqual([
+      { itemId: "I1", shown: { label: "Simple holes Ø6.6 mm", faces: [[2], [3]], occurrence: 1, ids: ["f1"] } },
+      { itemId: "I1", shown: { label: "", faces: [], occurrence: null, ids: [] } },
+    ]);
+    // Showing is not a change of the part: nothing is read again, and it leaves no card in the conversation.
+    expect(refreshed).toEqual([]);
+    expect(kinds()).toEqual(["user", "step", "agent"]);
+  });
+
+  it("sends what is selected in the 3D model with the message, and says under the message what it was about", async () => {
+    const selected: ShownFeatures = { label: "Undrafted Faces", faces: [[2], [3], [4], [5]], occurrence: 1, ids: ["f1"] };
+    const { all, sent } = deps([[{ type: "text", delta: "That wall has no draft." }, { type: "done" }], [{ type: "text", delta: "The part costs $1.99." }, { type: "done" }]]);
+    await sendToAgent("why is this a problem?", part, all, selected);
+    expect(sent[0]).toEqual({ bomItemId: "I1", messages: [{ role: "user", content: "why is this a problem?" }], about: { ids: ["f1"], occurrence: 1 } });
+    expect(of("user")[0]).toMatchObject({ text: "why is this a problem?", about: "Undrafted Faces, 2 of 4" });
+    // With nothing selected the message is about the part: no selection is sent, and none is written under it.
+    await sendToAgent("what does it cost?", part, all);
+    expect(sent[1]).not.toHaveProperty("about");
+    expect(of("user")[1]).not.toHaveProperty("about");
+  });
+
+  it("leaves what is lit up in the 3D model alone when the cost's inputs change: the model is the person's own file and is never rebuilt", async () => {
+    const { all, shown, refreshed } = deps([[{ type: "change", summary: "50,000 a year", ...changed }, { type: "done" }]]);
+    await sendToAgent("50,000 a year", part, all);
+    expect(of("change")[0]).not.toHaveProperty("model");
+    expect(shown).toEqual([]);
+    expect(refreshed).toEqual(["I1"]);
+  });
 
   it("sends the message with what was said so far, and writes the agent's words into the conversation as they come", async () => {
     intakeDraft.setThread(() => [{ kind: "user", id: 1, text: "i want to build costing", files: [] }, { kind: "say", id: 2, text: "This is Car side mirror cover." }]);

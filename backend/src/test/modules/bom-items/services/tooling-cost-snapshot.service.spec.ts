@@ -9,13 +9,26 @@ function build(records: object[]) {
   const run = (summary: object) => svc.ensure({ bomItemId: 'i1', summary: { family: 'plastic_molded', ...summary } as never, userId: 'u', organizationId: 'o', token: 't' });
   return { tooling, run };
 }
-const current = { id: 'r1', description: 'Injection mold (SPI Class104)', unitCost: 9808.59, amortizationParts: 5000, notes: OWNED };
+const current = { id: 'r1', description: 'Injection mold (SPI Class104)', unitCost: 9808.59, amortizationParts: 5000, notes: OWNED, costCurrencyBasis: 'local' };
 
 describe('ToolingCostSnapshotService', () => {
   it('writes the mold as a tooling item, in USD, spread over the job', async () => {
     const { tooling, run } = build([]);
     expect(await run({ tooling: mold })).toEqual({ action: 'replaced', items: ['Injection mold (SPI Class104)'] });
-    expect(tooling.create).toHaveBeenCalledWith(expect.objectContaining({ bomItemId: 'i1', unitCost: 9808.59, quantity: 1, amortizationParts: 5000, usagePercentage: 100, notes: OWNED }), 'u', 't', 'o');
+    // the currency the engine priced the mold in is declared with it: a record with none cannot be added into the part's total
+    expect(tooling.create).toHaveBeenCalledWith(expect.objectContaining({ bomItemId: 'i1', unitCost: 9808.59, quantity: 1, amortizationParts: 5000, usagePercentage: 100, notes: OWNED }), 'u', 't', 'o', { currency: 'USD' });
+  });
+
+  it('writes again a record of its own that is right in every figure but was stored with no declared currency', async () => {
+    for (const costCurrencyBasis of ['legacy_unverified', undefined]) {
+      const { tooling, run } = build([{ ...current, costCurrencyBasis }]);
+      expect(await run({ tooling: mold })).toMatchObject({ action: 'replaced' });
+      expect(tooling.remove).toHaveBeenCalledWith('r1', 'u', 't');
+      expect(tooling.create).toHaveBeenCalledWith(expect.objectContaining({ unitCost: 9808.59, notes: OWNED }), 'u', 't', 'o', { currency: 'USD' });
+    }
+    // one that was converted from another currency is declared too, and is kept
+    const converted = build([{ ...current, costCurrencyBasis: 'converted' }]);
+    expect(await converted.run({ tooling: mold })).toMatchObject({ action: 'kept' });
   });
 
   it('keeps a record that is already right, so applying again changes nothing', async () => {

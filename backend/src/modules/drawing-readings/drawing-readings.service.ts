@@ -55,12 +55,14 @@ export class DrawingReadingsService {
       if (message.stop_reason === 'refusal') throw new BadGatewayException('The AI service declined to read this file.');
       if (message.stop_reason === 'max_tokens') throw new BadGatewayException('This drawing holds more than one reading can take. Send it one sheet at a time.');
       const answer = message.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('');
+      let reading: DrawingReading;
       try {
-        return { fileName: file.originalname, model: DRAWING_READING_MODEL, reading: readingFromAi(JSON.parse(answer)) };
+        reading = readingFromAi(JSON.parse(answer));
       } catch (error) {
         if (error instanceof DrawingReadingError || error instanceof SyntaxError) throw new BadGatewayException('The AI service did not return a reading of this file.');
         throw error;
       }
+      return { fileName: file.originalname, model: DRAWING_READING_MODEL, reading };
     } finally {
       session.close();
     }

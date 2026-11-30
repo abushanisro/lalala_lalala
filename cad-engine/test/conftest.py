@@ -6,10 +6,17 @@ import pytest
 # The engine refuses every protected route without a key (main.require_api_key), and reads it once at import: set it before
 # any test module imports main.
 os.environ.setdefault("CAD_ENGINE_API_KEY", "test-key-for-the-cad-engine-tests")
+import re
+
+from OCC.Core.BRep import BRep_Builder
+from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
-from OCC.Core.gp import gp_Trsf, gp_Vec
+from OCC.Core.gp import gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 from OCC.Core.IFSelect import IFSelect_RetDone
+from OCC.Core.Interface import Interface_Static
 from OCC.Core.STEPCAFControl import STEPCAFControl_Writer
+from OCC.Core.STEPControl import STEPControl_AsIs, STEPControl_Writer
+from OCC.Core.TopoDS import TopoDS_Compound
 from OCC.Core.TDataStd import TDataStd_Name
 from OCC.Core.TDocStd import TDocStd_Document
 from OCC.Core.TopLoc import TopLoc_Location
@@ -58,3 +65,62 @@ def named_box(tmp_path) -> str:
     tool = XCAFDoc_DocumentTool.ShapeTool(doc.Main())
     TDataStd_Name.Set(tool.AddShape(BRepPrimAPI_MakeBox(10, 20, 30).Shape(), False), "Box")
     return _write(doc, str(tmp_path / "box.step"))
+
+
+def compound_of(*shapes):
+    whole, builder = TopoDS_Compound(), BRep_Builder()
+    builder.MakeCompound(whole)
+    for shape in shapes:
+        builder.Add(whole, shape)
+    return whole
+
+
+def loose_surfaces(count: int = 3):
+    """Small flat faces that belong to no solid, set apart from the box: the surfaces a CAD system writes beside a part's solid."""
+    return compound_of(*[BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(50 + 10 * i, 0, 0), gp_Dir(0, 0, 1)), 0, 1, 0, 1).Face() for i in range(count)])
+
+
+def write_as_bodies(shape, path: str, product: str, one_solid_each: bool = False) -> str:
+    """
+    Writes `shape` as ONE product whose solids and whose surfaces are representations of their own, related to the product's
+    representation (which holds only a placement). That is how some CAD systems export a part with more than a solid in it,
+    and the kernel reads it back as if the product were an assembly of bodies named "SOLID" and "COMPOUND".
+
+    The kernel's own writer puts everything into one representation, so its file is rewritten into that form. With
+    `one_solid_each`, every solid gets a representation of its own.
+    """
+    writer = STEPControl_Writer()                               # the kernel's settings exist only once a writer does
+    was = Interface_Static.IVal("write.step.assembly")
+    assert Interface_Static.SetIVal("write.step.assembly", 0)   # one product, not an assembly of the compound's members
+    try:
+        assert writer.Transfer(shape, STEPControl_AsIs) == IFSelect_RetDone
+        assert writer.Write(path) == IFSelect_RetDone
+    finally:
+        Interface_Static.SetIVal("write.step.assembly", was)   # the kernel keeps the setting for the whole process
+    with open(path) as handle:
+        text = handle.read()
+    # The kernel's writer names the product itself (and numbers it): it is given the name the test asks for.
+    text, named = re.subn(r"=\s*PRODUCT\s*\(\s*'[^']*'\s*,\s*'[^']*'", f"= PRODUCT('{product}','{product}'", text, count=1)
+    assert named == 1
+    kinds = dict(re.findall(r"#(\d+)\s*=\s*([A-Z0-9_]+)\s*\(", text))
+    found = next(m for m in re.finditer(r"#(\d+)\s*=\s*SHAPE_REPRESENTATION\s*\(\s*'[^']*'\s*,\s*\(([^)]*)\)\s*,\s*(#\d+)\s*\)\s*;", text)
+                 if any(kinds.get(item.strip()[1:]) == "MANIFOLD_SOLID_BREP" for item in m.group(2).split(",")))
+    own, items, context = found.group(1), [item.strip() for item in found.group(2).split(",")], found.group(3)
+    held = lambda kind: [item for item in items if kinds.get(item[1:]) == kind]
+    solids, surfaces = held("MANIFOLD_SOLID_BREP"), held("SHELL_BASED_SURFACE_MODEL")
+    groups = [("ADVANCED_BREP_SHAPE_REPRESENTATION", [solid]) for solid in solids] if one_solid_each else [("ADVANCED_BREP_SHAPE_REPRESENTATION", solids)]
+    groups += [("MANIFOLD_SURFACE_SHAPE_REPRESENTATION", surfaces)] if surfaces else []
+    next_id = max(int(number) for number in kinds) + 1
+    lines = [f"#{own} = SHAPE_REPRESENTATION('',({','.join(held('AXIS2_PLACEMENT_3D'))}),{context});"]
+    for n, (kind, members) in enumerate(groups):
+        lines.append(f"#{next_id + 2 * n} = {kind}('',({','.join(members)}),{context});")
+        lines.append(f"#{next_id + 2 * n + 1} = SHAPE_REPRESENTATION_RELATIONSHIP('','',#{own},#{next_id + 2 * n});")
+    with open(path, "w") as handle:
+        handle.write(text[:found.start()] + "\n".join(lines) + text[found.end():])
+    return path
+
+
+@pytest.fixture
+def solid_with_surfaces(tmp_path) -> str:
+    """One product "FRAME": a 10 x 20 x 30 box and three loose surfaces beside it, each kind in a representation of its own."""
+    return write_as_bodies(compound_of(BRepPrimAPI_MakeBox(10, 20, 30).Shape(), loose_surfaces()), str(tmp_path / "frame.step"), "FRAME")

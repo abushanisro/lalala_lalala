@@ -206,6 +206,14 @@ export class FileStorageService {
   }
 
   /**
+   * Stores what the application made from a stored file (the mesh of a model, its poster) at a path derived from that file's own
+   * (modules/model-previews). Written over by a retry: the same file gives the same path and the same bytes, so nothing is left behind.
+   */
+  async putDerived(storagePath: string, bytes: Buffer, contentType: string): Promise<void> {
+    await this.store.put(this.BUCKET_NAME, storagePath, bytes, { contentType, upsert: true });
+  }
+
+  /**
    * Generate signed URL for secure file download
    * - URLs expire after specified duration (default: 1 hour)
    * - Enforces access control through RLS policies

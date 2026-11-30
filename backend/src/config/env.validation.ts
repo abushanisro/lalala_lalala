@@ -200,6 +200,20 @@ class EnvironmentVariables {
   @IsIn(['on', 'off'])
   CAD_UPLOAD_RUNNER: string = 'on';
 
+  // The model preview runner (modules/model-previews) prepares every stored 3D model for viewing in this process: its mesh, its
+  // poster and its thumbnail. Set to 'off' on replicas that should only serve the API.
+  @IsString()
+  @IsOptional()
+  @IsIn(['on', 'off'])
+  MODEL_PREVIEW_RUNNER: string = 'on';
+
+  // Models prepared at once by that runner. One suits a CAD engine that meshes one model at a time (MAX_CONCURRENT_ANALYSES=1).
+  @IsInt()
+  @Min(1)
+  @Max(4)
+  @IsOptional()
+  MODEL_PREVIEW_CONCURRENCY: number = 1;
+
   // True-shape nesting: 'python' (cad-engine /nest) or 'rust' (the `nester` binary, docs/ASSEMBLY_CORE.md). With 'rust' an unavailable
   // binary falls back to the Python engine until the Rust nester has run in production.
   @IsString()

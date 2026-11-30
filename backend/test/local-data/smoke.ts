@@ -231,6 +231,25 @@ async function main(): Promise<void> {
     must(sec['hole'] === 5.76 && sec['bend'] === 3.6 && sec['thickness'] === 15.12 && sec['dimension'] === 5.76 && sec['thread'] === 8.64 && sec['visual_base'] === 5
       && rows.every((r) => (r.source ?? '').length > 40) && /M16, plug gauge/.test(rows.find((r) => r.feature === 'hole')?.source ?? ''), `rows ${JSON.stringify(rows)}`);
   });
+  await check('migration 1171 lets the backend queue, claim and finish a model preview through the data API, and nobody else', async () => {
+    const rpc = (name: string, body: Record<string, unknown>, token = minter.forService()) => api(`/rpc/${name}`, token, { method: 'POST', body: JSON.stringify(body) });
+    type Row = { source_path: string; kind: string; status: string; attempts: number; mesh_path: string | null };
+    const path = 'smoke/3d/1_part.step';
+    const [queued] = await (await rpc('request_model_preview', { p_path: path, p_organization_id: null, p_retry: false })).json() as Row[];
+    must(queued?.status === 'queued' && queued.kind === 'cad', `request ${JSON.stringify(queued)}`);
+    const [claimed] = await (await rpc('claim_next_model_preview', { p_stale_seconds: 900, p_max_attempts: 3 })).json() as Row[];
+    must(claimed?.source_path === path && claimed.status === 'running' && claimed.attempts === 1, `claim ${JSON.stringify(claimed)}`);
+    const finished = await (await rpc('finish_model_preview', { p_source_path: path, p_mesh_path: 'smoke/3d/1_part.stl', p_poster_path: null, p_thumbnail: null, p_triangles: 12 })).json();
+    must(finished === true, `finish ${JSON.stringify(finished)}`);
+    const sync = await rpc('sync_model_previews', {});
+    must(sync.ok && (await sync.json()) === 0, `sync HTTP ${sync.status}`);
+    const bob = minter.forUser('22222222-2222-4222-8222-222222222222');
+    const refused = await rpc('sync_model_previews', {}, bob);
+    must(refused.status === 401 || refused.status === 403 || refused.status === 404, `a user's sweep answered HTTP ${refused.status}`);
+    const seen = await (await api('/model_previews?select=source_path', bob)).json() as Row[];
+    must(Array.isArray(seen) && seen.length === 0, `a user outside the organization saw ${JSON.stringify(seen)}`);
+    await api(`/model_previews?source_path=eq.${encodeURIComponent(path)}`, minter.forService(), { method: 'DELETE' });
+  });
   await check('the data API refuses an anonymous request to a protected function', async () => {
     const res = await fetch(`${env.POSTGREST_URL}/rpc/link_identity`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_provider: 'auth0', p_sub: 'x', p_email: 'alice@example.com', p_email_verified: true, p_connection: 'company-sso', p_trusted_connections: ['company-sso'] }) });
     must(res.status === 401 || res.status === 403 || res.status === 404, `HTTP ${res.status}`);

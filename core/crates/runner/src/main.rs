@@ -57,10 +57,14 @@ fn config() -> Result<(Config, Duration), String> {
             max_outputs: max_entries + 1,
             max_output_bytes: number("WORKER_MAX_OUTPUT_MB", 512) * MIB,
         },
+        // A pack is read for its STEP files only: nothing else in it is unpacked, and a STEP file larger than one file may be
+        // is left out by name (the backend's CAD_PACK_LIMITS, cad-upload-runner.ts).
         archive: Limits {
             max_entries,
             max_entry_bytes: max_entry,
             max_total_bytes: max_total,
+            read_suffixes: &[".step", ".stp"],
+            leave_oversized: true,
         },
     };
     Ok((config, Duration::from_secs(number("POLL_SECONDS", 30))))

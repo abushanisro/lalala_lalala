@@ -107,13 +107,25 @@ groups:
           response: "Check backend CPU, the engine stage durations and database latency."
 
       # The gauge is read when metrics are exported; it must stay above the limit for the whole window.
+      # Not the model previews: a large upload queues one per part and they drain at the CAD engine's pace (ModelPreviewsStalled).
       - alert: BackgroundQueueBacklog
-        expr: min_over_time(emithran_job_queue_depth[15m]) > 10
+        expr: min_over_time(emithran_job_queue_depth{emithran_queue!="model_preview"}[15m]) > 10
         for: 5m
         labels: { severity: warning }
         annotations:
           summary: "{{ $labels.emithran_queue }}: more than 10 jobs have been waiting for 15 minutes"
           response: "Runner stopped or too slow. CAD_UPLOAD_RUNNER=off on every replica leaves uploads queued; check the runner log and the engine."
+
+      # A backlog of model previews is normal after a large upload; a backlog nothing comes out of is not.
+      - alert: ModelPreviewsStalled
+        expr: |
+          min_over_time(emithran_job_queue_depth{emithran_queue="model_preview"}[30m]) > 0
+          unless on() sum(increase(emithran_job_duration_seconds_count{emithran_queue="model_preview", emithran_outcome="ok"}[30m])) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "3D models have waited to be prepared for viewing for 30 minutes and none was finished"
+          response: "Runner stopped (MODEL_PREVIEW_RUNNER=off on every replica), or the CAD engine is down or busy: check the backend log for 'Model preview' and the engine alert. Waiting models are prepared by themselves once it is back; nothing has to be uploaded again."
 
   - name: host
     rules:

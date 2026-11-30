@@ -242,6 +242,8 @@ ALTER TABLE public.mhr_records ADD COLUMN IF NOT EXISTS machine_description text
   ADD COLUMN IF NOT EXISTS max_x_mm numeric, ADD COLUMN IF NOT EXISTS max_workpiece_weight_kg numeric;
 -- and the taxonomy's tool shop column (migration 609): migration 1133 adds the PCB assembly processes with it
 ALTER TABLE public.process_taxonomy ADD COLUMN IF NOT EXISTS default_tool_shop_name varchar(200);
+-- a part's picture and the file its analysis reads, as the real database has them: migration 1171 (model previews) indexes and writes both
+ALTER TABLE public.bom_items ADD COLUMN IF NOT EXISTS thumbnail_url text, ADD COLUMN IF NOT EXISTS file_step_path text;
 -- a material of its group (migration 855): migration 1112 links Sheet Metal Roll Forming to its own group and fails when the group holds none
 INSERT INTO public.raw_materials (name, material_group) VALUES ('Aluminum, AA 1100', 'Sheet Metal Roll Forming');
 -- the machine envelope columns as the real database has them (migration 755 fills them for the lathes): migration 1093 fills them for the multi-spindle machines

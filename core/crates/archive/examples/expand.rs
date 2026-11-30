@@ -44,6 +44,9 @@ fn main() {
         max_entries: 10_000,
         max_entry_bytes: 50 * 1024 * 1024,
         max_total_bytes: 256 * 1024 * 1024,
+        // every entry is read, as backend/scripts/cad-parity.ts `archive` does: this compares the two extractors on whole archives
+        read_suffixes: &[],
+        leave_oversized: false,
     };
     match expand(&file_name, &bytes, limits) {
         Ok(expanded) => {

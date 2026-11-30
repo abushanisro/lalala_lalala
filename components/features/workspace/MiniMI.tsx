@@ -1,12 +1,18 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
+
 import { AlertTriangle, ExternalLink, Loader2 } from '@/components/ui/icons';
+import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { useBOMItem } from '@/lib/api/hooks/useBOMItems';
 import { useCostTable } from '@/lib/api/hooks/useCostTable';
-import { appliedRevision, cycle, miniInputs, miniMiFrom, money, type MiniMi, type MiniSplit } from '@/lib/workspace/mini-mi';
+import { appliedRevision, cycle, miniInputs, miniMiFrom, money, type MiniMi, type MiniOperation, type MiniSplit } from '@/lib/workspace/mini-mi';
 import { partPagePath, type WorkspacePart } from '@/lib/workspace/workspace';
 
+import { ComponentInformation } from './ComponentInformation';
 import { MiniModel } from './MiniModel';
+import { PartsList } from './PartsList';
+import { ShownFeature } from './ShownFeature';
 
 const HEAD = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
 /** The colours of the cost's parts in the bar: the theme's chart tokens, in the order the parts are read. */
@@ -16,12 +22,28 @@ const TONE: Record<MiniSplit['key'], string> = {
 
 /**
  * The compact Manufacturing Intelligence of one part, beside the chat that made it: its cost per part and what that is made of, each
- * operation with its machine and cycle time, the tooling, the inputs the cost was applied with, and the 3D model. It reads the applied
+ * operation with its machine and cycle time, the tooling, the inputs the cost was applied with, and the 3D model. The model comes
+ * first, the bill of material (the chat's parts) under it, then the part's Component Information (its masses, sizes, surface and
+ * volume), and the cost below them. It reads the applied
  * (stored) cost, the same figures as the full page, and reads them again whenever the part's applied revision moves. The full page
- * opens in a new tab. `others` is the switch between the chat's parts, when it made several.
+ * opens in a new tab. `others` is the switch between the chat's parts, when it made several. `shown` is what the 3D model lights up
+ * and zooms to: the chat sets it, and so does a click on a face of the model; a bar under the bill of material names it, steps
+ * through its occurrences and clears it.
  */
-export function MiniMI({ part, others }: { part: WorkspacePart; others?: React.ReactNode }) {
+export function MiniMI({ part, others, shown, onShown, parts, onChoose }: {
+  part: WorkspacePart; others?: React.ReactNode; shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void;
+  /** The chat's parts, for the bill of material under the model, and what a press on one of them does. */
+  parts?: readonly WorkspacePart[]; onChoose?: (itemId: string) => void;
+}) {
   const { data: item, isLoading: itemLoading, error: itemError } = useBOMItem(part.itemId);
+  // What the model can show is read from the part's analysis: asked for again when the model or its analysis is a new one.
+  const { data: listed } = useQuery({
+    queryKey: ['cost-studio-features', part.itemId, item?.file3dPath ?? '', item?.featureGraph?.analyzed_at ?? ''],
+    queryFn: () => costStudioTurnsApi.features(part.itemId),
+    enabled: !!item?.file3dPath,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
   const { data: table, isLoading: tableLoading, isFetching } = useCostTable(part.itemId, appliedRevision(item));
   const mi = miniMiFrom(table);
   const name = item?.name ?? mi?.name ?? part.file;
@@ -29,8 +51,8 @@ export function MiniMI({ part, others }: { part: WorkspacePart; others?: React.R
     <section aria-label="Preview" className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-foreground" title={name}>{name}</p>
-          <p className="truncate text-xs text-muted-foreground">{item?.partNumber ? `${item.partNumber} · ` : ''}Manufacturing Intelligence</p>
+          <p className="break-words text-sm font-semibold text-foreground" title={name}>{name}</p>
+          <p className="break-words text-xs text-muted-foreground">{item?.partNumber ? `${item.partNumber} · ` : ''}Manufacturing Intelligence</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Updating" />}
@@ -43,9 +65,13 @@ export function MiniMI({ part, others }: { part: WorkspacePart; others?: React.R
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="h-[42%] min-h-64 border-b border-border">
-          {item ? <MiniModel item={item} /> : <Waiting text={itemError ? 'The part could not be read.' : 'Reading the part'} busy={itemLoading} />}
+        <div className="h-[62%] min-h-80 border-b border-border">
+          {item ? <MiniModel item={item} features={listed?.features ?? []} shown={shown} onShown={onShown} /> : <Waiting text={itemError ? 'The part could not be read.' : 'Reading the part'} busy={itemLoading} />}
         </div>
+        {/* The model first, then what the chat made (its bill of material), then what the model lights up now, the part's own figures and what it costs. */}
+        <PartsList parts={parts ?? [part]} shown={part} onChoose={onChoose} />
+        <ShownFeature shown={shown} onShown={onShown} />
+        <ComponentInformation itemId={part.itemId} />
         {mi ? <Cost mi={mi} detail={part.detail} /> : <div className="p-6"><Waiting text={tableLoading || itemLoading ? 'Reading the cost' : 'No cost to show yet.'} busy={tableLoading || itemLoading} /></div>}
         {item && (
           <div className="border-t border-border px-4 py-4">
@@ -71,6 +97,12 @@ function Waiting({ text, busy }: { text: string; busy: boolean }) {
       {busy && <Loader2 className="h-4 w-4 animate-spin" />} {text}
     </div>
   );
+}
+
+/** An operation's cycle in words: its time per part, and beside it one cycle of its machine when that makes several parts. */
+function cycleWords(op: MiniOperation): string {
+  if (op.cycleSec === null) return '';
+  return op.machineCycleSec === null ? `cycle ${cycle(op.cycleSec)}` : `cycle ${cycle(op.cycleSec)} per part (${cycle(op.machineCycleSec)} per machine cycle)`;
 }
 
 /** The cost per part, what it is made of, and each operation, material and tool behind it. */
@@ -110,7 +142,8 @@ function Cost({ mi, detail }: { mi: MiniMi; detail: string }) {
               <li key={op.id} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
                 <div className="min-w-0">
                   <p className="break-words font-medium text-foreground">{op.name}</p>
-                  <p className="break-words text-xs text-muted-foreground">{[op.machine, op.cycleSec !== null ? `cycle ${cycle(op.cycleSec)}` : ''].filter(Boolean).join(' · ') || op.group}</p>
+                  <p className="break-words text-xs text-muted-foreground">{[op.machine, cycleWords(op)].filter(Boolean).join(' · ') || op.group}</p>
+                  {op.phases.length > 0 && <p className="break-words text-xs text-muted-foreground">{op.phases.map(phase => `${phase.name} ${cycle(phase.seconds)}`).join(' · ')}</p>}
                   {op.attention && <p className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-warning" /> {op.attention}</p>}
                 </div>
                 <span className="shrink-0 font-medium tabular-nums text-foreground">{money(op.cost)}</span>

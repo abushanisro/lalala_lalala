@@ -1,18 +1,24 @@
 // Carries the New page's conversation out: reads what was sent, asks the person for what a cost still needs, then creates the project
-// and costs its parts. A fixed sequence of steps, with the model only where a step needs it (reading a drawing, answering a question):
+// and costs its parts. A part is shown and costed from its own CAD file (STEP, Parasolid) only: a drawing or a picture is read for
+// what it states and kept with the part, and no 3D model is made from it. A fixed sequence of steps, with the model only where a step needs it (reading a drawing, answering a question):
 // what is created is decided by the rules in conversation.ts and plan.ts, never by generated text. Everything it learns goes into the
 // draft (lib/intake/draft.ts), so it carries on while the page is not on screen. What it calls is given as `deps`, so the order can
 // be tested without a server.
+import type { AssemblyReport } from "@/lib/api/cad-uploads";
 import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
+import type { PickedWork } from "@/lib/api/intake-plans";
 
-import {
-  answeredFromList, applyAnswer, LIVES, matchesNone, narrative, needKey, nextNeed, questionFor, sizeOf, SOLID, statedAnswer, VOLUMES, WALLS, withBrief,
-  type Answer, type Entry,
-} from "./conversation";
-import { intakeChats, intakeDraft } from "./draft";
-import { gradeFor, intakeFileKind, namedAfter, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { assemblyContext, assemblyWords } from "./assembly";
+import { answeredFromList, applyAnswer, LIVES, matchesNone, narrative, needKey, nextNeed, questionFor, VOLUMES, withBrief, type Answer, type Entry } from "./conversation";
+import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
+import { gradeFor, intakeFileKind, modelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { answerPlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
 
-import type { IntakeEvent, IntakeResult, StepState } from "./run";
+import type { BuildState } from "./draft";
+import type { IntakeEvent, IntakeResult, Made, StepState } from "./run";
+
+/** A CAD upload as the build reads it: where it stands, the report once it is read, and the parts it has created so far when it is being imported. */
+export interface HeldCad { id: string; status: string; errorDetail: string | null; result: { report: AssemblyReport } | null; createdItemIds?: string[] }
 
 export interface BuildDeps {
   read(file: File, note: string): Promise<DrawingReading>;
@@ -25,19 +31,47 @@ export interface BuildDeps {
   madeIn: string;
   /** Two words that name the chat, from what was sent and what the drawing shows. */
   title: (said: string, about: string) => Promise<string>;
-  /** What the person's own words state that a cost needs (how many, for how long, where, a wall, a size): each only when stated. */
+  /** One turn of Plan mode's planner (planner.ts). Absent: Plan mode asks the fixed questions, as Build does. */
+  planner?: PlannerDeps["turn"];
+  /** False when the person has switched the planner's web research off. */
+  webResearch?: boolean;
+  /** What the person's own words state that a cost needs (how many, for how long, where, how it is made): each only when stated. */
   brief(said: string, places: string[]): Promise<IntakeBrief>;
-  /** The model's picks from a list: what is likely for a part (its process, material, wall, quantity, life), or the listed answer the person's own words mean. */
+  /** The model's picks from a list: what is likely for a part (its process, material, quantity, life), or the listed answer the person's own words mean. */
   pick(request: IntakePickRequest): Promise<IntakePick[]>;
-  /** `stopped` says whether the person has asked to stop: what is being made then ends after the step in hand. */
-  create(plan: IntakePlan, files: ReadonlyMap<string, File>, onEvent: (event: IntakeEvent) => void, stopped: () => boolean): Promise<IntakeResult>;
+  /**
+   * `stopped` says whether the person has asked to stop: what is being made then ends after the step in hand. `made` is what the
+   * build made first (`begin`): it is carried on with, and nothing of it is created twice.
+   */
+  create(plan: IntakePlan, files: ReadonlyMap<string, File>, onEvent: (event: IntakeEvent) => void, stopped: () => boolean, made?: Made): Promise<IntakeResult>;
+  /**
+   * Makes the project and its BOM before anything is asked (run.ts beginIntake), so a CAD file can be imported into it at once and
+   * its parts stand beside the chat while the questions are asked. Absent: everything is created after the questions.
+   */
+  begin?(plan: IntakePlan, onEvent: (event: IntakeEvent) => void): Promise<Made>;
+  /**
+   * Whether a STEP file holds one part and not an assembly of several. A drawing is given the STEP that is its own 3D model only
+   * when the file is one part; absent, no file is given to a drawing and each is imported as it is.
+   */
+  onePartStep?(file: File): Promise<boolean>;
+  /** The pause between two askings after a CAD file's reading. Tests give one that does not wait. */
+  pause?(ms: number): Promise<void>;
+  /**
+   * Reads a CAD file before anything is created (cad-uploads, held) and tells where the reading stands. With both, Plan mode plans a
+   * zip or STEP file from its own parts; without them it is imported on Create, as before.
+   */
+  holdCad?(file: File): Promise<HeldCad>;
+  cadUpload?(uploadId: string): Promise<HeldCad>;
+  /**
+   * Imports a CAD file into a BOM that exists (cad-uploads). With `begin`, `cadUpload` and the planner, Build mode shows a zip or
+   * STEP file's parts first (the project and its BOM are made, the file imported, each part's 3D model beside the chat), then the
+   * planner asks what a cost needs, and every part is costed as it answers. Without it the file is imported and left uncosted.
+   */
+  importCad?(bomId: string, file: File): Promise<HeldCad>;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The server did not answer.");
 
-let lastId = 0;
-/** An id no other entry has, rising with time. */
-const newId = (): number => (lastId = Math.max(lastId + 1, Date.now()));
 const push = (entry: Entry): void => { intakeDraft.setThread(thread => [...thread, entry]); };
 const say = (text: string): void => { push({ kind: "say", id: newId(), text }); };
 /** One line of progress, written again in place as its state changes. */
@@ -64,29 +98,48 @@ export function stopBuild(): void {
   if (creating) { intakeDraft.setStopping(true); return; }
   stops++;
   intakeDraft.setThread(thread => thread.map(e => (e.kind === "step" && e.state === "running" ? { ...e, state: "failed", detail: "Stopped" } : e)));
-  say("Stopped. Nothing was created.");
+  leaveMade("Stopped. Nothing was created.");
   intakeDraft.setBuild(null);
   intakeDraft.setWorking(false);
+}
+
+/**
+ * The build ends here. What it made first (a CAD file imported into a project and its BOM) stays, with no cost: it is told as what
+ * was made, so the parts stay beside the chat. With nothing imported first, `nothing` is said.
+ */
+function leaveMade(nothing: string, imported?: string): void {
+  const made = intakeDraft.get().build?.made;
+  if (!made?.cad) { say(nothing); return; }
+  // Its project, its BOM and its parts stay beside the chat, with no cost. `imported` says why the build ends there when it was not
+  // the person who stopped it.
+  push({ kind: "result", id: newId(), result: { projectId: made.projectId, bomId: made.bomId, cadImported: 1, stopped: true, parts: [] } });
+  say(imported ?? `Stopped. The project and the parts of ${made.cad.file} stay in its BOM, with no cost.`);
 }
 
 /**
  * Names the open chat in two words, once, from what was first sent in it and what was read: the list then shows that instead of
  * the first line typed. A help, asked for beside the build and never waited for: with no name the chat keeps its first line.
  */
-function nameChat(title: BuildDeps["title"], said: string, about: string): void {
+function nameChat(title: BuildDeps["title"], said: string, about: string): Promise<string | null> {
   const chat = intakeChats.openId();
-  if (!chat || intakeChats.get().some(c => c.id === chat && c.named)) return;
-  void title(said, about).then(name => intakeChats.rename(chat, name)).catch(() => undefined);
+  const listed = chat ? intakeChats.get().find(c => c.id === chat) : undefined;
+  if (listed?.named) return Promise.resolve(listed.title);
+  return title(said, about).then(name => {
+    if (chat) void intakeChats.rename(chat, name);
+    return name.trim() || null;
+  }).catch(() => null);
 }
+/** The longest the build waits for the chat's name before it asks about a part that a picture left nameless. */
+const NAME_WAIT_MS = 8000;
 
 /**
  * Build: the person's message goes into the conversation, each drawing is read, what their words already state is taken, and the
  * build goes as far as it can by itself. In Plan mode ("plan") the same is asked, and then the plan waits for the person to check
  * it: nothing is created until they say so (createPlanned).
  */
-export async function startBuild(note: string, files: File[], deps: BuildDeps, mode: "build" | "plan" = "build"): Promise<void> {
+export async function startBuild(note: string, files: File[], deps: BuildDeps, mode: "build" | "plan" = "build", picked: readonly PickedWork[] = []): Promise<void> {
   const run = newId(), mine = stops;
-  push({ kind: "user", id: run, text: note.trim(), files });
+  push({ kind: "user", id: run, text: note.trim(), files, via: mode, ...(picked.length > 0 ? { picked: [...picked] } : {}) });
   intakeDraft.clearInputs();
   intakeDraft.setWorking(true);
   const parts: PlanPart[] = [];
@@ -108,31 +161,205 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
       step(key, `Could not read ${file.name}`, "failed", messageOf(error));
     }
   }
-  const cadFiles = files.filter(f => intakeFileKind(f.name) === "cad").map(f => f.name);
-  nameChat(deps.title, note.trim(), told.length > 0 ? told.join(" ") : files.map(f => f.name).join(", "));
+  let cadFiles = files.filter(f => intakeFileKind(f.name) === "cad").map(f => f.name);
+  // A drawing and the STEP of the same part are one part: the STEP is its 3D model and the drawing its reference. Without this the
+  // drawing would be a part with no model and no cost, and the real model beside it a second part.
+  if (parts.length > 0 && cadFiles.length > 0 && deps.onePartStep) {
+    const single = new Set<string>();
+    for (const file of files.filter(f => /\.(step|stp)$/i.test(f.name))) {
+      if (await deps.onePartStep(file).catch(() => false)) single.add(file.name);
+      if (stops !== mine) return;
+    }
+    const paired = pairWithModels(parts, cadFiles, name => single.has(name));
+    for (const part of paired.parts.filter(p => p.model !== undefined)) {
+      say(`${part.model ?? ""} is the 3D model of ${part.name}: the part is analysed and costed from it, and ${part.file} is kept with it as its drawing.`);
+    }
+    parts.splice(0, parts.length, ...paired.parts);
+    // A STEP of one part that no drawing is of is a part of its own, costed from its model like the others, not only imported.
+    const alone = modelOnlyParts(paired.cadFiles, name => single.has(name));
+    for (const part of alone.parts) say(`${part.file} has no drawing of its own: it is a part of its own, ${part.name}, analysed and costed from its 3D model.`);
+    parts.push(...alone.parts);
+    cadFiles = alone.cadFiles;
+  }
+  const naming = nameChat(deps.title, note.trim(), told.length > 0 ? told.join(" ") : files.map(f => f.name).join(", "));
   if (parts.length === 0 && cadFiles.length === 0) {
     say("Nothing here can be made into a part, so nothing was created.");
     intakeDraft.setWorking(false);
     return;
   }
-  // What the person's own words state (how many a year, for how long, where, a wall, a size) is taken, so it is not asked again.
+  // A part that has only a drawing or a picture has no 3D model, so no cost: it is said before anything is asked or created.
+  const drawn = parts.filter(part => !modelled(part));
+  if (drawn.length === 1) {
+    say(`${drawn[0]?.name ?? "The part"} has no CAD file. No 3D model is made from a picture or a drawing, so it is created with its drawing and what was read from it, and has no 3D model and no cost. To cost it, add its CAD file (STEP or Parasolid).`);
+  } else if (drawn.length > 1) {
+    say(`${drawn.length} parts have no CAD file (${drawn.map(part => part.name).join(", ")}). No 3D model is made from a picture or a drawing, so they are created with their drawings and what was read from them, and have no 3D model and no cost. To cost them, add their CAD files (STEP or Parasolid).`);
+  }
+  // Plan mode plans a CAD file from its own parts: it is read first (held: nothing is created), and the planner is told what it holds.
+  let cad: BuildState["cad"];
+  const cadFile = parts.length === 0 && cadFiles.length === 1 ? files.find(f => f.name === cadFiles[0]) : undefined;
+  if (mode === "plan" && deps.planner !== undefined && cadFile) {
+    cad = await readCad(cadFile, deps, run);
+    if (stops !== mine) return;
+  }
+  // Build mode shows a CAD file's parts first: the project and its BOM are made and the file imported, so every part and its 3D
+  // model stand beside the chat; then the planner asks what a cost needs, and every part is costed as it answers.
+  // The project is named as the chat is (its title, given by the AI from the prompt); until that name comes, or when none does, by
+  // its part or its file. The prompt is never the name: it is kept as the project's description.
+  const projectName = parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "";
+  const projectDescription = note.trim();
+  let made: Made | undefined;
+  if (mode === "build" && deps.planner !== undefined && cadFile && deps.begin && deps.importCad && deps.cadUpload) {
+    const first = await importFirst(cadFile, deps, run, mine, { projectName, ...(projectDescription ? { projectDescription } : {}), bomName: "Imported parts", location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts: [], cadFiles }, naming);
+    if (stops !== mine || first === "ended") return;
+    if (first) ({ cad, made } = first);
+  }
+  // What the person's own words state (how many a year, for how long, where, how it is made) is taken, so it is not asked again.
+  // Only when something can be costed: nothing is asked about a part with no CAD file.
   let stated: IntakeBrief = NO_BRIEF;
-  if (parts.length > 0 && note.trim() !== "") {
+  if ((parts.some(modelled) || cad) && note.trim() !== "") {
     const key = `brief:${run}`;
     step(key, "Reading what you wrote", "running", "");
     stated = await deps.brief(note.trim(), [...deps.locations]).catch((): IntakeBrief => NO_BRIEF);
     if (stops !== mine) return;
     dropStep(key);
   }
-  const firstLine = note.trim().split("\n")[0] ?? "";
-  const { plan, taken } = withBrief({
-    projectName: firstLine.length > 0 && firstLine.length <= 60 ? firstLine : parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "",
+  // A part its picture left nameless ("Pasted image 1") is called what the chat is called, before anything is asked about it.
+  const called = await Promise.race([naming, new Promise<null>(resolve => { setTimeout(() => { resolve(null); }, NAME_WAIT_MS); })]);
+  if (stops !== mine) return;
+  const { plan, taken } = withBrief(namedAfter({
+    projectName, ...(projectDescription ? { projectDescription } : {}),
     bomName: parts.length > 0 ? "Parts from drawings" : "Imported parts",
     location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
-  }, stated, deps.locations);
+    ...(cad && cadFile ? { assembly: { file: cadFile.name, uploadId: cad.uploadId, plan: null } } : {}),
+  }, called), stated, deps.locations, deps.groups);
   if (taken.length > 0) say(`From what you wrote: ${taken.join(", ")}.`);
-  intakeDraft.setBuild({ plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}) });
+  // Plan mode plans one part that has its own CAD file with the planner: it reasons from this part, asks what it must, and writes
+  // the plan. A job of several files, a part with no CAD file (it has no cost to plan), and a page with no planner, is asked the
+  // fixed questions.
+  const planned = deps.planner !== undefined && (mode === "plan" ? plannerFits(plan) || cad !== undefined : made !== undefined && cad !== undefined);
+  intakeDraft.setBuild({
+    plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}), ...(planned ? { planner: { searchesUsed: 0, sources: [] } } : {}), ...(cad ? { cad } : {}),
+    ...(made ? { made } : {}),
+  });
+  if (planned) {
+    if (made) say("Now the questions a cost needs. Each has a recommended answer; every part is costed as soon as they are answered.");
+    await planTurn(plannerDeps(deps));
+    await carryOut(deps);
+    return;
+  }
   await advance(deps);
+}
+
+/** How long a CAD file's reading is waited for, and how often it is asked after: a large assembly takes a few minutes. */
+const CAD_READ_WAIT_MS = 6 * 60_000;
+const CAD_READ_POLL_MS = 3_000;
+
+/**
+ * Reads a CAD file and waits for it. With no `bomId` it is read before anything is created (sent held, until its parts are read).
+ * With one it is imported into that BOM (until its parts are created there), and each look tells how many parts are in so far. The
+ * reading is said in a sentence. Undefined when it could not be read or did not finish in time, or the person stopped.
+ */
+async function readCad(file: File, deps: BuildDeps, run: number, bomId?: string, onStarted?: (uploadId: string) => void): Promise<BuildState["cad"]> {
+  const send = bomId === undefined ? deps.holdCad?.bind(deps) : (cad: File) => deps.importCad?.(bomId, cad) ?? Promise.reject(new Error("This page cannot import a CAD file."));
+  if (!send || !deps.cadUpload) return undefined;
+  const ask: (uploadId: string) => Promise<HeldCad> = deps.cadUpload.bind(deps);
+  const importing = bomId !== undefined, ended = importing ? "done" : "analysed";
+  const mine = stops;
+  const key = `cad:${run}:${file.name}`;
+  const pause = (ms: number): Promise<void> => (deps.pause ? deps.pause(ms) : new Promise<void>(resolve => { setTimeout(resolve, ms); }));
+  const doing = importing ? `Importing ${file.name}` : `Reading ${file.name}`;
+  step(key, doing, "running", importing ? "Reading its parts from the CAD" : "Its parts, their quantities and true sizes, from the CAD");
+  try {
+    let held: HeldCad = await send(file);
+    onStarted?.(held.id);
+    for (const until = Date.now() + CAD_READ_WAIT_MS; held.status !== ended && held.status !== "failed"; ) {
+      if (Date.now() > until) {
+        step(key, importing ? `Still importing ${file.name}` : `Still reading ${file.name}`, "failed", importing ? "Its parts appear in the BOM as it finishes." : "It is imported as it is when you create the project.");
+        return undefined;
+      }
+      await pause(CAD_READ_POLL_MS);
+      if (stops !== mine) return undefined;
+      const was: HeldCad = held;
+      held = await ask(was.id).catch(() => was);                      // not answered just now: asked again
+      const inBom = held.createdItemIds?.length ?? 0;
+      // Its parts are created one after the other, each with its 3D model: the line counts them as they arrive in the BOM.
+      if (importing && inBom > 0 && held.status !== ended) step(key, doing, "running", `${inBom} ${inBom === 1 ? "item" : "items"} in the BOM so far`);
+    }
+    if (stops !== mine) return undefined;
+    if (held.status === "failed" || !held.result) { step(key, importing ? `Could not import ${file.name}` : `Could not read ${file.name}`, "failed", held.errorDetail ?? "The file could not be read."); return undefined; }
+    const context = assemblyContext(file.name, held.result.report);
+    step(key, importing ? `Imported ${file.name}` : `Read ${file.name}`, "done", `${context.partsTotal} distinct ${context.partsTotal === 1 ? "part" : "parts"}${importing ? ", each with its 3D model, in the BOM beside this chat" : ""}`);
+    say(assemblyWords(context));
+    return { uploadId: held.id, context };
+  } catch (error) {
+    if (stops !== mine) return undefined;
+    step(key, importing ? `Could not import ${file.name}` : `Could not read ${file.name}`, "failed", messageOf(error));
+    return undefined;
+  }
+}
+
+/**
+ * Build mode's first step for a CAD file: the project and its BOM are made and the file is imported into it, so its parts stand
+ * beside the chat, each with its 3D model, before anything is asked. Returns what was made and what the file holds; null when the
+ * project or its BOM could not be made (the file is then imported after the questions, as before); "ended" when the build is over
+ * (the person stopped, or the import failed or is still running: what was made stays, and is said).
+ */
+async function importFirst(file: File, deps: BuildDeps, run: number, mine: number, plan: IntakePlan, naming: Promise<string | null>): Promise<{ made: Made; cad: NonNullable<BuildState["cad"]> } | null | "ended"> {
+  if (!deps.begin) return null;
+  // The project is named as the chat is, when the person's words gave it no name of its own.
+  const called = await Promise.race([naming, new Promise<null>(resolve => { setTimeout(() => { resolve(null); }, NAME_WAIT_MS); })]);
+  if (stops !== mine) return "ended";
+  let made: Made;
+  creating = true;
+  try {
+    made = await deps.begin(namedAfter(plan, called), event => { step(`make:${run}:${event.key}`, event.title, event.state, event.detail); });
+  } catch {
+    return null;                                           // its line says why
+  } finally {
+    creating = false;
+  }
+  const ends = (why?: string): "ended" => {
+    // With the file in the BOM (or on its way there) the BOM stays beside the chat; with nothing sent yet it is empty, and said so.
+    if (made.cad) leaveMade("", why);
+    else say(why ?? "Stopped. The project and its BOM were created and are empty.");
+    intakeDraft.setBuild(null);
+    intakeDraft.setStopping(false);
+    intakeDraft.setWorking(false);
+    return "ended";
+  };
+  // The BOM is beside the chat from now on: its parts appear in it as the import creates them.
+  const hold = (now: Made): void => { intakeDraft.setBuild({ plan, files: [file], reads: {}, closed: [], made: now }); };
+  hold(made);
+  if (intakeDraft.get().stopping) return ends();
+  const cad = await readCad(file, deps, run, made.bomId, uploadId => { made = { ...made, cad: { file: file.name, uploadId } }; hold(made); });
+  if (stops !== mine) return "ended";                      // stopped while it was imported: stopBuild has said what stays
+  // Not imported (its line says why), or still on its way: the questions need the file's parts, so nothing is asked or costed now.
+  if (!cad) return ends(`Nothing was costed: the questions for a cost need the parts of ${file.name}, and they are not all in the BOM. The project and its BOM stay as they are.`);
+  return { made, cad };
+}
+
+/**
+ * Build mode with the planner: the plan it wrote is carried out at once. Nothing waits for a Create: the parts are in the BOM
+ * already, and each is costed as the plan says.
+ */
+async function carryOut(deps: BuildDeps): Promise<void> {
+  const { build, working } = intakeDraft.get();
+  if (!build?.made?.cad || build.review !== undefined || working || !build.plan.assembly?.plan) return;
+  say("The plan is written. Each part is now costed with it: its cost appears in the BOM beside this chat as it is done.");
+  await create(deps);
+}
+
+/** What the planner calls, from what the build calls. */
+function plannerDeps(deps: BuildDeps): PlannerDeps {
+  if (!deps.planner) throw new Error("This page has no planner.");
+  return { turn: deps.planner, groups: deps.groups, locations: deps.locations, webResearch: deps.webResearch !== false };
+}
+
+/** What the person types to the planner while a plan is being made or waits: a correction, an answer in their own words, what to do next. */
+export async function tellPlan(text: string, deps: BuildDeps): Promise<void> {
+  if (!deps.planner) return;
+  await tellPlanner(text, plannerDeps(deps));
+  await carryOut(deps);
 }
 
 /** Plan mode's Create: the person has checked the plan, and it is made as it now stands. */
@@ -155,23 +382,13 @@ async function advance(deps: BuildDeps): Promise<void> {
     const read = need.part ? build.reads[need.part] : null;
     let grades: string[] = [];
     let suggested: IntakePick[] = [];
-    // A size or a wall the person's own words give is taken as said. Only with one part: with several, the words do not say which.
-    const given = build.plan.parts.length === 1 ? statedAnswer(need.kind, build.stated) : null;
-    if (given !== null) {
-      const taken = applyAnswer(build.plan, questionFor(need, build.plan, { groups: deps.groups, grades, locations: deps.locations }, read), given);
-      if (!("error" in taken) && taken.plan !== build.plan) {
-        intakeDraft.setBuild({ ...build, plan: taken.plan });
-        say(`${need.kind === "size" ? "Size" : "Wall"} of ${part?.name ?? "the part"}: ${taken.said}, as you wrote.`);
-        continue;
-      }
-    }
     if (need.kind === "process" && part) {
       suggested = await suggest(deps, "process", `Looking for the process that makes ${part.name}`, [...deps.groups], part, read?.reason ?? "");
       if (stops !== mine) return;
     }
     if (need.kind === "volume" || need.kind === "life") {
       // Asked of the first part that can be costed: what it is says how many are likely made, and for how long.
-      const subject = build.plan.parts.find(p => p.shape && p.processGroup && p.grade);
+      const subject = build.plan.parts.find(p => modelled(p) && p.processGroup && p.grade);
       if (subject) {
         const seen = `${build.reads[subject.file]?.reason ?? ""} Material: ${subject.grade ?? ""}.${build.plan.location ? ` Made in ${build.plan.location}.` : ""}`.trim();
         suggested = need.kind === "volume"
@@ -194,10 +411,6 @@ async function advance(deps: BuildDeps): Promise<void> {
     }
     // Where the parts are made is asked each time (a cost depends on it): the place of the last parts is offered first.
     if (need.kind === "location" && deps.madeIn) suggested = [{ choice: deps.madeIn, why: "Where your last parts were made." }];
-    if (need.kind === "wall" && part) {
-      suggested = await suggestWall(deps, part, read?.reason ?? "");
-      if (stops !== mine) return;
-    }
     const question = questionFor(need, build.plan, { groups: deps.groups, grades, locations: deps.locations }, read, suggested);
     push({ kind: "question", id: newId(), question, answer: null });
     intakeDraft.setWorking(false);                    // the person's turn
@@ -245,24 +458,13 @@ async function suggestGrades(deps: BuildDeps, part: PlanPart, grades: string[], 
   return picks;
 }
 
-/** The wall thickness the model thinks likely for a moulded or cast part known only as a block. None when it cannot say or is not available. */
-async function suggestWall(deps: BuildDeps, part: PlanPart, seen: string): Promise<IntakePick[]> {
-  const key = `suggest:${newId()}`, mine = stops;
-  step(key, `Looking at how ${part.name} is likely built`, "running", "");
-  const note = intakeDraft.get().thread.filter(e => e.kind === "user").at(-1)?.text ?? "";
-  const picks = await deps.pick({ purpose: "wall", choices: [...WALLS, SOLID], part: { name: part.name, processGroup: part.processGroup ?? "", materialRead: part.materialRead ?? "", seen, note, size: sizeOf(part.shape) } })
-    .catch((): IntakePick[] => []);
-  if (stops === mine) dropStep(key);
-  return picks;
-}
-
 async function create(deps: BuildDeps): Promise<void> {
   const build = intakeDraft.get().build;
   if (!build) return;
   intakeDraft.setWorking(true);
   const blocker = planBlockers(build.plan)[0];
   if (blocker) {
-    say(`Nothing was created. ${blocker}`);
+    leaveMade(`Nothing was created. ${blocker}`);
   } else {
     const run = newId();
     creating = true;
@@ -270,7 +472,7 @@ async function create(deps: BuildDeps): Promise<void> {
       // What a picture left nameless is called after the chat, once the chat was given a name.
       const chat = intakeChats.get().find(c => c.id === intakeChats.openId());
       const result = await deps.create(namedAfter(build.plan, chat?.named ? chat.title : null), new Map(build.files.map(file => [file.name, file])),
-        event => { step(`make:${run}:${event.key}`, event.title, event.state, event.detail); }, () => intakeDraft.get().stopping);
+        event => { step(`make:${run}:${event.key}`, event.title, event.state, event.detail); }, () => intakeDraft.get().stopping, build.made);
       push({ kind: "result", id: newId(), result });
       if (result.stopped) say("Stopped. What was made so far is kept.");
     } catch (error) {
@@ -292,9 +494,15 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
   const { build, thread } = intakeDraft.get();
   const entry = thread.find(e => e.kind === "question" && e.id === entryId && e.answer === null);
   if (!build || entry?.kind !== "question") return null;
+  // A question of the planner is answered to the planner: it reasons on from the answer.
+  if (entry.question.need.kind === "ask") {
+    if (!deps.planner) return null;
+    const why = await answerPlanner(entryId, answer, plannerDeps(deps));
+    await carryOut(deps);
+    return why;
+  }
   const mine = stops;
   let given = answer;
-  let after = "";
   const { need } = entry.question;
   if (answer.action === "skip") {
     intakeDraft.setBuild({ ...build, closed: [...build.closed, needKey(need)] });
@@ -319,17 +527,10 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
       if (meant[0]) { applied = applyAnswer(build.plan, entry.question, meant[0].choice); from = ` (from "${said}")`; }
     }
     if ("error" in applied) return applied.error;
-    // "Solid" leaves the plan as it is, so the question is closed by name or it would be asked again.
-    intakeDraft.setBuild({ ...build, plan: applied.plan, closed: need.kind === "wall" ? [...build.closed, needKey(need)] : build.closed });
+    intakeDraft.setBuild({ ...build, plan: applied.plan });
     given = { action: "accept", value: `${applied.said}${from}` };
-    // Solid is costed as the whole block: said plainly, as that is rarely what a moulded or cast part is.
-    if (need.kind === "wall" && applied.said === SOLID) {
-      const part = build.plan.parts.find(p => p.file === need.part);
-      after = `${part?.name ?? "The part"} is costed as a solid ${sizeOf(part?.shape) || "block"}: all of it is material. If it is a cover or a housing, start a new chat and give its wall thickness.`;
-    }
   }
   intakeDraft.setThread(current => current.map(e => (e.kind === "question" && e.id === entryId ? { ...e, answer: given } : e)));
-  if (after) say(after);
   intakeDraft.setWorking(true);
   await advance(deps);
   return null;
@@ -339,16 +540,18 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
  * Ask: the question goes to the model with the drawing or picture added, if there is one, and its answer joins the conversation,
  * under a line for each thing it looked up in the Master Data to give it. Nothing is created.
  */
-export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File) => Promise<{ answer: string; lookups: string[] }>, title?: BuildDeps["title"]): Promise<void> {
+export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File, picked?: readonly PickedWork[]) => Promise<{ answer: string; lookups: string[] }>,
+  title?: BuildDeps["title"], picked: readonly PickedWork[] = []): Promise<void> {
   const run = newId(), mine = stops;
-  push({ kind: "user", id: run, text: question, files: drawing ? [drawing] : [] });
-  if (title) nameChat(title, question, drawing ? drawing.name : "");
+  push({ kind: "user", id: run, text: question, files: drawing ? [drawing] : [], via: "ask", ...(picked.length > 0 ? { picked: [...picked] } : {}) });
+  if (title) void nameChat(title, question, drawing ? drawing.name : "");
   intakeDraft.setNote("");
   intakeDraft.setWorking(true);
   const key = `ask:${run}`;
   step(key, "Answering", "running", "");
   try {
-    const { answer, lookups } = await ask(question, drawing);
+    // The picks go only when there are some: a question with none is asked as it always was.
+    const { answer, lookups } = picked.length > 0 ? await ask(question, drawing, picked) : await ask(question, drawing);
     if (stops !== mine) return;
     dropStep(key);
     lookups.forEach((looked, i) => { step(`looked:${run}:${i}`, `Looked up ${looked}`, "done", ""); });

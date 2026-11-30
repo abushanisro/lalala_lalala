@@ -2,7 +2,7 @@
 
 export const INTAKE_MODES = [
   { key: "build", label: "Build", hint: "Create the project and cost the parts at once" },
-  { key: "plan", label: "Plan", hint: "Show the plan first; nothing is created until you say so" },
+  { key: "plan", label: "Plan", hint: "Show the plan first, researched on the web; nothing is created until you say so" },
   { key: "ask", label: "Ask", hint: "Ask about a drawing or about making a part; nothing is created" },
 ] as const;
 

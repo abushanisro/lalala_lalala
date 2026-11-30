@@ -4,8 +4,10 @@ import { ConfigService } from '@nestjs/config';
 
 import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 import { DatabaseService } from '../../common/database/database.service';
+import { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { CostTableService } from '../bom-items/services/cost-table.service';
+import { ScenarioApplicationService } from '../bom-items/services/scenario-application.service';
 import { CalculatorsServiceV2 } from '../calculators/calculators.service';
 import { IntakeToolRunner } from '../drawing-readings/intake-tools';
 import { MHRService } from '../mhr/mhr.service';
@@ -14,7 +16,8 @@ import { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import { VendorsService } from '../vendors/vendors.service';
 
 import { CostChangeService } from './cost-change.service';
-import { STUDIO_SYSTEM_PROMPT, studioPartCard } from './studio-prompt';
+import { partFeatures, selectionWords, type PartFeature } from './part-features';
+import { STUDIO_SYSTEM_PROMPT, studioPartCard, studioSelection } from './studio-prompt';
 import { STUDIO_TOOLS, TOOL_TITLES, StudioToolRunner, type StudioToolOutcome } from './studio-tools';
 import { MAX_ROUNDS, type StudioErrorCode, type StudioEvent, type StudioUsage } from './studio-turn';
 
@@ -49,6 +52,8 @@ export class CostStudioService {
     private readonly vendors: VendorsService,
     private readonly processes: ProcessesService,
     private readonly calculators: CalculatorsServiceV2,
+    private readonly costing: BomItemCostingService,
+    private readonly scenarios: ScenarioApplicationService,
   ) {
     this.model = config.get<string>('COPILOT_MODEL') || DEFAULT_MODEL;
   }
@@ -64,15 +69,23 @@ export class CostStudioService {
     return { item, session };
   }
 
+  /** What of a part its 3D model can show (the panel beside the chat lists it): read as the caller, so another organization's part is not found. */
+  async features(bomItemId: string, caller: { userId: string; accessToken: string }): Promise<PartFeature[]> {
+    const item = await this.bomItems.findOne(bomItemId, caller.userId, caller.accessToken);
+    return partFeatures(item.featureGraph);
+  }
+
   async stream(dto: StudioTurnDto, prepared: PreparedTurn, emit: (event: StudioEvent) => void, signal: AbortSignal): Promise<void> {
     const { session } = prepared;
     const { userId, organizationId, accessToken } = session.caller;
     const messages = conversationOf(dto);
     const said = dto.messages[dto.messages.length - 1]?.content ?? '';
     const tools = new StudioToolRunner(dto.bomItemId, {
-      bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials,
+      bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials, costing: this.costing, routes: this.scenarios,
       lookups: new IntakeToolRunner({ materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators }, { userId, accessToken }),
     }, { userId, organizationId: organizationId ?? '', accessToken }, said);
+    // What the person has selected in the 3D model, read from the part's own analysis: the ids are theirs, the words are the server's.
+    const selected = dto.about ? selectionWords((prepared.item as { featureGraph?: unknown }).featureGraph, dto.about.ids, dto.about.occurrence ?? null) : null;
     const usage: StudioUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, iterations: 0 };
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)]);
     let steps = 0;
@@ -84,7 +97,7 @@ export class CostStudioService {
           model: this.model,
           output_config: { effort: 'medium' },
           // The tools and this first block are the cached start of every request; the part's card below it differs per part.
-          system: [{ type: 'text', text: STUDIO_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }, { type: 'text', text: studioPartCard(prepared.item) }],
+          system: [{ type: 'text', text: STUDIO_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }, { type: 'text', text: studioPartCard(prepared.item) + (selected ? `\n\n${studioSelection(selected)}` : '') }],
           tools: STUDIO_TOOLS,
           // The last round must be words: whatever was done is told, and nothing more is started.
           ...(last ? { tool_choice: { type: 'none' as const } } : {}),
@@ -134,6 +147,7 @@ export class CostStudioService {
     emit({ type: 'step', id, tool: call.name, title: outcome.title, state: outcome.isError ? 'failed' : 'done', ...(outcome.detail ? { detail: outcome.detail } : {}) });
     if (outcome.change) emit({ type: 'change', ...outcome.change });
     if (outcome.question) emit({ type: 'question', ...outcome.question });
+    if (outcome.show) emit({ type: 'show', ...outcome.show });
     return outcome;
   }
 }

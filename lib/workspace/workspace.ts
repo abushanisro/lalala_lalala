@@ -10,7 +10,7 @@ export interface WorkspacePart {
   /** The drawing or picture the part was made from. */
   file: string;
   costed: boolean;
-  /** What became of it, in words ("Costed from a model built from the drawing (approximate)."). */
+  /** What became of it, in words ("Costed from your 3D model (cover.step), with cover.pdf kept as its drawing."). */
   detail: string;
 }
 
@@ -22,6 +22,12 @@ export function workspaceParts(thread: readonly Entry[]): WorkspacePart[] {
   const seen = new Set<string>();
   const parts: WorkspacePart[] = [];
   for (const entry of [...thread].reverse()) {
+    // Kept from an earlier version only: a part that was created first so a 3D model could be generated from its picture. It still
+    // stands beside its chat; where it was costed since, its result (later in the conversation, so met first here) is what is told.
+    if (entry.kind === "model" && !seen.has(entry.itemId)) {
+      seen.add(entry.itemId);
+      parts.push({ itemId: entry.itemId, projectId: entry.projectId, bomId: entry.bomId, file: entry.file, costed: false, detail: "" });
+    }
     if (entry.kind !== "result") continue;
     const { projectId, bomId } = entry.result;
     const made = entry.result.parts.flatMap(p => (p.itemId ? [{ itemId: p.itemId, projectId, bomId, file: p.file, costed: p.costed, detail: p.detail }] : []));

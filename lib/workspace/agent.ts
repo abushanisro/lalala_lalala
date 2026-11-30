@@ -2,19 +2,22 @@
 // joins the conversation as it happens (its words, each step, a change with the stored cost before and after, a question). A fixed
 // order of work, outside React like the build (lib/intake/build.ts), so it goes on while the page is not on screen. What it calls is
 // given as `deps`, so it is tested without a server.
-import type { StudioErrorCode, StudioEvent, StudioMessage, TurnCostChange } from "@/lib/api/cost-studio-turns";
+import type { ShownFeatures, StudioAbout, StudioErrorCode, StudioEvent, StudioMessage, TurnCostChange } from "@/lib/api/cost-studio-turns";
 import type { Entry } from "@/lib/intake/conversation";
-import { intakeDraft } from "@/lib/intake/draft";
+import { intakeDraft, newEntryId as newId } from "@/lib/intake/draft";
 
+import { aboutOf, aboutWords } from "./features";
 import { money } from "./mini-mi";
 
 import type { WorkspacePart } from "./workspace";
 
 export interface AgentDeps {
-  turn(body: { bomItemId: string; messages: StudioMessage[] }, onEvent: (event: StudioEvent) => void, signal: AbortSignal): Promise<void>;
+  turn(body: { bomItemId: string; messages: StudioMessage[]; about?: StudioAbout }, onEvent: (event: StudioEvent) => void, signal: AbortSignal): Promise<void>;
   restore(checkpointId: string, force?: boolean): Promise<TurnCostChange>;
   /** The part's cost was changed on the server: what shows it reads it again. */
   changed(itemId: string): void;
+  /** The chat pointed at something of the part: the 3D model beside it lights that up (no faces: clears it). */
+  show(itemId: string, shown: ShownFeatures): void;
 }
 
 export const MAX_MESSAGES = 12;
@@ -29,8 +32,6 @@ const WHY: Record<StudioErrorCode, string> = {
   internal: "Something went wrong while answering. Nothing more was changed.",
 };
 
-let lastId = 0;
-const newId = (): number => (lastId = Math.max(lastId + 1, Date.now()));
 const push = (entry: Entry): void => { intakeDraft.setThread(thread => [...thread, entry]); };
 const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The chat could not be reached.");
 
@@ -65,14 +66,18 @@ export function stopAgent(): boolean {
   return true;
 }
 
-/** Sends the person's message about the part to the agent, and lets what comes back join the conversation. */
-export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemId">, deps: AgentDeps): Promise<void> {
+/**
+ * Sends the person's message about the part to the agent, and lets what comes back join the conversation. `selected` is what is lit
+ * up in the 3D model as the message is sent: the message is about it, and says so under its bubble.
+ */
+export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemId">, deps: AgentDeps, selected: ShownFeatures | null = null): Promise<void> {
   const said = text.trim();
   if (said === "" || running || intakeDraft.get().working) return;
   const run = newId();
   // A question the agent asked is answered by this message, whatever way it was sent.
   intakeDraft.setThread(thread => thread.map(e => (e.kind === "ask" && !e.answered ? { ...e, answered: true } : e)));
-  push({ kind: "user", id: run, text: said, files: [], agent: true });
+  const about = aboutOf(selected);
+  push({ kind: "user", id: run, text: said, files: [], agent: true, ...(about ? { about: aboutWords(selected) } : {}) });
   intakeDraft.setNote("");
   intakeDraft.setWorking(true);
   const stop = new AbortController();
@@ -96,12 +101,14 @@ export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemI
       words = null;
     } else if (event.type === "question") {
       push({ kind: "ask", id: newId(), text: event.text, options: event.options });
+    } else if (event.type === "show") {
+      deps.show(part.itemId, { label: event.label, faces: event.faces, occurrence: event.occurrence, ids: event.ids });
     } else if (event.type === "error") {
       push({ kind: "say", id: newId(), text: WHY[event.code] });
     }
   };
   try {
-    await deps.turn({ bomItemId: part.itemId, messages: historyOf(intakeDraft.get().thread) }, onEvent, stop.signal);
+    await deps.turn({ bomItemId: part.itemId, messages: historyOf(intakeDraft.get().thread), ...(about ? { about } : {}) }, onEvent, stop.signal);
   } catch (error) {
     if (!stop.signal.aborted) push({ kind: "say", id: newId(), text: messageOf(error) });
   } finally {

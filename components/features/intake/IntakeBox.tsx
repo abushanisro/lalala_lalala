@@ -4,38 +4,51 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 
+import { FilePreview } from '@/components/features/intake/FilePreview';
+import { ImportedPartsCard } from '@/components/features/intake/ImportedPartsCard';
+import { WorkPicker } from '@/components/features/intake/WorkPicker';
+import { BomPanel } from '@/components/features/workspace/BomPanel';
 import { AskOptions, ChangeCard, type UndoRefusal } from '@/components/features/workspace/ChangeCard';
 import { CostWorkspace } from '@/components/features/workspace/CostWorkspace';
 import { MiniMI } from '@/components/features/workspace/MiniMI';
 import { PartSwitcher } from '@/components/features/workspace/PartSwitcher';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, FileText, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Pencil, Plus, Square, Upload, X } from '@/components/ui/icons';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, Crosshair, FileText, Globe, Image as ImageIcon, Layers, Loader2, Mic, MoreHorizontal, Pencil, Plus, Search, Square, Upload, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { costStudioTurnsApi } from '@/lib/api/cost-studio-turns';
+import { cadUploadsApi } from '@/lib/api/cad-uploads';
+import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { drawingReadingsApi } from '@/lib/api/drawing-readings';
 import { useFactories } from '@/lib/api/hooks/useFx';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
 import { rawMaterialsListQuery, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
+import { intakePlansApi, type AssemblyPartContext, type PickedWork, type PlanDecisionFrom, type WrittenAssemblyPlan, type WrittenPlan } from '@/lib/api/intake-plans';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
 import { processGroupOptionsFrom } from '@/lib/features/process-group';
 import { useDictation } from '@/lib/hooks/useDictation';
 import { intakeApi } from '@/lib/intake/api';
-import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, type BuildDeps } from '@/lib/intake/build';
+import { planForPart } from '@/lib/intake/assembly';
+import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
 import type { Answer, Entry, Option } from '@/lib/intake/conversation';
 import { withDictation } from '@/lib/intake/dictation';
 import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
-import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_SEND, intakeModeFrom, intakeModeOf } from '@/lib/intake/modes';
+import { before, dropsBuild, whyNotEditable, type UserEntry } from '@/lib/intake/edit';
+import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_SEND, intakeModeFrom, intakeModeOf, type IntakeMode } from '@/lib/intake/modes';
 import { pastedNames, pasteIsOfFiles } from '@/lib/intake/paste';
 import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
 import {
-  carriesFiles, costable, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, shapeSummary, type IntakePlan, type PlanPart,
+  carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, refusedFiles, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
-import { runIntake } from '@/lib/intake/run';
+import { stopPlanner } from '@/lib/intake/planner';
+import { beginIntake, runIntake } from '@/lib/intake/run';
+import { isOnePartStep } from '@/lib/intake/step-file';
+import { cutBack, holdsIn, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
+import { cn } from '@/lib/utils';
 import { sendToAgent, stopAgent, undoChange, type AgentDeps } from '@/lib/workspace/agent';
+import { aboutWords } from '@/lib/workspace/features';
 import { shownPart, workspaceParts } from '@/lib/workspace/workspace';
 
 import { ChatMenu, ChatTitleEdit } from './ChatMenu';
@@ -68,11 +81,14 @@ const madeInChoice = rememberedChoice('intake.location');
 /** What the prompt does with what it is given: build, plan or ask. */
 const modeChoice = rememberedChoice('intake.mode');
 const modeNow = () => intakeModeFrom(modeChoice.now());
+/** Whether Plan mode's planner may search the public web while it plans: on until the person switches it off. */
 // The draft's setters are the store's own, so what is typed and added outlives the page (lib/intake/draft.ts).
 const { setNote, setFiles } = intakeDraft;
 const ANSWER_PLACEHOLDER = 'Type your answer, or choose above';
 const PART_PLACEHOLDER = 'Ask about this part, or say what to change';
 const PLAN_PLACEHOLDER = 'Check the plan above, then click Create project';
+const WRITTEN_PLAN_PLACEHOLDER = 'Type what to change in the plan, or click Create project';
+const PLANNER_PLACEHOLDER = 'Say what to do next';
 const wholeNumber = (text: string): number | null => { const n = Number(text.replace(/,/g, '')); return text.trim() !== '' && Number.isInteger(n) && n > 0 ? n : null; };
 /** A production life in years as the cost request takes it (0.1 to 100); anything else is "not stated". */
 const yearsOf = (text: string): number | null => { const n = Number(text); return text.trim() !== '' && n >= 0.1 && n <= 100 ? n : null; };
@@ -101,19 +117,75 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const chats = useSyncExternalStore(intakeChats.subscribe, intakeChats.get, () => intakeChats.none);
   const listed = chats.find(c => c.id === intakeChats.openId());
   const [renaming, setRenaming] = useState(false);
-  /** Plan mode's plan, once everything was asked: the person's to check and correct before anything is created. */
-  const plan = build?.review === 'ready' ? build.plan : null;
+  /**
+   * A sent message that is being edited (its pencil was pressed): it is in the prompt box, and the conversation is shown as it was
+   * before it. The page stays as it is, with a made part still beside the chat: the conversation is cut back only when the message
+   * is sent again (take-back.ts). It is being edited while the message is still in the conversation and may still be edited.
+   */
+  const [taken, setTaken] = useState<{ back: TakenBack; mode: IntakeMode } | null>(null);
+  const editing = taken !== null && holdsIn(taken.back, { thread, working, build }) ? taken.back : null;
+  /** The conversation as it is shown, and as the box sends into it. */
+  const shown = useMemo(() => (editing ? before(thread, editing.entry.id) : thread), [editing, thread]);
+  /** Plan mode's plan, once everything was asked: the person's to check and correct before anything is created. It goes with its own message while that is edited. */
+  const dropped = editing !== null && dropsBuild(thread, editing.entry.id);
+  // The fixed questions end in a form to check. The planner's plan is written in the conversation, and corrected by typing.
+  const plan = build?.review === 'ready' && !build.planner && !dropped ? build.plan : null;
+  /** Plan mode's planner is making this plan (planner.ts): what is typed goes to it. */
+  const planning = build?.planner !== undefined && !dropped;
+  /** The planner's plan waits: it is created with Create project, or corrected by typing. */
+  const writtenReady = planning && build.review === 'ready';
   /** The prompt takes input: no plan is waiting to be checked and the conversation is not busy. */
   const idle = plan === null && !working;
   /** The question the build is waiting on, if any. */
-  const open = thread.find((e): e is Extract<Entry, { kind: 'question' }> => e.kind === 'question' && e.answer === null);
+  const open = shown.find((e): e is Extract<Entry, { kind: 'question' }> => e.kind === 'question' && e.answer === null);
   // What the conversation made stays beside it, as a preview beside a chat: the page does not leave for the part's own page. The
   // parts come from the conversation's results, so a chat opened again shows them again.
-  const parts = useMemo(() => workspaceParts(thread), [thread]);
+  const parts = useMemo(() => workspaceParts(shown), [shown]);
   const [chosenPart, setChosenPart] = useState<string | null>(null);
+  /** The part the box speaks about. While the message a part was made from is edited there is none, and that part stays in view (`beside`). */
   const part = shownPart(parts, chosenPart);
-  /** A message typed now is about the part that was made: no file is being added, no question of the build is open, no plan waits. */
-  const aboutPart = part !== null && files.length === 0 && !open && plan === null;
+  const madeSoFar = useMemo(() => workspaceParts(thread), [thread]);
+  /** The BOM a CAD file was put in, by the latest result that imported one: beside the chat it is shown as a BOM, not as one part. */
+  /** A CAD file a build is importing or has imported first: its BOM is beside the chat from then on, before any result. */
+  const importing = build?.made?.cad !== undefined && !dropped ? build.made : null;
+  const importedBom = useMemo(() => {
+    if (importing) return { projectId: importing.projectId, bomId: importing.bomId };
+    const result = [...shown].reverse().find((e): e is Extract<Entry, { kind: 'result' }> => e.kind === 'result');
+    return result && result.result.cadImported > 0 ? { projectId: result.result.projectId, bomId: result.result.bomId } : null;
+  }, [shown, importing]);
+  // The file's parts are created, and later costed, one after the other: while that goes on the BOM beside the chat is read again
+  // every few seconds (less often the larger it is), and once more when the work pauses or ends, so each part and each cost shows
+  // as it arrives.
+  const livingBom = importing && working ? importing.bomId : null;
+  useEffect(() => {
+    if (!livingBom) return undefined;
+    const again = (): void => {
+      void queryClient.invalidateQueries({ queryKey: ['bom-items', 'list', livingBom] });
+      void queryClient.invalidateQueries({ queryKey: ['bom', 'detail', livingBom] });
+    };
+    let timer: ReturnType<typeof setTimeout>;
+    const turn = (): void => {
+      again();
+      const rows = queryClient.getQueryData<{ items?: unknown[] }>(['bom-items', 'list', livingBom])?.items?.length ?? 0;
+      timer = setTimeout(turn, Math.min(30_000, Math.max(4_000, rows * 100)));
+    };
+    timer = setTimeout(turn, 4_000);
+    return () => { clearTimeout(timer); again(); };
+  }, [livingBom, queryClient]);
+  /** A part pressed in that BOM: its Manufacturing Intelligence is shown in the panel until the person goes back to the BOM. */
+  const [fromBom, setFromBom] = useState<string | null>(null);
+  /** BOMs and parts of the organization's own work picked to compare with (the + menu): sent with the next message. */
+  const [picked, setPicked] = useState<PickedWork[]>([]);
+  const [picking, setPicking] = useState(false);
+  /** A file added or sent, opened to look at (FilePreview). */
+  const [previewing, setPreviewing] = useState<File | null>(null);
+  const beside = part ?? shownPart(madeSoFar, chosenPart);
+  /** What the 3D model beside the chat lights up, and of which part. `at` is when the chat last set it (a press in the preview keeps it). */
+  const [shownIn, setShownIn] = useState<{ itemId: string; shown: ShownFeatures; at: number } | null>(null);
+  /** When the person last asked for a part to be shown in the preview (a part of an imported file, opened from its box): a narrow screen turns to it. */
+  const [previewAsked, setPreviewAsked] = useState(0);
+  /** A message typed now is about the part that was made: no file is being added, no question of the build is open, no plan waits, and the build is not still on its way to the part's cost. */
+  const aboutPart = part !== null && files.length === 0 && !open && plan === null && !(build?.made !== undefined && !dropped);
   const [typedWhy, setTypedWhy] = useState<string | null>(null);
   const [refused, setRefused] = useState<string[]>([]);
   const picker = useRef<HTMLInputElement>(null);
@@ -122,7 +194,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const { data: factories } = useFactories();
   // Known only in the browser (its storage): the server renders the menus with no choice, and the page shows the remembered ones.
   const mode = useSyncExternalStore(modeChoice.subscribe, modeNow, () => DEFAULT_INTAKE_MODE);
-  const stillPlaceholder = plan ? PLAN_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : aboutPart ? PART_PLACEHOLDER : mode === 'ask' ? ASK_PLACEHOLDER : STILL_PLACEHOLDER;
+  /** What is typed goes to the planner: no file is being added (a file starts a job of its own). */
+  const toPlanner = planning && files.length === 0;
+  const stillPlaceholder = plan ? PLAN_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : toPlanner ? (writtenReady ? WRITTEN_PLAN_PLACEHOLDER : PLANNER_PLACEHOLDER)
+    : aboutPart ? PART_PLACEHOLDER : mode === 'ask' ? ASK_PLACEHOLDER : STILL_PLACEHOLDER;
   useTypedPlaceholder(textarea, idle && note === '' && mode !== 'ask' && thread.length === 0, stillPlaceholder);
   const { data: catalog } = useProcessCalculatorMappings({ limit: 1000 });
   const groups = useMemo(() => processGroupOptionsFrom(catalog?.mappings), [catalog]);
@@ -170,11 +245,27 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     brief: async (said, places) => (await drawingReadingsApi.brief({ said, places })).brief,
     pick: async request => (await drawingReadingsApi.pick(request)).picks,
     title: async (said, about) => (await drawingReadingsApi.title({ said, about })).title,
-    create: async (made, byName, onEvent, stopped) => {
+    planner: intakePlansApi.turn,
+    // Web research is part of Plan (up to 5 searches a plan): there is no switch for it.
+    webResearch: true,
+    // A zip or STEP file in Plan is read before anything is created, and planned from its own parts.
+    holdCad: file => cadUploadsApi.startHeld(file),
+    cadUpload: uploadId => cadUploadsApi.get(uploadId),
+    // A zip or STEP file in Build is imported first, so its parts and their 3D models stand beside the chat while the planner asks.
+    importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
+    begin: (planned, onEvent) => beginIntake(planned, intakeApi, onEvent).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),
+    onePartStep: isOnePartStep,
+    create: async (made, byName, onEvent, stopped, first) => {
       if (made.location) madeInChoice.choose(made.location);
       try {
-        return await runIntake(made, byName, intakeApi, onEvent, undefined, stopped);
+        return await runIntake(made, byName, intakeApi, onEvent, undefined, stopped, first);
       } finally {
+        // The BOM a CAD file was imported into first is already beside the chat: its parts, its rows and its total are read again now
+        // they have their costs.
+        if (first) {
+          void queryClient.invalidateQueries({ queryKey: ['bom-items'] });
+          void queryClient.invalidateQueries({ queryKey: ['bom'] });
+        }
         void queryClient.invalidateQueries({ queryKey: ['projects'] });
         void queryClient.invalidateQueries({ queryKey: ['cost-analytics'] });
       }
@@ -188,33 +279,74 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     changed: itemId => {
       for (const key of [['bom-items', 'detail', itemId], ['bom-items', itemId], ['projects'], ['cost-analytics']]) void queryClient.invalidateQueries({ queryKey: key });
     },
+    show: (itemId, shown) => { setShownIn(shown.faces.length > 0 ? { itemId, shown, at: Date.now() } : null); },
   });
-  const toAgent = (said: string) => { if (part) void sendToAgent(said, part, agentDeps()); };
+  /** What is lit up in the shown part's 3D model: it is what is selected, and the next message is about it. */
+  const selected = part && shownIn?.itemId === part.itemId ? shownIn.shown : null;
+  const about = aboutPart ? aboutWords(selected) : '';
+  const toAgent = (said: string) => { if (part) void sendToAgent(said, part, agentDeps(), selected); };
   const undo = (id: number, force: boolean): Promise<UndoRefusal> => undoChange(id, agentDeps(), force);
+
+  /**
+   * Edit, pressed on a sent message: the message is in the prompt box, with the files it had, to be changed and sent again, and the
+   * box is set to send it the way it was first sent. Where a project was already made from the message it is left as it is, and the
+   * box says so (edit.ts). Cancel puts the box back; nothing else had changed.
+   */
+  const edit = (entry: UserEntry) => {
+    const back = takeBack(entry, mode);
+    if (!back) return;
+    dictation.cancel();                               // what is still being heard must not be added to the message
+    setRefused([]);
+    setTypedWhy(null);
+    setTaken({ back, mode });
+    if (back.via !== 'agent' && back.via !== mode) modeChoice.choose(back.via);
+  };
+  const cancelEdit = () => {
+    if (taken && putBack(taken.back) && taken.mode !== mode) modeChoice.choose(taken.mode);
+    setTaken(null);
+  };
+  // The message is in the box to be changed: the cursor goes there, after its last word.
+  useEffect(() => {
+    const field = textarea.current;
+    if (!taken || !field) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, [taken]);
 
   /** What the send button does: in Ask, ask; else answer the open question, or start the conversation (Build creates at its end, Plan shows the plan). */
   const send = () => {
     dictation.cancel();                               // the box is emptied now: what is still being heard must not fill it again
     setRefused([]);
     setTypedWhy(null);
-    if (aboutPart) {
+    // A message that was being edited: the conversation goes back to before it now, and the box sends into that, as shown. It is never
+    // sent below the old conversation: where it can no longer be edited, nothing is sent and the box says why.
+    if (taken) {
+      setTaken(null);
+      if (!editing || !cutBack(editing)) { setTypedWhy('That message can no longer be edited, so nothing was sent. Send it again to add it as a new message.'); return; }
+    }
+    if (toPlanner && !editing) {
+      void tellPlan(note, buildDeps());
+    } else if (aboutPart) {
       toAgent(note);
     } else if (mode === 'ask') {
-      void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), (question, drawing) => drawingReadingsApi.ask(question, drawing), buildDeps().title);
+      void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), (question, drawing, chosen) => drawingReadingsApi.ask(question, drawing, chosen), buildDeps().title, picked);
+      setPicked([]);
     } else if (open) {
       void answer(open.id, { action: 'accept', value: note }).then(why => { if (why) setTypedWhy(why); else setNote(''); });
     } else {
-      void startBuild(note, files, buildDeps(), mode);
+      void startBuild(note, files, buildDeps(), mode, picked);
+      setPicked([]);
     }
   };
-  const canSend = idle && (aboutPart || mode === 'ask' ? note.trim() !== ''
+  const canSend = idle && (toPlanner || aboutPart || mode === 'ask' ? note.trim() !== ''
     : open ? note.trim() !== '' && files.length === 0   // a question is open: the box answers it, and nothing else starts
       : files.length > 0);
-  const sendTitle = plan ? 'Check the plan above first' : !idle ? INTAKE_SEND[mode] : aboutPart ? (canSend ? 'Send' : 'Type a message first')
+  const sendTitle = plan ? 'Check the plan above first' : !idle ? INTAKE_SEND[mode] : toPlanner ? (canSend ? (open ? 'Answer the question' : 'Send') : open ? 'Answer the question' : 'Type what to change first')
+    : aboutPart ? (canSend ? 'Send' : 'Type a message first')
     : mode === 'ask' ? (canSend ? 'Ask' : 'Type a question first') : open ? 'Answer the question' : canSend ? INTAKE_SEND[mode] : 'Add a file first';
 
   /** A new chat: the page goes back to its start, and the chat that was open stays in the list to go back to. */
-  const reset = () => { intakeChats.startNew(); setRefused([]); setTypedWhy(null); };
+  const reset = () => { intakeChats.startNew(); setRefused([]); setTypedWhy(null); setTaken(null); };
   /** A correction to the plan being checked. It is the conversation's own plan, so what is created is what is shown. */
   const setPlan = (change: (current: IntakePlan) => IntakePlan) => {
     const now = intakeDraft.get().build;
@@ -227,16 +359,59 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const chat = thread.length > 0;
   const prompt = (
     <div className={`relative rounded-3xl border bg-card shadow-lg transition-colors ${dragging ? 'border-primary ring-2 ring-primary/30' : 'border-border'}`}>
+      <WorkPicker open={picking} onClose={() => { setPicking(false); }} already={picked} onAdd={more => { setPicked(was => [...was, ...more]); }} />
+      {/* What was picked from the organization's own work: sent with the next message, to compare with. */}
+      {picked.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5 px-4 pt-3" aria-label="Compare with">
+          {picked.map(pick => (
+            <li key={pick.id} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-xs text-foreground">
+              {pick.id.startsWith('bom:') ? <Layers className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <Box className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+              <span className="min-w-0 break-words">{pick.name}</span>
+              <button type="button" aria-label={`Remove ${pick.name}`} disabled={!idle} onClick={() => { setPicked(was => was.filter(other => other.id !== pick.id)); }} className="rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground">
+                <X className="h-3 w-3" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {/* A file added or sent, opened to look at: drawn over the page (a dialog), so it is mounted here, in every state of the page. */}
+      <FilePreview file={previewing} onClose={() => { setPreviewing(null); }} />
       {dragging && (
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-0.5 rounded-3xl border-2 border-dashed border-primary bg-card/95 text-center">
           <Upload className="h-5 w-5 text-primary" />
           <p className="text-sm font-semibold text-foreground">Drop to add</p>
-          <p className="text-xs text-muted-foreground">Drawings, pictures, STEP files or a zip</p>
+          <p className="text-xs text-muted-foreground">Drawings, pictures, STEP or Parasolid files, or a zip</p>
+        </div>
+      )}
+      {about !== '' && (
+        <div className="px-4 pt-3">
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-xs text-foreground" role="status" aria-label={`About: ${about}`}>
+            <Crosshair className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 break-words">About: {about}</span>
+            <button type="button" aria-label="Clear the selection" title="Clear the selection" className="rounded-full p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground" onClick={() => { setShownIn(null); }}>
+              <X className="h-3 w-3" />
+            </button>
+          </span>
+        </div>
+      )}
+      {editing && (
+        <div className="flex items-center justify-between gap-2 px-4 pt-3">
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+            <Pencil className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 break-words">
+              Editing your message. The chat went back to before it: change it and send.
+              {editing.left && ' What was already made from it stays in Projects, and sending makes a new project.'}
+            </span>
+          </span>
+          <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 px-2 text-xs" title="Put the chat back as it was" onClick={cancelEdit}>Cancel</Button>
         </div>
       )}
       <Textarea
         ref={textarea} value={note} disabled={!idle} onChange={event => { setNote(event.target.value); }}
-        onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && canSend) { event.preventDefault(); send(); } }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.shiftKey && canSend) { event.preventDefault(); send(); }
+          if (event.key === 'Escape' && editing) { event.preventDefault(); cancelEdit(); }
+        }}
         placeholder={stillPlaceholder}
         aria-label={INTAKE_BOX[mode]}
         className="min-h-[56px] resize-none border-none bg-transparent px-5 pb-2 pt-4 text-base shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
@@ -246,17 +421,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           {files.map(file => {
             const remove = idle ? () => { setFiles(current => current.filter(f => f.name !== file.name)); } : null;
             // A picture is shown as the picture; a PDF or a CAD file, which the page cannot draw, by its name.
-            return isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={remove} /> : (
-              <li key={file.name} className="flex max-w-full items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-xs text-foreground">
-                {intakeFileKind(file.name) === 'cad' ? <Box className="h-3.5 w-3.5 shrink-0" /> : <FileText className="h-3.5 w-3.5 shrink-0" />}
-                <span className="break-all">{file.name}</span>
-                {remove && (
-                  <button type="button" aria-label={`Remove ${file.name}`} className="rounded-full p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground" onClick={remove}>
-                    <X className="h-3 w-3" />
-                  </button>
-                )}
-              </li>
-            );
+            return isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={remove} onOpen={() => { setPreviewing(file); }} /> : <FileTile key={file.name} file={file} onRemove={remove} onOpen={() => { setPreviewing(file); }} />;
           })}
         </ul>
       )}
@@ -264,10 +429,24 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         <input ref={picker} type="file" multiple accept={INTAKE_ACCEPT} className="hidden"
           onChange={event => { if (event.target.files) add(event.target.files); event.target.value = ''; }} />
         <div className="flex shrink-0 items-center gap-1">
-          <Button type="button" variant="ghost" size="icon" aria-label="Add files" title="Add drawings, pictures, STEP files or a zip" disabled={!idle}
-            className="h-9 w-9 rounded-full text-muted-foreground" onClick={() => picker.current?.click()}>
-            <Plus className="h-5 w-5" />
-          </Button>
+          {/* Add: files from this computer, or BOMs and parts from the organization's own work to compare with (WorkPicker). */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="icon" aria-label="Add" title="Add files, or BOMs and parts from your work" disabled={!idle} className="h-9 w-9 rounded-full text-muted-foreground">
+                <Plus className="h-5 w-5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-64">
+              <DropdownMenuItem onSelect={() => { picker.current?.click(); }} className="items-start gap-2">
+                <Upload className="mt-0.5 h-4 w-4" />
+                <span><span className="block font-medium">Attach files</span><span className="block text-xs text-muted-foreground">Drawings, pictures, STEP or Parasolid files, or a zip</span></span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { setPicking(true); }} className="items-start gap-2">
+                <Search className="mt-0.5 h-4 w-4" />
+                <span><span className="block font-medium">Add from your work</span><span className="block text-xs text-muted-foreground">BOMs and parts to compare with, or to make the same way</span></span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="ghost" size="sm" disabled={!idle}
@@ -303,11 +482,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           )}
           {working ? (
             // The conversation is busy: the send button is Stop. While parts are being created it ends after the step in hand.
-            <Button type="button" size="icon" aria-label="Stop" title={stopping ? 'Stopping after the step in hand' : 'Stop'} disabled={stopping} onClick={() => { if (!stopAgent()) stopBuild(); }} className="h-9 w-9 rounded-full">
+            <Button type="button" size="icon" aria-label="Stop" title={stopping ? 'Stopping after the step in hand' : 'Stop'} disabled={stopping} onClick={() => { if (!stopAgent() && !stopPlanner()) stopBuild(); }} className="h-9 w-9 rounded-full">
               {stopping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-3.5 w-3.5 fill-current" />}
             </Button>
           ) : (
-            <Button type="button" size="icon" aria-label={open && mode !== 'ask' ? 'Answer' : INTAKE_SEND[mode]} title={sendTitle}
+            <Button type="button" size="icon" aria-label={toPlanner ? (open ? 'Answer' : 'Send') : open && mode !== 'ask' ? 'Answer' : INTAKE_SEND[mode]} title={sendTitle}
               disabled={!canSend} onClick={send} className="h-9 w-9 rounded-full">
               <ArrowUp className="h-4 w-4" />
             </Button>
@@ -318,11 +497,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   );
   const notices = (
     <>
-      {refused.length > 0 && (
-        <p className="text-center text-xs text-destructive" role="alert">
-          Not taken: {refused.join(', ')}. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP files and zips.
-        </p>
-      )}
+      {/* Each kind of file that was not taken, with what it is and what to add instead: a native CAD file is sent to a STEP export. */}
+      {refusedFiles(refused).map(line => <p key={line} className="break-words text-center text-xs text-destructive" role="alert">{line}</p>)}
       {dictation.problem && <p className="text-center text-xs text-destructive" role="alert">{dictation.problem}</p>}
       {typedWhy && <p className="text-center text-xs text-destructive" role="alert">{typedWhy}</p>}
     </>
@@ -375,7 +551,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         <div className="mx-auto flex w-full max-w-3xl shrink-0 items-center justify-between gap-3 px-4 pt-4">
           <div className="flex min-w-0 items-center gap-1">
             {renaming && listed ? <ChatTitleEdit chat={listed} className="w-64 max-w-full" onDone={() => { setRenaming(false); }} /> : (
-              <h1 className="min-w-0 truncate text-base font-semibold text-foreground" title={listed?.title ?? chatTitle(thread)}>{listed?.title ?? chatTitle(thread)}</h1>
+              <h1 className="min-w-0 break-words text-base font-semibold text-foreground" title={listed?.title ?? chatTitle(thread)}>{listed?.title ?? chatTitle(thread)}</h1>
             )}
             {listed && !renaming && (
               <ChatMenu chat={listed} busy={working} onRename={() => { setRenaming(true); }}>
@@ -386,7 +562,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
-            <Conversation thread={thread} busy={working} onAnswer={answer} onUndo={undo} onChoose={toAgent} />
+            <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onUndo={undo} onChoose={toAgent} onEdit={edit}
+              onOpenFile={setPreviewing}
+              imported={importedBom ? { ...importedBom, working, onOpen: itemId => { setFromBom(itemId); setPreviewAsked(Date.now()); } } : null}
+              written={{ ready: writtenReady && !working, blocker: build && writtenReady ? planBlockers(build.plan)[0] ?? null : null, onCreate: () => { void createPlanned(buildDeps()); }, onStartOver: reset }} />
             {planCard}
             <div ref={foot} />
           </div>
@@ -403,8 +582,27 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       </section>
     );
     // Once a part is made, its Manufacturing Intelligence is beside the conversation, and the full page is one click away in a new tab.
-    return part
-      ? <CostWorkspace chat={conversation} preview={<MiniMI key={part.itemId} part={part} {...(parts.length > 1 ? { others: <PartSwitcher parts={parts} shown={part.itemId} onChoose={setChosenPart} /> } : {})} />} />
+    if (importedBom) {
+      const chosen = fromBom ? { itemId: fromBom, projectId: importedBom.projectId, bomId: importedBom.bomId, file: '', costed: true, detail: '' } : null;
+      return (
+        <CostWorkspace chat={conversation} previewAt={previewAsked}
+          preview={chosen ? (
+            <MiniMI key={chosen.itemId} part={chosen} shown={shownIn?.itemId === chosen.itemId ? shownIn.shown : null}
+              onShown={lit => { setShownIn(was => (lit ? { itemId: chosen.itemId, shown: lit, at: was?.itemId === chosen.itemId ? was.at : 0 } : null)); }}
+              others={<Button type="button" variant="outline" size="sm" className="h-8 rounded-full" onClick={() => { setFromBom(null); }}>Back to the BOM</Button>} />
+          ) : <BomPanel projectId={importedBom.projectId} bomId={importedBom.bomId} onChoose={setFromBom} />} />
+      );
+    }
+    return beside
+      ? (
+        <CostWorkspace chat={conversation} previewAt={Math.max(shownIn?.itemId === beside.itemId ? shownIn.at : 0, previewAsked)}
+          preview={(
+            <MiniMI key={beside.itemId} part={beside} shown={shownIn?.itemId === beside.itemId ? shownIn.shown : null}
+              onShown={lit => { setShownIn(was => (lit ? { itemId: beside.itemId, shown: lit, at: was?.itemId === beside.itemId ? was.at : 0 } : null)); }}
+              parts={part ? parts : madeSoFar} onChoose={setChosenPart}
+              {...(parts.length > 1 ? { others: <PartSwitcher parts={parts} shown={beside.itemId} onChoose={setChosenPart} /> } : {})} />
+          )} />
+      )
       : conversation;
   }
   return (
@@ -412,7 +610,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       <div className="mx-auto w-full max-w-3xl space-y-4">
         <div className="text-center">
           <h1 className="text-balance text-3xl font-semibold tracking-tight text-foreground sm:text-4xl lg:text-5xl">{title}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">Drop a drawing, a picture of a part, STEP files or a zip. The project, the BOM and the parts are made for you.</p>
+          <p className="mt-2 text-sm text-muted-foreground">Drop a drawing, a picture of a part, STEP or Parasolid files, or a zip. The project, the BOM and the parts are made for you.</p>
         </div>
         {prompt}
         <div className="flex flex-wrap items-center justify-center gap-2">
@@ -429,33 +627,262 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
  * The conversation: what the person sent, what the build did and said, its questions, and what it made. It is written straight on
  * the page, not in a box: the person's words in a tinted bubble on the right, the rest down the left; the newest is at the foot.
  */
-function Conversation({ thread, busy, onAnswer, onUndo, onChoose }: {
-  thread: Entry[]; busy: boolean; onAnswer: (id: number, answer: Answer) => Promise<string | null>;
-  onUndo: (id: number, force: boolean) => Promise<UndoRefusal>; onChoose: (option: string) => void;
+/**
+ * A message the person sent: its files, its words, and what it was about, with a pencil to its right. Where the message may be
+ * edited (edit.ts) the pencil takes it back into the prompt box. Where it may not, a paler pencil says why when pressed: a change
+ * to the part is undone first. While the conversation is busy no pencil shows.
+ */
+function UserMessage({ entry, why, busy, onEdit, onOpenFile }: {
+  entry: UserEntry; /** Why it cannot be edited (edit.ts), or null when it can. */ why: string | null; busy: boolean; onEdit: () => void; onOpenFile: (file: File) => void;
 }) {
+  const canEdit = why === null;
+  const [told, setTold] = useState(false);                          // the reason it cannot be edited was asked for
+  return (
+    <div className="group flex items-end justify-end gap-1">
+      <div className="flex min-w-0 flex-1 flex-col items-end gap-2">
+        {entry.files.length > 0 && (
+          <ul className="flex flex-wrap items-end justify-end gap-2" aria-label="Files sent">
+            {entry.files.map(file => (isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={null} onOpen={() => { onOpenFile(file); }} /> : <FileTile key={file.name} file={file} onRemove={null} onOpen={() => { onOpenFile(file); }} />))}
+          </ul>
+        )}
+        {entry.text && <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-primary/10 px-4 py-2 text-sm text-foreground">{entry.text}</p>}
+        {entry.picked && entry.picked.length > 0 && (
+          <p className="flex max-w-[85%] flex-wrap justify-end gap-1 text-xs text-muted-foreground" aria-label="Compared with">
+            <span>Compared with</span>
+            {entry.picked.map(pick => <span key={pick.id} className="break-words rounded-full border border-border bg-muted px-2 py-0.5 text-foreground">{pick.name}</span>)}
+          </p>
+        )}
+        {entry.about && <p className="max-w-[85%] break-words text-right text-xs text-muted-foreground">About: {entry.about}</p>}
+        {told && !canEdit && !busy && <p role="status" className="max-w-[85%] break-words text-right text-xs text-muted-foreground">{why}</p>}
+      </div>
+      {/* The pencil's place is kept while it is not shown, so the message does not move when the conversation becomes busy. */}
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center">
+        {!busy && (
+          <Button type="button" variant="ghost" size="icon" title={canEdit ? 'Edit: back to the prompt box' : why}
+            {...(canEdit ? { 'aria-label': 'Edit message' } : { 'aria-label': 'Why this message cannot be edited', 'aria-expanded': told })}
+            className={cn('h-7 w-7 shrink-0 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100',
+              !canEdit && 'text-muted-foreground/50 hover:bg-transparent hover:text-muted-foreground/50')}
+            onClick={() => { if (canEdit) onEdit(); else setTold(shown => !shown); }}>
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const PLAN_FROM: Record<PlanDecisionFrom, string> = { you: 'You said', picture: 'From the picture', master_data: 'Master Data', web: 'Web', assumed: 'Assumed', your_work: 'From your work' };
+
+/**
+ * A plan the planner wrote, in the conversation: what it understood, every value the part is created from with where it comes from
+ * and why, how it will be costed, what is still open, and its sources. It holds no cost: that is computed once the part is created.
+ * The plan that waits has Create project; one that a correction replaced is kept above the new one, and says so.
+ */
+function WrittenPlanCard({ written, current, blocker, onCreate, onStartOver }: {
+  written: WrittenPlan; /** The plan that waits to be created: the last one written, with nothing under way. */ current: boolean;
+  blocker: string | null; onCreate: () => void; onStartOver: () => void;
+}) {
+  const { part } = written;
+  const facts = [part.processGroup, part.materialGrade, `Made in ${part.location}`,
+    `${part.annualVolume.toLocaleString('en-US')} a year`, `${part.productionLifeYears} ${part.productionLifeYears === 1 ? 'year' : 'years'}`];
+  const heading = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+  return (
+    <article aria-label={`Plan: ${part.name}`} className="rounded-2xl border border-border bg-card shadow-sm">
+      <header className="space-y-2 border-b border-border p-5 pb-4">
+        <p className={heading}>Plan</p>
+        <h2 className="text-lg font-semibold text-foreground">{part.name}</h2>
+        <ul className="flex flex-wrap gap-1.5" aria-label="What the part is created from">
+          {facts.map(fact => <li key={fact} className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs text-foreground">{fact}</li>)}
+        </ul>
+      </header>
+      <div className="space-y-5 p-5">
+        <PlanDetails written={written} />
+      </div>
+      <PlanFooter current={current} blocker={blocker} onCreate={onCreate} onStartOver={onStartOver} />
+    </article>
+  );
+}
+
+const PLAN_HEADING = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+
+/** What a written plan says besides its values: what was understood, what it is built on, how it is costed, what is open, its sources. */
+function PlanDetails({ written }: { written: Pick<WrittenPlan, 'understood' | 'decisions' | 'costing' | 'open' | 'sources'> }) {
+  const heading = PLAN_HEADING;
+  return (
+    <>
+        <section className="space-y-1.5">
+          <h3 className={heading}>What I understood</h3>
+          <p className="whitespace-pre-wrap text-sm text-foreground">{written.understood}</p>
+        </section>
+        {written.decisions.length > 0 && (
+          <section className="space-y-2">
+            <h3 className={heading}>What the plan is built on</h3>
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {written.decisions.map(decision => (
+                <li key={`${decision.what}:${decision.value}`} className="space-y-1 px-3 py-2.5 text-sm">
+                  <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="text-muted-foreground">{decision.what}</span>
+                    <span className="font-medium text-foreground">{decision.value}</span>
+                    <span className={cn('rounded-full border px-2 py-0.5 text-xs', decision.from === 'assumed' ? 'border-warning/40 bg-warning/10 text-foreground' : 'border-border bg-muted text-muted-foreground')}>{PLAN_FROM[decision.from]}</span>
+                  </p>
+                  {decision.why && <p className="text-muted-foreground">{decision.why}</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <section className="space-y-1.5">
+          <h3 className={heading}>How it will be costed</h3>
+          <p className="whitespace-pre-wrap text-sm text-foreground">{written.costing}</p>
+        </section>
+        {written.open.length > 0 && (
+          <section className="space-y-1.5">
+            <h3 className={heading}>Still open</h3>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-foreground">{written.open.map(point => <li key={point}>{point}</li>)}</ul>
+          </section>
+        )}
+        {written.sources.length > 0 && (
+          <section className="space-y-1.5">
+            <h3 className={heading}>Sources</h3>
+            <ul className="space-y-1 text-sm">
+              {written.sources.map(source => (
+                <li key={source.url}>
+                  <a href={source.url} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-baseline gap-1 break-all text-primary underline-offset-2 hover:underline">
+                    <Globe className="h-3.5 w-3.5 shrink-0 self-center" />{source.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+    </>
+  );
+}
+
+/** Create project and Start over under the plan that waits; a word under one that no longer does. */
+function PlanFooter({ current, blocker, onCreate, onStartOver }: { current: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void }) {
+  return (
+    <footer className="space-y-3 border-t border-border p-5 pt-4">
+        {current ? (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button onClick={onCreate} disabled={blocker !== null}>Create project</Button>
+              <Button variant="outline" onClick={onStartOver}>Start over</Button>
+              {blocker && <p className="text-sm text-muted-foreground" role="status">{blocker}</p>}
+            </div>
+            <p className="text-sm text-muted-foreground">Nothing is created until you click Create project. The cost is computed then. To change something, type it below.</p>
+          </>
+        ) : <p className="text-sm text-muted-foreground">This plan is not the one that waits: see below.</p>}
+    </footer>
+  );
+}
+
+/**
+ * The plan of a CAD file: the product, where, how many and how long, then each part as the CAD has it (name, quantity, true size)
+ * with the process and material it is costed with and why, and the rest of the file's parts as the plan's fallback.
+ */
+function AssemblyPlanCard({ written, parts, partsTotal, current, carried, blocker, onCreate, onStartOver }: {
+  written: WrittenAssemblyPlan; parts: AssemblyPartContext[]; partsTotal: number; current: boolean;
+  /** Written in Build: the parts are in the BOM already and the plan is carried out at once, so nothing waits for a Create. */
+  carried: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void;
+}) {
+  const facts = [`Made in ${written.location}`, `${written.annualVolume.toLocaleString('en-US')} a year`, `${written.productionLifeYears} ${written.productionLifeYears === 1 ? 'year' : 'years'}`,
+    `${partsTotal} ${partsTotal === 1 ? 'part' : 'parts'}`];
+  const others = partsTotal - parts.length;
+  return (
+    <article aria-label={`Plan: ${written.name}`} className="rounded-2xl border border-border bg-card shadow-sm">
+      <header className="space-y-2 border-b border-border p-5 pb-4">
+        <p className={PLAN_HEADING}>Plan</p>
+        <h2 className="text-lg font-semibold text-foreground">{written.name}</h2>
+        <ul className="flex flex-wrap gap-1.5" aria-label="What the parts are costed with">
+          {facts.map(fact => <li key={fact} className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs text-foreground">{fact}</li>)}
+        </ul>
+      </header>
+      <div className="space-y-5 p-5">
+        <section className="space-y-2">
+          <h3 className={PLAN_HEADING}>How each part is made</h3>
+          <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Parts and how they are made">
+            {parts.map(part => {
+              const chosen = planForPart(written, part.key);
+              return (
+                <li key={part.key} className="space-y-1 px-3 py-2.5 text-sm">
+                  <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="font-medium text-foreground">{part.name}</span>
+                    <span className="text-muted-foreground">{part.quantity} per product{part.sizeMm ? ` · ${part.sizeMm.map((side: number) => Math.round(side)).join(' × ')} mm` : ''}</span>
+                  </p>
+                  <p className="flex flex-wrap gap-1.5">
+                    <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-foreground">{chosen.processGroup}</span>
+                    <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-foreground">{chosen.materialGrade}</span>
+                  </p>
+                  {chosen.why && <p className="text-muted-foreground">{chosen.why}</p>}
+                </li>
+              );
+            })}
+            {others > 0 && (
+              <li className="px-3 py-2.5 text-sm text-muted-foreground">
+                The other {others} {others === 1 ? 'part is' : 'parts are'} made as {written.fallback.processGroup}, {written.fallback.materialGrade}.
+              </li>
+            )}
+          </ul>
+        </section>
+        <PlanDetails written={written} />
+      </div>
+      {carried
+        ? (
+          <footer className="border-t border-border p-5 pt-4">
+            <p className="text-sm text-muted-foreground">Each part is costed with these choices, and its cost shows in the BOM beside this chat. To change one, open the part there and say what to change.</p>
+          </footer>
+        )
+        : <PlanFooter current={current} blocker={blocker} onCreate={onCreate} onStartOver={onStartOver} />}
+    </article>
+  );
+}
+
+function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onEdit, onOpenFile, written, imported }: {
+  thread: Entry[]; busy: boolean; /** A plan is waiting to be checked: the box is the plan's. */ planWaits: boolean;
+  onAnswer: (id: number, answer: Answer) => Promise<string | null>;
+  onUndo: (id: number, force: boolean) => Promise<UndoRefusal>; onChoose: (option: string) => void;
+  onEdit: (entry: UserEntry) => void;
+  /** Opens a file sent with a message to look at. */
+  onOpenFile: (file: File) => void;
+  /** The planner's plan: whether the last one written waits to be created, what keeps it from being created, and its two buttons. */
+  written: { ready: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void };
+  /** A CAD file's BOM: its parts are shown in the chat as boxes under the file's step, and open beside the chat. */
+  imported?: { projectId: string; bomId: string; working: boolean; onOpen: (itemId: string) => void } | null;
+}) {
+  /** The step of the CAD file being imported (or imported last): its parts are shown under it. */
+  const lastImport = thread.reduce((found, entry) => (entry.kind === 'step' && entry.key.includes('cad:') ? entry.id : found), -1);
+  const lastPlan = thread.reduce((found, entry) => (entry.kind === 'plan' || entry.kind === 'assembly_plan' ? entry.id : found), -1);
   return (
     <div aria-label="Conversation" className="space-y-5">
       {thread.map(entry => {
         if (entry.kind === 'user') {
-          return (
-            <div key={entry.id} className="flex flex-col items-end gap-2">
-              {entry.files.length > 0 && (
-                <ul className="flex flex-wrap items-end justify-end gap-2" aria-label="Files sent">
-                  {entry.files.map(file => (isPicture(file.name) ? <PictureTile key={file.name} file={file} onRemove={null} /> : (
-                    <li key={file.name} className="flex max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs text-foreground">
-                      {intakeFileKind(file.name) === 'cad' ? <Box className="h-3.5 w-3.5 shrink-0" /> : <FileText className="h-3.5 w-3.5 shrink-0" />}
-                      <span className="break-all">{file.name}</span>
-                    </li>
-                  )))}
-                </ul>
-              )}
-              {entry.text && <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-primary/10 px-4 py-2 text-sm text-foreground">{entry.text}</p>}
-            </div>
-          );
+          return <UserMessage key={entry.id} entry={entry} why={whyNotEditable(thread, entry.id, busy, planWaits)} busy={busy} onEdit={() => { onEdit(entry); }} onOpenFile={onOpenFile} />;
         }
-        if (entry.kind === 'step') return <Line key={entry.id} state={entry.state} title={entry.title} detail={entry.detail} />;
+        if (entry.kind === 'step') {
+          const line = <Line key={entry.id} state={entry.state} title={entry.title} detail={entry.detail} />;
+          // Under the file's own step, its parts as they arrive: a box with each one's 3D model, then the list of them all.
+          if (imported && entry.id === lastImport) {
+            return (
+              <div key={entry.id} className="space-y-3">
+                {line}
+                <ImportedPartsCard projectId={imported.projectId} bomId={imported.bomId} working={imported.working} onOpen={imported.onOpen} />
+              </div>
+            );
+          }
+          return line;
+        }
+        // Kept from an earlier version only (a 3D model generated from a picture): none is made or shown any more.
+        if (entry.kind === 'model') return null;
         if (entry.kind === 'say') return <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
         if (entry.kind === 'question') return <QuestionCard key={entry.id} entry={entry} onAnswer={given => onAnswer(entry.id, given)} />;
+        if (entry.kind === 'plan') {
+          return <WrittenPlanCard key={entry.id} written={entry.written} current={written.ready && entry.id === lastPlan} blocker={written.blocker} onCreate={written.onCreate} onStartOver={written.onStartOver} />;
+        }
+        if (entry.kind === 'assembly_plan') {
+          return <AssemblyPlanCard key={entry.id} written={entry.written} parts={entry.parts} partsTotal={entry.partsTotal} current={written.ready && entry.id === lastPlan}
+            carried={entry.carried === true} blocker={written.blocker} onCreate={written.onCreate} onStartOver={written.onStartOver} />;
+        }
         // The chat beside a made part: its words as they are written, a change it made, a question it asks.
         if (entry.kind === 'agent') {
           return (
@@ -516,8 +943,10 @@ function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'ques
       <div className="space-y-1 p-2 pt-3">
         {offered.map((option, i) => {
           const on = chosen === option.value;
+          // `relative`: the hidden radio is placed in its own row. Placed by the page's wrapper instead, it sat below the chat's scroll
+          // area, and focusing it on a click scrolled the whole page past the conversation (a blank screen).
           return (
-            <label key={option.value} className={`${ROW} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${on ? 'border-primary bg-primary/5' : 'border-transparent hover:bg-muted/60'}`}>
+            <label key={option.value} className={`${ROW} relative cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${on ? 'border-primary bg-primary/5' : 'border-transparent hover:bg-muted/60'}`}>
               <input type="radio" name={`question-${entry.id}`} className="sr-only" checked={on} onChange={() => { setChosen(option.value); }} />
               <span aria-hidden className={`${MARK} ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`}>{i + 1}</span>
               <span className="min-w-0">
@@ -530,7 +959,7 @@ function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'ques
         })}
         <div className={`${ROW} items-center py-1.5 focus-within:border-primary ${typed ? 'border-primary bg-primary/5' : 'border-transparent'}`}>
           <span aria-hidden className={`${MARK} mt-0 ${typed ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`}><Pencil className="h-3 w-3" /></span>
-          <Input value={own} aria-label="Your own answer" placeholder={question.choices.length > 0 ? 'Something else: type to search, or write your own' : 'Type your answer'}
+          <Input value={own} aria-label="Your own answer" placeholder={question.choices.length > 0 ? 'Something else: type to search, or write your own' : question.options.length > 0 ? 'Something else: type your own' : 'Type your answer'}
             className="h-8 border-none bg-transparent px-0 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
             onChange={event => { setOwn(event.target.value); setChosen(null); }} />
         </div>
@@ -547,8 +976,36 @@ function QuestionCard({ entry, onAnswer }: { entry: Extract<Entry, { kind: 'ques
   );
 }
 
+/**
+ * An added file the page cannot draw (a zip of CAD files, a STEP model, a PDF drawing), as a tile the size of a picture's: its
+ * kind's icon, its whole name, and under it what it is and how large. A name alone in a small pill was easy to miss.
+ */
+function FileTile({ file, onRemove, onOpen }: { file: File; onRemove: (() => void) | null; /** Opens the file to look at (FilePreview). */ onOpen: () => void }) {
+  const cad = intakeFileKind(file.name) === 'cad';
+  const facts = fileFacts(file.name, file.size);
+  return (
+    <li className="flex h-20 min-w-56 max-w-full items-center gap-3 rounded-xl border border-border bg-card py-2 pl-3 pr-2 shadow-sm sm:max-w-sm" title={file.name}>
+      <button type="button" onClick={onOpen} title={`Open ${file.name}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          {cad ? <Box className="h-6 w-6" aria-hidden /> : <FileText className="h-6 w-6" aria-hidden />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 break-all text-sm font-semibold leading-snug text-foreground">{file.name}</span>
+          {facts && <span className="mt-0.5 block text-xs text-muted-foreground">{facts}</span>}
+        </span>
+      </button>
+      {onRemove && (
+        <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove}
+          className="shrink-0 self-start rounded-full border border-border bg-background p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </li>
+  );
+}
+
 /** An added picture, shown as the picture itself in a small box, with its name for a screen reader and on hover. */
-function PictureTile({ file, onRemove }: { file: File; onRemove: (() => void) | null }) {
+function PictureTile({ file, onRemove, onOpen }: { file: File; onRemove: (() => void) | null; /** Opens the picture to look at (FilePreview). */ onOpen: () => void }) {
   // The browser's own address for the file's bytes, made when the tile appears and given back when it goes.
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -558,8 +1015,10 @@ function PictureTile({ file, onRemove }: { file: File; onRemove: (() => void) | 
   }, [file]);
   return (
     <li className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-border bg-muted" title={file.name}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- a file held in the browser, not one Next can optimise */}
-      {url ? <img src={url} alt={file.name} className="h-full w-full object-cover" /> : <ImageIcon className="m-auto h-full w-5 text-muted-foreground" aria-label={file.name} />}
+      <button type="button" onClick={onOpen} title={`Open ${file.name}`} className="block h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a file held in the browser, not one Next can optimise */}
+        {url ? <img src={url} alt={file.name} className="h-full w-full object-cover" /> : <ImageIcon className="m-auto h-full w-5 text-muted-foreground" aria-label={file.name} />}
+      </button>
       {onRemove && (
         <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove}
           className="absolute right-1 top-1 rounded-full border border-border bg-background/90 p-0.5 text-foreground shadow-sm hover:bg-background">
@@ -699,19 +1158,14 @@ function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[];
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">From</dt><dd className="break-all text-foreground">{part.file}</dd></div>
-        <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Model</dt><dd className="text-foreground">{shapeSummary(part.shape, part.holes)}</dd></div>
+        <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">3D model</dt><dd className="break-all text-foreground">{part.model !== undefined ? `Your CAD file, ${part.model}` : 'None: no CAD file was added'}</dd></div>
+        {part.shape && <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Size on the drawing</dt><dd className="break-all text-foreground">{shapeSummary(part.shape, part.holes)}</dd></div>}
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Material on the drawing</dt><dd className="text-foreground">{part.materialRead ?? 'Not stated'}</dd></div>
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Quantity</dt><dd className="tabular-nums text-foreground">{part.quantity}</dd></div>
         {part.processReason && <div className="flex gap-2 sm:col-span-2"><dt className="shrink-0 text-muted-foreground">Why this process</dt><dd className="text-foreground">{part.processReason}</dd></div>}
       </dl>
-      {part.unsure.length > 0 && (
-        <details className="rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm">
-          <summary className="cursor-pointer font-medium text-foreground">{part.unsure.length} {part.unsure.length === 1 ? 'thing' : 'things'} the reader was not sure of</summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">{part.unsure.map(u => <li key={u}>{u}</li>)}</ul>
-        </details>
-      )}
       <p className={`text-sm ${cost.ok ? 'text-success' : 'text-muted-foreground'}`}>
-        {cost.ok ? 'Will be costed from a model built from the drawing (approximate).' : cost.why}
+        {cost.ok ? `Will be costed from your 3D model (${part.model ?? ''}).` : cost.why}
       </p>
     </li>
   );

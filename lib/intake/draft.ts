@@ -9,11 +9,11 @@
 // person's kept chats, to go back to one or start a new one. The build's functions write to the open chat, so a chat is not left
 // while it is busy.
 import type { IntakeBrief, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { AssemblyContext, PlanSource } from "@/lib/api/intake-plans";
 
-import { bomPath, partPath } from "./run";
-
-import type { Entry } from "./conversation";
-import type { IntakePlan } from "./plan";
+import { NEED_KINDS, type Entry } from "./conversation";
+import { modelled, type IntakePlan } from "./plan";
+import { bomPath, partPath, type Made } from "./run";
 
 /** A build between its first reading and its result: the plan as far as it is known, and the questions that are closed. */
 export interface BuildState {
@@ -23,13 +23,25 @@ export interface BuildState {
   reads: Record<string, { family: ProcessFamily; reason: string } | null>;
   /** The questions closed without changing the plan: skipped, or answered with what it already was (conversation.ts needKey). */
   closed: string[];
-  /** What the person's own words state about the part: a size or a wall they gave is taken when its question comes up, not asked. */
+  /** What the person's own words state that a cost needs (how many, for how long, where, how it is made): not asked again. */
   stated?: IntakeBrief;
   /**
    * Plan mode: nothing is created until the person has checked the plan. "asking" while questions are open or it is being made;
    * "ready" once the plan is theirs to check and correct.
    */
   review?: "asking" | "ready";
+  /**
+   * Set when Plan mode's planner makes the plan (planner.ts), in place of the fixed questions: the web searches the plan has used and
+   * the pages they returned, which go back with each turn.
+   */
+  planner?: { searchesUsed: number; sources: PlanSource[] };
+  /** A CAD file read before anything is created (cad-uploads, held): its parts as the planner is told them. */
+  cad?: { uploadId: string; context: AssemblyContext };
+  /**
+   * What the build made before it asked anything, when it was given a CAD file: the project and its BOM, with the file imported into
+   * it, so its parts stand beside the chat while the questions are asked (run.ts beginIntake). The build carries on with these.
+   */
+  made?: Made;
 }
 
 export interface IntakeDraft {
@@ -67,6 +79,8 @@ export interface DraftStorage {
   save(draft: Omit<SavedDraft, "savedAt">): void;
   /** The person's kept chats, the newest first. */
   chats(): Promise<ChatSummary[]>;
+  /** A kept chat as it was kept, without opening it. */
+  read?(chat: string): Promise<SavedDraft | null>;
   /** Makes another kept chat the open one, and gives it as it was kept. */
   turnTo(chat: string): Promise<SavedDraft | null>;
   /** Opens a new, empty chat: what the tab had stays kept. */
@@ -96,6 +110,20 @@ function madeBy(thread: readonly Entry[]): string | undefined {
 const ordered = (list: ChatSummary[]): ChatSummary[] => [...list].sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.updatedAt - a.updatedAt);
 
 const INTERRUPTED = "Interrupted: the page was reloaded";
+/** Said in a chat kept from before 3D models stopped being made from pictures and drawings, where its build cannot go on. */
+export const NO_MODEL_FROM_PICTURE = "This chat was kept from an earlier version, which made a 3D model from a picture or a drawing. That is no longer done: a part is shown and costed from its own CAD file only. What was made stays as it is. To cost the part, send its CAD file (STEP or Parasolid) in a new message.";
+
+/**
+ * A build kept from an earlier version that cannot go on as it was: it was on its way to a 3D model made from a picture or a
+ * drawing. It asked for the size or the wall of that model; or it had created its parts first so their models could be generated
+ * (`made.items`, which nothing writes now); or its planner was planning a part that has no CAD file.
+ */
+function ofAnEarlierVersion(build: BuildState | null, thread: readonly Entry[]): boolean {
+  if (!build) return false;
+  if (thread.some(e => e.kind === "question" && e.answer === null && !NEED_KINDS.includes(e.question.need.kind))) return true;
+  if (Object.keys((build.made as { items?: Record<string, string> } | undefined)?.items ?? {}).length > 0) return true;
+  return build.planner !== undefined && build.cad === undefined && !build.plan.parts.some(modelled);
+}
 
 /**
  * A saved draft as the page takes it back after a reload. What was said and asked comes back as it was, and an open question can be
@@ -105,6 +133,13 @@ const INTERRUPTED = "Interrupted: the page was reloaded";
  * A result that comes back is marked, so the page shows it and does not open it again.
  */
 export function settled(saved: Omit<SavedDraft, "savedAt">): IntakeDraft {
+  if (ofAnEarlierVersion(saved.build, saved.thread)) {
+    // Its open question is closed and its build is let go: nothing here asks for, builds or generates a model any more. The parts
+    // it made stay beside the chat (workspace.ts), and the conversation says what to do instead.
+    const closed: Entry[] = saved.thread.map(e => (e.kind === "question" && e.answer === null ? { ...e, answer: { action: "skip" as const } } : e));
+    const back = settled({ ...saved, thread: closed, build: null, working: false });
+    return { ...back, thread: [...back.thread, { kind: "say", id: Date.now(), text: NO_MODEL_FROM_PICTURE }] };
+  }
   const thread: Entry[] = saved.thread.map(e => (e.kind === "step" && e.state === "running" ? { ...e, state: "failed", detail: INTERRUPTED }
     : e.kind === "result" ? { ...e, restored: true } : e.kind === "agent" && e.streaming ? { ...e, streaming: false } : e));
   const asked = thread.some(e => e.kind === "question" && e.answer === null);
@@ -163,16 +198,27 @@ function update(change: (current: IntakeDraft) => IntakeDraft): void {
   if (draft.note !== before.note) saveNote(draft.note);
   const { note, files, thread, build, working } = draft;
   if (storage) {
-    // The open chat is in the list once something was sent in it, under the title it was given, else the first line sent.
+    // The open chat is in the list once something was sent in it, under the title it was given, else the first line sent. It stays
+    // there as it is while its first message is back in the prompt box to be edited (take-back.ts): the conversation is empty then,
+    // but the chat is not. It leaves the list once nothing was sent in it and nothing is in the box.
     const open = storage.open, listed = chats.find(c => c.id === open);
+    const inTheBox = note !== "" || files.length > 0;
     const made = madeBy(thread);
-    const label: ChatLabel = { title: listed?.named ? listed.title : chatTitle(thread), ...(listed?.named ? { named: true } : {}), ...(listed?.pinned ? { pinned: true } : {}), ...(made ? { made } : {}) };
+    const title = listed && (listed.named || (thread.length === 0 && inTheBox)) ? listed.title : chatTitle(thread);
+    const label: ChatLabel = { title, ...(listed?.named ? { named: true } : {}), ...(listed?.pinned ? { pinned: true } : {}), ...(made ? { made } : {}) };
     storage.save({ ...label, note, files, thread, build, working });
-    if (thread.length === 0) { if (listed) setChats(chats.filter(c => c.id !== open)); }
+    if (thread.length === 0) { if (listed && !inTheBox) setChats(chats.filter(c => c.id !== open)); }
     else if (thread !== before.thread || !listed) setChats(ordered([{ ...label, id: open, updatedAt: Date.now() }, ...chats.filter(c => c.id !== open)]));
   }
   for (const listener of listeners) listener();
 }
+
+let lastEntryId = 0;
+/**
+ * A new id for an entry of the conversation. The build, the planner and the chat beside a part all write into one conversation, so
+ * they take their ids from one place: two entries made in the same millisecond still have different ids.
+ */
+export const newEntryId = (): number => (lastEntryId = Math.max(lastEntryId + 1, Date.now()));
 
 export const intakeDraft = {
   /** What a page shows before the browser's own draft is known (on the server, and for the first paint). */
@@ -257,9 +303,12 @@ export const intakeChats = {
     setChats(ordered(chats.map(c => (c.id === chat ? { ...c, pinned } : c))));
     await storage?.label(chat, { pinned });
   },
-  /** Signing out: nothing of the person's chats stays in this browser. */
+  /** Signing out: nothing of the person's chats stays in this browser. The chats kept with the account stay there. */
   forget: async (): Promise<void> => {
     const kept = storage;
+    // Let go of the storage first: emptying the open chat must not be kept as a change to it (it would empty it in the account too).
+    storage = null;
+    restoring = null;
     update(() => EMPTY);
     setChats([]);
     await kept?.forget();

@@ -6,7 +6,7 @@ Provides security-focused file validation including magic number checking
 
 import os
 from pathlib import Path
-from typing import BinaryIO, Tuple
+from typing import BinaryIO, Set, Tuple
 
 from shared.exceptions import FileSizeExceededError, InvalidFileTypeError
 
@@ -26,6 +26,18 @@ ALLOWED_EXTENSIONS = {'.step', '.stp', '.sldprt'}
 # Extensions that bypass STEP magic number check (proprietary binary formats)
 BINARY_NATIVE_EXTENSIONS = {'.sldprt'}
 
+# IGES is read for one thing only: the mesh a browser shows (POST /convert/step-to-stl, shared/services.py IgesReader). Nothing
+# is analysed from it, so the analysis routes keep ALLOWED_EXTENSIONS and still refuse it.
+IGES_EXTENSIONS = {'.igs', '.iges'}
+CONVERTIBLE_EXTENSIONS = ALLOWED_EXTENSIONS | IGES_EXTENSIONS
+
+
+def looks_like_iges(header: bytes) -> bool:
+    """An IGES file is fixed 80-column records whose 73rd column names the section; the first record is the Start section ('S'),
+    or the Flag section ('C') of the compressed form."""
+    first_line = header.split(b'\n', 1)[0].rstrip(b'\r')
+    return len(first_line) >= 73 and first_line[72:73] in (b'S', b'C')
+
 
 class FileValidator:
     """Validates uploaded files for security and compatibility"""
@@ -39,7 +51,7 @@ class FileValidator:
         """
         self.max_file_size_bytes = max_file_size_bytes
 
-    def read_upload(self, stream: BinaryIO, filename: str | None) -> Tuple[str, bytes]:
+    def read_upload(self, stream: BinaryIO, filename: str | None, allowed: Set[str] = ALLOWED_EXTENSIONS) -> Tuple[str, bytes]:
         """
         Check an upload's extension and size before anything is written to disk.
 
@@ -54,7 +66,7 @@ class FileValidator:
             InvalidFileTypeError: extension not allowed
             FileSizeExceededError: content larger than the limit
         """
-        file_ext = self.validate_file_extension(filename or '')
+        file_ext = self.validate_file_extension(filename or '', allowed)
         content = stream.read(self.max_file_size_bytes + 1)
         if len(content) > self.max_file_size_bytes:
             max_mb = self.max_file_size_bytes / (1024 * 1024)
@@ -80,12 +92,13 @@ class FileValidator:
                 f"File size {actual_mb:.2f}MB exceeds maximum allowed size {max_mb:.2f}MB"
             )
     
-    def validate_file_extension(self, filename: str) -> str:
+    def validate_file_extension(self, filename: str, allowed: Set[str] = ALLOWED_EXTENSIONS) -> str:
         """
         Validate file extension
         
         Args:
             filename: Original filename
+            allowed: The extensions this route reads (the analysis routes' by default)
             
         Returns:
             Lowercase file extension
@@ -95,9 +108,9 @@ class FileValidator:
         """
         file_ext = Path(filename).suffix.lower()
         
-        if file_ext not in ALLOWED_EXTENSIONS:
+        if file_ext not in allowed:
             raise InvalidFileTypeError(
-                f"Invalid file type: {file_ext}. Supported: {', '.join(ALLOWED_EXTENSIONS)}"
+                f"Invalid file type: {file_ext}. Supported: {', '.join(sorted(allowed))}"
             )
         
         return file_ext
@@ -124,6 +137,14 @@ class FileValidator:
             with open(file_path, 'rb') as f:
                 header = f.read(512)
 
+            if file_ext in IGES_EXTENSIONS:
+                if not looks_like_iges(header):
+                    raise InvalidFileTypeError(
+                        "File content does not match IGES format. "
+                        "Please upload a valid IGES file."
+                    )
+                return
+
             # Check for STEP magic numbers
             is_valid = any(
                 magic_num in header
@@ -139,7 +160,7 @@ class FileValidator:
         except IOError as e:
             raise InvalidFileTypeError(f"Cannot read file for validation: {str(e)}")
     
-    def validate_file(self, file_path: str, filename: str) -> Tuple[str, int]:
+    def validate_file(self, file_path: str, filename: str, allowed: Set[str] = ALLOWED_EXTENSIONS) -> Tuple[str, int]:
         """
         Perform complete file validation
         
@@ -154,7 +175,7 @@ class FileValidator:
             FileValidationError: If any validation fails
         """
         # 1. Validate extension
-        file_ext = self.validate_file_extension(filename)
+        file_ext = self.validate_file_extension(filename, allowed)
 
         # 2. Validate size
         self.validate_file_size(file_path)

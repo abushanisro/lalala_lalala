@@ -82,6 +82,7 @@ export function browserDraftStorage(owner: string, now: () => number = Date.now)
   return {
     get open() { return open; },
     load: () => read(open),
+    read,
     save: draft => {
       waiting = draft;
       if (nothingIn(draft)) void write();              // a cleared chat is removed at once: it must not come back after a reload

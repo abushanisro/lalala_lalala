@@ -151,7 +151,8 @@ Thresholds are literals in the file (Prometheus rules take no variables): edit, 
 | CadProcessingFailureSpike | `error` / (`ok` + `error`) > 25% over 1 h, at least 5 finished; retries excluded | 10 m | warning | `error_code` in `cad_uploads`; engine alert and logs. |
 | CostingFailureSpike | failed / all > 25% over 1 h, at least 10 runs | 10 m | warning | Costing traces; recent rate/reference-data migrations. |
 | CostingSlow | costing p95 > 180 s over 30 m | 15 m | warning | Backend CPU, engine stage durations, database latency. |
-| BackgroundQueueBacklog | queue depth > 10 for 15 m (minimum over the window) | 5 m | warning | Runner stopped (`CAD_UPLOAD_RUNNER=off` everywhere) or slow. |
+| BackgroundQueueBacklog | queue depth > 10 for 15 m (minimum over the window); not the `model_preview` queue | 5 m | warning | Runner stopped (`CAD_UPLOAD_RUNNER=off` everywhere) or slow. |
+| ModelPreviewsStalled | `model_preview` queue never empty for 30 m and no preview finished in that time | 10 m | warning | Runner stopped (`MODEL_PREVIEW_RUNNER=off` everywhere) or the CAD engine is down or busy. Waiting models are prepared by themselves once it is back. |
 | HighCpuUtilization | host CPU > 85% | 15 m | warning | `docker stats`; lower `MAX_CONCURRENT_ANALYSES`. |
 | HighMemoryUtilization | host memory > 90% | 10 m | critical | Engine memory limits and concurrency. |
 | ContainerOomKilled | the kernel's OOM-kill counter (`node_vmstat_oom_kill`) rose in the last 10 m | 1 m | critical | `docker inspect` (State.OOMKilled) finds the container; its log shows the request. Treat as a resource-exhaustion attempt or a limit to tighten. |

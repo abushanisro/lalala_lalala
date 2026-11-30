@@ -57,7 +57,9 @@ import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 import { FileStorageService } from './services/file-storage.service';
+import { BomItemCostService } from './services/bom-item-cost.service';
 import { StepConverterService } from './services/step-converter.service';
+import { PartModelFileService } from './services/part-model-file.service';
 import { CADAnalysisService } from './services/cad-analysis.service';
 import { AutoFillService } from './services/auto-fill.service';
 import { SecondaryProcessService } from './services/secondary-process.service';
@@ -120,6 +122,7 @@ export class BOMItemsController {
     private readonly overrides: CostOverridesService,
     private readonly fileStorageService: FileStorageService,
     private readonly stepConverterService: StepConverterService,
+    private readonly modelFiles: PartModelFileService,
     private readonly cadAnalysisService: CADAnalysisService,
     private readonly autoFillService: AutoFillService,
     private readonly reanalysis: BomItemReanalysisService,
@@ -145,6 +148,7 @@ export class BOMItemsController {
     private readonly scenarioApplications: ScenarioApplicationService,
     private readonly costTables: CostTableService,
     private readonly machiningAllowance: MachiningAllowanceService,
+    private readonly shownCosts: BomItemCostService,
   ) {}
 
   // ── Stateless CAD auto-fill (no DB writes) ──────────────────────────────────
@@ -849,67 +853,11 @@ export class BOMItemsController {
     // Upload 3D file if provided
     if (files.file3d?.[0]) {
       const file3d = files.file3d[0];
-
-      // Upload original file
-      const uploadResult = await this.fileStorageService.uploadFile(
-        {
-          fieldname: file3d.fieldname,
-          originalname: file3d.originalname,
-          encoding: file3d.encoding,
-          mimetype: file3d.mimetype,
-          size: file3d.size,
-          buffer: file3d.buffer,
-        },
-        '3d',
-        user.id,
-        projectId,
-        id,
-      );
-
-      // Check if this is a STEP file that needs conversion
-      if (this.stepConverterService.isStepFile(file3d.originalname)) {
-        try {
-          // Convert STEP to STL for browser viewing
-          const stlBuffer = await this.stepConverterService.convertStepToStl(
-            file3d.buffer,
-            file3d.originalname,
-          );
-
-          // Upload converted STL file
-          const stlFilename = file3d.originalname.replace(/\.(step|stp|iges|igs|sldprt)$/i, '.stl');
-          const stlUploadResult = await this.fileStorageService.uploadFile(
-            {
-              fieldname: 'file3d_converted',
-              originalname: stlFilename,
-              encoding: file3d.encoding,
-              mimetype: 'model/stl',
-              size: stlBuffer.length,
-              buffer: stlBuffer,
-            },
-            '3d',
-            user.id,
-            projectId,
-            id,
-          );
-
-          // STL for browser viewing; preserve original STEP for reanalysis
-          updateData.file3dPath = stlUploadResult.storagePath;
-          updateData.fileStepPath = uploadResult.storagePath;
-
-          // Pre-warm the CAD engine geometry cache now while the user fills in BOM
-          // details. Fire-and-forget — the result lands in the disk cache so the
-          // subsequent analyze-for-autofill call returns in < 1 s instead of 30–70 s.
-          this.cadAnalysisService.prewarmCache(file3d.buffer, file3d.originalname);
-        } catch (error) {
-          // Conversion failed — keep original STEP as the viewable file; it's also the analysis source
-          this.logger.warn(`Auto-conversion failed for ${file3d.originalname}, keeping original file`);
-          updateData.file3dPath = uploadResult.storagePath;
-          updateData.fileStepPath = uploadResult.storagePath;
-        }
-      } else {
-        // Not a STEP file - use original upload
-        updateData.file3dPath = uploadResult.storagePath;
-      }
+      // The file is stored here; the mesh the browser shows is made from it by the model preview queue: PartModelFileService.
+      Object.assign(updateData, await this.modelFiles.store(
+        { fieldname: file3d.fieldname, originalname: file3d.originalname, encoding: file3d.encoding, mimetype: file3d.mimetype, size: file3d.size, buffer: file3d.buffer },
+        user.id, projectId, id,
+      ));
     }
 
     // Upload DXF/DWG file if provided (stored in fileDxfPath, independent of file2dPath)
@@ -1020,82 +968,8 @@ export class BOMItemsController {
     res.send(content);
   }
 
-  @Post(':id/step-conversions')
-  @ApiOperation({ summary: 'Manually convert STEP file to STL for 3D viewing' })
-  @ApiResponse({ status: 200, description: 'STEP file converted successfully' })
-  @ApiResponse({ status: 400, description: 'No STEP file found or CAD engine unavailable' })
-  async convertStepFile(
-    @Param('id') id: string,
-    @CurrentUser() user: User,
-    @AccessToken() token: string,
-  ): Promise<BOMItemResponseDto> {
-    // Get BOM item
-    const bomItem = await this.bomItemsService.findOne(id, user.id, token);
-
-    // Check if item has a 3D file
-    if (!bomItem.file3dPath) {
-      throw new BadRequestException('No 3D file found for this item');
-    }
-
-    // Check if it's a STEP file
-    const isStepFile = this.stepConverterService.isStepFile(bomItem.file3dPath);
-    if (!isStepFile) {
-      throw new BadRequestException('File is not a supported CAD file. Only .step and .stp files can be converted');
-    }
-
-    // Get project ID from BOM
-    const projectId = await this.bomItemsService.getProjectIdForBOM(bomItem.bomId, token);
-
-    // Download the STEP file from the object store
-    const stepUrl = await this.fileStorageService.getSignedUrl(bomItem.file3dPath, 3600);
-
-    let stepBuffer: Buffer;
-    try {
-      const stepResponse = await axios.get(stepUrl, {
-        responseType: 'arraybuffer',
-        timeout: 60000, // 60 second timeout for large CAD files
-        maxContentLength: MAX_CAD_FILE_BYTES,
-      });
-      stepBuffer = Buffer.from(stepResponse.data);
-    } catch (error) {
-      this.logger.error(`Failed to download STEP file from storage: ${error.message}`);
-      throw new BadRequestException('Failed to download STEP file from storage. Please ensure the file is accessible.');
-    }
-
-    // Extract filename with fallback to prevent undefined
-    const originalFilename = bomItem.file3dPath.split('/').pop() || 'model.step';
-    const stlFilename = originalFilename.replace(/\.(step|stp|iges|igs)$/i, '.stl');
-
-    // Convert STEP to STL (throws error if fails)
-    const stlBuffer = await this.stepConverterService.convertStepToStl(
-      stepBuffer,
-      originalFilename,
-    );
-
-    // Upload converted STL
-    const stlUploadResult = await this.fileStorageService.uploadFile(
-      {
-        fieldname: 'file3d_converted',
-        originalname: stlFilename,
-        encoding: '7bit',
-        mimetype: 'model/stl',
-        size: stlBuffer.length,
-        buffer: stlBuffer,
-      },
-      '3d',
-      user.id,
-      projectId,
-      id,
-    );
-
-    // STL for browser viewing; the STEP stays the analysis source (the CAD engine cannot analyse a mesh), as on upload
-    const updateData: UpdateBOMItemDto = {
-      file3dPath: stlUploadResult.storagePath,
-      fileStepPath: bomItem.fileStepPath ?? bomItem.file3dPath,
-    };
-
-    return this.bomItemsService.update(id, updateData, user.id, token);
-  }
+  // A part's model is prepared for viewing (its mesh, its pictures) by the model preview queue, by itself: modules/model-previews.
+  // The "Convert to 3D" request that used to live here is gone with the button that called it.
 
   // ============================================================================
   // CAD ANALYSIS ENDPOINTS
@@ -1804,7 +1678,9 @@ export class BOMItemsController {
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ): Promise<ApplyRouteResult> {
-    return this.routeApplications.applyRoute(id, dto, user, token);
+    const applied = await this.routeApplications.applyRoute(id, dto, user, token);
+    await this.refreshShownCost(id, user.id, token);
+    return applied;
   }
 
   @Post(':id/custom-route-applications')
@@ -1822,6 +1698,20 @@ export class BOMItemsController {
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ): Promise<ApplyCustomRouteResult> {
-    return this.routeApplications.applyCustomRoute(id, dto, user, token);
+    const applied = await this.routeApplications.applyCustomRoute(id, dto, user, token);
+    await this.refreshShownCost(id, user.id, token);
+    return applied;
+  }
+
+  /**
+   * After a route's cost records were written: what the BOM shows of the part (and of the assemblies above it) is computed again,
+   * as an apply of a whole scenario does (ScenarioApplicationService). The records stand whatever comes of it, so a failure is logged.
+   */
+  private async refreshShownCost(id: string, userId: string, token: string): Promise<void> {
+    try {
+      await this.shownCosts.refreshUpward(id, userId, token);
+    } catch (error) {
+      this.logger.warn(`The cost shown in the BOM for ${id} was not refreshed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 }

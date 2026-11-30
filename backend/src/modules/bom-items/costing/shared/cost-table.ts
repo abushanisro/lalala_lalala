@@ -74,8 +74,13 @@ export type CostValue = number | string | null;
  */
 export type CellEdit =
   | { kind: 'scenario'; field: 'annualVolume' | 'batchSize' }
-  /** `secondsPerUnit`: the cell shows seconds; the field is kept in its own unit (1 for s, 60 for min), so a value is divided by it when it is set. */
-  | { kind: 'calculator'; calculator: string; field: string; secondsPerUnit: number };
+  /**
+   * `secondsPerUnit`: the cell shows seconds; the field is kept in its own unit (1 for s, 60 for min), so a value is divided by it when it is set.
+   * `fieldSeconds`: the field's own value in the stored run, in seconds, when the run states one. For a phase it is the cell's time. For an
+   * operation's cycle it is one cycle of the machine, which is more than the cell's time per part when a cycle makes several parts (a mold of
+   * several cavities): the value that is set is the machine's cycle.
+   */
+  | { kind: 'calculator'; calculator: string; field: string; secondsPerUnit: number; fieldSeconds?: number };
 
 /**
  * The process groups whose engines lay a part's own calculator values over their calculators on every costing (forPart / withFieldOverrides: the
@@ -158,7 +163,7 @@ function ownValueCalculator(p: ProcessRecord): string | null {
   return p.calculator_name && OWN_VALUE_GROUPS.has(p.process_group?.trim() ?? '') ? p.calculator_name : null;
 }
 
-type TraceStep = { kind?: unknown; fieldName?: unknown; unit?: unknown };
+interface TraceStep { kind?: unknown; fieldName?: unknown; unit?: unknown; value?: unknown }
 const traceOf = (run: unknown): TraceStep[] => {
   const trace = (run as { trace?: unknown } | null)?.trace;
   return Array.isArray(trace) ? (trace as TraceStep[]) : [];
@@ -169,7 +174,9 @@ const SECONDS_PER: Record<string, number> = { s: 1, sec: 1, min: 60 };
 function timeFieldEdit(calculator: string, run: unknown, field: string): CellEdit | null {
   const step = [...traceOf(run)].reverse().find((s) => s.fieldName === field);
   const secondsPerUnit = SECONDS_PER[String(step?.unit ?? '').trim().toLowerCase()];
-  return secondsPerUnit ? { kind: 'calculator', calculator, field, secondsPerUnit } : null;
+  if (!secondsPerUnit) return null;
+  const value = num(step?.value as Num);
+  return { kind: 'calculator', calculator, field, secondsPerUnit, ...(value !== null ? { fieldSeconds: value * secondsPerUnit } : {}) };
 }
 
 /** The field of the calculator's run that is the line's cycle (Cycle Time or Total Time), as the run states it; null when it states none. */

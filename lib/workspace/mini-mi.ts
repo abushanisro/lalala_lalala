@@ -19,6 +19,8 @@ export interface MiniOperation {
   group: string;
   machine: string;
   cycleSec: number | null;
+  /** One cycle of the machine, where it makes several parts and so is not the time per part (a mold of several cavities). Else null. */
+  machineCycleSec: number | null;
   /** Per part: the operation's process cost and its amortized setup. Null when the record states neither. */
   cost: number | null;
   /** Why the row needs a look ("This operation carries no cost."), or null. */
@@ -53,6 +55,13 @@ const SPLIT: readonly { key: MiniSplit["key"]; column: string; label: string }[]
   { key: "other", column: "otherDirect", label: "Procured" },
 ];
 
+/** One cycle of the operation's machine as its calculator stored it, when that is not the operation's time per part. */
+function machineCycle(row: CostRow, perPart: number | null): number | null {
+  const cell = row.edits?.laborTimeSec;
+  const own = cell?.kind === "calculator" ? cell.fieldSeconds ?? null : null;
+  return own !== null && perPart !== null && Math.abs(own - perPart) > 1e-6 * Math.max(1, perPart) ? own : null;
+}
+
 /** The panel's content from the stored cost table. Null while there is no table (still loading, or the part is gone). */
 export function miniMiFrom(table: CostTable | null | undefined): MiniMi | null {
   const part = table?.rows.find(r => r.kind === "part");
@@ -70,9 +79,9 @@ export function miniMiFrom(table: CostTable | null | undefined): MiniMi | null {
     materialUnitCost: num(part.values.materialUnitCost),
     finishMassKg: num(part.values.finishMassKg),
     operations: table.rows.filter(r => r.kind === "process").map(r => {
-      const process = num(r.values.processCost), setup = num(r.values.amortizedBatchSetup);
+      const process = num(r.values.processCost), setup = num(r.values.amortizedBatchSetup), cycleSec = num(r.values.laborTimeSec);
       return {
-        id: r.id, name: r.name, group: groupOf.get(r.id) ?? "", machine: words(r.values.machineName), cycleSec: num(r.values.laborTimeSec),
+        id: r.id, name: r.name, group: groupOf.get(r.id) ?? "", machine: words(r.values.machineName), cycleSec, machineCycleSec: machineCycle(r, cycleSec),
         cost: process === null && setup === null ? null : (process ?? 0) + (setup ?? 0),
         attention: r.status === "attention" ? r.statusNote ?? "This operation needs a look." : null,
         phases: (children.get(r.id) ?? []).flatMap(ph => { const seconds = num(ph.values.laborTimeSec); return ph.kind === "phase" && seconds !== null ? [{ name: ph.name, seconds }] : []; }),
@@ -89,15 +98,22 @@ export interface MiniItem {
   materialGrade?: string | null | undefined;
   annualVolume?: number | null | undefined;
   scenarioOverrides?: Record<string, unknown> | null | undefined;
+  /** What the cost engine resolves each input to (the server's own resolver): the number used when none was set by hand. */
+  resolvedCostingInputs?: { batchSize?: number | null; productionLifeYears?: number | null } | null | undefined;
 }
 export interface MiniInput { label: string; value: string }
 
-/** The inputs the cost was applied with, in words; one that was never set says so, as the engine then uses its own. */
+/**
+ * The inputs the cost was applied with, in words. A batch size or production life never set by hand is the number the engine
+ * resolves it to (the batch size from the quantity a year), as the full page shows it; only when there is none does it say so.
+ */
 export function miniInputs(item: MiniItem): MiniInput[] {
   const set = item.scenarioOverrides ?? {};
   const text = (key: string): string => (typeof set[key] === "string" ? (set[key]).trim() : "");
   const count = (key: string): number | null => num(set[key] as Value);
-  const life = count("productionLifeYears"), batch = count("batchSize");
+  const resolved = item.resolvedCostingInputs ?? {};
+  const life = count("productionLifeYears") ?? num(resolved.productionLifeYears);
+  const batch = count("batchSize") ?? num(resolved.batchSize);
   return [
     { label: "Material", value: (item.materialGrade ?? "").trim() || "Not chosen" },
     { label: "Process", value: text("processGroup") || "Not chosen" },

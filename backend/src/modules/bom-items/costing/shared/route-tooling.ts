@@ -4,6 +4,11 @@ import type { CostSummaryDto } from '../../dto/cost-breakdown.dto';
 
 /** Marks a tooling record as written by an apply: the apply replaces these and never touches one the user added. */
 export const ROUTE_TOOLING_NOTE_PREFIX = 'auto_fill_from_scenario:';
+/**
+ * The currency every route tooling item is in: each is read from a figure of the engine's cost summary that is in US dollars by
+ * construction (moldCostUsd, totalToolingUsd, costUsd). The record written from it says so, and so can be added into the part's total.
+ */
+export const ROUTE_TOOLING_CURRENCY = 'USD';
 
 export interface RouteToolingItem {
   /** Stable per kind of tool, so a re-apply finds and replaces the same record. */

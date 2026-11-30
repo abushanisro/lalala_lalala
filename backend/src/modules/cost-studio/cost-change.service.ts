@@ -9,9 +9,10 @@ import { ScenarioApplicationService } from '../bom-items/services/scenario-appli
 
 import { CheckpointStore, type Checkpoint } from './checkpoint.store';
 import {
-  appliedRevision, changedFields, changedRows, isEmpty, keptScenario, restorePlan, totalsOf,
+  appliedRevision, changedFields, changedRows, isEmpty, keptScenario, restorePlan, routeMoved, totalsOf,
   type CostChange, type CostInputs, type CostRowChange, type CostTotals,
 } from './cost-change';
+import { PartAnalysisService } from './part-analysis.service';
 
 export interface Caller { userId: string; organizationId: string; token: string }
 
@@ -36,8 +37,10 @@ const count = (value: unknown): number | null => (typeof value === 'number' && N
 /**
  * Changes the inputs of a part's cost from the chat beside it, and undoes such a change.
  *
- * Every write goes through the service that owns it, as the caller: the part's own calculator values (CalculatorFieldOverridesService)
- * and one Apply (ScenarioApplicationService), which writes the scenario and has the cost engines compute the cost. Before the first
+ * Every write goes through the service that owns it, as the caller: the part's own calculator values (CalculatorFieldOverridesService),
+ * its analysis when the change names another process (PartAnalysisService: analysed before the Apply), and one Apply
+ * (ScenarioApplicationService), which writes the scenario and has the cost engines compute the cost. The part's 3D model is the
+ * person's own CAD file: a change never touches it. Before the first
  * write the inputs are kept as a checkpoint; undoing writes those inputs back the same way and runs one Apply. A cost is never
  * written or copied: before and after are read from the stored cost table.
  */
@@ -53,6 +56,7 @@ export class CostChangeService {
     private readonly store: CheckpointStore,
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
+    private readonly analysis: PartAnalysisService,
   ) {}
 
   async change(bomItemId: string, change: CostChange, caller: Caller, expectedRevision?: number): Promise<CostChangeResult> {
@@ -65,20 +69,34 @@ export class CostChangeService {
     const location = change.scenario?.location ?? text(item.scenarioOverrides?.location);
     if (!location) throw new UnprocessableEntityException({ code: 'no_location', message: 'The part has no place it is made in yet: say where it is made.' });
 
-    const kept = await this.inputsOf(item, caller.token);
+    // A route a person built by hand is theirs: an Apply that keeps the route would put the engine's recommendation in its place.
+    const routeNow = await this.scenarios.appliedRoute(bomItemId, caller.token);
+    if (routeNow.custom) {
+      throw new ConflictException({ code: 'custom_route', message: "The part's route was built by hand in the Workflow Builder. A change made here would replace it with the engine's own route, so the part is changed on its own page." });
+    }
+    const kept = await this.inputsOf(item, caller.token, routeNow.routeId);
     const before = await this.costTables.forItem(bomItemId, caller.token);
     const checkpointId = await this.store.insert({ bomItemId, organizationId: caller.organizationId, userId: caller.userId, summary: change.reason, revisionBefore: revision, snapshot: kept }, caller.token);
     const request = { bomItemId, userId: caller.userId, organizationId: caller.organizationId, token: caller.token };
     try {
+      // The process first: the Apply costs the part from its analysis, which must be that of the process it is made by.
+      const processGroup = change.processGroup !== undefined && change.processGroup !== text(item.scenarioOverrides?.['processGroup']) ? change.processGroup : undefined;
+      if (processGroup) await this.bomItems.patchScenarioOverrides(bomItemId, { processGroup }, caller.token);
+      if (processGroup) await this.analysis.analyse(bomItemId, caller);
       for (const input of change.calculatorInputs ?? []) {
         if (input.value === null) await this.fields.clear(request, input.calculator, input.field);
         else await this.fields.set(request, input.calculator, input.field, input.value, change.reason);
       }
-      const { materialGrade, annualVolume, productionLifeYears, batchSize } = change.scenario ?? {};
+      const { annualVolume, productionLifeYears, batchSize } = change.scenario ?? {};
+      // Another process prices the material as that process uses it. The Apply writes the material record when it is given a grade,
+      // so it is given the part's own: the grade and where it came from stay as they are.
+      const materialGrade = change.scenario?.materialGrade ?? (processGroup ? text(item.materialGrade) || undefined : undefined);
+      // The route that was asked for; with a new process, the one its engine recommends (the route applied before was the old process's).
+      const route = change.routeId ? { mode: 'route' as const, routeId: change.routeId } : processGroup ? { mode: 'auto' as const } : { mode: 'keep' as const };
       const applied = await this.scenarios.apply({
         ...request,
         request: {
-          location, expectedRevision: revision, route: { mode: 'keep' },
+          location, expectedRevision: revision, route,
           ...(materialGrade !== undefined ? { materialGrade } : {}), ...(annualVolume !== undefined ? { annualVolume } : {}),
           ...(productionLifeYears !== undefined ? { productionLifeYears } : {}), ...(batchSize !== undefined ? { batchSize } : {}),
           scenarioPatch: Object.fromEntries((change.settings ?? []).map(s => [s.key, s.value])),
@@ -133,12 +151,15 @@ export class CostChangeService {
   }
 
   /** The inputs the part's cost is applied with, as they are now. */
-  private async inputsOf(item: { id: string; annualVolume?: number | null; materialGrade?: string | null; materialSource?: string | null; scenarioOverrides?: Record<string, unknown> | null }, token: string): Promise<CostInputs> {
+  private async inputsOf(item: {
+    id: string; annualVolume?: number | null; materialGrade?: string | null; materialSource?: string | null; scenarioOverrides?: Record<string, unknown> | null;
+  }, token: string, routeId: string | null): Promise<CostInputs> {
     const rows = await CalculatorFieldOverridesService.rows(this.database.getUserClient(token), item.id);
     return {
       annualVolume: item.annualVolume ?? null, materialGrade: text(item.materialGrade) || null, materialSource: text(item.materialSource) || null,
       scenario: keptScenario(item.scenarioOverrides),
       calculatorValues: rows.map(r => ({ calculator: r.calculator_name, field: r.field_name, value: Number(r.value), reason: r.reason })),
+      routeId,
     };
   }
 
@@ -148,10 +169,18 @@ export class CostChangeService {
    */
   private async putBack(bomItemId: string, kept: CostInputs, caller: Caller): Promise<{ revision: number; warnings: string[] }> {
     const item = await this.bomItems.findOne(bomItemId, caller.userId, caller.token);
-    const now = await this.inputsOf(item, caller.token);
+    const now = await this.inputsOf(item, caller.token, (await this.scenarios.appliedRoute(bomItemId, caller.token)).routeId);
     const plan = restorePlan(kept, now);
     const revision = appliedRevision(item.scenarioOverrides);
-    if (!plan.changed) return { revision, warnings: [] };
+    const rerouted = routeMoved(kept, now), processBack = 'processGroup' in plan.scenarioPatch;
+    if (!plan.changed && !rerouted) return { revision, warnings: [] };
+    // The process the part was made by goes back first: the part is analysed for it before the Apply, which costs it from that analysis.
+    if (processBack) {
+      await this.bomItems.patchScenarioOverrides(bomItemId, { processGroup: plan.scenarioPatch['processGroup'] }, caller.token);
+      await this.analysis.analyse(bomItemId, caller);
+    }
+    // The route the part was costed on: asked for by its id when the route or the process is another one now; with none kept, the engine's own.
+    const route = rerouted || processBack ? (kept.routeId ? { mode: 'route' as const, routeId: kept.routeId } : { mode: 'auto' as const }) : { mode: 'keep' as const };
     const request = { bomItemId, userId: caller.userId, organizationId: caller.organizationId, token: caller.token };
     for (const value of plan.clearValues) await this.fields.clear(request, value.calculator, value.field);
     for (const value of plan.setValues) await this.fields.set(request, value.calculator, value.field, value.value, value.reason);
@@ -168,12 +197,13 @@ export class CostChangeService {
     const applied = await this.scenarios.apply({
       ...request,
       request: {
-        location, expectedRevision: revision, route: { mode: 'keep' },
-        ...(kept.materialGrade && kept.materialGrade !== now.materialGrade ? { materialGrade: kept.materialGrade } : {}),
+        location, expectedRevision: revision, route,
+        // The grade when it was another one, and also when the process is the earlier one again: its material record is written anew.
+        ...(kept.materialGrade && (kept.materialGrade !== now.materialGrade || processBack) ? { materialGrade: kept.materialGrade } : {}),
         ...(kept.annualVolume !== null ? { annualVolume: kept.annualVolume } : {}),
         batchSize, ...(life !== null ? { productionLifeYears: life } : {}),
         // The settings as they were: one that was added since is removed (null). The Apply's own fields above come last in its merge.
-        scenarioPatch: Object.fromEntries(Object.entries(plan.scenarioPatch).filter(([key]) => !['location', 'batchSize'].includes(key) && !(key === 'productionLifeYears' && life !== null))),
+        scenarioPatch: Object.fromEntries(Object.entries(plan.scenarioPatch).filter(([key]) => !['location', 'batchSize', 'processGroup'].includes(key) && !(key === 'productionLifeYears' && life !== null))),
       },
     });
     // An Apply marks a grade it changes as picked by hand: where the grade came from goes back too.

@@ -139,6 +139,55 @@ describe("the draft across a reload", () => {
     expect(settled(saved({ thread: [sent, question({ action: "skip" })], build: { ...build, review: "asking" } })).build).toBeNull();
   });
 
+  describe("a chat kept from before 3D models stopped being made from pictures and drawings", () => {
+    const part = { file: "a.png", name: "Cover", partNumber: "Cover", quantity: 1, materialRead: null, grade: null, processGroup: "Plastic Molding", processReason: null, shape: null, holes: [], unsure: [] };
+    /** A question of the earlier version: the size, or the wall, of the model that would have been built. */
+    const asked = (kind: string): Entry => ({ kind: "question", id: 5, answer: null,
+      question: { need: { kind, part: "a.png" }, text: "What is the overall size of Cover?", hint: "", options: [], pick: null, choices: [], skip: "Skip." } } as unknown as Entry);
+    const model: Entry = { kind: "model", id: 3, itemId: "I1", projectId: "P1", bomId: "B1", file: "a.png", name: "Cover", state: "ready" };
+
+    it("closes an open question about the size or the wall, lets its build go, and says what to do instead", async () => {
+      const { settled, NO_MODEL_FROM_PICTURE } = await import("@/lib/intake/draft");
+      for (const kind of ["size", "wall"]) {
+        const back = settled(saved({ thread: [sent, asked(kind)], build: { ...build, plan: { ...build.plan, parts: [part] } } }));
+        expect(back.build).toBeNull();
+        expect(back.thread[1]).toMatchObject({ kind: "question", answer: { action: "skip" } });
+        expect(back.thread.at(-1)).toEqual({ kind: "say", id: expect.any(Number) as number, text: NO_MODEL_FROM_PICTURE });
+        expect(back).toMatchObject({ working: false, stopping: false });
+      }
+      expect(NO_MODEL_FROM_PICTURE).toMatch(/a part is shown and costed from its own CAD file only\. What was made stays as it is\. To cost the part, send its CAD file \(STEP or Parasolid\) in a new message\.$/);
+    });
+
+    it("lets go of a build that had created its parts first for their generated models, keeping those parts beside the chat", async () => {
+      const { settled, NO_MODEL_FROM_PICTURE } = await import("@/lib/intake/draft");
+      const { workspaceParts } = await import("@/lib/workspace/workspace");
+      const early = { ...build, plan: { ...build.plan, parts: [part] }, made: { projectId: "P1", bomId: "B1", items: { "a.png": "I1" }, approved: [] } };
+      const back = settled(saved({ thread: [sent, model, question(null)], build: early }));
+      expect(back.build).toBeNull();                                  // carried on, it would create the part a second time
+      expect(back.thread.at(-1)).toMatchObject({ kind: "say", text: NO_MODEL_FROM_PICTURE });
+      // The part that was made stays beside the chat, from the entry the earlier version left; nothing writes such an entry now.
+      expect(workspaceParts(back.thread)).toEqual([{ itemId: "I1", projectId: "P1", bomId: "B1", file: "a.png", costed: false, detail: "" }]);
+    });
+
+    it("lets go of a planner's build for a part that has no CAD file, and keeps one for a part that has", async () => {
+      const { settled } = await import("@/lib/intake/draft");
+      const planning = { ...build, plan: { ...build.plan, parts: [part] }, review: "ready" as const, planner: { searchesUsed: 1, sources: [] } };
+      expect(settled(saved({ thread: [sent], build: planning })).build).toBeNull();
+      const withModel = { ...planning, plan: { ...planning.plan, parts: [{ ...part, model: "cover.step" }] } };
+      expect(settled(saved({ thread: [sent], build: withModel })).build).toBe(withModel);
+    });
+
+    it("leaves a build of today as it is: an open question of a kind still asked, a CAD file imported first, a drawn part waiting to be created", async () => {
+      const { settled } = await import("@/lib/intake/draft");
+      const open = { ...build, plan: { ...build.plan, parts: [{ ...part, model: "cover.step" }] } };
+      expect(settled(saved({ thread: [sent, question(null)], build: open })).build).toBe(open);
+      const imported = { ...build, planner: { searchesUsed: 0, sources: [] }, cad: { uploadId: "U1", context: { file: "liner.zip", parts: [], partsTotal: 0 } }, made: { projectId: "P1", bomId: "B1", cad: { file: "liner.zip", uploadId: "U1" } } };
+      expect(settled(saved({ thread: [sent, question(null)], build: imported })).build).toBe(imported);
+      const drawn = { ...build, plan: { ...build.plan, parts: [part] }, review: "ready" as const };
+      expect(settled(saved({ thread: [sent], build: drawn })).build).toBe(drawn);         // created with its drawing, and no cost
+    });
+  });
+
   it("says a reload cut a turn of the chat beside a part, sends nothing again, and leaves what was written as it is", async () => {
     const { settled } = await import("@/lib/intake/draft");
     const result: Entry = { kind: "result", id: 2, result: { projectId: "P", bomId: "B", parts: [{ file: "a.png", itemId: "I1", costed: true, detail: "" }], cadImported: 0 } };
@@ -303,6 +352,49 @@ describe("the draft across a reload", () => {
     expect(kept.records.get("old")).toMatchObject({ title: "Cooling Flanges", named: true });
     await intakeChats.rename("old", "   ");
     expect(intakeChats.get().find(c => c.id === "old")?.title).toBe("Cooling Flanges");          // an empty title is not taken
+  });
+
+  it("keeps a chat in the list, under its title and its pin, when it is cut back to its first message to send that again", async () => {
+    const { intakeDraft } = await freshDraft();
+    const { intakeChats } = await import("@/lib/intake/draft");
+    const { takeBack, cutBack, putBack } = await import("@/lib/intake/take-back");
+    const kept = storage(null, { old: saved({ title: "flanges", thread: [sent], savedAt: -1 }) });
+    await intakeDraft.keepIn(kept);
+    const prompt: Extract<Entry, { kind: "user" }> = { kind: "user", id: 1, text: "brackets for the pump frame", files: [file("a.png")], via: "build" };
+    intakeDraft.setThread([prompt, { kind: "say", id: 2, text: "This is a bracket." }]);
+    await intakeChats.rename("c1", "Pump Bracket");
+    await intakeChats.pin("c1", true);
+
+    // Taken back and cancelled: the conversation was never cut.
+    const first = takeBack(prompt, "build");
+    expect(first && putBack(first)).toBe(true);
+    expect(intakeDraft.get().thread).toHaveLength(2);
+
+    // Taken back and sent: the conversation is empty for a moment, with the message in the box, and the chat is still the chat it was.
+    const taken = takeBack(prompt, "build");
+    if (!taken) throw new Error("the message was not taken back");
+    expect(cutBack(taken)).toBe(true);
+    expect(intakeDraft.get()).toMatchObject({ thread: [], note: "brackets for the pump frame" });
+    expect(intakeChats.get().find(c => c.id === "c1")).toMatchObject({ title: "Pump Bracket", named: true, pinned: true });
+    expect(kept.kept.at(-1)).toMatchObject({ title: "Pump Bracket", named: true, pinned: true, thread: [], note: "brackets for the pump frame" });
+    expect(kept.kept.every(draft => draft.thread.length > 0 || draft.note !== "" || draft.files.length > 0)).toBe(true);    // never kept as an empty chat
+    // The box sends it, as a build does: the message first, then the box is emptied.
+    intakeDraft.setThread(thread => [...thread, { ...prompt, id: 9, text: "brackets for the pump frame, 5,000 a year" }]);
+    intakeDraft.clearInputs();
+    expect(intakeChats.get().find(c => c.id === "c1")).toMatchObject({ title: "Pump Bracket", named: true, pinned: true });
+
+    // A chat that was never given a title keeps the line it is listed under while it is cut back.
+    intakeChats.startNew();
+    const other: Extract<Entry, { kind: "user" }> = { ...prompt, id: 20, text: "housing for the gearbox" };
+    intakeDraft.setThread([other]);
+    const open = intakeChats.openId();
+    expect(intakeChats.get().find(c => c.id === open)).toMatchObject({ title: "housing for the gearbox" });
+    const again = takeBack(other, "build");
+    expect(again && cutBack(again)).toBe(true);
+    expect(intakeChats.get().find(c => c.id === open)).toMatchObject({ title: "housing for the gearbox" });
+    // With the box emptied by hand nothing is left of it, and it leaves the list as an empty chat does.
+    intakeDraft.clearInputs();
+    expect(intakeChats.get().some(c => c.id === open)).toBe(false);
   });
 
   it("lists pinned chats first, then the newest, and remembers what a chat made", async () => {

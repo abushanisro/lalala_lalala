@@ -19,6 +19,7 @@ org:admin       DELETE /api/v1/calculators/:id/formulas/:formulaId  CalculatorsC
 org:member      DELETE /api/v1/child-part-costs/:id  ChildPartCostController.remove
 org:member      DELETE /api/v1/copilot/memory  CopilotController.clearMemory
 org:member      DELETE /api/v1/copilot/memory/preferences  CopilotController.deleteMemoryItem
+org:viewer      DELETE /api/v1/intake-chats/:id  IntakeChatsController.remove
 org:admin       DELETE /api/v1/labour-rates  LHRController.removeAll
 org:admin       DELETE /api/v1/labour-rates/:id  LHRController.remove
 org:admin       DELETE /api/v1/machine-rates  MHRController.removeAll
@@ -103,6 +104,7 @@ org:viewer      GET /api/v1/bom-items/:id/manufacturing-implications  BOMItemsCo
 org:viewer      GET /api/v1/bom-items/:id/material-intelligence  BOMItemsController.getMaterialIntelligence
 org:viewer      GET /api/v1/bom-items/:id/material-strengths  BOMItemsController.getMaterialStrengths
 org:viewer      GET /api/v1/bom-items/:id/material-usage  BOMItemsController.getMaterialUsage
+org:viewer      GET /api/v1/bom-items/:id/model-preview  ModelPreviewsController.get
 org:viewer      GET /api/v1/bom-items/:id/nre  BOMItemsController.getNre
 org:viewer      GET /api/v1/bom-items/:id/part-summary  BOMItemsController.getPartSummary
 org:viewer      GET /api/v1/bom-items/:id/plastic-dfm  BOMItemsController.getPlasticDfm
@@ -137,12 +139,15 @@ org:viewer      GET /api/v1/cost-analysis/bom-item/:bomItemId/excel  CostAnalysi
 org:viewer      GET /api/v1/cost-analysis/bom-item/:bomItemId/location-comparison  CostAnalysisController.getLocationComparison
 org:viewer      GET /api/v1/cost-analytics  CostAnalyticsController.summary
 org:viewer      GET /api/v1/cost-studio-checkpoints  CostStudioCheckpointsController.list
+org:viewer      GET /api/v1/cost-studio-features  CostStudioFeaturesController.list
 org:viewer      GET /api/v1/currencies  FxController.listCurrencies
 org:viewer      GET /api/v1/exchange-rates  FxController.listExchangeRates
 org:viewer      GET /api/v1/exchange-rates/effective  FxController.getRate
 org:viewer      GET /api/v1/factories  FxController.listFactories
 org:viewer      GET /api/v1/factory-currencies  FxController.getFactoryCurrency
 org:viewer      GET /api/v1/feature-process-mappings  ManufacturingKnowledgeController.getFeatureProcessMapping
+org:viewer      GET /api/v1/intake-chats  IntakeChatsController.list
+org:viewer      GET /api/v1/intake-chats/:id  IntakeChatsController.get
 org:viewer      GET /api/v1/labour-rates  LHRController.findAll
 org:viewer      GET /api/v1/labour-rates/:id  LHRController.findOne
 org:viewer      GET /api/v1/labour-rates/benchmark  LHRController.getBenchmarkRates
@@ -162,6 +167,7 @@ org:viewer      GET /api/v1/machine-rates/manufacturer-countries  MHRController.
 org:viewer      GET /api/v1/machine-rates/picker  MHRController.findPickerRows
 org:viewer      GET /api/v1/machine-rates/process-groups  MHRController.getProcessGroups
 org:viewer      GET /api/v1/machine-rates/wage-grades  MHRController.getWageGrades
+org:viewer      GET /api/v1/model-views  ModelViewsController.list
 org:viewer      GET /api/v1/organizations/:id/members  OrganizationsController.members
 org:viewer      GET /api/v1/organizations/:id/workspaces  OrganizationsController.workspaces
 authenticated   GET /api/v1/organizations/mine  OrganizationsController.mine
@@ -286,6 +292,7 @@ public          GET /ping  AppController.ping
 org:member      PATCH /api/v1/bom-items/:id/scenario-overrides  BOMItemsController.patchScenarioOverrides
 org:member      PATCH /api/v1/bom-items/:id/thumbnail  BOMItemsController.updateThumbnail
 org:member      PATCH /api/v1/bom-items/reorder  BOMItemsController.updateSortOrder
+org:viewer      PATCH /api/v1/intake-chats/:id  IntakeChatsController.label
 org:admin       PATCH /api/v1/organizations/:id  OrganizationsController.update
 org:admin       PATCH /api/v1/organizations/:id/workspaces/:workspaceId  OrganizationsController.updateWorkspace
 org:member      PATCH /api/v1/production-lots/:id/vendor-assignments/:assignmentId  ProductionPlanningController.updateVendorAssignment
@@ -312,12 +319,12 @@ org:member      POST /api/v1/bom-items/:id/fill-simulations  BomItemFillSimulati
 org:member      POST /api/v1/bom-items/:id/machine-override  BOMItemsController.setMachineOverride
 org:member      POST /api/v1/bom-items/:id/machining-allowances  BOMItemsController.decideMachiningAllowance
 org:member      POST /api/v1/bom-items/:id/machining-calculator-inputs  BOMItemsController.resolveMachiningCalculatorInputs
+org:member      POST /api/v1/bom-items/:id/model-preview/retries  ModelPreviewsController.retry
 org:member      POST /api/v1/bom-items/:id/pmi-records/review  BOMItemsController.reviewPmiRecord
 org:member      POST /api/v1/bom-items/:id/reanalyze  BOMItemsController.reanalyze
 org:member      POST /api/v1/bom-items/:id/route-applications  BOMItemsController.applyRoute
 org:member      POST /api/v1/bom-items/:id/sand-snapshots  SandSnapshotsController.create
 org:member      POST /api/v1/bom-items/:id/scenario-applications  BOMItemsController.applyScenario
-org:member      POST /api/v1/bom-items/:id/step-conversions  BOMItemsController.convertStepFile
 org:member      POST /api/v1/bom-items/autofill-analyses  BOMItemsController.analyzeForAutoFill
 org:member      POST /api/v1/bom-items/autofill-analysis-jobs  BOMItemsController.startAnalyzeForAutoFill
 org:member      POST /api/v1/bom-items/cad-analysis-batches  BOMItemsController.batchAnalyzeCAD
@@ -325,7 +332,9 @@ org:member      POST /api/v1/bom-items/measure-for-autofill  BOMItemsController.
 org:member      POST /api/v1/bom-items/process-step-file  BOMItemsController.processStepFile
 org:member      POST /api/v1/boms  BOMsController.create
 org:member      POST /api/v1/boms/:id/cost-recalculations  BOMsController.recalculateAllCosts
+org:member      POST /api/v1/cad-previews  CadPreviewsController.preview
 org:member      POST /api/v1/cad-uploads  CadUploadsController.create
+org:member      POST /api/v1/cad-uploads/:id/approvals  CadUploadsController.approve
 org:admin       POST /api/v1/calculators  CalculatorsController.create
 org:member      POST /api/v1/calculators/:id/execute  CalculatorsController.execute
 org:admin       POST /api/v1/calculators/:id/fields  CalculatorsController.createField
@@ -340,12 +349,12 @@ org:member      POST /api/v1/cost-studio-changes  CostStudioChangesController.ch
 org:member      POST /api/v1/cost-studio-checkpoints/:id/restorations  CostStudioCheckpointsController.restore
 org:member      POST /api/v1/cost-studio-turns  CostStudioTurnsController.turn
 org:member      POST /api/v1/drawing-readings  DrawingReadingsController.read
-org:member      POST /api/v1/drawing-solids  DrawingSolidsController.build
 platform_admin  POST /api/v1/exchange-rates/refresh  FxController.refresh
 org:member      POST /api/v1/feature-process-mappings  ManufacturingKnowledgeController.createFeatureProcessMapping
 org:member      POST /api/v1/intake-answers  IntakeAnswersController.ask
 org:member      POST /api/v1/intake-briefs  IntakeBriefsController.read
 org:member      POST /api/v1/intake-picks  IntakePicksController.pick
+org:member      POST /api/v1/intake-plans  IntakePlansController.turn
 org:member      POST /api/v1/intake-titles  IntakeTitlesController.name
 org:admin       POST /api/v1/labour-rates  LHRController.create
 org:admin       POST /api/v1/labour-rates/batches  LHRController.bulkCreate
@@ -449,6 +458,7 @@ org:admin       PUT /api/v1/calculators/:id/fields/:fieldId  CalculatorsControll
 org:admin       PUT /api/v1/calculators/:id/formulas/:formulaId  CalculatorsController.updateFormula
 org:member      PUT /api/v1/child-part-costs/:id  ChildPartCostController.update
 org:admin       PUT /api/v1/exchange-rates/:currency  FxController.setExchangeRate
+org:viewer      PUT /api/v1/intake-chats/:id  IntakeChatsController.keep
 org:admin       PUT /api/v1/labour-rates/:id  LHRController.update
 org:admin       PUT /api/v1/machine-rates/:id  MHRController.update
 org:member      PUT /api/v1/packaging-logistics-costs/:id  PackagingLogisticsCostController.update

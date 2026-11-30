@@ -6,6 +6,8 @@ import { INTAKE_ANSWER_MODEL, IntakeAnswersService, MAX_LOOKUP_ROUNDS } from '..
 import { INTAKE_TOOLS } from '../../../modules/drawing-readings/intake-tools';
 
 import type { AiBudgetService } from '../../../common/ai/ai-budget.service';
+import type { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
+import type { BOMsService } from '../../../modules/boms/boms.service';
 import type { CalculatorsServiceV2 } from '../../../modules/calculators/calculators.service';
 import type { MHRService } from '../../../modules/mhr/mhr.service';
 import type { ProcessesService } from '../../../modules/processes/processes.service';
@@ -42,7 +44,7 @@ describe('the question and the answer', () => {
 
 /** Master Data services that are never reached: for the tests that ask nothing of them. */
 const unused = (): never => new Proxy({}, { get: () => () => { throw new Error('not expected to be looked up'); } }) as never;
-const NO_DATA: [RawMaterialsService, MHRService, VendorsService, ProcessesService, CalculatorsServiceV2] = [unused(), unused(), unused(), unused(), unused()];
+const NO_DATA: [RawMaterialsService, MHRService, VendorsService, ProcessesService, CalculatorsServiceV2, BOMsService, BOMItemsService] = [unused(), unused(), unused(), unused(), unused(), unused(), unused()];
 
 describe('IntakeAnswersService', () => {
   interface Sent { model: string; system: unknown; tools: unknown; tool_choice?: unknown; output_config: unknown; messages: { role: string; content: unknown }[] }
@@ -108,7 +110,7 @@ describe('IntakeAnswersService', () => {
     const materials = { findAll: jest.fn().mockResolvedValue({ total: 1, items: [{ id: 'm1', material: 'Generic ABS', materialGroup: 'Plastic', cost: 2.31, currency: 'USD', description: null, userId: null }] }) };
     const rates = { findAll: jest.fn().mockRejectedValue(new Error('down')) };
     const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close }) } as unknown as AiBudgetService,
-      materials as unknown as RawMaterialsService, rates as unknown as MHRService, unused(), unused(), unused());
+      materials as unknown as RawMaterialsService, rates as unknown as MHRService, unused(), unused(), unused(), unused(), unused());
 
     const result = await answers.ask('What does ABS cost per kg, and an injection machine per hour in India?', undefined, caller);
     expect(result).toMatchObject({ answer: 'Generic ABS is stored at 2.31 USD per kg.', lookups: ['Raw Materials: "ABS" in Plastic Molding, 1 record', 'search_machine_rates: not read'] });
@@ -130,7 +132,7 @@ describe('IntakeAnswersService', () => {
     const create = jest.fn().mockImplementation((params: Sent) => Promise.resolve(params.tool_choice ? { stop_reason: 'end_turn', content: [{ type: 'text', text: 'That is what the lookups gave.' }] } : use));
     const processes = { findAll: jest.fn().mockResolvedValue({ count: 0, processes: [] }) };
     const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close: jest.fn() }) } as unknown as AiBudgetService,
-      unused(), unused(), unused(), processes as unknown as ProcessesService, unused());
+      unused(), unused(), unused(), processes as unknown as ProcessesService, unused(), unused(), unused());
     const result = await answers.ask('Which processes are there?', undefined, caller);
     expect(result.answer).toBe('That is what the lookups gave.');
     expect(create).toHaveBeenCalledTimes(MAX_LOOKUP_ROUNDS + 1);

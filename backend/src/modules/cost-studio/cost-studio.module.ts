@@ -2,8 +2,9 @@ import { Module } from '@nestjs/common';
 
 import { CheckpointStore } from './checkpoint.store';
 import { CostChangeService } from './cost-change.service';
-import { CostStudioChangesController, CostStudioCheckpointsController, CostStudioTurnsController } from './cost-studio.controller';
+import { CostStudioChangesController, CostStudioCheckpointsController, CostStudioFeaturesController, CostStudioTurnsController } from './cost-studio.controller';
 import { CostStudioService } from './cost-studio.service';
+import { PartAnalysisService } from './part-analysis.service';
 import { DatabaseModule } from '../../common/database/database.module';
 import { BOMItemsModule } from '../bom-items/bom-items.module';
 import { CalculatorsModule } from '../calculators/calculators.module';
@@ -18,8 +19,8 @@ import { VendorsModule } from '../vendors/vendors.module';
  */
 @Module({
   imports: [DatabaseModule, BOMItemsModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule],
-  controllers: [CostStudioChangesController, CostStudioCheckpointsController, CostStudioTurnsController],
-  providers: [CostChangeService, CheckpointStore, CostStudioService],
+  controllers: [CostStudioChangesController, CostStudioCheckpointsController, CostStudioFeaturesController, CostStudioTurnsController],
+  providers: [CostChangeService, CheckpointStore, CostStudioService, PartAnalysisService],
   exports: [CostChangeService],
 })
 export class CostStudioModule {}

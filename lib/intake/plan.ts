@@ -1,6 +1,8 @@
 // The intake box's plan: what each dropped file is, what a drawing reading becomes as a part to create, and what is still missing
 // before the project can be created. Pure: the box renders this and lib/intake/run.ts carries it out.
-import type { DrawingHole, DrawingReading, DrawingShape, OuterForm, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { DrawingHole, DrawingReading, DrawingShape, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
+import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, extensionOf, isPackedArchive, nativeCadFormat } from "@/lib/cad-uploads/upload-view";
 
 export type IntakeFileKind = "drawing" | "cad";
 
@@ -8,14 +10,64 @@ export type IntakeFileKind = "drawing" | "cad";
 export function intakeFileKind(fileName: string): IntakeFileKind | null {
   const extension = fileName.toLowerCase().split(".").pop() ?? "";
   if (["png", "jpg", "jpeg", "webp", "gif", "pdf"].includes(extension)) return "drawing";
-  if (["step", "stp", "zip"].includes(extension)) return "cad";
+  if (["step", "stp", "zip", ...PARASOLID_EXTENSIONS].includes(extension)) return "cad";
   return null;
 }
-export const INTAKE_ACCEPT = ".png,.jpg,.jpeg,.webp,.gif,.pdf,.step,.stp,.zip";
+/** What the box reads. */
+const INTAKE_READS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip", ...PARASOLID_EXTENSIONS.map(extension => `.${extension}`)];
+/**
+ * What the file picker lets a person choose: what the box reads, and the CAD files and archives it is known not to read. Those are
+ * left choosable on purpose. A file the picker greys out says nothing, and a person looking at a folder of parts takes it for a
+ * fault; one that is chosen is answered with what it is and what to do instead (refusedFiles).
+ */
+export const INTAKE_ACCEPT = [...INTAKE_READS, ...Object.keys(NATIVE_CAD_FORMATS).map(extension => `.${extension}`), ...PACKED_ARCHIVES.map(extension => `.${extension}`)].join(",");
+
+/**
+ * What to tell the person of the files the box did not take, one line for each kind: a native CAD file is named by the system it
+ * is from and sent to a STEP export, files of one format together; an archive that is not a zip is sent to one; anything else is
+ * told what the box takes.
+ */
+export function refusedFiles(names: readonly string[]): string[] {
+  const native = new Map<string, { format: string; extension: string; names: string[] }>();
+  const archives: string[] = [], others: string[] = [];
+  for (const name of names) {
+    const format = nativeCadFormat(name), extension = extensionOf(name);
+    if (format !== null) {
+      const kind = native.get(extension) ?? { format, extension, names: [] };
+      kind.names.push(name);
+      native.set(extension, kind);
+    } else if (isPackedArchive(name)) archives.push(name);
+    else others.push(name);
+  }
+  const lines: string[] = [];
+  for (const { format, extension, names: of } of native.values()) {
+    lines.push(of.length === 1
+      ? `${of[0] ?? ""} is ${/^(?:[aeiou]|nx\b)/i.test(format) ? "an" : "a"} ${format} file (.${extension}), not STEP, and is not read. Export it from your CAD system as STEP (AP242) and add that.`
+      : `${of.length} files are ${format} (.${extension}), not STEP, and are not read: ${of.join(", ")}. Export them from your CAD system as STEP (AP242) and add those.`);
+  }
+  for (const name of archives) lines.push(`${name} is a .${extensionOf(name)} archive, which is not read. Unpack it and add a .zip of the STEP files.`);
+  if (others.length > 0) lines.push(`Not taken: ${others.join(", ")}. The box takes PNG, JPEG, WebP, GIF and PDF drawings, STEP and Parasolid files and zips.`);
+  return lines;
+}
 
 /** Whether an added file is a picture the page can show as it is (a PDF drawing and a CAD file are named instead). */
 export function isPicture(fileName: string): boolean {
   return ["png", "jpg", "jpeg", "webp", "gif"].includes(fileName.toLowerCase().split(".").pop() ?? "");
+}
+
+const FILE_KIND_WORDS: Partial<Record<string, string>> = { zip: "CAD pack", step: "STEP model", stp: "STEP model", x_t: "Parasolid model", x_b: "Parasolid model", pdf: "PDF drawing" };
+
+/**
+ * What a file that is shown by its name is, under that name: its kind and its size ("CAD pack · ZIP · 4.2 MB"). A size of zero (a
+ * file that came back with a kept chat without its bytes) is left out.
+ */
+export function fileFacts(fileName: string, bytes: number): string {
+  const extension = fileName.includes(".") ? (fileName.toLowerCase().split(".").pop() ?? "") : "";
+  const size = !Number.isFinite(bytes) || bytes <= 0 ? ""
+    : bytes < 1024 ? `${Math.round(bytes)} B`
+      : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB`
+        : `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  return [FILE_KIND_WORDS[extension], extension.toUpperCase(), size].filter(Boolean).join(" · ");
 }
 
 /**
@@ -26,7 +78,11 @@ export function carriesFiles(types: readonly string[] | undefined | null): boole
   return types?.includes("Files") ?? false;
 }
 
-/** One part the plan will create, from one drawing. The person can change the name, the grade and the process before creating. */
+/**
+ * One part the plan will create, from one drawing or from one CAD file. The person can change the name, the grade and the process
+ * before creating. A part is shown and costed from its own CAD file (`model`) only: no 3D model is made from a picture or a drawing,
+ * so a part with no CAD file is created with its drawing and what was read from it, and has no cost.
+ */
 export interface PlanPart {
   /** The drawing's file name: the part's key in the plan. */
   file: string;
@@ -40,9 +96,15 @@ export interface PlanPart {
   /** The app's process group: needed for a cost. */
   processGroup: string | null;
   processReason: string | null;
+  /** The overall size the drawing states, as a fact about the part. Nothing is built from it. */
   shape: DrawingShape | null;
-  /** How the body's outside looks in the picture: a block or a shell is then built rounded, domed or tapered, not as a plain box. */
-  form?: OuterForm | null;
+  /**
+   * The CAD file (STEP) that is this part's own 3D model, given beside its drawing (pairWithModels) or by itself (modelOnlyParts).
+   * The part is analysed and costed from it, and the drawing is kept with it as its reference. Without one the part has no 3D model
+   * and no cost.
+   */
+  model?: string;
+  /** The hole callouts the drawing states, as facts about the part. */
   holes: DrawingHole[];
   /** What the reader could not read clearly, in its own words. */
   unsure: string[];
@@ -50,14 +112,15 @@ export interface PlanPart {
 
 const num = (v: number): string => String(Math.round(v * 100) / 100);
 
-/** "Block 120 × 60 × 12 mm, 6 holes": what the model will be built as. */
+/** "Block 120 × 60 × 12 mm, 6 holes": the overall size and the holes a drawing states, in words. */
 export function shapeSummary(shape: DrawingShape | null, holes: readonly DrawingHole[]): string {
   if (!shape) return "No overall size on the drawing";
   const count = holes.reduce((sum, h) => sum + h.count, 0);
   const holed = count === 0 ? "" : `, ${count} ${count === 1 ? "hole" : "holes"}`;
   if (shape.kind === "block") return `Block ${num(shape.lengthMm)} × ${num(shape.widthMm)} × ${num(shape.heightMm)} mm${holed}`;
   if (shape.kind === "sheet") return `Sheet ${num(shape.lengthMm)} × ${num(shape.widthMm)} mm, ${num(shape.thicknessMm)} mm thick${holed}`;
-  if (shape.kind === "shell") return `Hollow ${num(shape.lengthMm)} × ${num(shape.widthMm)} × ${num(shape.heightMm)} mm, ${num(shape.wallMm)} mm wall`;
+  // A chat kept from an earlier version may hold a form a reading no longer has: it is told as no size, never read as a turned part.
+  if ((shape.kind as string) !== "turned" || !Array.isArray(shape.segments) || shape.segments.length === 0) return "No overall size on the drawing";
   const length = shape.segments.reduce((sum, s) => sum + s.lengthMm, 0);
   const largest = Math.max(...shape.segments.map(s => s.diameterMm));
   return `Turned, ⌀${num(largest)} × ${num(length)} mm in ${shape.segments.length} ${shape.segments.length === 1 ? "step" : "steps"}`
@@ -91,21 +154,34 @@ export function gradeFor(materialRead: string | null, grades: readonly string[])
 export const stemOf = (file: string): string => file.replace(/\.[^.]+$/, "");
 
 /**
- * The plan with a better name where it had only a file's: a picture names no part, so the part and the project were called after
- * the file ("Pasted image 1"). `title` is the chat's given name ("Mirror Cover"). It names the project when the project had a
- * file's name, and the part when exactly one part had its file's name (with several, one name would not tell them apart).
+ * The plan named as the chat is. `title` is the chat's given name ("Mirror Cover"), made by the AI from the prompt: it always names
+ * the project (the prompt itself is the project's description, never its name). It names the part too when exactly one part had only
+ * its file's name, as a picture names no part ("Pasted image 1"); with several, one name would not tell them apart.
  */
 export function namedAfter(plan: IntakePlan, title: string | null): IntakePlan {
   const name = title?.trim() ?? "";
   if (name === "") return plan;
-  const stems = [...plan.parts.map(p => stemOf(p.file)), ...plan.cadFiles.map(stemOf)];
-  const nameless = plan.parts.filter(p => p.name === stemOf(p.file));
+  // A STEP's file name is the part's name as its maker gave it, not a picture's nameless one: a part that is only its model keeps it.
+  const nameless = plan.parts.filter(p => p.name === stemOf(p.file) && !modelOnly(p));
   const only = nameless.length === 1 ? nameless[0] : undefined;
   return {
     ...plan,
-    projectName: stems.includes(plan.projectName) ? name : plan.projectName,
-    parts: plan.parts.map(p => (p === only ? { ...p, name } : p)),
+    projectName: name,
+    // A part number that is only the name a picture was pasted or photographed under is not a part number: the part's name stands in.
+    parts: plan.parts.map(p => (p === only ? { ...p, name, ...(p.partNumber === stemOf(p.file) && namelessFile(p.partNumber) ? { partNumber: name } : {}) } : p)),
   };
+}
+
+/**
+ * A camera's, a phone's or a clipboard's name for a picture, then only separators, digits, "copy" and "at" after it. Each of those
+ * starts with its own character, so the tail is matched in one pass: the pattern this replaced nested a run of digits inside a
+ * repeated group, and a name of many digits followed by a letter took time doubling with each digit.
+ */
+const NAMELESS_FILE = /^(?:pasted[ _-]?image|image|img|screenshot|screen[ _-]?shot|photo|picture|scan|untitled|whatsapp[ _-]?image|dsc|pxl)(?:[ _.()\d-]|copy|at)*$/i;
+
+/** True for a file name that says nothing of the part: a pasted, photographed or scanned picture ("Pasted image 1", "IMG_2041", "image copy 2"). */
+export function namelessFile(stem: string): boolean {
+  return NAMELESS_FILE.test(stem.trim());
 }
 
 export function planPart(file: string, reading: DrawingReading, groups: readonly string[]): PlanPart | null {
@@ -121,7 +197,6 @@ export function planPart(file: string, reading: DrawingReading, groups: readonly
     processGroup: processGroupFor(reading.process?.family, groups),
     processReason: reading.process?.reason ?? null,
     shape: reading.shape,
-    ...(reading.outerForm ? { form: reading.outerForm } : {}),
     holes: reading.holes,
     unsure: reading.unsure,
   };
@@ -129,6 +204,8 @@ export function planPart(file: string, reading: DrawingReading, groups: readonly
 
 export interface IntakePlan {
   projectName: string;
+  /** What the person wrote when the job was started: the project's description (its name is the chat's title). */
+  projectDescription?: string;
   bomName: string;
   /** Where the parts are made: the scenario every part is costed in. */
   location: string;
@@ -139,11 +216,77 @@ export interface IntakePlan {
   parts: PlanPart[];
   /** STEP files and zips, imported into the BOM as they are. */
   cadFiles: string[];
+  /**
+   * A CAD file read before anything was created (cad-uploads, held) and planned by the planner: on Create it is put in the BOM, and
+   * each of its parts is costed as `plan` says. Null `plan` until the planner has written one.
+   */
+  assembly?: { file: string; uploadId: string; plan: WrittenAssemblyPlan | null };
 }
 
-/** Whether a part of the plan will be costed, and if not, why. A part with no size is still created, with its drawing. */
+/**
+ * Whether a part has a 3D model to be shown and costed from: its own CAD file. A drawing or a picture is never one, whatever size
+ * it states: no model is built from a reading.
+ */
+export const modelled = (part: Pick<PlanPart, "model">): boolean => part.model !== undefined;
+
+/** Why a part with no CAD file has no cost, and what to do about it. */
+export const NO_CAD_FILE = "It has no CAD file, so it has no 3D model and no cost: no model is made from a picture or a drawing. Add the part's STEP or Parasolid file to cost it.";
+
+const stemOfFile = (name: string): string => name.replace(/\.[^.]+$/, "");
+/** A name with everything but its letters and figures taken out, in small letters: "Back cover" and "BACK-COVER" are the same name. */
+const nameKey = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+/**
+ * Gives each drawn part the STEP file that is its own 3D model, when the person added one: a drawing and the model of the same part
+ * are one part, not two. A model is a part's own when its file is named as the part, as its part number or as its drawing; and one
+ * drawing and one model that are left over are the 2D and the 3D of one part. Only a STEP file of one part is given (`onePart`): a
+ * zip and an assembly hold several parts and are imported as they are. A file that was given to a part is taken out of the CAD
+ * files, so it is not imported a second time.
+ */
+export function pairWithModels(parts: readonly PlanPart[], cadFiles: readonly string[], onePart: (file: string) => boolean): { parts: PlanPart[]; cadFiles: string[] } {
+  const free = cadFiles.filter(name => /\.(step|stp)$/i.test(name) && onePart(name));
+  const given = new Map<string, string>();
+  const take = (part: PlanPart, model: string): void => { given.set(part.file, model); free.splice(free.indexOf(model), 1); };
+  for (const part of parts) {
+    const names = [part.name, part.partNumber, stemOfFile(part.file)].map(nameKey).filter(name => name.length >= 3);
+    const own = free.find(model => {
+      const named = nameKey(stemOfFile(model));
+      // the same name, or one within the other when both are long enough to be a name and not a chance of letters
+      return named.length >= 3 && names.some(name => name === named || (Math.min(name.length, named.length) >= 5 && (name.includes(named) || named.includes(name))));
+    });
+    if (own !== undefined) take(part, own);
+  }
+  const alone = parts.filter(part => !given.has(part.file));
+  const [left] = free;
+  if (alone.length === 1 && alone[0] && free.length === 1 && left !== undefined) take(alone[0], left);
+  const taken = new Set(given.values());
+  return {
+    parts: parts.map(part => { const model = given.get(part.file); return model === undefined ? part : { ...part, model }; }),
+    cadFiles: cadFiles.filter(name => !taken.has(name)),
+  };
+}
+
+/**
+ * The STEP files of one part each that no drawing is of (what pairWithModels left over), made parts of their own: each is the part's
+ * own 3D model (`file` and `model` are both its name), costed from it once its process and grade are chosen, as a STEP of a part with
+ * its drawing is. Before, such a file beside drawings was only imported, and never costed. A zip or an assembly stays a file to
+ * import as it is.
+ */
+export function modelOnlyParts(cadFiles: readonly string[], onePart: (file: string) => boolean): { parts: PlanPart[]; cadFiles: string[] } {
+  const own = cadFiles.filter(name => /\.(step|stp)$/i.test(name) && onePart(name));
+  const parts = own.map((name): PlanPart => {
+    const stem = stemOfFile(name).trim() || name;
+    return { file: name, model: name, name: stem, partNumber: stem, quantity: 1, materialRead: null, grade: null, processGroup: null, processReason: null, shape: null, holes: [], unsure: [] };
+  });
+  return { parts, cadFiles: cadFiles.filter(name => !own.includes(name)) };
+}
+
+/** Whether the part is only its own 3D model, with no drawing (modelOnlyParts): its file is that model. */
+export const modelOnly = (part: Pick<PlanPart, "file" | "model">): boolean => part.model !== undefined && part.model === part.file;
+
+/** Whether a part of the plan will be costed, and if not, why. A part with no CAD file is still created, with its drawing. */
 export function costable(part: PlanPart): { ok: true } | { ok: false; why: string } {
-  if (!part.shape) return { ok: false, why: "The drawing gives no overall size, so no model can be built: the part is created without a cost." };
+  if (!modelled(part)) return { ok: false, why: NO_CAD_FILE };
   if (!part.processGroup) return { ok: false, why: "Choose the process to cost this part." };
   if (!part.grade) return { ok: false, why: "Choose the material grade to cost this part." };
   return { ok: true };
@@ -156,6 +299,6 @@ export function planBlockers(plan: IntakePlan): string[] {
   if (!plan.bomName.trim()) blockers.push("Give the BOM a name.");
   if (plan.parts.length === 0 && plan.cadFiles.length === 0) blockers.push("Nothing to create: no part was read and no CAD file was added.");
   if (plan.parts.some(p => !p.name.trim() || !p.partNumber.trim())) blockers.push("Every part needs a name and a part number.");
-  if (plan.parts.some(p => p.shape && p.processGroup && p.grade) && !plan.location) blockers.push("Choose where the parts are made.");
+  if (plan.parts.some(p => modelled(p) && p.processGroup && p.grade) && !plan.location) blockers.push("Choose where the parts are made.");
   return blockers;
 }

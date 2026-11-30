@@ -10,6 +10,10 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
+  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
+  DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
   Home,
   Download,
   Eye,
@@ -32,6 +36,7 @@ import {
   X,
   LayoutGrid,
   Scan,
+  MoreHorizontal,
 } from '@/components/ui/icons';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
@@ -105,6 +110,9 @@ interface FeatureNodeV2HL {
   centroidFromFaces?: boolean;
 }
 
+/** The standard views the camera can be turned to. */
+const VIEW_NAMES = ['home', 'front', 'back', 'top', 'bottom', 'right', 'left', 'isometric'];
+
 interface EDrawingsViewerProps {
   fileUrl: string;
   fileName: string;
@@ -150,6 +158,8 @@ interface EDrawingsViewerProps {
   onBrepFacePick?: (faceId: number) => void;
   /** A plain click on the empty space around the model (not a drag that turns the view): the host clears what it has selected. */
   onEmptySpaceClick?: () => void;
+  /** The model's file has been read: it is on screen, or its failure is. The host takes away what it showed meanwhile (a picture of the part). */
+  onModelSettled?: () => void;
   /** Override the amber group-face highlight color — used for operation-specific visualization */
   highlightColor?: string;
   /** Real setup-axis directions to draw as arrows (both ends, pointing at the part). */
@@ -3110,6 +3120,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
   onHeatmapInspect,
   onBrepFacePick,
   onEmptySpaceClick,
+  onModelSettled,
   highlightColor,
   setupAxes,
   bomItemId, nestQuantity = 1, nestSheetWidthMm, nestSheetLengthMm, nestKerfMm, nestKerfSource, nestEdgeMarginMm, nestSheetSource, nestCandidateSheets, nestMaterialLabel, nestGradeLabel, processConflict,
@@ -3119,6 +3130,18 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
 }: EDrawingsViewerProps) {
   const [loading, setLoading] = useState(true);
   const [modelLoadStatus, setModelLoadStatus] = useState<ModelLoadStatus>(null);
+  // The model reports its loading, then nothing more (it is drawn) or its failure: the first report after loading began is the end of it.
+  const modelLoadBegan = useRef(false);
+  const onModelSettledRef = useRef(onModelSettled);
+  onModelSettledRef.current = onModelSettled;
+  const reportModelLoadStatus = useCallback((status: ModelLoadStatus) => {
+    setModelLoadStatus(status);
+    if (status?.kind === 'loading') modelLoadBegan.current = true;
+    else if (modelLoadBegan.current || status?.kind === 'error') {
+      modelLoadBegan.current = false;
+      onModelSettledRef.current?.();
+    }
+  }, []);
   // Bumped to force a full Canvas remount (fresh WebGL context + geometry reload)
   // when a lost WebGL context fails to auto-restore — see onLost/onRestored below.
   const [canvasGeneration, setCanvasGeneration] = useState(0);
@@ -3881,119 +3904,157 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   const toggleFlatPatternView = () => setShowFlatPatternView(v => !v);
 
   return (
-    <div className="h-full w-full flex flex-col bg-[#e6f0e7]">
-      {/* Top Toolbar */}
-      <div className="bg-[#f3f6f3] border-b border-[#c4cfc6] px-3 py-1.5 shrink-0 overflow-x-auto">
-        <div className="flex items-center justify-between min-w-max">
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={toggleTransparent} title="Transparent"
-              className={`font-medium text-xs ${isTransparent ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
+    // A container: the toolbar, the axes and the side panel follow the viewer's own width (it sits in a narrow panel on a wide screen too).
+    <div className="@container h-full w-full flex flex-col bg-[#e6f0e7]">
+      {/*
+        Top Toolbar: always one row, so the model keeps the room. The tools used most stay in it at every width; where the viewer is
+        narrow (below 48rem of its own width) the rest are in the More menu at its right end, and shown in the row once there is room.
+      */}
+      <div className="bg-[#f3f6f3] border-b border-[#c4cfc6] px-2 py-1 shrink-0">
+        <div className="flex items-center gap-1">
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+            <Button variant="outline" size="sm" onClick={toggleTransparent} title="Transparent" aria-label="Transparent"
+              className={`h-8 px-2 font-medium text-xs ${isTransparent ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
               <Eye className="h-3.5 w-3.5" />
             </Button>
-            <Button variant="outline" size="sm" onClick={toggleWireframe} title="Wireframe"
-              className={`font-medium text-xs ${isWireframe ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
+            <Button variant="outline" size="sm" onClick={toggleWireframe} title="Wireframe" aria-label="Wireframe"
+              className={`h-8 px-2 font-medium text-xs ${isWireframe ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
               <Square className="h-3.5 w-3.5" />
             </Button>
-            <Button variant="outline" size="sm" onClick={toggleCrossSection} title="Cross Section"
-              className={`font-medium text-xs ${showCrossSection ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
+            <Button variant="outline" size="sm" onClick={toggleCrossSection} title="Cross Section" aria-label="Cross Section"
+              className={`h-8 px-2 font-medium text-xs ${showCrossSection ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
               <Slice className="h-3.5 w-3.5" />
             </Button>
             {flatPatternOutlinePointsMm && (
-              <Button variant="outline" size="sm" onClick={toggleFlatPatternView} title="Flat Pattern — the real unfolded 2D outline for this part, before nesting"
-                className={`font-medium text-xs ${showFlatPatternView ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
+              <Button variant="outline" size="sm" onClick={toggleFlatPatternView} title="Flat Pattern — the real unfolded 2D outline for this part, before nesting" aria-label="Flat Pattern"
+                className={`hidden @3xl:inline-flex h-8 px-2 font-medium text-xs ${showFlatPatternView ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
                 <Scan className="h-3.5 w-3.5" />
               </Button>
             )}
             {bomItemId && (
-              <Button variant="outline" size="sm" onClick={toggleNestView} title="Nest — true (real-shape) 2D nesting on the selected sheet, visualization only"
-                className={`font-medium text-xs ${showNestView ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
+              <Button variant="outline" size="sm" onClick={toggleNestView} title="Nest — true (real-shape) 2D nesting on the selected sheet, visualization only" aria-label="Nest"
+                className={`hidden @3xl:inline-flex h-8 px-2 font-medium text-xs ${showNestView ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
                 <LayoutGrid className="h-3.5 w-3.5" />
               </Button>
             )}
 
             {(allAnnotations.length > 0 || pmiGraphics) && (
               <>
-                <Separator orientation="vertical" className="h-6 bg-[#c4cfc6]" />
+                <Separator orientation="vertical" className="mx-0.5 h-5 bg-[#c4cfc6]" />
                 <Button variant="outline" size="sm" onClick={cycleAnnotationMode} data-testid="dimension-toggle"
                   title="Dimensions: off, all (with the STEP's GD&T frames), diameters (Ø) only, radii (R) only, PMI only, PMI graphics (the CAD's own drawn PMI)"
-                  className={`gap-1.5 font-medium text-xs ${annotationMode !== 'off' ? 'bg-teal-600 hover:bg-teal-700 text-white border-teal-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
+                  className={`h-8 shrink-0 gap-1.5 px-2 font-medium text-xs ${annotationMode !== 'off' ? 'bg-teal-600 hover:bg-teal-700 text-white border-teal-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
                   <Ruler className="h-3.5 w-3.5" />
-                  {annotationMode === 'off' ? 'Dimensions' : annotationMode === 'all' ? 'Ø + R' : annotationMode === 'diameter' ? 'Ø only' : annotationMode === 'radius' ? 'R only' : annotationMode === 'pmi' ? 'PMI' : 'PMI graphics'}
-                  {' '}({annotationMode === 'graphics' ? (pmiGraphics?.callouts ?? 0) : dimensionOverlay.annotations.length || allAnnotations.length})
+                  <span className="hidden @md:inline">{annotationMode === 'off' ? 'Dimensions' : annotationMode === 'all' ? 'Ø + R' : annotationMode === 'diameter' ? 'Ø only' : annotationMode === 'radius' ? 'R only' : annotationMode === 'pmi' ? 'PMI' : 'PMI graphics'}</span>
+                  ({annotationMode === 'graphics' ? (pmiGraphics?.callouts ?? 0) : dimensionOverlay.annotations.length || allAnnotations.length})
                 </Button>
               </>
             )}
 
             {features.length > 0 && (
               <>
-                <Separator orientation="vertical" className="h-6 bg-[#c4cfc6]" />
-                <Button variant="outline" size="sm" onClick={() => setInternalShowFeatures(v => !v)}
-                  className={`gap-1.5 font-medium text-xs ${internalShowFeatures ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
-                  <Target className="h-3.5 w-3.5" /> DFM Features ({features.length})
+                <Separator orientation="vertical" className="mx-0.5 h-5 bg-[#c4cfc6]" />
+                <Button variant="outline" size="sm" onClick={() => setInternalShowFeatures(v => !v)} title="DFM Features"
+                  className={`h-8 shrink-0 gap-1.5 px-2 font-medium text-xs ${internalShowFeatures ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
+                  <Target className="h-3.5 w-3.5" /> <span className="hidden @md:inline">DFM Features</span> ({features.length})
                 </Button>
               </>
             )}
 
-            <Separator orientation="vertical" className="h-6 bg-[#c4cfc6]" />
-            <Button variant="ghost" size="sm" onClick={handleResetView} className="text-[#1f2d3a] hover:bg-[#dfe8e0] gap-2">
-              <Home className="h-4 w-4" /><span className="hidden md:inline">Home</span>
+            <Separator orientation="vertical" className="mx-0.5 h-5 bg-[#c4cfc6]" />
+            <Button variant="ghost" size="sm" onClick={handleResetView} title="Home" aria-label="Home" className="h-8 shrink-0 gap-1.5 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0]">
+              <Home className="h-4 w-4" /><span className="hidden @3xl:inline">Home</span>
             </Button>
-            <Button variant="ghost" size="sm" onClick={handleFitToScreen} className="text-[#1f2d3a] hover:bg-[#dfe8e0] gap-2">
-              <Maximize className="h-4 w-4" /><span className="hidden md:inline">Fit</span>
+            <Button variant="ghost" size="sm" onClick={handleFitToScreen} title="Fit" aria-label="Fit" className="h-8 shrink-0 gap-1.5 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0]">
+              <Maximize className="h-4 w-4" /><span className="hidden @3xl:inline">Fit</span>
             </Button>
-            <Separator orientation="vertical" className="h-6 bg-[#c4cfc6]" />
 
-            <Select value={currentView} onValueChange={handleViewChange}>
-              <SelectTrigger className="w-[140px] bg-[#cfe0d1] border-[#c4cfc6] text-[#1f2d3a]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="bg-[#f3f6f3] border-[#c4cfc6]">
-                {['home','front','back','top','bottom','right','left','isometric'].map(v => (
-                  <SelectItem key={v} value={v} className="text-[#1f2d3a] capitalize">{v.charAt(0).toUpperCase() + v.slice(1)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Separator orientation="vertical" className="h-6 bg-[#c4cfc6]" />
-            <Button variant="ghost" size="sm" onClick={() => setShowGrid(v => !v)}
-              className={`text-[#1f2d3a] hover:bg-[#dfe8e0] ${showGrid ? 'bg-[#cfe0d1]' : ''}`}>
-              <Grid3x3 className="h-4 w-4" />
-            </Button>
-            <Button variant="ghost" size="sm" onClick={toggleAnimation}
-              className={`text-[#1f2d3a] hover:bg-[#dfe8e0] ${isAnimating ? 'bg-[#cfe0d1]' : ''}`}>
-              {isAnimating ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowProjectedAreaHighlight(v => !v)}
-              className={`text-[#1f2d3a] hover:bg-[#dfe8e0] ${showProjectedAreaHighlight ? 'bg-[#cfe0d1]' : ''}`}
-              title="Toggle Projected Area Highlight"
-            >
-              <Layers className="h-4 w-4" />
-            </Button>
-            <Separator orientation="vertical" className="h-6 bg-[#c4cfc6]" />
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={measureMode === 'IDLE' ? startMeasure : exitMeasure}
-              className={`text-[#1f2d3a] hover:bg-[#dfe8e0] gap-1.5 text-xs font-medium ${measureMode !== 'IDLE' ? 'bg-brand-600 hover:bg-brand-700' : ''}`}
-              title="Measure tool — click two points on the model"
-            >
-              <Ruler className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">Measure</span>
-            </Button>
+            {/* Shown in the row once the viewer is wide enough; in the More menu before that. */}
+            <div className="hidden @3xl:flex items-center gap-1">
+              <Separator orientation="vertical" className="mx-0.5 h-5 bg-[#c4cfc6]" />
+              <Select value={currentView} onValueChange={handleViewChange}>
+                <SelectTrigger className="h-8 w-[130px] bg-[#cfe0d1] border-[#c4cfc6] text-[#1f2d3a]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-[#f3f6f3] border-[#c4cfc6]">
+                  {VIEW_NAMES.map(v => (
+                    <SelectItem key={v} value={v} className="text-[#1f2d3a] capitalize">{v.charAt(0).toUpperCase() + v.slice(1)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Separator orientation="vertical" className="mx-0.5 h-5 bg-[#c4cfc6]" />
+              <Button variant="ghost" size="sm" onClick={() => setShowGrid(v => !v)} title="Grid" aria-label="Grid"
+                className={`h-8 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0] ${showGrid ? 'bg-[#cfe0d1]' : ''}`}>
+                <Grid3x3 className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" size="sm" onClick={toggleAnimation} title={isAnimating ? 'Stop spinning' : 'Spin'} aria-label={isAnimating ? 'Stop spinning' : 'Spin'}
+                className={`h-8 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0] ${isAnimating ? 'bg-[#cfe0d1]' : ''}`}>
+                {isAnimating ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowProjectedAreaHighlight(v => !v)}
+                className={`h-8 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0] ${showProjectedAreaHighlight ? 'bg-[#cfe0d1]' : ''}`}
+                title="Toggle Projected Area Highlight"
+                aria-label="Toggle Projected Area Highlight"
+              >
+                <Layers className="h-4 w-4" />
+              </Button>
+              <Separator orientation="vertical" className="mx-0.5 h-5 bg-[#c4cfc6]" />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={measureMode === 'IDLE' ? startMeasure : exitMeasure}
+                className={`h-8 gap-1.5 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0] text-xs font-medium ${measureMode !== 'IDLE' ? 'bg-brand-600 hover:bg-brand-700' : ''}`}
+                title="Measure tool — click two points on the model"
+              >
+                <Ruler className="h-3.5 w-3.5" />
+                <span>Measure</span>
+              </Button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setShowSidebar(v => !v)}
-              className={`text-[#1f2d3a] hover:bg-[#dfe8e0] ${showSidebar ? 'bg-[#cfe0d1]' : ''}`}>
-              {showSidebar ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
-            </Button>
-            <Separator orientation="vertical" className="h-6 bg-[#c4cfc6]" />
-            <Button variant="ghost" size="sm" className="text-[#1f2d3a] hover:bg-[#dfe8e0]" asChild>
-              <a href={fileUrl} download><Download className="h-4 w-4" /></a>
-            </Button>
+          <div className="flex shrink-0 items-center gap-1">
+            <div className="hidden @3xl:flex items-center gap-1">
+              <Button variant="ghost" size="sm" onClick={() => setShowSidebar(v => !v)} title={showSidebar ? 'Hide properties' : 'Show properties'} aria-label={showSidebar ? 'Hide properties' : 'Show properties'}
+                className={`h-8 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0] ${showSidebar ? 'bg-[#cfe0d1]' : ''}`}>
+                {showSidebar ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+              </Button>
+              <Separator orientation="vertical" className="mx-0.5 h-5 bg-[#c4cfc6]" />
+              <Button variant="ghost" size="sm" className="h-8 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0]" title="Download" asChild>
+                <a href={fileUrl} download aria-label="Download"><Download className="h-4 w-4" /></a>
+              </Button>
+            </div>
+
+            {/* The same tools, in a menu, where the viewer is too narrow to show them in the row. */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="h-8 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0] @3xl:hidden" title="More tools" aria-label="More tools">
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger><Home className="mr-2 h-4 w-4" />View: {currentView.charAt(0).toUpperCase() + currentView.slice(1)}</DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup value={currentView} onValueChange={handleViewChange}>
+                      {VIEW_NAMES.map(v => <DropdownMenuRadioItem key={v} value={v}>{v.charAt(0).toUpperCase() + v.slice(1)}</DropdownMenuRadioItem>)}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem checked={showGrid} onCheckedChange={() => { setShowGrid(v => !v); }}>Grid</DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem checked={isAnimating} onCheckedChange={toggleAnimation}>Spin</DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem checked={showProjectedAreaHighlight} onCheckedChange={() => { setShowProjectedAreaHighlight(v => !v); }}>Projected area</DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem checked={measureMode !== 'IDLE'} onCheckedChange={measureMode === 'IDLE' ? startMeasure : exitMeasure}>Measure</DropdownMenuCheckboxItem>
+                {flatPatternOutlinePointsMm && <DropdownMenuCheckboxItem checked={showFlatPatternView} onCheckedChange={toggleFlatPatternView}>Flat pattern</DropdownMenuCheckboxItem>}
+                {bomItemId && <DropdownMenuCheckboxItem checked={showNestView} onCheckedChange={toggleNestView}>Nest</DropdownMenuCheckboxItem>}
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem checked={showSidebar} onCheckedChange={() => { setShowSidebar(v => !v); }}>Properties panel</DropdownMenuCheckboxItem>
+                <DropdownMenuItem asChild><a href={fileUrl} download><Download className="mr-2 h-4 w-4" />Download</a></DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </div>
@@ -4169,7 +4230,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
               {...(onHeatmapInspect ? { onHeatmapInspect } : {})}
               {...(pickTriangle ? { onTrianglePick: pickTriangle } : {})}
               modelPickAtRef={modelPickAtRef}
-              onLoadStatus={setModelLoadStatus}
+              onLoadStatus={reportModelLoadStatus}
             />
             {measureMode !== 'IDLE' && (
               <MeasurementOverlay
@@ -4200,8 +4261,8 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
           )}
 
           {/* XYZ Axes Indicator */}
-          <div className="absolute bottom-20 left-4 bg-[#3f3f3f]/90 backdrop-blur-xs border border-[#555555] rounded-lg p-3">
-            <svg width="80" height="80" viewBox="0 0 80 80">
+          <div className="absolute bottom-3 left-3 bg-[#3f3f3f]/90 backdrop-blur-xs border border-[#555555] rounded-lg p-1.5 @xl:bottom-20 @xl:left-4 @xl:p-3">
+            <svg viewBox="0 0 80 80" className="h-12 w-12 @xl:h-20 @xl:w-20">
               {(['x','y','z'] as const).map((axis) => {
                 const rot = axesRotation[axis];
                 const colors = { x: '#ef4444', y: '#22c55e', z: '#3b82f6' };
@@ -4227,8 +4288,8 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
           </div>
 
           {/* The file's name, out of the way in the bottom-right corner (beside the Properties panel when it is open). */}
-          <div className={`pointer-events-none absolute bottom-4 bg-[#3f3f3f]/90 backdrop-blur-xs border border-[#555555] rounded-lg px-2 py-1 transition-[right] duration-300 ${showSidebar ? 'right-[17rem]' : 'right-4'}`}>
-            <p className="text-[10px] text-white font-medium">{fileName}</p>
+          <div className={`pointer-events-none absolute bottom-4 max-w-[calc(100%-6rem)] bg-[#3f3f3f]/90 backdrop-blur-xs border border-[#555555] rounded-lg px-2 py-1 transition-[right] duration-300 ${showSidebar ? 'right-[17rem]' : 'right-4'}`}>
+            <p className="break-all text-[10px] text-white font-medium">{fileName}</p>
           </div>
 
           {highlightOccurrences && (
@@ -4248,7 +4309,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
         </div>
 
         {/* Right Sidebar — absolutely positioned so it overlays the canvas without shrinking it */}
-        <div className={`absolute right-0 top-0 h-full w-64 bg-[#3f3f3f] border-l border-[#555555] flex flex-col z-10 transition-transform duration-300 ease-in-out ${showSidebar ? 'translate-x-0' : 'translate-x-full'}`}>
+        <div className={`absolute right-0 top-0 h-full w-full @md:w-64 bg-[#3f3f3f] border-l border-[#555555] flex flex-col z-10 transition-transform duration-300 ease-in-out ${showSidebar ? 'translate-x-0' : 'translate-x-full'}`}>
           <div className="px-1.5 py-1 border-b border-[#555555]">
             <h3 className="text-[9px] font-semibold text-white">Properties</h3>
             <p className="text-[7px] text-gray-400">Model controls and information</p>
