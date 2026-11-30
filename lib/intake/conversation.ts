@@ -3,7 +3,7 @@
 // the person submits or skips. Everything here is pure: lib/intake/build.ts carries the conversation out.
 import type { TurnCostChange, TurnCostRowChange, TurnCostTotals } from "@/lib/api/cost-studio-turns";
 import type { DrawingReading, DrawingShape, IntakeBrief, IntakePick, ProcessFamily } from "@/lib/api/drawing-readings";
-import type { AssemblyPartContext, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
+import type { AssemblyPartContext, PickedWork, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 
 import { gradeFor, processGroupFor, shapeSummary, sketchWords, type IntakePlan, type PlanPart } from "./plan";
 
@@ -37,6 +37,8 @@ export type Entry =
   /** `agent`: said to the chat beside a part that was made (lib/workspace/agent.ts), not to the build. */
   | {
     kind: "user"; id: number; text: string; files: File[]; agent?: true;
+    /** BOMs and parts of their own work the person picked to compare with (the \"+\" menu). */
+    picked?: PickedWork[];
     /** What was selected in the 3D model when it was sent: "Undrafted Faces, 2 of 4". */
     about?: string;
     /** How it was sent, so it can be edited and sent again the same way (lib/intake/edit.ts): to build, to plan, or as a question. */

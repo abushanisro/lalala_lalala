@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NO_BRIEF, type DrawingReading } from "@/lib/api/drawing-readings";
 import type { PlanEvent, PlanState, WrittenPlan } from "@/lib/api/intake-plans";
-import { answerQuestion, createPlanned, startBuild, stopBuild, tellPlan, type BuildDeps } from "@/lib/intake/build";
+import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, tellPlan, type BuildDeps } from "@/lib/intake/build";
 import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft, type BuildState } from "@/lib/intake/draft";
 import { whyNotEditable } from "@/lib/intake/edit";
@@ -474,5 +474,33 @@ describe("a zip in Build: imported first, then planned, then costed at once", ()
     expect(carried).toHaveLength(0);
     const card = thread().find(e => e.kind === "assembly_plan");
     expect(card?.kind === "assembly_plan" && card.carried).toBeFalsy();
+  });
+});
+
+describe("what the person picked from their own work", () => {
+  beforeEach(() => { intakeDraft.clear(); });
+  const picks = [{ id: "bom:11111111-1111-4111-8111-111111111111", name: "Liner Archive" }, { id: "part:22222222-2222-4222-8222-222222222222", name: "LINEAR BRACKET" }];
+
+  it("goes with the message that began the plan, and with every turn of the planner after it", async () => {
+    const { all, sent } = deps([[{ type: "question", question }], [{ type: "plan", plan: written }]]);
+    await startBuild("What would this part cost? It is machined.", [file("Pasted image 1.png")], all, "plan", picks);
+    expect(thread().find(e => e.kind === "user")).toMatchObject({ picked: picks });
+    expect(sent[0]?.state.picked).toEqual(picks);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "100 × 62 × 34 mm" }, all);
+    expect(sent[1]?.state.picked).toEqual(picks);                  // the planner still compares on the next turn
+  });
+
+  it("is left out when nothing was picked", async () => {
+    const { all, sent } = deps([[{ type: "question", question }]]);
+    await startBuild("What would this part cost?", [file("Pasted image 1.png")], all, "plan");
+    expect(sent[0]?.state.picked).toBeUndefined();
+    expect(thread().find(e => e.kind === "user")).not.toHaveProperty("picked");
+  });
+
+  it("goes with a question asked in Ask", async () => {
+    const ask = vi.fn((question: string, _drawing?: File, chosen?: readonly { id: string; name: string }[]) => Promise.resolve({ answer: `${chosen?.length ?? 0} picked: ${question}`, lookups: ["Your work: BOM Liner Archive, 15 records"] }));
+    await askQuestion("How does this compare with the liner?", undefined, ask, undefined, picks);
+    expect(ask).toHaveBeenCalledWith("How does this compare with the liner?", undefined, picks);
+    expect(thread().find(e => e.kind === "user")).toMatchObject({ picked: picks, via: "ask" });
   });
 });

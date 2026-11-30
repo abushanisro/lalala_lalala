@@ -89,12 +89,12 @@ export class IntakeAnswersController {
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_DRAWING_BYTES } }))
   ask(
     @UploadedFile() file: Express.Multer.File | undefined,
-    @Body() body: { question?: unknown },
+    @Body() body: { question?: unknown; picked?: unknown },
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
   ): Promise<IntakeAnswer> {
-    return this.answers.ask(body.question, file, { userId: user.id, organizationId, accessToken: token });
+    return this.answers.ask(body.question, file, { userId: user.id, organizationId, accessToken: token }, body.picked);
   }
 }
 

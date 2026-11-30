@@ -9,6 +9,8 @@ import {
 } from './intake-plan';
 import { IntakeToolRunner } from './intake-tools';
 import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
+import { BOMItemsService } from '../bom-items/bom-items.service';
+import { BOMsService } from '../boms/boms.service';
 import { CalculatorsServiceV2 } from '../calculators/calculators.service';
 import { MHRService } from '../mhr/mhr.service';
 import { ProcessesService } from '../processes/processes.service';
@@ -46,6 +48,8 @@ export class IntakePlansService {
     private readonly vendors: VendorsService,
     private readonly processes: ProcessesService,
     private readonly calculators: CalculatorsServiceV2,
+    private readonly boms: BOMsService,
+    private readonly items: BOMItemsService,
   ) {
     const model = config.get<string>('INTAKE_PLAN_MODEL');
     this.model = model !== undefined && model !== '' ? model : INTAKE_PLAN_MODEL;
@@ -69,7 +73,11 @@ export class IntakePlansService {
   async stream(prepared: PreparedPlanTurn, emit: (event: PlanEvent) => void, signal: AbortSignal): Promise<void> {
     const { state, drawing, session } = prepared;
     const { userId, accessToken } = session.caller;
-    const lookups = new IntakeToolRunner({ materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators }, { userId, accessToken });
+    // The picks are read as the person, and only these: read_your_work refuses any other id.
+    const lookups = new IntakeToolRunner(
+      { materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators, work: { boms: this.boms, items: this.items } },
+      { userId, accessToken, picked: (state.picked ?? []).map(pick => pick.id) },
+    );
     // The file goes with the person's first message, so the model plans from the picture itself and not only from what was read off it.
     const messages: Anthropic.MessageParam[] = state.messages.map((message, index) => (
       index === 0 && drawing ? { role: 'user', content: [drawing, { type: 'text', text: message.content }] } : { role: message.role, content: message.content }

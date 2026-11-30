@@ -11,7 +11,7 @@
  *
  * Pure: no model call, no database.
  */
-import { INTAKE_TOOLS } from './intake-tools';
+import { INTAKE_TOOLS, pickedCard, pickedFrom, type PickedWork } from './intake-tools';
 
 import type Anthropic from '@anthropic-ai/sdk';
 
@@ -51,7 +51,7 @@ export interface PlannedPart {
 }
 
 /** Where a value of the plan comes from. */
-export const DECISION_FROM = ['you', 'picture', 'master_data', 'web', 'assumed'] as const;
+export const DECISION_FROM = ['you', 'picture', 'master_data', 'web', 'assumed', 'your_work'] as const;
 export interface PlanDecision { what: string; value: string; from: (typeof DECISION_FROM)[number]; why: string }
 
 /** The plan as the person reads it, with the part it creates. */
@@ -131,6 +131,8 @@ export interface PlanState {
   webResearch: boolean;
   /** A CAD file's parts, when the plan is of one: the turn ends in write_assembly_plan instead of write_plan. */
   assembly?: AssemblyContext;
+  /** BOMs and parts of the organization's own work the person picked to compare with (read with read_your_work). */
+  picked?: PickedWork[];
 }
 
 export class IntakePlanError extends Error {}
@@ -175,6 +177,7 @@ export function planStateFrom(raw: unknown): PlanState {
     sources: (Array.isArray(raw.sources) ? raw.sources : []).flatMap(source => sourceFrom(source) ?? []).slice(0, 40),
     webResearch: raw.webResearch !== false,
     ...(isRecord(raw.assembly) ? { assembly: assemblyFrom(raw.assembly) } : {}),
+    ...(pickedFrom(raw.picked).length > 0 ? { picked: pickedFrom(raw.picked) } : {}),
   };
 }
 
@@ -211,6 +214,12 @@ function assemblyCard(assembly: AssemblyContext): string[] {
 
 /** What is known of the part and what the platform can cost with, as the model is told it. */
 export function planCard(state: PlanState): string {
+  const card = partCard(state);
+  const picked = pickedCard(state.picked ?? []);
+  return picked.length > 0 ? `${card}\n\n${picked.join('\n')}` : card;
+}
+
+function partCard(state: PlanState): string {
   const { part } = state;
   if (state.assembly) {
     return [
@@ -341,7 +350,7 @@ export const PLAN_END_TOOLS: Anthropic.Tool[] = [
       decisions: {
         type: 'array',
         items: object({ what: text, value: text, from: { type: 'string', enum: [...DECISION_FROM] }, why: text }, ['what', 'value', 'from', 'why']),
-        description: 'Every value above: what it is, its value, where it comes from (you = the person said it) and why.',
+        description: 'Every value above: what it is, its value, where it comes from (you = the person said it; your_work = a BOM or part they picked) and why.',
       },
       costing: { type: 'string', description: 'How the cost engines will cost it, in words: the stock, the operations, what drives the cost. No figure.' },
       open: { type: 'array', items: text, description: 'What is still not known, and how it could change the cost.' },
@@ -436,7 +445,7 @@ export const ASSEMBLY_PLAN_TOOLS: Anthropic.Tool[] = [
       decisions: {
         type: 'array',
         items: object({ what: text, value: text, from: { type: 'string', enum: [...DECISION_FROM] }, why: text }, ['what', 'value', 'from', 'why']),
-        description: 'The plan\'s values that are not per part (where, how many, how long, the fallback): what each is, where it comes from (you = the person said it) and why.',
+        description: 'The plan\'s values that are not per part (where, how many, how long, the fallback): what each is, where it comes from (you = the person said it; your_work = a BOM or part they picked) and why.',
       },
       costing: { type: 'string', description: 'How the cost engines will cost the parts, in words. No figure.' },
       open: { type: 'array', items: text, description: 'What is still not known, and how it could change the cost.' },

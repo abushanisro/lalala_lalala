@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { FilePreview } from '@/components/features/intake/FilePreview';
 import { ImportedPartsCard } from '@/components/features/intake/ImportedPartsCard';
+import { WorkPicker } from '@/components/features/intake/WorkPicker';
 import { BomPanel } from '@/components/features/workspace/BomPanel';
 import { AskOptions, ChangeCard, type UndoRefusal } from '@/components/features/workspace/ChangeCard';
 import { CostWorkspace } from '@/components/features/workspace/CostWorkspace';
@@ -13,8 +14,8 @@ import { MiniMI } from '@/components/features/workspace/MiniMI';
 import { PartSwitcher } from '@/components/features/workspace/PartSwitcher';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, Crosshair, FileText, Globe, Image as ImageIcon, Loader2, Mic, MoreHorizontal, Pencil, Plus, Square, Upload, X } from '@/components/ui/icons';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, Crosshair, FileText, Globe, Image as ImageIcon, Layers, Loader2, Mic, MoreHorizontal, Pencil, Plus, Search, Square, Upload, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { cadUploadsApi } from '@/lib/api/cad-uploads';
@@ -23,7 +24,7 @@ import { drawingReadingsApi } from '@/lib/api/drawing-readings';
 import { useFactories } from '@/lib/api/hooks/useFx';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
 import { rawMaterialsListQuery, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
-import { intakePlansApi, type AssemblyPartContext, type PlanDecisionFrom, type WrittenAssemblyPlan, type WrittenPlan } from '@/lib/api/intake-plans';
+import { intakePlansApi, type AssemblyPartContext, type PickedWork, type PlanDecisionFrom, type WrittenAssemblyPlan, type WrittenPlan } from '@/lib/api/intake-plans';
 import { lookModelsApi } from '@/lib/api/look-models';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
 import { processGroupOptionsFrom } from '@/lib/features/process-group';
@@ -175,6 +176,9 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   }, [livingBom, queryClient]);
   /** A part pressed in that BOM: its Manufacturing Intelligence is shown in the panel until the person goes back to the BOM. */
   const [fromBom, setFromBom] = useState<string | null>(null);
+  /** BOMs and parts of the organization's own work picked to compare with (the + menu): sent with the next message. */
+  const [picked, setPicked] = useState<PickedWork[]>([]);
+  const [picking, setPicking] = useState(false);
   /** A file added or sent, opened to look at (FilePreview). */
   const [previewing, setPreviewing] = useState<File | null>(null);
   const beside = part ?? shownPart(madeSoFar, chosenPart);
@@ -331,11 +335,13 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     } else if (aboutPart) {
       toAgent(note);
     } else if (mode === 'ask') {
-      void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), (question, drawing) => drawingReadingsApi.ask(question, drawing), buildDeps().title);
+      void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), (question, drawing, chosen) => drawingReadingsApi.ask(question, drawing, chosen), buildDeps().title, picked);
+      setPicked([]);
     } else if (open) {
       void answer(open.id, { action: 'accept', value: note }).then(why => { if (why) setTypedWhy(why); else setNote(''); });
     } else {
-      void startBuild(note, files, buildDeps(), mode);
+      void startBuild(note, files, buildDeps(), mode, picked);
+      setPicked([]);
     }
   };
   const canSend = idle && !modelOpen && (toPlanner || aboutPart || mode === 'ask' ? note.trim() !== ''
@@ -359,6 +365,21 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const chat = thread.length > 0;
   const prompt = (
     <div className={`relative rounded-3xl border bg-card shadow-lg transition-colors ${dragging ? 'border-primary ring-2 ring-primary/30' : 'border-border'}`}>
+      <WorkPicker open={picking} onClose={() => { setPicking(false); }} already={picked} onAdd={more => { setPicked(was => [...was, ...more]); }} />
+      {/* What was picked from the organization's own work: sent with the next message, to compare with. */}
+      {picked.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5 px-4 pt-3" aria-label="Compare with">
+          {picked.map(pick => (
+            <li key={pick.id} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-xs text-foreground">
+              {pick.id.startsWith('bom:') ? <Layers className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <Box className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+              <span className="min-w-0 break-words">{pick.name}</span>
+              <button type="button" aria-label={`Remove ${pick.name}`} disabled={!idle} onClick={() => { setPicked(was => was.filter(other => other.id !== pick.id)); }} className="rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground">
+                <X className="h-3 w-3" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {/* A file added or sent, opened to look at: drawn over the page (a dialog), so it is mounted here, in every state of the page. */}
       <FilePreview file={previewing} onClose={() => { setPreviewing(null); }} />
       {dragging && (
@@ -414,10 +435,24 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         <input ref={picker} type="file" multiple accept={INTAKE_ACCEPT} className="hidden"
           onChange={event => { if (event.target.files) add(event.target.files); event.target.value = ''; }} />
         <div className="flex shrink-0 items-center gap-1">
-          <Button type="button" variant="ghost" size="icon" aria-label="Add files" title="Add drawings, pictures, STEP files or a zip" disabled={!idle}
-            className="h-9 w-9 rounded-full text-muted-foreground" onClick={() => picker.current?.click()}>
-            <Plus className="h-5 w-5" />
-          </Button>
+          {/* Add: files from this computer, or BOMs and parts from the organization's own work to compare with (WorkPicker). */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="icon" aria-label="Add" title="Add files, or BOMs and parts from your work" disabled={!idle} className="h-9 w-9 rounded-full text-muted-foreground">
+                <Plus className="h-5 w-5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-64">
+              <DropdownMenuItem onSelect={() => { picker.current?.click(); }} className="items-start gap-2">
+                <Upload className="mt-0.5 h-4 w-4" />
+                <span><span className="block font-medium">Attach files</span><span className="block text-xs text-muted-foreground">Drawings, pictures, STEP files or a zip</span></span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { setPicking(true); }} className="items-start gap-2">
+                <Search className="mt-0.5 h-4 w-4" />
+                <span><span className="block font-medium">Add from your work</span><span className="block text-xs text-muted-foreground">BOMs and parts to compare with, or to make the same way</span></span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="ghost" size="sm" disabled={!idle}
@@ -619,6 +654,12 @@ function UserMessage({ entry, why, busy, onEdit, onOpenFile }: {
           </ul>
         )}
         {entry.text && <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-primary/10 px-4 py-2 text-sm text-foreground">{entry.text}</p>}
+        {entry.picked && entry.picked.length > 0 && (
+          <p className="flex max-w-[85%] flex-wrap justify-end gap-1 text-xs text-muted-foreground" aria-label="Compared with">
+            <span>Compared with</span>
+            {entry.picked.map(pick => <span key={pick.id} className="break-words rounded-full border border-border bg-muted px-2 py-0.5 text-foreground">{pick.name}</span>)}
+          </p>
+        )}
         {entry.about && <p className="max-w-[85%] break-words text-right text-xs text-muted-foreground">About: {entry.about}</p>}
         {told && !canEdit && !busy && <p role="status" className="max-w-[85%] break-words text-right text-xs text-muted-foreground">{why}</p>}
       </div>
@@ -638,7 +679,7 @@ function UserMessage({ entry, why, busy, onEdit, onOpenFile }: {
   );
 }
 
-const PLAN_FROM: Record<PlanDecisionFrom, string> = { you: 'You said', picture: 'From the picture', master_data: 'Master Data', web: 'Web', assumed: 'Assumed' };
+const PLAN_FROM: Record<PlanDecisionFrom, string> = { you: 'You said', picture: 'From the picture', master_data: 'Master Data', web: 'Web', assumed: 'Assumed', your_work: 'From your work' };
 const sized = (size: WrittenPlan['part']['size']): string => (size.kind === 'block' ? `${size.lengthMm} × ${size.widthMm} × ${size.heightMm} mm` : `⌀${size.diameterMm} × ${size.lengthMm} mm`);
 
 /**
