@@ -85,6 +85,7 @@ export function summarize(upload: CadUpload): UploadSummary {
     else if (input.inside) warnings.push(`${input.file} is already part of ${input.inside}, so it was not added twice.`);
   }
   for (const skipped of upload.result?.skipped ?? []) warnings.push(`${skipped.path} was skipped (${skipped.reason}).`);
+  for (const part of upload.result?.withoutModel ?? []) warnings.push(part.reason);
   const invalid = (report?.problems ?? []).filter((p) => p.code === 'invalid_geometry').length;
   if (invalid > 0) warnings.push(`${invalid} part${invalid > 1 ? 's have' : ' has'} geometry the CAD engine flags as invalid.`);
   return { items: upload.createdItemIds.length, distinctParts: report?.parts.length ?? 0, warnings };
