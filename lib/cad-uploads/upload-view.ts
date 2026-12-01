@@ -98,6 +98,7 @@ const counted = (n: number, one: string, many = `${one}s`): string => `${n.toLoc
  * What to say of an STL mesh that was rebuilt as a solid. A mesh says less than a model does, and the line says which of that was
  * filled in: its unit (an STL file has none: the numbers are taken as millimetres), and the faces that lie on no exact surface.
  * "bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as millimetres): 43 faces, 2 of them free-form."
+ * When pieces of a curved face stayed flat triangles, a second sentence says how many, as features found on them are not the part's.
  */
 function meshLine(made: ConvertedFile): string {
   const mesh = made.mesh;
@@ -107,7 +108,9 @@ function meshLine(made: ConvertedFile): string {
     `read as ${UNIT_NAMES[unit] ?? unit}`,
   ].filter(Boolean).join(', ');
   const faces = made.faces !== null ? `: ${counted(made.faces, 'face')}${mesh?.freeFormFaces ? `, ${mesh.freeFormFaces.toLocaleString('en-US')} of them free-form` : ''}` : '';
-  return `${made.path} was rebuilt from its STL mesh (${held})${faces}.`;
+  // Triangles of a curved face that could not be rebuilt stay flat faces of their own: what is found on them is not the part's.
+  const left = mesh?.piecesLeftFlat ? ` ${counted(mesh.piecesLeftFlat, 'small piece')} of curved faces could not be rebuilt and stayed flat: check the features found there.` : '';
+  return `${made.path} was rebuilt from its STL mesh (${held})${faces}.${left}`;
 }
 
 /**

@@ -41,6 +41,8 @@ export interface ConvertedFile {
     /** Faces rebuilt on an exact surface (a plane, cylinder, cone, sphere or torus) against faces laid through the triangles' corners. */
     exactFaces: number | null;
     freeFormFaces: number | null;
+    /** Triangles left flat that are pieces of a curved face which could not be rebuilt. */
+    piecesLeftFlat: number | null;
     volumeMm3: number | null;
     meshVolumeMm3: number | null;
   };

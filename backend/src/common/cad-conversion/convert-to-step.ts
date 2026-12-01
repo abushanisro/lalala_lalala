@@ -45,6 +45,8 @@ export interface ConvertedFile {
     /** Faces rebuilt on an exact surface (a plane, cylinder, cone, sphere or torus) against faces laid through the triangles' corners. */
     exactFaces: number | null;
     freeFormFaces: number | null;
+    /** Triangles left as they were, flat, that are pieces of a curved face which could not be rebuilt: features found there are not to be trusted. */
+    piecesLeftFlat: number | null;
     /** The solid's volume, and the volume the flat triangles themselves enclose: a round part's triangles enclose less than the part. */
     volumeMm3: number | null;
     meshVolumeMm3: number | null;
@@ -92,6 +94,7 @@ export function convertedFile(path: string, from: ConvertibleFormat, report: Rec
       unit: typeof report['unit'] === 'string' ? report['unit'] : 'mm',
       exactFaces: base.faces !== null && freeForm !== null ? base.faces - freeForm : null,
       freeFormFaces: freeForm,
+      piecesLeftFlat: finite(report['pieces_left_flat']),
       volumeMm3: finite(report['volume_mm3']),
       meshVolumeMm3: finite(report['mesh_volume_mm3']),
     },

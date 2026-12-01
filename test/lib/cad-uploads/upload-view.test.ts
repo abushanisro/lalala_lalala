@@ -206,13 +206,18 @@ describe('a file converted to STEP on the way in', () => {
 describe('an STL mesh rebuilt as a solid on the way in', () => {
   const made = {
     path: 'brackets/bracket.stl', from: 'stl' as const, writtenBy: '', faces: 43, maxToleranceMm: 0.0182, sourceToleranceMm: null, filletsApproximated: 0,
-    mesh: { triangles: 1760, unit: 'mm', exactFaces: 41, freeFormFaces: 2, volumeMm3: 15209.03, meshVolumeMm3: 15208.89 },
+    mesh: { triangles: 1760, unit: 'mm', exactFaces: 41, freeFormFaces: 2, piecesLeftFlat: 0, volumeMm3: 15209.03, meshVolumeMm3: 15208.89 },
   };
 
   it('is said with what the mesh held, the unit its numbers were read as, and the faces found', () => {
     expect(convertedLine(made)).toBe('brackets/bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as millimetres): 43 faces, 2 of them free-form.');
     expect(convertedLine({ ...made, faces: 1, mesh: { ...made.mesh, triangles: 1, freeFormFaces: 0 } })).toBe('brackets/bracket.stl was rebuilt from its STL mesh (1 triangle, read as millimetres): 1 face.');
     expect(convertedLine({ ...made, mesh: { ...made.mesh, unit: 'in', freeFormFaces: 0 } })).toBe('brackets/bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as inches): 43 faces.');
+    // pieces of a curved face that stayed flat triangles are said, with what to do about them
+    expect(convertedLine({ ...made, mesh: { ...made.mesh, piecesLeftFlat: 121 } })).toBe(
+      'brackets/bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as millimetres): 43 faces, 2 of them free-form. '
+      + '121 small pieces of curved faces could not be rebuilt and stayed flat: check the features found there.',
+    );
     // a report the server could not read still says the one thing a mesh never does: its unit
     expect(convertedLine({ ...made, faces: null, mesh: { ...made.mesh, triangles: null } })).toBe('brackets/bracket.stl was rebuilt from its STL mesh (read as millimetres).');
   });

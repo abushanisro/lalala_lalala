@@ -125,7 +125,7 @@ const XT_REPORT = { faces: 25, max_tolerance_mm: 0.0001, source_tolerance_mm: 0,
 /** The engine's report of an STL mesh it rebuilt as a solid (cad-engine mesh/convert.py). */
 const STL_REPORT = {
   format: 'stl', unit: 'mm', triangles: 1760, faces: 43, faces_by_kind: { cone: 4, cylinder: 22, free: 2, plane: 15 }, edges_by_kind: { circle: 29, line: 52 }, bodies: 1, cavities: 0,
-  volume_mm3: 15209.03, mesh_volume_mm3: 15208.89, max_tolerance_mm: 0.0182,
+  volume_mm3: 15209.03, mesh_volume_mm3: 15208.89, max_tolerance_mm: 0.0182, pieces_left_flat: 12,
 };
 
 /**
@@ -524,7 +524,7 @@ describe('CadUploadRunner', () => {
   describe('STL meshes (.stl): rebuilt as solids and converted to STEP by the engine, then read like any STEP file', () => {
     const converted = {
       path: 'a/gear.stl', from: 'stl', writtenBy: '', faces: 43, maxToleranceMm: 0.0182, sourceToleranceMm: null, filletsApproximated: 0,
-      mesh: { triangles: 1760, unit: 'mm', exactFaces: 41, freeFormFaces: 2, volumeMm3: 15209.03, meshVolumeMm3: 15208.89 },
+      mesh: { triangles: 1760, unit: 'mm', exactFaces: 41, freeFormFaces: 2, piecesLeftFlat: 12, volumeMm3: 15209.03, meshVolumeMm3: 15208.89 },
     };
 
     it('converts an STL file uploaded on its own, analyses the STEP made from it, and records what it was made from', async () => {

@@ -10,7 +10,7 @@ import type { FileStorageService } from '../../../../modules/bom-items/services/
 // A part's model is read as STEP by everything downstream. An STL mesh or a Parasolid file put on one part is therefore converted by
 // the CAD engine first, and the part keeps the STEP made from it: what it shows, what it is analysed from and what it is costed from
 // are the same solid. The same conversion serves the places that read a dropped file before any part exists.
-const STL_REPORT = { format: 'stl', unit: 'mm', triangles: 120, faces: 7, faces_by_kind: { cylinder: 1, plane: 6 }, volume_mm3: 6898.41, mesh_volume_mm3: 6901.33, max_tolerance_mm: 0.00002 };
+const STL_REPORT = { format: 'stl', unit: 'mm', triangles: 120, faces: 7, faces_by_kind: { cylinder: 1, plane: 6 }, volume_mm3: 6898.41, mesh_volume_mm3: 6901.33, max_tolerance_mm: 0.00002, pieces_left_flat: 0 };
 const engineError = (status: number, body: unknown = {}) => Object.assign(new Error('engine'), { response: { status, data: Buffer.from(JSON.stringify(body)), headers: {} } });
 
 function setup() {
@@ -78,7 +78,7 @@ describe('PartModelFileService', () => {
     const model = await service.asStep(file('bracket.stl', 'solid mesh'));
     expect(model.name).toBe('bracket.step');
     expect(model.buffer.toString()).toBe('ISO-10303-21; rebuilt');
-    expect(model.converted).toMatchObject({ from: 'stl', faces: 7, mesh: { triangles: 120, unit: 'mm', exactFaces: 7, freeFormFaces: 0, volumeMm3: 6898.41, meshVolumeMm3: 6901.33 } });
+    expect(model.converted).toMatchObject({ from: 'stl', faces: 7, mesh: { triangles: 120, unit: 'mm', exactFaces: 7, freeFormFaces: 0, piecesLeftFlat: 0, volumeMm3: 6898.41, meshVolumeMm3: 6901.33 } });
     // a STEP file is itself
     const step = file('bracket.step', 'ISO-10303-21;');
     expect(await service.asStep(step)).toEqual({ name: 'bracket.step', buffer: step.buffer });
