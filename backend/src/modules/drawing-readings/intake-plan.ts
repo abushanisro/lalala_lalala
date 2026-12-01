@@ -84,6 +84,40 @@ export interface WrittenAssemblyPlan {
   understood: string; decisions: PlanDecision[]; costing: string; open: string[]; sources: PlanSource[];
 }
 
+/**
+ * What the planner did in earlier turns of a plan, kept by the page and sent back with each turn. A turn is given the conversation
+ * in words only, so without this a later turn did not know what its own lookups and searches had found, or which answers it had
+ * offered, and looked the same things up again.
+ */
+export interface KeptLookup {
+  /** What was looked up and how much was found, as the page showed it: `Raw Materials: "6061" in Machining, 2 records`. */
+  looked: string;
+  /** What was found, in short: the records' names, or what the lookup said instead. */
+  found: string;
+}
+/** A web search that was made: its words, what the pages said, and the pages. */
+export interface KeptSearch { query: string; found: string; pages: PlanSource[] }
+export interface PlanWork { lookups: KeptLookup[]; searches: KeptSearch[] }
+
+/** The most lookups kept (the latest), and how long each kept text may be. */
+export const MAX_KEPT_LOOKUPS = 12, MAX_KEPT_LOOKED_CHARS = 200, MAX_KEPT_FOUND_CHARS = 300;
+export const MAX_SEARCH_QUERY_CHARS = 200, MAX_KEPT_SEARCH_FOUND_CHARS = 700, MAX_KEPT_SEARCH_PAGES = 4;
+/** What the kept work may come to as JSON: it travels with every turn and is stored with a kept chat. */
+export const MAX_WORK_CHARS = 8000;
+
+/**
+ * The kept work within its limits: the latest lookups, every search (their words are what stops one being made twice), and no more
+ * than MAX_WORK_CHARS in all. The oldest goes first: lookups, then the reports and pages of the oldest searches.
+ */
+export function workWithin(work: PlanWork, maxChars = MAX_WORK_CHARS): PlanWork {
+  const lookups = work.lookups.slice(-MAX_KEPT_LOOKUPS);
+  const searches = work.searches.map(search => ({ ...search, pages: search.pages.slice(0, MAX_KEPT_SEARCH_PAGES) }));
+  const size = (): number => JSON.stringify({ lookups, searches }).length;
+  while (size() > maxChars && lookups.length > 0) lookups.shift();
+  for (let i = 0; i < searches.length && size() > maxChars; i++) searches[i] = { query: searches[i].query, found: '', pages: [] };
+  return { lookups, searches };
+}
+
 /** What the page is told, in order. */
 export type PlanEvent =
   | { type: 'text'; delta: string }
@@ -93,6 +127,8 @@ export type PlanEvent =
   | { type: 'assembly_plan'; plan: WrittenAssemblyPlan }
   /** Web searches made so far in this plan, and the pages they returned: the page sends both back with the next turn. */
   | { type: 'searches'; used: number; sources: PlanSource[] }
+  /** What the planner has looked up and searched so far in this plan, within its limits: the page keeps it and sends it back. */
+  | { type: 'work'; work: PlanWork }
   | { type: 'usage'; usage: PlanUsage }
   | { type: 'done'; usage: PlanUsage }
   | { type: 'error'; code: PlanErrorCode };
@@ -123,6 +159,8 @@ export interface PlanState {
   sources: PlanSource[];
   /** False when the person has switched web research off. */
   webResearch: boolean;
+  /** What the planner looked up and searched in earlier turns of this plan. Empty in a plan's first turn. */
+  work: PlanWork;
   /** A CAD file's parts, when the plan is of one: the turn ends in write_assembly_plan instead of write_plan. */
   assembly?: AssemblyContext;
   /** BOMs and parts of the organization's own work the person picked to compare with (read with read_your_work). */
@@ -196,6 +234,24 @@ export function costedGroupsOf(sent: readonly string[], costed: readonly string[
   return groups;
 }
 
+/** The kept work as the page sent it, checked: every text cut to its length, and the whole within its limits. */
+export function workFrom(raw: unknown): PlanWork {
+  const given = isRecord(raw) ? raw : {};
+  const lookups = (Array.isArray(given.lookups) ? given.lookups : []).flatMap((lookup): KeptLookup[] => {
+    const looked = isRecord(lookup) ? words(lookup.looked, MAX_KEPT_LOOKED_CHARS) : '';
+    return looked ? [{ looked, found: isRecord(lookup) ? sentences(lookup.found, MAX_KEPT_FOUND_CHARS) : '' }] : [];
+  });
+  const seen = new Set<string>();
+  const searches = (Array.isArray(given.searches) ? given.searches : []).flatMap((search): KeptSearch[] => {
+    const query = isRecord(search) ? words(search.query, MAX_SEARCH_QUERY_CHARS) : '';
+    if (!isRecord(search) || !query || seen.has(query.toLowerCase())) return [];
+    seen.add(query.toLowerCase());
+    const pages = (Array.isArray(search.pages) ? search.pages : []).flatMap(page => sourceFrom(page) ?? []).slice(0, MAX_KEPT_SEARCH_PAGES);
+    return [{ query, found: sentences(search.found, MAX_KEPT_SEARCH_FOUND_CHARS), pages }];
+  }).slice(0, 50);
+  return workWithin({ lookups, searches });
+}
+
 /** What the page sent, checked. Throws IntakePlanError when it is not a turn's state. */
 export function planStateFrom(raw: unknown): PlanState {
   if (!isRecord(raw)) throw new IntakePlanError('Send the state of the plan.');
@@ -224,6 +280,7 @@ export function planStateFrom(raw: unknown): PlanState {
     searchesUsed: used === null ? 0 : Math.floor(used),
     sources: (Array.isArray(raw.sources) ? raw.sources : []).flatMap(source => sourceFrom(source) ?? []).slice(0, 40),
     webResearch: raw.webResearch !== false,
+    work: workFrom(raw.work),
     ...(isRecord(raw.assembly) ? { assembly: assemblyFrom(raw.assembly) } : {}),
     ...(pickedFrom(raw.picked).length > 0 ? { picked: pickedFrom(raw.picked) } : {}),
   };
@@ -263,8 +320,23 @@ function assemblyCard(assembly: AssemblyContext): string[] {
 /** What is known of the part and what the platform can cost with, as the model is told it. */
 export function planCard(state: PlanState): string {
   const card = partCard(state);
-  const picked = pickedCard(state.picked ?? []);
-  return picked.length > 0 ? `${card}\n\n${picked.join('\n')}` : card;
+  const picked = pickedCard(state.picked ?? []), work = workCard(state);
+  return [card, ...(work.length > 0 ? [work.join('\n')] : []), ...(picked.length > 0 ? [picked.join('\n')] : [])].join('\n\n');
+}
+
+/** The planner's own earlier work in this plan, as it is told it: what it looked up, and what it searched. Empty in a first turn. */
+export function workCard(state: Pick<PlanState, 'work' | 'searchesUsed'>): string[] {
+  const { lookups, searches } = state.work;
+  return [
+    ...(lookups.length > 0 ? [
+      'What you looked up earlier in this plan. It still holds: look the same thing up again only for a figure you need.',
+      ...lookups.map(lookup => `- ${lookup.looked}${lookup.found ? `. Found: ${lookup.found}` : ''}`),
+    ] : []),
+    ...(searches.length > 0 ? [
+      `Your web searches earlier in this plan (${Math.max(state.searchesUsed, searches.length)} of ${MAX_WEB_SEARCHES} used). A search made before is not made again: what it found is here.`,
+      ...searches.map(search => `- "${search.query}": ${search.found || 'its report was not kept; its pages are in the list above'}`),
+    ] : []),
+  ];
 }
 
 function partCard(state: PlanState): string {
@@ -497,7 +569,8 @@ How to work
 1. Take what the person wrote as fact. What they state (how the part is made, its material, how many, where) is never asked again, and is never contradicted by what the picture alone suggests: a housing they say is machined is machined, whatever it looks like.
 2. Look things up before you decide.
    - search_raw_materials, list_processes, search_machine_rates, search_calculators: the organization's Master Data. The material grade of the plan is a record you found there, written exactly as the record is, and it suits the process (a wrought grade for a machined part, a casting alloy for a cast one). You may quote a record's figure, naming the record.
-   - web_search, when you have it: research the kind of part before you offer anything you would otherwise take from general knowledge. Find what this kind of part is and where it is used, and the material and the process parts of its kind usually take. Do this before the first question when the file gives no material, so that the materials you offer rest on what you found: name the page in the reason of an answer that comes from it. Search with general words about the kind of part. Never put a person's name, a company, a part number or a file name in a search. A plan has a small number of searches: make each one count, and keep the pages you relied on as its sources.
+   - search_web, when you have it: research the kind of part before you offer anything you would otherwise take from general knowledge. Find what this kind of part is and where it is used, and the material and the process parts of its kind usually take. Do this before the first question when the file gives no material, so that the materials you offer rest on what you found: name the page in the reason of an answer that comes from it. Give each search its words and say what you want to learn from the pages: you are given a short report of what they say, and the pages themselves, which the plan may cite. Search with general words about the kind of part. Never put a person's name, a company, a part number or a file name in a search. A plan has ${MAX_WEB_SEARCHES} searches: make each one count, and keep the pages you relied on as its sources. A search made before is not made again: you are given what it found.
+   - What you looked up and searched in earlier steps of this plan is given to you with the part. Use it: do not look the same thing up again.
 3. Ask with ask_person only what changes the cost and that you cannot settle from the person's words, the files and your lookups. The part's size, its walls and its features are in its CAD file: never ask for or plan any of them. Ask what is truly open: how the part is made when several ways are plausible, the material when several are plausible, how many are made a year, for how many years, where. One question at a time, the most important first, at most six in a plan. Look up only what the question in hand needs, in two or three lookups: where the part is made is asked from the listed places as they are, without looking up machine rates for each. Each question has two to five answers, the one you recommend first, and each answer has a reason that names what it rests on: the person's words, something seen in the file, a record, a page. An answer list that would fit any part is not acceptable. The person can always type their own answer.
 4. When nothing important is open, write the plan with write_plan (for a CAD file of several parts, write_assembly_plan). Every value in it comes from the person, the file, a Master Data record, a web page or an assumption of yours: say which, and why. Say what is still not known and how it could change the cost.
 5. When the person corrects a plan, change what they asked for, keep the rest, and write the plan again.
