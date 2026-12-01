@@ -251,6 +251,8 @@ function routeResult(route: VacuumCastingRoute, resin: VacuumCastingResin, machi
     routeId: VACUUM_CASTING_ROUTE_ID, routeLabel: machine ? `${ROUTE_LABEL} — ${machine}` : ROUTE_LABEL, processFamily: 'cutting', toolingVolumeNote: null, autoRoutable: true,
     processLines: lines, materialCost, abrasiveCost: 0, totalProcessCost,
     totalCost: feasible ? r2(materialCost + totalProcessCost) : null, isFeasible: feasible, dataComplete: gaps.length === 0, dataGaps: gaps,
+    // ranked beside the molding routes on the cost a part with tooling (molding-recommendation.ts)
+    costPerPartWithTooling: feasible ? breakdown.costPerPartWithTooling : null,
     cycleTimes: { cuttingMin: 0, pressBrakeMin: totalMin, tappingMin: 0, deburrMin: 0, totalMin },
     badges: { lowestCost: false, fastest: false, bestQuality: false },
     capability: {

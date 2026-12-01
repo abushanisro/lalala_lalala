@@ -67,14 +67,14 @@ function planStart(thread: readonly Entry[]): number {
 
 /** The values of a written plan, as the planner is reminded of them when the person corrects it. */
 const planInWords = (part: PlannedPart): string => JSON.stringify({
-  name: part.name, processGroup: part.processGroup, materialGrade: part.materialGrade,
+  name: part.name, processGroup: part.processGroup, ...(part.process ? { process: part.process } : {}), materialGrade: part.materialGrade,
   location: part.location, annualVolume: part.annualVolume, productionLifeYears: part.productionLifeYears,
 });
 
 /** The values of a written plan of a CAD file, as the planner is reminded of them when the person corrects it. */
 const assemblyPlanInWords = (plan: WrittenAssemblyPlan): string => JSON.stringify({
   name: plan.name, location: plan.location, annualVolume: plan.annualVolume, productionLifeYears: plan.productionLifeYears, fallback: plan.fallback,
-  parts: plan.parts.map(part => ({ key: part.key, processGroup: part.processGroup, materialGrade: part.materialGrade })),
+  parts: plan.parts.map(part => ({ key: part.key, processGroup: part.processGroup, ...(part.process ? { process: part.process } : {}), materialGrade: part.materialGrade })),
 });
 
 /** The most one turn of the conversation may be, a little under what the server keeps of one (4,000 characters). */
@@ -178,9 +178,15 @@ export function planFromWritten(plan: IntakePlan, written: WrittenPlan): IntakeP
   return {
     ...plan,
     location: planned.location, annualVolume: planned.annualVolume, productionLifeYears: planned.productionLifeYears,
-    parts: plan.parts.map((part, index) => (index !== 0 ? part : {
-      ...part, name: nameless(part) ? planned.name : part.name, processGroup: planned.processGroup, processReason: reason ?? part.processReason, grade: planned.materialGrade,
-    })),
+    parts: plan.parts.map((part, index) => {
+      if (index !== 0) return part;
+      // The process is the written plan's: one it named goes with the part, and a plan written again without one takes it away.
+      const { process: _earlier, ...rest } = part;
+      return {
+        ...rest, name: nameless(part) ? planned.name : part.name, processGroup: planned.processGroup, ...(planned.process ? { process: planned.process } : {}),
+        processReason: reason ?? part.processReason, grade: planned.materialGrade,
+      };
+    }),
   };
 }
 

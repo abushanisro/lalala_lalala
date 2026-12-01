@@ -3,6 +3,7 @@ import {
   resolveScenarioCurrency, resolveScenarioFxSnapshot, resolveScenarioAskPrice,
   resolveScenarioBatchSize, resolveScenarioLocation, resolveScenarioProductionLifeYears,
   resolveScenarioStockForm, resolveScenarioStockAllowanceMm, resolveScenarioStockSnap, resolveScenarioStockRemnantMm, resolveScenarioStockScrapCredit,
+  resolveScenarioMoldingRoute, MOLDING_ROUTE_KEY,
 } from '../../../../../../modules/bom-items/costing/shared/physics/scenario-overrides';
 
 describe('resolveEffective', () => {
@@ -158,6 +159,17 @@ describe('resolveScenarioProductionLifeYears', () => {
 // stock, matching the reference USA Digital Factory tool's own
 // "Let [system] Decide" default but missing its explicit Round Bar/Hex
 // Bar/Rectangular Bar/Billet override options entirely.
+describe('resolveScenarioMoldingRoute', () => {
+  it('is the route id kept under moldingRoute, and nothing when none is set', () => {
+    expect(MOLDING_ROUTE_KEY).toBe('moldingRoute');
+    expect(resolveScenarioMoldingRoute({ moldingRoute: 'im-vacuum-casting' })).toBe('im-vacuum-casting');
+    expect(resolveScenarioMoldingRoute({ moldingRoute: '  im-standard-200t ' })).toBe('im-standard-200t');
+    for (const none of [null, undefined, {}, { moldingRoute: '' }, { moldingRoute: '  ' }, { moldingRoute: 3 }, { moldingRoute: null }]) {
+      expect(resolveScenarioMoldingRoute(none as never)).toBeNull();
+    }
+  });
+});
+
 describe('resolveScenarioStockForm', () => {
   it('reads each real, sourced stock form the stock model can size', () => {
     expect(resolveScenarioStockForm({ stockForm: 'round_bar' })).toBe('round_bar');

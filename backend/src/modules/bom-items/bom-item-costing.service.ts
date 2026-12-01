@@ -72,6 +72,7 @@ import { machiningFeatureCounts } from './costing/machining/operation/machining-
 import { requiredMilledClassFromToolAxes } from './costing/machining/setup-axis-rule';
 import { PlasticReferenceService } from './costing/plastic-molding/lookup/plastic-reference.service';
 import { PlasticRouteComparisonService, assignMoldingRouteBadges } from './costing/plastic-molding/plastic-route-comparison.service';
+import { moldingRecommendation } from './costing/plastic-molding/molding-recommendation';
 import { routeCompatibility, noCompatibleProcess, NO_COMPATIBLE_PROCESS_MESSAGE } from './costing/plastic-molding/operation/route-compatibility';
 import { buildMoldingCommonInput, cadFaceCount } from './costing/plastic-molding/molding-input';
 import { SecondaryProcessService } from './services/secondary-process.service';
@@ -120,7 +121,7 @@ import { getProcessLabelForClass, getEnginesForFamily, getRouteCoreProcessClasse
 // labor/inspection-sampling/yield-loss cost (see each engine file's own doc
 // comment for the specific divergence this closes).
 import { computePressBrakeCost } from './costing/sheet-metal/process/press-brake-engine';
-import { resolveEffectiveSheetThicknessMm, resolveScenarioFxSnapshot, resolveScenarioStockForm, resolveScenarioCavityCount } from './costing/shared/physics/scenario-overrides';
+import { resolveEffectiveSheetThicknessMm, resolveScenarioFxSnapshot, resolveScenarioStockForm, resolveScenarioCavityCount, resolveScenarioMoldingRoute } from './costing/shared/physics/scenario-overrides';
 import { resolveCostingInputs } from './costing/shared/physics/costing-inputs';
 import type { CostSummaryDto, CostSummaryResponseDto, ProcessLineCost, FeatureOp, CostStatus, SustainabilitySummaryDto } from './dto/cost-breakdown.dto';
 import type { BlankSpecDto } from './dto/blank-spec.dto';
@@ -750,6 +751,7 @@ export class BomItemCostingService {
         abrasiveCost: conv(route.abrasiveCost),
         totalProcessCost: conv(route.totalProcessCost),
         totalCost: route.totalCost != null ? conv(route.totalCost) : route.totalCost,
+        ...(route.costPerPartWithTooling != null ? { costPerPartWithTooling: conv(route.costPerPartWithTooling) } : {}),
         ...(route.vacuumCasting ? { vacuumCasting: { ...route.vacuumCasting, costPerPartWithTooling: route.vacuumCasting.costPerPartWithTooling != null ? conv(route.vacuumCasting.costPerPartWithTooling) : null } } : {}),
       })),
       currency,
@@ -6845,8 +6847,13 @@ export class BomItemCostingService {
         localCurrencyOut.localCurrency = locInfo.code;
       }
       const normalized = this.normalizeRouteComparisonToCurrency(dto, rates, locInfo.code, item.scenarioOverrides);
+      const recommendation = family === 'plastic_molded'
+        ? moldingRecommendation(normalized.routes.filter(isRecommendable), resolveScenarioMoldingRoute(item.scenarioOverrides))
+        : { routeId: selectRecommendedRoute(normalized.routes.filter(isRecommendable))?.routeId ?? null, basis: undefined, note: null };
       return {
         ...normalized,
+        comparisonWarnings: recommendation.note ? [...normalized.comparisonWarnings, recommendation.note] : normalized.comparisonWarnings,
+        ...(recommendation.basis ? { rankingBasis: recommendation.basis } : {}),
         // Computed AFTER currency normalisation so the comparison is made on the
         // figures the caller actually receives, not pre-conversion ones.
         //
@@ -6874,7 +6881,7 @@ export class BomItemCostingService {
         // Gating on VALID_ROUTE_IDS closes this for good: a route can never
         // be recommended unless it is also genuinely applyable, for any
         // current or future route id, not just these 3.
-        recommendedRouteId: selectRecommendedRoute(normalized.routes.filter(isRecommendable))?.routeId ?? null,
+        recommendedRouteId: recommendation.routeId,
         // Every route incompatible: nothing is recommended and nothing is chosen in its place; the message says so.
         noCompatibleProcessMessage: noCompatibleProcess(normalized.routes) ? NO_COMPATIBLE_PROCESS_MESSAGE : null,
         resolvedInputs: costingInputs,

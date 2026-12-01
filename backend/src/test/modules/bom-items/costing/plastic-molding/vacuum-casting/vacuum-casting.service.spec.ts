@@ -86,6 +86,8 @@ describe('the vacuum casting route of a molded part', () => {
     expect(route.processLines.map((l) => l.process)).toEqual(['Insert Placing', 'Vacuum Casting', 'Oven Cure', 'Demould and Trim']);
     expect(route.vacuumCasting?.tooling.map((t) => t.key)).toEqual(['master-pattern', 'silicone-moulds']);
     expect(route.vacuumCasting?.costPerPartWithTooling).toBeGreaterThan(route.totalCost!);
+    // the route states it too, so it is ranked beside the molding routes with their tooling
+    expect(route.costPerPartWithTooling).toBe(route.vacuumCasting?.costPerPartWithTooling);
     expect(route.warnings).toContain('a warning of the comparison');
   });
 
@@ -169,6 +171,7 @@ describe('a part that cannot be costed as a vacuum casting says why', () => {
     const route = await service().route(request(fakeClient().client, { summary: { wallThicknessNominalMm: 2.3 } }));
     expect(route.isFeasible).toBe(true);
     expect(route.vacuumCasting).toMatchObject({ toolingUsd: null, costPerPartWithTooling: null, cavities: 1 });
+    expect(route.costPerPartWithTooling ?? null).toBeNull();
     expect(route.warnings.join(' ')).toContain('The master pattern is not priced');
   });
 });

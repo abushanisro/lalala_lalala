@@ -95,6 +95,11 @@ export interface RouteResultDto {
   abrasiveCost: number;
   totalProcessCost: number;
   totalCost: number | null;  // null when isFeasible === false — prevents sort/ML pollution
+  /**
+   * The cost a part with the route's tooling spread over the parts it is made for, in the currency of totalCost (RankableRoute). Set on the
+   * Plastic Molding routes whose tooling is priced: an injection tier and Structural Foam with their mold, when the part has a yearly quantity.
+   */
+  costPerPartWithTooling?: number | null;
   isFeasible: boolean;       // false when the machine cannot physically produce this part
   /**
    * False when this route's own process has no blank-generation operation in
@@ -173,6 +178,12 @@ export interface RouteComparisonDto {
    * the user chose is never replaced by it. See selectRecommendedRoute().
    */
   recommendedRouteId: RouteId | null;
+  /**
+   * What the recommendation weighed, for the families that can weigh tooling (Plastic Molding): 'with_tooling' when every route it chose from
+   * states its cost with tooling, 'piece_cost' when one states none and so material and process alone are compared; 'chosen' when the part's
+   * own route (Cost Guide moldingRoute) is recommended instead of the cheapest. Absent where tooling is never compared.
+   */
+  rankingBasis?: 'with_tooling' | 'piece_cost' | 'chosen';
   /**
    * Set (to NO_COMPATIBLE_PROCESS_MESSAGE) when every route is incompatible: recommendedRouteId is then null and no route is chosen in its place.
    * Null/absent in every other case, including a null recommendation for another reason (missing data, no capable machine).

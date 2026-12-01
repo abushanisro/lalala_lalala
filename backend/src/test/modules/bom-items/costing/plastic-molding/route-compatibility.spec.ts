@@ -149,6 +149,18 @@ describe('molding badges follow the same gate', () => {
     expect(routes.map((r) => r.badges.lowestCost)).toEqual([false, true]);
   });
 
+  it('names the route that costs least with its tooling when every priced route states that cost, and the cheapest piece otherwise', () => {
+    // 50 pieces: the injection tier's piece is cheapest, its mold makes it the dearest part.
+    const withTooling = [route('tier', 2.10, 'compatible', { costPerPartWithTooling: 602.10 }), route('casting', 19.33, 'compatible', { costPerPartWithTooling: 37.47 })];
+    assignMoldingRouteBadges(withTooling);
+    expect(withTooling.map((r) => r.badges.lowestCost)).toEqual([false, true]);
+    expect(selectRecommendedRoute(withTooling)?.routeId).toBe('casting');
+    // The tier states no cost with tooling (no yearly quantity): the piece cost is compared for both.
+    const mixed = [route('tier', 2.10, 'compatible'), route('casting', 19.33, 'compatible', { costPerPartWithTooling: 37.47 })];
+    assignMoldingRouteBadges(mixed);
+    expect(mixed.map((r) => r.badges.lowestCost)).toEqual([true, false]);
+  });
+
   it('with every route incompatible, no badge is given', () => {
     const routes = [route('a', 1, 'incompatible'), route('b', 2, 'incompatible')];
     assignMoldingRouteBadges(routes);

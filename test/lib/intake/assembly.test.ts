@@ -87,5 +87,10 @@ describe("the plan's choice for a part", () => {
   it("is its own when the plan named it, else the fallback", () => {
     expect(planForPart(plan, "0:2")).toEqual({ processGroup: "Sand Casting", materialGrade: "Generic Aluminum, AA 380", why: "A thick sleeve is cast." });
     expect(planForPart(plan, "0:3")).toEqual({ processGroup: "Machining", materialGrade: "Aluminum, ANSI 6061", why: "As the plan's other parts." });
+    // A process the plan named for a part, or for the rest, goes with it; a part that names none carries none.
+    const named: typeof plan = { ...plan, fallback: { ...plan.fallback, process: "Vacuum Casting" }, parts: plan.parts.map((part, n) => (n === 0 ? { ...part, process: "Green Sand" } : part)) };
+    expect(planForPart(named, plan.parts[0]!.key)).toMatchObject({ process: "Green Sand" });
+    expect(planForPart(named, "9:9")).toMatchObject({ process: "Vacuum Casting", why: "As the plan's other parts." });
+    expect(planForPart(plan, plan.parts[0]!.key)).not.toHaveProperty("process");
   });
 });
