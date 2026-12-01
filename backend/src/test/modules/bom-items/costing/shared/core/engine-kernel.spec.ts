@@ -8,7 +8,7 @@ import {
   resolveSetupMinutes,
   findRouteDataGaps, persistableCycleSec,
   isRouteDataComplete,
-  selectRecommendedRoute,
+  selectRecommendedRoute, rankedWithTooling, rankingCost, recommendableRoutes,
   selectAppliableRoute,
   routesTakingSecondary,
   lineDataGap,
@@ -435,6 +435,49 @@ describe('selectRecommendedRoute', () => {
 // it always produced a plausible cycle time and always ranked as a candidate.
 // That is how "3 Roll Bending" became the applied route for a bracket whose
 // formed geometry is four discrete R0.8 creases.
+describe('ranking routes on their cost with tooling', () => {
+  const route = (routeId: string, totalCost: number | null, costPerPartWithTooling?: number | null, over: Partial<RankableRoute> = {}): RankableRoute => ({
+    routeId, totalCost, cycleTimes: { totalMin: 10 }, capability: { overallCapable: true }, dataComplete: true, isFeasible: true,
+    ...(costPerPartWithTooling !== undefined ? { costPerPartWithTooling } : {}), ...over,
+  });
+
+  it('weighs the cost with tooling when every route states one: the cheap piece with the dear mold loses at a small quantity', () => {
+    // 50 pieces: an injection tier at 2.10 a piece with a 30,000 mold (602.10 a part) against a vacuum casting at 19.33 a piece (37.47 with its moulds).
+    const routes = [route('im-standard-200t', 2.10, 602.10), route('im-vacuum-casting', 19.33, 37.47)];
+    expect(rankedWithTooling(routes)).toBe(true);
+    expect(selectRecommendedRoute(routes)?.routeId).toBe('im-vacuum-casting');
+    // 25,000 pieces: the mold is 1.20 a part, and thousands of silicone moulds make the casting 17 a part.
+    expect(selectRecommendedRoute([route('im-standard-200t', 2.10, 3.30), route('im-vacuum-casting', 12.07, 17.17)])?.routeId).toBe('im-standard-200t');
+  });
+
+  it('weighs the piece cost for all when one route states no cost with tooling: the two cannot be compared', () => {
+    const routes = [route('im-standard-200t', 2.10), route('im-vacuum-casting', 19.33, 37.47)];
+    expect(rankedWithTooling(routes)).toBe(false);
+    expect(selectRecommendedRoute(routes)?.routeId).toBe('im-standard-200t');
+    expect(selectRecommendedRoute([route('a', 2.10, null), route('b', 19.33, 37.47)])?.routeId).toBe('a');
+  });
+
+  it('asks only the routes the choice is made from: one that is not feasible or not costed does not decide the basis', () => {
+    const routes = [route('gap', null), route('infeasible', 1, undefined, { isFeasible: false }), route('im-standard-200t', 2.10, 602.10), route('im-vacuum-casting', 19.33, 37.47)];
+    expect(recommendableRoutes(routes).map((r) => r.routeId)).toEqual(['im-standard-200t', 'im-vacuum-casting']);
+    expect(selectRecommendedRoute(routes)?.routeId).toBe('im-vacuum-casting');
+  });
+
+  it('ranks a family that never states it exactly as before, ties included', () => {
+    expect(rankedWithTooling([route('sm-laser', 0.8), route('sm-turret', 0.9)])).toBe(false);
+    expect(rankedWithTooling([])).toBe(false);
+    expect(selectRecommendedRoute([route('sm-z', 0.8), route('sm-a', 0.8)])?.routeId).toBe('sm-a');
+    // With tooling, a tie on it breaks on the cycle time, then the id, as a tie on the piece cost does.
+    expect(selectRecommendedRoute([route('z', 1, 5, { cycleTimes: { totalMin: 3 } }), route('a', 2, 5)])?.routeId).toBe('z');
+    expect(selectRecommendedRoute([route('z', 1, 5), route('a', 2, 5)])?.routeId).toBe('a');
+  });
+
+  it('gives the figure each basis ranks on', () => {
+    expect(rankingCost(route('a', 2.10, 602.10), true)).toBe(602.10);
+    expect(rankingCost(route('a', 2.10, 602.10), false)).toBe(2.10);
+  });
+});
+
 describe('rollBendingGeometryCapability', () => {
   it('rejects a roll bender for a part with discrete bends, naming the real reason', () => {
     const r = rollBendingGeometryCapability('roll_bending_3', 4);
