@@ -13,6 +13,7 @@ import { loadAdditiveCalculatorSpec } from '../costing/additive/calculators/addi
 import { loadRapidPrototypingCalculatorSpec } from '../costing/additive/calculators/rapid-prototyping-calculator-spec';
 import { loadBarTubeCalculatorSpec } from '../costing/bar-tube/calculators/bar-tube-calculator-spec';
 import { loadRotoBlowCalculatorSpec } from '../costing/roto-blow/calculators/roto-blow-calculator-spec';
+import { loadVacuumCastingCalculatorSpec } from '../costing/plastic-molding/vacuum-casting/calculators/vacuum-casting-calculator-spec';
 import { loadPcbCalculatorSpec } from '../costing/pcb/calculators/pcb-calculator-spec';
 import { loadMultiSpindleCalculatorSpec } from '../costing/multi-spindle/calculators/multi-spindle-calculator-spec';
 import { loadPartAssemblyCalculatorSpec } from '../costing/part-assembly/calculators/part-assembly-calculator-spec';
@@ -242,6 +243,11 @@ export class CalculatorCatalogService {
   /** The Roto & Blow Molding calculators (migration 1108), from the database. */
   loadRotoBlowCalculators(accessToken: string): Promise<ReferenceCalculators> {
     return this.loadSpecCalculators('roto-blow-calculators', loadRotoBlowCalculatorSpec(), accessToken);
+  }
+
+  /** The vacuum casting calculators (migration 1182), from the database. */
+  loadVacuumCastingCalculators(accessToken: string): Promise<ReferenceCalculators> {
+    return this.loadSpecCalculators('vacuum-casting-calculators', loadVacuumCastingCalculatorSpec(), accessToken);
   }
 
   loadPcbCalculators(accessToken: string): Promise<ReferenceCalculators> {

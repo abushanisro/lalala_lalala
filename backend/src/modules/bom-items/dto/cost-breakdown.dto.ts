@@ -609,6 +609,46 @@ export interface QuoteValidationDto {
   unsupported: Array<{ id: string; name: string; stagedData: string }>;
 }
 
+/** A tool of a vacuum casting: an investment in USD, kept out of the piece cost, spread over the parts it is made for. */
+export interface VacuumCastingToolDto {
+  key: string;
+  description: string;
+  detail: string;
+  costUsd: number | null;
+  perPartUsd: number | null;
+  amortizationParts: number;
+}
+
+/** A part priced as a vacuum casting: what the route decided, and what it rests on. */
+export interface VacuumCastingBreakdown {
+  /** The casting resin the part is cast in, and the plastic it stands in for when the part's own material is a thermoplastic. */
+  resin: { name: string; imitates: string | null; basis: string | null; priceBasis: string | null; perCastingKg: number };
+  /** The castings one mould gives a pour, and their grid in the mould. */
+  cavities: number;
+  layout: { columns: number; rows: number };
+  /** One mould: its block and its silicone. */
+  mould: { lengthMm: number; widthMm: number; heightMm: number; siliconeKg: number; costUsd: number };
+  /** How hard the part and the resin are on silicone (vcMouldLife), why, and the castings a cavity of one mould gives. */
+  mouldComplexity: string;
+  mouldComplexityReason: string;
+  castingsPerMould: number;
+  /** The moulds the whole quantity needs, and how many of them cure together in the oven. */
+  moulds: number;
+  mouldsCuredTogether: number | null;
+  /** The whole quantity the moulds are counted for and the tooling is spread over, and where it is from. */
+  quantity: number;
+  quantitySource: 'annual_volume' | 'batch';
+  /** Minutes a casting stays in the mould in the oven (the resin's data sheet, by the part's wall). */
+  timeInMouldMin: number;
+  /** The whole tooling, USD; null when a tool has no price. */
+  toolingUsd: number | null;
+  /** The piece cost with the tooling spread over the quantity, in the route's currency; null when either is not known. */
+  costPerPartWithTooling: number | null;
+  tooling: VacuumCastingToolDto[];
+  /** The time standards and prices the cost rests on that no source publishes: each is an estimate. */
+  estimates: string[];
+}
+
 export interface CostSummaryDto {
   // Scenario readiness gate — explicitly false when required inputs are missing.
   // Absent (undefined) or true means ready. Frontend blocks cost display on false.
@@ -785,6 +825,10 @@ export interface CostSummaryDto {
   pcbTooling?: Array<{ key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null; amortizationParts: number | null }>;
   /** Roto & Blow Molding: the molds and trim tooling the quoted route needs, USD, kept out of the piece cost; costUsd null when its calculator cannot price it. */
   rotoBlowTooling?: Array<{ key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null }>;
+  /** Vacuum casting (the applied route of a molded part): the resin, the mould's cavities and life, the moulds the quantity needs, and the cost a part with the tooling. */
+  vacuumCasting?: VacuumCastingBreakdown;
+  /** Vacuum casting: the master patterns and the silicone moulds, USD, kept out of the piece cost and spread over the whole quantity; costUsd null when not priced. */
+  vacuumCastingTooling?: VacuumCastingToolDto[];
   /** Sheet Metal - Hydroforming: memory's route rule, the draws, the blank and its nest, the press, the tray, the route quoted and every route. */
   hydroforming?: HydroformingBreakdown;
   /**

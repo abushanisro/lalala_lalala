@@ -8,10 +8,10 @@ const route = (over: Partial<RouteResultDto> = {}) => ({
 }) as unknown as RouteResultDto;
 
 describe('which molding routes can be set manually', () => {
-  it('accepts every molding process the apply endpoint accepts: the three injection tiers, Structural Foam, Compression, Reaction Injection, insert molding by its three load methods, and multi-shot by its two press orientations', () => {
+  it('accepts every molding process the apply endpoint accepts: the three injection tiers, Structural Foam, Compression, Reaction Injection, Vacuum Casting, insert molding by its three load methods, and multi-shot by its two press orientations', () => {
     expect([...MOLDING_APPLY_ROUTE_IDS].sort()).toEqual([
       'im-compression-molding', 'im-insert-3-axis', 'im-insert-6-axis', 'im-insert-manual', 'im-large-500t', 'im-reaction-injection-molding',
-      'im-small-50t', 'im-standard-200t', 'im-structural-foam-molding', 'ms-horizontal', 'ms-vertical',
+      'im-small-50t', 'im-standard-200t', 'im-structural-foam-molding', 'im-vacuum-casting', 'ms-horizontal', 'ms-vertical',
     ]);
   });
 
@@ -20,7 +20,7 @@ describe('which molding routes can be set manually', () => {
   });
 
   it('another process that is compatible and priced can be set, and the note says it is a different process priced by its own engine', () => {
-    for (const routeId of ['im-structural-foam-molding', 'im-compression-molding', 'im-reaction-injection-molding']) {
+    for (const routeId of ['im-structural-foam-molding', 'im-compression-molding', 'im-reaction-injection-molding', 'im-vacuum-casting']) {
       const s = moldingRouteSelectability(route({ routeId }));
       expect(s.selectable).toBe(true);
       expect(s.note).toMatch(/different manufacturing process: priced by its own engine/);

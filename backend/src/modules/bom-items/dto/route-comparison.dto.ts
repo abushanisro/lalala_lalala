@@ -1,4 +1,4 @@
-import type { ProcessLineCost, ResolvedCostingInputsDto, RouteResultSustainability, ToolingCostDto } from "./cost-breakdown.dto";
+import type { ProcessLineCost, ResolvedCostingInputsDto, RouteResultSustainability, ToolingCostDto, VacuumCastingBreakdown } from "./cost-breakdown.dto";
 import type { CapabilityReasonCode } from '../costing/shared/capability/machine-capability';
 import type { RouteDataGap } from '../costing/shared/core/engine-kernel';
 import type { FactMismatch } from '../costing/shared/physics/drawing-cad-consistency';
@@ -144,6 +144,8 @@ export interface RouteResultDto {
   routeComplexityScore?: number;  // 0–100: holes + pockets + threads + setups + GD&T
   /** Real clamp-tonnage/shot-capacity sizing detail — set only on IM tonnage-tier routes. See RouteInjectionMoldingDetail. */
   injectionMolding?: RouteInjectionMoldingDetail;
+  /** Set on the vacuum casting route: the resin, the cavities, the moulds the quantity needs and the cost a part with the tooling. */
+  vacuumCasting?: VacuumCastingBreakdown;
   /**
    * Molding routes only: what THIS route's process can do with the part's recognised features: the feature types the reference lists for it, the features
    * it cannot make (process incompatibilities), and the types not assessed yet. Informational: it changes no cost, no cycle time, and not the route's feasibility.

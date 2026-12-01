@@ -20,6 +20,8 @@
  */
 
 export const VACUUM_CASTING_SOURCE_VERSION = '2026-VacuumCasting';
+/** The reference-data domain its variables and lookup tables are listed under (processes/reference-domains.ts): what an input's eye opens. */
+export const VACUUM_CASTING_DOMAIN = 'vacuum_casting';
 
 /** The process figures, by the name the engine uses for each -> the key it is staged under. */
 const FIGURE_KEYS = {
@@ -39,6 +41,14 @@ const SILICONE_PRICE_KEY = 'vcSiliconePricePerKg';
 
 export const VACUUM_CASTING_VARIABLE_KEYS: readonly string[] = [...Object.values(FIGURE_KEYS), SILICONE_PRICE_KEY];
 export const VACUUM_CASTING_LOOKUP_KEYS = ['vcMouldLife', 'vcResinForThermoplastic', 'vcPublishedRanges'] as const;
+/**
+ * The time standards and allowances no source publishes (migration 1181): each is an estimate, staged with how it was reached and what
+ * its result is checked against, and said to be one wherever a calculation shows it.
+ */
+export const VACUUM_CASTING_ESTIMATE_KEYS = [
+  'vcMouldMarginMm', 'vcMouldFrameMin', 'vcMouldPourMin', 'vcMouldOpenMin', 'vcMouldPrepMin', 'vcPourMin', 'vcDemouldMin', 'vcTrimMin',
+  'vcGateCupPct', 'vcMixLossPct', 'vcOvenFillFraction', 'vcMasterFinishMinPerDm2',
+] as const;
 /** The regions a vacuum casting is costed in: each has its own price of mould silicone. */
 export const VACUUM_CASTING_REGIONS = ['USA', 'India'] as const;
 export type VacuumCastingRegion = (typeof VACUUM_CASTING_REGIONS)[number];
@@ -123,6 +133,12 @@ export function resolveVacuumCastingReference(variables: readonly ReferenceRow[]
   if (publishedRanges.length === 0) missing.push('vcPublishedRanges');
 
   return missing.length > 0 ? { reference: null, missing } : { reference: { figures, siliconePricePerKg, mouldLife, resinFor, publishedRanges }, missing };
+}
+
+/** The published figure staged under a variable's key, with its source; null for a key that is not one of them (an estimate, a price). */
+export function publishedFigure(reference: Pick<VacuumCastingReference, 'figures'>, key: string): SourcedFigure | null {
+  const name = (Object.keys(FIGURE_KEYS) as FigureName[]).find(figure => FIGURE_KEYS[figure] === key);
+  return name ? reference.figures[name] : null;
 }
 
 /** A material type as the mapping is keyed: the name before a form or grade note ("ABS - Extrusion" is ABS), in lower case. */

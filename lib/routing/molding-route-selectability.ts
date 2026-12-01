@@ -1,13 +1,15 @@
 import type { RouteResultDto } from '@/lib/api/hooks/useBOMItems';
 
 // Which molding routes the Workflow Builder lets an engineer set. Every molding process can be set manually (the injection tonnage tiers, Structural Foam, Compression,
-// Reaction Injection), each priced by its own engine in the route comparison, and each only when the apply endpoint would accept it: the part's material and features can
+// Reaction Injection, Vacuum Casting), each priced by its own engine in the route comparison, and each only when the apply endpoint would accept it: the part's material and features can
 // be made by the process, and the engine priced it. A route that cannot be set says why, from the route's own result, before the click.
 
 /** The route ids apply-route accepts for a molding part (backend dto/apply-route.dto.ts VALID_ROUTE_IDS). */
 export const MOLDING_APPLY_ROUTE_IDS: ReadonlySet<string> = new Set([
   'im-small-50t', 'im-standard-200t', 'im-large-500t',
   'im-structural-foam-molding', 'im-compression-molding', 'im-reaction-injection-molding',
+  // Vacuum casting: polyurethane cast in a silicone mould (backend vacuum-casting-route.ts VACUUM_CASTING_ROUTE_ID).
+  'im-vacuum-casting',
   // Insert molding (Assembly Molding): one route per insert load method (backend insert-molding.ts INSERT_MOLDING_ROUTE_IDS).
   'im-insert-manual', 'im-insert-3-axis', 'im-insert-6-axis',
   // Multi-shot molding (Assembly Plastic Molding): one route per press orientation (backend multi-shot.ts MULTI_SHOT_ROUTE_IDS).

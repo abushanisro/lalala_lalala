@@ -23,6 +23,7 @@ import { computeInjectionMoldedCostSummary, costMoldOnPresses, type InjectionMol
 import { computeReactionInjectionMoldingCost } from './process/cost-reaction-injection-molding-engine';
 import { processCompatibilityGap, type MoldingProcess } from './process-compatibility';
 import { sideActionSignals } from './side-action-signals';
+import { VacuumCastingService } from './vacuum-casting/vacuum-casting.service';
 import type { PlasticFeatureGraph } from './operation/plastic-catalog-operations.service';
 
 type ResolvedMaterial = Awaited<ReturnType<MaterialResolutionService['resolveMaterialForFamily']>>;
@@ -85,6 +86,7 @@ export class PlasticRouteComparisonService {
     private readonly database: DatabaseService,
     private readonly plasticReference: PlasticReferenceService,
     private readonly calculatorCatalog: CalculatorCatalogService,
+    private readonly vacuumCasting: VacuumCastingService,
   ) {}
 
   async compare(input: PlasticComparisonInput): Promise<PlasticComparison> {
@@ -413,6 +415,13 @@ export class PlasticRouteComparisonService {
         sustainabilityScore: structuralFoamCost.sustainability.sustainabilityScore,
       } : undefined,
     } satisfies RouteResultDto);
+
+    // Vacuum casting: polyurethane cast in a silicone mould, the way a few tens of plastic parts are made without a steel mold. Priced by its own
+    // engine (vacuum-casting/), in the casting resin that stands in for the part's plastic; its master patterns and moulds are tooling.
+    imRoutes.push(await this.vacuumCasting.route({
+      client, accessToken, location, item, summary, grade, materialType: rcMaterialType ?? null, stockForm: rcStockForm ?? null,
+      batchSize, annualVolume, productionLifeYears, usdToLocal: rcUsdToLocal, rates, comparisonWarnings,
+    }));
 
     assignMoldingRouteBadges(imRoutes);
 

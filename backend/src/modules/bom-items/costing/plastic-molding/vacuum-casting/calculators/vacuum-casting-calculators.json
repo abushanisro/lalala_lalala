@@ -1,0 +1,137 @@
+{
+ "domain": "vacuum_casting",
+ "processGroup": "Plastic Molding",
+ "calculators": [
+  {
+   "key": "vacuum_casting.master_pattern",
+   "name": "Vacuum Casting - Master pattern",
+   "helper": true,
+   "operations": [],
+   "output": "Master Cost",
+   "results": ["One Master", "Build Cost", "Resin Cost", "Finishing Cost", "Finishing Time"],
+   "description": "The master patterns a silicone mould is made around, one for each cavity: printed by stereolithography (the build time is the stored calculator Rapid Prototyping - Stereolithography on the cheapest machine whose bed takes the part, at its machine and laser cost per hour), of the reference's default stereolithography resin, then cleaned, sanded and primed by hand at the bench by its surface. The supports of the print are not measured for a molded part and are not in the price.",
+   "fields": [
+    { "name": "Build Time", "unit": "s", "source": { "engine": "sla_build_time_s (Rapid Prototyping - Stereolithography, one part a build)" } },
+    { "name": "Machine Rate", "unit": "USD/hr", "source": { "engine": "sla_machine_rate (the stereolithography machine's hour rate)" } },
+    { "name": "Laser Cost per Hour", "unit": "USD/hr", "source": { "engine": "sla_laser_rate (the stereolithography machine's laser cost per hour)" } },
+    { "name": "Part Volume", "unit": "mm³", "source": { "cad": "part_volume" } },
+    { "name": "Print Resin Density", "unit": "kg/m³", "source": { "engine": "sla_resin_density (Rapid Prototyping variable slaDefaultMaterialDensity)" } },
+    { "name": "Print Resin Cost", "unit": "USD/kg", "source": { "engine": "sla_resin_cost (Rapid Prototyping variable slaDefaultMaterialCost)" } },
+    { "name": "Surface Area", "unit": "mm²", "source": { "cad": "part_surface" } },
+    { "name": "Finishing Rate", "unit": "min/dm²", "source": { "variable": "vcMasterFinishMinPerDm2" } },
+    { "name": "Bench Rate", "unit": "USD/hr", "source": { "engine": "bench_rate (the bench's hour rate with its operator)" } },
+    { "name": "Masters", "unit": null, "source": { "engine": "masters (one for each cavity of the mould)" } },
+    { "name": "Build Cost", "unit": "USD", "formula": "{Build Time} / 3600 * ({Machine Rate} + {Laser Cost per Hour})" },
+    { "name": "Resin Cost", "unit": "USD", "formula": "{Part Volume} * {Print Resin Density} / 1000000000 * {Print Resin Cost}" },
+    { "name": "Finishing Time", "unit": "min", "formula": "{Surface Area} / 10000 * {Finishing Rate}" },
+    { "name": "Finishing Cost", "unit": "USD", "formula": "{Finishing Time} / 60 * {Bench Rate}" },
+    { "name": "One Master", "unit": "USD", "formula": "{Build Cost} + {Resin Cost} + {Finishing Cost}" },
+    { "name": "Master Cost", "unit": "USD", "formula": "{One Master} * {Masters}" }
+   ]
+  },
+  {
+   "key": "vacuum_casting.silicone_mould",
+   "name": "Vacuum Casting - Silicone mould",
+   "helper": true,
+   "operations": [],
+   "output": "Mould Cost",
+   "results": ["Mould Length", "Mould Width", "Mould Height", "Mould Volume", "Silicone Mass", "Silicone Cost", "Labour Cost"],
+   "description": "One silicone mould: a block of silicone poured around the masters, a margin of silicone on every side and between two cavities. Its silicone is the block less the masters, at the silicone's density and the region's price; its labour is the frame, the pour and the cutting open, at the bench. The cure (vcSiliconeCureHr) is unattended and not charged.",
+   "fields": [
+    { "name": "Part Length", "unit": "mm", "source": { "cad": "part_length" } },
+    { "name": "Part Width", "unit": "mm", "source": { "cad": "part_width" } },
+    { "name": "Part Height", "unit": "mm", "source": { "cad": "part_height" } },
+    { "name": "Part Volume", "unit": "mm³", "source": { "cad": "part_volume" } },
+    { "name": "Cavities", "unit": null, "source": { "engine": "cavities (the castings one mould gives a pour)" } },
+    { "name": "Cavity Columns", "unit": null, "source": { "engine": "cavity_columns (cavities along the mould's length)" } },
+    { "name": "Cavity Rows", "unit": null, "source": { "engine": "cavity_rows (cavities across the mould's width)" } },
+    { "name": "Margin", "unit": "mm", "source": { "variable": "vcMouldMarginMm" } },
+    { "name": "Silicone Density", "unit": "kg/m³", "source": { "variable": "vcSiliconeDensityKgM3" } },
+    { "name": "Silicone Price", "unit": "USD/kg", "source": { "engine": "silicone_price_usd (the region's list price of mould silicone, in USD)" } },
+    { "name": "Frame Time", "unit": "min", "source": { "variable": "vcMouldFrameMin" } },
+    { "name": "Pour Time", "unit": "min", "source": { "variable": "vcMouldPourMin" } },
+    { "name": "Opening Time", "unit": "min", "source": { "variable": "vcMouldOpenMin" } },
+    { "name": "Bench Rate", "unit": "USD/hr", "source": { "engine": "bench_rate (the bench's hour rate with its operator)" } },
+    { "name": "Mould Length", "unit": "mm", "formula": "{Cavity Columns} * {Part Length} + ({Cavity Columns} + 1) * {Margin}" },
+    { "name": "Mould Width", "unit": "mm", "formula": "{Cavity Rows} * {Part Width} + ({Cavity Rows} + 1) * {Margin}" },
+    { "name": "Mould Height", "unit": "mm", "formula": "{Part Height} + 2 * {Margin}" },
+    { "name": "Mould Volume", "unit": "mm³", "formula": "{Mould Length} * {Mould Width} * {Mould Height}" },
+    { "name": "Silicone Mass", "unit": "kg", "formula": "({Mould Volume} - {Cavities} * {Part Volume}) * {Silicone Density} / 1000000000" },
+    { "name": "Silicone Cost", "unit": "USD", "formula": "{Silicone Mass} * {Silicone Price}" },
+    { "name": "Labour Cost", "unit": "USD", "formula": "({Frame Time} + {Pour Time} + {Opening Time}) / 60 * {Bench Rate}" },
+    { "name": "Mould Cost", "unit": "USD", "formula": "{Silicone Cost} + {Labour Cost}" }
+   ]
+  },
+  {
+   "key": "vacuum_casting.resin",
+   "name": "Vacuum Casting - Resin",
+   "helper": true,
+   "operations": [],
+   "output": "Material Cost",
+   "results": ["Part Mass", "Resin Mass"],
+   "description": "The casting resin one casting takes: the part at the resin's cured density, the resin that cures in the gate, the vents and the pouring cup (vcGateCupPct), and what is left in the cups and on the mixer (vcMixLossPct), at the resin's price.",
+   "fields": [
+    { "name": "Part Volume", "unit": "mm³", "source": { "cad": "part_volume" } },
+    { "name": "Density", "unit": "kg/m³", "source": { "material": "density_kg_m3" } },
+    { "name": "Gate and Cup", "unit": "%", "source": { "variable": "vcGateCupPct" } },
+    { "name": "Mixing Loss", "unit": "%", "source": { "variable": "vcMixLossPct" } },
+    { "name": "Unit Cost", "unit": "USD/kg", "source": { "material": "cost" } },
+    { "name": "Part Mass", "unit": "kg", "formula": "{Part Volume} * {Density} / 1000000000" },
+    { "name": "Resin Mass", "unit": "kg", "formula": "{Part Mass} * (1 + {Gate and Cup} / 100) * (1 + {Mixing Loss} / 100)" },
+    { "name": "Material Cost", "unit": "USD", "formula": "{Resin Mass} * {Unit Cost}" }
+   ]
+  },
+  {
+   "key": "vacuum_casting.casting",
+   "name": "Vacuum Casting - Casting",
+   "operations": ["Vacuum Casting"],
+   "results": ["Shot Time"],
+   "description": "One pour of a mould in the vacuum casting machine, shared by its cavities: the two resin components are degassed apart (vcDegasMin) while the operator prepares the mould (vcMouldPrepMin), so the longer of the two counts; then they are mixed (vcMixMin) and poured (vcPourMin).",
+   "fields": [
+    { "name": "Degassing Time", "unit": "min", "source": { "variable": "vcDegasMin" } },
+    { "name": "Mould Preparation", "unit": "min", "source": { "variable": "vcMouldPrepMin" } },
+    { "name": "Mixing Time", "unit": "min", "source": { "variable": "vcMixMin" } },
+    { "name": "Pouring Time", "unit": "min", "source": { "variable": "vcPourMin" } },
+    { "name": "Cavities", "unit": null, "source": { "engine": "cavities (the castings one mould gives a pour)" } },
+    { "name": "Shot Time", "unit": "min", "formula": "max({Degassing Time}, {Mould Preparation}) + {Mixing Time} + {Pouring Time}" },
+    { "name": "Cycle Time", "unit": "s", "formula": "{Shot Time} * 60 / {Cavities}" }
+   ]
+  },
+  {
+   "key": "vacuum_casting.oven_cure",
+   "name": "Vacuum Casting - Oven cure",
+   "operations": ["Oven Cure"],
+   "description": "The poured mould in the oven at the mould temperature for the resin's time in the mould (its data sheet's; the longer time for a thin wall), shared by the castings of the mould and by the moulds of the job that cure together in the oven.",
+   "fields": [
+    { "name": "Time in Mould", "unit": "min", "source": { "engine": "time_in_mould_min (the resin's demoulding time for the part's wall)" } },
+    { "name": "Cavities", "unit": null, "source": { "engine": "cavities (the castings one mould gives a pour)" } },
+    { "name": "Moulds Cured Together", "unit": null, "source": { "engine": "moulds_cured_together (the job's moulds the oven's chamber takes)" } },
+    { "name": "Cycle Time", "unit": "s", "formula": "{Time in Mould} * 60 / ({Cavities} * {Moulds Cured Together})" }
+   ]
+  },
+  {
+   "key": "vacuum_casting.demould_trim",
+   "name": "Vacuum Casting - Demould and trim",
+   "operations": ["Demould and Trim"],
+   "description": "Taking the castings out of the cured mould (vcDemouldMin a mould, shared by its cavities) and cutting the gate and the vents off each, removing flash and checking it by eye (vcTrimMin a casting).",
+   "fields": [
+    { "name": "Demoulding Time", "unit": "min", "source": { "variable": "vcDemouldMin" } },
+    { "name": "Trimming Time", "unit": "min", "source": { "variable": "vcTrimMin" } },
+    { "name": "Cavities", "unit": null, "source": { "engine": "cavities (the castings one mould gives a pour)" } },
+    { "name": "Cycle Time", "unit": "s", "formula": "({Demoulding Time} / {Cavities} + {Trimming Time}) * 60" }
+   ]
+  },
+  {
+   "key": "vacuum_casting.insert_placing",
+   "name": "Vacuum Casting - Insert placing",
+   "operations": ["Insert Placing"],
+   "description": "Placing a casting's inserts in the mould by hand before the pour: each insert's load time by its weight (the reference's componentLoadTime, Manual, of Assembly Molding), slowed for handling and seating it (handlingMultiplier, insertionMultiplier of the same reference).",
+   "fields": [
+    { "name": "Load Time", "unit": "s", "source": { "engine": "load_time_s (componentLoadTime, Manual, of each insert by its weight, summed over the casting)" } },
+    { "name": "Handling Multiplier", "unit": null, "source": { "engine": "handling_multiplier (Assembly Molding variable handlingMultiplier)" } },
+    { "name": "Insertion Multiplier", "unit": null, "source": { "engine": "insertion_multiplier (Assembly Molding variable insertionMultiplier)" } },
+    { "name": "Cycle Time", "unit": "s", "formula": "{Load Time} * {Handling Multiplier} * {Insertion Multiplier}" }
+   ]
+  }
+ ]
+}
