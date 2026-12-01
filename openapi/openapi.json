@@ -16920,6 +16920,35 @@
         ]
       }
     },
+    "/api/v1/cad-uploads/{id}/drawing-readings": {
+      "post": {
+        "operationId": "CadUploadsController_readDrawings_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every drawing of the pack, with what it states or why it has no reading, and a note when not all were read"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the drawings a pack holds beside its models, once each, and keep what each states with it. Spends the caller's AI budget.",
+        "tags": [
+          "CAD uploads"
+        ]
+      }
+    },
     "/api/v1/calculators": {
       "get": {
         "operationId": "CalculatorsController_findAll_v1",

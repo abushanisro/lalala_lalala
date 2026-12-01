@@ -1,21 +1,30 @@
 import { Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Body, Res, UploadedFile, UseGuards, UseInterceptors, BadRequestException } from '@nestjs/common';
-import { IsUUID } from 'class-validator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
-import type { Response } from 'express';
+import { IsUUID } from 'class-validator';
 import { memoryStorage } from 'multer';
 
+import { type CadUploadRow } from './cad-upload.types';
+import { CadUploadsService } from './cad-uploads.service';
+import { PackDrawingReadingsService } from './pack-drawing-readings.service';
+import { type CadUploadDrawingRow } from './pack-drawings.service';
+import { SpentOn } from '../../common/ai/ai-subject.decorator';
+import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
+import { SpendsAi } from '../../common/throttling/throttlers';
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
-import { type CadUploadRow } from './cad-upload.types';
-import { CadUploadsService } from './cad-uploads.service';
-import { type CadUploadDrawingRow } from './pack-drawings.service';
-import { OrgRole } from '../../common/authz/authz-policy';
+import { drawingStates } from '../drawing-readings/drawing-reading';
 
-/** A drawing found in the pack: the part it is kept with (`attached`, then `bomItemId` once the parts exist), or why it is with none. */
+import type { AiSubject } from '../../common/ai/ai-budget.service';
+import type { Response } from 'express';
+
+/**
+ * A drawing found in the pack: the part it is kept with (`attached`, then `bomItemId` once the parts exist), or why it is with none;
+ * and what it states, once it was read (`states`), or why it has no reading (`readError`).
+ */
 function drawingView(row: CadUploadDrawingRow) {
   return {
     path: row.path,
@@ -23,8 +32,12 @@ function drawingView(row: CadUploadDrawingRow) {
     attached: row.storage_path !== null,
     pairedWith: row.paired_name,
     pairedBy: row.paired_by,
+    /** The part it is of, by the part's id in the pack's reading: how the page tells the planner whose drawing states what. */
+    partKey: row.paired_definition,
     bomItemId: row.bom_item_id,
     reason: row.reason,
+    states: row.reading === null || row.reading === undefined ? null : drawingStates(row.reading),
+    readError: row.read_error ?? null,
   };
 }
 
@@ -62,7 +75,7 @@ export class ApproveCadUploadDto {
 @OrgRole('member')
 @Controller({ path: 'cad-uploads', version: '1' })
 export class CadUploadsController {
-  constructor(private readonly uploads: CadUploadsService) {}
+  constructor(private readonly uploads: CadUploadsService, private readonly readings: PackDrawingReadingsService) {}
 
   @Post()
   @ApiOperation({ summary: 'Upload a .zip of STEP and Parasolid files, or one STEP or Parasolid (.x_t / .x_b) file; it is processed in the background' })
@@ -104,6 +117,22 @@ export class CadUploadsController {
     @AccessToken() token: string,
   ) {
     return view(await this.uploads.approve(id, body.bomId, user.id, token), await this.uploads.drawings(id, token));
+  }
+
+  @Post(':id/drawing-readings')
+  @HttpCode(HttpStatus.OK) // readings, answered in full: the pack's parts are not changed
+  @SpendsAi()
+  @ApiOperation({ summary: 'Read the drawings a pack holds beside its models, once each, and keep what each states with it. Spends the caller\'s AI budget.' })
+  @ApiResponse({ status: 200, description: 'Every drawing of the pack, with what it states or why it has no reading, and a note when not all were read' })
+  async readDrawings(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
+  ) {
+    const read = await this.readings.read(id, { userId: user.id, organizationId, accessToken: token, spentOn });
+    return { drawings: read.drawings.map(drawingView), note: read.note };
   }
 
   @OrgRole('viewer')

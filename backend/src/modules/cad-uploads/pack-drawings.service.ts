@@ -72,6 +72,12 @@ export interface CadUploadDrawingRow {
   reason: string | null;
   bom_item_id: string | null;
   created_at: string;
+  /** What the drawing reader read off it (migration 1180), with which reader, when and for whom; or why it has no reading. */
+  reading: unknown;
+  reader: string | null;
+  read_at: string | null;
+  read_by: string | null;
+  read_error: string | null;
 }
 
 /**
@@ -298,6 +304,26 @@ export class PackDrawingsService {
     } catch (error) {
       this.warn('The drawings were not cleared', row, error);
     }
+  }
+
+  /**
+   * The reading of the same file made before for this organization by this reader, or null: a drawing sent again in another pack,
+   * or dropped again, is not read (and paid for) twice.
+   */
+  async readBefore(organizationId: string, sha256: string, reader: string): Promise<unknown> {
+    const { data, error } = await this.admin.from('cad_upload_drawings').select('reading')
+      .eq('organization_id', organizationId).eq('sha256', sha256).eq('reader', reader).not('reading', 'is', null).order('read_at', { ascending: false }).limit(1);
+    if (error) throw new Error(`Could not look for an earlier reading: ${error.message}`);
+    return (data as { reading: unknown }[])[0]?.reading ?? null;
+  }
+
+  /** Keeps what a drawing's reading came to on its row: the reading with its reader, or why it has none. */
+  async keepReading(rowId: string, kept: { reading: unknown; reader: string; readBy: string } | { error: string }): Promise<void> {
+    const patch = 'reading' in kept
+      ? { reading: kept.reading, reader: kept.reader, read_at: new Date().toISOString(), read_by: kept.readBy, read_error: null }
+      : { reading: null, reader: null, read_at: null, read_by: null, read_error: kept.error.slice(0, 500) };
+    const { error } = await this.admin.from('cad_upload_drawings').update(patch).eq('id', rowId);
+    if (error) throw new Error(`Could not keep the reading: ${error.message}`);
   }
 
   /**

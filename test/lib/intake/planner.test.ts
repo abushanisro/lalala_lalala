@@ -367,6 +367,61 @@ describe("a zip planned before anything is created", () => {
     return { holdCad, cadUpload, pause: () => Promise.resolve() };
   };
 
+  it("has the pack's drawings read once its parts are, says what each states, and tells the planner with the part", async () => {
+    const kept = { path: "liner/SLEEVE.pdf", sizeBytes: 900, attached: true, pairedWith: "Sleeve", pairedBy: "same_name" as const, bomItemId: null, reason: null, partKey: "0:2", states: null, readError: null };
+    const other = { ...kept, path: "liner/photo.jpg", attached: false, pairedWith: null, pairedBy: null, partKey: null, reason: "no part or model file of the pack shares its name" };
+    const states = { partName: "SLEEVE", material: "POLY CARBONATE (PC 2805)", finish: "VDI 27", weightG: 39, process: null, notes: [], unsure: [] };
+    const held = holding();
+    // The upload answers with its drawings once it is read; the reading of them is a second call.
+    const cadUpload = vi.fn(async () => { const answer = await held.cadUpload(); return answer.status === "analysed" ? { ...answer, drawings: [kept, other] } : answer; });
+    const readDrawings = vi.fn(() => Promise.resolve({ drawings: [{ ...kept, states }, other], note: null }));
+    const { all, sent } = deps([[{ type: "assembly_plan", plan }]], { ...held, cadUpload, readDrawings });
+    await startBuild("cost this liner", [file("liner.zip")], all, "plan");
+    expect(readDrawings).toHaveBeenCalledTimes(1);
+    expect(readDrawings).toHaveBeenCalledWith("U1");
+    const steps = thread().filter((e): e is Extract<Entry, { kind: "step" }> => e.kind === "step").map(e => `${e.title} | ${e.state} | ${e.detail}`);
+    expect(steps).toContain("Read 1 drawing of the pack | done | 1 of 1 states something of its part");
+    // Said after the pack's own sentence and before anything is asked.
+    const said = thread().filter((e): e is Extract<Entry, { kind: "say" }> => e.kind === "say").map(e => e.text);
+    expect(said.findIndex(text => text.startsWith("Read liner.zip"))).toBeLessThan(said.indexOf("SLEEVE.pdf states of Sleeve: material POLY CARBONATE (PC 2805), finish VDI 27, 39 g."));
+    expect(sent[0]?.state.assembly?.parts.find(part => part.key === "0:2")?.drawing).toEqual({ file: "SLEEVE.pdf", material: "POLY CARBONATE (PC 2805)", finish: "VDI 27", weightG: 39, process: "", notes: [] });
+    expect(sent[0]?.state.assembly?.parts.find(part => part.key === "0:3")).not.toHaveProperty("drawing");
+  });
+
+  it("plans the pack from its parts when its drawings cannot be read, or it holds none kept with a part, or the page cannot ask", async () => {
+    const kept = { path: "liner/SLEEVE.pdf", sizeBytes: 900, attached: true, pairedWith: "Sleeve", pairedBy: "same_name" as const, bomItemId: null, reason: null, partKey: "0:2", states: null, readError: null };
+    const withDrawings = (drawings: unknown[]) => { const held = holding(); return { ...held, cadUpload: vi.fn(async () => { const answer = await held.cadUpload(); return answer.status === "analysed" ? { ...answer, drawings } : answer; }) }; };
+    const stepsOf = () => thread().filter((e): e is Extract<Entry, { kind: "step" }> => e.kind === "step").map(e => `${e.title} | ${e.state} | ${e.detail}`);
+
+    // The reading is refused (the AI budget): the step says why, and the plan goes on.
+    const refused = deps([[{ type: "assembly_plan", plan }]], { ...withDrawings([kept]), readDrawings: vi.fn(() => Promise.reject(new Error("This month's AI budget is used up."))) });
+    await startBuild("cost this liner", [file("liner.zip")], refused.all, "plan");
+    expect(stepsOf()).toContain("Could not read 1 drawing of the pack | failed | This month's AI budget is used up. The pack is planned from its parts.");
+    expect(refused.sent[0]?.state.assembly?.parts.every(part => !("drawing" in part))).toBe(true);
+    expect(kinds().at(-1)).toBe("assembly_plan");
+
+    // Read, but none says anything and the server says why not all were read.
+    intakeDraft.clear();
+    const none = deps([[{ type: "assembly_plan", plan }]], { ...withDrawings([kept]), readDrawings: vi.fn(() => Promise.resolve({ drawings: [{ ...kept, readError: "The AI service declined to read this file." }], note: null })) });
+    await startBuild("cost this liner", [file("liner.zip")], none.all, "plan");
+    expect(stepsOf()).toContain("Read 1 drawing of the pack | failed | 0 of 1 state something of their parts. 1 could not be read");
+
+    // No drawing kept with a part: nothing is asked, nothing is spent.
+    intakeDraft.clear();
+    const readDrawings = vi.fn(() => Promise.resolve({ drawings: [], note: null }));
+    const bare = deps([[{ type: "assembly_plan", plan }]], { ...withDrawings([{ ...kept, attached: false, partKey: null }]), readDrawings });
+    await startBuild("cost this liner", [file("liner.zip")], bare.all, "plan");
+    expect(readDrawings).not.toHaveBeenCalled();
+    expect(stepsOf().some(step => step.includes("drawing"))).toBe(false);
+
+    // A page that cannot ask (no readDrawings): as before.
+    intakeDraft.clear();
+    const old = deps([[{ type: "assembly_plan", plan }]], withDrawings([kept]));
+    await startBuild("cost this liner", [file("liner.zip")], old.all, "plan");
+    expect(stepsOf().some(step => step.includes("drawing"))).toBe(false);
+    expect(kinds().at(-1)).toBe("assembly_plan");
+  });
+
   it("is read first, said in a sentence, and the planner is told its parts with their true sizes and what the person wrote", async () => {
     const { all, sent } = deps([[{ type: "assembly_plan", plan }]], holding());
     await startBuild("cost this liner, 5,000 a year in India", [file("liner.zip")], all, "plan");

@@ -8,6 +8,13 @@
  * Pure: no model call, no database.
  */
 
+/**
+ * Which reading this reader makes. It changes when the schema or the instructions change what a reading holds, so a reading kept
+ * from an earlier reader is not taken for one of this reader (cad-uploads keeps a pack's readings, and reuses one only of this version).
+ * 2: the weight and the finish the drawing states.
+ */
+export const DRAWING_READER_VERSION = '2';
+
 export const PROCESS_FAMILIES = ['machining', 'sheet_metal', 'casting', 'forging', 'plastic_molding', 'other'] as const;
 export type ProcessFamily = (typeof PROCESS_FAMILIES)[number];
 
@@ -38,6 +45,10 @@ export interface DrawingReading {
   /** The narrowest tolerance band on any dimension (a dimension of ±0.05 has a band of 0.1). */
   tightestToleranceMm: number | null;
   surfaceFinishRaUm: number | null;
+  /** The part's weight as the drawing states it, in grams. Never worked out from its size. */
+  weightG: number | null;
+  /** The finish, texture or coating class the drawing calls for, as written: "VDI 27", "SPI B-1", "Powder coat RAL 9005". */
+  finish: string | null;
   /** Notes that bear on cost: heat treatment, coating, inspection. */
   notes: string[];
   /** Every value the model could not read clearly or had to interpret. */
@@ -99,6 +110,8 @@ export const DRAWING_READING_SCHEMA = object({
   holes: list(object({ diameterMm: number, depthMm: orNull(number), count: number, thread: orNull(text) })),
   tightestToleranceMm: orNull(number),
   surfaceFinishRaUm: orNull(number),
+  weightG: orNull(number),
+  finish: orNull(text),
   notes: list(text),
   unsure: list(text),
 });
@@ -116,6 +129,8 @@ Rules:
 - holes: one entry per distinct hole specification, with how many holes have it. depthMm null means a through hole. thread is the callout as written (M6x1, 1/4-20 UNC) or null. Do not list the axial bore of a turned part again.
 - process.family is what the drawing itself indicates (a note, the title block, the form of the part), and reason is one short sentence naming that evidence. process is null when nothing indicates it.
 - tightestToleranceMm is the narrowest tolerance band on any dimension (a dimension of ±0.05 has a band of 0.1). null when no dimension carries its own tolerance.
+- weightG is the part's weight as the drawing states it (a title block field, a note), in grams: convert from kilograms or pounds. null when the drawing gives none. Never work a weight out from the size.
+- finish is the surface finish, texture or coating class the drawing calls for, as written (VDI 27, SPI B-1, powder coat RAL 9005). null when none is stated. A roughness in Ra goes in surfaceFinishRaUm, not here.
 - notes are the notes that bear on cost (heat treatment, coating, inspection), each as written.
 - unsure lists, in plain words, every value you could not read clearly or had to interpret. An empty list means you are confident of every value you gave.
 - If the file is not an engineering drawing or a picture of a manufactured part, set isDrawing to false, every other field to null and every list to empty.
@@ -126,6 +141,8 @@ Rules:
 // so the reading never carries a number nobody read.
 
 const MAX_MM = 50_000;
+/** The heaviest a part's stated weight may be to be kept: five tonnes. */
+const MAX_WEIGHT_G = 5_000_000;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const word = (v: unknown, max = 200): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, max) : null);
 const size = (v: unknown, max = MAX_MM): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= max ? v : null);
@@ -164,13 +181,51 @@ export function holesFrom(raw: unknown): { holes: DrawingHole[]; dropped: number
   return { holes, dropped: given.length - holes.length };
 }
 
+/**
+ * What a drawing states that the plan of its part rests on: its material, finish and weight as written, the process it indicates,
+ * and its notes. Not its sizes: a part's sizes are its CAD file's.
+ */
+export interface DrawingStates {
+  partName: string | null;
+  material: string | null;
+  finish: string | null;
+  weightG: number | null;
+  /** The process the drawing indicates, with its evidence: "plastic_molding: draft and ejector marks are noted". */
+  process: string | null;
+  notes: string[];
+  /** What the reader could not read clearly. */
+  unsure: string[];
+}
+
+/**
+ * What a kept reading states, or null when it states nothing a plan needs: it is not a reading, the file was not a drawing, or it
+ * gives no material, finish, weight, process or note. `kept` is a reading as it was stored (JSON), so it is checked again.
+ */
+export function drawingStates(kept: unknown): DrawingStates | null {
+  let reading: DrawingReading;
+  try {
+    reading = readingFromAi(kept);
+  } catch (error) {
+    if (error instanceof DrawingReadingError) return null;
+    throw error;
+  }
+  if (!reading.isDrawing) return null;
+  const states: DrawingStates = {
+    partName: reading.partName, material: reading.material, finish: reading.finish, weightG: reading.weightG,
+    process: reading.process ? `${reading.process.family}${reading.process.reason ? `: ${reading.process.reason}` : ''}` : null,
+    notes: reading.notes.slice(0, 8), unsure: reading.unsure.slice(0, 6),
+  };
+  const empty = states.material === null && states.finish === null && states.weightG === null && states.process === null && states.notes.length === 0;
+  return empty ? null : states;
+}
+
 /** The model's answer as a reading. Throws DrawingReadingError when it is not one at all. */
 export function readingFromAi(raw: unknown): DrawingReading {
   if (!isRecord(raw) || typeof raw.isDrawing !== 'boolean') throw new DrawingReadingError('The AI answer is not a drawing reading.');
   const unsure = words(raw.unsure);
   if (!raw.isDrawing) {
     return { isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null,
-      holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure };
+      holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [], unsure };
   }
   const shape = shapeFrom(raw.shape);
   if (raw.shape != null && shape == null) unsure.push('The overall size read from the drawing was not usable, so it is left out.');
@@ -185,6 +240,7 @@ export function readingFromAi(raw: unknown): DrawingReading {
     units: raw.units === 'mm' || raw.units === 'inch' ? raw.units : null,
     quantity, process, shape, holes,
     tightestToleranceMm: size(raw.tightestToleranceMm, 100), surfaceFinishRaUm: size(raw.surfaceFinishRaUm, 1000),
+    weightG: size(raw.weightG, MAX_WEIGHT_G), finish: word(raw.finish, 120),
     notes: words(raw.notes), unsure,
   };
 }

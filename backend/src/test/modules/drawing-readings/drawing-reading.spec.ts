@@ -1,7 +1,7 @@
 import { BadGatewayException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 
 import {
-  DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, readingFromAi, shapeFrom,
+  DRAWING_READER_VERSION, DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, drawingStates, readingFromAi, shapeFrom,
 } from '../../../modules/drawing-readings/drawing-reading';
 import { DRAWING_READING_MODEL, DrawingReadingsService } from '../../../modules/drawing-readings/drawing-readings.service';
 
@@ -16,7 +16,7 @@ const bracket = (over: Record<string, unknown> = {}) => ({
   process: { family: 'machining', reason: 'The title block says MACHINED FROM BILLET.' },
   shape: { kind: 'block', lengthMm: 120, widthMm: 60, heightMm: 12 },
   holes: [{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }, { diameterMm: 5, depthMm: 10, count: 2, thread: 'M6x1' }],
-  tightestToleranceMm: 0.1, surfaceFinishRaUm: 3.2, notes: ['ANODISE CLEAR'], unsure: [], ...over,
+  tightestToleranceMm: 0.1, surfaceFinishRaUm: 3.2, weightG: 412, finish: 'Anodise clear, 10 µm', notes: ['ANODISE CLEAR'], unsure: [], ...over,
 });
 
 describe('the schema the model answers in', () => {
@@ -49,7 +49,7 @@ describe('the schema the model answers in', () => {
       Object.values(schema).forEach(walk);
     };
     walk(DRAWING_READING_SCHEMA);
-    expect(unions).toBe(13);
+    expect(unions).toBe(15);          // 13, and the weight and the finish the drawing states
     expect(unions).toBeLessThanOrEqual(16);
   });
 });
@@ -72,7 +72,7 @@ describe('readingFromAi', () => {
     expect(reading).toMatchObject({
       isDrawing: true, partName: 'Mounting bracket', partNumber: 'TEST-100', material: 'AL 6061-T6', units: 'mm', quantity: 2,
       process: { family: 'machining' }, shape: { kind: 'block', lengthMm: 120, widthMm: 60, heightMm: 12 },
-      tightestToleranceMm: 0.1, surfaceFinishRaUm: 3.2, notes: ['ANODISE CLEAR'], unsure: [],
+      tightestToleranceMm: 0.1, surfaceFinishRaUm: 3.2, weightG: 412, finish: 'Anodise clear, 10 µm', notes: ['ANODISE CLEAR'], unsure: [],
     });
     expect(reading.holes).toEqual([{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }, { diameterMm: 5, depthMm: 10, count: 2, thread: 'M6x1' }]);
   });
@@ -106,7 +106,7 @@ describe('readingFromAi', () => {
   it('reads nothing off a file that is not a drawing', () => {
     expect(readingFromAi(bracket({ isDrawing: false, unsure: ['A photograph of a cat.'] }))).toEqual({
       isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null,
-      holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure: ['A photograph of a cat.'],
+      holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [], unsure: ['A photograph of a cat.'],
     });
   });
 
@@ -123,6 +123,41 @@ describe('readingFromAi', () => {
   it('refuses an answer that is not a reading at all', () => {
     expect(() => readingFromAi('a bracket')).toThrow(DrawingReadingError);
     expect(() => readingFromAi({ partName: 'x' })).toThrow(DrawingReadingError);
+  });
+});
+
+describe("the weight and the finish a drawing states (reader version 2)", () => {
+  it('are kept as the drawing gives them: a weight in grams, a finish as written', () => {
+    expect(readingFromAi(bracket({ weightG: 39, finish: '  VDI 27 ON OUTER SURFACES  ' }))).toMatchObject({ weightG: 39, finish: 'VDI 27 ON OUTER SURFACES' });
+    expect(readingFromAi(bracket({ weightG: null, finish: null }))).toMatchObject({ weightG: null, finish: null });
+  });
+
+  it('are left out when they cannot be a weight or a finish, so nothing nobody read reaches the part', () => {
+    for (const weightG of [0, -5, Number.NaN, 6_000_000, '39 g']) expect(readingFromAi(bracket({ weightG })).weightG).toBeNull();
+    expect(readingFromAi(bracket({ finish: '   ' })).finish).toBeNull();
+    expect(readingFromAi(bracket({ finish: 'x'.repeat(500) })).finish).toHaveLength(120);
+    expect(DRAWING_READING_SYSTEM).toContain('Never work a weight out from the size.');
+    expect(DRAWING_READER_VERSION).toBe('2');
+  });
+});
+
+describe('what a kept reading states of its part', () => {
+  it('is its material, finish and weight as written, the process it indicates with its evidence, and its notes: never a size', () => {
+    const states = drawingStates(bracket({ material: 'POLY CARBONET(UL94 V0 CERTIFIED)', weightG: 39, finish: 'VDI 27', notes: ['12 INSERTS FLUSH WITHIN 0.15'], unsure: ['The revision is not legible.'] }));
+    expect(states).toEqual({
+      partName: 'Mounting bracket', material: 'POLY CARBONET(UL94 V0 CERTIFIED)', finish: 'VDI 27', weightG: 39,
+      process: expect.stringMatching(/^machining: /) as string, notes: ['12 INSERTS FLUSH WITHIN 0.15'], unsure: ['The revision is not legible.'],
+    });
+    expect(JSON.stringify(states)).not.toMatch(/lengthMm|holes|shape/);
+  });
+
+  it('is nothing when the file was not a drawing, when it states nothing a plan needs, or when what was kept is not a reading', () => {
+    expect(drawingStates(bracket({ isDrawing: false }))).toBeNull();
+    expect(drawingStates(bracket({ material: null, weightG: null, finish: null, process: null, notes: [] }))).toBeNull();
+    for (const kept of [null, undefined, 'a reading', [], { material: 'PC' }]) expect(drawingStates(kept)).toBeNull();
+    // A reading kept by an earlier reader, with no weight or finish, still says what it has.
+    const { weightG: _weight, finish: _finish, ...older } = bracket();
+    expect(drawingStates(older)).toMatchObject({ material: 'AL 6061-T6', weightG: null, finish: null });
   });
 });
 

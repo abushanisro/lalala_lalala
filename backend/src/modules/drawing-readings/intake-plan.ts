@@ -68,7 +68,16 @@ export interface WrittenPlan {
  * A CAD file's distinct parts as its reading found them (cad-uploads, held before anything is created): true sizes and volumes from
  * the CAD, not estimates. `key` is the part's definition id, by which the plan names it.
  */
-export interface AssemblyPartContext { key: string; name: string; quantity: number; sizeMm: [number, number, number] | null; volumeMm3: number | null; within: string }
+export interface AssemblyPartContext {
+  key: string; name: string; quantity: number; sizeMm: [number, number, number] | null; volumeMm3: number | null; within: string;
+  /** What the part's own drawing in the pack states, when the pack held one and it was read (cad-uploads). */
+  drawing?: PartDrawing;
+}
+/**
+ * What a part's drawing states, as the drawing reader read it: its material, finish and weight as written, the process it
+ * indicates, and its notes. Facts of the part: a plan may not contradict them.
+ */
+export interface PartDrawing { file: string; material: string; finish: string; weightG: number | null; process: string; notes: string[] }
 export interface AssemblyContext { file: string; parts: AssemblyPartContext[]; partsTotal: number }
 
 /** How one part of a CAD file is made: the process and the material, and why. */
@@ -298,21 +307,50 @@ function assemblyFrom(raw: Record<string, unknown>): AssemblyContext {
     seen.add(key);
     const sides = Array.isArray(part.sizeMm) ? part.sizeMm.map(side => within(side, 0.001, MAX_MM)) : [];
     const sizeMm = sides.length === 3 && sides.every((side): side is number => side !== null) ? [sides[0], sides[1], sides[2]] as [number, number, number] : null;
-    return [{ key, name: words(part.name, 120) || key, quantity: Math.round(within(part.quantity, 1, 1e6) ?? 1), sizeMm, volumeMm3: within(part.volumeMm3, 0, 1e13), within: words(part.within, 120) }];
+    const drawing = partDrawingFrom(part.drawing);
+    return [{
+      key, name: words(part.name, 120) || key, quantity: Math.round(within(part.quantity, 1, 1e6) ?? 1), sizeMm, volumeMm3: within(part.volumeMm3, 0, 1e13), within: words(part.within, 120),
+      ...(drawing ? { drawing } : {}),
+    }];
   }).slice(0, MAX_ASSEMBLY_PARTS);
   if (parts.length === 0) throw new IntakePlanError('Send the parts the CAD file holds.');
   const total = within(raw.partsTotal, parts.length, 1e6);
   return { file: words(raw.file, 200), parts, partsTotal: total === null ? parts.length : Math.round(total) };
 }
 
+/** What a part's drawing states as the page sent it, checked; null when it states nothing. */
+function partDrawingFrom(raw: unknown): PartDrawing | null {
+  if (!isRecord(raw)) return null;
+  const drawing: PartDrawing = {
+    file: words(raw.file, 160), material: words(raw.material, 200), finish: words(raw.finish, 120), weightG: within(raw.weightG, 0.001, 5_000_000),
+    process: words(raw.process, 300), notes: list(raw.notes, 6, 300),
+  };
+  return drawing.material || drawing.finish || drawing.weightG !== null || drawing.process || drawing.notes.length > 0 ? drawing : null;
+}
+
+/** What a part's drawing states, in one clause of the part's line. */
+export function drawingStated(drawing: PartDrawing): string {
+  const stated = [
+    ...(drawing.material ? [`material "${drawing.material}"`] : []),
+    ...(drawing.finish ? [`finish "${drawing.finish}"`] : []),
+    ...(drawing.weightG !== null ? [`weight ${Number(drawing.weightG.toFixed(drawing.weightG < 10 ? 1 : 0))} g`] : []),
+    ...(drawing.process ? [`process indicated: ${drawing.process}`] : []),
+    ...(drawing.notes.length > 0 ? [`notes: ${drawing.notes.join(' | ')}`] : []),
+  ];
+  return `Its drawing${drawing.file ? ` (${drawing.file})` : ''} states: ${stated.join('; ')}`;
+}
+
 /** A CAD file's parts as the model is told them, and what its plan must say. */
 function assemblyCard(assembly: AssemblyContext): string[] {
   const size = (part: AssemblyPartContext) => (part.sizeMm ? `${part.sizeMm.map(side => Number(side.toFixed(1))).join(' × ')} mm` : 'size not read');
   const volume = (part: AssemblyPartContext) => (part.volumeMm3 !== null ? `, ${Number((part.volumeMm3 / 1000).toFixed(1))} cm³` : '');
+  const drawn = assembly.parts.some(part => part.drawing);
   return [
     'This plan is of a CAD file: its parts were read from the CAD itself, so every size and volume below is true, not estimated.',
     `- File: ${assembly.file || '(none)'}: ${assembly.partsTotal} distinct ${assembly.partsTotal === 1 ? 'part' : 'parts'}${assembly.partsTotal > assembly.parts.length ? `, the first ${assembly.parts.length} listed` : ''}`,
-    ...assembly.parts.map(part => `- [${part.key}] ${part.name}: ${part.quantity} per product, ${size(part)}${volume(part)}${part.within ? `, in ${part.within}` : ''}`),
+    ...assembly.parts.map(part => `- [${part.key}] ${part.name}: ${part.quantity} per product, ${size(part)}${volume(part)}${part.within ? `, in ${part.within}` : ''}${part.drawing ? `. ${drawingStated(part.drawing)}` : ''}`),
+    // The pack held drawings and they were read: what one states is the part's, whatever the pack or its files are called.
+    ...(drawn ? ['What a part\'s drawing states is fact about that part. Its material is the one its drawing states: never one guessed from the name of the pack, a folder or a file. A part with no drawing listed has none in the pack.'] : []),
     'End this plan with write_assembly_plan (write_plan is for one part with its drawing). Never ask for or plan a size: the CAD has it. Decide where they are made, how many products a year and for how long, and for each part the process group and the material grade (a Raw Materials record you found), judging from its name, its size and shape, the quantity and the person\'s words. Parts alike may share a process and grade. A part you do not name is made as `fallback` says. Ask the person only what you cannot settle, with your recommended answer first.',
   ];
 }

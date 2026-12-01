@@ -253,6 +253,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     // A zip or STEP file in Plan is read before anything is created, and planned from its own parts.
     holdCad: file => cadUploadsApi.startHeld(file),
     cadUpload: uploadId => cadUploadsApi.get(uploadId),
+    // The drawings a pack holds beside its models are read, once each, and what each states is told to the planner with its part.
+    readDrawings: uploadId => cadUploadsApi.readDrawings(uploadId),
     // A zip or STEP file in Build is imported first, so its parts and their 3D models stand beside the chat while the planner asks.
     importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
     begin: (planned, onEvent) => beginIntake(planned, intakeApi, onEvent).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),

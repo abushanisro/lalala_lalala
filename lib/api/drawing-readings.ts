@@ -30,6 +30,9 @@ export interface DrawingReading {
   holes: DrawingHole[];
   tightestToleranceMm: number | null;
   surfaceFinishRaUm: number | null;
+  /** The weight (grams) and the finish the drawing states, as written. Absent from a server older than they are. */
+  weightG?: number | null;
+  finish?: string | null;
   notes: string[];
   /** Every value the model could not read clearly or had to interpret. */
   unsure: string[];

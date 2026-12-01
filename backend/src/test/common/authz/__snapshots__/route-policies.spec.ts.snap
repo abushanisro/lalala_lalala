@@ -336,6 +336,7 @@ org:member      POST /api/v1/boms/:id/cost-recalculations  BOMsController.recalc
 org:member      POST /api/v1/cad-previews  CadPreviewsController.preview
 org:member      POST /api/v1/cad-uploads  CadUploadsController.create
 org:member      POST /api/v1/cad-uploads/:id/approvals  CadUploadsController.approve
+org:member      POST /api/v1/cad-uploads/:id/drawing-readings  CadUploadsController.readDrawings
 org:admin       POST /api/v1/calculators  CalculatorsController.create
 org:member      POST /api/v1/calculators/:id/execute  CalculatorsController.execute
 org:admin       POST /api/v1/calculators/:id/fields  CalculatorsController.createField
