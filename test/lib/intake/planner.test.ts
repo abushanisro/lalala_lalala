@@ -167,6 +167,10 @@ describe("what the planner is sent and what comes of its plan", () => {
     const after = planFromWritten(before, written);
     expect(after).toMatchObject({ location: "India", annualVolume: 1000, productionLifeYears: 5, projectName: "Flange" });
     expect(after.parts[0]).toEqual({ ...part(read), name: "Flange Boss", processGroup: "Machining", processReason: "You wrote that it is made by machining.", grade: "Aluminum, ANSI 6061" });
+    // A process the plan named goes with the part, and a plan written again without one takes it away.
+    const named = planFromWritten(before, { ...written, part: { ...written.part, processGroup: "Plastic Molding", process: "Vacuum Casting" } });
+    expect(named.parts[0]).toMatchObject({ processGroup: "Plastic Molding", process: "Vacuum Casting" });
+    expect(planFromWritten(named, written).parts[0]?.process).toBeUndefined();
     // A plan holds no size: one kept from an earlier version, which had a size and a wall, changes nothing of what the drawing states.
     const older = { ...written, part: { ...written.part, size: { kind: "round", diameterMm: 40, lengthMm: 120 }, wallMm: 3 } as WrittenPlan["part"] };
     expect(planFromWritten(before, older).parts[0]).toMatchObject({ ...read, model: "flange.step" });

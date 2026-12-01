@@ -83,7 +83,9 @@ export function assemblyWords(context: AssemblyContext): string {
 }
 
 /** How the plan makes the part of this definition: its own choice when it named the part, else the plan's fallback. */
-export function planForPart(plan: WrittenAssemblyPlan, definition: string): { processGroup: string; materialGrade: string; why: string } {
+export function planForPart(plan: WrittenAssemblyPlan, definition: string): { processGroup: string; process?: string; materialGrade: string; why: string } {
   const own = plan.parts.find(part => part.key === definition);
-  return own ? { processGroup: own.processGroup, materialGrade: own.materialGrade, why: own.why } : { ...plan.fallback, why: "As the plan's other parts." };
+  return own
+    ? { processGroup: own.processGroup, ...(own.process ? { process: own.process } : {}), materialGrade: own.materialGrade, why: own.why }
+    : { ...plan.fallback, why: "As the plan's other parts." };
 }
