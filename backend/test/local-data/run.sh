@@ -175,7 +175,7 @@ INSERT INTO public.exchange_rates (from_currency, to_currency, rate, rate_type, 
 -- a material of each group migration 855 fills: migrations 1104 and 1107 link Rapid Prototyping and Roto & Blow Molding to their own group
 -- and fail when the group holds no material
 INSERT INTO public.raw_materials (name, material_group) VALUES ('Accura 60', 'Rapid Prototyping'), ('HDPE, Blow Molding', 'Roto & Blow Molding');
--- a plastic material's own columns as the real database has them (migrations 069 on, 619, 897) and the properties table (855): migration 1177
+-- a plastic material's own columns as the real database has them (migrations 069 on, 619, 897) and the properties table (855): migration 1179
 -- stages the six vacuum casting resins with their figures, prices and flags, and fails unless every one is there with them
 ALTER TABLE public.raw_materials ADD COLUMN organization_id uuid, ADD COLUMN material_class text, ADD COLUMN material_type varchar(255),
   ADD COLUMN stock_form varchar(100), ADD COLUMN matl_state varchar(100), ADD COLUMN mold_temp_c numeric, ADD COLUMN cure_time_min numeric,

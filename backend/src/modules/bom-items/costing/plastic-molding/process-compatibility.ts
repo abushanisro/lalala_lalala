@@ -3,7 +3,7 @@
 // foam only, so a compression or reaction-injection press is never a real alternative for it. A material with no flag on file is not assumed
 // compatible; the reason names the missing flag.
 //
-// _can_vc (migration 1177) marks a polyurethane casting resin for vacuum casting. The reference export's own materials carry no such flag: for
+// _can_vc (migration 1179) marks a polyurethane casting resin for vacuum casting. The reference export's own materials carry no such flag: for
 // them vacuum casting reads as "no data on file", which is true (a thermoplastic is not cast; it is imitated by a casting resin).
 
 export type MoldingProcess = 'injection_or_foam' | 'reaction_injection' | 'compression' | 'vacuum_casting';

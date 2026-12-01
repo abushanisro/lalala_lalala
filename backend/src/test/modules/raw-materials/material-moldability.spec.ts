@@ -89,7 +89,7 @@ describe('injectionMoldabilityGap', () => {
   });
 });
 
-describe('a casting resin for vacuum casting (migration 1177 stages them as "Liquid, two-component (vacuum casting)")', () => {
+describe('a casting resin for vacuum casting (migration 1179 stages them as "Liquid, two-component (vacuum casting)")', () => {
   const resin = row({
     grade: 'Vacuum Casting PU, PC-like (PX 520)', stockForm: 'Liquid, two-component (vacuum casting)', matlState: 'Thermoset',
     injectionPressureMaxMpa: null, flowLengthRatio: null, meltingTempC: null, moldTempC: 70, densityOfMeltKgM3: null, cureTimeMin: 70, materialType: 'Polyurethane',

@@ -51,7 +51,7 @@ const ADDITIVE_FORM = new RegExp(`\\((?:SLA|SLS|DLP|MJP|PolyJet|FDM|FFF)\\)|phot
 export const MOLDING_FEEDSTOCK_WORDS = ['granule', 'pellet', 'compound', 'prepreg'] as const;
 
 /**
- * The stock form of a polyurethane casting resin for vacuum casting (migration 1177 stages them): a liquid of two components, cast in a
+ * The stock form of a polyurethane casting resin for vacuum casting (migration 1179 stages them): a liquid of two components, cast in a
  * silicone mould. It holds none of the additive words, so such a resin is never taken for 3D-printing feedstock; and it is not molding
  * feedstock either, so the injection picker does not offer it.
  */

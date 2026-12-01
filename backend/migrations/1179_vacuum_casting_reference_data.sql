@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration 1177: vacuum casting reference data, every row with its source
+-- Migration 1179: vacuum casting reference data, every row with its source
 -- ============================================================================
 -- Vacuum casting (polyurethane cast under vacuum in a silicone mould made around a master pattern) is how a few tens of plastic
 -- parts are made without an injection mould. The reference export (memory/) has no data for it at all: its "Casting" is metal

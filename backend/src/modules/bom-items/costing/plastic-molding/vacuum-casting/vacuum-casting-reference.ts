@@ -1,5 +1,5 @@
 /**
- * Vacuum casting's reference data as a cost engine reads it: the rows migration 1177 stages, resolved into named values, each
+ * Vacuum casting's reference data as a cost engine reads it: the rows migration 1179 stages, resolved into named values, each
  * with the source it was read from.
  *
  * Why it exists: the reference export has no vacuum casting data, so every figure here was researched from a published page or

@@ -8,10 +8,10 @@ import {
 } from '../../../../../modules/bom-items/costing/plastic-molding/vacuum-casting/vacuum-casting-reference';
 
 /**
- * The rows migration 1177 stages, read from the migration itself: its three lists (the figures, the lookup tables, the resins) are
+ * The rows migration 1179 stages, read from the migration itself: its three lists (the figures, the lookup tables, the resins) are
  * JSON between $json$ marks. The tests below resolve exactly what a database holds after it, so data and code cannot drift apart.
  */
-const SQL = fs.readFileSync(path.join(__dirname, '../../../../../../migrations/1177_vacuum_casting_reference_data.sql'), 'utf8');
+const SQL = fs.readFileSync(path.join(__dirname, '../../../../../../migrations/1179_vacuum_casting_reference_data.sql'), 'utf8');
 interface StagedFigure { region: string; key: string; value: string; unit: string; notes: string; source: string; url: string }
 interface StagedTable { key: string; notes: string; rows: Record<string, string | number>[] }
 interface StagedResin {
@@ -48,7 +48,7 @@ const propertiesOf = (staged: StagedResin) => [
   { property_key: 'vacuum_casting_data_source', value_num: null, value_text: `${staged.source} ${staged.url}` },
 ];
 
-describe('the vacuum casting reference data migration 1177 stages', () => {
+describe('the vacuum casting reference data migration 1179 stages', () => {
   it('holds the three lists the code reads: the figures, the lookup tables and the resins', () => {
     expect(lists).toHaveLength(3);
     expect(SQL).toContain(`version constant text := '${VACUUM_CASTING_SOURCE_VERSION}';`);
