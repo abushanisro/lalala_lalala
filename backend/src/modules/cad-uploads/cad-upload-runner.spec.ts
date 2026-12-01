@@ -122,10 +122,17 @@ const engineFails = (status: number | undefined, detail?: string) =>
 /** A refusal by the engine as axios hands it over. */
 const engineError = (status: number, body: unknown = {}) => Object.assign(new Error('engine'), { response: { status, data: Buffer.from(JSON.stringify(body)), headers: {} } });
 const XT_REPORT = { faces: 25, max_tolerance_mm: 0.0001, source_tolerance_mm: 0, fillets_approximated: 2, written_by: 'SOLIDWORKS 2021-2021301', volume_mm3: 141.6985 };
+/** The engine's report of an STL mesh it rebuilt as a solid (cad-engine mesh/convert.py). */
+const STL_REPORT = {
+  format: 'stl', unit: 'mm', triangles: 1760, faces: 43, faces_by_kind: { cone: 4, cylinder: 22, free: 2, plane: 15 }, edges_by_kind: { circle: 29, line: 52 }, bodies: 1, cavities: 0,
+  volume_mm3: 15209.03, mesh_volume_mm3: 15208.89, max_tolerance_mm: 0.0182,
+};
+
 /**
- * An engine that reads Parasolid: POST /convert/parasolid-to-step answers the STEP made from the file with its report, refuses the
- * files named in `refuses` with the sentence given (a 422 with a code), or, with `reader: false`, has no reader (a 501). Every other
- * call answers as `engineAnswers` does. `calls` records each request: its route and the file names it carried.
+ * An engine that reads Parasolid files and STL meshes: POST /convert/parasolid-to-step and /convert/mesh-to-step answer the STEP made
+ * from the file with its report, refuse the files named in `refuses` with the sentence given (a 422 with a code), or, with
+ * `reader: false`, have no reader (a 501, or no such route). Every other call answers as `engineAnswers` does. `calls` records each
+ * request: its route and the file names it carried.
  */
 function engineConverts(data: unknown, options: { refuses?: Record<string, string>; reader?: boolean } = {}) {
   const calls: { route: string; names: string[] }[] = [];
@@ -133,11 +140,12 @@ function engineConverts(data: unknown, options: { refuses?: Record<string, strin
     const names = [...form.getBuffer().toString('latin1').matchAll(/filename="([^"]+)"/g)].map((m) => m[1]!);
     const route = url.slice(url.indexOf('/', url.indexOf('//') + 2));
     calls.push({ route, names });
-    if (route !== '/convert/parasolid-to-step') return { data: asArrived(data as AssemblyReport) };
-    if (options.reader === false) throw engineError(501, { detail: { code: 'no_reader', message: 'This build of the CAD engine has no Parasolid reader.' } });
+    if (route !== '/convert/parasolid-to-step' && route !== '/convert/mesh-to-step') return { data: asArrived(data as AssemblyReport) };
+    // an engine of before a format was read has no such route (a mesh), or the route and no parser (Parasolid)
+    if (options.reader === false) throw route === '/convert/mesh-to-step' ? engineError(404, { detail: 'Not Found' }) : engineError(501, { detail: { code: 'no_reader', message: 'This build of the CAD engine has no Parasolid reader.' } });
     const refusal = options.refuses?.[names[0]!];
     if (refusal) throw engineError(422, { detail: { code: 'not_a_solid', message: refusal } });
-    return { data: Buffer.from(`ISO-10303-21; made from ${names[0]}`), headers: { 'x-conversion-report': JSON.stringify(XT_REPORT) } };
+    return { data: Buffer.from(`ISO-10303-21; made from ${names[0]}`), headers: { 'x-conversion-report': JSON.stringify(route === '/convert/mesh-to-step' ? STL_REPORT : XT_REPORT) } };
   }) as never);
   return calls;
 }
@@ -510,6 +518,87 @@ describe('CadUploadRunner', () => {
       const { runner, updates } = setup(row({ file_name: 'gear.x_t' }));
       await runner.tick();
       expect(last(updates)).toMatchObject({ status: 'queued' });
+    });
+  });
+
+  describe('STL meshes (.stl): rebuilt as solids and converted to STEP by the engine, then read like any STEP file', () => {
+    const converted = {
+      path: 'a/gear.stl', from: 'stl', writtenBy: '', faces: 43, maxToleranceMm: 0.0182, sourceToleranceMm: null, filletsApproximated: 0,
+      mesh: { triangles: 1760, unit: 'mm', exactFaces: 41, freeFormFaces: 2, volumeMm3: 15209.03, meshVolumeMm3: 15208.89 },
+    };
+
+    it('converts an STL file uploaded on its own, analyses the STEP made from it, and records what it was made from', async () => {
+      const calls = engineConverts(report());
+      const { runner, updates, files } = setup(row({ file_name: 'gear.stl', storage_path: 'cad-uploads/org/h.stl' }));
+      await runner.tick();
+      expect(calls.map((c) => [c.route, c.names])).toEqual([['/convert/mesh-to-step', ['gear.stl']], ['/analyze/assembly', ['0000_gear.step']]]);
+      expect(last(updates)).toMatchObject({ status: 'done', result: { skipped: [], converted: [{ ...converted, path: 'gear.stl' }] } });
+      // the part's own model is the STEP made from the mesh: what it shows and what it is costed from are the same solid
+      const [stored] = (files.uploadFile.mock.calls as unknown as [{ originalname: string; buffer: Buffer }][])[0]!;
+      expect(stored.originalname).toMatch(/\.step$/);
+      expect(stored.buffer.toString()).toBe('ISO-10303-21; made from gear.stl');
+    });
+
+    it('converts the STL files of a pack beside its other files', async () => {
+      const calls = engineConverts(report());
+      const { runner, updates } = setup(row({ file_name: 'pack.zip' }));
+      (runner as any).objects.get = async () => zip([{ name: 'a/gear.stl', data: 'solid mesh' }, { name: 'a/quote.xlsx', data: 'x' }]);
+      await runner.tick();
+      expect(calls.map((c) => c.route)).toEqual(['/convert/mesh-to-step', '/analyze/assembly']);
+      expect(last(updates)).toMatchObject({ status: 'done', result: { skipped: [{ path: 'a/quote.xlsx', reason: 'not a STEP file' }], converted: [converted] } });
+    });
+
+    it('leaves out the mesh of a part whose STEP or Parasolid file is in the pack: it is the same part again, less exactly', async () => {
+      const calls = engineConverts(report());
+      const { runner, updates } = setup(row({ file_name: 'pack.zip' }));
+      (runner as any).objects.get = async () => zip([
+        { name: 'a/step/gear.step', data: STEP }, { name: 'a/stl/Gear.STL', data: 'solid mesh' }, { name: 'a/Cover.x_t', data: 'p' }, { name: 'a/cover.stl', data: 'solid mesh' },
+      ]);
+      await runner.tick();
+      expect(calls.map((c) => c.route)).toEqual(['/convert/parasolid-to-step', '/analyze/assembly']);
+      expect((last(updates) as { result: { skipped: unknown } }).result.skipped).toEqual([
+        { path: 'a/stl/Gear.STL', reason: 'the STL mesh of a part whose model is in the pack (a/step/gear.step): the model is read' },
+        { path: 'a/cover.stl', reason: 'the STL mesh of a part whose model is in the pack (a/Cover.x_t): the model is read' },
+      ]);
+    });
+
+    it('leaves out, with the engine\'s own reason, a mesh it did not convert, and reads the rest of the pack', async () => {
+      const open = 'The mesh is not a closed skin (4 edges with a triangle on one side only), so it has no volume to cost a part from. Export the part again as a solid (watertight) STL, or as STEP.';
+      engineConverts(report(), { refuses: { 'scan.stl': open } });
+      const { runner, updates } = setup(row({ file_name: 'pack.zip' }));
+      (runner as any).objects.get = async () => zip([{ name: 'a/gear.step', data: STEP }, { name: 'a/scan.stl', data: 'solid mesh' }]);
+      await runner.tick();
+      expect(last(updates)).toMatchObject({ status: 'done' });
+      expect((last(updates) as { result: { skipped: unknown } }).result.skipped).toEqual([{ path: 'a/scan.stl', reason: `an STL mesh that could not be converted: ${open}` }]);
+    });
+
+    it('fails a lone mesh the engine did not convert with the engine\'s reason, and a pack of nothing but such meshes with the first one\'s', async () => {
+      engineConverts(report(), { refuses: { 'scan.stl': 'The mesh is a free-form shape.', 'two.stl': 'no' } });
+      const alone = setup(row({ file_name: 'scan.stl' }));
+      await alone.runner.tick();
+      expect(last(alone.updates)).toMatchObject({ status: 'failed', error_code: 'stl_not_converted', error_detail: 'scan.stl could not be converted from STL: The mesh is a free-form shape.' });
+      const pack = setup(row({ file_name: 'pack.zip' }));
+      (pack.runner as any).objects.get = async () => zip([{ name: 'a/scan.stl', data: 'm' }, { name: 'a/two.stl', data: 'm' }]);
+      await pack.runner.tick();
+      expect(last(pack.updates)).toMatchObject({
+        status: 'failed', error_code: 'stl_not_converted', error_detail: 'a/scan.stl could not be converted from STL: The mesh is a free-form shape. (1 more STL mesh was not converted either.)',
+      });
+    });
+
+    it('with an engine that does not read meshes yet, says so: in a pack by name, on its own as the upload\'s failure', async () => {
+      engineConverts(report(), { reader: false });
+      const pack = setup(row({ file_name: 'pack.zip' }));
+      (pack.runner as any).objects.get = async () => zip([{ name: 'a/gear.step', data: STEP }, { name: 'a/lid.stl', data: 'm' }]);
+      await pack.runner.tick();
+      expect((last(pack.updates) as { result: { skipped: unknown } }).result.skipped).toEqual([
+        { path: 'a/lid.stl', reason: 'an STL mesh, which this installation does not read yet: export the part as STEP (AP242) and upload that' },
+      ]);
+      const alone = setup(row({ file_name: 'gear.stl' }));
+      await alone.runner.tick();
+      expect(last(alone.updates)).toMatchObject({
+        status: 'failed', error_code: 'stl_no_reader',
+        error_detail: "gear.stl is an STL mesh, and this installation's CAD engine cannot read one yet. Export the part as STEP (AP242) and upload that.",
+      });
     });
   });
 

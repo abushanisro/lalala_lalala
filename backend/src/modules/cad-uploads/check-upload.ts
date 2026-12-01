@@ -1,7 +1,7 @@
 import { isPackedArchiveName } from '../../common/archive/expand-archive';
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 
-export type UploadKind = 'zip' | 'step' | 'parasolid';
+export type UploadKind = 'zip' | 'step' | 'parasolid' | 'stl';
 export type UploadCheck = { ok: true; kind: UploadKind } | { ok: false; code: string; message: string };
 
 /** Native CAD files nothing here reads: each needs its own system's kernel. A Parasolid file is not among them (see below). */
@@ -12,8 +12,19 @@ const NATIVE_CAD = /\.(sldasm|sldprt|catpart|catproduct|prt|asm|ipt|iam|3dm|dwg)
  */
 const PARASOLID = /\.(x_t|x_b)$/i;
 
+/**
+ * An STL mesh: triangles only, what every CAD system and every 3D printing tool writes. The CAD engine finds the part's faces again
+ * and builds its solid (POST /convert/mesh-to-step), so it too is read like a STEP file: on its own, or inside a zip.
+ */
+const STL = /\.(stl)$/i;
+
 export const isParasolidName = (fileName: string): boolean => PARASOLID.test(fileName);
+export const isStlName = (fileName: string): boolean => STL.test(fileName);
 export const isStepName = (fileName: string): boolean => /\.(step|stp)$/i.test(fileName);
+
+/** A file that is not STEP but is converted to it by the CAD engine, and which format it is; null for every other file. */
+export type ConvertibleFormat = 'parasolid' | 'stl';
+export const convertibleFormatOf = (fileName: string): ConvertibleFormat | null => (PARASOLID.test(fileName) ? 'parasolid' : STL.test(fileName) ? 'stl' : null);
 
 /**
  * Whether the bytes open as a Parasolid transmit file: the text form with a line of stars around the alphabet (its own check that
@@ -23,6 +34,19 @@ export const isStepName = (fileName: string): boolean => /\.(step|stp)$/i.test(f
 export function looksLikeParasolid(bytes: Buffer): boolean {
   const head = bytes.subarray(0, 256).toString('latin1');
   return head.startsWith('**ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz') || (head.startsWith('PS') && head.includes('TRANSMIT FILE'));
+}
+
+/**
+ * Whether the bytes open as an STL file: the binary form by its exact length (an 80 byte header, a triangle count, 50 bytes a
+ * triangle), the text form by "solid" and its first facet. The engine's own test (cad-engine/mesh/triangles.py `looks_like_stl`).
+ */
+export function looksLikeStl(bytes: Buffer): boolean {
+  if (bytes.length >= 84) {
+    const triangles = bytes.readUInt32LE(80);
+    if (triangles > 0 && bytes.length === 84 + triangles * 50) return true;
+  }
+  const head = bytes.subarray(0, 2048).toString('latin1').trimStart().toLowerCase();
+  return head.startsWith('solid') && bytes.subarray(0, 65536).toString('latin1').toLowerCase().includes('facet');
 }
 
 /**
@@ -36,7 +60,7 @@ export function skipReason(fileName: string): string {
   return NATIVE_CAD.test(fileName) ? `a native CAD file (.${extension}), not read: export it as STEP (AP242) and upload that` : 'not a STEP file';
 }
 
-/** What the API accepts: a zip of STEP and Parasolid files, or one STEP or Parasolid file. Content is checked, not just the name. */
+/** What the API accepts: a zip of STEP, Parasolid and STL files, or one such file. Content is checked, not just the name. */
 export function checkUpload(name: string, bytes: Buffer): UploadCheck {
   const reject = (code: string, message: string): UploadCheck => ({ ok: false, code, message });
   if (bytes.length === 0) return reject('empty_file', `${name} is empty.`);
@@ -52,13 +76,16 @@ export function checkUpload(name: string, bytes: Buffer): UploadCheck {
   if (PARASOLID.test(name)) {
     return looksLikeParasolid(bytes) ? { ok: true, kind: 'parasolid' } : reject('not_parasolid', `${name} is not a Parasolid file.`);
   }
+  if (STL.test(name)) {
+    return looksLikeStl(bytes) ? { ok: true, kind: 'stl' } : reject('not_stl', `${name} is not an STL file.`);
+  }
   if (NATIVE_CAD.test(name)) {
     return reject('native_cad_not_supported', `${name} is a native CAD file. Export it as STEP (AP242) and upload that.`);
   }
   if (isPackedArchiveName(name)) {
     return reject('unsupported_type', `${name} is a ${extensionOf(name)} archive, which is not read. Unpack it and upload a .zip of the STEP files.`);
   }
-  return reject('unsupported_type', `${name}: upload a .zip of STEP files, or a .step / .stp file (a Parasolid .x_t / .x_b file is read too).`);
+  return reject('unsupported_type', `${name}: upload a .zip of STEP files, or a .step / .stp file (a Parasolid .x_t / .x_b file and an .stl mesh are read too).`);
 }
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
