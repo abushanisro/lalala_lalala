@@ -239,3 +239,27 @@ describe('CadUploadsService: a held upload (read before it is put in a BOM)', ()
     expect(world.rows.find(r => r.id === 'held-1')?.approved_at).toBeNull();
   });
 });
+
+describe("CadUploadsService: the drawings found in an upload's pack (migration 1176)", () => {
+  const drawing = { id: 'd1', upload_id: 'up-1', path: 'Pack/cover.pdf', paired_by: 'same_name', paired_name: 'cover', storage_path: 'u/p/2d/cover.pdf', bom_item_id: 'item-1', reason: null };
+  const serviceOver = (answer: { data: unknown; error: { message: string } | null }) => {
+    const asked: unknown[][] = [];
+    const query = { select: (...a: unknown[]) => { asked.push(['select', ...a]); return query; }, eq: (...a: unknown[]) => { asked.push(['eq', ...a]); return query; }, order: (...a: unknown[]) => { asked.push(['order', ...a]); return Promise.resolve(answer); } };
+    const user = { from: (table: string) => { asked.push(['from', table]); return query; } };
+    const privileged = jest.fn();
+    const service = new CadUploadsService({ getPrivilegedClient: privileged, getUserClient: (token: string) => { asked.push(['as', token]); return user; } } as never, {} as never, {} as never, {} as never, {} as never);
+    return { service, asked, privileged };
+  };
+
+  it('are read as the person, so row-level security keeps another organization\'s out, in the order of their paths', async () => {
+    const { service, asked, privileged } = serviceOver({ data: [drawing], error: null });
+    await expect(service.drawings('up-1', 'their-token')).resolves.toEqual([drawing]);
+    expect(asked).toEqual([['as', 'their-token'], ['from', 'cad_upload_drawings'], ['select', '*'], ['eq', 'upload_id', 'up-1'], ['order', 'path', { ascending: true }]]);
+    expect(privileged).not.toHaveBeenCalled();
+  });
+
+  it('are an addition: when they cannot be read the upload is answered without them', async () => {
+    const { service } = serviceOver({ data: null, error: { message: 'relation "cad_upload_drawings" does not exist' } });
+    await expect(service.drawings('up-1', 't')).resolves.toEqual([]);
+  });
+});

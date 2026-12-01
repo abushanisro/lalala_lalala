@@ -176,6 +176,16 @@ export function inspectZip(buf: Buffer, limits: ZipLimits): ZipInspection {
   return { ok: true, entries };
 }
 
+/**
+ * Why an entry that was never held against the limits (marked `unread`) cannot be inflated at all, or null when it can: it is
+ * encrypted, or packed by a method other than stored and deflate. For a caller that picks such entries out one by one
+ * (expand-archive.ts pickFromArchive), where one unreadable entry is left out and the rest are read.
+ */
+export function unreadableEntry(entry: ZipEntryInfo): 'encrypted' | 'method' | null {
+  if (entry.flags & 0x1) return 'encrypted';
+  return entry.method === STORED || entry.method === DEFLATE ? null : 'method';
+}
+
 export type InflatedEntry = { ok: true; bytes: Buffer } | { ok: false; message: string };
 
 /** Layer 2: the bytes of one entry inspectZip accepted, never more than it declared, and refused unless exactly that many. */

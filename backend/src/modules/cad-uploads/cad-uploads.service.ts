@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { AuditService } from '../../common/audit/audit.service';
 import { OBJECT_STORE, type ObjectStore } from '../../common/storage/object-store';
@@ -9,6 +9,8 @@ import { BOMItemsService } from '../bom-items/bom-items.service';
 import { CadUploadRunner } from './cad-upload-runner';
 import { CAD_BUCKET, type CadUploadRow } from './cad-upload.types';
 import { checkUpload, type UploadKind } from './check-upload';
+
+import type { CadUploadDrawingRow } from './pack-drawings.service';
 
 
 export interface NewUpload {
@@ -36,6 +38,8 @@ function storedExtension(kind: UploadKind, fileName: string): string {
 
 @Injectable()
 export class CadUploadsService {
+  private readonly logger = new Logger(CadUploadsService.name);
+
   constructor(
     private readonly database: DatabaseService,
     private readonly bomItems: BOMItemsService,
@@ -170,6 +174,20 @@ export class CadUploadsService {
     if (error) throw new Error(`Could not read the upload: ${error.message}`);
     if (!data) throw new NotFoundException(`Upload ${id} not found`);
     return data as CadUploadRow;
+  }
+
+  /**
+   * The drawings found in an upload's pack, each with the part it is kept with or why it is with none (migration 1176). Read as
+   * the user, like the upload itself. They are an addition to an upload: when they cannot be read the upload is still answered,
+   * without them.
+   */
+  async drawings(id: string, token: string): Promise<CadUploadDrawingRow[]> {
+    const { data, error } = await this.database.getUserClient(token).from('cad_upload_drawings').select('*').eq('upload_id', id).order('path', { ascending: true });
+    if (error) {
+      this.logger.warn(`The drawings of upload ${id} could not be read: ${error.message}`);
+      return [];
+    }
+    return data as CadUploadDrawingRow[];
   }
 
   private async find(admin: ReturnType<DatabaseService['getPrivilegedClient']>, bomId: string, sha256: string): Promise<CadUploadRow | null> {

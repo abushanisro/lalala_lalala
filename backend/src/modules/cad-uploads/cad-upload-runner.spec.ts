@@ -1,8 +1,11 @@
-import { zip } from '../../common/archive/test-zip';
+import { createHash } from 'node:crypto';
+
+import { CadUploadRunner } from './cad-upload-runner';
+import { PackDrawingsService } from './pack-drawings.service';
+import { zip, type TestEntry } from '../../common/archive/test-zip';
 import * as heavyWork from '../../common/heavy-work/heavy-work';
 import { cadEngineHttp } from '../../common/resilience/engine-http';
 import * as telemetryMetrics from '../../telemetry/metrics';
-import { CadUploadRunner } from './cad-upload-runner';
 
 import type { AssemblyReport } from './assembly-report';
 import type { CadUploadRow } from './cad-upload.types';
@@ -30,7 +33,7 @@ const row = (over: Partial<CadUploadRow> = {}): CadUploadRow => ({
 });
 
 /** `expired` are the failed uploads the hourly sweep will find. */
-function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path: string }[] = [], heldExpired: CadUploadRow[] = []) {
+function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path: string }[] = [], heldExpired: CadUploadRow[] = [], drawingsOnRecord: Record<string, unknown>[] = []) {
   const updates: Record<string, unknown>[] = [];
   const removed: string[][] = [];
   let claims = 0;
@@ -41,13 +44,27 @@ function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path
   // The held uploads nobody approved (they are read whole, `select('*')`).
   const heldSweep: any = { eq: () => heldSweep, is: () => heldSweep, in: () => heldSweep, lt: () => heldSweep, limit: async () => ({ data: heldExpired, error: null }) };
   const deleted: string[] = [];
+  // cad_upload_drawings (migration 1176) as the drawings service reads and writes it: rows of an upload selected, deleted, inserted.
+  const drawingRows: Record<string, unknown>[] = [...drawingsOnRecord];
+  const drawingsTable = {
+    // Awaited as it is (every row of the upload), or after `order`.
+    select: () => ({ eq: (_c: string, id: string) => {
+      const found = { data: drawingRows.filter((r) => r.upload_id === id), error: null };
+      return { then: (resolve: (answer: typeof found) => unknown) => resolve(found), order: () => Promise.resolve(found) };
+    } }),
+    delete: () => ({ eq: (_c: string, id: string) => {
+      for (let i = drawingRows.length - 1; i >= 0; i--) if (drawingRows[i].upload_id === id) drawingRows.splice(i, 1);
+      return Promise.resolve({ error: null });
+    } }),
+    insert: (rows: Record<string, unknown>[]) => { drawingRows.push(...rows); return Promise.resolve({ error: null }); },
+  };
   const admin = {
     rpc: async (name: string) => {
       rpcNames.push(name);
       rpcCalls += 1;
       return { data: claimed && claims++ === 0 ? [claimed] : [], error: null };
     },
-    from: () => ({
+    from: (table: string) => (table === 'cad_upload_drawings' ? drawingsTable : {
       update: (patch: Record<string, unknown>) => ({ eq: async () => { updates.push(patch); return { error: null }; } }),
       select: (columns: string) => (columns === '*' ? heldSweep : sweep),
       delete: () => ({ eq: (_c: string, id: string) => ({ is: async () => { deleted.push(id); return { error: null }; } }) }),
@@ -55,7 +72,7 @@ function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path
   };
   const stored = new Map<string, string>();
   const objects = {
-    get: async (_bucket: string, path: string) => { downloads.push(path); return Buffer.from(STEP); },
+    get: async (_bucket: string, path: string): Promise<Buffer> => { downloads.push(path); return Buffer.from(STEP); },
     put: async (_bucket: string, path: string, bytes: Buffer) => { stored.set(path, bytes.toString()); },
     remove: async (_bucket: string, paths: string[]) => { removed.push(paths); },
   };
@@ -64,11 +81,20 @@ function setup(claimed: CadUploadRow | null, expired: { id: string; storage_path
     createForUpload: jest.fn(async () => ({ id: `item-${++next}` })),
     deleteItemsForUpload: jest.fn(async (_ids: string[]): Promise<string[]> => []),
     setFile3dPathForUpload: jest.fn(async () => undefined),
+    setFile2dPathForUpload: jest.fn((_id: string, _path: string, _parsed?: Record<string, unknown>) => Promise.resolve()),
   };
-  const files = { uploadFile: jest.fn(async () => ({ storagePath: 'bom/path.step' })), removeUnreferencedFiles: jest.fn(async (_paths: string[]) => 0) };
+  const files = {
+    // A model is stored under one name here; a drawing under its part and its own name, so a test can tell whose it is.
+    uploadFile: jest.fn(async (file: { originalname: string }, type: string, _user: string, _project: string, itemId: string) =>
+      ({ storagePath: type === '2d' ? `bom/${itemId}/2d/${file.originalname}` : 'bom/path.step' })),
+    removeUnreferencedFiles: jest.fn(async (_paths: string[]) => 0),
+  };
   const audit = { recordBestEffort: jest.fn(async () => undefined) };
-  const runner = new CadUploadRunner({ getPrivilegedClient: () => admin } as never, bomItems as never, files as never, audit as never, objects as never);
-  return { runner, updates, removed, bomItems, files, audit, rpcCalls: () => rpcCalls, rpcNames, downloads, stored, deleted };
+  const autoFill = { analyzeDrawing: jest.fn((_bytes: Buffer, _partNumber?: string) => Promise.resolve({ parserVersion: 'test', materialSpec: 'PC' })) };
+  const database = { getPrivilegedClient: () => admin };
+  const drawings = new PackDrawingsService(database as never, bomItems as never, files as never, autoFill as never, objects as never);
+  const runner = new CadUploadRunner(database as never, bomItems as never, files as never, audit as never, objects as never, drawings);
+  return { runner, updates, removed, bomItems, files, audit, autoFill, objects, drawingRows, rpcCalls: () => rpcCalls, rpcNames, downloads, stored, deleted };
 }
 
 /** What the engine really does: the report names each file as it arrived, so a fake that answers with plain names must follow suit. */
@@ -343,27 +369,26 @@ describe('CadUploadRunner', () => {
     engineAnswers(report());
     const { runner, updates } = setup(row({ file_name: 'pack.zip' }));
     (runner as any).objects.get = async () => zip([
-      { name: 'a/gear.step', data: STEP }, { name: 'a/Cover.SLDPRT', data: 'x' }, { name: 'a/drawing.pdf', data: 'x' },
+      { name: 'a/gear.step', data: STEP }, { name: 'a/Cover.SLDPRT', data: 'x' }, { name: 'a/quote.xlsx', data: 'x' },
     ]);
     await runner.tick();
     expect((last(updates) as { result: { skipped: unknown } }).result.skipped).toEqual([
       { path: 'a/Cover.SLDPRT', reason: 'a native CAD file (.sldprt), not read: export it as STEP (AP242) and upload that' },
-      { path: 'a/drawing.pdf', reason: 'not a STEP file' },
+      { path: 'a/quote.xlsx', reason: 'not a STEP file' },
     ]);
   });
 
   it('reads the STEP files of a pack that also holds a drawing far larger than one file may be: the drawing is not unpacked', async () => {
     engineAnswers(report());
-    const { runner, updates } = setup(row({ file_name: 'RFQ.zip' }));
+    const { runner, updates, drawingRows } = setup(row({ file_name: 'RFQ.zip' }));
     (runner as any).objects.get = async () => zip([
       { name: 'Frames/backframe.dxf', data: 'x', statedSize: 70 * 1024 * 1024 }, { name: 'Frames/gear.step', data: STEP }, { name: 'Frames/BACKFRAME.pdf', data: 'x' },
     ]);
     await runner.tick();
     expect(last(updates)).toMatchObject({ status: 'done' });
-    expect((last(updates) as { result: { skipped: unknown } }).result.skipped).toEqual([
-      { path: 'Frames/backframe.dxf', reason: 'not a STEP file' },
-      { path: 'Frames/BACKFRAME.pdf', reason: 'not a STEP file' },
-    ]);
+    expect((last(updates) as { result: { skipped: unknown } }).result.skipped).toEqual([{ path: 'Frames/backframe.dxf', reason: 'not a STEP file' }]);
+    // The PDF is a drawing, beside the only model of its folder: it goes with that part (below), and is not a file left out.
+    expect(drawingRows.map((r) => [r.path, r.paired_by, r.bom_item_id])).toEqual([['Frames/BACKFRAME.pdf', 'only_model', 'item-1']]);
   });
 
   it('leaves out, by name, a STEP file that expands past what one file may be, and reads the rest of the pack', async () => {
@@ -404,10 +429,10 @@ describe('CadUploadRunner', () => {
     it('converts the Parasolid files of a pack beside its other files', async () => {
       const calls = engineConverts(report());
       const { runner, updates } = setup(row({ file_name: 'pack.zip' }));
-      (runner as any).objects.get = async () => zip([{ name: 'a/gear.x_t', data: 'parasolid' }, { name: 'a/drawing.pdf', data: 'x' }]);
+      (runner as any).objects.get = async () => zip([{ name: 'a/gear.x_t', data: 'parasolid' }, { name: 'a/quote.xlsx', data: 'x' }]);
       await runner.tick();
       expect(calls.map((c) => c.route)).toEqual(['/convert/parasolid-to-step', '/analyze/assembly']);
-      expect(last(updates)).toMatchObject({ status: 'done', result: { skipped: [{ path: 'a/drawing.pdf', reason: 'not a STEP file' }], converted: [converted] } });
+      expect(last(updates)).toMatchObject({ status: 'done', result: { skipped: [{ path: 'a/quote.xlsx', reason: 'not a STEP file' }], converted: [converted] } });
     });
 
     it('leaves out, with the engine\'s own reason, a Parasolid file it did not convert, and reads the rest of the pack', async () => {
@@ -652,5 +677,178 @@ describe('CadUploadRunner: which item is which part', () => {
     const { runner, updates } = setup(row());
     await runner.tick();
     expect(last(updates)).toMatchObject({ status: 'done', result: { items: [{ id: 'item-1', definition: null }, { id: 'item-2', definition: '0:2' }, { id: 'item-3', definition: '0:3' }] } });
+  });
+});
+
+describe('CadUploadRunner: the drawings a pack holds beside its models (migration 1176)', () => {
+  const PDF = '%PDF-1.7 the gear drawing';
+  const WORK = `cad-uploads/org/aaaaaa-1/drawings/${createHash('sha256').update(PDF).digest('hex')}.pdf`;
+  const pack = (...more: TestEntry[]) => zip([{ name: 'Pack/gear.step', data: STEP }, { name: 'Pack/gear.pdf', data: PDF, deflate: true }, ...more]);
+  const packed = (over: Partial<CadUploadRow> = {}) => row({ file_name: 'pack.zip', storage_path: 'cad-uploads/org/h.zip', ...over });
+  /** The store as a test needs it: the pack under its own path, what was kept under its path, a part's STEP anywhere else. */
+  const holding = (made: ReturnType<typeof setup>, bytes: Buffer | null, kept: Partial<Record<string, string>> = {}) => {
+    made.objects.get = (_bucket: string, path: string) => {
+      if (!path.endsWith('.zip')) return Promise.resolve(Buffer.from(kept[path] ?? made.stored.get(path) ?? STEP));
+      return bytes ? Promise.resolve(bytes) : Promise.reject(new Error('the pack is not read a second time'));
+    };
+  };
+  const drawingsStored = (made: ReturnType<typeof setup>) =>
+    (made.files.uploadFile.mock.calls as unknown as [{ originalname: string; mimetype: string; buffer: Buffer }, string, string, string, string][])
+      .filter((call) => call[1] === '2d').map(([file, , , , itemId]) => [file.originalname, file.mimetype, file.buffer.toString(), itemId]);
+  const rows = (made: ReturnType<typeof setup>) => made.drawingRows.map((r) => [r.path, r.paired_by, r.paired_name, r.storage_path, r.bom_item_id, r.reason]);
+  /** The report with its files where a pack keeps them. */
+  const inPack = (data: AssemblyReport): AssemblyReport => JSON.parse(JSON.stringify(data).replace(/gear\.step/g, 'Pack/gear.step')) as AssemblyReport;
+
+  afterEach(() => {
+    delete process.env.CAD_CORE;
+  });
+
+  it('attaches the drawing of a part\'s name as its 2D file, parsed as one sent by hand is, and records what became of every drawing', async () => {
+    engineAnswers(report());
+    const made = setup(packed());
+    holding(made, pack({ name: 'Pack/notes.txt', data: 'hello' }, { name: 'Pack/scan 7.pdf', data: 'x' }, { name: 'Pack/locked.pdf', data: 'x', encrypted: true }));
+    await made.runner.tick();
+
+    expect(drawingsStored(made)).toEqual([['gear.pdf', 'application/pdf', PDF, 'item-1']]);
+    expect(made.bomItems.setFile2dPathForUpload.mock.calls).toEqual([['item-1', 'bom/item-1/2d/gear.pdf', { parserVersion: 'test', materialSpec: 'PC' }]]);
+    expect(made.autoFill.analyzeDrawing.mock.calls.map(([bytes]) => bytes.toString())).toEqual([PDF]);
+    expect(rows(made)).toEqual([
+      ['Pack/gear.pdf', 'same_name', 'gear', 'bom/item-1/2d/gear.pdf', 'item-1', null],
+      ['Pack/scan 7.pdf', null, null, null, null, 'gear.pdf is the drawing kept with gear: a part keeps one drawing'],
+      ['Pack/locked.pdf', null, null, null, null, 'it is encrypted, so it was not read'],
+    ]);
+    expect(made.drawingRows[0]).toMatchObject({ upload_id: 'aaaaaa-1', organization_id: 'org', sha256: createHash('sha256').update(PDF).digest('hex'), size_bytes: PDF.length, paired_file: 'Pack/gear.step', paired_definition: '0:1' });
+    // No drawing is listed as a file that was not read: each has its row. What is no drawing still is.
+    expect(last(made.updates)).toMatchObject({ status: 'done' });
+    expect((last(made.updates) as { result: { skipped: unknown } }).result.skipped).toEqual([{ path: 'Pack/notes.txt', reason: 'not a STEP file' }]);
+  });
+
+  it('gives an assembly file\'s drawing to its assembly, and a part\'s drawing to every line the part is on, stored once', async () => {
+    const twice: AssemblyReport = { ...report(), assembly: [{ definition: '0:1', name: 'Top', kind: 'assembly', quantity: 1, file: 'gear.step', children: [
+      { definition: '0:2', name: 'Box', kind: 'part', quantity: 1, file: 'gear.step', children: [] },
+      { definition: '0:9', name: 'Sub', kind: 'assembly', quantity: 1, file: 'gear.step', children: [{ definition: '0:2', name: 'Box', kind: 'part', quantity: 2, file: 'gear.step', children: [] }] },
+    ] }] };
+    engineAnswers(twice, partsZip());
+    const made = setup(packed());
+    holding(made, pack({ name: 'Pack/drawings/Box drawing rev B.png', data: 'png' }));
+    await made.runner.tick();
+
+    expect(drawingsStored(made)).toEqual([['gear.pdf', 'application/pdf', PDF, 'item-1'], ['Box drawing rev B.png', 'image/png', 'png', 'item-2']]);
+    expect(made.bomItems.setFile2dPathForUpload.mock.calls).toEqual([
+      ['item-1', 'bom/item-1/2d/gear.pdf', { parserVersion: 'test', materialSpec: 'PC' }],
+      ['item-2', 'bom/item-2/2d/Box drawing rev B.png', undefined],
+      ['item-4', 'bom/item-2/2d/Box drawing rev B.png', undefined],
+    ]);
+    expect(made.autoFill.analyzeDrawing).toHaveBeenCalledTimes(1);      // the PDF; a picture is not given to the PDF parser
+    expect(rows(made)).toEqual([
+      ['Pack/drawings/Box drawing rev B.png', 'name_words', 'Box', 'bom/item-2/2d/Box drawing rev B.png', 'item-2', null],
+      ['Pack/gear.pdf', 'same_name', 'Top', 'bom/item-1/2d/gear.pdf', 'item-1', null],
+    ]);
+  });
+
+  it('keeps a held upload\'s drawings with it until it is approved, then attaches them from what was kept, without reading the pack again', async () => {
+    engineAnswers(report());
+    const held = setup(packed({ held: true, bom_id: null, project_id: null }));
+    holding(held, pack());
+    await held.runner.tick();
+    expect(held.files.uploadFile).not.toHaveBeenCalled();
+    expect(held.stored.get(WORK)).toBe(PDF);
+    expect(rows(held)).toEqual([['Pack/gear.pdf', 'same_name', 'gear', WORK, null, null]]);
+    expect(last(held.updates)).toMatchObject({ status: 'analysed', result: { skipped: [] } });
+
+    process.env.CAD_CORE = 'rust';      // only the second half runs: the parts of an approved upload are created
+    const approved = setup(packed({ held: true, approved_at: 'now', status: 'materializing', materialize_attempts: 1, result: { report: inPack(report()), skipped: [] } }), [], [], held.drawingRows);
+    holding(approved, null, { [WORK]: PDF });
+    await approved.runner.tick();
+    expect(last(approved.updates)).toMatchObject({ status: 'done' });
+    expect(drawingsStored(approved)).toEqual([['gear.pdf', 'application/pdf', PDF, 'item-1']]);
+    expect(rows(approved)).toEqual([['Pack/gear.pdf', 'same_name', 'gear', 'bom/item-1/2d/gear.pdf', 'item-1', null]]);
+    expect(approved.removed).toContainEqual([WORK]);
+  });
+
+  it('reads the drawings from the pack itself when the upload\'s reading recorded none (the Rust core read it)', async () => {
+    process.env.CAD_CORE = 'rust';
+    const made = setup(packed({ status: 'materializing', materialize_attempts: 1, result: {
+      report: inPack(report()), skipped: [{ path: 'Pack/gear.pdf', reason: 'not a STEP file' }, { path: 'Pack/notes.txt', reason: 'not a STEP file' }],
+    } }));
+    holding(made, pack({ name: 'Pack/notes.txt', data: 'hello' }));
+    await made.runner.tick();
+    expect(drawingsStored(made)).toEqual([['gear.pdf', 'application/pdf', PDF, 'item-1']]);
+    expect(rows(made)).toEqual([['Pack/gear.pdf', 'same_name', 'gear', 'bom/item-1/2d/gear.pdf', 'item-1', null]]);
+    expect((last(made.updates) as { result: { skipped: unknown } }).result.skipped).toEqual([{ path: 'Pack/notes.txt', reason: 'not a STEP file' }]);
+  });
+
+  it("keeps an assembly file's drawing with the part the file is mostly made of as well, and a part's own drawing before it", async () => {
+    // A cover of 32,500 mm3 with twelve inserts of 60 mm3: the file's drawing is the cover's too.
+    const cover = (): AssemblyReport => ({
+      ...report(),
+      parts: [
+        { id: '0:2', name: 'Box', file: 'gear.step', quantity_total: 1, volume_mm3: 32_500, surface_area_mm2: 9000, bounding_box: { length: 120, width: 90, height: 30, diagonal: 153 } },
+        { id: '0:3', name: 'Cyl', file: 'gear.step', quantity_total: 12, volume_mm3: 60, surface_area_mm2: 90, bounding_box: { length: 5, width: 4, height: 4, diagonal: 8 } },
+      ],
+      assembly: [{ definition: '0:1', name: 'Top', kind: 'assembly', quantity: 1, file: 'gear.step', children: [
+        { definition: '0:2', name: 'Box', kind: 'part', quantity: 1, file: 'gear.step', children: [] },
+        { definition: '0:3', name: 'Cyl', kind: 'part', quantity: 12, file: 'gear.step', children: [] },
+      ] }],
+    });
+    engineAnswers(cover(), partsZip());
+    const made = setup(packed());
+    holding(made, pack());
+    await made.runner.tick();
+    expect(drawingsStored(made)).toEqual([['gear.pdf', 'application/pdf', PDF, 'item-1']]);          // stored once
+    expect(made.bomItems.setFile2dPathForUpload.mock.calls.map(([id, path]) => [id, path])).toEqual([['item-1', 'bom/item-1/2d/gear.pdf'], ['item-2', 'bom/item-1/2d/gear.pdf']]);
+    expect(made.drawingRows[0]).toMatchObject({ paired_by: 'same_name', paired_name: 'Top', paired_file: 'Pack/gear.step', paired_definition: '0:2', bom_item_id: 'item-1' });
+
+    // The cover has a drawing of its own in the pack: that one is the cover's, and the file's drawing stays with the assembly.
+    engineAnswers(cover(), partsZip());
+    const own = setup(packed());
+    holding(own, pack({ name: 'Pack/Box.png', data: 'png' }));
+    await own.runner.tick();
+    expect(own.bomItems.setFile2dPathForUpload.mock.calls.map(([id, path]) => [id, path])).toEqual([['item-1', 'bom/item-1/2d/gear.pdf'], ['item-2', 'bom/item-2/2d/Box.png']]);
+  });
+
+  it('never fails an import over a drawing: one that cannot be stored is said on its row, one the parser cannot read is still attached', async () => {
+    engineAnswers(report());
+    const unstored = setup(packed());
+    holding(unstored, pack());
+    unstored.files.uploadFile.mockImplementation((_file, type) => (type === '2d' ? Promise.reject(new Error('the store is away')) : Promise.resolve({ storagePath: 'bom/path.step' })));
+    await unstored.runner.tick();
+    expect(last(unstored.updates)).toMatchObject({ status: 'done', result: { items: [{ id: 'item-1' }] } });
+    expect(unstored.bomItems.setFile2dPathForUpload).not.toHaveBeenCalled();
+    expect(rows(unstored)).toEqual([['Pack/gear.pdf', 'same_name', 'gear', null, null, 'its copy could not be kept with the part']]);
+
+    const unparsed = setup(packed());
+    holding(unparsed, pack());
+    unparsed.autoFill.analyzeDrawing.mockRejectedValue(new Error('the parser is away'));
+    await unparsed.runner.tick();
+    expect(last(unparsed.updates)).toMatchObject({ status: 'done' });
+    expect(unparsed.bomItems.setFile2dPathForUpload.mock.calls).toEqual([['item-1', 'bom/item-1/2d/gear.pdf', undefined]]);
+    expect(rows(unparsed)).toEqual([['Pack/gear.pdf', 'same_name', 'gear', 'bom/item-1/2d/gear.pdf', 'item-1', null]]);
+  });
+
+  it('forgets what an earlier reading recorded when the pack is read again, and what a held upload kept when it is swept', async () => {
+    const earlier = { upload_id: 'aaaaaa-1', path: 'Pack/old.pdf', paired_by: 'same_name', storage_path: 'cad-uploads/org/aaaaaa-1/drawings/old.pdf' };
+    engineAnswers(report());
+    const again = setup(packed(), [], [], [earlier, { upload_id: 'another', path: 'x.pdf', reason: 'kept' }]);
+    holding(again, pack());
+    await again.runner.tick();
+    expect(again.removed).toContainEqual(['cad-uploads/org/aaaaaa-1/drawings/old.pdf']);
+    expect(again.drawingRows.map((r) => [r.upload_id, r.path])).toEqual([['another', 'x.pdf'], ['aaaaaa-1', 'Pack/gear.pdf']]);
+
+    const waiting = row({ id: 'held-1', held: true, bom_id: null, status: 'analysed', file_name: 'pack.zip', storage_path: 'cad-uploads/org/h.zip', result: { report: report(), skipped: [] } });
+    const swept = setup(null, [], [waiting], [{ upload_id: 'held-1', path: 'Pack/gear.pdf', paired_by: 'same_name', storage_path: 'cad-uploads/org/held-1/drawings/kept.pdf' }]);
+    await swept.runner.tick();
+    expect(swept.removed).toContainEqual(['cad-uploads/org/held-1/drawings/kept.pdf']);
+    expect(swept.drawingRows).toEqual([]);
+    expect(swept.deleted).toEqual(['held-1']);
+  });
+
+  it('looks for no drawing in an upload that is one model file', async () => {
+    engineAnswers(report());
+    const made = setup(row());
+    await made.runner.tick();
+    expect(last(made.updates)).toMatchObject({ status: 'done' });
+    expect(made.drawingRows).toEqual([]);
+    expect(made.bomItems.setFile2dPathForUpload).not.toHaveBeenCalled();
   });
 });

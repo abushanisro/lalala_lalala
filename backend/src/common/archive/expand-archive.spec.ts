@@ -1,4 +1,6 @@
-import { archiveRootName, emptyArchiveMessage, expandArchive as expand, isPackedArchiveName, isZipName, NESTED_ARCHIVE_REASON, type ArchiveLimits } from './expand-archive';
+import {
+  archiveRootName, emptyArchiveMessage, expandArchive as expand, isPackedArchiveName, isZipName, NESTED_ARCHIVE_REASON, pickFromArchive, type ArchiveLimits, type PickLimits,
+} from './expand-archive';
 import { zip } from './test-zip';
 
 const LIMITS: ArchiveLimits = { maxEntries: 5000, maxEntryBytes: 25 * 1024 * 1024, maxTotalBytes: 1024 * 1024 * 1024 };
@@ -149,5 +151,75 @@ describe('expandArchive limits are the caller\'s', () => {
   it('refuses more entries than the caller allows', () => {
     const bytes = zip([{ name: 'a.txt', data: 'x' }, { name: 'b.txt', data: 'y' }]);
     expect(expandArchive('p.zip', bytes, { ...LIMITS, maxEntries: 1 })).toMatchObject({ ok: false, code: 'archive_unreadable' });
+  });
+});
+
+describe('pickFromArchive', () => {
+  const MB = 1024 * 1024;
+  const PICK: PickLimits = { suffixes: ['.pdf', '.png'], maxEntries: 100, maxFiles: 10, maxFileBytes: 4 * MB, maxTotalBytes: 6 * MB };
+  const pick = (bytes: Buffer, limits: Partial<PickLimits> = {}) => {
+    const result = pickFromArchive(bytes, { ...PICK, ...limits });
+    if (!result.ok) throw new Error(result.message);
+    return result;
+  };
+
+  it('picks the entries of the kinds asked for, by the path the archive stores, and leaves the rest packed', () => {
+    const result = pick(zip([
+      { name: 'Pack/Cover/', data: '' },
+      { name: 'Pack/Cover/cover.STEP', data: 'ISO-10303-21;' },
+      { name: 'Pack/Cover/cover.PDF', data: '%PDF-1.7 cover', deflate: true },
+      { name: 'Pack/photo.png', data: 'png bytes' },
+      { name: 'Pack/notes.txt', data: 'hello' },
+    ]));
+    expect(result.picked.map((e) => [e.path, e.name, e.bytes.toString('utf8')])).toEqual([
+      ['Pack/photo.png', 'photo.png', 'png bytes'],
+      ['Pack/Cover/cover.PDF', 'cover.PDF', '%PDF-1.7 cover'],
+    ]);
+    expect(result.left).toEqual([]);
+  });
+
+  it('never unpacks an entry of another kind, whatever it would expand to', () => {
+    // A model declared at 3 GB beside a drawing: the pick reads the drawing and does not hold the model against anything.
+    const result = pick(zip([{ name: 'huge.step', data: 'x', statedSize: 3 * 1024 * MB }, { name: 'a.pdf', data: '%PDF a' }]));
+    expect(result.picked.map((e) => e.path)).toEqual(['a.pdf']);
+  });
+
+  it('leaves out one entry it cannot read, with the reason, and picks the others', () => {
+    const result = pick(zip([
+      { name: 'locked.pdf', data: 'secret', encrypted: true },
+      { name: 'odd.pdf', data: 'lzma', method: 14 },
+      { name: 'empty.pdf', data: '' },
+      { name: 'lying.pdf', data: 'four', deflate: true, statedSize: 400 },
+      { name: 'good.pdf', data: '%PDF good' },
+    ]));
+    expect(result.picked.map((e) => e.path)).toEqual(['good.pdf']);
+    expect(Object.fromEntries(result.left.map((l) => [l.path, l.why]))).toEqual({ 'locked.pdf': 'encrypted', 'odd.pdf': 'method', 'empty.pdf': 'empty', 'lying.pdf': 'damaged' });
+  });
+
+  it('takes the smallest first, so one large file does not use the room of the small ones', () => {
+    const bytes = zip([
+      { name: 'big.pdf', data: Buffer.alloc(3 * MB, 1) },
+      { name: 'b.pdf', data: Buffer.alloc(2 * MB, 2) },
+      { name: 'a.pdf', data: Buffer.alloc(2 * MB, 3) },
+      { name: 'giant.pdf', data: Buffer.alloc(5 * MB, 4) },
+    ]);
+    const result = pick(bytes);
+    expect(result.picked.map((e) => e.path)).toEqual(['a.pdf', 'b.pdf']);                       // 4 MB of the 6 MB all may be
+    expect(Object.fromEntries(result.left.map((l) => [l.path, l.why]))).toEqual({ 'big.pdf': 'total', 'giant.pdf': 'size' });
+    expect(pick(bytes, { maxFiles: 1 }).left.map((l) => [l.path, l.why])).toEqual([['b.pdf', 'count'], ['big.pdf', 'count'], ['giant.pdf', 'size']]);
+  });
+
+  it('passes by what the archiving tool wrote about the files', () => {
+    const result = pick(zip([{ name: '__MACOSX/._cover.pdf', data: 'fork' }, { name: 'Pack/._cover.pdf', data: 'fork' }, { name: 'Pack/cover.pdf', data: '%PDF' }]));
+    expect(result.picked.map((e) => e.path)).toEqual(['Pack/cover.pdf']);
+    expect(result.left).toEqual([]);
+  });
+
+  it('answers an archive whose directory cannot be trusted with why, and picks nothing', () => {
+    expect(pickFromArchive(Buffer.from('not a zip at all, just some bytes'), PICK)).toEqual({ ok: false, message: 'Archive has no central directory.' });
+    // Two records pointing at one stream: the sizes they declare cannot both be true.
+    const shared = pickFromArchive(zip([{ name: 'a.pdf', data: '%PDF' }, { name: 'b.pdf', sharesWith: 0 }]), PICK);
+    expect(shared).toEqual({ ok: false, message: 'Archive entries share or overlap their data.' });
+    expect(pickFromArchive(zip([{ name: '../a.pdf', data: '%PDF' }]), PICK).ok).toBe(false);
   });
 });
