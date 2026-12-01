@@ -22,7 +22,7 @@ export interface MoldabilityMaterial {
   materialType?: string | null;
 }
 
-export type MoldabilityKind = 'metal' | 'additive_feedstock' | 'not_molding_feedstock' | 'no_injection_data';
+export type MoldabilityKind = 'metal' | 'additive_feedstock' | 'casting_resin' | 'not_molding_feedstock' | 'no_injection_data';
 
 /** The metal material types of the catalog (raw_materials.material_type): Aluminum, Steel, Stainless Steel, Copper, Brass, Gray Iron, Inconel, ... */
 const METAL_TYPE = /\b(alumin(i)?um|steel|iron|copper|brass|bronze|magnesium|zinc|titanium|inconel|nickel|cobalt|lead|tin|tungsten|manganese|super alloys?)\b/i;
@@ -49,6 +49,23 @@ const ADDITIVE_FORM = new RegExp(`\\((?:SLA|SLS|DLP|MJP|PolyJet|FDM|FFF)\\)|phot
  * The picker's database filter is built from the same list (moldingFeedstockFilter), so the two cannot disagree.
  */
 export const MOLDING_FEEDSTOCK_WORDS = ['granule', 'pellet', 'compound', 'prepreg'] as const;
+
+/**
+ * The stock form of a polyurethane casting resin for vacuum casting (migration 1177 stages them): a liquid of two components, cast in a
+ * silicone mould. It holds none of the additive words, so such a resin is never taken for 3D-printing feedstock; and it is not molding
+ * feedstock either, so the injection picker does not offer it.
+ */
+export const CASTING_RESIN_FORM = 'vacuum casting';
+
+/** Whether a material is a casting resin for vacuum casting, by the form it is supplied in. */
+export function isCastingResin(stockForm: string | null | undefined): boolean {
+  return (stockForm ?? '').toLowerCase().includes(CASTING_RESIN_FORM);
+}
+
+/** The PostgREST filter that keeps the casting resins: what a material picker offers for vacuum casting, and for nothing else. */
+export function castingResinFilter(): string {
+  return `stock_form.ilike.*${CASTING_RESIN_FORM}*`;
+}
 
 export function isAdditiveFeedstock(stockForm: string | null, matlState: string | null): boolean {
   return ADDITIVE_FORM.test(stockForm ?? '') || /photopolymer|powder/i.test(matlState ?? '');
@@ -89,6 +106,13 @@ export function injectionMoldabilityGap(m: MoldabilityMaterial, isLsr = false): 
     return {
       kind: 'additive_feedstock',
       reason: `${label} is 3D-printing feedstock (${form}), not an injection-molding material: it has no injection pressure, flow length, melt or mold temperature on file. Choose an injection-molding grade in Material Grade.`,
+      missing: [],
+    };
+  }
+  if (isCastingResin(m.stockForm)) {
+    return {
+      kind: 'casting_resin',
+      reason: `${label} is a casting resin for vacuum casting (${form}): it is poured into a silicone mould, not injected. Choose an injection-molding grade in Material Grade, or cost the part as a vacuum casting.`,
       missing: [],
     };
   }
