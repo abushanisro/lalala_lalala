@@ -27,6 +27,15 @@ interface MemoryDomain {
 
 export const MEMORY_DOMAINS: readonly MemoryDomain[] = MANIFEST.domains as MemoryDomain[];
 
+/**
+ * Reference data that is no memory/ folder: researched from published sources and staged with its source on every row (vacuum casting,
+ * migrations 1179 and 1181). Listed on its own and kept out of Machining, like the memory folders, so its variables never show as
+ * Machining's and a calculator input's eye opens them by this key.
+ */
+export const RESEARCHED_DOMAINS: readonly { key: string; label: string; sourceVersion: string }[] = [
+  { key: 'vacuum_casting', label: 'Vacuum Casting', sourceVersion: '2026-VacuumCasting' },
+];
+
 type DomainConfig = {
   label: string;
   table: 'sm_reference_data' | 'im_reference_data' | 'machining_reference_data';
@@ -40,9 +49,9 @@ export const REFERENCE_DOMAINS: Readonly<Record<string, DomainConfig>> = {
     label: 'Machining',
     table: 'machining_reference_data',
     versions: null,
-    excludeVersions: MEMORY_DOMAINS.map((d) => d.sourceVersion),
+    excludeVersions: [...MEMORY_DOMAINS, ...RESEARCHED_DOMAINS].map((d) => d.sourceVersion),
   },
-  ...Object.fromEntries(MEMORY_DOMAINS.map((d) => [d.key, {
+  ...Object.fromEntries([...MEMORY_DOMAINS, ...RESEARCHED_DOMAINS].map((d) => [d.key, {
     label: d.label, table: 'machining_reference_data' as const, versions: [d.sourceVersion], excludeVersions: null,
   }])),
 };

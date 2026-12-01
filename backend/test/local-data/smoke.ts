@@ -195,6 +195,24 @@ async function main(): Promise<void> {
     must(at('India')?.machine_name === 'XRF-0000-0001P' && Number(at('India')?.mhr_usd_per_hour) === 0.9752 && Number(at('India')?.usd_lhr_total) === 1.0235, `India ${JSON.stringify(at('India'))}`);
     must(Number(at('USA')?.mhr_usd_per_hour) === 15.2794 && Number(at('USA')?.usd_lhr_total) === 43.21, `USA ${JSON.stringify(at('USA'))}`);
   });
+  await check('migration 1181 seeded the vacuum casting machine, oven and bench in USA and India at their built rates and staged the 12 estimates, and 1182 bound the four operations', async () => {
+    const rows = await (await api('/mhr_records?machine_class=like.vacuum_casting_*&select=location,machine_class,mhr_usd_per_hour,usd_labor_rate_per_hr,operators,specs', minter.forService())).json() as
+      { location: string; machine_class: string; mhr_usd_per_hour: number | string; usd_labor_rate_per_hr: number | string; operators: number | string; specs: Record<string, unknown> }[];
+    const rate = (loc: string, cls: string) => Number(rows.find((r) => r.location === loc && r.machine_class === cls)?.mhr_usd_per_hour);
+    must(rows.length === 6, `rows ${JSON.stringify(rows.map((r) => [r.location, r.machine_class]))}`);
+    // The machine's price is 4,50,000 INR at the stub's USD -> INR budget rate (93.93): 4,790.80 USD, in both locations.
+    must(rate('USA', 'vacuum_casting_machine') === 14.4169 && rate('India', 'vacuum_casting_machine') === 1.3011, `machine ${rate('USA', 'vacuum_casting_machine')} / ${rate('India', 'vacuum_casting_machine')}`);
+    must(rate('USA', 'vacuum_casting_oven') === 14.3191 && rate('India', 'vacuum_casting_oven') === 0.923, `oven ${rate('USA', 'vacuum_casting_oven')} / ${rate('India', 'vacuum_casting_oven')}`);
+    must(rate('USA', 'vacuum_casting_bench') === 14.32 && rate('India', 'vacuum_casting_bench') === 1.1, `bench ${rate('USA', 'vacuum_casting_bench')} / ${rate('India', 'vacuum_casting_bench')}`);
+    // Only the USA machine's price is an estimate, and its record says so.
+    must(rows.filter((r) => r.specs?.price_basis === 'estimate').map((r) => `${r.location} ${r.machine_class}`).join() === 'USA vacuum_casting_machine', 'the one estimated price');
+    const staged = await (await api('/machining_reference_data?source_version=eq.2026-VacuumCasting&category=eq.variable&select=key,value,raw', minter.forService())).json() as { key: string; value: string | null; raw: Record<string, unknown> }[];
+    const estimates = staged.filter((r) => r.raw?.basis === 'estimate');
+    must(estimates.length === 12 && estimates.every((r) => Number(r.value) > 0 && String(r.raw.howReached ?? '') !== ''), `estimates ${JSON.stringify(estimates.map((r) => r.key))}`);
+    const catalog = await (await api('/process_calculator_mappings?process_group=eq.Plastic%20Molding&process_route=eq.Vacuum%20Casting&select=operation,calculator_name,machine_class,is_active', minter.forService())).json() as
+      { operation: string; calculator_name: string | null; machine_class: string | null; is_active: boolean }[];
+    must(catalog.length === 4 && catalog.every((r) => r.is_active && r.machine_class?.startsWith('vacuum_casting_') && r.calculator_name?.startsWith('Vacuum Casting - ')), `catalog ${JSON.stringify(catalog)}`);
+  });
   await check("migration 1121 lets a signed-in user read the consumable prices (a waterjet's garnet), and not write them", async () => {
     const bob = minter.forUser('22222222-2222-4222-8222-222222222222');
     const rows = await (await api('/consumable_prices?consumable_type=eq.garnet_abrasive&select=location,price_per_unit', bob)).json() as { location: string; price_per_unit: number | string }[];

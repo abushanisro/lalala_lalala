@@ -700,6 +700,8 @@ export class BomItemCostingService {
       } : {}),
       ...(dto.insertMolding ? { insertMolding: { ...dto.insertMolding, options: convertRouteOptions(dto.insertMolding.options, conv) } } : {}),
       ...(dto.multiShot ? { multiShot: { ...dto.multiShot, options: convertRouteOptions(dto.multiShot.options, conv) } } : {}),
+      // A vacuum casting's cost a part with its tooling: in the factory currency like the total, converted with it (its tooling stays in USD).
+      ...(dto.vacuumCasting ? { vacuumCasting: { ...dto.vacuumCasting, costPerPartWithTooling: dto.vacuumCasting.costPerPartWithTooling != null ? conv(dto.vacuumCasting.costPerPartWithTooling) : null } } : {}),
       ...(dto.assembly ? {
         assembly: {
           ...dto.assembly,
@@ -750,6 +752,7 @@ export class BomItemCostingService {
         totalProcessCost: conv(route.totalProcessCost),
         totalCost: route.totalCost != null ? conv(route.totalCost) : route.totalCost,
         ...(route.costPerPartWithTooling != null ? { costPerPartWithTooling: conv(route.costPerPartWithTooling) } : {}),
+        ...(route.vacuumCasting ? { vacuumCasting: { ...route.vacuumCasting, costPerPartWithTooling: route.vacuumCasting.costPerPartWithTooling != null ? conv(route.vacuumCasting.costPerPartWithTooling) : null } } : {}),
       })),
       currency,
       currencySymbol,
