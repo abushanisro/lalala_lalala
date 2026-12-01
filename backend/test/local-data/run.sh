@@ -175,6 +175,14 @@ INSERT INTO public.exchange_rates (from_currency, to_currency, rate, rate_type, 
 -- a material of each group migration 855 fills: migrations 1104 and 1107 link Rapid Prototyping and Roto & Blow Molding to their own group
 -- and fail when the group holds no material
 INSERT INTO public.raw_materials (name, material_group) VALUES ('Accura 60', 'Rapid Prototyping'), ('HDPE, Blow Molding', 'Roto & Blow Molding');
+-- a plastic material's own columns as the real database has them (migrations 069 on, 619, 897) and the properties table (855): migration 1179
+-- stages the six vacuum casting resins with their figures, prices and flags, and fails unless every one is there with them
+ALTER TABLE public.raw_materials ADD COLUMN organization_id uuid, ADD COLUMN material_class text, ADD COLUMN material_type varchar(255),
+  ADD COLUMN stock_form varchar(100), ADD COLUMN matl_state varchar(100), ADD COLUMN mold_temp_c numeric, ADD COLUMN cure_time_min numeric,
+  ADD COLUMN currency varchar(10), ADD COLUMN purchase_uom varchar(20), ADD COLUMN price_source varchar(120), ADD COLUMN price_version varchar(20),
+  ADD COLUMN country_code char(2), ADD COLUMN description text, ADD COLUMN data_source text;
+CREATE TABLE public.raw_material_properties (raw_material_id uuid NOT NULL REFERENCES public.raw_materials(id) ON DELETE CASCADE, property_key text NOT NULL,
+  value_num numeric, value_text text, unit text, source_version varchar(20), PRIMARY KEY (raw_material_id, property_key));
 -- the machine table (00_stubs.sql has it), plus the columns migration 981 reads and writes: a Black Oxide machine with no labor rate, and two machines of its wage grade that agree on one
 -- machine_name (migration 130) and updated_at as the real database has them: migration 1043 matches each turning machine by class and name
 ALTER TABLE public.mhr_records ADD COLUMN machine_class varchar(100), ADD COLUMN usd_labor_rate_per_hr numeric, ADD COLUMN usd_lhr_total numeric,

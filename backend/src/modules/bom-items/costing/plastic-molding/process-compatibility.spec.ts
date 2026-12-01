@@ -8,8 +8,8 @@ const abs = parseProcessCompatibility([
 ]);
 
 describe('process compatibility', () => {
-  it('reads the three flags and ignores other properties', () => {
-    expect(abs).toEqual({ injection_or_foam: true, reaction_injection: false, compression: false });
+  it('reads the flags and ignores other properties: a thermoplastic of the reference export has none for vacuum casting', () => {
+    expect(abs).toEqual({ injection_or_foam: true, reaction_injection: false, compression: false, vacuum_casting: null });
   });
 
   it('offers only the process the material is flagged for', () => {
@@ -20,7 +20,7 @@ describe('process compatibility', () => {
 
   it('does not assume a material with no flags is compatible', () => {
     const none = parseProcessCompatibility([]);
-    expect(none).toEqual({ injection_or_foam: null, reaction_injection: null, compression: null });
+    expect(none).toEqual({ injection_or_foam: null, reaction_injection: null, compression: null, vacuum_casting: null });
     expect(processCompatibilityGap(none, 'compression', 'Legacy grade')).toMatch(/No process-compatibility data is on file/);
   });
 });
