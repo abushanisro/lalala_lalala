@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from shared.built_solid import count as _count, measure as _measure
 from shared.error_reporting import report_failure
 
 logger = logging.getLogger(__name__)
@@ -81,49 +82,6 @@ class Conversion:
     """What a conversion made: the STEP file, and the report kept with the part."""
     step_path: str
     report: dict[str, Any] = field(default_factory=dict)
-
-
-def _count(shape, kind) -> int:
-    from OCC.Core.TopExp import TopExp_Explorer
-    n, explorer = 0, TopExp_Explorer(shape, kind)
-    while explorer.More():
-        n += 1
-        explorer.Next()
-    return n
-
-
-def _measure(shape) -> dict[str, Any]:
-    """What the kernel says of a built shape: whether it is a valid closed solid, and its size."""
-    from OCC.Core.Bnd import Bnd_Box
-    from OCC.Core.BRepBndLib import brepbndlib
-    from OCC.Core.BRepCheck import BRepCheck_Analyzer
-    from OCC.Core.BRepGProp import brepgprop
-    from OCC.Core.GProp import GProp_GProps
-    from OCC.Core.ShapeAnalysis import ShapeAnalysis_FreeBounds, ShapeAnalysis_ShapeTolerance
-    from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID, TopAbs_VERTEX, TopAbs_WIRE
-
-    # The kernel's plain integration is poor on faces bounded by long curves of many pieces (a free-form part): the volume and
-    # the area reported are the adaptive ones.
-    volume, area, plain = GProp_GProps(), GProp_GProps(), GProp_GProps()
-    brepgprop.VolumeProperties(shape, volume, 1.0e-6)
-    brepgprop.SurfaceProperties(shape, area, 1.0e-6)
-    brepgprop.VolumeProperties(shape, plain)
-    box = Bnd_Box()
-    brepbndlib.AddOptimal(shape, box, False, False)
-    x0, y0, z0, x1, y1, z1 = box.Get()
-    free = ShapeAnalysis_FreeBounds(shape, 1.0e-3, False, False)
-    tolerance = ShapeAnalysis_ShapeTolerance()
-    return {
-        "valid": bool(BRepCheck_Analyzer(shape).IsValid()),
-        "solids": _count(shape, TopAbs_SOLID),
-        "faces": _count(shape, TopAbs_FACE),
-        "open_boundaries": _count(free.GetClosedWires(), TopAbs_WIRE) + _count(free.GetOpenWires(), TopAbs_WIRE),
-        "max_tolerance_mm": max(tolerance.Tolerance(shape, 1, TopAbs_VERTEX), tolerance.Tolerance(shape, 1, TopAbs_EDGE), tolerance.Tolerance(shape, 1, TopAbs_FACE)),
-        "volume_mm3": volume.Mass(),
-        "plain_volume_mm3": plain.Mass(),
-        "area_mm2": area.Mass(),
-        "box_mm": [x1 - x0, y1 - y0, z1 - z0],
-    }
 
 
 def body_faces(brep, body) -> list[int]:
