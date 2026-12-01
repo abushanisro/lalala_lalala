@@ -96,6 +96,8 @@ export function convertedLine(made: ConvertedFile): string {
 export interface UploadSummary {
   items: number;
   distinctParts: number;
+  /** How many of the pack's drawings are kept with their parts. */
+  drawings: number;
   /** Things the user should know about a done upload, most important first. */
   warnings: string[];
 }
@@ -109,10 +111,18 @@ export function summarize(upload: CadUpload): UploadSummary {
   }
   for (const skipped of upload.result?.skipped ?? []) warnings.push(`${skipped.path} was skipped (${skipped.reason}).`);
   for (const made of upload.result?.converted ?? []) warnings.push(convertedLine(made));
+  for (const drawing of upload.drawings ?? []) if (!drawing.attached) warnings.push(`${drawing.path} was not kept with a part (${drawing.reason ?? 'no part of the pack shares its name'}).`);
   for (const part of upload.result?.withoutModel ?? []) warnings.push(part.reason);
   const invalid = (report?.problems ?? []).filter((p) => p.code === 'invalid_geometry').length;
   if (invalid > 0) warnings.push(`${invalid} part${invalid > 1 ? 's have' : ' has'} geometry the CAD engine flags as invalid.`);
-  return { items: upload.createdItemIds.length, distinctParts: report?.parts.length ?? 0, warnings };
+  return { items: upload.createdItemIds.length, distinctParts: report?.parts.length ?? 0, drawings: (upload.drawings ?? []).filter((drawing) => drawing.attached).length, warnings };
+}
+
+/** What a done upload made, in one line: "5 BOM items created from 5 distinct parts · 2 drawings kept with their parts". */
+export function madeLine(summary: UploadSummary): string {
+  const made = `${summary.items} BOM items created from ${summary.distinctParts} distinct parts`;
+  if (summary.drawings === 0) return made;
+  return `${made} · ${summary.drawings === 1 ? '1 drawing kept with its part' : `${summary.drawings} drawings kept with their parts`}`;
 }
 
 export interface TreeRow {

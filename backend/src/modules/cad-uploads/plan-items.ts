@@ -12,6 +12,8 @@ export interface PlannedItem {
   partNumber: string;
   /** The uploaded file that is exactly this part (a single-part STEP), to attach as its 3D file; null for parts inside an assembly file. */
   ownFile: string | null;
+  /** The uploaded file this line was read from, by its path in the pack; '' for the pack's own assembly and for a folder. */
+  file: string;
   /** The part's definition id (what /assembly/parts exports); null for assemblies. */
   definition: string | null;
   /** What the engine measured for a part (mm, mm², mm³; bounding box sorted longest first); absent when it could not. */
@@ -90,6 +92,7 @@ export function planItems(report: AssemblyReport, uploadTag: string): PlannedIte
       quantity: node.quantity,
       partNumber: `${slug(name)}-${uploadTag}-${items.length + 1}`,
       ownFile,
+      file: node.file,
       definition: node.kind === 'part' ? node.definition : null,
       measured: node.kind === 'part' ? measured(partById.get(node.definition)) : null,
     });

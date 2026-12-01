@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, Box, CheckCircle2, ChevronDown, ChevronRight, Layers, Loader2, RefreshCw, UploadCloud, X, XCircle } from '@/components/ui/icons';
 import { useCadUpload, useStartCadUpload } from '@/lib/api/hooks/useCadUploads';
-import { describeFailure, isReadUpload, rejectedFileMessage, summarize, UPLOAD_CARD_ACCEPT, visibleRows } from '@/lib/cad-uploads/upload-view';
+import { describeFailure, isReadUpload, madeLine, rejectedFileMessage, summarize, UPLOAD_CARD_ACCEPT, visibleRows } from '@/lib/cad-uploads/upload-view';
 import { cn } from '@/lib/utils';
 
 // The one upload limit (MAX_UPLOAD_MB in the env file: the backend and the engine read the same value). Written as a literal
@@ -128,7 +128,7 @@ function UploadCard({ entry, onRetry, onRemove, onDone }: { entry: Entry; onRetr
           <p className="text-xs text-muted-foreground">
             {status === 'queued' && (entry.uploadId ? 'Waiting to be processed' : 'Uploading')}
             {status === 'running' && `Reading the CAD files${upload && upload.attempts > 1 ? ` (attempt ${upload.attempts})` : ''}`}
-            {status === 'done' && summary && `${summary.items} BOM items created from ${summary.distinctParts} distinct parts`}
+            {status === 'done' && summary && madeLine(summary)}
             {failure && <span className="text-red-600">{failure}</span>}
           </p>
         </div>

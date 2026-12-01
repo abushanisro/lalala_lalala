@@ -30,6 +30,15 @@ export interface WrittenAssemblyPlan {
   understood: string; decisions: PlanDecision[]; costing: string; open: string[]; sources: PlanSource[];
 }
 
+/**
+ * What the planner did in earlier turns of a plan (backend intake-plan.ts PlanWork): what each lookup found, and each web search
+ * with what its pages said. The server tells it as it grows, already within its limits; the page keeps it and sends it back, so a
+ * later turn does not look up or search the same things again.
+ */
+export interface KeptLookup { looked: string; found: string }
+export interface KeptSearch { query: string; found: string; pages: PlanSource[] }
+export interface PlanWork { lookups: KeptLookup[]; searches: KeptSearch[] }
+
 export type PlanErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "cut_short" | "internal";
 /** What one turn of the planner tells the page, in order. */
 export type PlanEvent =
@@ -39,6 +48,7 @@ export type PlanEvent =
   | { type: "plan"; plan: WrittenPlan }
   | { type: "assembly_plan"; plan: WrittenAssemblyPlan }
   | { type: "searches"; used: number; sources: PlanSource[] }
+  | { type: "work"; work: PlanWork }
   | { type: "usage" }
   | { type: "done" }
   | { type: "error"; code: PlanErrorCode };
@@ -58,6 +68,8 @@ export interface PlanState {
   searchesUsed: number;
   sources: PlanSource[];
   webResearch: boolean;
+  /** What the planner looked up and searched in earlier turns of this plan. */
+  work?: PlanWork;
   /** A CAD file's parts, when the plan is of one: the planner then writes an assembly plan. */
   assembly?: AssemblyContext;
   /** BOMs and parts the person picked to compare with: the planner reads them (read_your_work) and compares, or reuses their process and material. */

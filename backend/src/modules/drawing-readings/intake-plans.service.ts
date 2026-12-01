@@ -4,9 +4,11 @@ import { ConfigService } from '@nestjs/config';
 
 import { drawingBlock } from './drawing-readings.service';
 import {
-  ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_PLAN_ROUNDS, costedGroupsOf, MAX_WEB_SEARCHES, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, planCard, planQuestionFrom, planStateFrom, sourceFrom, writtenAssemblyPlanFrom, writtenPlanFrom,
-  type PlanErrorCode, type PlanEvent, type PlanSource, type PlanState, type PlanUsage,
+  ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_KEPT_FOUND_CHARS, MAX_KEPT_LOOKED_CHARS, MAX_PLAN_ROUNDS, costedGroupsOf, MAX_WEB_SEARCHES, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP,
+  planCard, planQuestionFrom, planStateFrom, sentences, workWithin, writtenAssemblyPlanFrom, writtenPlanFrom,
+  type PlanErrorCode, type PlanEvent, type PlanSource, type PlanState, type PlanUsage, type PlanWork,
 } from './intake-plan';
+import { INTAKE_SEARCH_MODEL, PlanSearches, SEARCH_SYSTEM, SEARCH_WEB, SEARCH_WEB_TOOL, privateNumbers, searchPrompt, searchResultFrom, type SearchCheck, type SearchResult } from './intake-search';
 import { IntakeToolRunner } from './intake-tools';
 import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
@@ -24,6 +26,17 @@ import { VendorsService } from '../vendors/vendors.service';
 /** A plan is the step where a wrong reading of the part costs most, so it is made by the strongest model, as the drawing is read. */
 export const INTAKE_PLAN_MODEL = 'claude-opus-5-5';
 const TURN_TIMEOUT_MS = 280_000;
+/** One web search is one small call: it is given this long, and is not tried a second time. */
+const SEARCH_TIMEOUT_MS = 90_000;
+/** A search the API pauses is sent on as it is: this many times at most. */
+const SEARCH_PARTS = 3;
+/** What the page is told of a search that was not made, by why. */
+const NOT_SEARCHED: Record<Exclude<Extract<SearchCheck, { run: false }>['why'], 'repeat'>, string> = {
+  no_words: 'No words to search',
+  private: 'Not searched: the words hold a number from your files',
+  used_up: 'No web searches left in this plan',
+  off: 'Web search is not switched on for this AI account',
+};
 const LOOKUP_TITLES: Record<string, string> = {
   search_raw_materials: 'Looking up Raw Materials', search_machine_rates: 'Looking up HR Rates', search_vendors: 'Looking up Vendors',
   list_processes: 'Looking up Process', search_calculators: 'Looking up Calculators',
@@ -35,7 +48,8 @@ export interface PreparedPlanTurn { state: PlanState; drawing: Anthropic.ImageBl
  * One turn of the planner (intake-plan.ts): a few model calls, each followed by the lookups it asked for, until it asks the person a
  * question or writes the plan. What it says is streamed as it is written, and what it looks up or searches is told to the page as
  * steps. It reads the organization's Master Data as the person who asked, and the public web when web research is on (the setting
- * INTAKE_WEB_RESEARCH, and the person's own switch), at most MAX_WEB_SEARCHES searches in a plan. It creates nothing.
+ * INTAKE_WEB_RESEARCH, and the person's own switch): exactly MAX_WEB_SEARCHES searches in a plan at most, each made once
+ * (intake-search.ts). What it looked up and searched is told to the page to keep, and comes back with the next turn. It creates nothing.
  */
 @Injectable()
 export class IntakePlansService {
@@ -108,63 +122,42 @@ export class IntakePlansService {
     let readRules: Promise<CompatRules> | null = null;
     const materialRules = (): Promise<CompatRules> => (readRules ??= this.compat.rules(session.caller));
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)]);
+    // The pages a plan may cite: those the page kept, and those of the searches it kept.
     const found: PlanSource[] = [...state.sources];
-    let searches = state.searchesUsed, steps = 0;
-    // The tools are the same in every call of a turn: the model's own reasoning is tied to the list it was written with, and a call
-    // with another list is refused. So web search is in or out for the whole turn, with the searches the plan had left when it began.
-    const left = this.web && state.webResearch ? Math.max(MAX_WEB_SEARCHES - searches, 0) : 0;
+    const cite = (pages: readonly PlanSource[]): void => { for (const page of pages) if (!found.some(known => known.url === page.url)) found.push(page); };
+    for (const search of state.work.searches) cite(search.pages);
+    let steps = 0;
+    // The plan's searches: how many were made, with which words, and whether one more may be. Numbers in the names of the person's
+    // files and parts never go into a search.
+    const searches = new PlanSearches(state.work.searches, state.searchesUsed, MAX_WEB_SEARCHES,
+      privateNumbers([state.part.file, state.part.name, state.part.model, state.assembly?.file ?? '', ...(state.assembly?.parts.map(part => part.name) ?? [])]));
+    // What this plan has looked up and searched, earlier and now: told to the page as it grows, so a turn that is stopped keeps it.
+    const work: PlanWork = { lookups: [...state.work.lookups], searches: searches.kept };
     // A CAD file's plan has its own end tool (write_assembly_plan); everything else is the same.
     const base = state.assembly ? ASSEMBLY_PLAN_TOOLS : PLAN_TOOLS;
-    const withWeb = (on: boolean): Anthropic.ToolUnion[] => [...base, ...(on ? [{ type: 'web_search_20260209' as const, name: 'web_search' as const, max_uses: left }] : [])];
-    let tools = withWeb(left > 0);
+    // The tools are the same in every call of a turn, and of a plan: the model's own reasoning is tied to the list it was written
+    // with, and a call with another list is refused. So the search tool is in or out by the two switches alone, never by how many
+    // searches are left: the tool itself says when they are used up.
+    const tools: Anthropic.Tool[] = [...base, ...(this.web && state.webResearch ? [SEARCH_WEB_TOOL] : [])];
     try {
       for (let round = 0; round < MAX_PLAN_ROUNDS; round++) {
         usage.iterations++;
         const last = round === MAX_PLAN_ROUNDS - 1;
-        let message: Anthropic.Message;
-        try {
-          message = await session.stream({
-            model: this.model,
-            output_config: { effort: 'high' },
-            // The instructions and the tools are the cached start of every request; what is known of the part differs per plan.
-            system: [{ type: 'text', text: INTAKE_PLAN_SYSTEM, cache_control: { type: 'ephemeral' } }, { type: 'text', text: planCard(state) }],
-            tools,
-            // The last round must be words: nothing more is looked up, and the person is told where the plan stands.
-            ...(last ? { tool_choice: { type: 'none' as const } } : {}),
-            messages,
-          }, delta => { emit({ type: 'text', delta }); }, { signal: requestSignal });
-        } catch (error) {
-          // Web search is a setting of the AI account: where it is off, the first call says so. The plan is then made without it,
-          // and the person is told.
-          if (round === 0 && tools.length > base.length && error instanceof Anthropic.BadRequestError && /web[ _]?search/i.test(error.message)) {
-            tools = withWeb(false);
-            emit({ type: 'step', id: `s${++steps}`, tool: 'web_search', title: 'Web search is not switched on for this AI account', state: 'failed', detail: 'Planning from your Master Data and the file only.' });
-            round--;
-            continue;
-          }
-          throw error;
-        }
-        usage.inputTokens += message.usage.input_tokens;
-        usage.outputTokens += message.usage.output_tokens;
-        usage.cacheReadTokens += message.usage.cache_read_input_tokens ?? 0;
-        usage.cacheWriteTokens += message.usage.cache_creation_input_tokens ?? 0;
+        const message = await session.stream({
+          model: this.model,
+          output_config: { effort: 'high' },
+          // The instructions and the tools are the cached start of every request; what is known of the part differs per plan.
+          system: [{ type: 'text', text: INTAKE_PLAN_SYSTEM, cache_control: { type: 'ephemeral' } }, { type: 'text', text: planCard(state) }],
+          tools,
+          // The last round must be words: nothing more is looked up, and the person is told where the plan stands.
+          ...(last ? { tool_choice: { type: 'none' as const } } : {}),
+          messages,
+        }, delta => { emit({ type: 'text', delta }); }, { signal: requestSignal });
+        spend(usage, message.usage);
         emit({ type: 'usage', usage: { ...usage } });
 
-        // The searches the model's API ran in this call: each is told as a step, and the pages it returned may be cited by the plan.
-        const before = searches;
-        for (const block of message.content) {
-          if (block.type === 'server_tool_use' && block.name === 'web_search') {
-            searches++;
-            const query = typeof (block.input as { query?: unknown } | null)?.query === 'string' ? (block.input as { query: string }).query.slice(0, 200) : '';
-            emit({ type: 'step', id: `s${++steps}`, tool: 'web_search', title: 'Searched the web', state: 'done', ...(query ? { detail: query } : {}) });
-          } else if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
-            for (const result of block.content) { const source = sourceFrom(result); if (source && !found.some(known => known.url === source.url)) found.push(source); }
-          }
-        }
-        if (searches !== before) emit({ type: 'searches', used: searches, sources: found.slice(-40) });
-
         if (message.stop_reason === 'refusal') { emit({ type: 'error', code: 'refused' }); return; }
-        // A long run of searches is paused by the API: the same conversation is sent on, and it goes on where it stopped.
+        // A call the API paused is sent on as it is, and goes on where it stopped.
         if (message.stop_reason === 'pause_turn') { said(messages, message.content); continue; }
         // Out of room: what was written stops mid-way, with no question asked and no plan written. That is not a finished turn.
         if (message.stop_reason === 'max_tokens') { emit({ type: 'error', code: 'cut_short' }); return; }
@@ -213,21 +206,56 @@ export class IntakePlansService {
             if (wrong.length > 0) { answer({ error: wrong.slice(0, 6).join(' ') }, true); continue; }
             emit({ type: 'assembly_plan', plan: { ...plan, fallback: { ...plan.fallback, materialGrade: record(plan.fallback.materialGrade) }, parts: plan.parts.map(part => ({ ...part, materialGrade: record(part.materialGrade) })) } });
             ended = true;
+          } else if (call.name === SEARCH_WEB) {
+            const id = `s${++steps}`, check = searches.check(call.input);
+            if (!check.run && check.why === 'repeat') {
+              // The same words as a search already made in this plan: answered with what that one found, and nothing is spent.
+              emit({ type: 'step', id, tool: SEARCH_WEB, title: 'Searched before: not searched again', state: 'done', detail: check.kept.query });
+              answer({ note: 'These words were searched earlier in this plan, so the search was not made again. This is what it found.', query: check.kept.query, report: check.kept.found, pages: check.kept.pages, searchesLeft: searches.left });
+              continue;
+            }
+            if (!check.run) {
+              emit({ type: 'step', id, tool: SEARCH_WEB, title: NOT_SEARCHED[check.why], state: 'failed', ...(check.query ? { detail: check.query } : {}) });
+              answer({ error: check.refusal }, true);
+              continue;
+            }
+            const started = Date.now();
+            emit({ type: 'step', id, tool: SEARCH_WEB, title: 'Searching the web', state: 'running', detail: check.query });
+            const result = await this.searchOnce(session, check.query, check.wanted, requestSignal, usage);
+            this.logger.log(`intake plan search user=${userId} ms=${Date.now() - started} ${result.ok ? `made pages=${result.pages.length}` : `failed why=${result.why}`}`);
+            emit({ type: 'usage', usage: { ...usage } });
+            if (!result.ok) {
+              // A search that was not made is said so, and is not one of the plan's searches.
+              if (result.off) searches.switchedOff();
+              emit({ type: 'step', id, tool: SEARCH_WEB, title: result.off ? NOT_SEARCHED.off : 'The web search did not work', state: 'failed', detail: result.off ? 'Planning from your Master Data and the file only.' : `${check.query}: ${result.why}. It is not counted.` });
+              answer({ error: result.off
+                ? 'Web search is not switched on for this AI account. Do not search again: plan from the Master Data and the file.'
+                : `The search was not made: ${result.why}. It is not counted against the plan's searches (${searches.left} left). Try it once more, or go on without it.` }, true);
+              continue;
+            }
+            searches.record(check.query, result);
+            cite(result.pages);
+            work.searches = searches.kept;
+            emit({ type: 'step', id, tool: SEARCH_WEB, title: 'Searched the web', state: 'done', detail: check.query });
+            emit({ type: 'searches', used: searches.used, sources: found.slice(-40) });
+            emit({ type: 'work', work: workWithin(work) });
+            answer({ query: check.query, report: result.found, pages: result.pages.slice(0, 8), searchesLeft: searches.left });
           } else {
             const id = `s${++steps}`, started = Date.now();
             emit({ type: 'step', id, tool: call.name, title: LOOKUP_TITLES[call.name] ?? call.name, state: 'running' });
             const outcome = await lookups.run(call.name, call.input);
             this.logger.log(`intake plan tool user=${userId} name=${call.name} ms=${Date.now() - started}${outcome.isError ? ' error=true' : ''}`);
             emit({ type: 'step', id, tool: call.name, title: `Looked up ${outcome.looked}`, state: outcome.isError ? 'failed' : 'done' });
+            // What it found is kept for the plan's later turns, a lookup that found nothing too: that is a finding.
+            work.lookups.push({ looked: outcome.looked.slice(0, MAX_KEPT_LOOKED_CHARS), found: sentences(outcome.found, MAX_KEPT_FOUND_CHARS) });
+            emit({ type: 'work', work: workWithin(work) });
             answer(outcome.content, outcome.isError === true);
           }
         }
         if (ended) { emit({ type: 'done', usage }); return; }           // the person's answer, or their approval, is what comes next
         if (signal.aborted) return;
-        // The plan's searches are counted over all its calls; the tool cannot leave the list mid-turn, so the model is told when they are used up.
-        const spent = tools.length > base.length && searches >= MAX_WEB_SEARCHES;
         // A turn that only looks things up never reaches the person: after a few calls the model is told to ask, or to write the plan.
-        const notes = [...(spent ? ['The web searches of this plan are used up. Do not search again: go on with what you have.'] : []), ...(round + 1 >= PLAN_ROUNDS_TO_LOOK_UP ? [PLAN_WRAP_UP] : [])];
+        const notes = round + 1 >= PLAN_ROUNDS_TO_LOOK_UP ? [PLAN_WRAP_UP] : [];
         messages.push({ role: 'user', content: [...results, ...notes.map(text => ({ type: 'text' as const, text }))] });
       }
       emit({ type: 'error', code: 'tool_limit' });
@@ -239,6 +267,39 @@ export class IntakePlansService {
     } finally {
       session.close();
     }
+  }
+
+  /**
+   * One web search, as a call of its own: a smaller model is given the words and what is wanted, may search once, and reports what
+   * the pages say. The planner is given the report and the pages, never the pages' whole text, so a search costs the planner's
+   * own context a few sentences. A search that fails is an answer (the planner is told, and may go on without it), except when the
+   * person stopped the turn or the AI budget is spent: those end the turn as they do anywhere else.
+   */
+  private async searchOnce(session: AiSession, query: string, wanted: string, signal: AbortSignal, usage: PlanUsage): Promise<SearchResult> {
+    const asked: Anthropic.MessageParam = { role: 'user', content: searchPrompt(query, wanted) };
+    const content: Anthropic.ContentBlock[] = [];
+    try {
+      for (let part = 0; part < SEARCH_PARTS; part++) {
+        usage.iterations++;
+        const message = await session.create({
+          model: INTAKE_SEARCH_MODEL,
+          output_config: { effort: 'low' },
+          system: SEARCH_SYSTEM,
+          tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 1 }],
+          // A paused call is sent on with what it had written: the API goes on where it stopped.
+          messages: content.length > 0 ? [asked, { role: 'assistant', content: [...content] as Anthropic.ContentBlockParam[] }] : [asked],
+        }, { signal, timeout: SEARCH_TIMEOUT_MS, maxRetries: 0 });
+        spend(usage, message.usage);
+        content.push(...message.content);
+        if (message.stop_reason !== 'pause_turn') break;
+      }
+    } catch (error) {
+      if (signal.aborted || error instanceof AiBudgetExceededException) throw error;
+      if (error instanceof Anthropic.BadRequestError && /web[ _]?search/i.test(error.message)) return { ok: false, off: true, why: 'web search is not switched on for this AI account' };
+      this.logger.warn(`intake plan search failed user=${session.caller.userId} cause=${(error as Error | undefined)?.name ?? ''}: ${(error as Error | undefined)?.message ?? ''}`);
+      return { ok: false, why: error instanceof Anthropic.RateLimitError ? 'the AI is busy just now' : 'the search could not be made just now' };
+    }
+    return searchResultFrom(content);
   }
 
   /** The grade as the Raw Materials record writes it, with the record's class, when the name is a record's. Null when no record has that name. */
@@ -262,6 +323,14 @@ function said(messages: Anthropic.MessageParam[], content: Anthropic.ContentBloc
   const last = messages.at(-1);
   if (last?.role === 'assistant' && Array.isArray(last.content)) last.content = [...last.content, ...content] as Anthropic.ContentBlockParam[];
   else messages.push({ role: 'assistant', content });
+}
+
+/** Adds a call's tokens to the turn's. */
+function spend(usage: PlanUsage, used: Anthropic.Usage): void {
+  usage.inputTokens += used.input_tokens;
+  usage.outputTokens += used.output_tokens;
+  usage.cacheReadTokens += used.cache_read_input_tokens ?? 0;
+  usage.cacheWriteTokens += used.cache_creation_input_tokens ?? 0;
 }
 
 function errorCode(error: unknown): PlanErrorCode {

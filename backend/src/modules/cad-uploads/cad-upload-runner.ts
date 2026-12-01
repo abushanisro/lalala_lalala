@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, PayloadTooLargeException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import FormData from 'form-data';
 
+import { PackDrawingsService, type PackDrawing } from './pack-drawings.service';
 import { isZipName, NESTED_ARCHIVE_REASON, type ArchiveLimits, type ExpandedArchive } from '../../common/archive/expand-archive';
 import { expandArchiveInWorker } from '../../common/heavy-work/heavy-work';
 import { AuditService } from '../../common/audit/audit.service';
@@ -175,6 +176,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     private readonly files: FileStorageService,
     private readonly audit: AuditService,
     @Inject(OBJECT_STORE) private readonly objects: ObjectStore,
+    private readonly drawings: PackDrawingsService,
   ) {}
 
   onModuleInit(): void {
@@ -316,8 +318,12 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       if (!stored) throw new Error(`could not read the stored part ${definition}: not found`);
       exported.set(definition, stored);
     }
-    const placed = await this.createItems(row, items, [], exported);
-    const { error } = await this.admin.from('cad_uploads').update({ status: 'done', result: { ...stored, report, items: placed }, finished_at: new Date().toISOString() }).eq('id', row.id);
+    const drawings = await this.drawingsToAttach(row, items, exported);
+    const placed = await this.createItems(row, items, [], exported, drawings);
+    // The rows name the parts before the upload reads as done, so whoever sees it done sees its drawings too.
+    await this.drawings.settle(row, drawings);
+    const left = stored?.skipped ? { skipped: this.drawings.withoutDrawings(stored.skipped, drawings) } : {};
+    const { error } = await this.admin.from('cad_uploads').update({ status: 'done', result: { ...stored, ...left, report, items: placed }, finished_at: new Date().toISOString() }).eq('id', row.id);
     if (error) throw new Error(`could not save the result: ${error.message}`);
     // The parts now live on their BOM items; the work copies and the original are no longer needed.
     await this.objects.remove(CAD_BUCKET, [...exported.keys()].map((d) => `${partsPrefix}/${partFileName(d)}`))
@@ -332,6 +338,23 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       meta: { fileName: row.file_name, parts: report.parts.length, items: items.length, durationMs: Date.now() - startedAt },
     });
     this.logger.log(`CAD upload ${row.id} materialized in ${Date.now() - startedAt} ms: ${items.length} items, ${report.parts.length} distinct parts (attempt ${row.materialize_attempts})`);
+  }
+
+  /**
+   * The drawings for the parts of an upload whose reading is already stored. A held upload read here kept them at its reading
+   * (PackDrawingsService.keep). One read by the Rust core, or before drawings were looked for, has none on record: they are read
+   * from the pack itself, which is still stored until its parts exist.
+   */
+  private async drawingsToAttach(row: CadUploadRow, items: PlannedItem[], exported: ReadonlyMap<string, Buffer>): Promise<PackDrawing[]> {
+    if (!isZipName(row.file_name)) return [];
+    const kept = await this.drawings.kept(row);
+    if (kept) return kept;
+    if (row.source_deleted_at) return [];
+    const pack = await this.objects.get(CAD_BUCKET, row.storage_path).catch(() => null);
+    if (!pack) return [];
+    let used = 0;
+    for (const bytes of exported.values()) used += bytes.length;
+    return this.drawings.read(row, pack, items, used);
   }
 
   private async analyseNext(): Promise<boolean> {
@@ -354,7 +377,9 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     if (row.source_deleted_at) throw new PermanentFailure('source_expired', 'The original upload was removed to save space. Upload the file again.');
     const original = await this.objects.get(CAD_BUCKET, row.storage_path);
     if (!original) throw new Error('could not read the stored upload: not found');
-    const { files, skipped, converted } = await this.stepFiles(row, original);
+    const isPack = isZipName(row.file_name);
+    if (isPack) await this.drawings.clear(row); // a pack read again is paired again: what an earlier reading recorded is gone
+    const { files, skipped: notRead, converted } = await this.stepFiles(row, original);
 
     const analysed = await this.analyse(files);
     if (analysed.assembly.length === 0) throw new PermanentFailure('no_solids', 'None of the STEP files could be read as a part or assembly.');
@@ -364,11 +389,16 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     const needsFile = items.filter((i) => i.definition && !i.ownFile).map((i) => i.definition as string);
     const names = new Map(items.flatMap((i) => (i.definition ? [[i.definition, i.name] as const] : [])));
     const { exported, withoutModel } = await this.exportParts(files, [...new Set(needsFile)], names);
+    // The drawings that lie beside the models: each goes with its part, and is no longer listed as a file that was not read.
+    const drawings = isPack ? await this.drawings.read(row, original, items, files.reduce((sum, file) => sum + file.bytes.length, 0)) : [];
+    const skipped = this.drawings.withoutDrawings(notRead, drawings);
     if (row.held) {
+      await this.drawings.keep(row, drawings);
       await this.hold(row, analysed, skipped, items, files, exported, withoutModel, converted);
       return;
     }
-    const placed = await this.createItems(row, items, files, exported);
+    const placed = await this.createItems(row, items, files, exported, drawings);
+    await this.drawings.save(row, drawings);
     const { error } = await this.admin
       .from('cad_uploads')
       .update({ status: 'done', result: { report, skipped, items: placed, ...(withoutModel.length > 0 ? { withoutModel } : {}), ...(converted.length > 0 ? { converted } : {}) }, finished_at: new Date().toISOString() })
@@ -430,6 +460,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
         const definitions = stored?.report ? [...new Set(planItems(parseAssemblyReport(stored.report), row.id.slice(0, 6)).flatMap((i) => (i.definition ? [i.definition] : [])))] : [];
         const partsPrefix = `cad-uploads/${row.organization_id}/${row.id}/parts`;
         await this.objects.remove(CAD_BUCKET, [...definitions.map((d) => `${partsPrefix}/${partFileName(d)}`), row.storage_path]);
+        await this.drawings.clear(row);
         const { error: deleteError } = await this.admin.from('cad_uploads').delete().eq('id', row.id).is('approved_at', null);
         if (deleteError) throw new Error(deleteError.message);
       } catch (sweepError) {
@@ -643,9 +674,13 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     return out;
   }
 
-  /** All or nothing: every item is recorded as it is created, and a failure removes all of them again. */
-  private async createItems(row: CadUploadRow, items: PlannedItem[], files: StepFile[], exported: Map<string, Buffer>): Promise<PlacedItem[]> {
+  /**
+   * All or nothing: every item is recorded as it is created, and a failure removes all of them again. `drawings` are the pack's
+   * own, each attached to the part it is paired with as that part's 2D file; a drawing that cannot be attached never fails an item.
+   */
+  private async createItems(row: CadUploadRow, items: PlannedItem[], files: StepFile[], exported: Map<string, Buffer>, drawings: PackDrawing[] = []): Promise<PlacedItem[]> {
     const bytesOf = new Map(files.map((f) => [f.name, f.bytes]));
+    const drawingOf = this.drawings.byLine(drawings, items);
     const idByKey = new Map<string, string>();
     const storedPaths = new Map<string, string>(); // one stored object per distinct part: every node of it points at the same file
     const created: string[] = [];
@@ -690,6 +725,8 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
           }
           await this.bomItems.setFile3dPathForUpload(made.id, path);
         }
+        const drawing = drawingOf.get(item.key);
+        if (drawing) await this.drawings.attach(row, drawing, { id: made.id, partNumber: item.partNumber });
       }
     } catch (error) {
       await this.removeItems(created);
@@ -699,7 +736,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     return placed;
   }
 
-  /** Removes items, then the 3D files nothing references any more; a file that will not delete is logged, never allowed to block the cleanup. */
+  /** Removes items, then their stored files (model, drawing) nothing references any more; a file that will not delete is logged, never allowed to block the cleanup. */
   private async removeItems(ids: string[]): Promise<void> {
     const paths = await this.bomItems.deleteItemsForUpload(ids);
     await this.files.removeUnreferencedFiles(paths).catch((error: unknown) => {

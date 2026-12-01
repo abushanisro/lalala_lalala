@@ -3,9 +3,11 @@ import Anthropic from '@anthropic-ai/sdk';
 
 import {
   ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_ASSEMBLY_PARTS, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_END_TOOLS, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, groupsCard, planCard,
-  costedGroupsOf, planQuestionFrom, planStateFrom, sentences, sourceFrom, writtenAssemblyPlanFrom, writtenPlanFrom, type PlanEvent, type PlanState,
+  MAX_KEPT_LOOKUPS, MAX_WORK_CHARS, costedGroupsOf, planQuestionFrom, planStateFrom, sentences, sourceFrom, workCard, workFrom, workWithin, writtenAssemblyPlanFrom, writtenPlanFrom,
+  type PlanEvent, type PlanState,
 } from '../../../modules/drawing-readings/intake-plan';
 import { INTAKE_PLAN_MODEL, IntakePlansService } from '../../../modules/drawing-readings/intake-plans.service';
+import { INTAKE_SEARCH_MODEL, SEARCH_SYSTEM, SEARCH_WEB_TOOL } from '../../../modules/drawing-readings/intake-search';
 import { compatRules } from '../../../modules/raw-materials/process-material-compat';
 import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } from '../../support/ai-fakes';
 
@@ -92,6 +94,61 @@ describe('the state of a plan', () => {
     expect(card).toContain('Places a part can be made in: India, USA');
     expect(card).toContain('- Flange shaft supports: https://example.com/supports');
     expect(planCard(state())).not.toContain('Pages your web searches returned');
+  });
+});
+
+describe("what the planner did earlier in a plan, kept by the page and sent back", () => {
+  const lookup = (n: number) => ({ looked: `Raw Materials: "grade ${n}", 3 records`, found: `Grade ${n} A; Grade ${n} B; Grade ${n} C` });
+  const search = (n: number) => ({ query: `flange support question ${n}`, found: `Report ${n}. `.repeat(20).trim(), pages: [{ title: `Page ${n}`, url: `https://example.com/${n}` }] });
+
+  it('is empty in a plan\'s first turn, and is taken checked: texts cut, a search kept once, links a person can open', () => {
+    expect(state().work).toEqual({ lookups: [], searches: [] });
+    expect(workFrom('nonsense')).toEqual({ lookups: [], searches: [] });
+    const taken = workFrom({
+      lookups: [{ looked: 'Process: "vacuum casting", 4 of 96 records', found: 'No process is named "vacuum casting". '.repeat(20) }, { found: 'no line of what was looked up' }, 'not a lookup'],
+      searches: [
+        { query: 'Flange supports', found: 'Commonly 100 mm long.', pages: [{ title: 'Supports', url: 'https://example.com/s' }, { title: 'x', url: 'javascript:alert(1)' }] },
+        { query: 'flange supports', found: 'the same words again' }, { found: 'no words' },
+      ],
+    });
+    expect(taken.lookups).toHaveLength(1);
+    expect(taken.lookups[0]?.found.length).toBeLessThanOrEqual(300);
+    expect(taken.lookups[0]?.found.endsWith('.')).toBe(true);              // cut where a sentence ends
+    expect(taken.searches).toEqual([{ query: 'Flange supports', found: 'Commonly 100 mm long.', pages: [{ title: 'Supports', url: 'https://example.com/s' }] }]);
+  });
+
+  it('keeps the latest lookups and every search, within what a kept chat may hold: the oldest goes first', () => {
+    const many = workWithin({ lookups: Array.from({ length: 20 }, (_, n) => lookup(n)), searches: [search(1), search(2)] });
+    expect(many.lookups).toHaveLength(MAX_KEPT_LOOKUPS);
+    expect(many.lookups[0]).toEqual(lookup(8));
+    expect(many.searches).toHaveLength(2);
+    // Over the size: lookups go first, oldest first; then the reports and pages of the oldest searches. A search's words always stay.
+    const all = { lookups: [lookup(1), lookup(2), lookup(3)], searches: [search(1), search(2)] };
+    const fewer = workWithin(all, 800);                                   // room for the two searches and one lookup
+    expect(fewer.lookups).toEqual([lookup(3)]);
+    expect(fewer.searches).toEqual([search(1), search(2)]);
+    const small = workWithin(all, 450);                                   // room for one search's report only
+    expect(JSON.stringify(small).length).toBeLessThanOrEqual(450);
+    expect(small.lookups).toEqual([]);
+    expect(small.searches).toEqual([{ query: search(1).query, found: '', pages: [] }, search(2)]);
+    expect(JSON.stringify(workWithin({ lookups: Array.from({ length: 12 }, () => ({ looked: 'x'.repeat(200), found: 'y'.repeat(300) })), searches: Array.from({ length: 5 }, (_, n) => ({ ...search(n), found: 'z'.repeat(700) })) })).length).toBeLessThanOrEqual(MAX_WORK_CHARS);
+  });
+
+  it('is told to the planner with the part: what it looked up, and what each search found and how many are used', () => {
+    const work = { lookups: [{ looked: 'Process: "vacuum casting", 4 of 96 records, none named "vacuum casting"', found: 'No process is named "vacuum casting": none holds both words.' }], searches: [{ query: 'vacuum casting silicone mould', found: 'Moulds last 15 to 25 castings.', pages: FOUND }] };
+    expect(workCard({ work: { lookups: [], searches: [] }, searchesUsed: 0 })).toEqual([]);
+    expect(workCard({ work, searchesUsed: 2 })).toEqual([
+      'What you looked up earlier in this plan. It still holds: look the same thing up again only for a figure you need.',
+      '- Process: "vacuum casting", 4 of 96 records, none named "vacuum casting". Found: No process is named "vacuum casting": none holds both words.',
+      'Your web searches earlier in this plan (2 of 5 used). A search made before is not made again: what it found is here.',
+      '- "vacuum casting silicone mould": Moulds last 15 to 25 castings.',
+    ]);
+    const card = planCard(state({ searchesUsed: 2, work }));
+    expect(card).toContain('What you looked up earlier in this plan');
+    expect(card).toContain('- "vacuum casting silicone mould": Moulds last 15 to 25 castings.');
+    expect(planCard(state())).not.toContain('earlier in this plan');
+    expect(INTAKE_PLAN_SYSTEM).toContain('What you looked up and searched in earlier steps of this plan is given to you with the part. Use it: do not look the same thing up again.');
+    expect(INTAKE_PLAN_SYSTEM).toContain('A plan has 5 searches');
   });
 });
 
@@ -294,26 +351,30 @@ describe('IntakePlansService', () => {
     expect(request.system[1].text).toContain("The part's own 3D model: flange-boss.step");
     expect(request.messages[0].content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } });
     expect(request.messages[0].content[1]).toEqual({ type: 'text', text: 'What would this part cost? It is made by machining.' });
-    expect(request.tools.map((tool: { name: string }) => tool.name)).toEqual([...PLAN_TOOLS.map(tool => tool.name), 'web_search']);
-    expect(request.tools.at(-1)).toEqual({ type: 'web_search_20260209', name: 'web_search', max_uses: MAX_WEB_SEARCHES });
+    expect(request.tools.map((tool: { name: string }) => tool.name)).toEqual([...PLAN_TOOLS.map(tool => tool.name), 'search_web']);
+    // Searching is the planner's own tool: the model API's web search is not among the planner's tools.
+    expect(request.tools.at(-1)).toEqual(SEARCH_WEB_TOOL);
+    expect(JSON.stringify(request.tools)).not.toContain('web_search_2');
     expect(events).toContainEqual({ type: 'question', question: { text: question.question, why: question.why, options: question.options } });
     expect(kinds(events).at(-1)).toBe('done');
   });
 
-  it('has no web search when the person, or the setting, switched it off, or the plan has used its searches', async () => {
+  it('has the search tool by the two switches alone, never by how many searches are left: a plan\'s tools do not change', async () => {
     const names = (request: Record<string, any> | undefined) => (request?.tools as { name: string }[]).map(tool => tool.name);
     const off = planner([say('Hello')]);
     await off.run({ webResearch: false });
-    expect(names(off.model.requests[0])).not.toContain('web_search');
+    expect(names(off.model.requests[0])).not.toContain('search_web');
     const setting = planner([say('Hello')], { INTAKE_WEB_RESEARCH: 'off' });
     await setting.run();
-    expect(names(setting.model.requests[0])).not.toContain('web_search');
-    const spent = planner([say('Hello')]);
-    await spent.run({ searchesUsed: MAX_WEB_SEARCHES });
-    expect(names(spent.model.requests[0])).not.toContain('web_search');
-    const some = planner([say('Hello')]);
-    await some.run({ searchesUsed: 3 });
-    expect(some.model.requests[0]?.tools.at(-1)).toMatchObject({ name: 'web_search', max_uses: 2 });
+    expect(names(setting.model.requests[0])).not.toContain('search_web');
+    // A plan that has made its searches keeps the tool, and the tool says they are used up: nothing is searched.
+    const spent = planner([use('t1', 'search_web', { query: 'flange supports', wanted: 'Their usual sizes.' }), say('Going on with what I have.')]);
+    const events = await spent.run({ searchesUsed: MAX_WEB_SEARCHES });
+    expect(names(spent.model.requests[0])).toContain('search_web');
+    expect(spent.model.requests).toHaveLength(2);
+    expect(events).toContainEqual({ type: 'step', id: 's1', tool: 'search_web', title: 'No web searches left in this plan', state: 'failed', detail: 'flange supports' });
+    expect((spent.message(1, 2)?.content as { content: string; is_error?: boolean }[])[0]).toMatchObject({ is_error: true, content: expect.stringContaining('The 5 web searches of this plan are used up') as string });
+    expect(events.some(event => event.type === 'searches')).toBe(false);
   });
 
   it('tells each lookup as a step, gives its result back to the model, and keeps the same tools through the turn', async () => {
@@ -327,57 +388,137 @@ describe('IntakePlansService', () => {
     expect((message(1, 2)?.content as unknown[])[0]).toMatchObject({ type: 'tool_result', tool_use_id: 't1' });
     // The model's own reasoning is tied to the list of tools it was written with: every call of a turn has the same list.
     expect(model.requests[1]?.tools).toEqual(model.requests[0]?.tools);
+    // What it found is told to the page to keep, so the plan's next turn knows it without looking it up again.
+    expect(events).toContainEqual({ type: 'work', work: { lookups: [{ looked: 'Raw Materials: "6061" in Machining, 2 records', found: 'Aluminum, ANSI 6061; Generic Aluminum, AA 380' }], searches: [] } });
   });
 
-  it('counts the web searches the API ran, tells each as a step, and keeps the pages they returned for the plan to cite', async () => {
-    const searched: ScriptedTurn = { stop_reason: 'tool_use', content: [
+  /** What the one call that makes a search answers: the API's own search, its pages, and the report written from them. */
+  const searched = (report: string, over: Partial<ScriptedTurn> = {}): ScriptedTurn => ({
+    stop_reason: 'end_turn',
+    content: [
       { type: 'server_tool_use', id: 'c1', name: 'code_execution', input: { code: 'r = await web_search(...)' } },
       { type: 'server_tool_use', id: 'w1', name: 'web_search', input: { query: 'flange shaft support sizes' } },
       { type: 'web_search_tool_result', tool_use_id: 'w1', content: [{ type: 'web_search_result', title: 'Flange shaft supports', url: 'https://example.com/supports' }, { type: 'web_search_result', title: 'No link', url: 'nowhere' }] },
-      { type: 'text', text: 'Such supports are commonly 100 mm long.' },
-      { type: 'tool_use', id: 't1', name: 'write_plan', input: written() },
-    ] };
-    const { run } = planner([searched]);
+      { type: 'text', text: report },
+    ],
+    ...over,
+  });
+  const REPORT = 'Such supports are commonly 100 mm long (Flange shaft supports).';
+  const search = (id: string, query: string) => ({ type: 'tool_use', id, name: 'search_web', input: { query, wanted: 'How long such supports usually are.' } });
+  const resultOf = (given: { content: unknown } | undefined, at = 0): Record<string, unknown> => JSON.parse((given?.content as { content: string }[])[at]?.content ?? '{}') as Record<string, unknown>;
+
+  it('makes a search as one small call of its own that may search once, counts it, and gives the planner its report and its pages', async () => {
+    const { model, run, message } = planner([use('t1', 'search_web', { query: 'Flange shaft support sizes', wanted: 'How long such supports usually are.' }), searched(REPORT, { usage: { input_tokens: 900, output_tokens: 60 } }), use('t2', 'write_plan', written())]);
     const events = await run({ searchesUsed: 1 });
-    expect(events).toContainEqual({ type: 'step', id: 's1', tool: 'web_search', title: 'Searched the web', state: 'done', detail: 'flange shaft support sizes' });
-    expect(events).toContainEqual({ type: 'searches', used: 2, sources: FOUND });
-    const plan = events.find(event => event.type === 'plan');
-    expect(plan).toMatchObject({ plan: { part: { materialGrade: 'Aluminum, ANSI 6061', processGroup: 'Machining' }, sources: FOUND } });
-  });
-
-  it('sends a paused run of searches on as it is, and tells the model when the searches of the plan are used up', async () => {
-    const search = (id: string) => ({ type: 'server_tool_use', id, name: 'web_search', input: { query: `q ${id}` } });
-    const { run, message } = planner([
-      { stop_reason: 'pause_turn', content: [search('w1'), search('w2')] },
-      { stop_reason: 'tool_use', content: [search('w3'), { type: 'tool_use', id: 't1', name: 'search_raw_materials', input: { search: '6061' } }] },
-      use('t2', 'ask_person', question),
+    // The call that searches: a smaller model, the API's web search allowed once, and nothing of the plan but the words and what is wanted.
+    const call = model.requests[1] ?? {};
+    expect(call.model).toBe(INTAKE_SEARCH_MODEL);
+    expect(call.tools).toEqual([{ type: 'web_search_20260209', name: 'web_search', max_uses: 1 }]);
+    expect(call.system).toBe(SEARCH_SYSTEM);
+    expect(call.messages).toEqual([{ role: 'user', content: 'Search: Flange shaft support sizes\nWanted: How long such supports usually are.' }]);
+    expect(events.filter(event => event.type === 'step')).toEqual([
+      { type: 'step', id: 's1', tool: 'search_web', title: 'Searching the web', state: 'running', detail: 'Flange shaft support sizes' },
+      { type: 'step', id: 's1', tool: 'search_web', title: 'Searched the web', state: 'done', detail: 'Flange shaft support sizes' },
     ]);
-    const events = await run({ searchesUsed: 2 });
-    // The paused call's own content goes back as the model's turn, and what follows it joins that turn: never two turns of the model in a row.
-    expect(message(1, 1)).toMatchObject({ role: 'assistant' });
-    expect((message(1, 1)?.content as { id: string }[]).map(block => block.id)).toEqual(['w1', 'w2', 'w3', 't1']);
-    expect(message(2, 2)?.role).toBe('user');
-    expect(events.filter(event => event.type === 'searches').map(event => (event as { used: number }).used)).toEqual([4, 5]);
-    const told = message(2, 2)?.content as { type: string; text?: string }[];
-    expect(told.at(-1)).toEqual({ type: 'text', text: 'The web searches of this plan are used up. Do not search again: go on with what you have.' });
+    expect(events).toContainEqual({ type: 'searches', used: 2, sources: FOUND });
+    expect(events).toContainEqual({ type: 'work', work: { lookups: [], searches: [{ query: 'Flange shaft support sizes', found: REPORT, pages: FOUND }] } });
+    // The planner is given the report and the pages, not the pages' own text.
+    expect(resultOf(message(2, 2))).toEqual({ query: 'Flange shaft support sizes', report: REPORT, pages: FOUND, searchesLeft: 3 });
+    expect(events.find(event => event.type === 'plan')).toMatchObject({ plan: { part: { materialGrade: 'Aluminum, ANSI 6061', processGroup: 'Machining' }, sources: FOUND } });
+    // The search's own tokens are the turn's too.
+    expect(events.at(-1)).toMatchObject({ type: 'done', usage: { inputTokens: 920, outputTokens: 70, iterations: 3 } });
   });
 
-  it('plans without web search where the AI account has it switched off, and says so', async () => {
-    const { service, model } = planner([use('t1', 'ask_person', question)]);
-    const stream = model.client.messages.stream;
-    let calls = 0;
-    model.client.messages.stream = (params: Record<string, any>) => {
-      if (calls++ === 0) {
-        const refusal = new Anthropic.BadRequestError(400, { type: 'error', error: { type: 'invalid_request_error', message: 'Web search is not enabled for this organization.' } }, undefined, new Headers());
-        return { currentMessage: undefined, on: () => undefined, finalMessage: () => Promise.reject(refusal) } as never;
-      }
-      return stream(params);
+  it('holds a plan to its searches exactly, however many the model asks for in one turn', async () => {
+    const { model, run, message } = planner([
+      { stop_reason: 'tool_use', content: [search('t1', 'flange support length'), search('t2', 'flange support material'), search('t3', 'flange support bore tolerance')] },
+      searched('Length report.'), searched('Material report.'),
+      use('t4', 'ask_person', question),
+    ]);
+    const events = await run({ searchesUsed: 3 });
+    expect(model.requests.map(request => request.model as string)).toEqual([INTAKE_PLAN_MODEL, INTAKE_SEARCH_MODEL, INTAKE_SEARCH_MODEL, INTAKE_PLAN_MODEL]);
+    expect(events.filter(event => event.type === 'searches').map(event => (event as { used: number }).used)).toEqual([4, 5]);
+    expect(events).toContainEqual({ type: 'step', id: 's3', tool: 'search_web', title: 'No web searches left in this plan', state: 'failed', detail: 'flange support bore tolerance' });
+    expect(resultOf(message(3, 2), 1)).toMatchObject({ report: 'Material report.', searchesLeft: 0 });
+    expect((message(3, 2)?.content as { is_error?: boolean }[])[2]).toMatchObject({ is_error: true });
+  });
+
+  it('does not search the same words twice: a repeat is answered from what was found, in this turn and from an earlier one', async () => {
+    const earlier = { query: 'flange shaft support sizes', found: 'Commonly 100 mm long.', pages: FOUND };
+    const { model, run, message } = planner([
+      // the earlier turn's words in another order and case, with small words; then new words, twice
+      { stop_reason: 'tool_use', content: [search('t1', 'Sizes of the flange-shaft SUPPORT'), search('t2', 'flange support alloy'), search('t3', 'Alloy for a flange support')] },
+      searched('Usually 6061.'),
+      use('t4', 'ask_person', question),
+    ]);
+    const events = await run({ searchesUsed: 1, sources: FOUND, work: { lookups: [], searches: [earlier] } });
+    expect(model.requests.map(request => request.model as string)).toEqual([INTAKE_PLAN_MODEL, INTAKE_SEARCH_MODEL, INTAKE_PLAN_MODEL]);      // one search was made, not three
+    expect(events.filter(event => event.type === 'step' && event.state !== 'running')).toMatchObject([
+      { title: 'Searched before: not searched again', detail: 'flange shaft support sizes' },
+      { title: 'Searched the web', detail: 'flange support alloy' },
+      { title: 'Searched before: not searched again', detail: 'flange support alloy' },
+    ]);
+    expect(resultOf(message(2, 2))).toEqual({ note: 'These words were searched earlier in this plan, so the search was not made again. This is what it found.', query: earlier.query, report: earlier.found, pages: FOUND, searchesLeft: 4 });
+    expect(resultOf(message(2, 2), 2)).toMatchObject({ report: 'Usually 6061.', searchesLeft: 3 });
+    expect(events.filter(event => event.type === 'searches').map(event => (event as { used: number }).used)).toEqual([2]);
+  });
+
+  it('does not count a search that failed, and says that it failed', async () => {
+    const failed: ScriptedTurn = { stop_reason: 'end_turn', content: [
+      { type: 'server_tool_use', id: 'w1', name: 'web_search', input: { query: 'q' } },
+      { type: 'web_search_tool_result', tool_use_id: 'w1', content: { type: 'web_search_tool_result_error', error_code: 'too_many_requests' } },
+      { type: 'text', text: 'I could not search.' },
+    ] };
+    const again = { query: 'flange support length', wanted: 'How long such supports usually are.' };
+    const { run, message } = planner([use('t1', 'search_web', again), failed, use('t2', 'search_web', again), searched(REPORT), use('t3', 'ask_person', question)]);
+    const events = await run({ searchesUsed: 2 });
+    expect(events).toContainEqual({ type: 'step', id: 's1', tool: 'search_web', title: 'The web search did not work', state: 'failed', detail: 'flange support length: the search service is busy just now. It is not counted.' });
+    expect((message(2, 2)?.content as { content: string; is_error?: boolean }[])[0]).toMatchObject({ is_error: true, content: expect.stringContaining('It is not counted against the plan\'s searches (3 left)') as string });
+    // The same words again are a new try, not a repeat: the first was never made. Only the one that worked is counted.
+    expect(events).toContainEqual({ type: 'step', id: 's2', tool: 'search_web', title: 'Searched the web', state: 'done', detail: 'flange support length' });
+    expect(events.filter(event => event.type === 'searches').map(event => (event as { used: number }).used)).toEqual([3]);
+  });
+
+  it('never puts a number from the person\'s files into a search', async () => {
+    const { model, run, message } = planner([use('t1', 'search_web', { query: 'cover 805-01-00303 material', wanted: 'Its material.' }), use('t2', 'ask_person', question)]);
+    const events = await run({ part: { ...sent().part, file: '805-01-00303_FRONT CVR.pdf', model: '805-01-00303_FRONT CVR.STEP' } });
+    expect(model.requests.map(request => request.model as string)).toEqual([INTAKE_PLAN_MODEL, INTAKE_PLAN_MODEL]);
+    expect(events).toContainEqual({ type: 'step', id: 's1', tool: 'search_web', title: 'Not searched: the words hold a number from your files', state: 'failed', detail: 'cover 805-01-00303 material' });
+    expect((message(1, 2)?.content as { is_error?: boolean }[])[0]).toMatchObject({ is_error: true });
+    expect(resultOf(message(1, 2)).error).toContain('"00303" is from the name of the person\'s file or part');
+  });
+
+  it('sends a search the API paused on as it is, and reads the whole of what it answered', async () => {
+    const paused: ScriptedTurn = { stop_reason: 'pause_turn', content: [{ type: 'server_tool_use', id: 'w1', name: 'web_search', input: { query: 'q' } }] };
+    const rest: ScriptedTurn = { stop_reason: 'end_turn', content: [
+      { type: 'web_search_tool_result', tool_use_id: 'w1', content: [{ type: 'web_search_result', title: 'Flange shaft supports', url: 'https://example.com/supports' }] }, { type: 'text', text: REPORT },
+    ] };
+    const { model, run } = planner([use('t1', 'search_web', { query: 'flange support length', wanted: '' }), paused, rest, use('t2', 'ask_person', question)]);
+    const events = await run();
+    expect(model.requests[2]?.messages).toEqual([{ role: 'user', content: 'Search: flange support length\nWanted: what is usual for parts of this kind' }, { role: 'assistant', content: paused.content }]);
+    expect(events).toContainEqual({ type: 'searches', used: 1, sources: FOUND });
+  });
+
+  it('plans without web search where the AI account has it switched off: it is said once, and nothing more is tried', async () => {
+    const { service, model, message } = planner([
+      { stop_reason: 'tool_use', content: [search('t1', 'flange support length'), search('t2', 'flange support alloy')] },
+      use('t3', 'ask_person', question),
+    ]);
+    let asked = 0;
+    model.client.messages.create = () => {
+      asked++;
+      return Promise.reject(new Anthropic.BadRequestError(400, { type: 'error', error: { type: 'invalid_request_error', message: 'Web search is not enabled for this organization.' } }, undefined, new Headers()));
     };
     const events: PlanEvent[] = [];
     await service.stream(await service.prepare(JSON.stringify(sent()), undefined, caller), event => { events.push(event); }, new AbortController().signal);
-    expect(events[0]).toMatchObject({ type: 'step', tool: 'web_search', title: 'Web search is not switched on for this AI account', state: 'failed' });
-    expect((model.requests.at(-1)?.tools as { name: string }[]).map(tool => tool.name)).not.toContain('web_search');
+    expect(asked).toBe(1);
+    expect(events.filter(event => event.type === 'step' && event.state === 'failed')).toEqual([
+      { type: 'step', id: 's1', tool: 'search_web', title: 'Web search is not switched on for this AI account', state: 'failed', detail: 'Planning from your Master Data and the file only.' },
+      { type: 'step', id: 's2', tool: 'search_web', title: 'Web search is not switched on for this AI account', state: 'failed', detail: 'flange support alloy' },
+    ]);
+    expect((message(1, 2)?.content as { is_error?: boolean }[]).map(result => result.is_error)).toEqual([true, true]);
     expect(kinds(events)).toContain('question');
+    expect(events.some(event => event.type === 'searches')).toBe(false);
   });
 
   it('gives a plan the platform cannot use back to the model to put right, and a grade that is no record of the Master Data', async () => {
@@ -539,7 +680,7 @@ describe('the plan of a CAD file', () => {
     const events: PlanEvent[] = [];
     await service.stream(await service.prepare(JSON.stringify(sent({ assembly })), undefined, caller), event => { events.push(event); }, new AbortController().signal);
     const tools = (model.requests[0]?.tools as { name: string }[]).map(tool => tool.name);
-    expect(tools).toEqual([...ASSEMBLY_PLAN_TOOLS.map(tool => tool.name), 'web_search']);
+    expect(tools).toEqual([...ASSEMBLY_PLAN_TOOLS.map(tool => tool.name), 'search_web']);
     expect(tools).not.toContain('write_plan');
     expect(events.find(event => event.type === 'assembly_plan')).toMatchObject({ plan: { fallback: { materialGrade: 'Aluminum, ANSI 6061' }, parts: [{ materialGrade: 'Generic Aluminum, AA 380' }] } });
   });

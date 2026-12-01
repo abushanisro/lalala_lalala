@@ -5,7 +5,7 @@ import { BadRequestException, HttpStatus, PayloadTooLargeException } from '@nest
 import * as ExcelJS from 'exceljs';
 
 import { runHeavyTask } from './heavy-tasks';
-import { expandArchiveInWorker, HeavyWorkSlots, readWorkbook, runInWorker, withHeavyWorkSlot } from './heavy-work';
+import { expandArchiveInWorker, HeavyWorkSlots, pickFromArchiveInWorker, readWorkbook, runInWorker, withHeavyWorkSlot } from './heavy-work';
 import { workbookFromData, workbookToData } from './workbook-data';
 import { zip } from '../archive/test-zip';
 import { xlsxZipLimits } from '../archive/xlsx-limits';
@@ -181,6 +181,15 @@ describe('the worker thread', () => {
       ['pack/two.gtl', true, 10_000],
     ]);
     expect(archive.entries[0].bytes.toString()).toBe('G04*');
+  });
+
+  it('picks some entries of an archive in a worker and returns Buffers, the rest left packed', async () => {
+    const bytes = zip([{ name: 'Pack/part.step', data: 'ISO-10303-21;' }, { name: 'Pack/part.pdf', data: '%PDF-1.7 drawing', deflate: true }, { name: 'Pack/locked.pdf', data: 'x', encrypted: true }]);
+    const archive = await pickFromArchiveInWorker(bytes, { suffixes: ['.pdf'], maxEntries: 100, maxFiles: 10, maxFileBytes: 1024, maxTotalBytes: 4096 });
+    expect(archive.ok).toBe(true);
+    if (!archive.ok) return;
+    expect(archive.picked.map((e) => [e.path, Buffer.isBuffer(e.bytes), e.bytes.toString('utf8')])).toEqual([['Pack/part.pdf', true, '%PDF-1.7 drawing']]);
+    expect(archive.left).toEqual([{ name: 'locked.pdf', path: 'Pack/locked.pdf', why: 'encrypted' }]);
   });
 });
 

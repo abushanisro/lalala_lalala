@@ -18,6 +18,21 @@ role, migration 951): no Postgres connection, like the rest of the backend.
 `cad-runner` analyse. Exactly one analyser may run for a deployment.
 Both cores read the same archive limits, so a zip is accepted or refused alike whichever one runs: `MAX_UPLOAD_MB` (a file) and `ARCHIVE_MAX_EXPANDED_MB` (what it may expand to, default 256; the Rust runner refuses a value outside 1-4096 as the backend does).
 
+## The drawings in a pack (migration 1176)
+A pack holds each part's model and, beside it, the part's drawing. NestJS, whichever core analysed the pack, attaches them when it
+creates the items (`modules/cad-uploads/pack-drawings.service.ts`):
+
+- Only the drawings (`.pdf`, `.png`, `.jpg`, `.jpeg`) are unpacked, in a heavy-work worker (`pickFromArchive`). This is not the pack
+  gate: a drawing that is encrypted, too large or damaged is left out with its reason, and never refuses the pack.
+- Each drawing is paired with a part by its name (`pair-drawings.ts`): the same name as a model file, then the words of a part's
+  name, then the only model beside it. Two parts that fit equally are not chosen between. An assembly file's drawing is also kept
+  with the one part that is nine tenths or more of the material the file holds.
+- A paired drawing becomes the 2D file of its part's item, and a PDF is parsed as one sent by hand is. Every drawing has a row in
+  `cad_upload_drawings` saying which part it is with and by which rule, or why it is with none; `GET /cad-uploads/:id` returns
+  them as `drawings`.
+- A held upload keeps its paired drawings under `cad-uploads/<org>/<upload>/drawings/` until it is approved or swept.
+- Nothing here can fail an import: every step catches its own failure and says it on the drawing's row or in the log.
+
 ## Isolation (two containers)
 The process that parses customer STEP holds no secret, has no network, a read-only root and its own UID; the process that holds the
 secrets never parses CAD. `core/Dockerfile` builds two images and `docker-compose.prod.yml` runs them under the `rust-core` profile:

@@ -10,7 +10,7 @@
 // while it is busy.
 import { provideAiSubject } from "@/lib/ai/subject";
 import type { IntakeBrief, ProcessFamily } from "@/lib/api/drawing-readings";
-import type { AssemblyContext, PlanSource } from "@/lib/api/intake-plans";
+import type { AssemblyContext, PlanSource, PlanWork } from "@/lib/api/intake-plans";
 
 import { NEED_KINDS, type Entry } from "./conversation";
 import { modelled, type IntakePlan } from "./plan";
@@ -33,9 +33,9 @@ export interface BuildState {
   review?: "asking" | "ready";
   /**
    * Set when Plan mode's planner makes the plan (planner.ts), in place of the fixed questions: the web searches the plan has used and
-   * the pages they returned, which go back with each turn.
+   * the pages they returned, and what the planner looked up and searched (`work`), all of which go back with each turn.
    */
-  planner?: { searchesUsed: number; sources: PlanSource[] };
+  planner?: { searchesUsed: number; sources: PlanSource[]; work?: PlanWork };
   /** A CAD file read before anything is created (cad-uploads, held): its parts as the planner is told them. */
   cad?: { uploadId: string; context: AssemblyContext };
   /**

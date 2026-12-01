@@ -25,6 +25,7 @@
   "src/modules/bom-items/services/secondary-process.service.ts": 2,
   "src/modules/cad-uploads/cad-upload-runner.ts": 1,
   "src/modules/cad-uploads/cad-uploads.service.ts": 3,
+  "src/modules/cad-uploads/pack-drawings.service.ts": 1,
   "src/modules/calculators/calculators.service.ts": 1,
   "src/modules/costing/cost-aggregation.service.ts": 1,
   "src/modules/costing/location-comparison.service.ts": 1,

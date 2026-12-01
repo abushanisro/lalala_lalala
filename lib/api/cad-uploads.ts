@@ -35,6 +35,21 @@ export interface ConvertedFile {
   filletsApproximated: number;
 }
 
+/** A drawing the pack held beside its models: the part it is kept with, or why it is with none. */
+export interface CadUploadDrawing {
+  /** Where it lies in the pack. */
+  path: string;
+  sizeBytes: number | null;
+  /** Kept with a part: as its 2D file once the parts exist (`bomItemId`), until then with the upload that waits for its approval. */
+  attached: boolean;
+  /** The name of the part or assembly it was paired with, and the rule that paired them. */
+  pairedWith: string | null;
+  pairedBy: 'same_name' | 'name_words' | 'only_model' | null;
+  bomItemId: string | null;
+  /** Why it is with no part. */
+  reason: string | null;
+}
+
 export interface CadUpload {
   id: string;
   bomId: string;
@@ -52,6 +67,8 @@ export interface CadUpload {
     /** Files that were not STEP and were converted to it (a Parasolid file): each with what the engine says of the solid built. */
     converted?: ConvertedFile[];
   } | null;
+  /** The drawings the pack held beside its models; absent from a server older than they are. */
+  drawings?: CadUploadDrawing[];
   /** Read before it is put in a BOM: analysed, then held at `analysed` until approved (startHeld / approve). */
   held?: boolean;
   approvedAt?: string | null;
