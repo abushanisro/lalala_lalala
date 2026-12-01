@@ -82,3 +82,48 @@ BEGIN
   ASSERT n = 1, format('%s drawings left after their upload was deleted, not the 1 of the other upload', n);
 END
 $$;
+
+-- 1180: a drawing's reading is kept with it. A reading names its reader; a row holds a reading or why it has none, never both.
+DO $$
+DECLARE n integer;
+BEGIN
+  UPDATE public.cad_upload_drawings SET reading = '{"isDrawing": true, "material": "POLY CARBONATE (PC 2805)", "weightG": 39}'::jsonb,
+    reader = 'claude-opus-5-5:2', read_at = now(), read_by = '11111111-0000-4000-8000-00000000000c' WHERE path = 'Other/x.pdf';
+  SELECT count(*) INTO n FROM public.cad_upload_drawings WHERE reading->>'material' = 'POLY CARBONATE (PC 2805)' AND reader = 'claude-opus-5-5:2';
+  ASSERT n = 1, 'the reading was not kept on its drawing';
+  BEGIN
+    UPDATE public.cad_upload_drawings SET reading = '{"isDrawing": true}'::jsonb, reader = NULL WHERE path = 'Other/x.pdf';
+    RAISE EXCEPTION 'a reading with no reader was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.cad_upload_drawings SET reading = '["not", "an", "object"]'::jsonb WHERE path = 'Other/x.pdf';
+    RAISE EXCEPTION 'a reading that is not an object was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.cad_upload_drawings SET read_error = 'The AI budget of this month is used up.' WHERE path = 'Other/x.pdf';
+    RAISE EXCEPTION 'a row was given a reading and the reason it has none';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  UPDATE public.cad_upload_drawings SET reading = NULL, reader = NULL, read_at = NULL, read_error = 'The AI budget of this month is used up.' WHERE path = 'Other/x.pdf';
+END
+$$;
+
+-- A member reads the reading with the row, and still writes nothing.
+SET ROLE authenticated;
+SELECT set_config('test.uid', '11111111-0000-4000-8000-00000000000c', false);
+SELECT set_config('test.org_ids', 'bbbbbbbb-0000-4000-8000-000000000002', false);
+DO $$
+DECLARE why text;
+BEGIN
+  SELECT read_error INTO why FROM public.cad_upload_drawings WHERE path = 'Other/x.pdf';
+  ASSERT why = 'The AI budget of this month is used up.', 'a member does not see why their drawing has no reading';
+  BEGIN
+    UPDATE public.cad_upload_drawings SET read_error = NULL;
+    RAISE EXCEPTION 'a member changed a reading';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END
+$$;
+RESET ROLE;

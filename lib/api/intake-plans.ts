@@ -18,7 +18,13 @@ export interface PlanDecision { what: string; value: string; from: PlanDecisionF
 export interface WrittenPlan { part: PlannedPart; understood: string; decisions: PlanDecision[]; costing: string; open: string[]; sources: PlanSource[] }
 
 /** A CAD file's distinct part as its reading found it (true size from the CAD), by which the planner names it (`key`, its definition id). */
-export interface AssemblyPartContext { key: string; name: string; quantity: number; sizeMm: [number, number, number] | null; volumeMm3: number | null; within: string }
+export interface AssemblyPartContext {
+  key: string; name: string; quantity: number; sizeMm: [number, number, number] | null; volumeMm3: number | null; within: string;
+  /** What the part's own drawing in the pack states, when the pack held one and it was read. */
+  drawing?: PartDrawing;
+}
+/** What a part's drawing states, as the drawing reader read it (backend intake-plan.ts PartDrawing): facts of the part. */
+export interface PartDrawing { file: string; material: string; finish: string; weightG: number | null; process: string; notes: string[] }
 export interface AssemblyContext { file: string; parts: AssemblyPartContext[]; partsTotal: number }
 /** How one part of a CAD file is made, and why. */
 export interface PlannedAssemblyPart { key: string; processGroup: string; materialGrade: string; why: string }

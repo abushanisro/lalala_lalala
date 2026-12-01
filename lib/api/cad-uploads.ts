@@ -48,6 +48,20 @@ export interface CadUploadDrawing {
   bomItemId: string | null;
   /** Why it is with no part. */
   reason: string | null;
+  /** The part it is of, by the part's id in the pack's reading (`report.parts[].id`); null for a drawing of an assembly with no main part. */
+  partKey?: string | null;
+  /** What it states, once it was read (readDrawings): null while it is not read, or when it states nothing a plan needs. */
+  states?: DrawingStates | null;
+  /** Why it has no reading, when its reading failed. */
+  readError?: string | null;
+}
+
+/** What a drawing states that the plan of its part rests on (backend drawing-reading.ts DrawingStates). */
+export interface DrawingStates {
+  partName: string | null; material: string | null; finish: string | null; weightG: number | null;
+  /** The process the drawing indicates, with its evidence. */
+  process: string | null;
+  notes: string[]; unsure: string[];
 }
 
 export interface CadUpload {
@@ -98,6 +112,15 @@ export const cadUploadsApi = {
   /** Puts a held upload in a BOM: its items are created from what its reading stored, with no second analysis. */
   approve(id: string, bomId: string): Promise<CadUpload> {
     return apiClient.post<CadUpload>(`/cad-uploads/${id}/approvals`, { bomId });
+  },
+  /**
+   * Has the drawings the pack holds beside its models read, once each, and answers every drawing with what it states. Spends the
+   * caller's AI budget for a drawing not read before; a pack whose drawings are all read answers at once. `note` says when not
+   * every drawing was read (the AI budget, the number of drawings).
+   */
+  readDrawings(id: string): Promise<{ drawings: CadUploadDrawing[]; note: string | null }> {
+    // One reading takes about a quarter of a minute, and a pack holds a few.
+    return apiClient.post<{ drawings: CadUploadDrawing[]; note: string | null }>(`/cad-uploads/${id}/drawing-readings`, {}, { timeout: 240_000, retry: false });
   },
   get(id: string): Promise<CadUpload> {
     return apiClient.get<CadUpload>(`/cad-uploads/${id}`);

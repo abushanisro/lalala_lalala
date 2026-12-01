@@ -26,5 +26,7 @@ import { VendorsModule } from '../vendors/vendors.module';
   imports: [DatabaseModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule, BOMsModule, BOMItemsModule],
   controllers: [DrawingReadingsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeTitlesController],
   providers: [DrawingReadingsService, IntakeAnswersService, IntakeBriefsService, IntakePicksService, IntakePlansService, IntakeTitlesService],
+  // The drawings a CAD pack holds are read by the same reader (modules/cad-uploads).
+  exports: [DrawingReadingsService],
 })
 export class DrawingReadingsModule {}

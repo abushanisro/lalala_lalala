@@ -196,11 +196,20 @@ export class IntakePlansService {
             if (unknown.length > 0) { answer({ error: `${unknown.join(', ')} ${unknown.length === 1 ? 'is not the name of a Raw Materials record' : 'are not names of Raw Materials records'}. Search the Raw Materials and give each record's name exactly as it is written.` }, true); continue; }
             const record = (name: string) => grades.get(name)?.name ?? name;
             const { plan } = written;
-            // Each part's process must be one that can make the grade the plan gives it.
+            // Each part's process must be one that can make the grade the plan gives it, and the material its own drawing states:
+            // a part the plan names by what it gives it, and a part it does not name by the fallback it is then made as.
             const rules = await materialRules();
-            const wrong = [{ of: 'fallback', ...plan.fallback }, ...plan.parts.map(part => ({ of: part.key, processGroup: part.processGroup, materialGrade: part.materialGrade }))].flatMap(part => {
+            const named = new Set(plan.parts.map(part => part.key));
+            const made: { of: string; key: string | null; processGroup: string; materialGrade: string }[] = [
+              { of: 'fallback', key: null, ...plan.fallback },
+              ...plan.parts.map(part => ({ of: part.key, key: part.key, processGroup: part.processGroup, materialGrade: part.materialGrade })),
+              ...(state.assembly?.parts ?? []).filter(part => part.drawing?.material && !named.has(part.key)).map(part => ({ of: `${part.key} (made as the fallback)`, key: part.key, ...plan.fallback })),
+            ];
+            const wrong = made.flatMap(part => {
               const grade = grades.get(part.materialGrade);
-              const ruledOut = grade ? planRuledOut(rules, part.processGroup, grade, null, state.processGroups) : null;
+              const written = part.key === null ? '' : state.assembly?.parts.find(listed => listed.key === part.key)?.drawing?.material ?? '';
+              const drawn = written ? resolveStatedMaterial(written, rules) : null;
+              const ruledOut = grade ? planRuledOut(rules, part.processGroup, grade, drawn ? { written, material: drawn } : null, state.processGroups) : null;
               return ruledOut ? [`${part.of}: ${ruledOut}`] : [];
             });
             if (wrong.length > 0) { answer({ error: wrong.slice(0, 6).join(' ') }, true); continue; }

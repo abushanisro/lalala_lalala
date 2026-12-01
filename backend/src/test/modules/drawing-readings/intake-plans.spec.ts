@@ -3,7 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 
 import {
   ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_ASSEMBLY_PARTS, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_END_TOOLS, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, groupsCard, planCard,
-  MAX_KEPT_LOOKUPS, MAX_WORK_CHARS, costedGroupsOf, planQuestionFrom, planStateFrom, sentences, sourceFrom, workCard, workFrom, workWithin, writtenAssemblyPlanFrom, writtenPlanFrom,
+  MAX_KEPT_LOOKUPS, MAX_WORK_CHARS, costedGroupsOf, drawingStated, planQuestionFrom, planStateFrom, sentences, sourceFrom, workCard, workFrom, workWithin, writtenAssemblyPlanFrom, writtenPlanFrom,
   type PlanEvent, type PlanState,
 } from '../../../modules/drawing-readings/intake-plan';
 import { INTAKE_PLAN_MODEL, IntakePlansService } from '../../../modules/drawing-readings/intake-plans.service';
@@ -699,6 +699,72 @@ describe('the plan of a CAD file', () => {
     expect((JSON.parse(result.content) as { error?: string }).error).toBe(
       '0:2: Sand Casting makes ferrous metal and non-ferrous metal parts; "Generic Polycarbonate" is plastic or rubber. Listed process groups that make plastic or rubber parts: Machining. ' +
       'Choose one of them, or a grade Sand Casting can make.');
+  });
+
+  /** The pack that was costed as an aluminium casting: two covers, each with a drawing that states polycarbonate. */
+  const covers = {
+    file: 'Vacuum Casting - RFQ.zip', partsTotal: 2,
+    parts: [
+      { key: '0:2', name: 'Front Cover', quantity: 1, sizeMm: [126, 95, 31], volumeMm3: 32599, within: 'Front Cover_Inserts',
+        drawing: { file: 'FRONT CVR.pdf', material: 'POLY CARBONET(UL94 V0 CERTIFIED)', finish: 'VDI 27', weightG: 39, process: 'plastic_molding: draft and ejector marks are noted', notes: ['12 threaded inserts flush within 0.15 mm'] } },
+      { key: '1:1', name: 'Speaker Cover', quantity: 1, sizeMm: [40, 35, 9], volumeMm3: 1862, within: '',
+        drawing: { file: 'SPEAKER COVER.pdf', material: 'POLY CARBONATE (PC 2805)', finish: '', weightG: null, process: '', notes: [] } },
+    ],
+  };
+
+  it("tells the planner what each part's own drawing states, as fact about the part, and takes it checked", () => {
+    const state = cad({ assembly: covers });
+    expect(state.assembly?.parts[0]?.drawing).toEqual(covers.parts[0]?.drawing);
+    const card = planCard(state);
+    expect(card).toContain('- [0:2] Front Cover: 1 per product, 126 × 95 × 31 mm, 32.6 cm³, in Front Cover_Inserts. Its drawing (FRONT CVR.pdf) states: material "POLY CARBONET(UL94 V0 CERTIFIED)"; finish "VDI 27"; weight 39 g; process indicated: plastic_molding: draft and ejector marks are noted; notes: 12 threaded inserts flush within 0.15 mm');
+    expect(card).toContain('- [1:1] Speaker Cover: 1 per product, 40 × 35 × 9 mm, 1.9 cm³. Its drawing (SPEAKER COVER.pdf) states: material "POLY CARBONATE (PC 2805)"');
+    expect(card).toContain("Its material is the one its drawing states: never one guessed from the name of the pack, a folder or a file.");
+    // A pack with no drawing read says nothing of drawings; a drawing that states nothing is not one.
+    expect(planCard(cad())).not.toContain('Its drawing');
+    expect(planCard(cad())).not.toContain("What a part's drawing states");
+    const empty = cad({ assembly: { ...covers, parts: [{ ...covers.parts[0], drawing: { file: 'x.pdf', material: '  ', notes: [] } }, { key: '1:1', name: 'B', drawing: 'not a drawing' }] } });
+    expect(empty.assembly?.parts.map(part => part.drawing)).toEqual([undefined, undefined]);
+    expect(drawingStated({ file: '', material: '', finish: '', weightG: 4.25, process: '', notes: [] })).toBe('Its drawing states: weight 4.3 g');
+  });
+
+  it("gives the plan of a pack back when a part's process cannot make the material its own drawing states: a named part, and one left to the fallback", async () => {
+    const turn = (parts: unknown[], fallback: Record<string, string>) => fakeAnthropic([
+      { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'write_assembly_plan', input: plan({ parts, fallback }) }] },
+      { stop_reason: 'end_turn', content: [{ type: 'text', text: 'I will plan them as moulded plastic.' }] },
+    ]);
+    const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Generic Polycarbonate', materialClass: 'Plastic & Rubber' }, { material: 'Generic Aluminum, AA 380', materialClass: 'Non-Ferrous' }], total: 2 })) };
+    const refusal = async (model: ReturnType<typeof fakeAnthropic>) => {
+      const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, compat as never);
+      const events: PlanEvent[] = [];
+      await service.stream(await service.prepare(JSON.stringify(sent({ assembly: covers, processGroups: ['Die Casting', 'Machining', 'Plastic Molding', 'Sand Casting'] })), undefined, caller), event => { events.push(event); }, new AbortController().signal);
+      expect(events.some(event => event.type === 'assembly_plan')).toBe(false);
+      const result = ((model.requests[1]?.messages as { content: unknown }[])[2]?.content as { content: string }[])[0];
+      return (JSON.parse(result.content) as { error?: string }).error ?? '';
+    };
+    // The pack was named "casting", so both covers were given a die casting in aluminium: each is refused by its own drawing's words.
+    const named = await refusal(turn(
+      [{ key: '0:2', processGroup: 'Die Casting', materialGrade: 'Generic Aluminum, AA 380', why: 'The pack is a casting RFQ.' }, { key: '1:1', processGroup: 'Die Casting', materialGrade: 'Generic Aluminum, AA 380', why: 'As the front cover.' }],
+      { processGroup: 'Plastic Molding', materialGrade: 'Generic Polycarbonate' },
+    ));
+    expect(named).toContain('0:2: The drawing states "POLY CARBONET(UL94 V0 CERTIFIED)", which is Polycarbonate. Die Casting makes non-ferrous metal parts; Polycarbonate is plastic or rubber.');
+    expect(named).toContain('1:1: The drawing states "POLY CARBONATE (PC 2805)", which is Polycarbonate.');
+    expect(named).toContain('Listed process groups that make plastic or rubber parts: Machining, Plastic Molding.');
+    // No part is named: both are made as the fallback says, and the fallback is a metal casting.
+    const fallen = await refusal(turn([], { processGroup: 'Die Casting', materialGrade: 'Generic Aluminum, AA 380' }));
+    expect(fallen).toContain('0:2 (made as the fallback): The drawing states "POLY CARBONET(UL94 V0 CERTIFIED)", which is Polycarbonate.');
+    expect(fallen).toContain('1:1 (made as the fallback): The drawing states "POLY CARBONATE (PC 2805)", which is Polycarbonate.');
+  });
+
+  it("writes the plan of a pack whose parts are given a process that makes what their drawings state", async () => {
+    const model = fakeAnthropic([{ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'write_assembly_plan', input: plan({
+      parts: [{ key: '0:2', processGroup: 'Plastic Molding', materialGrade: 'Generic Polycarbonate', why: 'Its drawing states polycarbonate, UL94 V0.' }],
+      fallback: { processGroup: 'Plastic Molding', materialGrade: 'Generic Polycarbonate' },
+    }) }] }]);
+    const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Generic Polycarbonate', materialClass: 'Plastic & Rubber' }], total: 1 })) };
+    const service = new IntakePlansService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, compat as never);
+    const events: PlanEvent[] = [];
+    await service.stream(await service.prepare(JSON.stringify(sent({ assembly: covers, processGroups: ['Die Casting', 'Machining', 'Plastic Molding'] })), undefined, caller), event => { events.push(event); }, new AbortController().signal);
+    expect(events.find(event => event.type === 'assembly_plan')).toMatchObject({ plan: { fallback: { processGroup: 'Plastic Molding' }, parts: [{ key: '0:2', processGroup: 'Plastic Molding' }] } });
   });
 
   it('gives a grade that is no record back to the model to put right', async () => {
