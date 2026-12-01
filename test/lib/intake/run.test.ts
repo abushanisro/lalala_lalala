@@ -83,6 +83,23 @@ describe("runIntake", () => {
     expect(applied).toEqual([{}]);
   });
 
+  it("tells the costing the route of a process the plan named, and nothing when it named none", async () => {
+    const patches = async (over: Parameters<typeof part>[1]) => {
+      const s = server();
+      const applied: Record<string, unknown>[] = [];
+      const inner = s.api;
+      s.api = { ...inner, applyScenario: (id, request) => { applied.push(request.scenarioPatch); return inner.applyScenario(id, request); } };
+      await run(plan({ parts: [part("a.png", over)] }), s);
+      return applied;
+    };
+    // "As vacuum castings": the part is a vacuum casting whatever costs least.
+    expect(await patches({ processGroup: "Plastic Molding", process: "Vacuum Casting" })).toEqual([{ moldingRoute: "im-vacuum-casting" }]);
+    // Injection Molding names no route (the cost engine chooses its press), and a process of another group is not a molding route.
+    expect(await patches({ processGroup: "Plastic Molding", process: "Injection Molding" })).toEqual([{}]);
+    expect(await patches({ processGroup: "Plastic Molding" })).toEqual([{}]);
+    expect(await patches({ processGroup: "Machining", process: "Turning" })).toEqual([{}]);
+  });
+
   it("creates a part it cannot cost yet with its files, and does not analyse or cost it", async () => {
     const s = server();
     const { result } = await run(plan({ parts: [part("a.png", { processGroup: null }), part("b.png", { grade: null })] }), s);

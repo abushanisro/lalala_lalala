@@ -8,7 +8,11 @@ import { BFF_PATH } from "./bff";
 export interface PlanQuestion { text: string; why: string; options: { label: string; why: string }[] }
 export interface PlanSource { title: string; url: string }
 /** What the platform creates and costs the part with. Its size, its walls and its features are its CAD file's: none is planned. */
-export interface PlannedPart { name: string; processGroup: string; materialGrade: string; location: string; annualVolume: number; productionLifeYears: number }
+export interface PlannedPart {
+  name: string; processGroup: string; materialGrade: string; location: string; annualVolume: number; productionLifeYears: number;
+  /** The process of the group the request named ("Vacuum Casting"), as the catalogue lists it; absent: the group's cost engine chooses. */
+  process?: string;
+}
 /** Where a value of the plan comes from: the person, the picture, a Master Data record, a web page, or an assumption. */
 export type PlanDecisionFrom = "you" | "picture" | "master_data" | "web" | "assumed" | "your_work";
 /** A BOM or a part of the organization's own work the person picked to compare with: its id ("bom:<id>", "part:<id>") and name. */
@@ -27,11 +31,11 @@ export interface AssemblyPartContext {
 export interface PartDrawing { file: string; material: string; finish: string; weightG: number | null; process: string; notes: string[] }
 export interface AssemblyContext { file: string; parts: AssemblyPartContext[]; partsTotal: number }
 /** How one part of a CAD file is made, and why. */
-export interface PlannedAssemblyPart { key: string; processGroup: string; materialGrade: string; why: string }
+export interface PlannedAssemblyPart { key: string; processGroup: string; process?: string; materialGrade: string; why: string }
 /** The plan of a CAD file (backend intake-plan.ts): where, how many, for how long, each part's process and material, and the rest's. No size, no cost. */
 export interface WrittenAssemblyPlan {
   name: string; location: string; annualVolume: number; productionLifeYears: number;
-  fallback: { processGroup: string; materialGrade: string };
+  fallback: { processGroup: string; process?: string; materialGrade: string };
   parts: PlannedAssemblyPart[];
   understood: string; decisions: PlanDecision[]; costing: string; open: string[]; sources: PlanSource[];
 }

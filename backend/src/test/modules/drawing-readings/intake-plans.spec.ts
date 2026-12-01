@@ -3,7 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 
 import {
   ASSEMBLY_PLAN_TOOLS, INTAKE_PLAN_SYSTEM, IntakePlanError, MAX_ASSEMBLY_PARTS, MAX_PLAN_ROUNDS, MAX_WEB_SEARCHES, PLAN_END_TOOLS, PLAN_ROUNDS_TO_LOOK_UP, PLAN_TOOLS, PLAN_WRAP_UP, groupsCard, planCard,
-  MAX_KEPT_LOOKUPS, MAX_WORK_CHARS, costedGroupsOf, drawingStated, planQuestionFrom, planStateFrom, sentences, sourceFrom, workCard, workFrom, workWithin, writtenAssemblyPlanFrom, writtenPlanFrom,
+  MAX_KEPT_LOOKUPS, MAX_WORK_CHARS, costedGroupsOf, drawingStated, planQuestionFrom, planStateFrom, plannedProcess, sentences, sourceFrom, workCard, workFrom, workWithin, writtenAssemblyPlanFrom, writtenPlanFrom,
   type PlanEvent, type PlanState,
 } from '../../../modules/drawing-readings/intake-plan';
 import { INTAKE_PLAN_MODEL, IntakePlansService } from '../../../modules/drawing-readings/intake-plans.service';
@@ -227,6 +227,35 @@ describe('a written plan', () => {
     expect(writtenPlanFrom(written(), state(), [])).toMatchObject({ plan: { sources: [] } });
   });
 
+  it('may name the process of its group the request asked for, as the catalogue lists it, and no other', () => {
+    const held = { processesOf: { Machining: ['Milling', 'Turning', 'No Cost Feature'], 'Sand Casting': [] } };
+    // Written in any case, kept as the catalogue spells it.
+    expect(plannedProcess('turning', 'Machining', held)).toEqual({ process: 'Turning' });
+    // None named: the group's cost engine chooses.
+    expect(plannedProcess(undefined, 'Machining', held)).toEqual({});
+    expect(plannedProcess('  ', 'Machining', held)).toEqual({});
+    // One the group does not hold is refused with the processes it does hold; the row that is no process is not one of them.
+    expect(plannedProcess('Vacuum Casting', 'Machining', held)).toEqual({ refused: '"Vacuum Casting" is not a process Machining holds. Its processes: Milling, Turning. Name one exactly as listed, or leave process out.' });
+    expect(plannedProcess('No Cost Feature', 'Machining', held)).toMatchObject({ refused: expect.stringContaining('is not a process Machining holds') as string });
+    // A group whose processes were not read, or no catalogue at all: nothing to check against, so no process is kept.
+    expect(plannedProcess('Green Sand', 'Sand Casting', held)).toEqual({});
+    expect(plannedProcess('Turning', 'Machining', {})).toEqual({});
+
+    const withCatalogue = { ...state(), processesOf: held.processesOf };
+    expect(writtenPlanFrom(written({ processGroup: 'Machining', process: 'Turning' }), withCatalogue, [])).toMatchObject({ plan: { part: { processGroup: 'Machining', process: 'Turning' } } });
+    expect(writtenPlanFrom(written({ processGroup: 'Machining', process: 'Vacuum Casting' }), withCatalogue, [])).toEqual({ refused: expect.stringContaining('is not a process Machining holds') as string });
+    expect((writtenPlanFrom(written({ processGroup: 'Machining' }), withCatalogue, []) as { plan: { part: object } }).plan.part).not.toHaveProperty('process');
+  });
+
+  it('tells the planner to plan a named process its group holds, and the nearest one only when no group holds it', () => {
+    expect(INTAKE_PLAN_SYSTEM).toContain('When a group holds it (Vacuum Casting under Plastic Molding, for one), that is the answer to recommend first: plan that group with process set to it');
+    expect(INTAKE_PLAN_SYSTEM).toContain('When no group holds it, it is not left at "the platform does not have it"');
+    for (const tools of [PLAN_TOOLS, ASSEMBLY_PLAN_TOOLS]) {
+      const end = tools.find(tool => tool.name === 'write_plan' || tool.name === 'write_assembly_plan');
+      expect(JSON.stringify(end?.input_schema)).toContain('exactly as the chosen group lists it');
+    }
+  });
+
   it('is refused back to the model with what to put right', () => {
     const refused = (over: Record<string, unknown>) => (writtenPlanFrom(written(over), state(), []) as { refused?: string }).refused;
     expect(refused({ processGroup: 'Welding' })).toBe('processGroup must be one of: Die Casting, Machining, Sand Casting.');
@@ -286,7 +315,7 @@ describe('what the planner is told the platform can cost', () => {
 
   it('names the processes each group holds, so a process asked for under another name can be matched to the nearest one', () => {
     expect(groupsCard({ processGroups: groups, processesOf: held })).toEqual([
-      "Process groups the platform can cost, each with the processes it holds. A part is planned by its group; the group's cost engine then chooses among its processes:",
+      "Process groups the platform can cost, each with the processes it holds. A part is planned by its group; the group's cost engine then chooses among its processes, unless the plan names one of them:",
       '- Die Casting: Gravity Die Casting, High Pressure Die Casting, Melting, Trim',         // the row that is no process is left out
       '- Plastic Molding: Compression Molding, Injection Molding, Reaction Injection Molding, Structural foam molding',
       '- Rapid Prototyping',                                                                 // a group whose processes were not read is still listed
@@ -313,7 +342,7 @@ describe('what the planner is told the platform can cost', () => {
   });
 
   it('is told to name the nearest costed process when the one asked for is not there, and to keep to the part\'s material', () => {
-    expect(INTAKE_PLAN_SYSTEM).toMatch(/is not left at "the platform does not have it"\. Say which listed group, and which process it holds, is nearest for this part's material and shape/);
+    expect(INTAKE_PLAN_SYSTEM).toMatch(/When no group holds it, it is not left at "the platform does not have it": say which listed group, and which process it holds, is nearest for this part's material and shape/);
     expect(INTAKE_PLAN_SYSTEM).toMatch(/put that first as the recommended answer\. A group must suit the part's material: a metal casting group is no answer for a plastic part\./);
   });
 });
@@ -670,6 +699,11 @@ describe('the plan of a CAD file', () => {
     expect(writtenAssemblyPlanFrom(plan({ parts: [{ key: '9:9', processGroup: 'Machining', materialGrade: 'X', why: '' }] }), cad(), [])).toEqual({ refused: expect.stringContaining('"9:9" is not one of the file\'s parts') });
     expect(writtenAssemblyPlanFrom(plan({ fallback: { processGroup: 'Welding', materialGrade: 'X' } }), cad(), [])).toEqual({ refused: expect.stringContaining('fallback is the processGroup') });
     expect(writtenAssemblyPlanFrom(plan({ costing: 'About $40 a part.' }), cad(), [])).toEqual({ refused: expect.stringContaining('no cost, price or rate') });
+    // A part, or the rest of them, may name the process of its group that was asked for; one the group does not hold is refused.
+    const held = { ...cad(), processesOf: { Machining: ['Milling', 'Turning'] } };
+    const named = writtenAssemblyPlanFrom(plan({ fallback: { processGroup: 'Machining', process: 'milling', materialGrade: 'X' }, parts: [{ key: '0:2', processGroup: 'Machining', process: 'Turning', materialGrade: 'X', why: 'A shaft.' }] }), held, []);
+    expect(named).toMatchObject({ plan: { fallback: { processGroup: 'Machining', process: 'Milling' }, parts: [{ key: '0:2', process: 'Turning' }] } });
+    expect(writtenAssemblyPlanFrom(plan({ parts: [{ key: '0:2', processGroup: 'Machining', process: 'Casting', materialGrade: 'X', why: '' }] }), held, [])).toEqual({ refused: expect.stringContaining('"Casting" is not a process Machining holds') as string });
     expect(writtenAssemblyPlanFrom(plan(), state(), [])).toEqual({ refused: expect.stringContaining('write_plan') });   // a picture's plan
   });
 

@@ -4,6 +4,7 @@
 // as `api` so the order can be tested without a server. One part failing does not stop the others; the project or the BOM failing
 // stops everything.
 import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
+import { moldingRoutePatch } from "@/lib/routing/molding-route-of-process";
 
 import { planForPart } from "./assembly";
 import { costable, modelOnly, NO_CAD_FILE, type IntakePlan, type PlanPart } from "./plan";
@@ -151,7 +152,8 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     doing = "costing";
     say("running", `Costing in ${plan.location}`);
     await patiently(() => api.applyScenario(item, {
-      location: plan.location, route: { mode: "auto" }, materialGrade: grade, scenarioPatch: {},
+      // A process the plan named ("Vacuum Casting") is the part's route whatever costs least: the costing is told so.
+      location: plan.location, route: { mode: "auto" }, materialGrade: grade, scenarioPatch: moldingRoutePatch(processGroup, part.process),
       ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
       ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
       ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
@@ -289,7 +291,7 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
       }
       if (!ready) throw new Error("its analysis is not complete");
       await patiently(() => api.applyScenario(item.id, {
-        location: plan.location, route: { mode: "auto" }, materialGrade: chosen.materialGrade, scenarioPatch: {},
+        location: plan.location, route: { mode: "auto" }, materialGrade: chosen.materialGrade, scenarioPatch: moldingRoutePatch(chosen.processGroup, chosen.process),
         ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
         ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
         ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),

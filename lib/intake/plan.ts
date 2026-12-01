@@ -95,6 +95,8 @@ export interface PlanPart {
   grade: string | null;
   /** The app's process group: needed for a cost. */
   processGroup: string | null;
+  /** The process of that group a written plan named ("Vacuum Casting"), which the part is then costed by; absent: the cost engine chooses. */
+  process?: string | null;
   processReason: string | null;
   /** The overall size the drawing states, as a fact about the part. Nothing is built from it. */
   shape: DrawingShape | null;
