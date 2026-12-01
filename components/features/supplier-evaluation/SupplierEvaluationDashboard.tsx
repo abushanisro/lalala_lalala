@@ -5,7 +5,7 @@ import { useState, useMemo } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import {
   Package,
@@ -22,6 +22,8 @@ import {
   MoreVertical,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
+import { TableSkeleton } from '@/components/ui/loading-skeleton';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useVendors } from '@/lib/api/hooks/useVendors';
 
 
@@ -159,23 +161,13 @@ export function SupplierEvaluationDashboard({
         </Button>
       </div>
 
-      {/* Program cards */}
+      {/* Program table (same layout as the Projects list) */}
       {isLoading ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3].map((i) => (
-            <Card key={i} className="animate-pulse">
-              <CardContent className="space-y-4 p-5">
-                <div className="h-5 w-2/3 rounded bg-muted" />
-                <div className="h-4 w-1/3 rounded bg-muted" />
-                <div className="grid grid-cols-2 gap-3 pt-2">
-                  <div className="h-14 rounded-lg bg-muted" />
-                  <div className="h-14 rounded-lg bg-muted" />
-                </div>
-                <div className="h-9 w-full rounded-lg bg-muted" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <Card className="overflow-hidden rounded-xl shadow-sm">
+          <CardContent className="p-6">
+            <TableSkeleton rows={4} columns={6} label="Loading evaluation programs…" />
+          </CardContent>
+        </Card>
       ) : filteredGroups.length === 0 ? (
         <Card>
           <CardContent className="mx-auto max-w-md space-y-4 py-14 text-center">
@@ -201,19 +193,40 @@ export function SupplierEvaluationDashboard({
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredGroups.map((group) => (
-            <OEMEvaluationCard
-              key={group.id}
-              group={group}
-              onClick={() => { onSelectEvaluationGroup(group.id); }}
-              onEdit={(g) => {
-                setGroupToEdit(g);
-                setEditDialogOpen(true);
-              }}
-            />
-          ))}
-        </div>
+        <Card className="overflow-hidden rounded-xl shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b px-6 py-4">
+            <CardTitle className="text-lg font-semibold">All Evaluation Programs</CardTitle>
+            <span className="text-sm text-muted-foreground tabular-nums">{filteredGroups.length}</span>
+          </CardHeader>
+          <CardContent className="p-0">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableHead className="min-w-64 pl-6">Program</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead data-numeric>BOM Parts</TableHead>
+                  <TableHead data-numeric>Processes</TableHead>
+                  <TableHead className="min-w-48">OEM Qualification Stage</TableHead>
+                  <TableHead>Created</TableHead>
+                  <TableHead className="pr-6 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredGroups.map((group) => (
+                  <OEMEvaluationRow
+                    key={group.id}
+                    group={group}
+                    onClick={() => { onSelectEvaluationGroup(group.id); }}
+                    onEdit={(g) => {
+                      setGroupToEdit(g);
+                      setEditDialogOpen(true);
+                    }}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       )}
 
       {/* Edit Dialog */}
@@ -229,13 +242,13 @@ export function SupplierEvaluationDashboard({
   );
 }
 
-interface OEMEvaluationCardProps {
+interface OEMEvaluationRowProps {
   group: any;
   onClick: () => void;
   onEdit: (group: any) => void;
 }
 
-function OEMEvaluationCard({ group, onClick, onEdit }: OEMEvaluationCardProps) {
+function OEMEvaluationRow({ group, onClick, onEdit }: OEMEvaluationRowProps) {
   const partsCount = group.bomItemsCount || group.bomItems?.length || 0;
   const processesCount = group.processesCount || group.processes?.length || 0;
   const [deletingGroup, setDeletingGroup] = useState(false);
@@ -319,131 +332,91 @@ function OEMEvaluationCard({ group, onClick, onEdit }: OEMEvaluationCardProps) {
   };
 
   return (
-    <Card
-      onClick={onClick}
-      className="group relative flex cursor-pointer flex-col overflow-hidden transition-colors hover:border-primary/50"
-    >
-      <CardContent className="flex flex-1 flex-col gap-5 p-5">
-        {/* Status, title and action menu */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${currentStatusConfig.className}`}
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${currentStatusConfig.dotColor}`} />
-              {currentStatusConfig.label}
-            </span>
-
-            <div onClick={(e) => { e.stopPropagation(); }}>
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="-mr-2 h-8 w-8 text-muted-foreground"
-                    aria-label="Program actions"
-                    disabled={deletingGroup}
-                  >
-                    {deletingGroup ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreVertical className="h-4 w-4" />}
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={onClick}>
-                    <ArrowUpRight className="mr-2 h-4 w-4" />
-                    Open Evaluation
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => { onEdit(group); }}>
-                    <Edit className="mr-2 h-4 w-4" />
-                    Edit program
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
-                    onSelect={() => { void handleDeleteGroup(); }}
-                  >
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    Delete program
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
+    <TableRow className="group cursor-pointer" onClick={onClick}>
+      <TableCell className="max-w-96 py-3 pl-6">
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-gradient-to-br from-muted/70 to-muted/20 text-primary">
+            <Layers className="h-5 w-5" aria-hidden="true" />
           </div>
-
-          <div>
-            <h3 className="line-clamp-1 text-base font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
+          <div className="min-w-0">
+            <p className="truncate font-semibold text-foreground group-hover:text-primary">
               {group.name || 'Unnamed Evaluation Program'}
-            </h3>
+            </p>
             {group.description ? (
-              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                {group.description}
-              </p>
+              <p className="line-clamp-1 text-sm text-muted-foreground">{group.description}</p>
             ) : (
-              <p className="mt-1 text-xs italic text-muted-foreground/60">
-                No program audit notes specified.
-              </p>
+              <p className="text-xs italic text-muted-foreground/60">No program audit notes specified.</p>
             )}
           </div>
         </div>
-
-        {/* Metrics */}
-        <dl className="grid grid-cols-2 divide-x rounded-md border bg-muted/30">
-          <div className="flex items-center gap-3 p-3">
-            <Package className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-            <div>
-              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">{partsCount}</dd>
-              <dt className="mt-1 text-[11px] text-muted-foreground">BOM Parts</dt>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 p-3">
-            <Wrench className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-            <div>
-              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">{processesCount}</dd>
-              <dt className="mt-1 text-[11px] text-muted-foreground">Processes</dt>
-            </div>
-          </div>
-        </dl>
-
-        {/* Qualification stage */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-muted-foreground">OEM Qualification Stage</span>
-            <span className="font-semibold text-foreground">
-              {funnelStage === 1 && '1. Scope Defined'}
-              {funnelStage === 2 && '2. Parts Selected'}
-              {funnelStage === 3 && '3. Process Matching'}
-              {funnelStage === 4 && '4. RFQ / Award Ready'}
-            </span>
-          </div>
-          <div className="grid grid-cols-4 gap-1.5" aria-hidden="true">
+      </TableCell>
+      <TableCell>
+        <span
+          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${currentStatusConfig.className}`}
+        >
+          <span className={`h-1.5 w-1.5 rounded-full ${currentStatusConfig.dotColor}`} />
+          {currentStatusConfig.label}
+        </span>
+      </TableCell>
+      <TableCell data-numeric>{partsCount}</TableCell>
+      <TableCell data-numeric>{processesCount}</TableCell>
+      <TableCell>
+        <div className="space-y-1.5">
+          <span className="block whitespace-nowrap text-xs font-medium text-foreground">
+            {funnelStage === 1 && '1. Scope Defined'}
+            {funnelStage === 2 && '2. Parts Selected'}
+            {funnelStage === 3 && '3. Process Matching'}
+            {funnelStage === 4 && '4. RFQ / Award Ready'}
+          </span>
+          <div className="grid w-40 grid-cols-4 gap-1" aria-hidden="true">
             {[1, 2, 3, 4].map((step) => (
-              <div
-                key={step}
-                className={`h-1.5 rounded-full ${step <= funnelStage ? 'bg-primary' : 'bg-muted'}`}
-              />
+              <div key={step} className={`h-1.5 rounded-full ${step <= funnelStage ? 'bg-primary' : 'bg-muted'}`} />
             ))}
           </div>
         </div>
-
-        {/* Footer */}
-        <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
-          <span className="text-[11px] text-muted-foreground">
-            Created {new Date(group.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-          </span>
-
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 gap-1 text-xs"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClick();
-            }}
-          >
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-muted-foreground">
+        {new Date(group.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+      </TableCell>
+      <TableCell className="pr-6 text-right" onClick={(e) => { e.stopPropagation(); }}>
+        <div className="flex items-center justify-end gap-2">
+          <Button size="sm" variant="outline" className="h-8 gap-1 whitespace-nowrap text-xs" onClick={onClick}>
             Open Evaluation
             <ArrowUpRight className="h-3.5 w-3.5" />
           </Button>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon"
+                variant="outline"
+                className="h-8 w-8 text-muted-foreground"
+                aria-label="Program actions"
+                disabled={deletingGroup}
+              >
+                {deletingGroup ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreVertical className="h-4 w-4" />}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={onClick}>
+                <ArrowUpRight className="mr-2 h-4 w-4" />
+                Open Evaluation
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { onEdit(group); }}>
+                <Edit className="mr-2 h-4 w-4" />
+                Edit program
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onSelect={() => { void handleDeleteGroup(); }}
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete program
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      </CardContent>
-    </Card>
+      </TableCell>
+    </TableRow>
   );
 }

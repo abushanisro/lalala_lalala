@@ -7,7 +7,7 @@ import { ProjectNav } from '@/components/features/projects/ProjectNav';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
@@ -25,6 +25,8 @@ import {
   MoreVertical,
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
+import { TableSkeleton } from '@/components/ui/loading-skeleton';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useBOMs } from '@/lib/api/hooks/useBOM';
 import { useSupplierNominations, useDeleteSupplierNomination } from '@/lib/api/hooks/useSupplierNominations';
 import {
@@ -116,17 +118,11 @@ export function SupplierNominationsDashboard({
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {[1, 2, 3].map((i) => (
-            <Card key={i} className="animate-pulse">
-              <CardContent className="space-y-4 p-5">
-                <div className="h-5 bg-muted rounded w-2/3" />
-                <div className="h-4 bg-muted rounded w-1/3" />
-                <div className="h-20 bg-muted rounded-lg" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <Card className="overflow-hidden rounded-xl shadow-sm">
+          <CardContent className="p-6">
+            <TableSkeleton rows={4} columns={6} label="Loading nominations…" />
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -278,17 +274,38 @@ export function SupplierNominationsDashboard({
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredNominations.map((nomination) => (
-            <OEMNominationCard
-              key={nomination.id}
-              nomination={nomination}
-              onClick={() => onSelectNomination?.(nomination.id)}
-              onEdit={(n) => handleEditNomination(n, { stopPropagation: () => {} } as any)}
-              onDelete={(n) => handleDeleteNomination(n, { stopPropagation: () => {} } as any)}
-            />
-          ))}
-        </div>
+        <Card className="overflow-hidden rounded-xl shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b px-6 py-4">
+            <CardTitle className="text-lg font-semibold">All Nominations</CardTitle>
+            <span className="text-sm text-muted-foreground tabular-nums">{filteredNominations.length}</span>
+          </CardHeader>
+          <CardContent className="p-0">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableHead className="min-w-64 pl-6">Nomination</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead data-numeric>Vendors</TableHead>
+                  <TableHead data-numeric>BOM Parts</TableHead>
+                  <TableHead className="min-w-44">Allocation Progress</TableHead>
+                  <TableHead>Created</TableHead>
+                  <TableHead className="pr-6 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredNominations.map((nomination) => (
+                  <OEMNominationRow
+                    key={nomination.id}
+                    nomination={nomination}
+                    onClick={() => onSelectNomination?.(nomination.id)}
+                    onEdit={(n) => handleEditNomination(n, { stopPropagation: () => {} } as any)}
+                    onDelete={(n) => handleDeleteNomination(n, { stopPropagation: () => {} } as any)}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       )}
 
       {/* Dialogs */}
@@ -308,135 +325,102 @@ export function SupplierNominationsDashboard({
   );
 }
 
-interface OEMNominationCardProps {
+interface OEMNominationRowProps {
   nomination: SupplierNominationSummary;
   onClick: () => void;
   onEdit: (nomination: SupplierNominationSummary) => void;
   onDelete: (nomination: SupplierNominationSummary) => void;
 }
 
-function OEMNominationCard({ nomination, onClick, onEdit, onDelete }: OEMNominationCardProps) {
+function OEMNominationRow({ nomination, onClick, onEdit, onDelete }: OEMNominationRowProps) {
   const statusText = getStatusText(nomination.status);
   const typeLabel = getNominationTypeLabel(nomination.nominationType);
 
   const completion = Math.min(100, Math.max(0, nomination.completionPercentage || 0));
 
   return (
-    <Card
-      onClick={onClick}
-      className="group relative flex cursor-pointer flex-col overflow-hidden transition-colors hover:border-primary/50"
-    >
-      <CardContent className="flex flex-1 flex-col gap-5 p-5">
-        {/* Status, type and action menu */}
-        <div className="space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${toneClasses(getStatusColor(nomination.status))}`}
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                {statusText}
-              </span>
-
+    <TableRow className="group cursor-pointer" onClick={onClick}>
+      <TableCell className="max-w-96 py-3 pl-6">
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-gradient-to-br from-muted/70 to-muted/20 text-primary">
+            <Award className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <p className="truncate font-semibold text-foreground group-hover:text-primary">
+              {nomination.nominationName || 'Unnamed Nomination Group'}
+            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
               <Badge variant="secondary" className="text-[11px] font-medium">
                 {typeLabel}
               </Badge>
-
-              {nomination.bomPartsCount && nomination.bomPartsCount > 0 && (
+              {(nomination.bomPartsCount ?? 0) > 0 && (
                 <Badge variant="outline" className="border-primary/40 bg-primary/5 text-[11px] text-primary">
                   BOM-Based
                 </Badge>
               )}
             </div>
-
-            <div onClick={(e) => { e.stopPropagation(); }}>
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="-mr-2 -mt-1 h-8 w-8 text-muted-foreground"
-                    aria-label="Nomination actions"
-                  >
-                    <MoreVertical className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={onClick}>
-                    <ArrowUpRight className="mr-2 h-4 w-4" />
-                    Open Nomination
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => { onEdit(nomination); }}>
-                    <Edit2 className="mr-2 h-4 w-4" />
-                    Edit nomination
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
-                    onSelect={() => { onDelete(nomination); }}
-                  >
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    Delete nomination
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
           </div>
-
-          <h3 className="line-clamp-1 text-base font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
-            {nomination.nominationName || 'Unnamed Nomination Group'}
-          </h3>
         </div>
-
-        {/* Metrics */}
-        <dl className="grid grid-cols-2 divide-x rounded-md border bg-muted/30">
-          <div className="flex items-center gap-3 p-3">
-            <Users className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-            <div>
-              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">{nomination.vendorCount || 0}</dd>
-              <dt className="mt-1 text-[11px] text-muted-foreground">Vendors</dt>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 p-3">
-            <Package className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-            <div>
-              <dd className="text-lg font-semibold leading-none tabular-nums text-foreground">{nomination.bomPartsCount || 0}</dd>
-              <dt className="mt-1 text-[11px] text-muted-foreground">BOM Parts</dt>
-            </div>
-          </div>
-        </dl>
-
-        {/* Allocation progress */}
-        <div className="space-y-1.5">
-          <div className="flex justify-between text-[11px]">
-            <span className="font-medium text-muted-foreground">Allocation Progress</span>
-            <span className="font-semibold tabular-nums text-foreground">{nomination.completionPercentage || 0}%</span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={completion} aria-valuemin={0} aria-valuemax={100}>
+      </TableCell>
+      <TableCell>
+        <span
+          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${toneClasses(getStatusColor(nomination.status))}`}
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-current" />
+          {statusText}
+        </span>
+      </TableCell>
+      <TableCell data-numeric>{nomination.vendorCount || 0}</TableCell>
+      <TableCell data-numeric>{nomination.bomPartsCount || 0}</TableCell>
+      <TableCell>
+        <div className="flex items-center gap-2">
+          <div className="h-1.5 w-28 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Allocation Progress" aria-valuenow={completion} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-1.5 rounded-full bg-primary transition-all duration-500" style={{ width: `${completion}%` }} />
           </div>
+          <span className="text-xs font-semibold tabular-nums text-foreground">{nomination.completionPercentage || 0}%</span>
         </div>
-
-        {/* Footer */}
-        <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3">
-          <span className="text-[11px] text-muted-foreground">
-            Created {new Date(nomination.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-          </span>
-
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 gap-1 text-xs"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClick();
-            }}
-          >
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-muted-foreground">
+        {new Date(nomination.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+      </TableCell>
+      <TableCell className="pr-6 text-right" onClick={(e) => { e.stopPropagation(); }}>
+        <div className="flex items-center justify-end gap-2">
+          <Button size="sm" variant="outline" className="h-8 gap-1 whitespace-nowrap text-xs" onClick={onClick}>
             Open Nomination
             <ArrowUpRight className="h-3.5 w-3.5" />
           </Button>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon"
+                variant="outline"
+                className="h-8 w-8 text-muted-foreground"
+                aria-label="Nomination actions"
+              >
+                <MoreVertical className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={onClick}>
+                <ArrowUpRight className="mr-2 h-4 w-4" />
+                Open Nomination
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { onEdit(nomination); }}>
+                <Edit2 className="mr-2 h-4 w-4" />
+                Edit nomination
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onSelect={() => { onDelete(nomination); }}
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete nomination
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      </CardContent>
-    </Card>
+      </TableCell>
+    </TableRow>
   );
 }
