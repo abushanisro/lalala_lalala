@@ -5,17 +5,25 @@ import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  ArrowLeft,
+  ArrowRight,
   Building2,
+  Check,
   CheckCircle,
   Award,
   Factory,
-  X,
+  FileText,
   Package,
-  ChevronDown,
-  ChevronUp,
-  Search
+  Search,
+  Users
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -52,6 +60,8 @@ export function CreateNominationDialog({
   const [showBomParts, setShowBomParts] = useState(false);
   const [selectedBomPartIds, setSelectedBomPartIds] = useState<string[]>([]);
   const [bomPartsSearchTerm, setBomPartsSearchTerm] = useState('');
+  // Which wizard page is showing (presentation only: every field still lives in the one form below).
+  const [step, setStep] = useState<1 | 2 | 3>(1);
 
   const createNominationMutation = useCreateSupplierNomination();
 
@@ -264,6 +274,7 @@ export function CreateNominationDialog({
       setShowBomParts(false);
       setSelectedBomPartIds([]);
       setBomPartsSearchTerm('');
+      setStep(1);
     }
   }, [open]);
 
@@ -406,261 +417,271 @@ export function CreateNominationDialog({
     }
   };
 
-  const getReliabilityBadge = (stats: any) => {
-    if (!stats) return null;
-
-    const responseRate = stats.responseCount || 0;
-    if (responseRate >= 3) {
-      return <Badge variant="outline" className="border-success/40 text-success">Highly Reliable</Badge>;
-    } else if (responseRate >= 2) {
-      return <Badge variant="outline" className="border-warning/40 text-warning">Reliable</Badge>;
+  const steps = [
+    { id: 1 as const, label: 'Details', icon: FileText },
+    { id: 2 as const, label: 'Parts', icon: Package },
+    { id: 3 as const, label: 'Vendors', icon: Users },
+  ];
+  const canLeaveDetails = nominationName.trim().length > 0;
+  const goNext = () => {
+    if (step === 1 && !canLeaveDetails) {
+      toast.error('Please enter a nomination name');
+      return;
     }
-    return <Badge variant="outline" className="border-border text-muted-foreground">New Vendor</Badge>;
+    setStep(prev => (prev < 3 ? ((prev + 1) as 1 | 2 | 3) : prev));
   };
-
-  if (!open) return null;
+  const goBack = () => setStep(prev => (prev > 1 ? ((prev - 1) as 1 | 2 | 3) : prev));
+  const allFilteredPartsSelected = filteredBomItems.every(item => selectedBomPartIds.includes(item.id));
 
   return (
-    <>
-      {/* Backdrop */}
-      <div 
-        className="fixed inset-0 z-50 bg-black/80"
-        onClick={() => onOpenChange(false)}
-      />
-      
-      {/* Modal Content */}
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div 
-          className="bg-card border border-border rounded-lg shadow-lg max-w-4xl w-full max-h-[90vh] overflow-hidden"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between p-6 border-b border-border">
-            <div>
-              <h2 className="text-xl font-semibold text-foreground">Create Supplier Nomination</h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                Create a new supplier nomination from approved RFQ vendors for evaluation and scoring.
-              </p>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onOpenChange(false)}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[90vh] w-[calc(100vw-2rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0">
+        {/* Header */}
+        <DialogHeader className="space-y-1 border-b border-border px-6 pb-4 pt-6 text-left">
+          <DialogTitle className="text-xl">Create Supplier Nomination</DialogTitle>
+          <DialogDescription>
+            Create a new supplier nomination from approved RFQ vendors for evaluation and scoring.
+          </DialogDescription>
+        </DialogHeader>
 
-          {/* Content */}
-          <div className="p-6 overflow-y-auto max-h-[calc(90vh-140px)]">
-            <form onSubmit={handleSubmit} className="space-y-6">
-              <div>
-                <label className="block text-sm font-medium text-foreground/80 mb-2">
-                  Nomination Name *
-                </label>
-                <Input
-                  value={nominationName}
-                  onChange={(e) => setNominationName(e.target.value)}
-                  placeholder="e.g., Q2 2026 OEM Selection"
-                  className="bg-muted border-border text-foreground"
-                  required
-                  maxLength={255}
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-foreground/80 mb-2">
-                  Description
-                </label>
-                <Textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Enter nomination description and objectives..."
-                  className="bg-muted border-border text-foreground"
-                  rows={3}
-                  maxLength={1000}
-                />
-              </div>
-
-              {/* BOM Selection */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <label className="block text-sm font-medium text-foreground/80">
-                    BOM Selection (Optional)
-                  </label>
-                  <Button
+        {/* Stepper */}
+        <nav aria-label="Nomination steps" className="border-b border-border bg-muted/40 px-6 py-3">
+          <ol className="flex items-center gap-2">
+            {steps.map((s, i) => {
+              const isActive = step === s.id;
+              const isDone = step > s.id;
+              const reachable = s.id === 1 || canLeaveDetails;
+              return (
+                <li key={s.id} className="flex flex-1 items-center gap-2 last:flex-none">
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setShowBomParts(!showBomParts)}
-                    className="text-muted-foreground hover:text-foreground"
+                    onClick={() => reachable && setStep(s.id)}
+                    disabled={!reachable}
+                    aria-current={isActive ? 'step' : undefined}
+                    className={`flex items-center gap-2 rounded-md px-1.5 py-1 text-sm transition-colors disabled:cursor-not-allowed ${
+                      isActive ? 'font-semibold text-foreground' : isDone ? 'text-foreground' : 'text-muted-foreground'
+                    } ${reachable ? 'hover:bg-accent' : ''}`}
                   >
-                    {showBomParts ? (
-                      <>
-                        <ChevronUp className="h-4 w-4 mr-1" />
-                        Hide BOM Parts
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown className="h-4 w-4 mr-1" />
-                        Show BOM Parts
-                      </>
-                    )}
-                  </Button>
+                    <span
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${
+                        isActive
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : isDone
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-border bg-background text-muted-foreground'
+                      }`}
+                    >
+                      {isDone ? <Check className="h-3.5 w-3.5" /> : s.id}
+                    </span>
+                    <span className="hidden sm:inline">{s.label}</span>
+                  </button>
+                  {i < steps.length - 1 && (
+                    <span className={`h-px flex-1 ${isDone ? 'bg-primary' : 'bg-border'}`} aria-hidden="true" />
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+
+        <form
+          onSubmit={(e) => {
+            if (step < 3) {
+              e.preventDefault();
+              goNext();
+              return;
+            }
+            void handleSubmit(e);
+          }}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          {/* Content */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+            {/* STEP 1: Details */}
+            {step === 1 && (
+              <div className="space-y-5">
+                <div>
+                  <label htmlFor="nomination-name" className="mb-2 block text-sm font-medium text-foreground">
+                    Nomination Name <span className="text-destructive">*</span>
+                  </label>
+                  <Input
+                    id="nomination-name"
+                    value={nominationName}
+                    onChange={(e) => setNominationName(e.target.value)}
+                    placeholder="e.g., Steering Knuckle - Forging Supplier Nomination"
+                    className="h-11"
+                    required
+                    maxLength={255}
+                    autoFocus
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="nomination-description" className="mb-2 block text-sm font-medium text-foreground">
+                    Description
+                  </label>
+                  <Textarea
+                    id="nomination-description"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Scope: commodity / process, annual volume, SOP date, sourcing reason (new part, second source, cost-down)..."
+                    rows={4}
+                    maxLength={1000}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* STEP 2: Parts */}
+            {step === 2 && (
+              <div className="space-y-4">
+                <div>
+                  <label htmlFor="nomination-bom" className="block text-sm font-medium text-foreground">
+                    Parts to Nominate <span className="font-normal text-muted-foreground">(optional)</span>
+                  </label>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Pick a BOM and the parts this nomination covers. Only vendors who were sent an RFQ for those parts are listed.
+                  </p>
                 </div>
 
                 {boms.length > 0 ? (
                   <div className="space-y-3">
                     <select
+                      id="nomination-bom"
                       value={selectedBomId}
                       onChange={(e) => setSelectedBomId(e.target.value)}
-                      className="w-full bg-muted border-border text-foreground rounded-md px-3 py-2"
+                      className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <option value="">Select a BOM (optional)</option>
                       {boms.map((bom) => (
                         <option key={bom.id} value={bom.id}>
-                          {bom.name} - {bom.description || 'No description'}
+                          {bom.description ? `${bom.name} - ${bom.description}` : bom.name}
                         </option>
                       ))}
                     </select>
 
                     {selectedBomId && showBomParts && (
-                      <Card className="bg-muted border-border">
-                        <CardContent className="p-4">
-                          <div className="space-y-3">
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <Package className="h-4 w-4 text-primary" />
-                                <h4 className="text-sm font-medium text-foreground">
-                                  BOM Parts ({bomItems.length})
-                                </h4>
-                              </div>
-                              {filteredBomItems.length > 0 && (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={handleSelectAllBomParts}
-                                  className="text-xs text-primary hover:text-primary"
-                                >
-                                  {filteredBomItems.every(item => selectedBomPartIds.includes(item.id)) ? 'Deselect All' : 'Select All'}
-                                </Button>
-                              )}
-                            </div>
-
-                            {bomItems.length > 0 && (
-                              <div className="relative">
-                                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                                <Input
-                                  placeholder="Search BOM parts..."
-                                  value={bomPartsSearchTerm}
-                                  onChange={(e) => setBomPartsSearchTerm(e.target.value)}
-                                  className="pl-9 bg-muted-foreground/50 border-border text-foreground text-sm"
-                                />
-                              </div>
-                            )}
+                      <div className="overflow-hidden rounded-lg border border-border">
+                        <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/40 px-4 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <Package className="h-4 w-4 text-primary" />
+                            <h4 className="text-sm font-medium text-foreground">
+                              BOM Parts ({bomItems.length})
+                            </h4>
                           </div>
-                          
-                          {bomItems.length === 0 ? (
-                            <p className="text-sm text-muted-foreground mt-3">No parts found in this BOM</p>
-                          ) : filteredBomItems.length === 0 ? (
-                            <p className="text-sm text-muted-foreground mt-3">No parts match your search criteria</p>
-                          ) : (
-                            <div className="space-y-2 max-h-64 overflow-y-auto mt-3">
-                              {filteredBomItems.map((item) => {
-                                const isSelected = selectedBomPartIds.includes(item.id);
-                                return (
-                                  <div 
-                                    key={item.id} 
-                                    className={`p-3 rounded cursor-pointer transition-all ${
-                                      isSelected 
-                                        ? 'bg-primary/50 border border-primary/40' 
-                                        : 'bg-card border border-border hover:border-border'
-                                    }`}
+                          {filteredBomItems.length > 0 && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={handleSelectAllBomParts}
+                              className="h-7 text-xs text-primary hover:text-primary"
+                            >
+                              {allFilteredPartsSelected ? 'Deselect All' : 'Select All'}
+                            </Button>
+                          )}
+                        </div>
+
+                        {bomItems.length > 0 && (
+                          <div className="relative border-b border-border">
+                            <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                              placeholder="Search BOM parts..."
+                              value={bomPartsSearchTerm}
+                              onChange={(e) => setBomPartsSearchTerm(e.target.value)}
+                              className="h-10 rounded-none border-0 pl-10 text-sm shadow-none focus-visible:ring-0"
+                            />
+                          </div>
+                        )}
+
+                        {bomItems.length === 0 ? (
+                          <p className="px-4 py-6 text-center text-sm text-muted-foreground">No parts found in this BOM</p>
+                        ) : filteredBomItems.length === 0 ? (
+                          <p className="px-4 py-6 text-center text-sm text-muted-foreground">No parts match your search criteria</p>
+                        ) : (
+                          <ul className="max-h-72 divide-y divide-border overflow-y-auto">
+                            {filteredBomItems.map((item) => {
+                              const isSelected = selectedBomPartIds.includes(item.id);
+                              return (
+                                <li key={item.id}>
+                                  <button
+                                    type="button"
+                                    aria-pressed={isSelected}
                                     onClick={() => handleBomPartToggle(item.id)}
+                                    className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors ${
+                                      isSelected ? 'bg-primary/5' : 'hover:bg-muted/50'
+                                    }`}
                                   >
-                                    <div className="flex items-start gap-3">
-                                      <div className={`w-4 h-4 mt-0.5 rounded border-2 flex items-center justify-center ${
-                                        isSelected 
-                                          ? 'bg-brand-600 border-primary/40' 
-                                          : 'border-border bg-transparent'
-                                      }`}>
-                                        {isSelected && (
-                                          <CheckCircle className="w-3 h-3 text-foreground" />
-                                        )}
-                                      </div>
-                                      <div className="flex-1 min-w-0">
-                                        <div className="font-medium text-foreground text-sm truncate">
-                                          {item.name}
-                                        </div>
-                                        <div className="text-xs text-muted-foreground mt-1">
-                                          Part: {item.partNumber || '—'} | Qty: {item.quantity} {item.unit || ''} | Material: {item.material || '—'}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                          
-                          {selectedBomPartIds.length > 0 && (
-                            <div className="mt-3 p-2 bg-primary/20 border border-primary/40 rounded">
-                              <div className="text-xs text-primary">
-                                {selectedBomPartIds.length} part(s) selected for nomination
-                              </div>
-                            </div>
-                          )}
-                        </CardContent>
-                      </Card>
+                                    <span
+                                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                        isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background'
+                                      }`}
+                                    >
+                                      {isSelected && <Check className="h-3 w-3" />}
+                                    </span>
+                                    <span className="min-w-0 flex-1">
+                                      <span className="block truncate text-sm font-medium text-foreground">{item.name}</span>
+                                      <span className="mt-0.5 block text-xs text-muted-foreground">
+                                        Part: <span className="font-mono">{item.partNumber || '—'}</span> | Qty: {item.quantity} {item.unit || ''} | Material: {item.material || '—'}
+                                      </span>
+                                    </span>
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+
+                        {selectedBomPartIds.length > 0 && (
+                          <div className="border-t border-border bg-primary/5 px-4 py-2 text-xs font-medium text-primary">
+                            {selectedBomPartIds.length} part(s) selected for nomination
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 ) : (
-                  <p className="text-sm text-muted-foreground">No BOMs available for this project</p>
+                  <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+                    No BOMs available for this project
+                  </div>
                 )}
               </div>
+            )}
 
-              <div>
-                <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-lg font-medium text-foreground">
-                    {selectedBomPartIds.length > 0 
+            {/* STEP 3: Vendors */}
+            {step === 3 && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="text-base font-semibold text-foreground">
+                    {selectedBomPartIds.length > 0
                       ? `Select Vendors for BOM Parts (${approvedVendors.length} available with RFQs)`
                       : `Select Approved Vendors (${approvedVendors.length} available)`
                     }
                   </h3>
                   {approvedVendors.length > 0 && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleSelectAll}
-                      className="border-border text-foreground/80 hover:bg-accent"
-                    >
+                    <Button type="button" variant="outline" size="sm" onClick={handleSelectAll}>
                       {selectedVendorIds.length === approvedVendors.length ? 'Deselect All' : 'Select All'}
                     </Button>
                   )}
                 </div>
 
                 {approvedVendors.length === 0 ? (
-                  <Card className="bg-muted border-border">
-                    <CardContent className="p-6 text-center">
-                      <div className="text-muted-foreground mb-2">
-                        {selectedBomPartIds.length > 0 
-                          ? `No vendors found with RFQs for ${selectedBomPartIds.length} selected BOM parts`
-                          : "No approved vendors found"
-                        }
-                      </div>
-                      <div className="text-sm text-muted-foreground">
-                        {selectedBomPartIds.length > 0
-                          ? `Check: 1) RFQs sent for selected parts, 2) Part numbers match in RFQ tracking, 3) Try different BOM parts`
-                          : "Complete RFQ evaluations first to nominate vendors"
-                        }
-                      </div>
-                    </CardContent>
-                  </Card>
+                  <div className="rounded-lg border border-dashed border-border px-6 py-8 text-center">
+                    <div className="mb-2 text-sm font-medium text-foreground">
+                      {selectedBomPartIds.length > 0
+                        ? `No vendors found with RFQs for ${selectedBomPartIds.length} selected BOM parts`
+                        : "No approved vendors found"
+                      }
+                    </div>
+                    <div className="text-sm text-muted-foreground">
+                      {selectedBomPartIds.length > 0
+                        ? `Check: 1) RFQs sent for selected parts, 2) Part numbers match in RFQ tracking, 3) Try different BOM parts`
+                        : "Complete RFQ evaluations first to nominate vendors"
+                      }
+                    </div>
+                  </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-96 overflow-y-auto">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {approvedVendors.map((vendor) => {
                       if (!vendor?.id) return null;
 
@@ -669,110 +690,124 @@ export function CreateNominationDialog({
                       const isDisabled = !isSelected && selectedVendorIds.length >= 4;
 
                       return (
-                        <Card
+                        <button
+                          type="button"
                           key={vendor.id}
-                          className={`transition-all duration-200 ${
-                            isDisabled 
-                              ? 'bg-card border-border opacity-50 cursor-not-allowed'
-                              : isSelected
-                                ? 'bg-primary/50 border-primary/40 cursor-pointer'
-                                : 'bg-muted border-border hover:border-border cursor-pointer'
-                            }`}
+                          aria-pressed={isSelected}
+                          disabled={isDisabled}
                           onClick={() => !isDisabled && handleVendorToggle(vendor.id)}
+                          className={`rounded-lg border p-4 text-left transition-colors ${
+                            isDisabled
+                              ? 'cursor-not-allowed border-border opacity-50'
+                              : isSelected
+                                ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                                : 'border-border hover:border-foreground/30 hover:bg-muted/40'
+                          }`}
                         >
-                          <CardContent className="p-4">
-                            <div className="flex items-start justify-between">
-                              <div className="flex items-start gap-3">
-                                <div className={`w-4 h-4 mt-1 rounded border-2 flex items-center justify-center ${
-                                  isDisabled 
-                                    ? 'cursor-not-allowed border-border bg-muted'
-                                    : isSelected 
-                                      ? 'bg-brand-600 border-primary/40 cursor-pointer' 
-                                      : 'border-border bg-transparent cursor-pointer'
-                                }`}>
-                                  {isSelected && (
-                                    <CheckCircle className="w-3 h-3 text-foreground" />
-                                  )}
-                                </div>
-                                <div className="flex-1">
-                                  <div className="flex items-center gap-2 mb-1">
-                                    {getVendorTypeIcon(vendor.vendorType)}
-                                    <h4 className="font-medium text-foreground">{vendor.name || 'Unknown Vendor'}</h4>
-                                  </div>
-
-                                  <div className="space-y-2">
-                                    {vendor.companyEmail && (
-                                      <p className="text-sm text-muted-foreground">{vendor.companyEmail}</p>
-                                    )}
-
-                                    <div className="flex flex-wrap gap-2">
-                                      {getReliabilityBadge(stats)}
-
-                                      {stats && (
-                                        <Badge variant="secondary" className="text-xs">
-                                          {stats.responseCount || 0} RFQ responses
-                                          {stats.rfqCount && ` (${stats.rfqCount} RFQs)`}
-                                        </Badge>
-                                      )}
-                                      
-                                      {vendor.rfqData && (
-                                        <Badge variant="outline" className="text-xs border-primary/40 text-primary">
-                                          BOM Part RFQ
-                                        </Badge>
-                                      )}
-                                    </div>
-
-                                    {vendor.process && Array.isArray(vendor.process) && vendor.process.length > 0 && (
-                                      <div className="flex flex-wrap gap-1">
-                                        {vendor.process.slice(0, 3).map((process: string, idx: number) => (
-                                          <Badge key={idx} variant="outline" className="text-xs border-border text-muted-foreground">
-                                            {process}
-                                          </Badge>
-                                        ))}
-                                        {vendor.process.length > 3 && (
-                                          <Badge variant="outline" className="text-xs border-border text-muted-foreground">
-                                            +{vendor.process.length - 3} more
-                                          </Badge>
-                                        )}
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
+                          <div className="flex items-start gap-3">
+                            <span
+                              className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background'
+                              }`}
+                            >
+                              {isSelected && <Check className="h-3 w-3" />}
+                            </span>
+                            <div className="min-w-0 flex-1 space-y-2">
+                              <div className="flex items-center gap-2">
+                                {getVendorTypeIcon(vendor.vendorType)}
+                                <h4 className="truncate text-sm font-medium text-foreground">{vendor.name || 'Unknown Vendor'}</h4>
+                                {isSelected && <CheckCircle className="ml-auto h-4 w-4 shrink-0 text-primary" />}
                               </div>
 
-                              {isSelected && (
-                                <CheckCircle className="h-5 w-5 text-primary shrink-0" />
+                              {(stats || vendor.rfqData) && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {stats && (
+                                    <Badge variant="secondary" className="text-xs">
+                                      {stats.responseCount || 0} RFQ responses
+                                      {stats.rfqCount && ` (${stats.rfqCount} RFQs)`}
+                                    </Badge>
+                                  )}
+                                  {vendor.rfqData && (
+                                    <Badge variant="outline" className="border-primary/40 text-xs text-primary">
+                                      BOM Part RFQ
+                                    </Badge>
+                                  )}
+                                </div>
+                              )}
+
+                              {vendor.process && Array.isArray(vendor.process) && vendor.process.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                  {vendor.process.slice(0, 3).map((process: string, idx: number) => (
+                                    <Badge key={idx} variant="outline" className="border-border text-xs font-normal text-muted-foreground">
+                                      {process}
+                                    </Badge>
+                                  ))}
+                                  {vendor.process.length > 3 && (
+                                    <Badge variant="outline" className="border-border text-xs font-normal text-muted-foreground">
+                                      +{vendor.process.length - 3} more
+                                    </Badge>
+                                  )}
+                                </div>
                               )}
                             </div>
-                          </CardContent>
-                        </Card>
+                          </div>
+                        </button>
                       );
                     })}
                   </div>
                 )}
               </div>
+            )}
+          </div>
 
-              {selectedVendorIds.length > 0 && (
-                <div className="p-4 bg-primary/20 border border-primary/40 rounded-lg">
-                  <div className="text-sm text-primary">
+          {/* Footer */}
+          <div className="flex flex-col-reverse gap-3 border-t border-border bg-muted/40 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-xs text-muted-foreground" aria-live="polite">
+              {step === 3 ? (
+                selectedVendorIds.length > 0 ? (
+                  <span className="text-primary">
                     <strong>{selectedVendorIds.length} of 4</strong> vendor(s) selected for nomination
                     {selectedVendorIds.length === 4 && (
                       <span className="ml-2 text-warning">(Maximum reached)</span>
                     )}
-                  </div>
-                </div>
+                  </span>
+                ) : (
+                  <span>Step 3 of 3</span>
+                )
+              ) : (
+                <span>
+                  Step {step} of 3
+                  {selectedBomPartIds.length > 0 && ` · ${selectedBomPartIds.length} part(s) selected for nomination`}
+                </span>
               )}
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-border">
+            </div>
+            <div className="flex justify-end gap-2">
+              {step === 1 ? (
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => onOpenChange(false)}
-                  className="border-border text-foreground/80 hover:bg-accent"
                   disabled={createNominationMutation.isPending}
                 >
                   Cancel
                 </Button>
+              ) : (
+                <Button type="button" variant="outline" onClick={goBack} disabled={createNominationMutation.isPending}>
+                  <ArrowLeft className="mr-1.5 h-4 w-4" />
+                  Back
+                </Button>
+              )}
+              {step < 3 ? (
+                <Button
+                  type="button"
+                  onClick={goNext}
+                  disabled={step === 1 && !canLeaveDetails}
+                  className="bg-foreground text-background hover:bg-foreground/90"
+                >
+                  Next
+                  <ArrowRight className="ml-1.5 h-4 w-4" />
+                </Button>
+              ) : (
                 <Button
                   type="submit"
                   disabled={
@@ -780,15 +815,15 @@ export function CreateNominationDialog({
                     selectedVendorIds.length === 0 ||
                     !nominationName.trim()
                   }
-                  className="bg-brand-600 hover:bg-brand-700 text-white disabled:opacity-50"
+                  className="bg-foreground text-background hover:bg-foreground/90 disabled:opacity-50"
                 >
                   {createNominationMutation.isPending ? 'Creating...' : 'Create Nomination'}
                 </Button>
-              </div>
-            </form>
+              )}
+            </div>
           </div>
-        </div>
-      </div>
-    </>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
