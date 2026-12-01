@@ -178,6 +178,17 @@ export function resolveScenarioCavityCount(
   return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : null;
 }
 
+// ── The molding route chosen for a part (Cost Guide key moldingRoute) ──
+//
+// A plain molded part is quoted on the route that costs least. When the request names the process ("as vacuum castings") that is the
+// part's route whatever costs least: the route id is kept under this key, the recommendation honours it while the route can be priced,
+// and Auto routing clears it. Only a non-empty string is a choice; whether it is one of the part's routes is decided where they are known.
+export const MOLDING_ROUTE_KEY = 'moldingRoute';
+export function resolveScenarioMoldingRoute(scenarioOverrides: Record<string, unknown> | null | undefined): string | null {
+  const raw = scenarioOverrides?.[MOLDING_ROUTE_KEY];
+  return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null;
+}
+
 // ── Molding secondary checks (Cost Guide switches) ──
 //
 // A molded part is quoted without the insert pull test and the weight check unless the Cost Guide switches them on for it (user decision

@@ -506,18 +506,32 @@ export interface RankableRoute {
    * leave it unset, and unset or null means "no evidence against this route".
    */
   compatibility?: RouteCompatibilityVerdict | null;
+  /**
+   * What a part costs on the route WITH its tooling spread over the parts the tooling is made for, in the currency of `totalCost`. Set by a
+   * family whose routes differ greatly in tooling (a steel injection mold against a silicone mould), where the piece cost alone names the
+   * wrong route at a small quantity. Unset or null: the route states none (its tooling has no price, or the part has no quantity to spread it
+   * over). See rankedWithTooling for when it decides the ranking.
+   */
+  costPerPartWithTooling?: number | null;
 }
 
 /**
- * The route this comparison recommends, or `null` when no candidate is both
- * capable and fully costed — in which case the caller must not fabricate a
- * choice.
- *
- * Ties break on cycle time, then on route id, so the same inputs always yield
- * the same answer rather than depending on registry iteration order.
+ * Whether these routes are weighed on their cost with tooling: only when every one of them states it. A cost with tooling cannot be weighed
+ * against one without, so a single route that states none (a process with no tooling price, a mold not priced for want of a yearly quantity)
+ * makes the comparison the piece cost for all of them, as before. Families that never set it are therefore ranked exactly as they were.
  */
-export function selectRecommendedRoute<T extends RankableRoute>(routes: readonly T[]): T | null {
-  const eligible = routes.filter(
+export function rankedWithTooling(routes: readonly Pick<RankableRoute, 'costPerPartWithTooling'>[]): boolean {
+  return routes.length > 0 && routes.every((r) => typeof r.costPerPartWithTooling === 'number');
+}
+
+/** The figure a route is ranked on: its cost with tooling when the routes are weighed on it, else its piece cost. */
+export function rankingCost(route: Pick<RankableRoute, 'totalCost' | 'costPerPartWithTooling'>, withTooling: boolean): number {
+  return withTooling ? (route.costPerPartWithTooling as number) : (route.totalCost as number);
+}
+
+/** The routes a recommendation is chosen from: capable, feasible, compatible, fully costed. */
+export function recommendableRoutes<T extends RankableRoute>(routes: readonly T[]): T[] {
+  return routes.filter(
     (r) =>
       r.capability.overallCapable &&
       r.isFeasible &&
@@ -526,11 +540,25 @@ export function selectRecommendedRoute<T extends RankableRoute>(routes: readonly
       r.dataComplete &&
       typeof r.totalCost === 'number',
   );
+}
+
+/**
+ * The route this comparison recommends, or `null` when no candidate is both
+ * capable and fully costed — in which case the caller must not fabricate a
+ * choice.
+ *
+ * The cheapest: on the cost with tooling when every candidate states one (rankedWithTooling), else on the piece cost.
+ * Ties break on cycle time, then on route id, so the same inputs always yield
+ * the same answer rather than depending on registry iteration order.
+ */
+export function selectRecommendedRoute<T extends RankableRoute>(routes: readonly T[]): T | null {
+  const eligible = recommendableRoutes(routes);
   if (eligible.length === 0) return null;
+  const withTooling = rankedWithTooling(eligible);
 
   return eligible.reduce((best, r) => {
-    const a = r.totalCost as number;
-    const b = best.totalCost as number;
+    const a = rankingCost(r, withTooling);
+    const b = rankingCost(best, withTooling);
     if (a !== b) return a < b ? r : best;
     if (r.cycleTimes.totalMin !== best.cycleTimes.totalMin) {
       return r.cycleTimes.totalMin < best.cycleTimes.totalMin ? r : best;
