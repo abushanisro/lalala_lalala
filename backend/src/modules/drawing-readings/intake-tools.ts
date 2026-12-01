@@ -83,7 +83,11 @@ export interface IntakeToolServices {
 /** `picked`: the ids of the BOMs and parts the person picked to compare with ("bom:<id>", "part:<id>"); only these can be read. */
 export interface IntakeToolCaller { userId: string; accessToken: string; picked?: readonly string[] }
 /** What a lookup gave the model, and one line saying what was looked up, for the person to see. */
-export interface IntakeToolOutcome { content: string; isError?: boolean; looked: string }
+/**
+ * What a lookup gives: `content` for the model, `looked` for the page (what was looked up and how much was found), and `found`,
+ * what was found in a line (the records' names, or what the lookup said instead): what a planner keeps of it for its later steps.
+ */
+export interface IntakeToolOutcome { content: string; isError?: boolean; looked: string; found?: string }
 
 type Row = Record<string, unknown>;
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim().slice(0, MAX_SEARCH_CHARS) : '');
@@ -97,6 +101,11 @@ function fields(record: unknown, names: readonly string[]): Row {
 const query = <T extends object>(Query: new () => T, asked: Partial<T>): T => Object.assign(new Query(), asked);
 const said = (words: string, where: string): string => `${words ? `"${words}"` : 'all'}${where ? ` in ${where}` : ''}`;
 const found = (shown: number, total: number): string => (total > shown ? `${shown} of ${total} records` : `${shown} ${shown === 1 ? 'record' : 'records'}`);
+/** The first few records by name, and how many more there are: "Aluminum, ANSI 6061; Aluminum, ANSI 7075 and 3 more". */
+function named(records: readonly unknown[], name: (record: Row) => string, most = 6): string {
+  const names = records.map(record => name((record ?? {}) as Row)).filter(Boolean);
+  return names.length > most ? `${names.slice(0, most).join('; ')} and ${names.length - most} more` : names.join('; ');
+}
 
 const MATERIAL = ['id', 'material', 'materialGrade', 'materialGroup', 'materialClass', 'materialType', 'densityKgM3', 'cost', 'currency', 'costUsa', 'costIndia', 'costChina', 'costGermany', 'costMexico', 'scrapFactor'];
 const MACHINE = ['id', 'machineName', 'machineDescription', 'location', 'processGroup', 'machineClass', 'mhrUsdPerHour', 'usdLaborRatePerHr', 'usdLhrTotal', 'operators', 'setupTimeHr', 'powerKwhPerHour', 'currency'];
@@ -113,7 +122,7 @@ export class IntakeToolRunner {
       return await this.lookUp(name, input);
     } catch (error) {
       const why = error instanceof HttpException ? error.message : 'The lookup did not answer.';
-      return { content: JSON.stringify({ error: why }), isError: true, looked: `${name}: not read` };
+      return { content: JSON.stringify({ error: why }), isError: true, looked: `${name}: not read`, found: why };
     }
   }
 
@@ -130,11 +139,13 @@ export class IntakeToolRunner {
         return {
           content: JSON.stringify({ error: `No materials are on record for a process group named "${processGroup}", so nothing was searched. Process groups with materials: ${linked.join(', ')}.` }),
           isError: true, looked: `Raw Materials: ${said(words, processGroup)}, not a process group with materials`,
+          found: `no materials are on record for a process group named "${processGroup}"`,
         };
       }
       return {
         content: fitToBudget({ unit: 'cost is per kg in `currency`; costUsa and the other country costs are USD per kg', total: list.total, materials: list.items.map(m => fields(m, MATERIAL)) }),
         looked: `Raw Materials: ${said(words, processGroup)}, ${found(list.items.length, list.total)}`,
+        found: named(list.items, m => text(m.material)),
       };
     }
     if (name === 'search_machine_rates') {
@@ -143,13 +154,14 @@ export class IntakeToolRunner {
       return {
         content: fitToBudget({ unit: 'mhrUsdPerHour is the machine hour rate in USD per hour; usdLaborRatePerHr and usdLhrTotal are labour rates in USD per hour; setupTimeHr is in hours', total: list.total, machines: list.records.map(m => fields(m, MACHINE)) }),
         looked: `HR Rates: ${said(words, [processGroup, location].filter(Boolean).join(', '))}, ${found(list.records.length, list.total)}`,
+        found: named(list.records, m => [text(m.machineName), text(m.location)].filter(Boolean).join(', ')),
       };
     }
     if (name === 'search_vendors') {
       const country = text(input.country);
       const list = await this.services.vendors.findAll(query(QueryVendorsDto, { limit: take, ...(words ? { search: words } : {}), ...(country ? { country } : {}) }), userId, accessToken);
       const vendors: unknown[] = list.vendors;
-      return { content: fitToBudget({ total: list.total, vendors: vendors.map(v => fields(v, VENDOR)) }), looked: `Vendors: ${said(words, country)}, ${found(vendors.length, list.total)}` };
+      return { content: fitToBudget({ total: list.total, vendors: vendors.map(v => fields(v, VENDOR)) }), looked: `Vendors: ${said(words, country)}, ${found(vendors.length, list.total)}`, found: named(vendors, v => text(v.name)) };
     }
     if (name === 'list_processes') {
       // The catalogue the Process page shows, not the old per-person `processes` list: process-catalogue-search.ts says why.
@@ -163,6 +175,8 @@ export class IntakeToolRunner {
           processes: list.processes.map(process => ({ ...process, groupHasCostEngine: costed.has(process.processGroup) })),
         }),
         looked: `Process: ${said(words, processGroup)}, ${found(list.processes.length, list.total)}${list.note ? `, none named ${words ? `"${words}"` : 'so'}` : ''}`,
+        // What a search did not match is the finding: it is kept as it was said.
+        found: list.note ?? named(list.processes, process => `${text(process.processGroup)} / ${text(process.process)}`),
       };
     }
     if (name === 'search_calculators') {
@@ -176,10 +190,11 @@ export class IntakeToolRunner {
             formulas: ((one.formulas ?? []) as unknown[]).map(f => fields(f, ['formula_name', 'display_label', 'formula_expression', 'output_unit'])),
           }),
           looked: `Calculators: ${text(one.name) || 'one calculator'} in full`,
+          found: 'its inputs and its formulas',
         };
       }
       const list = await this.services.calculators.findAll(query(QueryCalculatorDto, { limit: take, summary: true, ...(words ? { search: words } : {}) }), userId, accessToken) as { calculators: unknown[]; total: number };
-      return { content: fitToBudget({ total: list.total, calculators: list.calculators.map(c => fields(c, CALCULATOR)) }), looked: `Calculators: ${said(words, '')}, ${found(list.calculators.length, list.total)}` };
+      return { content: fitToBudget({ total: list.total, calculators: list.calculators.map(c => fields(c, CALCULATOR)) }), looked: `Calculators: ${said(words, '')}, ${found(list.calculators.length, list.total)}`, found: named(list.calculators, c => text(c.name)) };
     }
     if (name === 'read_your_work') return this.readWork(text(input.id));
     return { content: JSON.stringify({ error: `There is no tool called ${name}.` }), isError: true, looked: `${name}: no such lookup` };

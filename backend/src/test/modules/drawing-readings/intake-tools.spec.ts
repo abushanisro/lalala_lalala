@@ -151,7 +151,7 @@ describe('the Master Data tools', () => {
     const calculators = { findAll: jest.fn(), findOne: jest.fn().mockRejectedValue(new NotFoundException('Calculator not found')) };
     const rates = { findAll: jest.fn().mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.5:5432')) };
     const runner = new IntakeToolRunner(services({ calculators, rates }), caller);
-    expect(await runner.run('search_calculators', { calculatorId: 'nope' })).toEqual({ content: '{"error":"Calculator not found"}', isError: true, looked: 'search_calculators: not read' });
+    expect(await runner.run('search_calculators', { calculatorId: 'nope' })).toEqual({ content: '{"error":"Calculator not found"}', isError: true, looked: 'search_calculators: not read', found: 'Calculator not found' });
     expect((await runner.run('search_machine_rates', {})).content).toBe('{"error":"The lookup did not answer."}');
     expect(await runner.run('drop_tables', {})).toMatchObject({ isError: true, content: '{"error":"There is no tool called drop_tables."}' });
   });
