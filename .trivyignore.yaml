@@ -130,6 +130,21 @@ vulnerabilities:
       used while the image is built; the running service executes in cad-env and never calls it, and the container has no
       internet. No fixed conda release yet. Re-check when miniconda3 ships a rattler built with zip >= 9.0.5.
     expired_at: 2026-12-15
+  - id: CVE-2026-124709
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.4"
+      - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.4"
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=aarch64&distro=3.24.4"
+      - "pkg:apk/alpine/libssl3@3.5.9-r0?arch=aarch64&distro=3.24.4"
+    statement: >-
+      OpenSSL 3.5.9-r0 (QUIC memory-leak DoS) in the Alpine 3.24.4 base of node:24-alpine (sha256:da569d43...) and
+      rust:1.100-alpine (sha256:18f97694...), both the latest upstream builds on 2026-12-02; Alpine fixes it in 3.5.9-r2 but
+      neither image ships that build yet. The base images are not what we deploy: both runtime stages (backend/Dockerfile
+      runtime, Dockerfile.frontend runner) run `apk upgrade`, which installs 3.5.10-r0 (checked 2026-12-02), the node build stages are discarded, and the
+      rust stage contributes only the static nester binary. Matched by the exact package build (3.5.9-r0, Alpine 3.24.4), not by
+      CVE alone: any other OpenSSL build still fails the scan. Re-check when node:24-alpine and rust:1.100-alpine ship
+      libcrypto3 >= 3.5.9-r2 (Dependabot will propose the digests).
+    expired_at: 2026-12-15
   - id: CVE-2026-115909
     paths:
       - "opt/conda/lib/python3.14/site-packages/rattler/rattler.abi3.so"
