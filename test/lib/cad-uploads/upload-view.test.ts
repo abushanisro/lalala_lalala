@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { AssemblyNode, CadUpload } from '@/lib/api/cad-uploads';
-import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, UPLOAD_CARD_ACCEPT, convertedLine, describeFailure, extensionOf, isInFlight, isPackedArchive, isParasolid, isReadUpload, nativeCadFormat, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
+import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, UPLOAD_CARD_ACCEPT, convertedLine, describeFailure, extensionOf, isInFlight, isPackedArchive, isParasolid, isReadUpload, madeLine, nativeCadFormat, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
 
 const node = (name: string, kind: AssemblyNode['kind'], quantity = 1, children: AssemblyNode[] = []): AssemblyNode => ({
   definition: name, name, kind, quantity, file: 'a.step', children,
@@ -97,7 +97,7 @@ describe('rejectedFileMessage', () => {
 
 describe('summarize', () => {
   it('counts items and distinct parts', () => {
-    expect(summarize(upload())).toEqual({ items: 2, distinctParts: 1, warnings: [] });
+    expect(summarize(upload())).toEqual({ items: 2, distinctParts: 1, drawings: 0, warnings: [] });
   });
   it('warns about unreadable files, files already inside an assembly, skipped files and invalid geometry', () => {
     const u = upload();
@@ -116,7 +116,29 @@ describe('summarize', () => {
     ]);
   });
   it('is empty for an upload with no result yet', () => {
-    expect(summarize(upload({ status: 'queued', result: null, createdItemIds: [] }))).toEqual({ items: 0, distinctParts: 0, warnings: [] });
+    expect(summarize(upload({ status: 'queued', result: null, createdItemIds: [] }))).toEqual({ items: 0, distinctParts: 0, drawings: 0, warnings: [] });
+  });
+  it("counts the pack's drawings that are kept with their parts, and says of each other one why it is with none", () => {
+    const u = upload({ drawings: [
+      { path: 'Pack/cover.pdf', sizeBytes: 1200, attached: true, pairedWith: 'cover', pairedBy: 'same_name', bomItemId: 'i1', reason: null },
+      { path: 'Pack/lid rev B.pdf', sizeBytes: 900, attached: true, pairedWith: 'lid', pairedBy: 'name_words', bomItemId: 'i2', reason: null },
+      { path: 'Pack/shaft.pdf', sizeBytes: 700, attached: false, pairedWith: null, pairedBy: null, bomItemId: null, reason: 'its name fits 2 parts of the pack equally (Output Shaft, Input Shaft), so it was not given to one of them' },
+      { path: 'Pack/locked.pdf', sizeBytes: null, attached: false, pairedWith: null, pairedBy: null, bomItemId: null, reason: null },
+    ] });
+    const summary = summarize(u);
+    expect(summary.drawings).toBe(2);
+    expect(summary.warnings).toEqual([
+      'Pack/shaft.pdf was not kept with a part (its name fits 2 parts of the pack equally (Output Shaft, Input Shaft), so it was not given to one of them).',
+      'Pack/locked.pdf was not kept with a part (no part of the pack shares its name).',
+    ]);
+  });
+});
+
+describe('madeLine', () => {
+  it('says what a done upload made, with its drawings when it kept any', () => {
+    expect(madeLine({ items: 5, distinctParts: 5, drawings: 0, warnings: [] })).toBe('5 BOM items created from 5 distinct parts');
+    expect(madeLine({ items: 5, distinctParts: 5, drawings: 1, warnings: [] })).toBe('5 BOM items created from 5 distinct parts · 1 drawing kept with its part');
+    expect(madeLine({ items: 8, distinctParts: 5, drawings: 2, warnings: [] })).toBe('8 BOM items created from 5 distinct parts · 2 drawings kept with their parts');
   });
 });
 

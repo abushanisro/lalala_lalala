@@ -12,9 +12,23 @@ import { OrganizationContextGuard } from '../../common/guards/organization-conte
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 import { type CadUploadRow } from './cad-upload.types';
 import { CadUploadsService } from './cad-uploads.service';
+import { type CadUploadDrawingRow } from './pack-drawings.service';
 import { OrgRole } from '../../common/authz/authz-policy';
 
-function view(row: CadUploadRow) {
+/** A drawing found in the pack: the part it is kept with (`attached`, then `bomItemId` once the parts exist), or why it is with none. */
+function drawingView(row: CadUploadDrawingRow) {
+  return {
+    path: row.path,
+    sizeBytes: row.size_bytes,
+    attached: row.storage_path !== null,
+    pairedWith: row.paired_name,
+    pairedBy: row.paired_by,
+    bomItemId: row.bom_item_id,
+    reason: row.reason,
+  };
+}
+
+function view(row: CadUploadRow, drawings: CadUploadDrawingRow[] = []) {
   return {
     id: row.id,
     bomId: row.bom_id,
@@ -28,6 +42,8 @@ function view(row: CadUploadRow) {
     held: row.held,
     approvedAt: row.approved_at,
     result: row.result,
+    /** The drawings the pack held beside its models (migration 1176). */
+    drawings: drawings.map(drawingView),
     createdAt: row.created_at,
     finishedAt: row.finished_at,
   };
@@ -74,7 +90,7 @@ export class CadUploadsController {
       token,
     });
     res.status(duplicate ? 200 : 201);
-    return { ...view(upload), duplicate };
+    return { ...view(upload, duplicate ? await this.uploads.drawings(upload.id, token) : []), duplicate };
   }
 
   @Post(':id/approvals')
@@ -87,13 +103,13 @@ export class CadUploadsController {
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
   ) {
-    return view(await this.uploads.approve(id, body.bomId, user.id, token));
+    return view(await this.uploads.approve(id, body.bomId, user.id, token), await this.uploads.drawings(id, token));
   }
 
   @OrgRole('viewer')
   @Get(':id')
   @ApiOperation({ summary: 'Status of an upload: queued, running, done (with the result) or failed (with a code)' })
   async get(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string) {
-    return view(await this.uploads.get(id, token));
+    return view(await this.uploads.get(id, token), await this.uploads.drawings(id, token));
   }
 }

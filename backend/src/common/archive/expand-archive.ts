@@ -7,7 +7,7 @@
 // resource forks) are listed as skipped, never silently dropped. An entry the gate marked `unread` (of a kind the caller does not
 // read, or declared larger than one file may be, where the caller asked for such entries to be left) is never inflated: it is listed
 // under `unread`, for the caller to say in its own words why the file is not among the pack's.
-import { inflateEntry, inspectZip, type ZipLimits } from './inspect-zip';
+import { inflateEntry, inspectZip, unreadableEntry, type ZipLimits } from './inspect-zip';
 
 /** What the caller allows: each domain has its own file sizes (a Gerber is small, a CAD part is not). */
 export type ArchiveLimits = ZipLimits;
@@ -68,6 +68,13 @@ export function emptyArchiveMessage(nestedPaths: readonly string[]): string {
   return `The archive holds only ${names}, and an archive inside an archive is not unpacked. Unpack ${one ? 'it' : 'them'} and zip the files ${one ? 'it holds' : 'they hold'}.`;
 }
 
+/** A file the archiving tool wrote about the files, not one of them: macOS resource forks and folder settings, Windows thumbnails. */
+function isSystemEntry(entryName: string): boolean {
+  const segments = entryName.split('/');
+  const name = segments[segments.length - 1];
+  return segments[0] === '__MACOSX' || name.startsWith('._') || name === '.DS_Store' || name === 'Thumbs.db';
+}
+
 export function expandArchive(fileName: string, buf: Buffer, limits: ArchiveLimits): ExpandedArchive {
   const unreadable = (message: string): ExpandedArchive => ({ ok: false, code: 'archive_unreadable', message });
   const inspected = inspectZip(buf, limits);
@@ -86,7 +93,7 @@ export function expandArchive(fileName: string, buf: Buffer, limits: ArchiveLimi
     const segments = entry.name.split('/');
     const path = `${root}/${entry.name}`;
     const name = segments[segments.length - 1];
-    if (segments[0] === '__MACOSX' || name.startsWith('._') || name === '.DS_Store' || name === 'Thumbs.db') {
+    if (isSystemEntry(entry.name)) {
       skipped.push({ path, reason: 'system metadata written by the archiving tool' });
       continue;
     }
@@ -108,4 +115,76 @@ export function expandArchive(fileName: string, buf: Buffer, limits: ArchiveLimi
     return { ok: false, code: 'archive_empty', message: emptyArchiveMessage(nested) };
   }
   return { ok: true, root, entries, skipped, unread };
+}
+
+/** What a pick may take out of an archive: which entries, how many, and how large each and all of them together. */
+export interface PickLimits {
+  /** The endings (lower case, with the dot) of the names of the entries picked. */
+  suffixes: readonly string[];
+  /** The most entries the archive itself may hold: its directory is read whole. */
+  maxEntries: number;
+  /** The most entries picked. */
+  maxFiles: number;
+  /** Largest size of one picked entry. */
+  maxFileBytes: number;
+  /** Largest size of all picked entries together. */
+  maxTotalBytes: number;
+}
+
+export interface PickedEntry {
+  /** File name (last path segment). */
+  name: string;
+  /** '/'-separated path as the archive stores it (no archive name in front). */
+  path: string;
+  bytes: Buffer;
+}
+
+/**
+ * Why an entry of a picked kind was left where it is: 'encrypted', packed by a 'method' that is not read, 'empty', over the size
+ * one file may be ('size'), past the number of files ('count') or the size all may be together ('total'), or its bytes do not
+ * inflate to what the directory states ('damaged').
+ */
+export type LeftWhy = 'encrypted' | 'method' | 'empty' | 'size' | 'count' | 'total' | 'damaged';
+
+export type PickedArchive =
+  | { ok: true; picked: PickedEntry[]; left: { name: string; path: string; why: LeftWhy }[] }
+  | { ok: false; message: string };
+
+/**
+ * Some entries of a .zip, picked by the ending of their names, without unpacking the rest: the drawings that lie beside the models
+ * of a CAD pack. This is not the pack's gate (expandArchive is, with the caller's limits): it never refuses the archive for one of
+ * the entries it is asked for. An entry that is encrypted, too large, or damaged is left where it is with the reason, and the others
+ * are picked. Nothing an entry declares is trusted further than the gate trusts it: the directory is read by inspectZip (every
+ * entry's bytes inside the archive, none shared with another), and each picked entry is inflated capped at its declared size, which
+ * it must match exactly.
+ *
+ * The smallest are picked first, so one large file does not use the room of many small ones. Pure: bytes in, entries out.
+ */
+export function pickFromArchive(buf: Buffer, limits: PickLimits): PickedArchive {
+  // `readSuffixes: []` marks every file unread: no size is held against a limit here, only each entry's place in the archive.
+  const inspected = inspectZip(buf, { maxEntries: limits.maxEntries, maxEntryBytes: 0, maxTotalBytes: 0, readSuffixes: [] });
+  if (!inspected.ok) return { ok: false, message: inspected.message };
+
+  const wanted = inspected.entries
+    .filter((entry) => !entry.name.endsWith('/') && !isSystemEntry(entry.name) && limits.suffixes.some((suffix) => entry.name.toLowerCase().endsWith(suffix)))
+    .sort((a, b) => a.size - b.size || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const picked: PickedEntry[] = [];
+  const left: { name: string; path: string; why: LeftWhy }[] = [];
+  let total = 0;
+  for (const entry of wanted) {
+    const name = entry.name.slice(entry.name.lastIndexOf('/') + 1);
+    const leave = (why: LeftWhy): void => { left.push({ name, path: entry.name, why }); };
+    const unreadable = unreadableEntry(entry);
+    if (unreadable) { leave(unreadable); continue; }
+    if (entry.size === 0) { leave('empty'); continue; }
+    if (entry.size > limits.maxFileBytes) { leave('size'); continue; }
+    if (picked.length >= limits.maxFiles) { leave('count'); continue; }
+    if (total + entry.size > limits.maxTotalBytes) { leave('total'); continue; }
+    const { unread: _never, ...readable } = entry;
+    const inflated = inflateEntry(buf, readable);
+    if (!inflated.ok) { leave('damaged'); continue; }
+    total += entry.size;
+    picked.push({ name, path: entry.name, bytes: inflated.bytes });
+  }
+  return { ok: true, picked, left };
 }
