@@ -1,0 +1,91 @@
+{
+  "engine": "machining",
+  "description": "An 83 x 62 x 32 mm aluminium block on a 3 axis mill: 107 holes of 4 mm, 12 M4 threads, 4 pockets, batch of 60, India rates.",
+  "input": {
+    "operation": "milling",
+    "machineClass": "3_axis_mill",
+    "part": {
+      "volume": 100000,
+      "surfaceArea": 40000,
+      "maxLength": 83,
+      "maxWidth": 62,
+      "maxHeight": 32,
+      "holeCount": 107,
+      "holeGroups": [
+        {
+          "diameter_mm": 4,
+          "count": 107,
+          "depth_mm": 10
+        }
+      ],
+      "pocketCount": 4,
+      "materialGrade": "AL6061-T6",
+      "materialCostPerKg": 350,
+      "materialDensityKgM3": 2700,
+      "materialSource": "db",
+      "threads": [
+        {
+          "size": "M4",
+          "count": 12
+        }
+      ],
+      "tightestToleranceMm": 0.05,
+      "gdtFeatureCount": 2,
+      "batchSize": 60,
+      "family": "milled",
+      "finishedWeightKg": 0.27,
+      "mhrRate": {
+        "rate": 900,
+        "source": "mhr_database",
+        "machineClass": "3_axis_mill",
+        "machineName": "Reference VMC",
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.75
+      },
+      "tappingRate": {
+        "rate": 900,
+        "source": "mhr_database",
+        "machineClass": "tapping",
+        "machineName": "Reference VMC",
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.25
+      },
+      "deburrRate": {
+        "rate": 300,
+        "source": "mhr_database",
+        "machineClass": "deburring",
+        "machineName": null,
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.1
+      },
+      "inspectionRate": {
+        "rate": 450,
+        "source": "mhr_database",
+        "machineClass": "cmm",
+        "machineName": null,
+        "commodityCode": null,
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.4
+      },
+      "surfaceTreatment": null,
+      "location": "India",
+      "millingRemovalRateMm3PerMin": 60000,
+      "rapidTransferDistanceFactor": 0.5,
+      "blankResult": {
+        "form": "billet",
+        "sizeLabel": "83×62×32 billet",
+        "billetVolMm3": 164672,
+        "utilizationPct": null
+      },
+      "sharpEdgeLengthMm": 2444.0,
+      "deburrLinearSpeedMmPerSec": 18.8
+    }
+  }
+}

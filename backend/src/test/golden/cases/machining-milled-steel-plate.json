@@ -1,0 +1,91 @@
+{
+  "engine": "machining",
+  "description": "A 200 x 120 x 20 mm mild steel plate on a 3 axis mill: 8 holes of 10 mm, 4 M10 threads, a tight 0.02 mm tolerance, batch of 250, USA rates.",
+  "input": {
+    "operation": "milling",
+    "machineClass": "3_axis_mill",
+    "part": {
+      "volume": 420000,
+      "surfaceArea": 62000,
+      "maxLength": 200,
+      "maxWidth": 120,
+      "maxHeight": 20,
+      "holeCount": 8,
+      "holeGroups": [
+        {
+          "diameter_mm": 10,
+          "count": 8,
+          "depth_mm": 20
+        }
+      ],
+      "pocketCount": 1,
+      "materialGrade": "AISI 1018",
+      "materialCostPerKg": 1.1,
+      "materialDensityKgM3": 7870,
+      "materialSource": "db",
+      "threads": [
+        {
+          "size": "M10",
+          "count": 4
+        }
+      ],
+      "tightestToleranceMm": 0.02,
+      "gdtFeatureCount": 5,
+      "batchSize": 250,
+      "family": "milled",
+      "finishedWeightKg": 3.3,
+      "mhrRate": {
+        "rate": 48,
+        "source": "mhr_database",
+        "machineClass": "3_axis_mill",
+        "machineName": "Reference VMC",
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.75
+      },
+      "tappingRate": {
+        "rate": 48,
+        "source": "mhr_database",
+        "machineClass": "tapping",
+        "machineName": "Reference VMC",
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.25
+      },
+      "deburrRate": {
+        "rate": 22,
+        "source": "mhr_database",
+        "machineClass": "deburring",
+        "machineName": null,
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.1
+      },
+      "inspectionRate": {
+        "rate": 35,
+        "source": "mhr_database",
+        "machineClass": "cmm",
+        "machineName": null,
+        "commodityCode": null,
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.4
+      },
+      "surfaceTreatment": null,
+      "location": "USA",
+      "millingRemovalRateMm3PerMin": 12000,
+      "rapidTransferDistanceFactor": 0.5,
+      "blankResult": {
+        "form": "billet",
+        "sizeLabel": "200×120×20 billet",
+        "billetVolMm3": 480000,
+        "utilizationPct": null
+      },
+      "sharpEdgeLengthMm": 2656.0,
+      "deburrLinearSpeedMmPerSec": 18.8
+    }
+  }
+}

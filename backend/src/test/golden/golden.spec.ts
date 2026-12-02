@@ -6,10 +6,80 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { forgingCalculatorsByName, loadForgingCalculatorSpec } from '../../modules/bom-items/costing/forging/calculators/forging-calculator-spec';
+import { buildForgingCostSummary } from '../../modules/bom-items/costing/forging/forging-cost-summary';
+import { buildForgingRoutes, chooseForgingRoute, type ForgingPart, type ForgingRouteInput } from '../../modules/bom-items/costing/forging/forging-route';
+import { specAsCalculators } from '../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
+import { computeMillingCostSummary, computeTurningCostSummary, type MachineClassId, type MachiningCostInput } from '../../modules/bom-items/costing/machining/process/cost-machining-engine';
 import { computeCostSummary, type CostEngineInput } from '../../modules/bom-items/costing/shared/core/cost-engine';
+import { allForgingMachines, forgingMaterial, realForgingReference } from '../modules/bom-items/costing/forging/forging-test-data';
+import { realCapabilityRules, realGroovingTable, realPartoffTable } from '../modules/bom-items/costing/machining/real-reference-tables';
+import { workbookFixture } from '../modules/bom-items/costing/machining/workbook-fixture';
+
+/**
+ * A machined part and the machine rates it is priced at. The reference data the engine needs beside them is the repository's own
+ * (the machining calculators, the capability rules, the workbook's cutting tables and the part-off and grooving inserts), read here and not written into a case: a
+ * change to that reference data is a change of the costs, and must show as a snapshot difference.
+ */
+interface MachiningCase {
+  operation: 'milling' | 'turning';
+  machineClass: string;
+  part: Omit<MachiningCostInput, 'machiningCalculators' | 'capabilityRules' | 'workbook' | 'partoffTable' | 'groovingTable'>;
+}
+
+/** A forged part, its material by the name the forging reference uses, and the batch. The routes, machines and dies are the reference's. */
+interface ForgingCase {
+  material: string;
+  part: ForgingPart;
+  scenario: ForgingRouteInput['scenario'];
+  toolShopMachiningUsdPerHr: number;
+  materialCostPerKg: number;
+}
+
+const NO_FINISHING_COSTS = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
+
+function machining(input: MachiningCase): unknown {
+  const full: MachiningCostInput = {
+    ...input.part,
+    machiningCalculators: specAsCalculators(),
+    capabilityRules: realCapabilityRules(),
+    workbook: workbookFixture(),
+    partoffTable: realPartoffTable(),
+    groovingTable: realGroovingTable(),
+  };
+  const price = input.operation === 'turning' ? computeTurningCostSummary : computeMillingCostSummary;
+  return price(full, input.machineClass as MachineClassId);
+}
+
+/** The same three steps the forging service takes: every route, the one to quote, the summary. In US dollars, as the reference is. */
+function forging(input: ForgingCase): unknown {
+  const { routes, gaps, missing } = buildForgingRoutes({
+    ref: realForgingReference(),
+    spec: loadForgingCalculatorSpec(),
+    calculators: forgingCalculatorsByName(),
+    material: forgingMaterial(input.material),
+    part: input.part,
+    machinesByClass: allForgingMachines(),
+    toolShopMachiningUsdPerHr: input.toolShopMachiningUsdPerHr,
+    scenario: input.scenario,
+    costContext: NO_FINISHING_COSTS,
+  });
+  const { route, note } = chooseForgingRoute(routes, gaps, input.scenario.route);
+  return buildForgingCostSummary({
+    forging: { route, routes, gaps, note, missing, warnings: [] },
+    materialGrade: input.material,
+    materialCostPerKg: input.materialCostPerKg,
+    materialSource: 'db',
+    batchSize: input.scenario.batchSize,
+    warnings: [],
+    ratesSource: 'mhr_database',
+  });
+}
 
 const ENGINES: Record<string, (input: never) => unknown> = {
   computeCostSummary: (input: CostEngineInput) => computeCostSummary(input),
+  machining,
+  forging,
 };
 
 interface GoldenCase {

@@ -1,0 +1,86 @@
+{
+  "engine": "machining",
+  "description": "A 60 x 40 x 25 mm stainless block, one piece only: the setup is carried by a single part.",
+  "input": {
+    "operation": "milling",
+    "machineClass": "3_axis_mill",
+    "part": {
+      "volume": 48000,
+      "surfaceArea": 11000,
+      "maxLength": 60,
+      "maxWidth": 40,
+      "maxHeight": 25,
+      "holeCount": 2,
+      "holeGroups": [
+        {
+          "diameter_mm": 6,
+          "count": 2,
+          "depth_mm": 25
+        }
+      ],
+      "pocketCount": 0,
+      "materialGrade": "SS 304",
+      "materialCostPerKg": 4.2,
+      "materialDensityKgM3": 8000,
+      "materialSource": "db",
+      "threads": [],
+      "tightestToleranceMm": 0.1,
+      "gdtFeatureCount": 0,
+      "batchSize": 1,
+      "family": "milled",
+      "finishedWeightKg": 0.38,
+      "mhrRate": {
+        "rate": 48,
+        "source": "mhr_database",
+        "machineClass": "3_axis_mill",
+        "machineName": "Reference VMC",
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.75
+      },
+      "tappingRate": {
+        "rate": 48,
+        "source": "mhr_database",
+        "machineClass": "tapping",
+        "machineName": "Reference VMC",
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.25
+      },
+      "deburrRate": {
+        "rate": 22,
+        "source": "mhr_database",
+        "machineClass": "deburring",
+        "machineName": null,
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.1
+      },
+      "inspectionRate": {
+        "rate": 35,
+        "source": "mhr_database",
+        "machineClass": "cmm",
+        "machineName": null,
+        "commodityCode": null,
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.4
+      },
+      "surfaceTreatment": null,
+      "location": "USA",
+      "millingRemovalRateMm3PerMin": 5000,
+      "rapidTransferDistanceFactor": 0.5,
+      "blankResult": {
+        "form": "billet",
+        "sizeLabel": "60×40×25 billet",
+        "billetVolMm3": 60000,
+        "utilizationPct": null
+      },
+      "sharpEdgeLengthMm": 824.0,
+      "deburrLinearSpeedMmPerSec": 18.8
+    }
+  }
+}
