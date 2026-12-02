@@ -23,20 +23,24 @@ export interface PackFacts {
   notRead: string[];
 }
 
-/** How many drawings the model is shown, and how many STEP files the engine measures, for one question. The rest are listed by name. */
+/** How many drawings the model is shown, how many STEP files the engine measures, and how many Parasolid files it converts, for one question. The rest are listed by name. */
 export const MAX_DRAWINGS_SHOWN = 8;
 export const MAX_STEP_MEASURED = 60;
+export const MAX_PARASOLID_CONVERTED = 10;
 
 const STEP = /\.(step|stp)$/i;
 const PARASOLID = /\.x_[tb]$/i;
-const READ_SUFFIXES = ['.step', '.stp', '.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'];
+const READ_SUFFIXES = ['.step', '.stp', '.x_t', '.x_b', '.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'];
 const LIMITS: ArchiveLimits = { maxEntries: 10_000, maxEntryBytes: MAX_CAD_FILE_BYTES, maxTotalBytes: RESOURCE_LIMITS.archiveMaxExpandedBytes, readSuffixes: READ_SUFFIXES, oversized: 'leave' };
 
 interface Entry { path: string; bytes: Buffer }
 
 /** Reads everything attached to a question: unpacks zips, measures the STEP parts with the CAD engine, and picks the drawings out. */
 export class PackReader {
-  constructor(private readonly measure: (steps: Entry[]) => Promise<AssemblyReport> = measureWithEngine) {}
+  constructor(
+    private readonly measure: (steps: Entry[]) => Promise<AssemblyReport> = measureWithEngine,
+    private readonly convert: (file: Entry) => Promise<Converted> = convertWithEngine,
+  ) {}
 
   async read(files: readonly AttachedFile[]): Promise<PackFacts> {
     const lines: string[] = [];
@@ -52,11 +56,19 @@ export class PackReader {
       for (const unread of archive.unread) miss(`${unread.path} (${unread.why === 'size' ? 'too large' : 'not a drawing or STEP file'})`);
     }
 
-    const steps = entries.filter(e => STEP.test(e.path));
-    const drawings = entries.filter(e => !STEP.test(e.path) && drawingFileKind(e.bytes) !== null);
-    const other = entries.filter(e => !steps.includes(e) && !drawings.includes(e));
-    lines.unshift(`Attached: ${entries.length} file${entries.length === 1 ? '' : 's'} (${steps.length} STEP, ${drawings.length} drawing or picture).`);
-    for (const e of other) miss(`${e.path} (${PARASOLID.test(e.path) ? 'Parasolid: export it as STEP' : 'not a drawing or STEP file'})`);
+    // A Parasolid file is converted to STEP by the engine, and then read like any STEP file; one it cannot convert is said, with its reason.
+    const parasolids = entries.filter(e => PARASOLID.test(e.path));
+    for (const p of parasolids.slice(0, MAX_PARASOLID_CONVERTED)) {
+      const made = await this.convert(p);
+      if (made.ok) entries.push({ path: `${p.path} (as STEP)`, bytes: made.bytes });
+      else miss(`${p.path} (${made.why})`);
+    }
+    for (const p of parasolids.slice(MAX_PARASOLID_CONVERTED)) miss(`${p.path} (past the first ${MAX_PARASOLID_CONVERTED} Parasolid files, which are the most one question converts)`);
+    const steps = entries.filter(e => STEP.test(e.path) || / \(as STEP\)$/.test(e.path));
+    const drawings = entries.filter(e => !STEP.test(e.path) && !PARASOLID.test(e.path) && !/ \(as STEP\)$/.test(e.path) && drawingFileKind(e.bytes) !== null);
+    const other = entries.filter(e => !steps.includes(e) && !drawings.includes(e) && !parasolids.includes(e));
+    lines.unshift(`Attached: ${entries.length} file${entries.length === 1 ? '' : 's'} (${steps.length} STEP or Parasolid, ${drawings.length} drawing or picture).`);
+    for (const e of other) miss(`${e.path} (not a drawing, STEP or Parasolid file)`);
 
     if (steps.length > 0) {
       const measured = await this.geometry(steps.slice(0, MAX_STEP_MEASURED));
@@ -104,4 +116,26 @@ async function measureWithEngine(steps: Entry[]): Promise<AssemblyReport> {
   });
   const original = new Map(steps.map((s, i) => [wire(i, s.path), s.path]));
   return { ...response.data, parts: response.data.parts.map(p => ({ ...p, file: original.get(p.file) ?? p.file })) };
+}
+
+type Converted = { ok: true; bytes: Buffer } | { ok: false; why: string };
+
+/** A Parasolid file as STEP, by the CAD engine. A refusal or an engine with no Parasolid reader is an answer ("why"), not a failure of the question. */
+async function convertWithEngine(file: Entry): Promise<Converted> {
+  const url = process.env.CAD_ENGINE_URL || DEFAULT_CAD_ENGINE_URL;
+  const key = process.env.CAD_ENGINE_API_KEY || '';
+  const form = new FormData();
+  form.append('file', file.bytes, { filename: file.path.split('/').pop() ?? file.path, contentType: 'application/octet-stream' });
+  try {
+    const response = await cadEngineHttp.post<ArrayBuffer>(`${url}/convert/parasolid-to-step`, form, {
+      timeout: 300_000, maxBodyLength: Infinity, maxContentLength: Infinity, responseType: 'arraybuffer',
+      headers: { ...form.getHeaders(), ...(key && { 'X-API-Key': key }) },
+    });
+    return { ok: true, bytes: Buffer.from(response.data) };
+  } catch (error) {
+    const status = (error as { response?: { status?: number } }).response?.status;
+    if (status === 501 || status === 404) return { ok: false, why: 'this CAD engine cannot read Parasolid: export it as STEP' };
+    if (status && [400, 413, 415, 422].includes(status)) return { ok: false, why: 'the CAD engine could not convert it: export it as STEP' };
+    return { ok: false, why: 'the CAD engine did not answer: try again, or export it as STEP' };
+  }
 }

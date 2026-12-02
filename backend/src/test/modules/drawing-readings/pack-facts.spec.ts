@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 
-import { MAX_DRAWINGS_SHOWN, PackReader } from '../../../modules/drawing-readings/pack-facts';
+import { MAX_DRAWINGS_SHOWN, MAX_PARASOLID_CONVERTED, PackReader } from '../../../modules/drawing-readings/pack-facts';
 
 import type { AssemblyReport } from '../../../modules/cad-uploads/assembly-report';
 
@@ -17,9 +17,33 @@ async function pack(files: Record<string, Buffer | string>): Promise<Buffer> {
 }
 
 describe('PackReader', () => {
-  it('tells a Parasolid file to be exported as STEP', async () => {
-    const facts = await new PackReader(() => Promise.resolve(report())).read([{ buffer: Buffer.from('x'), originalname: 'body.x_t' }]);
-    expect(facts.notRead).toEqual(['body.x_t (Parasolid: export it as STEP)']);
+  it('converts a Parasolid file to STEP and measures it like any STEP file', async () => {
+    const measured: string[][] = [];
+    const reader = new PackReader(
+      (steps) => { measured.push(steps.map(s => s.path)); return Promise.resolve(report()); },
+      () => Promise.resolve({ ok: true, bytes: Buffer.from('ISO-10303-21;') }),
+    );
+    const facts = await reader.read([{ buffer: Buffer.from('x'), originalname: 'body.x_t' }]);
+    expect(measured).toEqual([['body.x_t (as STEP)']]);
+    expect(facts.card).toContain('1 STEP or Parasolid');
+    expect(facts.notRead).toEqual([]);
+  });
+
+  it('says why a Parasolid file was not converted, and asks for STEP', async () => {
+    const reader = new PackReader(() => Promise.resolve(report()), () => Promise.resolve({ ok: false, why: 'this CAD engine cannot read Parasolid: export it as STEP' }));
+    const facts = await reader.read([{ buffer: Buffer.from('x'), originalname: 'body.x_b' }]);
+    expect(facts.notRead).toEqual(['body.x_b (this CAD engine cannot read Parasolid: export it as STEP)']);
+  });
+
+  it('converts at most the first few Parasolid files of a pack and names the rest', async () => {
+    let converted = 0;
+    const reader = new PackReader(() => Promise.resolve(report()), () => { converted++; return Promise.resolve({ ok: true as const, bytes: Buffer.from('x') }); });
+    const files: Record<string, string> = {};
+    for (let i = 0; i < MAX_PARASOLID_CONVERTED + 3; i++) files[`p${i}.x_t`] = 'x';
+    const facts = await reader.read([{ buffer: await pack(files), originalname: 'pack.zip' }]);
+    expect(converted).toBe(MAX_PARASOLID_CONVERTED);
+    expect(facts.notRead).toHaveLength(3);
+    expect(facts.notRead[0]).toContain(`past the first ${MAX_PARASOLID_CONVERTED} Parasolid files`);
   });
 
   it('lists a zip, measures its STEP files and shows its drawings', async () => {
@@ -31,7 +55,7 @@ describe('PackReader', () => {
 
     expect(measured).toHaveLength(1);
     expect(measured[0]![0]).toMatch(/flange\.step$/);
-    expect(facts.card).toContain('1 STEP, 1 drawing');
+    expect(facts.card).toContain('1 STEP or Parasolid, 1 drawing');
     expect(facts.card).toMatch(/Flange .* qty 2, box 100\.0 x 50\.0 x 10\.0, volume 12346/);
     expect(facts.drawings.map(d => d.type)).toEqual(['text', 'image']);
   });
@@ -68,7 +92,7 @@ describe('the Ask prompt', () => {
     expect(INTAKE_ANSWER_SYSTEM).toContain('Design for manufacturing');
     expect(INTAKE_ANSWER_SYSTEM).toContain('Never invent a defect');
     expect(INTAKE_ANSWER_SYSTEM).toContain('Build or Plan');
-    expect(INTAKE_ANSWER_SYSTEM).toContain('Parasolid');
+    expect(INTAKE_ANSWER_SYSTEM).toContain('Parasolid file (.x_t or .x_b) is converted to STEP');
     expect(INTAKE_ANSWER_SYSTEM).toContain('No Markdown');
     expect(INTAKE_ANSWER_SYSTEM).toContain('Tooling and fixtures');
     expect(INTAKE_ANSWER_SYSTEM).toContain('that a page you searched states');
