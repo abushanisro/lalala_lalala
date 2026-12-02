@@ -288,3 +288,85 @@ describe("a customer's starting database", () => {
     expect(runbook).toContain('infra/onprem/load-database.sh <folder>')
   })
 })
+
+// A customer's server backs itself up every night (infra/onprem/backup.sh, by a systemd timer) and the backup is proven to restore
+// (infra/onprem/restore-drill.sh). Both are run on real databases by infra/onprem/backup.test.sh in CI; the file store's side is
+// backend/src/common/storage/file-store-mirror.ts with its own tests. Here: the rules a change to the scripts must not break.
+describe("the backup of a customer's server", () => {
+  const backup = read('infra/onprem/backup.sh')
+  const drill = read('infra/onprem/restore-drill.sh')
+  const timer = read('infra/onprem/install-backup-timer.sh')
+  const code = (script: string) => script.split('\n').filter((line) => !line.trimStart().startsWith('#')).join('\n')
+
+  it('nothing reaches the backup disk unencrypted: every archive is written by the one function that encrypts', () => {
+    expect(backup).toContain('age -r "$recipient" > "$partial"')
+    // the only redirections into the backup folder are that one and nothing else; an archive gets its name by a rename
+    const writes = code(backup).match(/>\s*"\$backup_dir[^"]*"/g) ?? []
+    expect(writes).toEqual([])
+    expect(backup).toContain('mv "$partial" "$backup_dir/$name"')
+    expect(backup.match(/\| encrypt_to "/g)).toHaveLength(2)
+    expect(backup).toMatch(/grep -Eq '\^age1\[0-9a-z\]\{20,\}\$' \|\| \{ echo "BACKUP_AGE_RECIPIENT/)
+  })
+
+  it('it reads the env file as text, never makes the backup folder, and leaves no unencrypted database copy behind', () => {
+    expect(code(backup)).not.toMatch(/(^|\s)(source|\.)\s+"?\$?\{?env_file|set -a/m)
+    expect(code(backup)).not.toMatch(/mkdir[^\n]*\$backup_dir/)
+    expect(backup).toContain('rm -rf "$work/db"   # the unencrypted copy does not stay')
+    expect(backup).toContain('chmod 700 "$work"')
+  })
+
+  it('the database is dumped with the Postgres version the server runs, and loaded with it', () => {
+    expect(backup).toContain(`POSTGRES_IMAGE="$(docker inspect "$pg" --format '{{.Config.Image}}')"; export POSTGRES_IMAGE`)
+    expect(backup.indexOf('export POSTGRES_IMAGE')).toBeLessThan(backup.indexOf('baseline-dump.sh "postgres://'))
+    expect(read('infra/onprem/load-database.sh')).toContain(`POSTGRES_IMAGE="\${POSTGRES_IMAGE:-$(docker inspect "$pg" --format '{{.Config.Image}}')}"; export POSTGRES_IMAGE`)
+    expect(drill).toContain(`IMAGE="$(docker inspect "$running" --format '{{.Config.Image}}')"`)
+    expect(drill).toContain('export POSTGRES_IMAGE="$IMAGE"')
+  })
+
+  it('old archives go but the newest of each kind stays, and the heartbeat is the last thing a complete run does', () => {
+    expect(backup).toContain('! -name "$newest" -mtime +"$keep_days" -print -delete')
+    const heartbeat = backup.indexOf('curl -fsS -m 15 "$heartbeat"')
+    expect(heartbeat).toBeGreaterThan(backup.indexOf('-print -delete'))
+    expect(heartbeat).toBeGreaterThan(backup.lastIndexOf('encrypt_to "'))
+    expect(backup.indexOf('echo "backup ok:')).toBeGreaterThan(heartbeat)
+  })
+
+  it('the files are mirrored in the backend\'s own container, as the user who runs the backup, and never printed by key', () => {
+    expect(backup).toMatch(/run --rm --no-deps -T --user "\$\(id -u\):\$\(id -g\)" -v "\$work\/files-mirror":\/mirror backend node dist\/cli\/file-store-backup\.js mirror \/mirror/)
+    const cli = read('backend/src/cli/file-store-backup.ts')
+    expect(cli).not.toMatch(/\.key\b/)
+    expect(cli).not.toMatch(/console\./)
+  })
+
+  it('the drill never touches the server: it loads into a container of its own, with no published port, and removes what it decrypted', () => {
+    expect(drill).toContain('name="restore-drill-$$"')
+    expect(drill).toContain('PG_CONTAINER="$name" PG_HOST="$name" DOCKER_NETWORK="$name" ENV_FILE="$work/drill.env" bash infra/onprem/load-database.sh')
+    expect(code(drill)).not.toMatch(/docker compose|-p \d|--publish/)
+    // every psql of the drill is in its own container
+    expect((code(drill).match(/docker exec[^\n]*/g) ?? []).every((line) => line.includes('"$name"'))).toBe(true)
+    expect(drill).toMatch(/trap '[^']*rm -rf "\$work"' EXIT/)
+  })
+
+  it('the timer runs the backup as the user who installed it and makes up a night the server was off', () => {
+    expect(timer).toContain('User=$(id -un)')
+    expect(timer).toContain('ExecStart=/bin/bash $app/infra/onprem/backup.sh')
+    expect(timer).toContain('Persistent=true')
+  })
+
+  it('the scripts are executable, CI runs them on a real database, and the template, the ignore file and the runbook know them', () => {
+    for (const script of ['backup.sh', 'restore-drill.sh', 'install-backup-timer.sh', 'backup.test.sh']) {
+      expect(fs.statSync(path.resolve(process.cwd(), 'infra/onprem', script)).mode & 0o111, script).not.toBe(0)
+    }
+    expect(read('.github/workflows/ci.yml')).toContain('bash infra/onprem/backup.test.sh')
+    const template = read('env/onprem.env.example')
+    expect(template).toMatch(/^BACKUP_DIR=\S+$/m)
+    expect(template).toMatch(/^BACKUP_KEEP_DAYS=\d+$/m)
+    expect(read('env/prd.env.example')).toMatch(/^BACKUP_AGE_RECIPIENT=REPLACE_ME$/m)
+    expect(read('.gitignore')).toMatch(/^\/backup-work\/$/m)
+    const runbook = read('docs/runbooks/onprem-install.md')
+    for (const text of ['infra/onprem/install-backup-timer.sh', 'infra/onprem/restore-drill.sh <key file>', 'infra/onprem/load-database.sh restore/db', 'backend node dist/cli/file-store-backup.js restore /restore --apply']) {
+      expect(runbook, text).toContain(text)
+    }
+  })
+})
+

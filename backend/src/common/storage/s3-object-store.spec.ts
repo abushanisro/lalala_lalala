@@ -114,3 +114,36 @@ describe('S3ObjectStore', () => {
     expect(url).toContain('X-Amz-Expires=60');
   });
 });
+
+describe('S3ObjectStore.listEverything', () => {
+  it('lists every object of the bucket across pages, as logical bucket and key, with its size and tag', async () => {
+    const pages = [
+      { Contents: [{ Key: 'bom-files/o/p/3d/part.step', Size: 5, ETag: '"a"' }, { Key: 'avatars/u/avatar.png', Size: 4, ETag: '"b"' }], IsTruncated: true, NextContinuationToken: 'next' },
+      { Contents: [{ Key: 'bom-files/o/p/2d/part.pdf', Size: 7, ETag: '"c"' }], IsTruncated: false },
+    ];
+    const send = jest.fn((command: unknown) => {
+      if (!(command instanceof ListObjectsV2Command)) throw new Error('unexpected command');
+      return Promise.resolve(pages[command.input.ContinuationToken === 'next' ? 1 : 0]);
+    });
+    const store = new S3ObjectStore({ bucket: 'real', region: 'r', accessKeyId: 'a', secretAccessKey: 's' }, { send } as unknown as S3Client);
+    const listed = [];
+    for await (const object of store.listEverything()) listed.push(object);
+    expect(listed).toEqual([
+      { bucket: 'bom-files', key: 'o/p/3d/part.step', size: 5, etag: '"a"' },
+      { bucket: 'avatars', key: 'u/avatar.png', size: 4, etag: '"b"' },
+      { bucket: 'bom-files', key: 'o/p/2d/part.pdf', size: 7, etag: '"c"' },
+    ]);
+    expect(send).toHaveBeenCalledTimes(2);
+    // the whole bucket: no prefix and no delimiter
+    const first = (send.mock.calls[0]?.[0] as ListObjectsV2Command).input;
+    expect(first).toEqual({ Bucket: 'real', ContinuationToken: undefined });
+  });
+
+  it('leaves out what the app cannot address: a name outside every logical bucket, or a folder marker', async () => {
+    const send = jest.fn(() => Promise.resolve({ Contents: [{ Key: 'at-the-root.txt', Size: 1, ETag: '"x"' }, { Key: 'bom-files/', Size: 0, ETag: '"y"' }, { Key: 'bom-files/k', Size: 2, ETag: '"z"' }], IsTruncated: false }));
+    const store = new S3ObjectStore({ bucket: 'real', region: 'r', accessKeyId: 'a', secretAccessKey: 's' }, { send } as unknown as S3Client);
+    const listed = [];
+    for await (const object of store.listEverything()) listed.push(object);
+    expect(listed).toEqual([{ bucket: 'bom-files', key: 'k', size: 2, etag: '"z"' }]);
+  });
+});

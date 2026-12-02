@@ -11,51 +11,11 @@
  */
 import 'dotenv/config';
 
-import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3';
-
+import { bucketIsThere, s3SettingsFromEnv } from './s3-from-env';
 import { exportFiles, importFiles, type PackSummary } from '../common/storage/file-pack';
-import { S3ObjectStore, type S3Settings } from '../common/storage/s3-object-store';
+import { S3ObjectStore } from '../common/storage/s3-object-store';
 
 const say = (line: string): void => void process.stdout.write(`${line}\n`);
-
-function settings(env: NodeJS.ProcessEnv): S3Settings {
-  const need = (name: string): string => {
-    const value = env[name];
-    if (!value) throw new Error(`${name} is not set`);
-    return value;
-  };
-  // an empty S3_ENDPOINT means AWS itself, as for the backend
-  const endpoint = env.S3_ENDPOINT;
-  return {
-    bucket: need('S3_BUCKET'),
-    region: need('S3_REGION'),
-    ...(endpoint ? { endpoint } : {}),
-    accessKeyId: need('S3_ACCESS_KEY_ID'),
-    secretAccessKey: need('S3_SECRET_ACCESS_KEY'),
-    forcePathStyle: env.S3_FORCE_PATH_STYLE === 'true',
-  };
-}
-
-/** A new server's store has no bucket yet. Only an import makes it, and only with --apply. */
-async function bucketIsThere(store: S3ObjectStore, s3: S3Settings, create: boolean): Promise<boolean> {
-  try {
-    await store.ping();
-    return true;
-  } catch (error) {
-    const missing = (error as { name?: string }).name === 'NoSuchBucket' || (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404;
-    if (!missing) throw error;
-    if (!create) return false;
-    const client = new S3Client({
-      region: s3.region,
-      credentials: { accessKeyId: s3.accessKeyId, secretAccessKey: s3.secretAccessKey },
-      forcePathStyle: s3.forcePathStyle ?? false,
-      ...(s3.endpoint && { endpoint: s3.endpoint }),
-    });
-    await client.send(new CreateBucketCommand({ Bucket: s3.bucket }));
-    say('the store had no bucket yet: created');
-    return true;
-  }
-}
 
 function report(action: 'export' | 'import', apply: boolean, summary: PackSummary): void {
   const done = action === 'export' ? 'packed into the folder' : 'sent to the store';
@@ -76,9 +36,12 @@ async function main(argv: string[]): Promise<number> {
     say('usage: organization-files <export|import> <folder> [--apply]');
     return 2;
   }
-  const s3 = settings(process.env);
+  const s3 = s3SettingsFromEnv(process.env);
   const store = new S3ObjectStore(s3);
-  if (!(await bucketIsThere(store, s3, action === 'import' && apply))) {
+  // A new server's store has no bucket yet. Only an import makes it, and only with --apply.
+  const bucket = await bucketIsThere(store, s3, action === 'import' && apply);
+  if (bucket === 'created') say('the store had no bucket yet: created');
+  if (bucket === 'missing') {
     say(action === 'import' ? 'the store has no bucket yet: --apply creates it' : 'the source store has no bucket: nothing to export');
     if (action === 'export') return 1;
   }

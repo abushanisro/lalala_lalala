@@ -22,6 +22,14 @@ export interface S3Settings {
   forcePathStyle?: boolean;
 }
 
+/** One object of a full listing: where it is, and what tells a changed object from an unchanged one without reading it. */
+export interface StoredObject {
+  bucket: string;
+  key: string;
+  size: number;
+  etag: string;
+}
+
 type AwsError = { name?: string; $metadata?: { httpStatusCode?: number } };
 const status = (e: unknown) => (e as AwsError).$metadata?.httpStatusCode;
 const missing = (e: unknown) => status(e) === 404 || (e as AwsError).name === 'NoSuchKey' || (e as AwsError).name === 'NotFound';
@@ -95,6 +103,23 @@ export class S3ObjectStore implements ObjectStore {
       token = out.IsTruncated ? out.NextContinuationToken : undefined;
     } while (token);
     return names;
+  }
+
+  /**
+   * Every object the app can address, as (logical bucket, key), page by page. For a backup of the whole store: the app itself never
+   * lists more than one folder. An object outside every logical bucket (no `/` in its name) is not one the app wrote or can read.
+   */
+  async *listEverything(): AsyncGenerator<StoredObject> {
+    let token: string | undefined;
+    do {
+      const out = await this.client.send(new ListObjectsV2Command({ Bucket: this.settings.bucket, ContinuationToken: token }));
+      for (const o of out.Contents ?? []) {
+        const slash = o.Key?.indexOf('/') ?? -1;
+        if (!o.Key || slash <= 0 || slash === o.Key.length - 1) continue;
+        yield { bucket: o.Key.slice(0, slash), key: o.Key.slice(slash + 1), size: o.Size ?? 0, etag: o.ETag ?? '' };
+      }
+      token = out.IsTruncated ? out.NextContinuationToken : undefined;
+    } while (token);
   }
 
   /**

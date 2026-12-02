@@ -89,9 +89,43 @@ The database comes first (steps 1 to 5), then the files its rows name (steps 6 a
 
 ## Run it
 - **Rate limits:** the app's own limits apply (100 requests a minute per caller and route, 3000 per organization, 20 AI calls a minute). The proxy adds no limit of its own; Auth0 throttles repeated wrong passwords itself.
-- **Backups:** nightly `pg_dump` of `pgdata` (`backend/scripts/baseline-dump.sh`) and a snapshot of `storage-data`; test one restore before go-live.
+- **Backups:** every night, the database and every stored file, encrypted, on their backup disk: see "Backup and restore" below.
 - **Update:** pull the next release tag, re-run step 5 with `--build`, run the smoke check. Roll back by checking out the previous tag and repeating it.
 - **Logs:** `docker compose ... logs -f backend`; every container keeps 3 x 10 MB.
 - **Failure:** every service restarts on its own. `GET /api/health/ready` answers 503 when a dependency is down, and the backend refuses requests (503, not a sign-out) if it cannot check the session.
 - **Sand casting's own analysis** (draw direction, cores) needs one more container, which this stack does not start: add `--profile sand-casting` to the compose command and set `CASTING_WORKER_SOCKET` (`docs/runbooks/sand-casting.md`). Without it those analyses stay queued. No other process depends on it.
 - **Rotate secrets:** `docs/runbooks/rotate-secrets.md`. Rotate the customer's first password after handover.
+
+## Backup and restore
+What a night writes into `BACKUP_DIR` (their second disk or share), both encrypted with the age public key `BACKUP_AGE_RECIPIENT`:
+`db-<stamp>.tar.age` (the database, in the form `load-database.sh` loads) and `files-<stamp>.tar.age` (every stored file).
+Archives older than `BACKUP_KEEP_DAYS` (14) are removed; the newest of each kind always stays.
+
+**The key.** Make the pair off the server: `age-keygen -o emithran-backup.key`. The line `# public key: age1...` goes into
+`env/onprem.env` as `BACKUP_AGE_RECIPIENT`. The file itself is the private key: one copy with us, one with their IT (so they can
+restore without us), none on the server. Without it no archive can be opened, by anyone.
+
+**Set it up** (once, on their server): `sudo apt-get install age`, set `BACKUP_DIR` (an existing folder on the backup disk),
+then `infra/onprem/install-backup-timer.sh` (02:30 by default; `install-backup-timer.sh 01:15` for another time).
+Run one now and read the result: `sudo systemctl start emithran-backup.service; journalctl -u emithran-backup.service -n 30`.
+The last line is `backup ok: ...`. With `BACKUP_HEARTBEAT_URL` set, that address is called only after a complete backup, so
+a missed call means a missed backup.
+The backup keeps a working copy of the stored files in `backup-work/` beside the app (mode 700), so a night reads only new or
+changed files: the server's own disk holds the files twice.
+
+**Prove it restores** (before go-live, then monthly): bring the private key, run `infra/onprem/restore-drill.sh <key file>`,
+take the key away again. It loads the newest database archive into a throwaway Postgres of the server's own version (never the
+server's database), compares every table's row count, checks every file against the backup's record, and ends with
+`restore drill ok`. It fails if the newest backup is older than two days.
+
+**Restore after a loss** (a new disk, or a new server installed as above up to step 3 of Install, with an empty database):
+1. `mkdir restore && age -d -i <key file> <BACKUP_DIR>/db-<stamp>.tar.age | tar -C restore -xf -`
+2. `infra/onprem/load-database.sh restore/db` (it refuses a database that already holds tables), then the release's migrations.
+3. Start the stack (step 5 of Install).
+4. `mkdir restore/store && age -d -i <key file> <BACKUP_DIR>/files-<stamp>.tar.age | tar -C restore/store -xf -`, then
+   `docker compose -p emithran-onprem -f docker-compose.prod.yml -f docker-compose.data.yml -f docker-compose.onprem.yml --env-file env/onprem.env run --rm --no-deps -v "$PWD/restore/store":/restore:ro backend node dist/cli/file-store-backup.js restore /restore --apply`
+5. `rm -rf restore`: it holds the data unencrypted. Take the key away.
+People sign in as before: each account is found again by its verified email. What was made after the night of the backup is lost.
+
+A backup is taken and restored with the server's own Postgres version (the scripts read it from the running database). After a
+Postgres upgrade, run the drill again.
