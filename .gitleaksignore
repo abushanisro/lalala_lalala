@@ -17,3 +17,8 @@ a2a40c76ef168f85feee03271871777b22aaf251:.gitleaksignore:generic-api-key:8
 # the ids are now built at run time under another name.
 44222dc70415bc1f26db6a9ccb36efe43b16add1:backend/src/test/modules/look-models/look-engine.client.spec.ts:generic-api-key:32
 44222dc70415bc1f26db6a9ccb36efe43b16add1:look-engine/test/test_jobs.py:generic-api-key:95
+# Made-up tokens the boot smoke test sends to check that a login refused again and again is limited (#1061), read by the curl header rule.
+# Not secrets: no service accepts them. A new such line belongs in a shell variable, which the rule does not read.
+e019db1ec500127681ecc695d5ed1e1abed344cf:backend/test/smoke/boot.sh:curl-auth-header:29
+e019db1ec500127681ecc695d5ed1e1abed344cf:backend/test/smoke/boot.sh:curl-auth-header:31
+e019db1ec500127681ecc695d5ed1e1abed344cf:backend/test/smoke/boot.sh:curl-auth-header:32
