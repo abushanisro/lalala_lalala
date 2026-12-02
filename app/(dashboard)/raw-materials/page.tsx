@@ -153,11 +153,6 @@ export default function RawMaterialsPage() {
     // Remove fields that might not be supported by the backend yet
     const { country, currency, shape, minCost, maxCost, minDensity, maxDensity, minMeltingTemp, maxMeltingTemp, ...supportedQuery } = enhancedQuery;
 
-    // Debug logging
-    if (process.env.NODE_ENV === 'development') {
-      console.log('Sending query to API:', supportedQuery);
-    }
-
     return supportedQuery;
   };
 

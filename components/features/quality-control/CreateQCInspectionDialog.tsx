@@ -241,15 +241,6 @@ export default function CreateQCInspectionDialog({ projectId, onInspectionCreate
         })),
       };
 
-      console.log('API Payload validation:', {
-        name: !!apiPayload.name,
-        type: !!apiPayload.type,
-        projectId: !!apiPayload.projectId && typeof apiPayload.projectId === 'string',
-        bomId: !!apiPayload.bomId && typeof apiPayload.bomId === 'string',
-        selectedItems: Array.isArray(apiPayload.selectedItems) && apiPayload.selectedItems.length > 0,
-        checklist: Array.isArray(apiPayload.checklist) && apiPayload.checklist.length > 0,
-        actualChecklist: apiPayload.checklist
-      });
 
       const newInspection = await createInspectionMutation.mutateAsync(apiPayload);
 

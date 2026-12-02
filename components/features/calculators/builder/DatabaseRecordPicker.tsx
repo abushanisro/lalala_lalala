@@ -495,7 +495,6 @@ export function DatabaseRecordPicker({
                     }
                     
                     // Success feedback
-                    console.log(`Successfully saved ${tables.length} reference tables`);
                     
                     // Close modal and refresh
                     setShowReferenceTableEditor(false);

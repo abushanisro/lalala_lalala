@@ -54,6 +54,7 @@ import {
   type ReferenceTable,
 } from '@/lib/api/hooks/useProcesses';
 import { catalogOperationTree, type CatalogOperationNode } from '@/lib/features/catalog-operation-tree';
+import { isProcessGroupInScope } from '@/lib/features/modules';
 import { hasOperationDetail } from '@/lib/processCatalog/operation-detail';
 import { adaptMappingsToProcessCatalogTree } from '@/lib/processCatalog/process-catalog-tree';
 import { useAuth } from '@/lib/providers/auth';
@@ -887,7 +888,7 @@ export default function ProcessPage() {
             {loadingMappings ? (
               <ListSkeleton rows={4} label="Loading..." className="py-6" />
             ) : (() => {
-              const allMappings = calculatorMappings?.mappings ?? [];
+              const allMappings = (calculatorMappings?.mappings ?? []).filter((m) => isProcessGroupInScope(m.processGroup));
               const q = searchQuery.toLowerCase();
               const filtered = allMappings
                 .filter(m => !q || (

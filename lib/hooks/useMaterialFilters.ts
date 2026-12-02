@@ -233,11 +233,6 @@ export const useMaterialFilters = ({
     if (!query.page) query.page = 1;
     if (!query.limit) query.limit = 50;
     
-    // Debug logging in development
-    if (process.env.NODE_ENV === 'development') {
-      console.log('Query filters being sent:', query);
-    }
-    
     return query;
   }, [debouncedFilters]);
 
