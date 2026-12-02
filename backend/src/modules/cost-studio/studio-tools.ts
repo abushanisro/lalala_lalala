@@ -5,13 +5,16 @@ import { validate, type ValidationError } from 'class-validator';
 import { CHANGE_SETTINGS, appliedRevision, type CostChange } from './cost-change';
 import { CostChangeBodyDto } from './dto/cost-change.dto';
 import { MAX_SELECTED, partFeatures, type PartFeature } from './part-features';
+import { findRoute, pricedRoutes, type PricedRoutes, type RouteCost } from './route-cost';
 import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
+import { SHOW_VIEW, SHOW_VIEW_TOOL, barsFrom, ungroundedInView, viewFrom, type StudioView, type ViewBlock } from './studio-view';
 import { USD_DISPLAY, moneyIn, type CostDisplay } from '../bom-items/costing/shared/core/display-currency';
 import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
 import { fitToBudget } from '../copilot/copilot.tools';
 import { quoteForModel } from '../../common/quote-rates/ex-works-quote';
 import { INTAKE_TOOLS, type IntakeToolRunner } from '../drawing-readings/intake-tools';
+import { isReferenceDomain, referenceDomainList } from '../processes/reference-domains';
 import { QueryRawMaterialsDto } from '../raw-materials/dto/raw-materials.dto';
 
 import type { CostChangeResult, CostChangeService } from './cost-change.service';
@@ -21,6 +24,7 @@ import type { BomItemCostingService } from '../bom-items/bom-item-costing.servic
 import type { BOMItemsService } from '../bom-items/bom-items.service';
 import type { CostRow } from '../bom-items/costing/shared/cost-table';
 import type { CostTableService } from '../bom-items/services/cost-table.service';
+import type { ProcessesService } from '../processes/processes.service';
 import type { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import type Anthropic from '@anthropic-ai/sdk';
 
@@ -39,14 +43,17 @@ function machineCycle(row: CostRow): number | null {
  * The tools of the chat beside a part. Reads call the services the pages call, as the person who is chatting. The one tool that
  * changes the cost, change_cost_inputs, holds inputs only (no cost, price or rate) and goes through CostChangeService: a checkpoint,
  * the owning services, one Apply. set_display_currency changes how the cost is shown, never the cost. ask_person ends the turn with
- * a question for the person.
+ * a question for the person. show_view composes what the panel beside the chat shows (studio-view.ts): it changes nothing, and every
+ * figure in it is the engines' or one a tool returned in the turn.
  *
  * Money is written in the currency the part's scenario shows its cost in (the stored cost table's `display`), the way the panel beside
  * the chat writes it: the model quotes what the person sees and converts nothing.
  */
 
-/** The Master Data lookups of the intake's "Ask" that help here (the vendors are not part of a cost's inputs). */
-const LOOKUPS = ['search_raw_materials', 'search_machine_rates', 'search_calculators', 'list_processes'];
+/** The Master Data lookups of the intake's "Ask": the chat beside a part reads the same records. */
+const LOOKUPS = ['search_raw_materials', 'search_machine_rates', 'search_vendors', 'search_calculators', 'list_processes'];
+/** How many variables and rows of the reference data one call gives: a call is narrowed with `search`, never paged. */
+const MAX_REFERENCE_VARIABLES = 40, MAX_REFERENCE_TABLES = 80, MAX_REFERENCE_ROWS = 40;
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object' as const, properties, required, additionalProperties: false as const });
 
 // Order and text are part of the request's cached prefix: change deliberately.
@@ -116,6 +123,23 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
     input_schema: object({}),
   },
   {
+    name: 'get_route_cost',
+    description:
+      "One route of the part in full, as the cost engines price it now, without changing the part: whether the route can make the part and what the engines say against it, its cost per part without and with its tooling, the material, the cycle, every operation with its cycle and its setup, run and total cost per part, and the tool it needs with its investment. `route` is a route's id or its name (\"3 axis mill\"). Use it when asked what the part would cost on a route, or how two routes differ.",
+    input_schema: object({ route: { type: 'string', description: "The route's id from get_routes, or its name." } }, ['route']),
+  },
+  {
+    name: 'search_reference_data',
+    description:
+      "The reference data the cost engines read: for every process family (machining, sheet metal, plastic molding, casting, forging, ...) its variables with their values, and its lookup tables (machine capabilities, speeds and feeds, tool life, setup times, material factors, ...). Without `domain` it lists the domains. With `domain`, and `search` to narrow it, it gives that domain's variables and the names of its lookup tables; read a table with read_reference_table.",
+    input_schema: object({ domain: { type: 'string', description: 'A domain key from the list this tool gives without a domain.' }, search: { type: 'string', description: 'Words a variable or table name holds.' } }),
+  },
+  {
+    name: 'read_reference_table',
+    description: "One lookup table of the reference data: its columns and its rows (at most 40; `search` keeps the rows that hold the words). `domain` and `table` are as search_reference_data gives them.",
+    input_schema: object({ domain: { type: 'string' }, table: { type: 'string' }, search: { type: 'string', description: 'Words a row holds, to keep to those rows.' } }, ['domain', 'table']),
+  },
+  {
     name: 'get_part_features',
     description:
       "What of the part can be shown in its 3D model beside the chat: the features its analysis recognised (holes, pockets, bends, faces without draft, ...) and its faces by kind of surface, each with an id, its name and how many there are.",
@@ -127,6 +151,7 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
       "Light up features in the 3D model beside the chat and zoom to them. `ids` are ids from get_part_features (at most 12); an empty list clears the highlight. `occurrence` zooms in on one of them, counted from 1 (the second hole is 2), and needs exactly one id; null shows them all. It changes nothing of the part or its cost.",
     input_schema: object({ ids: { type: 'array', items: { type: 'string' } }, occurrence: { type: ['integer', 'null'] } }, ['ids', 'occurrence']),
   },
+  SHOW_VIEW_TOOL,
   {
     name: 'ask_person',
     description: 'Ask the person one question when something they must decide is not said (a number, which grade, which field). Up to five short options. It ends your turn: their answer comes as the next message.',
@@ -138,6 +163,8 @@ export interface StudioToolServices {
   bomItems: BOMItemsService; costTables: CostTableService; changes: CostChangeService; database: DatabaseService; materials: RawMaterialsService; lookups: IntakeToolRunner;
   costing: BomItemCostingService; routes: { appliedRoute(id: string, token: string): Promise<{ routeId: string | null; custom: boolean }> };
   quoteRates: QuoteRatesService;
+  /** The staged reference data of every process family, as the Process page reads it. */
+  processes: Pick<ProcessesService, 'getDomainVariables' | 'getReferenceLookup'>;
 }
 export interface StudioToolCaller { userId: string; organizationId: string; accessToken: string }
 
@@ -155,6 +182,8 @@ export interface StudioToolOutcome {
   show?: ShownFeatures;
   /** The part's cost is shown in another currency now: what shows the part reads it again. */
   display?: { bomItemId: string; currency: string; symbol: string };
+  /** What the panel beside the chat is to show. */
+  view?: StudioView & { bomItemId: string };
 }
 
 type Row = Record<string, unknown>;
@@ -176,13 +205,17 @@ export const TOOL_TITLES: Record<string, string> = {
   get_part: 'Reading the part', get_applied_cost: 'Reading the applied cost', search_raw_materials: 'Looking up Raw Materials', search_machine_rates: 'Looking up HR Rates',
   search_calculators: 'Looking up Calculators', list_processes: 'Looking up Process', change_cost_inputs: 'Changing the cost inputs', ask_person: 'Asking you',
   get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', get_routes: "Reading the part's routes",
-  get_quote_rates: 'Looking up the quote rates', set_display_currency: 'Changing the currency',
+  get_quote_rates: 'Looking up the quote rates', set_display_currency: 'Changing the currency', search_vendors: 'Looking up Vendors',
+  get_route_cost: 'Costing the route', search_reference_data: 'Looking up the reference data', read_reference_table: 'Reading a reference table',
+  [SHOW_VIEW]: 'Putting it in the panel',
 };
 
 /** Runs the tool calls of one turn for one part, as the person who is chatting. */
 export class StudioToolRunner {
   /** The numbers the person wrote in their message and the records read in this turn state: what a change's numbers must come from. */
   private readonly given: number[];
+  /** The figures of this turn's changes (the cost before and after): a view may show them; a later change may not take them as inputs. */
+  private readonly changed: number[] = [];
   private changes = 0;
 
   constructor(private readonly bomItemId: string, private readonly services: StudioToolServices, private readonly caller: StudioToolCaller, personSaid: string) {
@@ -195,6 +228,7 @@ export class StudioToolRunner {
     try {
       const outcome = await this.call(name, input, title);
       if (!outcome.isError && name !== 'change_cost_inputs' && name !== 'ask_person' && name !== 'set_display_currency') this.given.push(...numbersIn(outcome.content));
+      if (!outcome.isError && (name === 'change_cost_inputs' || name === 'set_display_currency')) this.changed.push(...numbersIn(outcome.content));
       return outcome;
     } catch (error) {
       const why = error instanceof HttpException ? messageOf(error) : 'It did not answer.';
@@ -275,6 +309,10 @@ export class StudioToolRunner {
     }
     if (name === 'show_features') return this.show(input, title);
     if (name === 'get_routes') return this.routes(title);
+    if (name === 'get_route_cost') return this.routeCost(input, title);
+    if (name === 'search_reference_data') return this.referenceData(input, title);
+    if (name === 'read_reference_table') return this.referenceTable(input, title);
+    if (name === SHOW_VIEW) return this.showView(input, title);
     if (name === 'change_cost_inputs') return this.change(input, title);
     return refusal(title, `There is no tool called ${name}.`);
   }
@@ -293,8 +331,7 @@ export class StudioToolRunner {
       this.services.routes.appliedRoute(this.bomItemId, accessToken),
     ]);
     const { currency, currencySymbol } = comparison as unknown as { currency?: string; currencySymbol?: string };
-    const money = (value: number | null | undefined): string | null => (typeof value === 'number' && Number.isFinite(value)
-      ? `${currencySymbol ?? ''}${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(value) >= 1 ? 2 : 3 })}` : null);
+    const money = moneyIn({ currency: currency ?? 'USD', symbol: currencySymbol ?? '', fromUsd: 1, note: null });
     const routes = comparison.routes.map(route => ({
       id: route.routeId, name: route.routeLabel, costPerPartWithoutTooling: money(route.totalCost), cycleMinutes: Math.round(route.cycleTimes.totalMin * 1000) / 1000,
       canMakeThePart: route.isFeasible && route.capability.overallCapable && route.compatibility?.status !== 'incompatible', fullyCosted: route.dataComplete,
@@ -307,6 +344,135 @@ export class StudioToolRunner {
         currency: currency ?? 'USD', appliedRouteId: applied.routeId, ...(applied.custom ? { appliedRouteBuiltByHand: true } : {}), recommendedRouteId: comparison.recommendedRouteId,
         routes, ...(comparison.noCompatibleProcessMessage ? { note: comparison.noCompatibleProcessMessage } : {}),
       }),
+    };
+  }
+
+  /** The part's routes in full, as the engines price them now, or why they are not priced. */
+  private async priced(): Promise<{ priced: PricedRoutes } | { error: string }> {
+    const { userId, accessToken } = this.caller;
+    const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as { scenarioOverrides?: Row | null };
+    const location = words(item.scenarioOverrides?.['location']);
+    if (location === '') return { error: 'The part has no place it is made in yet, so its routes are not priced. Ask where it is made.' };
+    const [comparison, applied] = await Promise.all([
+      this.services.costing.getRouteComparison(this.bomItemId, userId, accessToken, undefined, location),
+      this.services.routes.appliedRoute(this.bomItemId, accessToken),
+    ]);
+    return { priced: pricedRoutes(comparison, applied.routeId) };
+  }
+
+  /** One route as a tool result states it: every figure written as the panel writes money, in the comparison's currency. */
+  private static routeForModel(route: RouteCost, money: Money): Row {
+    return {
+      id: route.id, name: route.name, ...(route.applied ? { applied: true } : {}), ...(route.recommended ? { recommended: true } : {}),
+      canMakeThePart: route.canMake, fullyCosted: route.fullyCosted,
+      costPerPartWithoutTooling: money(route.costPerPart), costPerPartWithTooling: money(route.costPerPartWithTooling),
+      material: money(route.material), process: money(route.process),
+      cycleMinutes: route.cycleMinutes === null ? null : Math.round(route.cycleMinutes * 1000) / 1000, ...(route.setups !== null ? { setups: route.setups } : {}),
+      operations: route.operations.map(op => ({
+        name: op.name, ...(op.group ? { group: op.group } : {}), cycleMinutes: op.cycleMinutes === null ? null : Math.round(op.cycleMinutes * 1000) / 1000,
+        setup: money(op.setup), run: money(op.run), costPerPart: money(op.cost),
+      })),
+      ...(route.toolingInvestment !== null ? { tooling: { investment: money(route.toolingInvestment), perPart: money(route.toolingPerPart) } } : {}),
+      ...(route.notes.length > 0 ? { theEnginesSay: route.notes } : {}),
+    };
+  }
+
+  /** One route of the part in full, read from the engines' comparison. Nothing is applied. */
+  private async routeCost(input: Row, title: string): Promise<StudioToolOutcome> {
+    const all = await this.priced();
+    if ('error' in all) return refusal(title, all.error);
+    const found = findRoute(all.priced.routes, words(input['route'], 120));
+    if ('error' in found) return refusal(title, found.error);
+    const { currency, symbol } = all.priced;
+    return {
+      title, detail: found.route.name,
+      content: fitToBudget({
+        currency, unit: 'every cost is per part unless it says investment; nothing was changed',
+        route: StudioToolRunner.routeForModel(found.route, moneyIn({ currency, symbol, fromUsd: 1, note: null })),
+      }),
+    };
+  }
+
+  /** The reference data the engines read: the domains, or one domain's variables and the names of its lookup tables. */
+  private async referenceData(input: Row, title: string): Promise<StudioToolOutcome> {
+    const domain = words(input['domain'], 80), search = words(input['search'], 120);
+    if (domain === '') {
+      const domains = referenceDomainList();
+      return { title, detail: `${domains.length} domains`, content: fitToBudget({ domains: domains.map(d => ({ domain: d.key, name: d.label })), note: 'Give one as `domain` to read its variables and table names.' }) };
+    }
+    if (!isReferenceDomain(domain)) return refusal(title, `"${domain}" is not a reference data domain. Call this tool without a domain for the list.`);
+    const listed = await this.services.processes.getDomainVariables(domain, this.caller.accessToken, search || undefined);
+    const rows = listed.variables as { category?: unknown; key?: unknown; value?: unknown; unitType?: unknown; notes?: unknown }[];
+    const tables = rows.filter(r => r.category === 'lookup_table').map(r => words(r.key, 160)).filter(Boolean);
+    const variables = rows.filter(r => r.category !== 'lookup_table');
+    return {
+      title, detail: `${variables.length} ${variables.length === 1 ? 'variable' : 'variables'}, ${tables.length} ${tables.length === 1 ? 'table' : 'tables'}${search ? ` for "${search}"` : ''}`,
+      content: fitToBudget({
+        domain, ...(search ? { search } : {}),
+        variables: variables.slice(0, MAX_REFERENCE_VARIABLES).map(r => ({ name: words(r.key, 160), value: r.value ?? null, ...(words(r.unitType, 40) ? { unit: words(r.unitType, 40) } : {}), category: words(r.category, 60), ...(words(r.notes, 200) ? { notes: words(r.notes, 200) } : {}) })),
+        ...(variables.length > MAX_REFERENCE_VARIABLES ? { moreVariables: variables.length - MAX_REFERENCE_VARIABLES, narrowWith: 'search' } : {}),
+        lookupTables: tables.slice(0, MAX_REFERENCE_TABLES),
+        ...(tables.length > MAX_REFERENCE_TABLES ? { moreTables: tables.length - MAX_REFERENCE_TABLES } : {}),
+      }),
+    };
+  }
+
+  /** One lookup table of the reference data: its columns, and its rows (those that hold the words searched for). */
+  private async referenceTable(input: Row, title: string): Promise<StudioToolOutcome> {
+    const domain = words(input['domain'], 80), table = words(input['table'], 200), search = words(input['search'], 120).toLowerCase();
+    if (!isReferenceDomain(domain)) return refusal(title, `"${domain}" is not a reference data domain. search_reference_data lists them.`);
+    if (table === '') return refusal(title, 'Name the table, as search_reference_data lists it.');
+    const read = await this.services.processes.getReferenceLookup(domain, table, this.caller.accessToken);
+    const rows = search ? read.rows.filter(row => JSON.stringify(row).toLowerCase().includes(search)) : read.rows;
+    return {
+      title, detail: `${table}: ${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`,
+      content: fitToBudget({ domain, table: read.key, source: read.sourceVersion, columns: read.columns, rows: rows.slice(0, MAX_REFERENCE_ROWS), ...(rows.length > MAX_REFERENCE_ROWS ? { moreRows: rows.length - MAX_REFERENCE_ROWS, narrowWith: 'search' } : {}) }),
+    };
+  }
+
+  /**
+   * Puts a view in the panel beside the chat. What the chat wrote is checked first: a number in it that no tool returned in this turn
+   * refuses the whole view. The blocks it only named are then filled from the engines' route comparison, as it prices the part now.
+   */
+  private async showView(input: Row, title: string): Promise<StudioToolOutcome> {
+    const asked = viewFrom(input);
+    if ('error' in asked) return refusal(title, asked.error);
+    const invented = ungroundedInView(asked.view, [...this.given, ...this.changed]);
+    if (invented.length > 0) {
+      return refusal(title, `${invented.slice(0, 6).map(i => `${i.value} in ${i.where}`).join(', ')}: not ${invented.length === 1 ? 'a number' : 'numbers'} a tool returned in this turn. Write figures as the tools wrote them (read them again with a tool if they are from an earlier message), or leave them out.`);
+    }
+    const all = asked.view.blocks.some(block => block.kind === 'route' || block.kind === 'routes') ? await this.priced() : null;
+    if (all && 'error' in all) return refusal(title, all.error);
+    const blocks: ViewBlock[] = [];
+    const filled: Row[] = [];
+    for (const block of asked.view.blocks) {
+      if (block.kind === 'route' || block.kind === 'routes') {
+        if (!all) continue;
+        const { currency, symbol, routes } = all.priced, money = moneyIn({ currency, symbol, fromUsd: 1, note: null });
+        if (block.kind === 'routes') {
+          // Side by side the routes are drawn without their operations: those are a route's own block.
+          blocks.push({ kind: 'routes', currency, symbol, routes: routes.map(r => ({ ...r, operations: [] })) });
+          filled.push({ kind: 'routes', currency, routes: routes.map(r => ({ name: r.name, canMakeThePart: r.canMake, costPerPartWithoutTooling: money(r.costPerPart), ...(r.applied ? { applied: true } : {}), ...(r.recommended ? { recommended: true } : {}) })) });
+          continue;
+        }
+        const found = findRoute(routes, block.route);
+        if ('error' in found) return refusal(title, found.error);
+        blocks.push({ kind: 'route', currency, symbol, route: found.route });
+        filled.push({ kind: 'route', currency, name: found.route.name, canMakeThePart: found.route.canMake, costPerPartWithoutTooling: money(found.route.costPerPart), costPerPartWithTooling: money(found.route.costPerPartWithTooling) });
+      } else if (block.kind === 'bars') {
+        const bars = barsFrom(block.items);
+        if ('error' in bars) return refusal(title, bars.error);
+        blocks.push({ kind: 'bars', title: block.title, items: bars.items });
+      } else {
+        blocks.push(block);
+      }
+    }
+    const item = await this.services.bomItems.findOne(this.bomItemId, this.caller.userId, this.caller.accessToken) as unknown as { scenarioOverrides?: Row | null };
+    const view: StudioView = { title: asked.view.title, blocks, revision: appliedRevision(item.scenarioOverrides ?? {}) };
+    return {
+      title, detail: view.title,
+      content: JSON.stringify({ shown: true, title: view.title, blocks: blocks.map(block => block.kind), ...(filled.length > 0 ? { filledByTheApplication: filled } : {}), note: 'The panel beside the chat shows it now. Say in a sentence or two what it shows; do not repeat its figures at length.' }),
+      view: { bomItemId: this.bomItemId, ...view },
     };
   }
 
@@ -388,15 +554,43 @@ export class StudioToolRunner {
     const result = await this.services.changes.change(this.bomItemId, change as CostChange, { userId: this.caller.userId, organizationId: this.caller.organizationId, token: this.caller.accessToken });
     // Each side as it was shown: the rate is taken again when the change moved the part to a factory of another currency.
     const before = moneyIn(result.display.before), after = moneyIn(result.display.after);
+    // A route that was asked for is shown in the panel in full, with what the engines say of it: the answer to "what is it on that route".
+    const view = change.routeId ? await this.routeView(change.routeId, result).catch(() => undefined) : undefined;
     return {
       title, detail: `Applied (revision ${result.revision})`,
       content: JSON.stringify({
         applied: true, ...currencyOf(result.display.after), costPerPartBefore: moneyOf(result.before, before), costPerPartAfter: moneyOf(result.after, after),
         changedRows: result.rows.map(r => ({ kind: r.kind, name: r.name, before: before(r.before), after: after(r.after) })), warnings: result.warnings,
         cyclesAfter: await this.cycles(),
+        ...(view ? { shownInThePanel: view.title } : {}),
       }),
       change: { ...result, summary: change.reason },
+      ...(view ? { view } : {}),
     };
+  }
+
+  /**
+   * The view a change of route puts in the panel: what the engines say against the route (and what the costing warned of), the
+   * applied cost per part before and after, and the route in full as the engines price it. Composed here, from the change's own
+   * result and the engines' comparison, so the panel shows it whatever the chat goes on to say.
+   */
+  private async routeView(routeId: string, result: CostChangeResult): Promise<(StudioView & { bomItemId: string }) | undefined> {
+    const all = await this.priced();
+    if ('error' in all) return undefined;
+    const route = all.priced.routes.find(r => r.id === routeId);
+    if (!route) return undefined;
+    // What the costing itself warned of says exactly what was applied at zero; without one, why the engines rule the route out.
+    const said = clipped(result.warnings.length > 0 ? result.warnings.join(' ') : route.canMake ? '' : `The engines say the ${route.name} cannot make this part. ${route.notes[0] ?? ''}`.trim(), 400);
+    const bars = barsFrom([
+      { label: 'Before', value: moneyIn(result.display.before)(result.before.total) ?? '' },
+      { label: `Now, on the ${route.name}`, value: moneyIn(result.display.after)(result.after.total) ?? '' },
+    ]);
+    const blocks: ViewBlock[] = [
+      ...(said ? [{ kind: 'callout' as const, tone: 'warning' as const, text: said }] : []),
+      ...('items' in bars ? [{ kind: 'bars' as const, title: 'Applied cost per part', items: bars.items }] : []),
+      { kind: 'route', currency: all.priced.currency, symbol: all.priced.symbol, route },
+    ];
+    return { bomItemId: this.bomItemId, title: `On the ${route.name}`.slice(0, 80), blocks, revision: result.revision };
   }
 
   /**
@@ -455,6 +649,13 @@ export class StudioToolRunner {
     if (exact) return { grade: exact };
     return { error: names.length > 0 ? `Raw Materials has no grade written "${grade}". Close ones: ${names.slice(0, 6).join('; ')}. Use one exactly as written, or ask the person which.` : `Raw Materials has no grade like "${grade}". Search it with search_raw_materials.` };
   }
+}
+
+/** A text of at most `max` characters: a longer one ends at a whole word, with a mark that it goes on. */
+function clipped(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1), space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 /** Why a change is not valid, each reason with the field it is about ("scenario.toolingCost: property toolingCost should not exist"). */
