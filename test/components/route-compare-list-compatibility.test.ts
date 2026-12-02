@@ -31,6 +31,37 @@ const html = (nodes: RouteNode[], props: { noCompatibleMessage?: string | null; 
     noCompatibleMessage: props.noCompatibleMessage ?? null,
   }));
 
+// Manual routing: a priced route the engine rules out can still be set (lib/routing/complete-route-selectability.ts).
+describe('route list: a route the engine does not recommend', () => {
+  const NEEDS_5_AXIS = 'Features need a 5 axis mill or higher: 1 oblique setup (a 3 or 4 axis mill takes none).';
+  const OVERRIDE = 'Not recommended, but you can set it: what it cannot make is applied as not costed.';
+  const threeAxis = node({ id: '3_axis_mill', label: '3 Axis Mill', cost: 384.12, feasible: false, infeasibleReason: NEEDS_5_AXIS, selectable: true, selectionNote: OVERRIDE });
+  const lathe = node({ id: '2_axis_lathe', label: '2 Axis Lathe', cost: null, cycleTimeMin: null, feasible: false, infeasibleReason: 'no Rounding', selectable: false, selectionNote: 'Not priced, so it cannot be set.' });
+
+  it('can be picked when it is priced: it reads "Not recommended", with the reason and what setting it means', () => {
+    const out = html([threeAxis]);
+    expect(out).toContain('Not recommended');
+    expect(out).not.toContain('Not usable');
+    expect(out).toContain('aria-disabled="false"');
+    expect(out).toContain(NEEDS_5_AXIS);
+    expect(out).toContain(OVERRIDE);
+  });
+
+  it('cannot be picked when nothing of it is priced: it reads "Not usable" and says why', () => {
+    const out = html([lathe]);
+    expect(out).toContain('Not usable');
+    expect(out).toContain('aria-disabled="true"');
+    expect(out).toContain('Not priced, so it cannot be set.');
+  });
+
+  it('keeps a recommended route free of both labels and of any note', () => {
+    const out = html([node({ id: '5_axis_mill', label: '5 Axis Mill', selectionNote: 'kept for the step editor' })]);
+    expect(out).not.toContain('Not recommended');
+    expect(out).not.toContain('Not usable');
+    expect(out).not.toContain('kept for the step editor');
+  });
+});
+
 describe('route list: compatibility', () => {
   it('marks an incompatible route and shows the exact feature, how many, and why', () => {
     const out = html([incompatible, compatible]);

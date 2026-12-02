@@ -3,7 +3,7 @@
 export const INTAKE_MODES = [
   { key: "build", label: "Build", hint: "Create the project and cost the parts at once" },
   { key: "plan", label: "Plan", hint: "Show the plan first, researched on the web; nothing is created until you say so" },
-  { key: "ask", label: "Ask", hint: "Ask about drawings, STEP files or a zip, or about making a part; nothing is created" },
+  { key: "ask", label: "Ask", hint: "Ask about drawings, STEP or Parasolid files or a zip, or about making a part; nothing is created" },
 ] as const;
 
 export type IntakeMode = (typeof INTAKE_MODES)[number]["key"];

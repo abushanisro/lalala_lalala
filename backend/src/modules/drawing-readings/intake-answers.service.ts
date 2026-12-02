@@ -117,5 +117,5 @@ export class IntakeAnswersService {
 
 /** A file that holds a pack of files or a 3D model rather than one drawing. */
 function isPack(name: string): boolean {
-  return /\.(zip|step|stp)$/i.test(name);
+  return /\.(zip|step|stp|x_t|x_b)$/i.test(name);
 }
