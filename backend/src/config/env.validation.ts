@@ -144,6 +144,14 @@ class EnvironmentVariables {
   DISABLED_MODULES?: string;
 
   /**
+   * The process groups this deployment costs, comma separated as Master Data names them ("Machining,Forging"). Unset = every group
+   * with a cost model. A part of any other group is not costed (bom-items/costing/shared/core/offered-process-groups.ts).
+   */
+  @IsString()
+  @IsOptional()
+  PROCESS_GROUPS?: string;
+
+  /**
    * The one organization an installation for a single customer serves (common/installation/single-organization.ts): no second
    * organization can be created, that one cannot be deleted, and only its active members can sign in. Unset or blank = any number.
    */

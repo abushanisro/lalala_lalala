@@ -145,6 +145,14 @@ describe('one organization and a capped AI spend on a customer server', () => {
     expect(runbook).not.toMatch(/create their organization/)
   })
 
+  // PROCESS_GROUPS scopes the Master Data pages in the browser bundle AND decides which parts the backend costs at all. One value
+  // has to reach both, or the pages would show two families while the API still priced any part as any process.
+  it('hands the process groups it costs to the backend as well as to the browser bundle', () => {
+    expect(prod.backend?.environment?.PROCESS_GROUPS).toBe('${PROCESS_GROUPS:-}')
+    expect(read('docker-compose.prod.yml')).toContain('NEXT_PUBLIC_PROCESS_GROUPS: ${PROCESS_GROUPS:-}')
+    expect(value('PROCESS_GROUPS')).toBe('Machining,Forging')
+  })
+
   it('the people script needs no env file and no secret: it finds the database container by its compose labels', () => {
     const script = read('infra/onprem/people.sh')
     expect(script).toContain('label=com.docker.compose.service=postgres')

@@ -113,6 +113,8 @@ services:
       APP_ENV: ${APP_ENV:?set APP_ENV to stage or prd in the env file}
       # Optional modules this deployment does not offer: their routes answer 404 (backend/src/common/modules). Blank: all on.
       DISABLED_MODULES: ${DISABLED_MODULES:-}
+      # The process groups this deployment costs (the same list that scopes Master Data in the browser bundle). Blank: all of them.
+      PROCESS_GROUPS: ${PROCESS_GROUPS:-}
       # Sign-in: the backend verifies Auth0 access tokens itself (docs/CUTOVER_AUTH0_POSTGRES.md).
       AUTH0_DOMAIN: ${AUTH0_DOMAIN:?set AUTH0_DOMAIN in the env file}
       AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:?set AUTH0_AUDIENCE in the env file}
