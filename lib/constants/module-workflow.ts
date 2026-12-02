@@ -3,6 +3,8 @@
  * Defines the complete workflow from BOM to Delivery
  */
 
+import { disabledModuleOfPath, type OptionalModule } from '@/lib/features/modules';
+
 export interface WorkflowModule {
   id: string;
   name: string;
@@ -126,24 +128,35 @@ export const WORKFLOW_MODULES: WorkflowModule[] = [
   },
 ];
 
-export const getNextModule = (currentModuleId: string): WorkflowModule | null => {
-  const currentIndex = WORKFLOW_MODULES.findIndex(module => module.id === currentModuleId);
-  if (currentIndex >= 0 && currentIndex < WORKFLOW_MODULES.length - 1) {
-    return WORKFLOW_MODULES[currentIndex + 1] ?? null;
+/**
+ * The workflow this deployment offers: a step whose page belongs to a switched-off module is left out, so "next" and "previous" never
+ * lead to a page that answers "not found". With nothing switched off it is the whole workflow.
+ */
+export function offeredWorkflow(off?: ReadonlySet<OptionalModule>): WorkflowModule[] {
+  return WORKFLOW_MODULES.filter((module) => disabledModuleOfPath(module.route.split('?')[0] ?? module.route, off) === null);
+}
+
+/** Whether the step is the last one of the whole workflow (not merely the last one a trimmed deployment offers). */
+export const isLastWorkflowModule = (moduleId: string): boolean => WORKFLOW_MODULES.at(-1)?.id === moduleId;
+
+export const getNextModule = (currentModuleId: string, modules: WorkflowModule[] = offeredWorkflow()): WorkflowModule | null => {
+  const currentIndex = modules.findIndex(module => module.id === currentModuleId);
+  if (currentIndex >= 0 && currentIndex < modules.length - 1) {
+    return modules[currentIndex + 1] ?? null;
   }
   return null;
 };
 
-export const getPreviousModule = (currentModuleId: string): WorkflowModule | null => {
-  const currentIndex = WORKFLOW_MODULES.findIndex(module => module.id === currentModuleId);
+export const getPreviousModule = (currentModuleId: string, modules: WorkflowModule[] = offeredWorkflow()): WorkflowModule | null => {
+  const currentIndex = modules.findIndex(module => module.id === currentModuleId);
   if (currentIndex > 0) {
-    return WORKFLOW_MODULES[currentIndex - 1] ?? null;
+    return modules[currentIndex - 1] ?? null;
   }
   return null;
 };
 
-export const getModuleProgress = (currentModuleId: string): number => {
-  const currentIndex = WORKFLOW_MODULES.findIndex(module => module.id === currentModuleId);
-  return currentIndex >= 0 ? ((currentIndex + 1) / WORKFLOW_MODULES.length) * 100 : 0;
+export const getModuleProgress = (currentModuleId: string, modules: WorkflowModule[] = offeredWorkflow()): number => {
+  const currentIndex = modules.findIndex(module => module.id === currentModuleId);
+  return currentIndex >= 0 ? ((currentIndex + 1) / modules.length) * 100 : 0;
 };
 

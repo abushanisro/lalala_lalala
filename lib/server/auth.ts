@@ -44,17 +44,24 @@ export async function sessionAccessToken(): Promise<string | null> {
   }
 }
 
-const AI_LIMIT_PER_MINUTE = Number(process.env.AI_ROUTE_LIMIT_PER_MINUTE ?? 20);
+/** A whole number above zero from a setting, else the default: a mistyped value must not switch a limit off. */
+function perMinute(setting: string | undefined, fallback: number): number {
+  const value = Number(setting);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+// The same figure the backend allows one caller on one route (THROTTLE_LIMIT, backend/src/common/throttling/throttlers.ts).
+const ROUTE_LIMIT_PER_MINUTE = perMinute(process.env.OWN_ROUTE_LIMIT_PER_MINUTE, 100);
+const AI_LIMIT_PER_MINUTE = perMinute(process.env.AI_ROUTE_LIMIT_PER_MINUTE, 20);
 
 /**
- * requireUser plus a per-user, per-instance cap, for the one route that spends a paid vision service from this server: the drawing
- * analysis proxy to the CAD engine. Anthropic calls are not capped here: they all run in the backend through AiBudgetService (daily
- * token budgets, concurrency, kill switch), which holds the only Anthropic key.
+ * requireUser plus a per-user, per-instance cap on one of this server's own routes (the ones the backend's limits do not see:
+ * file relay, CAD conversion, document reading). Every such route calls this, so none is left without a limit.
  */
-export async function requireUserForAi(route: string): Promise<AuthResult> {
+export async function requireUserWithinLimit(route: string, limitPerMinute: number = ROUTE_LIMIT_PER_MINUTE): Promise<AuthResult> {
   const auth = await requireUser();
   if (!auth.ok) return auth;
-  const limit = checkRateLimit(`${route}:${auth.userId}`, AI_LIMIT_PER_MINUTE, 60_000);
+  const limit = checkRateLimit(`${route}:${auth.userId}`, limitPerMinute, 60_000);
   if (!limit.allowed) {
     return {
       ok: false,
@@ -65,4 +72,13 @@ export async function requireUserForAi(route: string): Promise<AuthResult> {
     };
   }
   return auth;
+}
+
+/**
+ * The tighter cap for the one route that spends a paid vision service from this server: the drawing analysis proxy to the CAD
+ * engine. Anthropic calls are not capped here: they all run in the backend through AiBudgetService (daily token budgets,
+ * concurrency, kill switch), which holds the only Anthropic key.
+ */
+export function requireUserForAi(route: string): Promise<AuthResult> {
+  return requireUserWithinLimit(route, AI_LIMIT_PER_MINUTE);
 }

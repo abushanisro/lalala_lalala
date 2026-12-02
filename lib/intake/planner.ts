@@ -8,6 +8,7 @@ import type { PlanErrorCode, PlanEvent, PlanState, PlannedPart, WrittenAssemblyP
 
 import { intakeDraft, newEntryId as newId, type BuildState } from "./draft";
 import { intakeFileKind, modelOnly, modelled, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { approvedFrom, approvedInWords, passedBy, reviewInWords } from "./process-review";
 
 import type { Entry, Question } from "./conversation";
 
@@ -120,7 +121,11 @@ export function plannerMessages(thread: readonly Entry[]): PlanState["messages"]
     else if (entry.kind === "agent") add("assistant", entry.text);
     else if (entry.kind === "plan") add("assistant", `I wrote this plan: ${planInWords(entry.written.part)}`);
     else if (entry.kind === "assembly_plan") add("assistant", `I wrote this plan: ${assemblyPlanInWords(entry.written)}`);
-    else if (entry.kind === "question" && entry.question.need.kind === "ask") {
+    else if (entry.kind === "processes" && entry.from === "planner") {
+      // The review the planner gave, and what the person approved of it: fact for the rest of the plan.
+      add("assistant", reviewInWords(entry.review));
+      if (entry.approved) add("user", approvedInWords(entry.review, entry.approved));
+    } else if (entry.kind === "question" && entry.question.need.kind === "ask") {
       add("assistant", askedInWords(entry.question));
       if (entry.answer) add("user", entry.answer.action === "accept" ? entry.answer.value : PLANNER_SKIP);
     }
@@ -228,6 +233,8 @@ export async function planTurn(deps: PlannerDeps): Promise<void> {
       words = null;                       // what is said after a step is a new paragraph of its own
     } else if (event.type === "question") {
       push({ kind: "question", id: newId(), question: plannerQuestion(event.question), answer: null });
+    } else if (event.type === "processes") {
+      push({ kind: "processes", id: newId(), review: event.review, from: "planner" });
     } else if (event.type === "searches") {
       const now = intakeDraft.get().build;
       if (now?.planner) intakeDraft.setBuild({ ...now, planner: { ...now.planner, searchesUsed: event.used, sources: event.sources } });
@@ -277,6 +284,16 @@ export async function answerPlanner(entryId: number, answer: { action: "accept";
   intakeDraft.setThread(entries => entries.map(e => (e.kind === "question" && e.id === entryId ? { ...e, answer: given } : e)));
   await planTurn(deps);
   return null;
+}
+
+/** The person's OK on the planner's review of processes: what they approved is the next thing the planner is told. */
+export async function approvePlanner(entryId: number, chosen: readonly (string | null)[], deps: PlannerDeps): Promise<void> {
+  const { build, thread, working } = intakeDraft.get();
+  const entry = thread.find(e => e.kind === "processes" && e.id === entryId && !e.approved);
+  if (!build?.planner || entry?.kind !== "processes" || working || passedBy(thread, entryId)) return;
+  const approved = approvedFrom(entry.review, chosen);
+  intakeDraft.setThread(entries => entries.map(e => (e.kind === "processes" && e.id === entryId ? { ...e, approved } : e)));
+  await planTurn(deps);
 }
 
 /**

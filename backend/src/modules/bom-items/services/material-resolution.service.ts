@@ -1,11 +1,12 @@
 import { closestStockPrice, machiningStockPriceForm, REFERENCE_STOCK_PRICE_LOCATION, STOCK_PRICE_FORMS, stockPriceOfForm, type StockPrice, type StockPriceForm, type StockPriceRow } from '../costing/machining/stock-price';
+import { isFamilyOffered, isProcessGroupOffered, offeredCostedProcessGroups, parseOfferedProcessGroups, processGroupOfFamily, type OfferedProcessGroups } from '../costing/shared/core/offered-process-groups';
 import type { MaterialClampProperties } from '../costing/plastic-molding/clamp-force';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
 import type { RateSnapshot } from '../../../common/exchange-rate/exchange-rate.service';
 import { resolveUtsMpa, isSheetFormableMaterial } from '../costing/shared/core/default-rates.constants';
 import { rawMaterialPricePerKg } from '../costing/shared/core/material-location-price';
-import { ASSEMBLY_FAMILY, CAD_FAMILY_TO_PROCESS_GROUP, costedProcessGroups, familiesOfProcessGroup } from '../costing/shared/core/part-family-process-group';
+import { ASSEMBLY_FAMILY, CAD_FAMILY_TO_PROCESS_GROUP, familiesOfProcessGroup } from '../costing/shared/core/part-family-process-group';
 import { isMaterialNamed, ownMaterialGroup, pricedGradeFor, type OwnMaterial, type PricedGrade, type ProcessMaterial } from '../costing/shared/core/process-materials';
 import { isPlasticGrade } from '../costing/plastic-molding/process/process-tree';
 import { isDiscouragedShapeForFamily } from '../../raw-materials/constants/material-shape-ranking';
@@ -129,7 +130,15 @@ export class MaterialResolutionService {
   // before this session, unlike cure_time_min.
   private materialCureTimeColumnAvailable: boolean | null = null;
 
-  constructor(private readonly databaseService: DatabaseService) {}
+  /** The process groups this deployment costs (PROCESS_GROUPS); null where it costs every group that has a cost model. */
+  private readonly offered: OfferedProcessGroups = parseOfferedProcessGroups(process.env.PROCESS_GROUPS);
+
+  constructor(private readonly databaseService: DatabaseService) {
+    // A list that offers nothing (a mistyped name) would leave every part "not costed": the deployment does not start with it.
+    if (this.offered !== null && offeredCostedProcessGroups(this.offered).length === 0) {
+      throw new Error(`PROCESS_GROUPS names no process group that has a cost model (${[...this.offered].join(', ')}). Use names such as Machining or Forging.`);
+    }
+  }
 
   // Migration 831's reference clamp properties (im_*). Requested only once the
   // columns exist, so material resolution keeps working before 831 runs; the
@@ -257,6 +266,50 @@ export class MaterialResolutionService {
     grade: string | null;
     sheetThicknessMm: number;
   }): { family: string; familySource: 'override' | 'process' | 'material' | 'geometry'; warning: string | null } {
+    const resolved = this.familyOf(input);
+    if (this.offered === null || resolved.family === UNCOSTED_PROCESS_FAMILY) return resolved;
+
+    // A deployment that costs only some process groups never prices a part of another one: a stored Process, a material or a shape
+    // that points elsewhere ends here as "not costed", with the reason. A run that names its family itself (a route comparison, the
+    // generic Casting) is held to the same rule by familyToPrice and costsProcessGroup below.
+    const { processGroup: chosenGroup } = resolved.familySource === 'process' ? (input.item.scenarioOverrides ?? {}) : {};
+    const chosen = typeof chosenGroup === 'string' && chosenGroup.trim() !== '' ? chosenGroup.trim() : null;
+    if (isFamilyOffered(resolved.family, this.offered) && (chosen === null || isProcessGroupOffered(chosen, this.offered))) return resolved;
+
+    const group = chosen ?? processGroupOfFamily(resolved.family) ?? resolved.family;
+    const why = { override: 'its family override', process: 'its Process', material: 'its material', geometry: 'its shape' }[resolved.familySource];
+    return {
+      family: UNCOSTED_PROCESS_FAMILY,
+      familySource: resolved.familySource,
+      warning:
+        `This part is a ${group} part by ${why}, and this installation does not cost ${group}, so it is not costed. ` +
+        `If it is made another way, set its Process to one of: ${offeredCostedProcessGroups(this.offered).join(', ')}.`,
+    };
+  }
+
+  /** Whether this deployment costs the Process. The generic Casting is quoted on the cheapest casting process, so it needs all of them. */
+  costsProcessGroup(processGroup: string): boolean {
+    return isProcessGroupOffered(processGroup, this.offered);
+  }
+
+  /**
+   * The family a costing run prices: the one it is told (a route comparison, each casting process of a Casting part), else the part's
+   * own. A family this deployment does not cost is "not costed" here too, so no path prices one by naming it.
+   */
+  familyToPrice<Own extends { family: string; warning: string | null }>(forcedFamily: string | undefined, own: Own): Own {
+    if (!forcedFamily) return own;
+    if (isFamilyOffered(forcedFamily, this.offered)) return { ...own, family: forcedFamily };
+    const group = processGroupOfFamily(forcedFamily) ?? forcedFamily;
+    return {
+      ...own,
+      family: UNCOSTED_PROCESS_FAMILY,
+      warning: own.family === UNCOSTED_PROCESS_FAMILY && own.warning
+        ? own.warning
+        : `This installation does not cost ${group}, so this part is not costed as it. It costs: ${offeredCostedProcessGroups(this.offered).join(', ')}.`,
+    };
+  }
+
+  private familyOf(input: Parameters<MaterialResolutionService['resolveEffectiveFamily']>[0]): ReturnType<MaterialResolutionService['resolveEffectiveFamily']> {
     const override = (input.item.manufacturingFamilyOverride ?? '').trim();
     if (override) return { family: override, familySource: 'override', warning: null };
 
@@ -274,7 +327,7 @@ export class MaterialResolutionService {
       if (chosenFamilies.length === 0) {
         return {
           family: UNCOSTED_PROCESS_FAMILY, familySource: 'process',
-          warning: `The Process "${chosenGroup}" has no cost model yet, so this part is not costed. Set its Process to one that has: ${costedProcessGroups().join(', ')}.`,
+          warning: `The Process "${chosenGroup}" has no cost model yet, so this part is not costed. Set its Process to one that has: ${offeredCostedProcessGroups(this.offered).join(', ')}.`,
         };
       }
       // Machining holds several families (milled / turned / mill-turn): the geometry picks among them.

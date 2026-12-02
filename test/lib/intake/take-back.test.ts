@@ -116,7 +116,7 @@ describe("a sent message, taken back to be edited", () => {
     intakeDraft.clear();
     await startBuild("cost this", sending(), build);
     const waiting = openQuestion(), state = draft().build;
-    await askQuestion("what steel is used for shafts?", undefined, ask, build.title);
+    await askQuestion("what steel is used for shafts?", [], ask, build.title);
     const question = sent()[1];
     if (!question) throw new Error("the question was not sent");
     const taken = taking(question);
@@ -210,7 +210,7 @@ describe("a sent message, taken back to be edited", () => {
   it("does not take a question back while a plan waits to be checked, but does take back the message the plan came from", async () => {
     const { build, ask } = deps();
     await startBuild("plan this", [file("flange.png")], build, "plan");
-    await askQuestion("what steel is used for shafts?", undefined, ask, build.title);
+    await askQuestion("what steel is used for shafts?", [], ask, build.title);
     for (let asked = 0; asked < 12 && draft().build?.review === "asking"; asked++) await answerQuestion(openQuestion().id, { action: "skip" }, build);
     expect(draft().build?.review).toBe("ready");
     const question = sent()[1];

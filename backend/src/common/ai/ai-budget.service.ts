@@ -20,10 +20,12 @@ export const AI_MAX_TOKENS = {
   copilot_studio: 6_000,
   /** One drawing's reading: a JSON object of a part's form, holes and notes, with room to think (the reader's thinking is always on). */
   drawing_extraction: 16_000,
-  /** One answer to a question on the intake page ("Ask"), about a drawing or about making a part: a few paragraphs, with room to think. */
-  drawing_question: 4_096,
+  /** One answer to a question on the intake page ("Ask"): a few paragraphs, a report, or the processes of every attached part, with room to think. */
+  drawing_question: 10_000,
   /** One pick from a list on the intake page (a likely material, or the answer a person's words mean): up to three names and a sentence each. */
   drawing_pick: 2_048,
+  /** The processes the parts of one upload could be made by, suggested on the intake page: up to four with a reason each for every part, with room to think. */
+  drawing_processes: 12_000,
   /** The two-word name of a chat on the intake page. */
   drawing_title: 512,
   /** One model call of the intake planner (Plan mode): lookups, a question with its reasoned answers, or the written plan, with room to think. */

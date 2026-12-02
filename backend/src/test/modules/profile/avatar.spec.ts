@@ -38,6 +38,9 @@ class MemoryObjects implements ObjectStore {
   signedGetUrl(bucket: string, key: string, ttlSeconds: number): Promise<string> {
     return Promise.resolve(`https://files.test/${bucket}/${key}?ttl=${ttlSeconds}`);
   }
+  ping(): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 describe('detectAvatarType', () => {

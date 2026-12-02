@@ -16,6 +16,7 @@ import { HealthCheckService, HealthCheck, HealthCheckResult } from '@nestjs/term
 import { DatabaseHealthIndicator } from './indicators/database.health';
 import { CastingWorkerHealthIndicator } from './indicators/casting-worker.health';
 import { EngineHealthIndicator } from './indicators/engine.health';
+import { FileStoreHealthIndicator } from './indicators/file-store.health';
 import { PlatformAdmin } from '../../common/authz/authz-policy';
 import { Public } from '../../common/decorators/public.decorator';
 
@@ -28,6 +29,7 @@ export class HealthController {
     private readonly databaseIndicator: DatabaseHealthIndicator,
     private readonly engineIndicator: EngineHealthIndicator,
     private readonly castingWorkerIndicator: CastingWorkerHealthIndicator,
+    private readonly fileStoreIndicator: FileStoreHealthIndicator,
     private readonly config: ConfigService,
   ) { }
 
@@ -45,7 +47,7 @@ export class HealthController {
   }
 
   /**
-   * Readiness: the dependencies this API needs to serve costing and CAD work answer. Returns 503 with a
+   * Readiness: the dependencies this API needs to serve costing, files and CAD work answer. Returns 503 with a
    * per-dependency reason code when one does not. For monitoring and alerting, NOT for restart or
    * traffic-removal decisions (an engine outage should page someone, not take the whole API away).
    * A dependency with no URL or backend configured is reported `configured: false` and does not fail readiness.
@@ -53,13 +55,14 @@ export class HealthController {
    */
   @Public()
   @Get('ready')
-  @ApiOperation({ summary: 'Readiness (database and engines)' })
+  @ApiOperation({ summary: 'Readiness (database, file store and engines)' })
   @ApiResponse({ status: 200, description: 'Dependencies are reachable' })
   @ApiResponse({ status: 503, description: 'A dependency is not ready' })
   @HealthCheck()
   ready(): Promise<HealthCheckResult> {
     return this.health.check([
       () => this.databaseIndicator.isReachable('database'),
+      () => this.fileStoreIndicator.check('file_store'),
       () => this.engineIndicator.check('cad_engine', 'CAD_ENGINE_URL', '/ready'),
       () => this.castingWorkerIndicator.check('casting_worker'),
     ]);

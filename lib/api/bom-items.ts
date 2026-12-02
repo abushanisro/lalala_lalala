@@ -79,7 +79,6 @@ export const bomItemsApi = {
         })
       };
 
-      console.log('CAD Analysis Request:', { bomItemId, requestBody });
 
       const response = await apiClient.post<any>(
         `/bom-items/${bomItemId}/cad-analyses`,

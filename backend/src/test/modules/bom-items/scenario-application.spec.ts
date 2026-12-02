@@ -4,6 +4,9 @@ import { ScenarioApplicationService } from '../../../modules/bom-items/services/
 
 const READY = { cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
 
+/** The quote the cost table states for the applied part (its figures are the table's; the apply only passes them on). */
+const QUOTE = { location: 'USA', source: 'default', total: 130, partCost: 100 };
+
 function build(over: {
   analysis?: object;
   begin?: { data?: unknown; error?: { message: string } };
@@ -63,8 +66,10 @@ function build(over: {
   };
   const audit = { recordBestEffort: jest.fn().mockResolvedValue(undefined) };
   const shownCosts = { refreshUpward: jest.fn().mockImplementation(() => { calls.push('shown-cost'); return Promise.resolve(); }) };
-  const svc = new ScenarioApplicationService(bomItems as never, bomItems as never, bomItems as never, database as never, materials as never, toolingCosts as never, routes as never, audit as never, shownCosts as never);
-  return { svc, calls, patches, bomItems, materials, toolingCosts, routes, audit, shownCosts };
+  // The stored cost table of the part, read last for the ex-works quote of what was applied.
+  const costTables = { forItem: jest.fn().mockImplementation(() => { calls.push('quote'); return Promise.resolve({ quote: QUOTE }); }) };
+  const svc = new ScenarioApplicationService(bomItems as never, bomItems as never, bomItems as never, database as never, materials as never, toolingCosts as never, routes as never, audit as never, shownCosts as never, costTables as never);
+  return { svc, calls, patches, bomItems, materials, toolingCosts, routes, audit, shownCosts, costTables };
 }
 const input = (request: object) => ({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't', request: { location: 'USA', route: { mode: 'auto' }, ...request } as never });
 const stateWritten = (patches: Array<Record<string, unknown>>) => patches.map((p) => p['appliedScenario']).filter(Boolean) as Array<Record<string, unknown>>;
@@ -73,7 +78,7 @@ describe('ScenarioApplicationService.apply', () => {
   it('runs the steps in order: the analysis check, begin, fields, material, route, tooling, then the applied state', async () => {
     const { svc, calls } = build();
     await svc.apply(input({ materialGrade: 'ABS', annualVolume: 5000 }));
-    expect(calls).toEqual(['analysis', 'begin', 'item.update', 'overrides', 'cost-summary', 'material', 'route', 'cost-summary', 'tooling', 'overrides', 'shown-cost']);
+    expect(calls).toEqual(['analysis', 'begin', 'item.update', 'overrides', 'cost-summary', 'material', 'route', 'cost-summary', 'tooling', 'overrides', 'shown-cost', 'quote']);
   });
 
   it('makes the cost the BOM shows current once everything is written: the part, then the assemblies above it, as the caller', async () => {
@@ -81,6 +86,32 @@ describe('ScenarioApplicationService.apply', () => {
     await svc.apply(input({ materialGrade: 'ABS' }));
     expect(shownCosts.refreshUpward).toHaveBeenCalledTimes(1);
     expect(shownCosts.refreshUpward).toHaveBeenCalledWith('i1', 'u', 't', 'o');
+  });
+
+  it('returns the ex-works quote of what was applied: the stored cost at the quote rates of the scenario\'s factory', async () => {
+    const { svc, costTables } = build();
+    const result = await svc.apply(input({ materialGrade: 'ABS' }));
+    expect(costTables.forItem).toHaveBeenCalledWith('i1', 't');
+    expect(result.quote).toEqual(QUOTE);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('a factory with no quote rates on file applies as before, with no quote and a warning that names the factory', async () => {
+    const { svc, costTables } = build();
+    costTables.forItem.mockResolvedValue({ quote: null });
+    const result = await svc.apply(input({ materialGrade: 'ABS' }));
+    expect(result.scenario.status).toBe('applied');
+    expect(result.quote).toBeNull();
+    expect(result.warnings).toEqual(['No ex-works quote: there are no quote rates on file for USA.']);
+  });
+
+  it('still applies when the quote cannot be read, and says so', async () => {
+    const { svc, costTables, patches } = build();
+    costTables.forItem.mockRejectedValue(new Error('quote rates unavailable'));
+    const result = await svc.apply(input({ materialGrade: 'ABS' }));
+    expect(result.quote).toBeNull();
+    expect(result.warnings.some((warning) => warning.includes('quote rates unavailable'))).toBe(true);
+    expect(stateWritten(patches).at(-1)).toMatchObject({ status: 'applied' });
   });
 
   it('still applies when that refresh fails, and says so: the costs stand in the records', async () => {

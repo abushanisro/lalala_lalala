@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireUser } from '@/lib/server/auth';
+import { requireUserWithinLimit } from '@/lib/server/auth';
 import { refuseCrossOrigin } from '@/lib/server/bff/origin';
 import { readJsonBody } from '@/lib/server/read-body';
 import { fetchTrustedFile, PayloadTooLargeError, readLimited, UntrustedUrlError } from '@/lib/server/safe-fetch';
@@ -20,7 +20,7 @@ interface BackendDimensionEntry {
 export async function POST(request: NextRequest) {
   const refused = refuseCrossOrigin(request);
   if (refused) return refused;
-  const auth = await requireUser();
+  const auth = await requireUserWithinLimit('extract-dimensions');
   if (!auth.ok) return auth.response;
 
   try {

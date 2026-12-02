@@ -9,11 +9,13 @@ import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from 
 import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
 import { fitToBudget } from '../copilot/copilot.tools';
+import { quoteForModel } from '../../common/quote-rates/ex-works-quote';
 import { INTAKE_TOOLS, type IntakeToolRunner } from '../drawing-readings/intake-tools';
 import { QueryRawMaterialsDto } from '../raw-materials/dto/raw-materials.dto';
 
 import type { CostChangeResult, CostChangeService } from './cost-change.service';
 import type { DatabaseService } from '../../common/database/database.service';
+import type { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 import type { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import type { BOMItemsService } from '../bom-items/bom-items.service';
 import type { CostRow } from '../bom-items/costing/shared/cost-table';
@@ -53,10 +55,16 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_applied_cost',
     description:
-      "The part's applied cost as the cost engines stored it, in USD: the cost per part and what it is made of, each operation with its machine, cycle time in seconds and cost per part, the phases of its cycle, the material, and each tool with its investment and its cost per part. cycleSeconds is the time per part. machineCycleSeconds, where an operation gives it, is one cycle of the machine, which makes more than one part (one shot of a mold of several cavities): the phases are parts of that cycle. The only source of cost figures you may state.",
+      "The part's applied cost as the cost engines stored it, in USD: the cost per part and what it is made of, each operation with its machine, cycle time in seconds and cost per part, the phases of its cycle, the material, and each tool with its investment and its cost per part. cycleSeconds is the time per part. machineCycleSeconds, where an operation gives it, is one cycle of the machine, which makes more than one part (one shot of a mold of several cavities): the phases are parts of that cycle. It ends with exWorksQuote, the price the part is quoted at: the cost per part plus the material overhead, process overhead, rejection, SG&A, profit and packing of the factory it is made in, each with its rate. The only source of cost figures you may state.",
     input_schema: object({}),
   },
   ...INTAKE_TOOLS.filter(tool => LOOKUPS.includes(tool.name)),
+  {
+    name: 'get_quote_rates',
+    description:
+      "The ex-works quote rates of the person's company for every factory, in percent: material overhead (of the material cost), process overhead (of the process cost), and rejection, SG&A, profit and packing (each of the part cost), and whether a factory's rates are the company's own or the default. Use it when asked about the rates or the margin, or how the quote would differ at another factory.",
+    input_schema: object({}),
+  },
   {
     name: 'change_cost_inputs',
     description:
@@ -118,6 +126,7 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
 export interface StudioToolServices {
   bomItems: BOMItemsService; costTables: CostTableService; changes: CostChangeService; database: DatabaseService; materials: RawMaterialsService; lookups: IntakeToolRunner;
   costing: BomItemCostingService; routes: { appliedRoute(id: string, token: string): Promise<{ routeId: string | null; custom: boolean }> };
+  quoteRates: QuoteRatesService;
 }
 export interface StudioToolCaller { userId: string; organizationId: string; accessToken: string }
 
@@ -156,6 +165,7 @@ export const TOOL_TITLES: Record<string, string> = {
   get_part: 'Reading the part', get_applied_cost: 'Reading the applied cost', search_raw_materials: 'Looking up Raw Materials', search_machine_rates: 'Looking up HR Rates',
   search_calculators: 'Looking up Calculators', list_processes: 'Looking up Process', change_cost_inputs: 'Changing the cost inputs', ask_person: 'Asking you',
   get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', get_routes: "Reading the part's routes",
+  get_quote_rates: 'Looking up the quote rates',
 };
 
 /** Runs the tool calls of one turn for one part, as the person who is chatting. */
@@ -214,7 +224,24 @@ export class StudioToolRunner {
         ...(r.edits?.laborTimeSec?.kind === 'calculator' ? { canSetTime: true } : {}),
         ...(r.status === 'attention' && r.statusNote ? { note: r.statusNote } : {}),
       }));
-      return { title, detail: `${rows.filter(r => r.kind === 'process').length} operations`, content: fitToBudget({ currency: 'USD', unit: 'every cost is per part unless it says investment or per hour or per kg', rows }) };
+      // The price the part is quoted at: read from the table, which works it out from the stored cost and the factory's rates.
+      const exWorks = table.quote
+        ? quoteForModel(table.quote, usd)
+        : { unavailable: 'The part has no ex-works quote: no cost is applied, or the factory it is made in has no quote rates on file.' };
+      return {
+        title, detail: `${rows.filter(r => r.kind === 'process').length} operations`,
+        content: fitToBudget({ currency: 'USD', unit: 'every cost is per part unless it says investment or per hour or per kg', rows, exWorksQuote: exWorks }),
+      };
+    }
+    if (name === 'get_quote_rates') {
+      const factories = await this.services.quoteRates.list(accessToken, this.caller.organizationId || null);
+      return {
+        title, detail: `${factories.length} ${factories.length === 1 ? 'factory' : 'factories'}`,
+        content: fitToBudget({
+          unit: 'percent; material overhead is of the material cost, process overhead of the process cost, the others of the part cost',
+          factories: factories.map(f => ({ factory: f.location, ratesAre: f.source === 'organization' ? "the company's own" : 'the default', ...f.rates })),
+        }),
+      };
     }
     if (LOOKUPS.includes(name)) {
       const looked = await this.services.lookups.run(name, input);

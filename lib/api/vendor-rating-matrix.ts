@@ -357,12 +357,6 @@ export async function batchUpdateVendorRatingMatrix(
     payload = VendorRatingDataTransformer.transformToDto(updates);
 
     // Debug: Log what's being sent to the API
-    console.log('Batch update payload being sent:', {
-      originalUpdates: updates,
-      transformedPayload: payload,
-      updateCount: payload.updates.length,
-      sampleUpdate: payload.updates[0]
-    });
 
     // If no valid updates after transformation, don't proceed
     if (!payload.updates || payload.updates.length === 0) {

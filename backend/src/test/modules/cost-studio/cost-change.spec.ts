@@ -9,8 +9,8 @@ import {
 import type { CostRow, CostTable } from '../../../modules/bom-items/costing/shared/cost-table';
 
 const row = (id: string, parentId: string | null, kind: CostRow['kind'], name: string, values: CostRow['values']): CostRow => ({ id, parentId, kind, name, status: 'ok', values });
-const table = (tooling: number, processId = 'process:R1'): CostTable => ({
-  currency: 'USD', columns: [],
+const table = (tooling: number, processId = 'process:R1', quote: CostTable['quote'] = null): CostTable => ({
+  currency: 'USD', columns: [], quote,
   rows: [
     row('part:I1', null, 'part', 'Cover', { pieceCost: 1.362 + tooling, materialCost: 0.412, processCost: 0.9, amortizedBatchSetup: 0.05, tooling }),
     row('material:M1', 'part:I1', 'material', 'ABS, High Impact', { materialCost: 0.412, pieceCost: 0.412 }),
@@ -115,7 +115,13 @@ describe('the cost before and after', () => {
     const totals = totalsOf(table(0.55));
     expect(totals).toMatchObject({ material: 0.412, process: 0.9, setup: 0.05, tooling: 0.55 });
     expect(totals.total).toBeCloseTo(1.912, 9);
-    expect(totalsOf({ currency: 'USD', columns: [], rows: [row('part:I1', null, 'part', 'Cover', { pieceCost: 0 })] })).toEqual({ total: null, material: null, process: null, setup: null, tooling: null });
+    expect(totalsOf({ currency: 'USD', columns: [], quote: null, rows: [row('part:I1', null, 'part', 'Cover', { pieceCost: 0 })] })).toEqual({ total: null, material: null, process: null, setup: null, tooling: null, quote: null });
+  });
+
+  it('carries the ex-works quote the table states, and none where the part\'s factory has no quote rates on file', () => {
+    expect(totalsOf(table(0.55)).quote).toBeNull();
+    const quoted = { location: 'USA', source: 'default' as const, rates: { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, sgaPct: 10, profitPct: 10, packingPct: 3 }, partCost: 1.912, lines: [], additions: 0.553, total: 2.465 };
+    expect(totalsOf(table(0.55, 'process:R1', quoted)).quote).toBe(2.465);
   });
 
   it('lists the rows whose cost moved, matched by kind and name as an Apply writes its rows anew', () => {

@@ -171,6 +171,9 @@ jobs:
       # The Postgres major upgrade on throwaway containers: the rehearsal, the cutover, the refusal to start empty and the way back
       # (docs/runbooks/postgres-major-upgrade.md). Kept green so the procedure works on the day it is needed.
       - run: bash backend/test/pg-major-upgrade/run.sh
+      # The organization and people of a customer's own server (infra/onprem/people.sh), on a throwaway Postgres with the real
+      # identity functions: who can sign in after each command, and that a second organization can never exist.
+      - run: bash infra/onprem/people.test.sh
 
   core:
     name: Assembly core (Rust)

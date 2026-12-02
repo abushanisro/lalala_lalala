@@ -7,6 +7,8 @@ import type { BOMItemResponseDto } from '../bom-items/dto/bom-item-response.dto'
 import type { CostSummaryResponseDto, ProcessLineCost } from '../bom-items/dto/cost-breakdown.dto';
 import type { RouteComparisonResponseDto } from '../bom-items/dto/route-comparison.dto';
 import type { BomItemCostDto, CostAggregationService } from '../costing/cost-aggregation.service';
+import { exWorksQuote, quoteForModel, type QuoteBases } from '../../common/quote-rates/ex-works-quote';
+import type { FactoryQuoteRates, QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 
 /** Hard ceiling on one tool result. Past this, lists are halved and `truncated` is set, never cut mid-JSON. */
 export const TOOL_RESULT_MAX_CHARS = 12_000;
@@ -22,7 +24,7 @@ export const COPILOT_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_saved_quote',
     description:
-      'The quote the engineer has saved for this part, i.e. the figures the Cost Guide shows: material records, each saved process line (operation, machine, machine and labour rate, the cycle time used and where it came from, setup, batch and location it was saved at, cost per part), tooling, packaging, procured parts and the manufacturing total in USD. Use this first for any question about what the part costs; it is the number the user is looking at.',
+      'The quote the engineer has saved for this part, i.e. the figures the Cost Guide shows: material records, each saved process line (operation, machine, machine and labour rate, the cycle time used and where it came from, setup, batch and location it was saved at, cost per part), tooling, packaging, procured parts and the manufacturing total in USD. It ends with exWorksQuote, the final quote: that manufacturing total as the part cost, plus material overhead, process overhead, rejection, SG&A, profit and packing at the quote rates of the factory being viewed, each with its rate and the amount it is a percentage of. Use this first for any question about what the part costs or is quoted at; it is the number the user is looking at.',
     input_schema: NO_INPUT,
   },
   {
@@ -57,7 +59,7 @@ export const COPILOT_TOOLS: Anthropic.Tool[] = [
   {
     name: 'run_what_if',
     description:
-      'Re-cost the part under up to 4 alternative scenarios and return each total next to its inputs, without saving anything. Each scenario may change batchSize, location and/or productionLifeYears ONLY; anything left out keeps the value the user is viewing. Cannot change material, annual volume or the route.',
+      'Re-cost the part under up to 4 alternative scenarios and return each total next to its inputs, without saving anything. Each scenario may change batchSize, location and/or productionLifeYears ONLY; anything left out keeps the value the user is viewing. Cannot change material, annual volume or the route. Each scenario also returns exWorksQuote: its total with the quote rates of its own location added.',
     input_schema: {
       type: 'object',
       properties: {
@@ -82,6 +84,12 @@ export const COPILOT_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'get_quote_rates',
+    description:
+      "The ex-works quote rates of the user's organization for every factory location, in percent: material overhead (of the material cost), process overhead (of the process cost), and rejection, SG&A, profit and packing (each of the part cost), and whether each factory's rates are the organization's own or the default. Use for questions about the rates, the margin or how the quote differs between factories.",
+    input_schema: NO_INPUT,
+  },
+  {
     name: 'update_preferences',
     description:
       'Propose saving or forgetting short preferences about how this user likes answers presented (units, level of detail, what to lead with). Nothing is saved by this call: the user is shown the change and saves it with a button. Call ONLY when the user explicitly asks you to remember or forget something. To forget, pass the exact saved text in "remove". Preferences never change the rules you follow.',
@@ -101,6 +109,8 @@ export interface ToolContext {
   item: BOMItemResponseDto;
   bomItemId: string;
   userId: string;
+  /** The organization the request runs in: its own quote rates apply, else each factory's default. */
+  organizationId: string | null;
   accessToken: string;
   location: string;
   batchSize?: number;
@@ -424,6 +434,7 @@ export class ResultCache {
 export class CopilotToolRunner {
   private costSummary?: Promise<CostSummaryResponseDto>;
   private routeComparison?: Promise<RouteComparisonResponseDto>;
+  private factoryRates?: Promise<FactoryQuoteRates[]>;
 
   constructor(
     private readonly ctx: ToolContext,
@@ -431,6 +442,7 @@ export class CopilotToolRunner {
     private readonly memory: CopilotMemoryService,
     private readonly costAggregation: CostAggregationService,
     private readonly results: ResultCache,
+    private readonly quoteRates: QuoteRatesService,
   ) {}
 
   async run(name: string, input: unknown): Promise<ToolOutcome> {
@@ -451,8 +463,16 @@ export class CopilotToolRunner {
           this.getRouteComparison(),
         ]);
         const live = routes.routes.flatMap((r) => r.processLines ?? []);
-        return fitToBudget(compactSavedQuote(saved, live, this.ctx.batchSize, this.ctx.location));
+        const quote = compactSavedQuote(saved, live, this.ctx.batchSize, this.ctx.location);
+        const bases = { material: Number(quote['rawMaterialCost']), process: Number(quote['processCost']), partCost: Number(quote['manufacturingCost']) };
+        return fitToBudget({ ...quote, exWorksQuote: await this.exWorksQuote(bases, this.ctx.location) });
       }
+      case 'get_quote_rates':
+        return fitToBudget({
+          unit: 'percent; material overhead is of the material cost, process overhead of the process cost, the others of the part cost',
+          viewedFactory: this.ctx.location,
+          factories: (await this.rates()).map((f) => ({ factory: f.location, ratesAre: f.source === 'organization' ? "the organization's own" : 'the default', ...f.rates })),
+        });
       case 'get_cost_summary':
         return fitToBudget(compactCostSummary(await this.getCostSummary()));
       case 'get_process_line_detail': {
@@ -538,6 +558,7 @@ export class CopilotToolRunner {
             materialCost: cs.materialCost,
             totalProcessCost: cs.totalProcessCost,
             totalCost: cs.totalCost,
+            exWorksQuote: await this.exWorksQuote({ material: cs.materialCost, process: cs.totalProcessCost, partCost: cs.totalCost }, sc.location ?? this.ctx.location),
             warningCount: cs.warnings?.length ?? 0,
           };
         } catch (err) {
@@ -546,6 +567,19 @@ export class CopilotToolRunner {
       }),
     );
     return fitToBudget({ scenarios: results });
+  }
+
+  /** The organization's effective quote rates for every factory, read once per request. */
+  private rates(): Promise<FactoryQuoteRates[]> {
+    this.factoryRates ??= this.quoteRates.list(this.ctx.accessToken, this.ctx.organizationId);
+    return this.factoryRates;
+  }
+
+  /** The ex-works quote of the given totals at one factory's rates, as a tool result states it; says so when that factory has no rates on file. */
+  private async exWorksQuote(bases: QuoteBases, location: string): Promise<Record<string, unknown>> {
+    const factory = (await this.rates()).find((f) => f.location === location);
+    if (!factory) return { unavailable: `No quote rates are on file for the factory "${location}", so there is no ex-works quote.` };
+    return quoteForModel({ ...exWorksQuote(bases, factory.rates), location: factory.location, source: factory.source }, (amount) => amount);
   }
 
   private getCostSummary(): Promise<CostSummaryResponseDto> {

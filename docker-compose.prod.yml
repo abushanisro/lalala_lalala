@@ -62,6 +62,9 @@ services:
         NEXT_PUBLIC_MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
         # The Auth0 company SSO connection behind the "Sign in with SSO" button (it must be enabled for this app in Auth0). Blank: no button.
         NEXT_PUBLIC_AUTH0_SSO_CONNECTION: ${NEXT_PUBLIC_AUTH0_SSO_CONNECTION:-}
+        # Which modules and process groups this deployment offers (see env/onprem.env.example). Blank: everything.
+        NEXT_PUBLIC_DISABLED_MODULES: ${DISABLED_MODULES:-}
+        NEXT_PUBLIC_PROCESS_GROUPS: ${PROCESS_GROUPS:-}
     environment:
       NODE_ENV: production
       # Server-side calls stay on the private network: the backend, and the engine through the /api/cad proxy.
@@ -108,6 +111,10 @@ services:
       PORT: 4000
       # Which deployment this is (stage or prd); the backend refuses to boot in production without it.
       APP_ENV: ${APP_ENV:?set APP_ENV to stage or prd in the env file}
+      # Optional modules this deployment does not offer: their routes answer 404 (backend/src/common/modules). Blank: all on.
+      DISABLED_MODULES: ${DISABLED_MODULES:-}
+      # The process groups this deployment costs (the same list that scopes Master Data in the browser bundle). Blank: all of them.
+      PROCESS_GROUPS: ${PROCESS_GROUPS:-}
       # Sign-in: the backend verifies Auth0 access tokens itself (docs/CUTOVER_AUTH0_POSTGRES.md).
       AUTH0_DOMAIN: ${AUTH0_DOMAIN:?set AUTH0_DOMAIN in the env file}
       AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:?set AUTH0_AUDIENCE in the env file}
@@ -170,6 +177,8 @@ services:
       S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET in the env file}
       S3_REGION: ${S3_REGION:?set S3_REGION in the env file}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
+      # 'true' for a self-hosted store (SeaweedFS, MinIO): the bucket is a path segment, not a host name. Blank for R2 and S3.
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-}
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in the env file}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in the env file}
       CAD_ENGINE_URL: http://cad-engine:5055
@@ -188,6 +197,9 @@ services:
       - casting-worker-socket:/run/casting-worker
     tmpfs:
       - /tmp
+    # On a stop the backend finishes the requests in flight (main.ts: enableShutdownHooks). Docker's default wait is 10 s, shorter
+    # than a costing or an upload can take; after this long it is killed whatever is still running.
+    stop_grace_period: 30s
     healthcheck:
       # Liveness only: a database or engine outage must not make Docker restart a healthy process.
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

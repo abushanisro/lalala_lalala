@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { type BeforeApplicationShutdown, Logger, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { HttpModule } from '@nestjs/axios';
@@ -7,7 +7,7 @@ import { ClientIpThrottlerGuard } from './common/guards/client-ip-throttler.guar
 import { throttlerOptions } from './common/throttling/throttlers';
 import { OrgThrottleInterceptor } from './common/throttling/org-throttle.interceptor';
 
-import { ProjectsModule } from './modules/projects/projects.module'; 862 
+import { ProjectsModule } from './modules/projects/projects.module';
 import { VendorsModule } from './modules/vendors/vendors.module';
 import { BOMsModule } from './modules/boms/boms.module';
 import { BOMItemsModule } from './modules/bom-items/bom-items.module';
@@ -47,6 +47,7 @@ import { ManufacturingKnowledgeModule } from './modules/manufacturing-knowledge/
 import { CostingModule } from './modules/costing/costing.module';
 import { ManufacturingRulesModule } from './modules/manufacturing-rules/manufacturing-rules.module';
 import { FxModule } from './common/fx/fx.module';
+import { QuoteRatesModule } from './common/quote-rates/quote-rates.module';
 import { LoggerModule } from './common/logger/logger.module';
 import { DatabaseService } from './common/database/database.service';
 import { RequestAuthGuard } from './common/guards/request-auth.guard';
@@ -120,6 +121,7 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
     CostingModule,
     ManufacturingRulesModule,
     FxModule,
+    QuoteRatesModule,
     SessionModule,
     AuthModule,
     AuthzModule,
@@ -158,4 +160,9 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements BeforeApplicationShutdown {
+  /** A stop leaves a line in the log, so a clean stop can be told from a crash or a kill. The requests in flight are finished next. */
+  beforeApplicationShutdown(signal?: string): void {
+    new Logger('Shutdown').log(`${signal ?? 'Stop'} received: finishing requests in flight, then stopping`);
+  }
+}

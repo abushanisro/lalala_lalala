@@ -6,9 +6,10 @@ import { CopilotController } from './copilot.controller';
 import { CopilotMemoryService } from './copilot-memory.service';
 import { CopilotService } from './copilot.service';
 import { DatabaseModule } from '../../common/database/database.module';
+import { QuoteRatesModule } from '../../common/quote-rates/quote-rates.module';
 
 @Module({
-  imports: [ConfigModule, BOMItemsModule, CostingModule, DatabaseModule],
+  imports: [ConfigModule, BOMItemsModule, CostingModule, DatabaseModule, QuoteRatesModule],
   controllers: [CopilotController],
   providers: [CopilotService, CopilotMemoryService],
 })

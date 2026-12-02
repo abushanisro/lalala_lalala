@@ -12,6 +12,7 @@ import type { AppliedScenarioState, ApplyScenarioDto, ScenarioApplicationResult 
 import { MaterialCostSnapshotService } from './material-cost-snapshot.service';
 import { ToolingCostSnapshotService } from './tooling-cost-snapshot.service';
 import { BomItemCostService } from './bom-item-cost.service';
+import { CostTableService } from './cost-table.service';
 import { RouteApplicationService } from './route-application.service';
 
 export interface ScenarioApplicationInput {
@@ -38,7 +39,8 @@ const ERROR_MAX = 500;
  *   5. the route (RouteApplicationService: the engine's recommendation, a chosen route, a Workflow Builder route, or the one already applied);
  *      and the tooling that route needs (ToolingCostSnapshotService: the mold the engine priced);
  *   6. the machines picked in the Workflow Builder;
- *   7. the state becomes 'applied' with revision + 1, or 'failed' with the reason and the revision unchanged.
+ *   7. the state becomes 'applied' with revision + 1, or 'failed' with the reason and the revision unchanged;
+ *   8. what the BOM shows of the part is refreshed, and the part's ex-works quote is read: the applied cost with the scenario's factory's quote rates.
  *
  * It is not one database transaction: the writes go through the services that own them, several tables. A failure midway keeps the earlier writes and
  * says so ('failed' + the reason); every step is idempotent, so applying again converges. What can no longer happen is the browser showing
@@ -58,6 +60,7 @@ export class ScenarioApplicationService {
     private readonly routes: RouteApplicationService,
     private readonly audit: AuditService,
     private readonly shownCosts: BomItemCostService,
+    private readonly costTables: CostTableService,
   ) {}
 
   async apply(input: ScenarioApplicationInput): Promise<ScenarioApplicationResult> {
@@ -170,7 +173,16 @@ export class ScenarioApplicationService {
       } catch (e: unknown) {
         warnings.push(`The cost shown in the BOM was not refreshed (${e instanceof Error ? e.message : String(e)}); it is refreshed when the BOM is next recalculated.`);
       }
-      return { scenario, material, tooling, route, machineOverrides, warnings };
+      // 9. The ex-works quote of what was just applied: the stored cost and the quote rates of the scenario's factory (the part's organization's
+      //    own, else the factory's default). It is read, never stored, so a later change of the rates shows without another apply.
+      let quote: ScenarioApplicationResult['quote'] = null;
+      try {
+        quote = (await this.costTables.forItem(id, token)).quote;
+        if (!quote) warnings.push(`No ex-works quote: there are no quote rates on file for ${request.location}.`);
+      } catch (e: unknown) {
+        warnings.push(`The ex-works quote could not be read (${e instanceof Error ? e.message : String(e)}); the applied cost stands.`);
+      }
+      return { scenario, material, tooling, route, machineOverrides, quote, warnings };
     } catch (e: unknown) {
       await this.fail(id, revision, startedAt, e, token);
       throw e;

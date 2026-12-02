@@ -44,7 +44,35 @@ export interface DrawingReadingResult { fileName: string; model: string; reading
  * One answer to a question asked on the New page (backend intake-answers.service.ts). `lookups` is what was looked up in the
  * organization's Master Data to answer, one line each. A figure in the answer is one a lookup returned; it never works out a part's cost.
  */
-export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[] }
+export interface IntakeAnswer {
+  answer: string; model: string; fileName: string | null; lookups: string[]; notRead?: string[]; report?: AskReport;
+  /** The processes it suggested for the attached parts: a review in the chat, whose OK creates the parts and costs them. */
+  processes?: ProcessReview;
+}
+
+/**
+ * One process a part could be made by, and what in the part it rests on (backend process-options.ts). `available` is false for a
+ * process this installation does not cost: it is shown, and cannot be chosen.
+ */
+export interface ProcessOption { processGroup: string; why: string; available: boolean }
+/**
+ * One part, or several made alike, with up to four processes that could make it, the recommended one first. `refs` name the parts as
+ * they were given (a CAD file's part keys, or file names); `understood` is what the part is, from its drawing and its 3D model.
+ */
+export interface ProcessSuggestion { part: string; refs: string[]; understood: string; options: ProcessOption[] }
+/** The processes of every part of one upload, for the person to review and approve once. */
+export interface ProcessReview { suggestions: ProcessSuggestion[]; sources: { title: string; url: string }[] }
+/** What is known about a part when a pick is asked for. */
+export interface IntakePartFacts { name: string; processGroup: string; materialRead: string; seen: string; note: string; size?: string }
+/** `review`: null when none could be made (the build then asks about each part's process). */
+export interface IntakeProcessOptions { review: ProcessReview | null; model: string; lookups: string[]; notRead: string[] }
+
+/** A report Ask wrote beside its answer (backend ask-report.ts): drawn as text and a table, copied and downloaded; never as HTML. */
+export interface AskReport {
+  title: string;
+  sections: { heading: string; paragraphs: string[]; table?: { columns: string[]; rows: string[][] } }[];
+  sources: { title: string; url: string }[];
+}
 
 /** A choice the model picked from a list it was given, and why (backend intake-pick.ts). Always one of the choices sent. */
 export interface IntakePick { choice: string; why: string }
@@ -61,7 +89,7 @@ export const NO_BRIEF: IntakeBrief = { annualVolume: null, productionLifeYears: 
 
 /** What a pick is asked for: a part's likely process, material grades, yearly quantity or production life, or the listed answer a person's own words mean. */
 export type IntakePickRequest =
-  | { purpose: "process" | "material" | "volume" | "life"; choices: string[]; part: { name: string; processGroup: string; materialRead: string; seen: string; note: string; size?: string } }
+  | { purpose: "process" | "material" | "volume" | "life"; choices: string[]; part: IntakePartFacts }
   | { purpose: "answer"; choices: string[]; question: string; said: string };
 
 /** Every call here spends AI, and says what on: the chat of the New page it was sent in, and the BOM that chat has made (lib/ai/subject.ts). */
@@ -73,14 +101,25 @@ export const drawingReadingsApi = {
     if (note?.trim()) form.append("note", note.trim());
     return spendingAi(apiClient.uploadFiles<DrawingReadingResult>("/drawing-readings", form, { timeout: 240_000, headers: aiSubjectHeaders() }));   // a dense drawing takes the reader up to three minutes
   },
-  /** POST /intake-answers: one question, about the attached drawing or picture when there is one. Spends the caller's AI budget. */
-  ask: (question: string, file?: File, picked: readonly { id: string; name: string }[] = []) => {
+  /** POST /intake-answers: one question, about what is attached: drawings, pictures, STEP files or a zip of them. Spends the caller's AI budget. */
+  ask: (question: string, files: readonly File[] = [], picked: readonly { id: string; name: string }[] = []) => {
     const form = new FormData();
     form.append("question", question);
-    if (file) form.append("file", file);
+    for (const file of files) form.append("file", file);
     // BOMs and parts of the person's own work to compare with: the answer reads them as the person (read_your_work).
     if (picked.length > 0) form.append("picked", JSON.stringify(picked));
-    return spendingAi(apiClient.uploadFiles<IntakeAnswer>("/intake-answers", form, { timeout: 150_000, headers: aiSubjectHeaders() }));
+    return spendingAi(apiClient.uploadFiles<IntakeAnswer>("/intake-answers", form, { timeout: 400_000, headers: aiSubjectHeaders() }));   // a zip is unpacked and its STEP files measured before the model answers
+  },
+  /**
+   * POST /intake-process-options: for each part sent, up to four processes that could make it, the recommended one first, from the
+   * drawings and 3D models (`files`), what the person wrote and what was read of the parts. Spends the caller's AI budget.
+   */
+  processOptions: (note: string, known: string, files: readonly File[]) => {
+    const form = new FormData();
+    if (note.trim()) form.append("note", note.trim());
+    if (known.trim()) form.append("known", known.trim());
+    for (const file of files) form.append("file", file);
+    return spendingAi(apiClient.uploadFiles<IntakeProcessOptions>("/intake-process-options", form, { timeout: 400_000, headers: aiSubjectHeaders() }));   // the 3D model is measured, and the web may be searched, before the model answers
   },
   /**
    * POST /intake-picks: up to three likely materials, or the answer the person's words mean (a few when they could mean several); none

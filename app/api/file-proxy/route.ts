@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { requireUser } from '@/lib/server/auth';
+import { requireUserWithinLimit } from '@/lib/server/auth';
 import { fetchTrustedFile, isServableContentType, isTrustedStorageUrl, limitStream, UntrustedUrlError } from '@/lib/server/safe-fetch';
 import { resolveBomItemFileUrl } from '@/lib/utils/storage-file-url';
 
@@ -34,7 +34,7 @@ import { resolveBomItemFileUrl } from '@/lib/utils/storage-file-url';
 const MAX_PROXY_BYTES = Number(process.env.FILE_PROXY_MAX_BYTES ?? 200 * 1024 * 1024);
 
 export async function GET(request: NextRequest) {
-    const auth = await requireUser();
+    const auth = await requireUserWithinLimit('file-proxy');
     if (!auth.ok) return auth.response;
     try {
         const { searchParams } = new URL(request.url);

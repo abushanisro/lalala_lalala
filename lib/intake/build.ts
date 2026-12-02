@@ -5,14 +5,15 @@
 // draft (lib/intake/draft.ts), so it carries on while the page is not on screen. What it calls is given as `deps`, so the order can
 // be tested without a server.
 import type { AssemblyReport, CadUploadDrawing } from "@/lib/api/cad-uploads";
-import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
+import { NO_BRIEF, type AskReport, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest, type ProcessReview } from "@/lib/api/drawing-readings";
 import type { PickedWork } from "@/lib/api/intake-plans";
 
 import { assemblyContext, assemblyWords, drawingWords } from "./assembly";
 import { answeredFromList, applyAnswer, LIVES, matchesNone, narrative, needKey, nextNeed, questionFor, VOLUMES, withBrief, type Answer, type Entry } from "./conversation";
 import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
 import { gradeFor, intakeFileKind, modelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
-import { answerPlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
+import { answerPlanner, approvePlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
+import { approvedFrom, approvedInWords, withApproved } from "./process-review";
 
 import type { BuildState } from "./draft";
 import type { IntakeEvent, IntakeResult, Made, StepState } from "./run";
@@ -43,6 +44,12 @@ export interface BuildDeps {
   brief(said: string, places: string[]): Promise<IntakeBrief>;
   /** The model's picks from a list: what is likely for a part (its process, material, quantity, life), or the listed answer the person's own words mean. */
   pick(request: IntakePickRequest): Promise<IntakePick[]>;
+  /**
+   * The processes that could make each part that was sent, the recommended one first, reasoned from the drawings and the 3D models
+   * (`files`), with web research where a part's kind is not plain: what the build puts to the person to review before its questions.
+   * Absent: the build asks about each part's process, as it did before.
+   */
+  processOptions?(note: string, known: string, files: File[]): Promise<{ review: ProcessReview | null; lookups: string[]; notRead?: string[] }>;
   /**
    * `stopped` says whether the person has asked to stop: what is being made then ends after the step in hand. `made` is what the
    * build made first (`begin`): it is carried on with, and nothing of it is created twice.
@@ -154,9 +161,11 @@ const NAME_WAIT_MS = 8000;
 /**
  * Build: the person's message goes into the conversation, each drawing is read, what their words already state is taken, and the
  * build goes as far as it can by itself. In Plan mode ("plan") the same is asked, and then the plan waits for the person to check
- * it: nothing is created until they say so (createPlanned).
+ * it: nothing is created until they say so (createPlanned). `approved`: the processes the person approved on a review before this
+ * build (after an Ask): they are the parts', and are not reviewed again.
  */
-export async function startBuild(note: string, files: File[], deps: BuildDeps, mode: "build" | "plan" = "build", picked: readonly PickedWork[] = []): Promise<void> {
+export async function startBuild(note: string, files: File[], deps: BuildDeps, mode: "build" | "plan" = "build", picked: readonly PickedWork[] = [],
+  approved?: { review: ProcessReview; approved: (string | null)[] }): Promise<void> {
   const run = newId(), mine = stops;
   push({ kind: "user", id: run, text: note.trim(), files, via: mode, ...(picked.length > 0 ? { picked: [...picked] } : {}) });
   intakeDraft.clearInputs();
@@ -245,20 +254,22 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
   // A part its picture left nameless ("Pasted image 1") is called what the chat is called, before anything is asked about it.
   const called = await Promise.race([naming, new Promise<null>(resolve => { setTimeout(() => { resolve(null); }, NAME_WAIT_MS); })]);
   if (stops !== mine) return;
-  const { plan, taken } = withBrief(namedAfter({
+  const { plan: briefed, taken } = withBrief(namedAfter({
     projectName, ...(projectDescription ? { projectDescription } : {}),
     bomName: parts.length > 0 ? "Parts from drawings" : "Imported parts",
     location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
     ...(cad && cadFile ? { assembly: { file: cadFile.name, uploadId: cad.uploadId, plan: null } } : {}),
   }, called), stated, deps.locations, deps.groups);
-  if (taken.length > 0) say(`From what you wrote: ${taken.join(", ")}.`);
+  if (taken.length > 0 && !approved) say(`From what you wrote: ${taken.join(", ")}.`);
+  // The processes approved on a review before this build are the parts': what the words alone would set gives way to them.
+  const plan = approved ? withApproved(briefed, approved.review, approved.approved).plan : briefed;
   // Plan mode plans one part that has its own CAD file with the planner: it reasons from this part, asks what it must, and writes
   // the plan. A job of several files, a part with no CAD file (it has no cost to plan), and a page with no planner, is asked the
   // fixed questions.
   const planned = deps.planner !== undefined && (mode === "plan" ? plannerFits(plan) || cad !== undefined : made !== undefined && cad !== undefined);
   intakeDraft.setBuild({
     plan, files, reads, closed: [], stated, ...(mode === "plan" ? { review: "asking" as const } : {}), ...(planned ? { planner: { searchesUsed: 0, sources: [] } } : {}), ...(cad ? { cad } : {}),
-    ...(made ? { made } : {}),
+    ...(made ? { made } : {}), ...(approved ? { reviewed: true as const } : {}),
   });
   if (planned) {
     if (made) say("Now the questions a cost needs. Each has a recommended answer; every part is costed as soon as they are answered.");
@@ -422,9 +433,94 @@ export async function createPlanned(deps: BuildDeps): Promise<void> {
   await create(deps);
 }
 
+/**
+ * The build's review of processes, before its questions: every part that has its own CAD file is understood from its drawing and its
+ * 3D model, and the processes that could make it are put to the person, the recommended one first, to approve once. True when the
+ * review is shown and the build waits for the OK; false when there is none to show (no page for it, no part to cost, or it could not
+ * be made): the build then asks about each part's process as it did before.
+ */
+async function reviewProcesses(deps: BuildDeps, build: BuildState): Promise<boolean> {
+  const parts = build.plan.parts.filter(modelled);
+  if (!deps.processOptions || parts.length === 0) return false;
+  const run = newId(), key = `review:${run}`, mine = stops;
+  const names = new Set(parts.flatMap(part => [part.file, ...(part.model ? [part.model] : [])]));
+  step(key, parts.length === 1 ? `Understanding ${parts[0]?.name ?? "the part"} and how it could be made` : `Understanding ${parts.length} parts and how they could be made`, "running",
+    "The drawings and the 3D models are read; the web is searched where a part's kind is not plain");
+  const note = intakeDraft.get().thread.filter(e => e.kind === "user").at(-1)?.text ?? "";
+  // What the drawing reader read of each part, by its files: the review names a part by them.
+  const known = parts.map(part => [
+    `${[part.file, ...(part.model && part.model !== part.file ? [part.model] : [])].join(" + ")}: ${part.name}.`,
+    `Material on the drawing: ${part.materialRead ?? "none stated"}.`,
+    ...(part.shape ? [`Size the drawing states: ${shapeSummary(part.shape, part.holes)}.`] : []),
+    ...(build.reads[part.file]?.reason ? [`The reader saw: ${build.reads[part.file]?.reason ?? ""}`] : []),
+  ].join(" ")).join("\n");
+  try {
+    const got = await deps.processOptions(note, known, build.files.filter(file => names.has(file.name)));
+    if (stops !== mine) return true;                                    // stopped: nothing more is done
+    got.lookups.forEach((looked, i) => { step(`looked:${run}:${i}`, `Looked up ${looked}`, "done", ""); });
+    (got.notRead ?? []).forEach((line, i) => { step(`notread:${run}:${i}`, `Could not read ${line}`, "failed", ""); });
+    if (!got.review) { step(key, "No processes could be suggested", "failed", "Each part's process is asked instead."); return false; }
+    dropStep(key);
+    push({ kind: "processes", id: newId(), review: got.review, from: "build" });
+    intakeDraft.setWorking(false);                                      // the person's turn
+    return true;
+  } catch (error) {
+    if (stops !== mine) return true;
+    step(key, "Could not suggest the processes", "failed", `${messageOf(error)} Each part's process is asked instead.`);
+    return false;
+  }
+}
+
+/**
+ * The person's OK on a review of processes. In a build its parts get what was approved and the questions a cost still needs follow;
+ * the planner is told and plans on; after an Ask the files the question was asked with are built with them, so the parts are
+ * created and costed as a build does. Returns why it cannot be done, in words; null when it was taken.
+ */
+export async function approveProcesses(entryId: number, chosen: readonly (string | null)[], deps: BuildDeps): Promise<string | null> {
+  const { thread, working, build } = intakeDraft.get();
+  const at = thread.findIndex(e => e.kind === "processes" && e.id === entryId && !e.approved);
+  const entry = thread[at];
+  if (entry?.kind !== "processes") return null;
+  if (working) return "Something is under way in this chat. Wait for it, or stop it first.";
+  if (entry.from === "planner") {
+    if (!deps.planner || !build?.planner) return "This plan is no longer open. Send the files again to plan them.";
+    await approvePlanner(entryId, chosen, plannerDeps(deps));
+    await carryOut(deps);
+    return null;
+  }
+  const approved = approvedFrom(entry.review, chosen);
+  const mark = (): void => { intakeDraft.setThread(entries => entries.map(e => (e.kind === "processes" && e.id === entryId ? { ...e, approved } : e))); };
+  if (entry.from === "ask") {
+    if (build) return "Something is under way in this chat. Finish it or stop it first.";
+    const asked = thread.slice(0, at).reverse().find(e => e.kind === "user" && e.via === "ask");
+    // A chat opened from the account's copy holds its files by name only (server-chats.ts): there is nothing to build from.
+    const files = asked?.kind === "user" ? asked.files.filter(file => file.size > 0) : [];
+    if (files.length === 0) return "The files of these parts are not in this chat any more. Add them again and send them in Build.";
+    mark();
+    await startBuild(approvedInWords(entry.review, approved), files, deps, "build", [], { review: entry.review, approved });
+    return null;
+  }
+  if (!build) return "This build is no longer open. Send the files again to build them.";
+  const { plan, left } = withApproved(build.plan, entry.review, approved);
+  mark();
+  // A part none of whose processes is costed here is created without a cost: nothing more is asked about it.
+  intakeDraft.setBuild({ ...build, plan, closed: [...build.closed, ...left.map(part => needKey({ kind: "process", part: part.file }))] });
+  for (const part of left) say(`${part.name} is created without a cost: none of the processes that could make it is costed in this installation.`);
+  intakeDraft.setWorking(true);
+  await advance(deps);
+  return null;
+}
+
 /** Asks the next thing only the person can say and stops for their answer; when nothing is left to ask, creates the project. */
 async function advance(deps: BuildDeps): Promise<void> {
   const mine = stops;
+  // First, once: how each part is made is put to the person to review, also where their words or a drawing already said it.
+  const first = intakeDraft.get().build;
+  if (first && !first.reviewed) {
+    intakeDraft.setBuild({ ...first, reviewed: true });
+    if (await reviewProcesses(deps, first)) return;
+    if (stops !== mine) return;
+  }
   for (;;) {
     const build = intakeDraft.get().build;
     if (!build) return;
@@ -589,25 +685,29 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
 }
 
 /**
- * Ask: the question goes to the model with the drawing or picture added, if there is one, and its answer joins the conversation,
+ * Ask: the question goes to the model with what is attached (drawings, pictures, STEP files, a zip) read and added, and its answer joins the conversation,
  * under a line for each thing it looked up in the Master Data to give it. Nothing is created.
  */
-export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File, picked?: readonly PickedWork[]) => Promise<{ answer: string; lookups: string[] }>,
+export async function askQuestion(question: string, files: readonly File[], ask: (question: string, files?: readonly File[], picked?: readonly PickedWork[]) => Promise<{ answer: string; lookups: string[]; notRead?: string[]; report?: AskReport; processes?: ProcessReview }>,
   title?: BuildDeps["title"], picked: readonly PickedWork[] = []): Promise<void> {
   const run = newId(), mine = stops;
-  push({ kind: "user", id: run, text: question, files: drawing ? [drawing] : [], via: "ask", ...(picked.length > 0 ? { picked: [...picked] } : {}) });
-  if (title) void nameChat(title, question, drawing ? drawing.name : "");
+  push({ kind: "user", id: run, text: question, files: [...files], via: "ask", ...(picked.length > 0 ? { picked: [...picked] } : {}) });
+  if (title) void nameChat(title, question, files.map(file => file.name).join(", "));
   intakeDraft.setNote("");
   intakeDraft.setWorking(true);
   const key = `ask:${run}`;
   step(key, "Answering", "running", "");
   try {
     // The picks go only when there are some: a question with none is asked as it always was.
-    const { answer, lookups } = picked.length > 0 ? await ask(question, drawing, picked) : await ask(question, drawing);
+    const { answer, lookups, notRead = [], report, processes } = picked.length > 0 ? await ask(question, files, picked) : await ask(question, files);
     if (stops !== mine) return;
     dropStep(key);
     lookups.forEach((looked, i) => { step(`looked:${run}:${i}`, `Looked up ${looked}`, "done", ""); });
+    notRead.forEach((line, i) => { step(`notread:${run}:${i}`, `Could not read ${line}`, "failed", ""); });
     say(answer);
+    if (report) push({ kind: "report", id: newId(), report });
+    // The processes it suggested for the attached parts, to review: their OK creates the parts and costs them (approveProcesses).
+    if (processes) push({ kind: "processes", id: newId(), review: processes, from: "ask" });
   } catch (error) {
     if (stops !== mine) return;
     step(key, "Could not answer", "failed", messageOf(error));

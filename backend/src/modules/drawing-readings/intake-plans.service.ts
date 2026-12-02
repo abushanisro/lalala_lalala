@@ -10,9 +10,10 @@ import {
 } from './intake-plan';
 import { INTAKE_SEARCH_MODEL, PlanSearches, SEARCH_SYSTEM, SEARCH_WEB, SEARCH_WEB_TOOL, privateNumbers, searchPrompt, searchResultFrom, type SearchCheck, type SearchResult } from './intake-search';
 import { IntakeToolRunner } from './intake-tools';
+import { costedHere, processChoices } from './process-choices';
+import { SUGGEST_PROCESSES, SUGGEST_PROCESSES_TOOL, processReviewFrom, type ProcessChoices } from './process-options';
 import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
-import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
 import { BOMsService } from '../boms/boms.service';
 import { CalculatorsServiceV2 } from '../calculators/calculators.service';
 import { MHRService } from '../mhr/mhr.service';
@@ -42,7 +43,8 @@ const LOOKUP_TITLES: Record<string, string> = {
   list_processes: 'Looking up Process', search_calculators: 'Looking up Calculators',
 };
 
-export interface PreparedPlanTurn { state: PlanState; drawing: Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam | null; session: AiSession }
+/** `choices`: what a review of processes may name: the groups a plan may name (costed here), and those the platform costs elsewhere. */
+export interface PreparedPlanTurn { state: PlanState; drawing: Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam | null; session: AiSession; choices?: ProcessChoices }
 
 /**
  * One turn of the planner (intake-plan.ts): a few model calls, each followed by the lookups it asked for, until it asks the person a
@@ -79,34 +81,29 @@ export class IntakePlansService {
     let state: PlanState;
     try {
       state = planStateFrom(typeof rawState === 'string' ? JSON.parse(rawState) : rawState);
-      // Only a group with a cost engine may be planned with, whatever the page listed.
-      state.processGroups = costedGroupsOf(state.processGroups, costedProcessGroups());
+      // Only a group this installation costs may be planned with, whatever the page listed.
+      state.processGroups = costedGroupsOf(state.processGroups, costedHere());
     } catch (error) {
       if (error instanceof IntakePlanError || error instanceof SyntaxError) throw new BadRequestException({ code: 'bad_plan_state', message: error instanceof IntakePlanError ? error.message : 'The state of the plan is not JSON.' });
       throw error;
     }
     const drawing = file ? drawingBlock(file.buffer) : null;
     const session = await this.ai.open(caller, 'drawing_plan');
-    state.processesOf = await this.processesOf(state.processGroups, caller.accessToken);
-    return { state, drawing, session };
-  }
-
-  /**
-   * The processes each listed group holds, from the process catalogue. A help to the planner's reasoning, never a condition of a
-   * plan: when the catalogue cannot be read the planner is told the groups by name alone, as it was before.
-   */
-  private async processesOf(groups: readonly string[], accessToken: string): Promise<Record<string, string[]>> {
-    try {
-      const held = await this.processes.processesByGroup(accessToken);
-      return Object.fromEntries(groups.flatMap(group => { const processes = held.get(group); return processes && processes.length > 0 ? [[group, processes]] : []; }));
-    } catch (error) {
-      this.logger.warn(`The processes of the groups were not read for a plan: ${error instanceof Error ? error.message : String(error)}`);
-      return {};
-    }
+    // The catalogue is read once: the processes each listed group holds are a help to the planner's reasoning, never a condition of
+    // a plan (when it cannot be read the groups are given by name alone). A review of processes may name every process the platform
+    // costs: one this installation does not cost is shown as not available.
+    const all = await processChoices(this.processes, caller.accessToken);
+    state.processesOf = Object.fromEntries(state.processGroups.flatMap(group => { const held = all.processesOf?.[group]; return held ? [[group, held]] : []; }));
+    const elsewhere = all.processGroups.filter(group => !state.processGroups.some(here => here.toLowerCase() === group.toLowerCase()));
+    return { state, drawing, session, choices: { processGroups: [...state.processGroups, ...elsewhere], costedHere: [...state.processGroups], processesOf: { ...all.processesOf, ...state.processesOf } } };
   }
 
   async stream(prepared: PreparedPlanTurn, emit: (event: PlanEvent) => void, signal: AbortSignal): Promise<void> {
     const { state, drawing, session } = prepared;
+    const choices: ProcessChoices = prepared.choices ?? { processGroups: [...state.processGroups], costedHere: [...state.processGroups] };
+    const elsewhere = choices.processGroups.filter(group => !choices.costedHere.includes(group));
+    // What the planner is told of the part, and with it the processes a review may also name though a plan may not.
+    const card = [planCard(state), ...(elsewhere.length > 0 ? [`With suggest_processes you may also name these process groups, which this installation does not cost (the person is shown them as not available here, and cannot choose them): ${elsewhere.join(', ')}. Whenever a listed group could make a part, have the best such group among its four. A plan never names one of them.`] : [])].join('\n\n');
     const { userId, accessToken } = session.caller;
     // The picks are read as the person, and only these: read_your_work refuses any other id.
     const lookups = new IntakeToolRunner(
@@ -138,7 +135,7 @@ export class IntakePlansService {
     // The tools are the same in every call of a turn, and of a plan: the model's own reasoning is tied to the list it was written
     // with, and a call with another list is refused. So the search tool is in or out by the two switches alone, never by how many
     // searches are left: the tool itself says when they are used up.
-    const tools: Anthropic.Tool[] = [...base, ...(this.web && state.webResearch ? [SEARCH_WEB_TOOL] : [])];
+    const tools: Anthropic.Tool[] = [...base, SUGGEST_PROCESSES_TOOL, ...(this.web && state.webResearch ? [SEARCH_WEB_TOOL] : [])];
     try {
       for (let round = 0; round < MAX_PLAN_ROUNDS; round++) {
         usage.iterations++;
@@ -147,7 +144,7 @@ export class IntakePlansService {
           model: this.model,
           output_config: { effort: 'high' },
           // The instructions and the tools are the cached start of every request; what is known of the part differs per plan.
-          system: [{ type: 'text', text: INTAKE_PLAN_SYSTEM, cache_control: { type: 'ephemeral' } }, { type: 'text', text: planCard(state) }],
+          system: [{ type: 'text', text: INTAKE_PLAN_SYSTEM, cache_control: { type: 'ephemeral' } }, { type: 'text', text: card }],
           tools,
           // The last round must be words: nothing more is looked up, and the person is told where the plan stands.
           ...(last ? { tool_choice: { type: 'none' as const } } : {}),
@@ -173,6 +170,12 @@ export class IntakePlansService {
             const asked = planQuestionFrom(call.input);
             if ('refused' in asked) { answer({ error: asked.refused }, true); continue; }
             emit({ type: 'question', question: asked.question });
+            ended = true;
+          } else if (call.name === SUGGEST_PROCESSES) {
+            // A CAD file's parts are named by their keys, and only those; one part with its drawing is named by its file.
+            const checked = processReviewFrom(call.input, choices, found, state.assembly?.parts.map(part => part.key));
+            if ('refused' in checked) { answer({ error: checked.refused }, true); continue; }
+            emit({ type: 'processes', review: checked.review });
             ended = true;
           } else if (call.name === 'write_plan') {
             const written = writtenPlanFrom(call.input, state, found);

@@ -234,7 +234,8 @@ export function RouteCompareList({
                         {node.badges.fastest && <Badge tone="violet">Fastest</Badge>}
                         {node.badges.bestQuality && <Badge tone="amber">Best quality</Badge>}
                         {node.incompatible && <Badge tone="red">Incompatible</Badge>}
-                        {!node.feasible && <span className="inline-flex items-center rounded-full border border-border px-1.5 py-px text-[10px] font-medium leading-4 text-muted-foreground">Not usable</span>}
+                        {/* A route the engine rules out that manual routing can still set is not "not usable": it is not recommended. */}
+                        {!node.feasible && <span className="inline-flex items-center rounded-full border border-border px-1.5 py-px text-[10px] font-medium leading-4 text-muted-foreground">{node.selectable ? 'Not recommended' : 'Not usable'}</span>}
                       </div>
 
                       {node.machineName && (
@@ -260,12 +261,13 @@ export function RouteCompareList({
                           <ConciseNote as="span" text={node.infeasibleReason} />
                         </p>
                       )}
-                      {/* Why a visible, priced route cannot be picked here.
+                      {/* Why a visible, priced route cannot be picked here, or
+                          what picking a route the engine does not recommend means.
                           Shown inline rather than in a `title` tooltip: the
                           constraint has to be readable before the click, and
                           a tooltip is invisible to touch and to anyone who
                           never hovers a row they assumed was disabled-looking. */}
-                      {!node.selectable && node.selectionNote && !node.infeasibleReason?.includes(node.selectionNote) && (
+                      {node.selectionNote && (!node.selectable || !node.feasible || node.incompatible) && !node.infeasibleReason?.includes(node.selectionNote) && (
                         <p className="mt-1.5 flex items-start gap-1 text-[11px] leading-snug text-muted-foreground">
                           <Info className="mt-px h-3 w-3 shrink-0" />
                           <span>{node.selectionNote}</span>

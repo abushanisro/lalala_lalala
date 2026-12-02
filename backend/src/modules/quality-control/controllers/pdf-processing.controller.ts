@@ -13,8 +13,10 @@ import { PDFProcessorService, PDFProcessingResult } from '../services/pdf-proces
 import { ApiTags, ApiOperation, ApiConsumes, ApiResponse } from '@nestjs/swagger';
 import { PDFDocument } from 'pdf-lib';
 import { OrgRole } from '../../../common/authz/authz-policy';
+import { BelongsToModule } from '../../../common/modules/optional-module';
 
 @ApiTags('PDF Processing')
+@BelongsToModule('quality-control')
 @OrgRole('member')
 @Controller({ path: 'pdf-documents', version: '1' })
 export class PDFProcessingController {

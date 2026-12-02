@@ -1,3 +1,5 @@
+import { SCOPED_PROCESS_GROUPS } from '@/lib/features/modules';
+
 /**
  * Real process_group label for a raw cad-engine family string
  * (cad-engine/shared/part_family.py's ALL_FAMILIES) — the single source of
@@ -150,11 +152,26 @@ export function isCastingFamily(family: string | null | undefined): boolean {
  */
 export const PROCESS_GROUP_EXCLUDE = new Set(['Surface Treatment', 'Heat Treatment', 'Other Secondary Processes']);
 
-/** Primary process_group options from the live process catalog rows. */
-export function processGroupOptionsFrom(mappings: { processGroup: string }[] | undefined): string[] {
+/**
+ * Whether this deployment costs the Process (the backend's isProcessGroupOffered, offered-process-groups.ts): every family it is
+ * costed as belongs to a process group the deployment names (NEXT_PUBLIC_PROCESS_GROUPS). With "Machining,Forging" that is Forging,
+ * Machining, Multi-Spindle Machining and Stock Machining. A deployment that names none costs every Process.
+ */
+export function isProcessGroupOffered(group: string, scope: readonly string[] = SCOPED_PROCESS_GROUPS): boolean {
+  if (scope.length === 0) return true;
+  const own = Object.entries(FAMILY_HINT_TO_PROCESS_GROUP).filter(([, g]) => g === group).map(([family]) => family);
+  const families = own.length > 0 ? own : COSTED_AS_FAMILIES[group] ?? [];
+  return families.length > 0 && families.every((family) => scope.includes(familyToProcessGroupLabel(family) ?? ''));
+}
+
+/**
+ * Primary process_group options from the live process catalog rows. A Process this deployment does not cost is left out: the
+ * backend would leave a part set to it "not costed".
+ */
+export function processGroupOptionsFrom(mappings: { processGroup: string }[] | undefined, scope: readonly string[] = SCOPED_PROCESS_GROUPS): string[] {
   const groups = new Set<string>();
   for (const m of mappings ?? []) {
-    if (!PROCESS_GROUP_EXCLUDE.has(m.processGroup)) groups.add(m.processGroup);
+    if (!PROCESS_GROUP_EXCLUDE.has(m.processGroup) && isProcessGroupOffered(m.processGroup, scope)) groups.add(m.processGroup);
   }
   return Array.from(groups).sort((a, b) => a.localeCompare(b));
 }

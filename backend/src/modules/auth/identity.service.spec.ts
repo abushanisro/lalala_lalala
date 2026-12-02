@@ -8,17 +8,26 @@ const USER = '11111111-1111-4111-8111-111111111111';
 const login = (over: Partial<VerifiedLogin> = {}): VerifiedLogin => ({ provider: 'auth0', sub: 'auth0|a', email: 'a@x.com', emailVerified: true, sessionId: 's1', connection: 'company-sso', expiresAt: 9e9, ...over });
 const TRUSTED = ['company-sso', 'Username-Password-Authentication'];
 
-function build(opts: { login?: VerifiedLogin | TokenRejected; linked?: unknown; accountEmail?: unknown; linkError?: boolean; accountError?: boolean; ttlMs?: number } = {}) {
+function build(opts: { login?: VerifiedLogin | TokenRejected; linked?: unknown; accountEmail?: unknown; linkError?: boolean; accountError?: boolean; ttlMs?: number; onlyOrganizationId?: string; member?: boolean; memberError?: boolean } = {}) {
   const verify = jest.fn(async () => { if (opts.login instanceof TokenRejected) throw opts.login; return opts.login ?? login(); });
   const rpc = jest.fn(async (fn: string) => {
     if (fn === 'link_identity') return opts.linkError ? { data: null, error: { message: 'x' } } : { data: 'linked' in opts ? opts.linked : USER, error: null };
     if (fn === 'identity_user_email') return opts.accountError ? { data: null, error: { message: 'x' } } : { data: 'accountEmail' in opts ? opts.accountEmail : 'a@x.com', error: null };
     throw new Error(`unexpected rpc ${fn}`);
   });
-  const db = { getPrivilegedClient: jest.fn(() => ({ rpc })), mintDbUserToken: jest.fn((id: string) => `db-token-for-${id}`) };
+  // The membership read of an installation for one customer: which table was asked, and with which filters.
+  const membership = jest.fn((_table: string, _filters: Record<string, unknown>) =>
+    Promise.resolve(opts.memberError ? { data: null, error: { message: 'x' } } : { data: opts.member === false ? [] : [{ id: 'm1' }], error: null }));
+  const from = jest.fn((table: string) => {
+    const filters: Record<string, unknown> = {};
+    const query = { select: () => query, eq: (column: string, value: unknown) => { filters[column] = value; return query; }, limit: () => membership(table, filters) };
+    return query;
+  });
+  const db = { getPrivilegedClient: jest.fn(() => ({ rpc, from })), mintDbUserToken: jest.fn((id: string) => `db-token-for-${id}`) };
   let t = 1_000;
-  const service = new IdentityService({ verify } as unknown as Auth0TokenVerifier, db as never, { trustedConnections: TRUSTED, decisionTtlMs: opts.ttlMs ?? 10_000 }, () => t);
-  return { service, verify, rpc, db, advance: (ms: number) => { t += ms; } };
+  const policy = { trustedConnections: TRUSTED, decisionTtlMs: opts.ttlMs ?? 10_000, ...(opts.onlyOrganizationId ? { onlyOrganizationId: opts.onlyOrganizationId } : {}) };
+  const service = new IdentityService({ verify } as unknown as Auth0TokenVerifier, db as never, policy, () => t);
+  return { service, verify, rpc, db, membership, advance: (ms: number) => { t += ms; } };
 }
 
 describe('IdentityService', () => {
@@ -177,6 +186,60 @@ describe('IdentityService', () => {
     await b.service.authenticate('t').catch(() => undefined);
     await b.service.authenticate('t').catch(() => undefined);
     expect(b.rpc.mock.calls.filter(([f]) => f === 'link_identity')).toHaveLength(2);
+  });
+
+  it('reads no organization membership where any number of organizations may exist (the default)', async () => {
+    const b = build();
+    await b.service.authenticate('t');
+    expect(b.membership).not.toHaveBeenCalled();
+  });
+
+  describe('on an installation for one customer, only an active member of its organization signs in', () => {
+    const ORG = '22222222-2222-4222-8222-222222222222';
+
+    it('lets an invited, active member in, asking for that organization, that person and an active membership', async () => {
+      const b = build({ onlyOrganizationId: ORG });
+      await expect(b.service.authenticate('t')).resolves.toMatchObject({ user: { id: USER, email: 'a@x.com' } });
+      expect(b.membership).toHaveBeenCalledTimes(1);
+      expect(b.membership).toHaveBeenCalledWith('organization_members', { organization_id: ORG, user_id: USER, status: 'active' });
+    });
+
+    it('refuses an invited person who is not an active member, with the very answer an uninvited person gets', async () => {
+      const uninvited = await build({ onlyOrganizationId: ORG, linked: null }).service.authenticate('t').catch((e: unknown) => e);
+      const outsider = await build({ onlyOrganizationId: ORG, member: false }).service.authenticate('t').catch((e: unknown) => e);
+      expect(outsider).toBeInstanceOf(ForbiddenException);
+      expect((outsider as Error).message).toBe((uninvited as Error).message);
+    });
+
+    it('never asks about membership for someone who is not invited at all', async () => {
+      const b = build({ onlyOrganizationId: ORG, linked: null });
+      await expect(b.service.authenticate('t')).rejects.toBeInstanceOf(ForbiddenException);
+      expect(b.membership).not.toHaveBeenCalled();
+    });
+
+    it('503s when the membership cannot be read: nobody is let in on a guess, and the operator sees which read failed', async () => {
+      const spy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      await expect(build({ onlyOrganizationId: ORG, memberError: true }).service.authenticate('t')).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(spy.mock.calls.at(0)?.[0]).toBe('Sign-in unavailable: organization membership could not be read: x');
+    });
+
+    it('ends the access of a person removed from the organization within the decision lifetime', async () => {
+      const b = build({ onlyOrganizationId: ORG, ttlMs: 10_000 });
+      await b.service.authenticate('t');
+      b.membership.mockResolvedValue({ data: [], error: null }); // removed in the organization's settings
+      b.advance(9_999);
+      await b.service.authenticate('t'); // still inside the lifetime of the earlier answer
+      expect(b.membership).toHaveBeenCalledTimes(1);
+      b.advance(1);
+      await expect(b.service.authenticate('t')).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('does not remember a refusal: a person added to the organization gets in at the next request', async () => {
+      const b = build({ onlyOrganizationId: ORG, member: false });
+      await expect(b.service.authenticate('t')).rejects.toBeInstanceOf(ForbiddenException);
+      b.membership.mockResolvedValue({ data: [{ id: 'm1' }], error: null });
+      await expect(b.service.authenticate('t')).resolves.toMatchObject({ user: { id: USER } });
+    });
   });
 });
 

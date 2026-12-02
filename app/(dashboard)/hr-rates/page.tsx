@@ -43,6 +43,7 @@ import {
   useImportMHRFromExcel,
 } from '@/lib/api/hooks';
 import { useFxRatesForCurrencies } from '@/lib/api/hooks/useFx';
+import { isProcessGroupInScope, SCOPED_PROCESS_GROUPS } from '@/lib/features/modules';
 import {
   filterHrRatesRows,
   buildHrRatesIndex,
@@ -115,7 +116,7 @@ export default function HRRatesPage() {
   // The real CNC Machining/Injection Molding/Turning/Inspection rows stay in
   // the DB (the live cost engine reads them) but don't clutter this page's
   // default view — "All Process Groups" still reaches them on request.
-  const [mhrProcessGroupFilter, setMhrProcessGroupFilter] = useState('Sheet Metal');
+  const [mhrProcessGroupFilter, setMhrProcessGroupFilter] = useState(SCOPED_PROCESS_GROUPS[0] ?? 'Sheet Metal');
   const [isMhrFormOpen, setIsMhrFormOpen] = useState(false);
   const [editingMhrId, setEditingMhrId] = useState<string | null>(null);
 
@@ -150,7 +151,7 @@ export default function HRRatesPage() {
   // longer list the others.
   const mhrProcessGroupOptions = useMemo(
     () => optionsKeepingSelection(
-      [...new Set([...mhrServerProcessGroups, ...buildHrRatesIndex(mhrData?.records ?? []).processGroups])].sort(),
+      [...new Set([...mhrServerProcessGroups, ...buildHrRatesIndex(mhrData?.records ?? []).processGroups])].filter((g) => isProcessGroupInScope(g)).sort(),
       mhrProcessGroupFilter,
     ),
     [mhrServerProcessGroups, mhrData?.records, mhrProcessGroupFilter],
@@ -253,7 +254,7 @@ export default function HRRatesPage() {
               <SelectValue placeholder="All Process Groups" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Process Groups</SelectItem>
+              {SCOPED_PROCESS_GROUPS.length === 0 && <SelectItem value="all">All Process Groups</SelectItem>}
               {mhrProcessGroupOptions.map(pg => (
                 <SelectItem key={pg} value={pg}>{pg}</SelectItem>
               ))}

@@ -71,6 +71,17 @@ async function main(): Promise<void> {
     must((await store.get('bom-files', 'big.bin'))?.length === big.length, 'size differs');
   });
 
+  // The readiness check (GET /api/health/ready) rests on this: a ping must fail for a store that cannot serve files.
+  await check('ping answers for the bucket, and fails for a missing bucket, a wrong secret and an address nothing listens on', async () => {
+    await store.ping();
+    const status = (e: unknown) => (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+    await new S3ObjectStore({ ...settings, bucket: 'no-such-bucket' }).ping().then(() => must(false, 'a missing bucket answered'), (e) => must(status(e) === 404, `missing bucket: status ${status(e)}`));
+    await new S3ObjectStore({ ...settings, secretAccessKey: 'wrongwrongwrong' }).ping().then(() => must(false, 'a wrong secret answered'), (e) => must(status(e) === 403, `wrong secret: status ${status(e)}`));
+    const started = Date.now();
+    await new S3ObjectStore({ ...settings, endpoint: 'http://127.0.0.1:9' }).ping(AbortSignal.timeout(2_000)).then(() => must(false, 'a dead address answered'), () => undefined);
+    must(Date.now() - started < 4_000, `a dead address held the ping for ${Date.now() - started} ms`);
+  });
+
   if (failed) process.exit(1);
 }
 void main().catch((error) => { console.log(`FAIL harness  ${error instanceof Error ? error.stack : String(error)}`); process.exit(1); });

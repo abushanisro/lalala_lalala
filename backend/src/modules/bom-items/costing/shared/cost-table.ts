@@ -3,18 +3,24 @@
 // cost | capital | targets. Pure: the rows the Apply wrote come in, the table goes out. Every value is a stored number; nothing is computed that the
 // engine did not already state, and a column the model has no data for is declared `modelled: false` with the reason, never filled with a zero.
 // All money is USD: every persisted cost table is USD-native (see persisted-currency-contract.ts); the page converts to the display currency.
+//
+// The period costs and the ex-works quote are the one thing worked out here: the part's stored totals times the quote rates of the factory it is made
+// in (common/quote-rates). They stand on the part's row only, and stay empty when that factory has no rates on file or no cost is applied.
+
+import { exWorksQuote, type ExWorksQuote, type QuoteRates } from '../../../../common/quote-rates/ex-works-quote';
 
 export type CostColumnKey =
   | 'annualVolume' | 'laborTimeSec'
   | 'operationNumber' | 'machineName' | 'partsPerCycle' | 'scrapPct' | 'setupTimeMin' | 'batchSize' | 'machineRate' | 'laborRate' | 'timingSource' | 'setupTimeSource'
   | 'finishMassKg' | 'materialComposition' | 'utilizationPct' | 'materialUnitCost'
   | 'materialCost' | 'processCost' | 'laborCost' | 'directOverhead' | 'amortizedBatchSetup' | 'logistics' | 'tooling' | 'otherDirect' | 'totalVariable'
-  | 'indirectOverhead' | 'sga' | 'margin'
+  | 'materialOverhead' | 'processOverhead' | 'rejection' | 'sga' | 'profit' | 'packing'
   | 'pieceCost'
+  | 'exWorksQuote'
   | 'capitalInvestment'
   | 'targetCost';
 
-export type CostColumnGroup = 'Manufacturing' | 'Process Source' | 'Material Info' | 'Variable Costs' | 'Period Costs' | 'Piece Part Cost' | 'Capital Costs' | 'Cost Targets';
+export type CostColumnGroup = 'Manufacturing' | 'Process Source' | 'Material Info' | 'Variable Costs' | 'Period Costs' | 'Piece Part Cost' | 'Quote' | 'Capital Costs' | 'Cost Targets';
 export type CostUnit = 'usd' | 'usd_per_kg' | 'usd_per_hr' | 'minutes' | 'seconds' | 'kg' | 'percent' | 'count' | 'text';
 
 export interface CostColumn {
@@ -45,10 +51,14 @@ export const COST_COLUMNS: readonly CostColumn[] = [
   { key: 'tooling', label: 'Tooling (amortized)', group: 'Variable Costs', unit: 'usd', modelled: true, basic: false },
   { key: 'otherDirect', label: 'Other Direct Costs', group: 'Variable Costs', unit: 'usd', modelled: true, basic: false, note: 'Procured parts.' },
   { key: 'totalVariable', label: 'Total Variable Costs', group: 'Variable Costs', unit: 'usd', modelled: true, basic: false },
-  { key: 'indirectOverhead', label: 'Indirect Overhead', group: 'Period Costs', unit: 'usd', modelled: false, basic: false, note: 'Not modelled: no indirect overhead rate is on file.' },
-  { key: 'sga', label: 'SG&A', group: 'Period Costs', unit: 'usd', modelled: false, basic: false, note: 'Not modelled: no SG&A rate is on file.' },
-  { key: 'margin', label: 'Margin', group: 'Period Costs', unit: 'usd', modelled: false, basic: false, note: 'Not modelled: no margin is on file.' },
-  { key: 'pieceCost', label: 'Piece Part Cost', group: 'Piece Part Cost', unit: 'usd', modelled: true, basic: true, note: 'Equals the total variable cost: period costs are not modelled.' },
+  { key: 'materialOverhead', label: 'Material Overhead', group: 'Period Costs', unit: 'usd', modelled: true, basic: false, note: "The factory's material overhead rate on the part's material cost. On the part's row; empty when the factory it is made in has no quote rates on file." },
+  { key: 'processOverhead', label: 'Process Overhead', group: 'Period Costs', unit: 'usd', modelled: true, basic: false, note: "The factory's process overhead rate on the part's process cost with its amortized setup. On the part's row." },
+  { key: 'rejection', label: 'Rejection', group: 'Period Costs', unit: 'usd', modelled: true, basic: false, note: "The factory's rejection rate on the piece part cost. On the part's row." },
+  { key: 'sga', label: 'SG&A', group: 'Period Costs', unit: 'usd', modelled: true, basic: false, note: "The factory's SG&A rate on the piece part cost. On the part's row." },
+  { key: 'profit', label: 'Profit', group: 'Period Costs', unit: 'usd', modelled: true, basic: false, note: "The factory's profit rate on the piece part cost. On the part's row." },
+  { key: 'packing', label: 'Packing', group: 'Period Costs', unit: 'usd', modelled: true, basic: false, note: "The factory's packing rate on the piece part cost. On the part's row." },
+  { key: 'pieceCost', label: 'Piece Part Cost', group: 'Piece Part Cost', unit: 'usd', modelled: true, basic: true, note: 'The part cost: the total variable cost. The period costs are added to it in the ex-works quote.' },
+  { key: 'exWorksQuote', label: 'Ex-Works Quote', group: 'Quote', unit: 'usd', modelled: true, basic: false, note: 'The piece part cost plus the period costs, at the quote rates of the factory the part is made in.' },
   { key: 'capitalInvestment', label: 'Total Capital Investments', group: 'Capital Costs', unit: 'usd', modelled: true, basic: false, note: 'The tooling investment on file.' },
   { key: 'targetCost', label: 'Target Cost', group: 'Cost Targets', unit: 'usd', modelled: false, basic: false, note: 'Not modelled: no target cost is on file.' },
   { key: 'operationNumber', label: 'Op #', group: 'Process Source', unit: 'count', modelled: true, basic: false, note: "The operation's number in the route." },
@@ -111,10 +121,17 @@ function toolingSourceNote(r: ToolingRecord): string | undefined {
   return r.is_custom ? 'Custom item, not from the catalog' : undefined;
 }
 
+/** The quote rates the part is quoted with: those of the factory it is made in, the organization's own or the default for that factory. */
+export interface CostTableQuoteRates { location: string; source: 'organization' | 'default'; rates: QuoteRates }
+/** The part's ex-works quote: the rates and what they add to the part cost, in USD. */
+export type CostTableQuote = CostTableQuoteRates & ExWorksQuote;
+
 export interface CostTable {
   currency: 'USD';
   columns: readonly CostColumn[];
   rows: CostRow[];
+  /** Null when no cost is applied, or the factory the part is made in has no quote rates on file. */
+  quote: CostTableQuote | null;
 }
 
 // The stored rows, as the database names the columns (numeric columns arrive as numbers or numeric strings).
@@ -141,6 +158,8 @@ export interface CostTableInput {
   logistics: LogisticsRecord[];
   procured: ProcuredRecord[];
   tooling: ToolingRecord[];
+  /** The quote rates of the factory the part is made in; none when it has no factory yet or the factory has no rates on file. */
+  quote?: CostTableQuoteRates | null;
 }
 
 const num = (v: Num): number | null => {
@@ -280,6 +299,17 @@ export function buildCostTable(input: CostTableInput): CostTable {
   // The part adds up its leaf rows only (a group row is already the sum of its processes; a phase is a time inside its operation).
   const leaves = children.filter((c) => c.kind !== 'group' && c.kind !== 'phase');
   const partValues = sumOf(leaves);
+  // The ex-works quote: the factory's rates on the part's own stored totals. The process base is the process cost with its amortized setup.
+  const quote: CostTableQuote | null = input.quote && leaves.length > 0
+    ? {
+      ...input.quote,
+      ...exWorksQuote({
+        material: num(partValues.materialCost) ?? 0,
+        process: (num(partValues.processCost) ?? 0) + (num(partValues.amortizedBatchSetup) ?? 0),
+        partCost: num(partValues.pieceCost) ?? 0,
+      }, input.quote.rates),
+    }
+    : null;
   const part: CostRow = {
     id: partId, parentId: null, kind: 'part', name: input.part.name,
     status: leaves.length === 0 || leaves.some((r) => r.status === 'attention') ? 'attention' : 'ok',
@@ -287,6 +317,7 @@ export function buildCostTable(input: CostTableInput): CostTable {
     edits: { annualVolume: { kind: 'scenario', field: 'annualVolume' } },
     values: {
       ...partValues,
+      ...(quote ? { ...Object.fromEntries(quote.lines.map((line) => [line.key, line.amount])), exWorksQuote: quote.total } : {}),
       annualVolume: input.part.annualVolume,
       ...(material ? {
         finishMassKg: num(material.net_usage), materialComposition: material.material_name, utilizationPct: num(material.material_utilization_rate),
@@ -295,5 +326,5 @@ export function buildCostTable(input: CostTableInput): CostTable {
     },
   };
 
-  return { currency: 'USD', columns: COST_COLUMNS, rows: [part, ...children] };
+  return { currency: 'USD', columns: COST_COLUMNS, rows: [part, ...children], quote };
 }

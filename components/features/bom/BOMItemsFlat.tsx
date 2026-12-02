@@ -246,10 +246,6 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
 
     sortNodes(roots);
 
-    if (process.env.NODE_ENV === 'development' && flatItems.length > 0) {
-      console.log('Tree structure built:', { totalItems: flatItems.length, rootItems: roots.length });
-    }
-
     return roots;
   }, []);
 

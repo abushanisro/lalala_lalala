@@ -47,6 +47,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { requireBulkDeleteConfirmation } from '../../common/http/bulk-delete';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { MAX_XLSX_UPLOAD_BYTES } from '../../common/archive/xlsx-limits';
+import { BelongsToModule } from '../../common/modules/optional-module';
 
 @ApiTags('Processes')
 @ApiBearerAuth()
@@ -456,6 +457,7 @@ export class ProcessesController {
   // VENDOR PROCESS CAPABILITIES (Industry-standard for supplier evaluation)
   // ============================================================================
 
+  @BelongsToModule('vendors')
   @OrgRole('viewer')
   @Get('vendors-by-process/:processId')
   @ApiOperation({
@@ -474,6 +476,7 @@ export class ProcessesController {
     return this.processesService.getVendorsByProcess(processId, userId, token);
   }
 
+  @BelongsToModule('vendors')
   @OrgRole('viewer')
   @Get('by-vendor/:vendorId')
   @ApiOperation({

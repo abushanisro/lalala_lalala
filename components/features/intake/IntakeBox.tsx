@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { FilePreview } from '@/components/features/intake/FilePreview';
 import { ImportedPartsCard } from '@/components/features/intake/ImportedPartsCard';
+import { ProcessReviewCard } from '@/components/features/intake/ProcessReviewCard';
+import { ReportCard } from '@/components/features/intake/ReportCard';
 import { WorkPicker } from '@/components/features/intake/WorkPicker';
 import { BomPanel } from '@/components/features/workspace/BomPanel';
 import { AskOptions, ChangeCard, type UndoRefusal } from '@/components/features/workspace/ChangeCard';
@@ -30,7 +32,7 @@ import { isCostedProcessGroup, processGroupOptionsFrom } from '@/lib/features/pr
 import { useDictation } from '@/lib/hooks/useDictation';
 import { intakeApi } from '@/lib/intake/api';
 import { planForPart } from '@/lib/intake/assembly';
-import { answerQuestion, askQuestion, createPlanned, sayOnce, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
+import { answerQuestion, approveProcesses, askQuestion, createPlanned, sayOnce, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
 import type { Answer, Entry, Option } from '@/lib/intake/conversation';
 import { withDictation } from '@/lib/intake/dictation';
 import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
@@ -42,6 +44,7 @@ import {
   carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, refusedFiles, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
 import { stopPlanner } from '@/lib/intake/planner';
+import { passedBy } from '@/lib/intake/process-review';
 import { beginIntake, runIntake } from '@/lib/intake/run';
 import { isOnePartStep } from '@/lib/intake/step-file';
 import { cutBack, holdsIn, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
@@ -85,6 +88,7 @@ const modeNow = () => intakeModeFrom(modeChoice.now());
 // The draft's setters are the store's own, so what is typed and added outlives the page (lib/intake/draft.ts).
 const { setNote, setFiles } = intakeDraft;
 const ANSWER_PLACEHOLDER = 'Type your answer, or choose above';
+const REVIEW_PLACEHOLDER = 'Review the processes above, then approve them';
 const PART_PLACEHOLDER = 'Ask about this part, or say what to change';
 const PLAN_PLACEHOLDER = 'Check the plan above, then click Create project';
 const WRITTEN_PLAN_PLACEHOLDER = 'Type what to change in the plan, or click Create project';
@@ -138,6 +142,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const idle = plan === null && !working;
   /** The question the build is waiting on, if any. */
   const open = shown.find((e): e is Extract<Entry, { kind: 'question' }> => e.kind === 'question' && e.answer === null);
+  /** A build waits for the OK on its review of processes: nothing else is started from the box meanwhile. */
+  const reviewing = build != null && !planning && shown.some(e => e.kind === 'processes' && e.from === 'build' && !e.approved);
   // What the conversation made stays beside it, as a preview beside a chat: the page does not leave for the part's own page. The
   // parts come from the conversation's results, so a chat opened again shows them again.
   const parts = useMemo(() => workspaceParts(shown), [shown]);
@@ -196,7 +202,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const mode = useSyncExternalStore(modeChoice.subscribe, modeNow, () => DEFAULT_INTAKE_MODE);
   /** What is typed goes to the planner: no file is being added (a file starts a job of its own). */
   const toPlanner = planning && files.length === 0;
-  const stillPlaceholder = plan ? PLAN_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : toPlanner ? (writtenReady ? WRITTEN_PLAN_PLACEHOLDER : PLANNER_PLACEHOLDER)
+  const stillPlaceholder = plan ? PLAN_PLACEHOLDER : open ? ANSWER_PLACEHOLDER : reviewing ? REVIEW_PLACEHOLDER : toPlanner ? (writtenReady ? WRITTEN_PLAN_PLACEHOLDER : PLANNER_PLACEHOLDER)
     : aboutPart ? PART_PLACEHOLDER : mode === 'ask' ? ASK_PLACEHOLDER : STILL_PLACEHOLDER;
   useTypedPlaceholder(textarea, idle && note === '' && mode !== 'ask' && thread.length === 0, stillPlaceholder);
   const { data: catalog } = useProcessCalculatorMappings({ limit: 1000 });
@@ -246,6 +252,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     brief: async (said, places) => (await drawingReadingsApi.brief({ said, places })).brief,
     // A pick the stated material rules out comes back empty with the reason: it is said in the chat, once.
     pick: async request => { const got = await drawingReadingsApi.pick(request); if (got.ruledOut) sayOnce(got.ruledOut); return got.picks; },
+    // Before the questions, how each part could be made is reasoned from its drawing and its 3D model, and put to the person to review.
+    processOptions: (said, known, sent) => drawingReadingsApi.processOptions(said, known, sent),
     title: async (said, about) => (await drawingReadingsApi.title({ said, about })).title,
     planner: intakePlansApi.turn,
     // Web research is part of Plan (up to 5 searches a plan): there is no switch for it.
@@ -276,6 +284,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     },
   });
   const answer = (id: number, given: Answer) => answerQuestion(id, given, buildDeps());
+  const approve = (id: number, chosen: (string | null)[]) => approveProcesses(id, chosen, buildDeps());
   /** What the chat beside a made part calls. A change it makes is read again by everything that shows the part. */
   const agentDeps = (): AgentDeps => ({
     turn: costStudioTurnsApi.turn,
@@ -333,7 +342,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     } else if (aboutPart) {
       toAgent(note);
     } else if (mode === 'ask') {
-      void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), (question, drawing, chosen) => drawingReadingsApi.ask(question, drawing, chosen), buildDeps().title, picked);
+      void askQuestion(note.trim(), files, (question, attached, chosen) => drawingReadingsApi.ask(question, attached, chosen), buildDeps().title, picked);
       setPicked([]);
     } else if (open) {
       void answer(open.id, { action: 'accept', value: note }).then(why => { if (why) setTypedWhy(why); else setNote(''); });
@@ -344,10 +353,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   };
   const canSend = idle && (toPlanner || aboutPart || mode === 'ask' ? note.trim() !== ''
     : open ? note.trim() !== '' && files.length === 0   // a question is open: the box answers it, and nothing else starts
-      : files.length > 0);
+      : !reviewing && files.length > 0);
   const sendTitle = plan ? 'Check the plan above first' : !idle ? INTAKE_SEND[mode] : toPlanner ? (canSend ? (open ? 'Answer the question' : 'Send') : open ? 'Answer the question' : 'Type what to change first')
     : aboutPart ? (canSend ? 'Send' : 'Type a message first')
-    : mode === 'ask' ? (canSend ? 'Ask' : 'Type a question first') : open ? 'Answer the question' : canSend ? INTAKE_SEND[mode] : 'Add a file first';
+    : mode === 'ask' ? (canSend ? 'Ask' : 'Type a question first') : open ? 'Answer the question' : reviewing ? 'Approve the processes above first' : canSend ? INTAKE_SEND[mode] : 'Add a file first';
 
   /** A new chat: the page goes back to its start, and the chat that was open stays in the list to go back to. */
   const reset = () => { intakeChats.startNew(); setRefused([]); setTypedWhy(null); setTaken(null); };
@@ -566,7 +575,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
-            <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onUndo={undo} onChoose={toAgent} onEdit={edit}
+            <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onApprove={approve} onUndo={undo} onChoose={toAgent} onEdit={edit}
               onOpenFile={setPreviewing}
               imported={importedBom ? { ...importedBom, working, onOpen: itemId => { setFromBom(itemId); setPreviewAsked(Date.now()); } } : null}
               written={{ ready: writtenReady && !working, blocker: build && writtenReady ? planBlockers(build.plan)[0] ?? null : null, onCreate: () => { void createPlanned(buildDeps()); }, onStartOver: reset }} />
@@ -842,9 +851,11 @@ function AssemblyPlanCard({ written, parts, partsTotal, current, carried, blocke
   );
 }
 
-function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onEdit, onOpenFile, written, imported }: {
+function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, onChoose, onEdit, onOpenFile, written, imported }: {
   thread: Entry[]; busy: boolean; /** A plan is waiting to be checked: the box is the plan's. */ planWaits: boolean;
   onAnswer: (id: number, answer: Answer) => Promise<string | null>;
+  /** The OK on a review of processes, with the process chosen for each of its parts. */
+  onApprove: (id: number, chosen: (string | null)[]) => Promise<string | null>;
   onUndo: (id: number, force: boolean) => Promise<UndoRefusal>; onChoose: (option: string) => void;
   onEdit: (entry: UserEntry) => void;
   /** Opens a file sent with a message to look at. */
@@ -878,6 +889,8 @@ function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onE
         }
         // Kept from an earlier version only (a 3D model generated from a picture): none is made or shown any more.
         if (entry.kind === 'model') return null;
+        if (entry.kind === 'report') return <ReportCard key={entry.id} report={entry.report} />;
+        if (entry.kind === 'processes') return <ProcessReviewCard key={entry.id} review={entry.review} from={entry.from} approved={entry.approved} passed={passedBy(thread, entry.id)} busy={busy} onApprove={chosen => onApprove(entry.id, chosen)} />;
         if (entry.kind === 'say') return <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
         if (entry.kind === 'question') return <QuestionCard key={entry.id} entry={entry} onAnswer={given => onAnswer(entry.id, given)} />;
         if (entry.kind === 'plan') {

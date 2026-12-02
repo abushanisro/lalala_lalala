@@ -1,4 +1,4 @@
-import { catalogGapSummary, machiningCatalogCompatibility } from '../../../../../../modules/bom-items/costing/machining/operation/catalog-compatibility';
+import { catalogGapSummary, machiningCatalogCompatibility, workTheMachineCanMake } from '../../../../../../modules/bom-items/costing/machining/operation/catalog-compatibility';
 import { resolveCanonicalOperation } from '../../../../../../modules/bom-items/costing/machining/process/canonical-operation';
 import { readMachiningMemoryCsv } from '../real-reference-tables';
 
@@ -109,5 +109,75 @@ describe('machiningCatalogCompatibility: what a machine can make, read from the 
   it('gives no verdict without a catalog or without a feature that states its operation', () => {
     expect(machiningCatalogCompatibility(PART, null, '3 Axis Mill')).toBeNull();
     expect(machiningCatalogCompatibility([{ feature_type: 'Edge' }], CATALOG, '3 Axis Mill')).toBeNull();
+  });
+});
+
+// Manual routing may choose a machine the catalog rules out: its route is priced on what it can make.
+describe('workTheMachineCanMake: the part\'s work without what a machine has no operation for', () => {
+  const verdict = (process: string) => {
+    const v = machiningCatalogCompatibility(PART, CATALOG, process);
+    if (!v) throw new Error(`no verdict for ${process}`);
+    return v;
+  };
+  const lathe = verdict('2 Axis Lathe');
+  const unmade = new Set(lathe.incompatibilities.flatMap((i) => i.featureIds));
+  const op = (name: string, feature?: { id: string; type: string; count?: number }) =>
+    ({ name, timeSec: 10, ...(feature ? { featureIds: [feature.id], cadFeatureType: feature.type, count: feature.count ?? 1 } : {}) });
+  const HOLES = { id: 'SimpleHole-5', type: 'SimpleHole', count: 5 };
+  const OPERATIONS = [
+    op('Facing'), op('Bulk Milling'), op('Rough Milling', { id: 'PocketV2-16', type: 'PocketV2' }), op('Rounding', { id: 'Edge-32', type: 'Edge' }),
+    op('Center Drilling', HOLES), op('Drilling', HOLES), op('Chamfering', HOLES), op('Tapping', { id: 'SimpleHole-8', type: 'SimpleHole' }),
+  ];
+  const THREADS = [{ size: 'M6', count: 8, occurrences: Array(8).fill({ featureId: 'SimpleHole-8' }) as { featureId: string }[] }];
+
+  it('the catalog gives a 2 axis lathe the holes of this part, and not its pockets or rounded edges', () => {
+    expect(unmade.has('PocketV2-16')).toBe(true);
+    expect(unmade.has('Edge-32')).toBe(true);
+    expect(unmade.has('SimpleHole-5')).toBe(false);
+    expect(unmade.has('SimpleHole-8')).toBe(false);
+  });
+
+  it('a 2 axis lathe drills and taps the holes: the milling of the stock, of the ruled-out features and the hole chamfers are left out', () => {
+    const made = workTheMachineCanMake(lathe, CATALOG, '2 Axis Lathe', OPERATIONS, THREADS);
+    expect(made.operations?.map((o) => o.name)).toEqual(['Center Drilling', 'Drilling', 'Tapping']);
+    expect(made.threads).toEqual(THREADS);
+    // The pockets and edges are named by the verdict; these are the operations left out beyond it.
+    expect(made.leftOut).toEqual(['Facing', 'Bulk Milling', 'Chamfering (SimpleHole) x 5']);
+  });
+
+  it('a 3 axis lathe mills with live tools: it keeps the facing and the bulk milling its catalog gives it', () => {
+    const lathe3 = verdict('3 Axis Lathe');
+    const made = workTheMachineCanMake(lathe3, CATALOG, '3 Axis Lathe', OPERATIONS, THREADS);
+    expect(made.operations?.map((o) => o.name)).toEqual(expect.arrayContaining(['Facing', 'Bulk Milling', 'Drilling']));
+    expect(made.leftOut).not.toContain('Bulk Milling');
+  });
+
+  it('a machine that makes every feature keeps every operation and thread', () => {
+    const mill = verdict('3 Axis Mill');
+    const made = workTheMachineCanMake(mill, CATALOG, '3 Axis Mill', OPERATIONS, THREADS);
+    expect(made).toEqual({ operations: OPERATIONS, threads: THREADS, leftOut: [] });
+  });
+
+  it('keeps an operation whose name the catalog gives no machine: it is not a catalog operation', () => {
+    const made = workTheMachineCanMake(lathe, CATALOG, '2 Axis Lathe', [op('Perimeter Milling with Drop-off'), op('Not In Any Catalog')], []);
+    expect(made.operations?.map((o) => o.name)).toContain('Not In Any Catalog');
+  });
+
+  it('a thread group loses the holes of the features ruled out, and goes when none is left', () => {
+    const ruledOut = { incompatibilities: [{ featureIds: ['hole-a'] }] } as unknown as Parameters<typeof workTheMachineCanMake>[0];
+    const threads = [
+      { size: 'M6', count: 3, occurrences: [{ featureId: 'hole-a' }, { featureId: 'hole-b' }, { featureId: 'hole-b' }] },
+      { size: 'M8', count: 1, occurrences: [{ featureId: 'hole-a' }] },
+      { size: 'M10', count: 2 }, // stated by the drawing alone: no feature to be ruled out by
+    ];
+    expect(workTheMachineCanMake(ruledOut, CATALOG, '2 Axis Lathe', undefined, threads)).toEqual({
+      operations: undefined, leftOut: [],
+      threads: [{ size: 'M6', count: 2, occurrences: [{ featureId: 'hole-b' }, { featureId: 'hole-b' }] }, { size: 'M10', count: 2 }],
+    });
+  });
+
+  it('a machine with no Tapping in its catalog taps nothing, and says so', () => {
+    const made = workTheMachineCanMake({ incompatibilities: [] }, ['X:Drilling//SimpleHole', 'Y:Tapping//SimpleHole'], 'X', [], THREADS);
+    expect(made).toEqual({ operations: [], threads: [], leftOut: ['Tapping x 8'] });
   });
 });

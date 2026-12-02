@@ -1,5 +1,5 @@
-import { BadRequestException, Body, Controller, HttpCode, Post, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { BadRequestException, Body, Controller, HttpCode, Post, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
 
@@ -9,11 +9,13 @@ import { IntakeAnswersService, type IntakeAnswer } from './intake-answers.servic
 import { IntakeBriefsService, type IntakeBriefResult } from './intake-briefs.service';
 import { IntakePicksService, type IntakePicks } from './intake-picks.service';
 import { IntakePlansService } from './intake-plans.service';
+import { IntakeProcessOptionsService, type IntakeProcessOptions } from './intake-process-options.service';
 import { IntakeTitlesService, type IntakeTitle } from './intake-titles.service';
 import { SpentOn } from '../../common/ai/ai-subject.decorator';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
+import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 import { SpendsAi } from '../../common/throttling/throttlers';
@@ -54,6 +56,9 @@ export class DrawingReadingsController {
   }
 }
 
+/** The most files one question may carry (a zip counts as one). */
+const MAX_ASK_FILES = 25;
+
 /**
  * "Ask" on the intake page: one question, about the attached drawing or picture when there is one, answered in words. An answer is
  * made, not stored, and nothing is created from it. It spends the caller's AI budget (429 when used up, 503 when AI is off).
@@ -70,17 +75,49 @@ export class IntakeAnswersController {
   @HttpCode(200) // an answer, given in full: nothing is created
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Answer one question about a drawing or a picture of a part (optional file: PNG, JPEG, WebP, GIF or PDF). No cost figures; nothing is created.' })
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_DRAWING_BYTES } }))
+  @ApiOperation({ summary: 'Answer one question about what is attached: drawings or pictures (PNG, JPEG, WebP, GIF, PDF), STEP or Parasolid files, or a zip of them. No cost figures; nothing is created.' })
+  @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
   ask(
-    @UploadedFile() file: Express.Multer.File | undefined,
+    @UploadedFiles() files: Express.Multer.File[] | undefined,
     @Body() body: { question?: unknown; picked?: unknown },
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
     @SpentOn() spentOn: AiSubject,
   ): Promise<IntakeAnswer> {
-    return this.answers.ask(body.question, file, { userId: user.id, organizationId, accessToken: token, spentOn }, body.picked);
+    return this.answers.ask(body.question, files ?? [], { userId: user.id, organizationId, accessToken: token, spentOn }, body.picked);
+  }
+}
+
+/**
+ * The processes the parts that were sent could be made by, for the review the intake page shows before it costs anything: the
+ * drawings and the 3D models are read, the web is searched where a part's kind is not plain, and each part is given up to four
+ * processes, the recommended one first; one this installation does not cost is marked. Suggested, not stored: the person approves,
+ * and nothing is created here. It spends the caller's AI budget (429 when used up, 503 when AI is off).
+ */
+@ApiTags('Drawing readings')
+@ApiBearerAuth()
+@OrgRole('member')
+@UseGuards(OrganizationContextGuard)
+@Controller({ path: 'intake-process-options', version: '1' })
+export class IntakeProcessOptionsController {
+  constructor(private readonly options: IntakeProcessOptionsService) {}
+
+  @Post()
+  @HttpCode(200) // a suggestion, given in full: nothing is created
+  @SpendsAi()
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`). No cost figures; nothing is created.' })
+  @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
+  suggest(
+    @UploadedFiles() files: Express.Multer.File[] | undefined,
+    @Body() body: { note?: unknown; known?: unknown },
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
+  ): Promise<IntakeProcessOptions> {
+    return this.options.suggest(body.note, body.known, files ?? [], { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 }
 

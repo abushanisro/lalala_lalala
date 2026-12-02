@@ -8496,6 +8496,54 @@
         ],
         "type": "object"
       },
+      "SetQuoteRatesDto": {
+        "properties": {
+          "materialOverheadPct": {
+            "description": "Percent of the material cost",
+            "example": 2,
+            "type": "number"
+          },
+          "packingPct": {
+            "description": "Percent of the part cost",
+            "example": 3,
+            "type": "number"
+          },
+          "processOverheadPct": {
+            "description": "Percent of the process cost",
+            "example": 3,
+            "type": "number"
+          },
+          "profitPct": {
+            "description": "Percent of the part cost",
+            "example": 10,
+            "type": "number"
+          },
+          "reason": {
+            "example": "FY2027 rates approved by finance",
+            "type": "string"
+          },
+          "rejectionPct": {
+            "description": "Percent of the part cost",
+            "example": 2,
+            "type": "number"
+          },
+          "sgaPct": {
+            "description": "Percent of the part cost",
+            "example": 10,
+            "type": "number"
+          }
+        },
+        "required": [
+          "materialOverheadPct",
+          "processOverheadPct",
+          "rejectionPct",
+          "sgaPct",
+          "profitPct",
+          "packingPct",
+          "reason"
+        ],
+        "type": "object"
+      },
       "SetSandVariableOverrideDto": {
         "properties": {
           "reason": {
@@ -12815,7 +12863,7 @@
             "description": "The Health Check is not successful\n\nA dependency is not ready"
           }
         },
-        "summary": "Readiness (database and engines)",
+        "summary": "Readiness (database, file store and engines)",
         "tags": [
           "Health"
         ]
@@ -18709,7 +18757,7 @@
             "bearer": []
           }
         ],
-        "summary": "Answer one question about a drawing or a picture of a part (optional file: PNG, JPEG, WebP, GIF or PDF). No cost figures; nothing is created.",
+        "summary": "Answer one question about what is attached: drawings or pictures (PNG, JPEG, WebP, GIF, PDF), STEP or Parasolid files, or a zip of them. No cost figures; nothing is created.",
         "tags": [
           "Drawing readings"
         ]
@@ -18920,6 +18968,26 @@
           }
         ],
         "summary": "One turn of the intake planner: lookups and web research, then a question with reasoned answers or a written plan (event stream). `state` is the JSON state of the plan; `file` the drawing or picture, when there is one.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/intake-process-options": {
+      "post": {
+        "operationId": "IntakeProcessOptionsController_suggest_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`). No cost figures; nothing is created.",
         "tags": [
           "Drawing readings"
         ]
@@ -25059,6 +25127,92 @@
         "summary": "Reset inspection status (undo approve/reject)",
         "tags": [
           "Quality Control"
+        ]
+      }
+    },
+    "/api/v1/quote-rates": {
+      "get": {
+        "operationId": "QuoteRatesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's organization's effective ex-works quote rates: every factory, or the one named by `location`",
+        "tags": [
+          "quote-rates"
+        ]
+      }
+    },
+    "/api/v1/quote-rates/{location}": {
+      "delete": {
+        "operationId": "QuoteRatesController_clear_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "location",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Return one factory to the default ex-works quote rates for the caller's organization",
+        "tags": [
+          "quote-rates"
+        ]
+      },
+      "put": {
+        "operationId": "QuoteRatesController_set_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "location",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetQuoteRatesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the caller's organization's own ex-works quote rates for one factory; the replaced rates are kept as history",
+        "tags": [
+          "quote-rates"
         ]
       }
     },

@@ -23,6 +23,11 @@ export interface ScenarioApplicationResult {
   tooling: { action: 'kept' | 'replaced' | 'none'; items: string[] };
   route: { mode: string; routeId: string | null; routeLabel: string; created: number; operations: string[] };
   machineOverrides: { saved: number; failed: { processKey: string; message: string }[] };
+  /**
+   * The part's ex-works quote after this apply, in USD as the cost is stored: the applied cost plus what the scenario's factory adds to it at its
+   * quote rates. Null when that factory has no quote rates on file.
+   */
+  quote: { location: string; source: 'organization' | 'default'; partCost: number; additions: number; total: number } | null;
   warnings: string[];
 }
 
@@ -48,6 +53,7 @@ export function useApplyScenario(bomItemId: string | undefined) {
         ['raw-material-costs'],
         ['tooling-costs'],
         ['bom-item-cost'],
+        ['quote-rates'],
         analysisStatusKey(bomItemId),
       ]) void queryClient.invalidateQueries({ queryKey: key });
     },
