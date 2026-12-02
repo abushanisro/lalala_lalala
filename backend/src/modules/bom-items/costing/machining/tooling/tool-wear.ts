@@ -1,4 +1,4 @@
-import { findToolPrice, oneToolLife, toolPriceKey, toolPriceRegion, TOOL_PRICE_TABLE, type ToolPriceRow } from './tool-price';
+import { findToolPrice, largestPricedSize, oneToolLife, toolPriceKey, toolPriceRegion, TOOL_PRICE_TABLE, type ToolPriceRow } from './tool-price';
 import { matchToolRow, type ToolRowMatch } from './tool-row-match';
 import { seriesMultiplier, toolDeclaration, toolHolder, type ToolDeclaration, type ToolHolderRow, type ToolSeriesMultiplier } from './tool-selection';
 import { NO_CUTTING_TOOL, NO_TOOL_DATA, TOOL_WEAR_OPERATIONS } from './tool-wear-operations';
@@ -169,7 +169,18 @@ export function toolWearOf(job: ToolWearJob, ctx: ToolWearContext): MachiningToo
   const wantSeries = job.tool?.toolSeries ?? op.toolSeries;
   const scope: Record<string, number> = { ...(job.run.inputs ?? {}), ...job.run.outputs };
   const size = op.sizeField ? scope[op.sizeField] : null;
-  const diameterMm = finite(size) ? size : null;
+  const region = toolPriceRegion(ctx.location);
+  const notes: string[] = [];
+  let diameterMm = finite(size) ? size : null;
+  // A tool that only starts a hole is never as wide as a large hole: past the largest one on file, that one starts it.
+  if (op.largestStartsWider && diameterMm != null && toolType) {
+    const sized = { toolType, toolSeries: op.toolSeries, construction: op.construction ?? null };
+    const largest = largestPricedSize(ctx.reference.prices, { ...sized, region }) ?? largestPricedSize(ctx.reference.prices, { ...sized, region: 'USA' });
+    if (largest != null && diameterMm > largest) {
+      notes.push(`The Ø${diameterMm} mm hole is started with the largest ${toolType} on file (Ø${largest} mm).`);
+      diameterMm = largest;
+    }
+  }
   const tool = { toolType, toolSeries: wantSeries, construction: op.construction ?? null, diameterMm };
   if (!toolType) return empty(job, { ...tool, notCosted: `Not costed: ${job.operation} does not say which tool it is cut with.` });
   if (op.sizeField && diameterMm == null) return empty(job, { ...tool, notCosted: `Not costed: ${job.operation} has no ${op.sizeField} to choose the ${toolType} by.` });
@@ -187,11 +198,9 @@ export function toolWearOf(job: ToolWearJob, ctx: ToolWearContext): MachiningToo
   const toolSeries = wantSeries ?? own.row?.toolSeries ?? null;
   const construction = op.construction ?? own.row?.construction ?? null;
 
-  const region = toolPriceRegion(ctx.location);
   const priceWant = { toolType, toolSeries: op.toolSeries, construction: op.construction ?? null, diameterMm };
   const regional = region === 'USA' ? null : findToolPrice(ctx.reference.prices, { ...priceWant, region });
   const usa = findToolPrice(ctx.reference.prices, { ...priceWant, region: 'USA' });
-  const notes: string[] = [];
 
   let life: CalcSeed | null = null;
   if (refLife != null && own.row) life = rowSeed(refLife, own.note, own.row.table, own.row.key, own.row.lifeColumn ?? 'tool_life_min');

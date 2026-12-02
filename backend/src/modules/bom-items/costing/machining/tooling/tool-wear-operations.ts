@@ -28,6 +28,11 @@ export interface ToolWearOperation {
    * with one cutting insert and for a solid tool.
    */
   insertsField?: string;
+  /**
+   * The size field is the hole's, not the tool's, and a hole wider than the largest such tool on file is started with that largest one
+   * (a centre drill only starts the hole: it is never as wide as a large hole). The tool is then the largest listed, and the result says so.
+   */
+  largestStartsWider?: boolean;
   /** Minutes in cut, over the timing calculator's fields. */
   cutMinutes: string;
   /** The Tool Wear calculator the wear is computed by (one per tool family, so a part's own value for one tool is that tool's alone). */
@@ -51,7 +56,7 @@ export const TOOL_WEAR_OPERATIONS: Readonly<Record<string, ToolWearOperation>> =
   'Machining - Drill Press': { ...HSS_DRILL, sizeField: 'Hole Diameter', cutMinutes: '{Holes} * {Hole Depth} / ({Feed} * {Spindle Speed})' },
   'Machining - Step Drilling': { ...HSS_DRILL, sizeField: 'Step Diameter', cutMinutes: '{Holes} * {Step Depth} / ({Feed} * {Spindle Speed})' },
   'Machining - Center Drilling': {
-    toolType: 'Center Drill', toolSeries: 'Center Drill, High Speed Steel', construction: 'Solid', table: null, sizeField: 'Hole Diameter',
+    toolType: 'Center Drill', toolSeries: 'Center Drill, High Speed Steel', construction: 'Solid', table: null, sizeField: 'Hole Diameter', largestStartsWider: true,
     cutMinutes: '{Holes} * {Spot Depth} / ({Feed} * {Spindle Speed})', wearCalculator: wear('Center Drill'),
   },
   'Machining - Countersinking': {

@@ -67,6 +67,15 @@ export function findToolPrice(rows: readonly ToolPriceRow[], want: ToolPriceWant
   return own.find((r) => !(r.DiameterMinMm === 0 && r.DiameterMaxMm === 0) && size >= r.DiameterMinMm && size <= r.DiameterMaxMm) ?? anySize ?? null;
 }
 
+/** The largest size a tool is priced at in a region (the top of its widest band); null when it has no sized row there. */
+export function largestPricedSize(rows: readonly ToolPriceRow[], want: Omit<ToolPriceWant, 'diameterMm'>): number | null {
+  const tops = rows.filter((r) => r.Region === want.region && r.ToolType === want.toolType
+    && (want.toolSeries == null || r.ToolSeries === want.toolSeries)
+    && (want.construction == null || r.Construction === want.construction)
+    && !(r.DiameterMinMm === 0 && r.DiameterMaxMm === 0)).map((r) => r.DiameterMaxMm);
+  return tops.length > 0 ? Math.max(...tops) : null;
+}
+
 /** The row as the lookup-table viewer finds it. */
 export function toolPriceKey(row: ToolPriceRow): Record<string, string | number> {
   return { Region: row.Region, ToolType: row.ToolType, ToolSeries: row.ToolSeries, Construction: row.Construction, DiameterMinMm: row.DiameterMinMm, DiameterMaxMm: row.DiameterMaxMm };

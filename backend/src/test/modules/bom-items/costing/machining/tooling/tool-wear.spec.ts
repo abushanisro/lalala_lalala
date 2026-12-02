@@ -150,6 +150,23 @@ describe('tool wear of one operation', () => {
     expect(turning.calculationTrace.find((step) => step.fieldName === 'Inserts in Cut')?.value).toBe(1);
   });
 
+  it('centre drilling: a hole wider than the largest centre drill is started with that one', () => {
+    const spot = (holeMm: number) => must(toolWearOf(
+      { calculator: 'Machining - Center Drilling', operation: 'Center Drilling', run: timed('Center Drilling', { 'Hole Diameter': holeMm, 'Spot Depth': 3, Holes: 2, 'Speed Min': 20, 'Speed Max': 30, Feed: 0.1, 'Max Spindle Speed': 6000 }) },
+      context('mild_steel'),
+    ));
+    // a 6 mm hole: the centre drill of its own size band
+    expect(spot(6)).toMatchObject({ diameterMm: 6, toolLifeMin: 45, toolLifeCostUsd: 12.1, notes: [] });
+    // a 38 mm hole: no centre drill is that wide; the largest on file (#5, 11.1125 mm body) starts it
+    const wide = spot(38);
+    expect(wide).toMatchObject({ diameterMm: 11.1125, toolLifeMin: 45, toolLifeCostUsd: 12.2 });
+    expect(wide.notCosted).toBeUndefined();
+    expect(wide.notes).toEqual(['The Ø38 mm hole is started with the largest Center Drill on file (Ø11.1125 mm).']);
+    // a drill is as wide as its hole: one wider than every drill on file has no price
+    const drill = must(toolWearOf({ calculator: 'Machining - Drilling', operation: 'Drilling', run: timed('Drilling', { ...DRILLING, 'Hole Diameter': 60 }) }, context('mild_steel')));
+    expect(drill.notCosted).toMatch(/no cost of one tool life/);
+  });
+
   it('India reads its own price row first, and says so when it reads the USA figure', () => {
     const india = context('mild_steel', { location: 'India', inrToUsd: 0.012 });
     const turning = must(toolWearOf({ calculator: 'Machining - Rough Turning', operation: 'Rough Turning', run: timed('Rough Turning', ROUGH_TURNING) }, india));
