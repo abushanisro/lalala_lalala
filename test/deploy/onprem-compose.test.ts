@@ -111,3 +111,43 @@ describe('the file store on a customer server', () => {
     expect(caddyfile).not.toMatch(/Access-Control-Allow-Origin \*/)
   })
 })
+
+// A customer's server serves one organization (SINGLE_ORGANIZATION_ID: nobody creates another, only its members sign in) and its AI
+// spend has a monthly limit. Neither may be forgotten, so the stack refuses to start without them. The organization and its people are
+// made by infra/onprem/people.sh (proven on a real Postgres by infra/onprem/people.test.sh, run in CI).
+describe('one organization and a capped AI spend on a customer server', () => {
+  const required = (name: string) => new RegExp(`^\\$\\{${name}:\\?[^}]+\\}$`)
+  const template = read('env/onprem.env.example')
+  const value = (name: string): string | undefined => new RegExp(`^${name}=(.*)$`, 'm').exec(template)?.[1]
+
+  it('the stack does not start without the organization it serves, nor without an AI budget', () => {
+    expect(onprem.backend?.environment?.SINGLE_ORGANIZATION_ID).toMatch(required('SINGLE_ORGANIZATION_ID'))
+    expect(onprem.backend?.environment?.AI_MONTHLY_BUDGET_USD).toMatch(required('AI_MONTHLY_BUDGET_USD'))
+  })
+
+  it('the hosted stack requires neither: it serves many organizations', () => {
+    expect(prod.backend?.environment?.SINGLE_ORGANIZATION_ID).toBeUndefined()
+    expect(prod.backend?.environment?.AI_MONTHLY_BUDGET_USD).toBe('${AI_MONTHLY_BUDGET_USD:-}')
+  })
+
+  it('the template leaves the organization to be filled in and starts with a budget above zero', () => {
+    expect(value('SINGLE_ORGANIZATION_ID')).toBe('')
+    expect(Number(value('AI_MONTHLY_BUDGET_USD'))).toBeGreaterThan(0)
+  })
+
+  it('the people script is there, is run by CI against a real database, and the runbook uses it', () => {
+    expect(fs.statSync(path.resolve(process.cwd(), 'infra/onprem/people.sh')).mode & 0o111).not.toBe(0)
+    expect(read('.github/workflows/ci.yml')).toContain('bash infra/onprem/people.test.sh')
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('infra/onprem/people.sh create-organization')
+    expect(runbook).toContain('infra/onprem/people.sh add')
+    // the app cannot create the organization on such a server, so the runbook must not send anyone there to do it
+    expect(runbook).not.toMatch(/create their organization/)
+  })
+
+  it('the people script needs no env file and no secret: it finds the database container by its compose labels', () => {
+    const script = read('infra/onprem/people.sh')
+    expect(script).toContain('label=com.docker.compose.service=postgres')
+    expect(script).not.toMatch(/--env-file|PASSWORD|SECRET/)
+  })
+})

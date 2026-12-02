@@ -68,6 +68,11 @@ services:
   backend:
     environment:
       NODE_EXTRA_CA_CERTS: /run/secrets/tls_ca
+      # This server serves one organization: nobody can create another or delete it, and only its active members sign in. The stack
+      # does not start without its id (infra/onprem/people.sh create-organization prints the line).
+      SINGLE_ORGANIZATION_ID: ${SINGLE_ORGANIZATION_ID:?set SINGLE_ORGANIZATION_ID (printed by infra/onprem/people.sh create-organization) in the env file}
+      # What this server may spend on AI in a month, in US dollars. Required here, so the spend always has a limit.
+      AI_MONTHLY_BUDGET_USD: ${AI_MONTHLY_BUDGET_USD:?set AI_MONTHLY_BUDGET_USD (the monthly AI budget in US dollars, e.g. 20) in the env file}
     secrets: [tls_ca]
 
   frontend:

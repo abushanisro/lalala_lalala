@@ -5,7 +5,7 @@ no Cloudflare tunnel, one TLS reverse proxy (Caddy) in front of the app and of t
 
 ## What the customer provides
 - A Linux server: 4 CPU, 12 GB RAM, 100 GB disk, Docker with Compose v2. Inbound 443 (and 80, which only redirects) from their network.
-- Outbound HTTPS to Auth0 (sign-in) and nothing else the app needs at run time. Anthropic is only for AI features: leave `ANTHROPIC_API_KEY` blank to keep them off.
+- Outbound HTTPS to Auth0 (sign-in), and to `api.anthropic.com` for the AI features. AI spend is capped by `AI_MONTHLY_BUDGET_USD` (required); with `ANTHROPIC_API_KEY` left blank the AI features answer "unavailable" and nothing is sent out.
 - Two host names: the app (`SITE_ADDRESS`) and the file store (`FILES_ADDRESS`, where browsers fetch models and drawings from).
   One certificate naming both, in one folder (`TLS_CERT_DIR`): `fullchain.pem`, `privkey.pem`, and `ca.pem` (the authority that issued it;
   the backend and the frontend fetch files over HTTPS too and must trust it). From their own CA or a public one. Workstations must
@@ -18,15 +18,25 @@ no Cloudflare tunnel, one TLS reverse proxy (Caddy) in front of the app and of t
 2. Auth0 (the production tenant): an application with callback `https://<SITE_ADDRESS>/auth/callback` and logout `https://<SITE_ADDRESS>`;
    sign-ups off. Create the customer's user in the Auth0 dashboard and set the password there. Never write it in a file, ticket or chat;
    require a change at first login. The database connection must be named in `AUTH0_TRUSTED_CONNECTIONS`.
-3. Start the data tier, then load the schema and reference data: `docs/SELF-HOSTED.md` (baseline load, `authenticator` password).
-4. Start everything:
+3. Start the data tier alone, then load the schema and reference data: `docs/SELF-HOSTED.md` (baseline load, `authenticator` password).
+   `docker compose -p emithran-onprem -f docker-compose.prod.yml -f docker-compose.data.yml --env-file env/onprem.env up -d postgres storage`
+   (without `docker-compose.onprem.yml`: the full stack does not start until step 4 has given it its organization).
+4. Make the organization and its people. This server serves one organization: nobody can create one in the app, and only its
+   active members can sign in, so both are made here.
+   `infra/onprem/people.sh create-organization "<organization name>" <owner email>` prints `SINGLE_ORGANIZATION_ID=...`: put that
+   line in `env/onprem.env`. Then one line per person: `infra/onprem/people.sh add <email> [admin|member|viewer]`.
+   Each person signs in with the Auth0 account of the same email address (step 2).
+   A database delivered with its organization already in it: `infra/onprem/people.sh list` prints the id for that line, and the
+   first `people.sh add` sets the rule that no second organization can exist.
+5. Set `AI_MONTHLY_BUDGET_USD` in `env/onprem.env` (required), then start everything:
    `docker compose -p emithran-onprem -f docker-compose.prod.yml -f docker-compose.data.yml -f docker-compose.onprem.yml --env-file env/onprem.env up -d --build`
-5. Invite the customer's account (it must be allow-listed before it can sign in):
-   `PG_CONTAINER=<postgres container> ENV_FILE=env/onprem.env infra/oracle/authorize-user.sh <email>`
-   Then they sign in once and create their organization.
+6. `infra/onprem/people.sh list` shows everyone, their role, and who has signed in.
+
+Later: `people.sh add` for a new person or another role, `people.sh remove <email>` when someone leaves (their work stays; access ends
+within `AUTH_DECISION_CACHE_SECONDS`). The owner can also remove a member in Settings, which ends that person's access the same way.
 
 `DISABLED_MODULES` and `PROCESS_GROUPS` are read at image build time (the browser bundle) and at backend boot. Change them, then re-run
-step 4 with `--build`.
+step 5 with `--build`.
 
 ## Check it (before handing over)
 - `scripts/smoke.sh https://<SITE_ADDRESS>`: health, login redirect, home page, security headers, auth wall.
@@ -34,6 +44,7 @@ step 4 with `--build`.
 - HR Rates and Process list only the Machining and Forging groups.
 - Create a project and a BOM, cost a machined part and a forged part.
 - Sign in from a second browser with email and password.
+- Sign in with an Auth0 account that `people.sh list` does not show: refused ("not invited"). Settings > Organization shows no "New organization", "Invite member" or "Delete organization".
 - `curl -I http://<SITE_ADDRESS>` redirects to https; `nmap` from outside shows only 80 and 443.
 - Open a part with a 3D model: the model shows. In the browser's network tab the file comes from `https://<FILES_ADDRESS>/...` with status 200.
 - `curl -I https://<FILES_ADDRESS>/` answers 403 (the store refuses a request that is not signed), not a certificate error.
@@ -41,7 +52,7 @@ step 4 with `--build`.
 ## Run it
 - **Rate limits:** the app's own limits apply (100 requests a minute per caller and route, 3000 per organization, 20 AI calls a minute). The proxy adds no limit of its own; Auth0 throttles repeated wrong passwords itself.
 - **Backups:** nightly `pg_dump` of `pgdata` (`backend/scripts/baseline-dump.sh`) and a snapshot of `storage-data`; test one restore before go-live.
-- **Update:** pull the next release tag, re-run step 4 with `--build`, run the smoke check. Roll back by checking out the previous tag and repeating it.
+- **Update:** pull the next release tag, re-run step 5 with `--build`, run the smoke check. Roll back by checking out the previous tag and repeating it.
 - **Logs:** `docker compose ... logs -f backend`; every container keeps 3 x 10 MB.
 - **Failure:** every service restarts on its own. `GET /api/health/ready` answers 503 when a dependency is down, and the backend refuses requests (503, not a sign-out) if it cannot check the session.
 - **Rotate secrets:** `docs/runbooks/rotate-secrets.md`. Rotate the customer's first password after handover.
