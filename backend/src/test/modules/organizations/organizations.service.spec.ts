@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { OrganizationsService } from '../../../modules/organizations/organizations.service';
 import { DatabaseService } from '../../../common/database/database.service';
 import { UserDirectory } from '../../../common/database/user-directory';
+import { CreateOrganizationDto, UpdateOrganizationDto, WorkspaceDto } from '../../../modules/organizations/dto/organization.dto';
 import { FakePostgrest } from '../../support/fake-postgrest';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -120,5 +121,49 @@ describe('OrganizationsService', () => {
     db.reply('GET', '/workspaces', [{ id: 'w1' }]);
     await service.workspaces(ORG, TOKEN);
     expect(calls('GET', '/workspaces')[0]?.query.get('order')).toBe('is_default.desc,created_at.asc');
+  });
+
+  it('deletes an organization where any number may exist (the default)', async () => {
+    db.reply('DELETE', '/organizations', [{ id: ORG }]);
+    await service.remove(ORG, TOKEN);
+    expect(calls('DELETE', '/organizations')[0]?.query.get('id')).toBe(`eq.${ORG}`);
+  });
+
+  describe('on an installation for one customer (SINGLE_ORGANIZATION_ID)', () => {
+    const dto = <T extends object>(type: new () => T, fields: Partial<T>): T => Object.assign(new type(), fields);
+    let pinned: OrganizationsService;
+
+    beforeEach(() => {
+      process.env.SINGLE_ORGANIZATION_ID = ORG;
+      const database = new DatabaseService(new ConfigService({ POSTGREST_URL: db.url, DB_JWT_SECRET: 'x'.repeat(32) }));
+      pinned = new OrganizationsService(database, new UserDirectory(database));
+    });
+
+    afterEach(() => {
+      delete process.env.SINGLE_ORGANIZATION_ID;
+    });
+
+    it('refuses to create an organization, before anything is written', async () => {
+      await expect(pinned.create(USER, dto(CreateOrganizationDto, { name: 'Second' }), TOKEN)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(db.seen).toHaveLength(0);
+    });
+
+    it('refuses to delete an organization, the given one included, before anything is asked of the database', async () => {
+      await expect(pinned.remove(ORG, TOKEN)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(pinned.remove('44444444-4444-4444-8444-444444444444', TOKEN)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(db.seen).toHaveLength(0);
+    });
+
+    it('still reads and updates the organization, and manages its members and workspaces', async () => {
+      db.reply('GET', '/organizations', [{ id: ORG, name: 'Acme', owner_id: USER }])
+        .reply('PATCH', '/organizations', [{ id: ORG, city: 'Pune' }])
+        .reply('POST', '/rpc/remove_organization_member', null)
+        .reply('POST', '/workspaces', [{ id: 'w2', organization_id: ORG }]);
+
+      expect(await pinned.mine(USER, TOKEN)).toMatchObject({ id: ORG });
+      expect(await pinned.update(ORG, dto(UpdateOrganizationDto, { city: 'Pune' }), TOKEN)).toMatchObject({ city: 'Pune' });
+      await pinned.removeMember(ORG, 'm2', TOKEN);
+      expect(await pinned.createWorkspace(ORG, USER, dto(WorkspaceDto, { name: 'Line 2' }), TOKEN)).toMatchObject({ id: 'w2' });
+    });
   });
 });

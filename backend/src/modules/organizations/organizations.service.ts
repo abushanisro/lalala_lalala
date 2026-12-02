@@ -3,6 +3,7 @@ import type { PostgrestError } from '@supabase/postgrest-js';
 
 import { DatabaseService } from '../../common/database/database.service';
 import { UserDirectory } from '../../common/database/user-directory';
+import { singleOrganizationId } from '../../common/installation/single-organization';
 
 import type { CreateOrganizationDto, InviteMemberDto, UpdateOrganizationDto, WorkspaceDto } from './dto/organization.dto';
 
@@ -60,6 +61,9 @@ function exactlyOne<T>(rows: T[] | null, what: string): T {
  */
 @Injectable()
 export class OrganizationsService {
+  /** Set on an installation for one customer: there the organization is given, so none can be created and it cannot be deleted. */
+  private readonly onlyOrganization = singleOrganizationId();
+
   constructor(
     private readonly database: DatabaseService,
     private readonly directory: UserDirectory,
@@ -81,6 +85,7 @@ export class OrganizationsService {
    * error and the owner can still reach (and delete) an organization whose later steps failed; the Kysely port makes it atomic.
    */
   async create(userId: string, dto: CreateOrganizationDto, token: string): Promise<OrganizationRow> {
+    this.refuseOnSingleOrganization('create another');
     const client = this.database.getClient(token);
     const { data, error } = await client
       .from('organizations')
@@ -119,6 +124,7 @@ export class OrganizationsService {
   }
 
   async remove(id: string, token: string): Promise<void> {
+    this.refuseOnSingleOrganization('delete it');
     const { data, error } = await this.database.getClient(token).from('organizations').delete().eq('id', id).select('id');
     if (error) fail(error);
     exactlyOne(data, 'Organization');
@@ -211,6 +217,10 @@ export class OrganizationsService {
       .select('id');
     if (error) fail(error);
     exactlyOne(data, 'Workspace');
+  }
+
+  private refuseOnSingleOrganization(action: string): void {
+    if (this.onlyOrganization) throw new ForbiddenException(`This installation serves one organization: you cannot ${action}`);
   }
 
   private async displayNames(client: ReturnType<DatabaseService['getClient']>, userIds: string[]): Promise<Map<string, string>> {

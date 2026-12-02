@@ -73,4 +73,19 @@ describe('env.validation', () => {
     expect(validate(baseConfig({ ANTHROPIC_ADMIN_API_KEY: 'k', ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '20' }))).toMatchObject({ ANTHROPIC_ADMIN_API_KEY: 'k', ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: 20 });
     expect(() => validate(baseConfig({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: '-5' }))).toThrow(/ANTHROPIC_MONTHLY_SPEND_LIMIT_USD/);
   });
+
+  describe('SINGLE_ORGANIZATION_ID (an installation for one customer)', () => {
+    it('is off when unset or blank, and keeps a well-formed organization id', () => {
+      expect(validate(baseConfig()).SINGLE_ORGANIZATION_ID).toBeUndefined();
+      expect(() => validate(baseConfig({ SINGLE_ORGANIZATION_ID: '' }))).not.toThrow();
+      expect(validate(baseConfig({ SINGLE_ORGANIZATION_ID: '22222222-2222-4222-8222-222222222222' })).SINGLE_ORGANIZATION_ID).toBe(
+        '22222222-2222-4222-8222-222222222222',
+      );
+    });
+
+    it('refuses anything that is not an organization id, so a mistyped value stops the start instead of locking everyone out', () => {
+      expect(() => validate(baseConfig({ SINGLE_ORGANIZATION_ID: 'our-organization' }))).toThrow(/SINGLE_ORGANIZATION_ID/);
+      expect(() => validate(baseConfig({ SINGLE_ORGANIZATION_ID: '22222222-2222-4222-8222' }))).toThrow(/SINGLE_ORGANIZATION_ID/);
+    });
+  });
 });

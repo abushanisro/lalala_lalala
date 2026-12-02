@@ -4,6 +4,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { AccessService } from '../../common/authz/access.service';
 import { Authenticated } from '../../common/authz/authz-policy';
+import { singleOrganizationId } from '../../common/installation/single-organization';
 import type { OrgRoleName } from '../../common/authz/org-role';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -27,6 +28,8 @@ export interface Me {
   organizationRole: OrgRoleName | null;
   /** Whether the person is a platform administrator (platform_admins, migration 943). */
   platformAdmin: boolean;
+  /** True on an installation for one customer (SINGLE_ORGANIZATION_ID): the organization is given, so the app offers no way to create or delete one. */
+  singleOrganization: boolean;
 }
 
 @ApiTags('Auth')
@@ -71,6 +74,6 @@ export class AuthController {
       this.access.organizationRole(user.id, token),
       this.access.isPlatformAdmin(user.id, token),
     ]);
-    return { id: user.id, email: user.email, organizationRole, platformAdmin };
+    return { id: user.id, email: user.email, organizationRole, platformAdmin, singleOrganization: singleOrganizationId() !== null };
   }
 }
