@@ -152,6 +152,15 @@ class EnvironmentVariables {
   PROCESS_GROUPS?: string;
 
   /**
+   * How often one login may be refused in a minute (401 or 403) before further attempts with it are answered 429 without any
+   * verification or database work (common/guards/refused-sign-ins.ts). Default 30.
+   */
+  @IsInt()
+  @IsOptional()
+  @Min(1)
+  AUTH_REFUSED_LIMIT_PER_MINUTE?: number;
+
+  /**
    * The one organization an installation for a single customer serves (common/installation/single-organization.ts): no second
    * organization can be created, that one cannot be deleted, and only its active members can sign in. Unset or blank = any number.
    */

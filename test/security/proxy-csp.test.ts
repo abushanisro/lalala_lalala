@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -43,6 +46,47 @@ describe('production CSP', () => {
   it('announces no rate limit of its own: the made-up figures are gone, the real ones come from the API', async () => {
     const res = await proxy(new NextRequest('https://app.example.com/projects'));
     expect([...res.headers.keys()].filter((name) => name.toLowerCase().startsWith('x-ratelimit'))).toEqual([]);
+  });
+
+  const cspOf = async (path = '/projects') => (await proxy(new NextRequest(`https://app.example.com${path}`))).headers.get('content-security-policy') ?? '';
+  const directive = (csp: string, name: string) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
+  const outsideHosts = (csp: string) => [...csp.matchAll(/(?:https?|wss?):\/\/[^\s;]+/g)].map((m) => m[0]);
+
+  it('cannot be shown inside a frame by another site, in production and in development', async () => {
+    expect(directive(await cspOf(), 'frame-ancestors')).toBe("frame-ancestors 'self'");
+    vi.stubEnv('NODE_ENV', 'development');
+    expect(directive(await cspOf(), 'frame-ancestors')).toBe("frame-ancestors 'self'");
+  });
+
+  it('names no outside host but the file store: the pages talk to their own server and to nobody else', async () => {
+    vi.stubEnv('TRUSTED_STORAGE_HOSTS', 'files.example.com');
+    const csp = await cspOf();
+    expect(outsideHosts(csp)).toEqual(['https://files.example.com']);
+    expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://files.example.com");
+    // images and media may still come from any https address (a person's Auth0 picture, map tiles)
+    expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https:");
+  });
+
+  it('names no outside host at all where the file store has no host of its own', async () => {
+    vi.stubEnv('TRUSTED_STORAGE_HOSTS', '');
+    const csp = await cspOf();
+    expect(outsideHosts(csp)).toEqual([]);
+    expect(directive(csp, 'connect-src')).toBe("connect-src 'self'");
+  });
+
+  it('allows the Speed Insights script on a Vercel deployment only, where the layout renders it', async () => {
+    vi.stubEnv('TRUSTED_STORAGE_HOSTS', '');
+    expect(scriptSrc(await cspOf())).not.toContain('vercel');
+    vi.stubEnv('VERCEL', '1');
+    expect(outsideHosts(await cspOf())).toEqual(['https://va.vercel-scripts.com']);
+    const layout = fs.readFileSync(path.resolve(process.cwd(), 'app/layout.tsx'), 'utf8');
+    expect(layout).toContain("process.env.VERCEL === '1' && <SpeedInsights");
+  });
+
+  it('the layout asks the browser to connect to no outside host: the fonts are built into the app', () => {
+    const layout = fs.readFileSync(path.resolve(process.cwd(), 'app/layout.tsx'), 'utf8');
+    expect(layout).not.toMatch(/rel="(preconnect|dns-prefetch|preload)"/);
+    expect(layout).toContain("from 'next/font/google'");
   });
 
   it('uses a fresh nonce on every request', async () => {

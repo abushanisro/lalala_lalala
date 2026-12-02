@@ -159,10 +159,7 @@ export default async function RootLayout({
   const nonce = (await headers()).get('x-nonce') ?? undefined
   return (
     <html lang="en" suppressHydrationWarning className={`${inter.variable} ${sora.variable} ${jetbrainsMono.variable}`}>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-      </head>
+      {/* No preconnect to a font host: next/font builds the typefaces into the app, so no page fetches one at run time. */}
       <body className="antialiased font-sans">
         <script
           nonce={nonce}

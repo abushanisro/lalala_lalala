@@ -94,33 +94,39 @@ function contentSecurityPolicy(nonce: string): string {
   // object-src / frame-src / child-src must include 'self' blob: data: for Chrome's
   // built-in PDF plugin to work when the PDF is loaded through the proxy route.
   const fileStore = fileStoreSources(isProduction)
+  // The only outside script the app ever loads: Vercel Speed Insights, which app/layout.tsx renders on a Vercel deployment only.
+  const speedInsights = process.env.VERCEL === '1' ? ' https://va.vercel-scripts.com' : ''
+  // No other outside host is named: the fonts are built into the app (next/font), and nothing calls a map, routing or preview
+  // service. On a customer's own server the pages then talk to that server and its file store, and to nobody else.
   return isProduction
     ? [
       "default-src 'self'",
       // No 'unsafe-inline': only scripts carrying this request's nonce run, and 'strict-dynamic' trusts the scripts they load
       // (Next.js chunks, analytics). Browsers that understand 'strict-dynamic' ignore 'self' and the hosts; older ones use them.
-      `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://vercel.live https://va.vercel-scripts.com`,
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' 'unsafe-inline' data: blob: https://fonts.gstatic.com https://r2cdn.perplexity.ai",
+      `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${speedInsights}`,
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self' 'unsafe-inline' data: blob:",
       "img-src 'self' data: blob: https:",
-      `connect-src 'self' ${fileStore} https://vercel.live https://router.project-osrm.org https://maps.googleapis.com https://*.googleapis.com`,
+      `connect-src 'self' ${fileStore}`.trim(),
       // 'self' covers /api/file-proxy; blob: covers Chrome PDF plugin internals
       "object-src 'self' blob: data:",
       // frame-src: only 'self' needed — PDF iframe src is now always localhost/api/file-proxy
-      "frame-src 'self' blob: data: https://vercel.live https://*.vercel.live",
+      "frame-src 'self' blob: data:",
       "media-src 'self' data: blob: https:",
       // child-src is the fallback for frame-src/worker-src in older Chrome
       "child-src 'self' blob: data:",
       "base-uri 'self'",
       "form-action 'self'",
+      // No other site may show the app inside a frame (clickjacking). The app frames its own pages only (the PDF viewer).
+      "frame-ancestors 'self'",
     ].join('; ')
     : [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://va.vercel-scripts.com",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
-      `connect-src 'self' ws://localhost:* http://localhost:* http://localhost:4000 http://localhost:5055 ${fileStore} https://router.project-osrm.org`,
-      "font-src 'self' 'unsafe-inline' data: blob: https://fonts.gstatic.com",
+      `connect-src 'self' ws://localhost:* http://localhost:* http://localhost:4000 http://localhost:5055 ${fileStore}`.trim(),
+      "font-src 'self' 'unsafe-inline' data: blob:",
       // 'self' covers /api/file-proxy; blob: covers Chrome PDF plugin internals
       "object-src 'self' blob: data:",
       // frame-src: 'self' is sufficient — iframe src is always localhost/api/file-proxy
@@ -128,6 +134,7 @@ function contentSecurityPolicy(nonce: string): string {
       "media-src 'self' data: blob: https:",
       // child-src is the fallback for frame-src/worker-src in older Chrome
       "child-src 'self' blob: data:",
+      "frame-ancestors 'self'",
     ].join('; ')
 }
 
