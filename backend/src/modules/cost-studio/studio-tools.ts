@@ -4,10 +4,10 @@ import { validate, type ValidationError } from 'class-validator';
 
 import { CHANGE_SETTINGS, appliedRevision, type CostChange } from './cost-change';
 import { CostChangeBodyDto } from './dto/cost-change.dto';
-import { MAX_SELECTED, partFeatures, type PartFeature } from './part-features';
+import { MAX_SELECTED, entriesHolding, partFeatures, type PartFeature } from './part-features';
 import { findRoute, pricedRoutes, type PricedRoutes, type RouteCost } from './route-cost';
 import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
-import { SHOW_VIEW, SHOW_VIEW_TOOL, barsFrom, ungroundedInView, viewFrom, type StudioView, type ViewBlock } from './studio-view';
+import { SHOW_VIEW, SHOW_VIEW_TOOL, barsFrom, ungroundedInView, viewFrom, type AskedEntry, type EntryTone, type ListEntry, type StudioView, type ViewBlock } from './studio-view';
 import { USD_DISPLAY, moneyIn, type CostDisplay } from '../bom-items/costing/shared/core/display-currency';
 import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
@@ -18,6 +18,8 @@ import { isReferenceDomain, referenceDomainList } from '../processes/reference-d
 import { QueryRawMaterialsDto } from '../raw-materials/dto/raw-materials.dto';
 
 import type { CostChangeResult, CostChangeService } from './cost-change.service';
+import type { DfmIssue, PartDfm } from './part-dfm';
+import type { PartDfmService } from './part-dfm.service';
 import type { DatabaseService } from '../../common/database/database.service';
 import type { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 import type { BomItemCostingService } from '../bom-items/bom-item-costing.service';
@@ -43,8 +45,10 @@ function machineCycle(row: CostRow): number | null {
  * The tools of the chat beside a part. Reads call the services the pages call, as the person who is chatting. The one tool that
  * changes the cost, change_cost_inputs, holds inputs only (no cost, price or rate) and goes through CostChangeService: a checkpoint,
  * the owning services, one Apply. set_display_currency changes how the cost is shown, never the cost. ask_person ends the turn with
- * a question for the person. show_view composes what the panel beside the chat shows (studio-view.ts): it changes nothing, and every
- * figure in it is the engines' or one a tool returned in the turn.
+ * a question for the person. show_view composes a view (studio-view.ts), a card in the conversation or what the panel beside the chat
+ * shows: it changes nothing, every figure in it is the engines' or one a tool returned in the turn, and each entry of a list in it is
+ * given the faces of exactly what it is about, so the person lights up one entry at a time. get_dfm_findings reads the part's
+ * design-for-manufacturing findings from the engine of its process (part-dfm.service.ts).
  *
  * Money is written in the currency the part's scenario shows its cost in (the stored cost table's `display`), the way the panel beside
  * the chat writes it: the model quotes what the person sees and converts nothing.
@@ -151,6 +155,12 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
       "Light up features in the 3D model beside the chat and zoom to them. `ids` are ids from get_part_features (at most 12); an empty list clears the highlight. `occurrence` zooms in on one of them, counted from 1 (the second hole is 2), and needs exactly one id; null shows them all. It changes nothing of the part or its cost.",
     input_schema: object({ ids: { type: 'array', items: { type: 'string' } }, occurrence: { type: ['integer', 'null'] } }, ['ids', 'occurrence']),
   },
+  {
+    name: 'get_dfm_findings',
+    description:
+      "The part's design-for-manufacturing findings, from the engine of its own process (machining, forging, plastic molding or sand casting) judging its CAD analysis against the reference limits: each finding with an id (d1, d2, ...), its severity (critical, major or minor), what is wrong with the count and the worst measurement, the limit it crossed, what the reference advises, and how many places of the part it concerns; then how many checks are met and which could not be judged, with why. Use it when asked about DFM, manufacturability, design issues, risks, or what to take care of in the design. A finding's id goes in the `features` of a list entry in show_view: pressing that entry lights up that finding's places alone.",
+    input_schema: object({}),
+  },
   SHOW_VIEW_TOOL,
   {
     name: 'ask_person',
@@ -165,6 +175,8 @@ export interface StudioToolServices {
   quoteRates: QuoteRatesService;
   /** The staged reference data of every process family, as the Process page reads it. */
   processes: Pick<ProcessesService, 'getDomainVariables' | 'getReferenceLookup'>;
+  /** The part's design-for-manufacturing findings, from the engine of its process. */
+  dfm: Pick<PartDfmService, 'forPart'>;
 }
 export interface StudioToolCaller { userId: string; organizationId: string; accessToken: string }
 
@@ -207,8 +219,14 @@ export const TOOL_TITLES: Record<string, string> = {
   get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', get_routes: "Reading the part's routes",
   get_quote_rates: 'Looking up the quote rates', set_display_currency: 'Changing the currency', search_vendors: 'Looking up Vendors',
   get_route_cost: 'Costing the route', search_reference_data: 'Looking up the reference data', read_reference_table: 'Reading a reference table',
-  [SHOW_VIEW]: 'Putting it in the panel',
+  get_dfm_findings: 'Checking the design for manufacturing', [SHOW_VIEW]: 'Composing the view',
 };
+
+/** A finding's severity as a card's entry shows it. */
+const SEVERITY_TONE: Record<DfmIssue['severity'], { tone: EntryTone; tag: string }> = {
+  critical: { tone: 'critical', tag: 'Critical' }, major: { tone: 'warning', tag: 'Major' }, minor: { tone: 'info', tag: 'Minor' },
+};
+const DFM_ID = /^d\d{1,3}$/;
 
 /** Runs the tool calls of one turn for one part, as the person who is chatting. */
 export class StudioToolRunner {
@@ -217,6 +235,8 @@ export class StudioToolRunner {
   /** The figures of this turn's changes (the cost before and after): a view may show them; a later change may not take them as inputs. */
   private readonly changed: number[] = [];
   private changes = 0;
+  /** The part's design-for-manufacturing findings, read once in the turn: a card's entries name them by the ids this reading gave. */
+  private dfmRead: Promise<PartDfm> | null = null;
 
   constructor(private readonly bomItemId: string, private readonly services: StudioToolServices, private readonly caller: StudioToolCaller, personSaid: string) {
     this.given = numbersIn(personSaid);
@@ -308,6 +328,7 @@ export class StudioToolRunner {
       };
     }
     if (name === 'show_features') return this.show(input, title);
+    if (name === 'get_dfm_findings') return this.dfmFindings(title);
     if (name === 'get_routes') return this.routes(title);
     if (name === 'get_route_cost') return this.routeCost(input, title);
     if (name === 'search_reference_data') return this.referenceData(input, title);
@@ -445,7 +466,15 @@ export class StudioToolRunner {
     if (all && 'error' in all) return refusal(title, all.error);
     const blocks: ViewBlock[] = [];
     const filled: Row[] = [];
+    let pressable = 0;
     for (const block of asked.view.blocks) {
+      if (block.kind === 'list') {
+        const entries = await this.entries(block.entries);
+        if ('error' in entries) return refusal(title, entries.error);
+        pressable += entries.entries.filter(entry => entry.shown !== null).length;
+        blocks.push({ kind: 'list', title: block.title, entries: entries.entries });
+        continue;
+      }
       if (block.kind === 'route' || block.kind === 'routes') {
         if (!all) continue;
         const { currency, symbol, routes } = all.priced, money = moneyIn({ currency, symbol, fromUsd: 1, note: null });
@@ -468,12 +497,84 @@ export class StudioToolRunner {
       }
     }
     const item = await this.services.bomItems.findOne(this.bomItemId, this.caller.userId, this.caller.accessToken) as unknown as { scenarioOverrides?: Row | null };
-    const view: StudioView = { title: asked.view.title, blocks, revision: appliedRevision(item.scenarioOverrides ?? {}) };
+    const view: StudioView = { title: asked.view.title, place: asked.view.place, blocks, revision: appliedRevision(item.scenarioOverrides ?? {}) };
+    const inChat = view.place === 'chat';
     return {
-      title, detail: view.title,
-      content: JSON.stringify({ shown: true, title: view.title, blocks: blocks.map(block => block.kind), ...(filled.length > 0 ? { filledByTheApplication: filled } : {}), note: 'The panel beside the chat shows it now. Say in a sentence or two what it shows; do not repeat its figures at length.' }),
+      title: inChat ? 'Making a card in the chat' : 'Putting it in the panel', detail: view.title,
+      content: JSON.stringify({
+        shown: true, place: view.place, title: view.title, blocks: blocks.map(block => block.kind), ...(filled.length > 0 ? { filledByTheApplication: filled } : {}),
+        ...(pressable > 0 ? { entriesThePersonCanPress: pressable } : {}),
+        note: `${inChat ? 'The card is in the chat now, right above your words' : 'The panel beside the chat shows it now'}. Say in a sentence or two what it shows; do not repeat its ${pressable > 0 ? 'entries or ' : ''}figures at length.${pressable > 0 ? ' Nothing is lit up yet: the person presses an entry to see it in the 3D model.' : ''}`,
+      }),
       view: { bomItemId: this.bomItemId, ...view },
     };
+  }
+
+  /** The part's design-for-manufacturing findings, read once in the turn. */
+  private dfm(): Promise<PartDfm> {
+    this.dfmRead ??= this.services.dfm.forPart(this.bomItemId, { userId: this.caller.userId, accessToken: this.caller.accessToken });
+    return this.dfmRead;
+  }
+
+  /** The findings as the model reads them: each with its id, in the engine's own words, and how many places it has in the 3D model. */
+  private async dfmFindings(title: string): Promise<StudioToolOutcome> {
+    const dfm = await this.dfm();
+    if (!dfm.judged) {
+      return {
+        title, detail: 'Not judged',
+        content: fitToBudget({ checkedAs: dfm.engine, judged: false, why: dfm.notes.join(' ') || `The part has no analysis the ${dfm.engine} checks can judge.`, note: "There are no engine findings to state. What stands out of the part's own features (get_part_features) may be said as an observation, not as a finding." }),
+      };
+    }
+    const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+    return {
+      title, detail: `${count(dfm.issues.length, 'finding', 'findings')}, ${count(dfm.passed, 'check', 'checks')} met`,
+      content: fitToBudget({
+        checkedAs: dfm.engine, judged: true,
+        findings: dfm.issues.map(issue => ({
+          id: issue.id, severity: issue.severity, rule: issue.rule, issue: issue.issue, ...(issue.limit ? { limit: issue.limit } : {}), ...(issue.advice ? { advice: issue.advice } : {}),
+          placesInThe3DModel: issue.places.length,
+        })),
+        checksMet: dfm.passed, ...(dfm.notJudged.length > 0 ? { couldNotBeJudged: dfm.notJudged } : {}), ...(dfm.notes.length > 0 ? { notes: dfm.notes } : {}),
+        note: "To show them, make a list in show_view with one entry for each finding and the finding's id in the entry's `features`: the person then presses an entry to light up that finding alone.",
+      }),
+    };
+  }
+
+  /**
+   * The entries of a list as the page draws them: each with the faces of exactly what it names, so pressing it lights up that alone.
+   * A feature id gives all its occurrences (or the one asked for); a finding's id gives the places of that finding. Every id must be
+   * one the part has: nothing is shown on a guess. An entry that names nothing, or whose finding has no place in the 3D model, is
+   * drawn but cannot be pressed.
+   */
+  private async entries(asked: readonly AskedEntry[]): Promise<{ entries: ListEntry[] } | { error: string }> {
+    const named = asked.flatMap(entry => entry.features);
+    const features = named.length > 0 ? await this.features() : [];
+    const dfm = named.some(id => DFM_ID.test(id)) ? await this.dfm() : null;
+    const entries: ListEntry[] = [];
+    for (const entry of asked) {
+      const findings = entry.features.filter(id => DFM_ID.test(id)), own = entry.features.filter(id => !DFM_ID.test(id));
+      const issues = findings.map(id => dfm?.issues.find(issue => issue.id === id)), found = own.map(id => features.find(feature => feature.id === id));
+      const unknown = [...findings.filter((_, index) => !issues[index]), ...own.filter((_, index) => !found[index])];
+      if (unknown.length > 0) {
+        return { error: `"${entry.title}": ${unknown.join(', ')} ${unknown.length === 1 ? 'is not an id' : 'are not ids'} of this part. A feature's id comes from get_part_features, a finding's from get_dfm_findings: read them in this turn and use their ids.` };
+      }
+      const parts = found.filter((feature): feature is PartFeature => feature !== undefined), known = issues.filter((issue): issue is DfmIssue => issue !== undefined);
+      const one = parts.length === 1 && known.length === 0 ? parts[0] : undefined;
+      if (entry.occurrence !== null && (!one || !Number.isInteger(entry.occurrence) || entry.occurrence < 1 || entry.occurrence > one.occurrences.length)) {
+        return { error: `"${entry.title}": ${one ? `"${one.label}" has ${one.occurrences.length}, so occurrence is a whole number from 1 to ${one.occurrences.length}` : 'occurrence needs exactly one feature id and no finding'}. Leave it out for all of them.` };
+      }
+      const single = one && entry.occurrence !== null ? one.occurrences[entry.occurrence - 1] : undefined;
+      const faces = single ? [single] : [...parts.flatMap(feature => feature.occurrences), ...known.flatMap(issue => issue.places)];
+      // What the person's next message is about: the features named, and those a finding's places are of.
+      const ids = [...new Set([...parts.map(feature => feature.id), ...(known.length > 0 ? entriesHolding(features, known.flatMap(issue => issue.places).flat()) : [])])].slice(0, MAX_SELECTED);
+      // An entry that is one finding is as grave as the engine graded it, whatever the chat wrote: its tone and badge are the finding's severity.
+      const severity = known.length === 1 && parts.length === 0 ? SEVERITY_TONE[known[0]?.severity ?? 'minor'] : null;
+      entries.push({
+        title: entry.title, text: entry.text, value: entry.value, tone: severity?.tone ?? entry.tone ?? 'info', tag: severity?.tag ?? entry.tag,
+        shown: faces.length > 0 ? { label: entry.title, faces, occurrence: null, ids, ...(single || known.length > 0 ? { partial: true as const } : {}) } : null,
+      });
+    }
+    return { entries };
   }
 
   /** What of the part its 3D model can show, read from the part's stored analysis. */
@@ -590,7 +691,7 @@ export class StudioToolRunner {
       ...('items' in bars ? [{ kind: 'bars' as const, title: 'Applied cost per part', items: bars.items }] : []),
       { kind: 'route', currency: all.priced.currency, symbol: all.priced.symbol, route },
     ];
-    return { bomItemId: this.bomItemId, title: `On the ${route.name}`.slice(0, 80), blocks, revision: result.revision };
+    return { bomItemId: this.bomItemId, title: `On the ${route.name}`.slice(0, 80), place: 'panel', blocks, revision: result.revision };
   }
 
   /**

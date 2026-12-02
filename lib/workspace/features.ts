@@ -35,13 +35,19 @@ export function occurrenceOf(shown: ShownFeatures | null): number | null {
 /** A feature of the list, shown whole. */
 export const shownFrom = (feature: PartFeature): ShownFeatures => ({ label: feature.label, faces: feature.occurrences, occurrence: null, ids: [feature.id] });
 
+/** How long the name of a selection may be as the server takes it (backend part-features MAX_SELECTION_NAME). */
+export const MAX_ABOUT_LABEL = 160;
+
 /**
  * What is shown is what is selected, and the next message is about it. As the server takes it: the ids and the occurrence zoomed in
- * on (it reads what they are from the part's own analysis). Null when nothing is shown.
+ * on (it reads what they are from the part's own analysis), and the name the selection has where it was chosen, so "this" can be
+ * matched to the entry of a card. An occurrence is sent only when it counts among the features' own occurrences: for a selection
+ * of some of them (`partial`) it would name another one. Null when nothing is shown.
  */
 export function aboutOf(shown: ShownFeatures | null): StudioAbout | null {
   if (!shown || shown.faces.length === 0 || shown.ids.length === 0) return null;
-  return { ids: shown.ids, occurrence: occurrenceOf(shown) };
+  const label = shown.label.trim().slice(0, MAX_ABOUT_LABEL);
+  return { ids: shown.ids, occurrence: shown.partial ? null : occurrenceOf(shown), ...(label ? { label } : {}) };
 }
 
 /** The selection in words, for the chip over the prompt and under the message it went with: "Undrafted Faces, 2 of 4". Empty when nothing is selected. */

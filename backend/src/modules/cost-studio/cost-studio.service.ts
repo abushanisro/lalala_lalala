@@ -16,6 +16,7 @@ import { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import { VendorsService } from '../vendors/vendors.service';
 
 import { CostChangeService } from './cost-change.service';
+import { PartDfmService } from './part-dfm.service';
 import { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 import { partFeatures, selectionWords, type PartFeature } from './part-features';
 import { STUDIO_SYSTEM_PROMPT, studioPartCard, studioSelection } from './studio-prompt';
@@ -56,6 +57,7 @@ export class CostStudioService {
     private readonly costing: BomItemCostingService,
     private readonly scenarios: ScenarioApplicationService,
     private readonly quoteRates: QuoteRatesService,
+    private readonly dfm: PartDfmService,
   ) {
     this.model = config.get<string>('COPILOT_MODEL') || DEFAULT_MODEL;
   }
@@ -84,11 +86,11 @@ export class CostStudioService {
     const said = dto.messages[dto.messages.length - 1]?.content ?? '';
     const tools = new StudioToolRunner(dto.bomItemId, {
       bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials, costing: this.costing, routes: this.scenarios,
-      quoteRates: this.quoteRates, processes: this.processes,
+      quoteRates: this.quoteRates, processes: this.processes, dfm: this.dfm,
       lookups: new IntakeToolRunner({ materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators }, { userId, accessToken }),
     }, { userId, organizationId: organizationId ?? '', accessToken }, said);
     // What the person has selected in the 3D model, read from the part's own analysis: the ids are theirs, the words are the server's.
-    const selected = dto.about ? selectionWords((prepared.item as { featureGraph?: unknown }).featureGraph, dto.about.ids, dto.about.occurrence ?? null) : null;
+    const selected = dto.about ? selectionWords((prepared.item as { featureGraph?: unknown }).featureGraph, dto.about.ids, dto.about.occurrence ?? null, dto.about.label ?? null) : null;
     const usage: StudioUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, iterations: 0 };
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)]);
     let steps = 0;

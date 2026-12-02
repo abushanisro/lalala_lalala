@@ -4,7 +4,7 @@
 import type { TurnCostChange, TurnCostRowChange, TurnCostTotals } from "@/lib/api/cost-studio-turns";
 import type { AskReport, DrawingReading, IntakeBrief, IntakePick, ProcessFamily, ProcessReview } from "@/lib/api/drawing-readings";
 import type { AssemblyPartContext, PickedWork, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
-import type { ViewBlock } from "@/lib/workspace/view";
+import type { Place, ViewBlock } from "@/lib/workspace/view";
 
 import { gradeFor, modelled, processGroupFor, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
 
@@ -57,10 +57,11 @@ export type Entry =
    */
   | { kind: "change"; id: number; itemId: string; checkpointId: string; summary: string; before: TurnCostTotals; after: TurnCostTotals; display?: TurnCostChange["display"]; rows: TurnCostRowChange[]; warnings: string[]; undone?: boolean }
   /**
-   * A view the chat beside a part composed for the panel beside it: its title, its blocks as the page draws them, and the revision of
-   * the part's applied cost it was made at. Kept with the conversation, so it opens again from its card.
+   * A view the chat beside a part composed: its title, its blocks as the page draws them, and the revision of the part's applied cost
+   * it was made at. `place` says where it is drawn: "chat" as a card right here in the conversation, "panel" (and a view kept by an
+   * earlier version, which has none) in the panel beside the chat, opened again from its card. Kept with the conversation.
    */
-  | { kind: "view"; id: number; itemId: string; title: string; blocks: ViewBlock[]; revision: number }
+  | { kind: "view"; id: number; itemId: string; title: string; place?: Place; blocks: ViewBlock[]; revision: number }
   /** A question the chat beside a part asks, with answers to choose from; `answered` once the person replied. */
   | { kind: "ask"; id: number; text: string; options: string[]; answered?: boolean }
   | { kind: "step"; id: number; key: string; title: string; state: StepState; detail: string }

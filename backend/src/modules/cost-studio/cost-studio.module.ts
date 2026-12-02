@@ -5,6 +5,7 @@ import { CostChangeService } from './cost-change.service';
 import { CostStudioChangesController, CostStudioCheckpointsController, CostStudioFeaturesController, CostStudioTurnsController } from './cost-studio.controller';
 import { CostStudioService } from './cost-studio.service';
 import { PartAnalysisService } from './part-analysis.service';
+import { PartDfmService } from './part-dfm.service';
 import { DatabaseModule } from '../../common/database/database.module';
 import { FxModule } from '../../common/fx/fx.module';
 import { QuoteRatesModule } from '../../common/quote-rates/quote-rates.module';
@@ -22,7 +23,7 @@ import { VendorsModule } from '../vendors/vendors.module';
 @Module({
   imports: [DatabaseModule, BOMItemsModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule, QuoteRatesModule, FxModule],
   controllers: [CostStudioChangesController, CostStudioCheckpointsController, CostStudioFeaturesController, CostStudioTurnsController],
-  providers: [CostChangeService, CheckpointStore, CostStudioService, PartAnalysisService],
+  providers: [CostChangeService, CheckpointStore, CostStudioService, PartAnalysisService, PartDfmService],
   exports: [CostChangeService],
 })
 export class CostStudioModule {}

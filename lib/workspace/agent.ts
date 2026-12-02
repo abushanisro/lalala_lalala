@@ -8,6 +8,7 @@ import { intakeDraft, newEntryId as newId } from "@/lib/intake/draft";
 
 import { aboutOf, aboutWords } from "./features";
 import { displayOf, money } from "./mini-mi";
+import { inChat, viewWords } from "./view";
 
 import type { WorkspacePart } from "./workspace";
 
@@ -18,7 +19,7 @@ export interface AgentDeps {
   changed(itemId: string): void;
   /** The chat pointed at something of the part: the 3D model beside it lights that up (no faces: clears it). */
   show(itemId: string, shown: ShownFeatures): void;
-  /** The chat composed a view for the panel: the panel turns to it. `entryId` is the view's entry in the conversation. */
+  /** The chat composed a view for the panel: the panel turns to it. `entryId` is the view's entry in the conversation. A card in the conversation is drawn there and does not turn the panel. */
   view(itemId: string, entryId: number): void;
 }
 
@@ -48,7 +49,7 @@ export function historyOf(thread: readonly Entry[]): StudioMessage[] {
     if (entry.kind === "agent" || entry.kind === "say") return entry.text.trim() ? [{ role: "assistant", content: entry.text.trim() }] : [];
     if (entry.kind === "ask") return [{ role: "assistant", content: entry.text }];
     if (entry.kind === "change") return [{ role: "assistant", content: `(A change was made: ${entry.summary}${entry.undone ? ". It was undone since." : "."})` }];
-    if (entry.kind === "view") return [{ role: "assistant", content: `(A view was put in the panel beside the chat: ${entry.title})` }];
+    if (entry.kind === "view") return [{ role: "assistant", content: viewWords(entry) }];
     return [];
   });
   return said.slice(-MAX_MESSAGES).map(m => ({ ...m, content: m.content.slice(0, MAX_MESSAGE_CHARS) }));
@@ -108,7 +109,7 @@ export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemI
     } else if (event.type === "view") {
       const { type: _type, bomItemId, ...view } = event, id = newId();
       push({ kind: "view", id, itemId: bomItemId, ...view });
-      deps.view(bomItemId, id);
+      if (!inChat(view)) deps.view(bomItemId, id);
       words = null;
     } else if (event.type === "display") {
       // The cost is shown in another currency: the preview reads the part again. Nothing was costed, so there is no change to undo.

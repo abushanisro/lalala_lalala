@@ -36,6 +36,11 @@ export interface ShownFeatures {
   label: string; faces: number[][]; occurrence: number | null;
   /** The ids of what is shown (GET /cost-studio-features): the page sends them back as what the next message is about. */
   ids: string[];
+  /**
+   * Set when `faces` are only some of the occurrences of `ids` (a card's entry about one hole of six, or about the places of one
+   * design-for-manufacturing finding): an occurrence then counts among `faces`, not among the features' own, so it is not sent back.
+   */
+  partial?: true;
 }
 
 export const MAX_ROUNDS = 6;

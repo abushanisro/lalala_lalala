@@ -55,9 +55,16 @@ describe("what the 3D model beside the chat shows", () => {
   });
 
   it("is what the next message is about: its ids and the occurrence zoomed in on, and in words for the chip", () => {
-    expect(aboutOf(shownFrom(holes))).toEqual({ ids: ["f1"], occurrence: null });
-    expect(aboutOf({ ...shownFrom(holes), occurrence: 1 })).toEqual({ ids: ["f1"], occurrence: 1 });
-    expect(aboutOf({ ...shownFrom(holes), occurrence: 9 })).toEqual({ ids: ["f1"], occurrence: null });
+    expect(aboutOf(shownFrom(holes))).toEqual({ ids: ["f1"], occurrence: null, label: "Simple holes Ø6.6 mm" });
+    expect(aboutOf({ ...shownFrom(holes), occurrence: 1 })).toEqual({ ids: ["f1"], occurrence: 1, label: "Simple holes Ø6.6 mm" });
+    expect(aboutOf({ ...shownFrom(holes), occurrence: 9 })).toEqual({ ids: ["f1"], occurrence: null, label: "Simple holes Ø6.6 mm" });
+    // An entry of a card in the chat: it goes with the name it has there. When it lights up only some of the feature's occurrences,
+    // the one zoomed in on counts among those, so no occurrence is sent: it would name another hole of the feature.
+    const entry = { label: "Small holes", faces: [[3], [5]], occurrence: 1, ids: ["f1"], partial: true as const };
+    expect(aboutOf(entry)).toEqual({ ids: ["f1"], occurrence: null, label: "Small holes" });
+    expect(aboutWords(entry)).toBe("Small holes, 2 of 2");
+    expect(aboutOf({ ...shownFrom(holes), label: "x".repeat(400) })?.label).toHaveLength(160);
+    expect(aboutOf({ ...shownFrom(holes), label: "  " })).toEqual({ ids: ["f1"], occurrence: null });
     expect(aboutWords(shownFrom(holes))).toBe("Simple holes Ø6.6 mm");
     expect(aboutWords({ ...shownFrom(holes), occurrence: 1 })).toBe("Simple holes Ø6.6 mm, 2 of 4");
     // Nothing shown, or shown with no ids to send: the message is about the part.
