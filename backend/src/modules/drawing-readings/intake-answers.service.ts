@@ -3,6 +3,8 @@ import { BadGatewayException, BadRequestException, Injectable } from '@nestjs/co
 import { drawingBlock } from './drawing-readings.service';
 import { PackReader, type AttachedFile } from './pack-facts';
 import { INTAKE_ANSWER_SYSTEM, IntakeQuestionError, answerFrom, questionFrom } from './intake-answer';
+import { ASK_SEARCH_WEB_TOOL, AskWeb, SEARCH_WEB } from './ask-web';
+import { privateNumbers } from './intake-search';
 import { INTAKE_TOOLS, IntakeToolRunner, pickedCard, pickedFrom } from './intake-tools';
 import { AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
@@ -20,6 +22,9 @@ export const INTAKE_ANSWER_MODEL = 'claude-sonnet-5-5';
 
 /** `lookups`: what was looked up in the Master Data to answer, one line each, in the order it was looked up. */
 export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[]; notRead: string[] }
+
+/** The lookups of the Master Data, and the web: the tools of a question. The list is the same in every call. */
+const ASK_TOOLS: Anthropic.Tool[] = [...INTAKE_TOOLS, ASK_SEARCH_WEB_TOOL];
 
 /** How many times the model may go back for more lookups before it must answer: a question needs one or two, a comparison a few. */
 export const MAX_LOOKUP_ROUNDS = 6;
@@ -66,6 +71,8 @@ export class IntakeAnswersService {
     const messages: Anthropic.MessageParam[] = [{ role: 'user', content: drawing ? [drawing, { type: 'text', text: asked }] : pack ? [...pack.drawings, { type: 'text', text: `${pack.card}\n\n${asked}` }] : asked }];
     const lookups: string[] = [];
     const session = await this.ai.open(caller, 'drawing_question');
+    // Web research, for tooling and fixture practice and what such things usually cost: never with a number from the person's file names.
+    const web = new AskWeb(session, privateNumbers(files.map(file => file.originalname)));
     try {
       for (let round = 0; ; round++) {
         const message = await session.create({
@@ -73,7 +80,7 @@ export class IntakeAnswersService {
           // The instruction and the tools are the same in every request, so they are cached as one prefix.
           system: [{ type: 'text', text: INTAKE_ANSWER_SYSTEM, cache_control: { type: 'ephemeral' } }],
           output_config: { effort: 'medium' },
-          tools: INTAKE_TOOLS,
+          tools: ASK_TOOLS,
           // The last round has no tools to ask for: the model answers from what it has.
           ...(round === MAX_LOOKUP_ROUNDS ? { tool_choice: { type: 'none' as const } } : {}),
           messages,
@@ -88,7 +95,7 @@ export class IntakeAnswersService {
         messages.push({ role: 'assistant', content: message.content });
         const calls = message.content.filter((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use');
         const results = await Promise.all(calls.map(async call => {
-          const outcome = await tools.run(call.name, call.input);
+          const outcome = call.name === SEARCH_WEB ? await web.run(call.input) : await tools.run(call.name, call.input);
           return { looked: outcome.looked, result: { type: 'tool_result' as const, tool_use_id: call.id, content: outcome.content, ...(outcome.isError ? { is_error: true } : {}) } };
         }));
         lookups.push(...results.map(r => r.looked));

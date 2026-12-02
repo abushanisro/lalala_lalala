@@ -70,5 +70,8 @@ describe('the Ask prompt', () => {
     expect(INTAKE_ANSWER_SYSTEM).toContain('Build or Plan');
     expect(INTAKE_ANSWER_SYSTEM).toContain('Parasolid');
     expect(INTAKE_ANSWER_SYSTEM).toContain('No Markdown');
+    expect(INTAKE_ANSWER_SYSTEM).toContain('Tooling and fixtures');
+    expect(INTAKE_ANSWER_SYSTEM).toContain('that a page you searched states');
+    expect(INTAKE_ANSWER_SYSTEM).toContain('search_web');
   });
 });
