@@ -8,6 +8,10 @@ import { TOOL_PRICE_TABLE, type ToolPriceRow } from '../../../../../../modules/b
 import { toolRowsOf } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-tables';
 import { TOOL_WEAR_TABLES } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-wear-operations';
 
+import { machiningMaterialKey } from '../../../../../../modules/bom-items/costing/machining/tooling/material-key';
+import { specToolWearCalculators } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-wear-calculators';
+
+import type { MachiningToolingInput, MaterialClass } from '../../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
 import type { ToolDeclaration, ToolHolderRow, ToolSeriesMultiplier } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-selection';
 import type { ToolWearReference } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-wear';
 
@@ -67,4 +71,12 @@ export function realToolWearReference(): ToolWearReference {
     variables: toolVariables(),
   };
   return reference;
+}
+
+/**
+ * What a machined route's tool wear is costed from (MachiningWorkbookInput.tooling), on the real reference data: for a spec that times
+ * a route with its tools' wear by their minutes in cut. The lines are in US dollars (1 USD per USD).
+ */
+export function realMachiningTooling(matClass: MaterialClass, location = 'USA', inrToUsd: number | null = 1 / 84): MachiningToolingInput {
+  return { reference: realToolWearReference(), calculators: specToolWearCalculators(), material: machiningMaterialKey(matClass), location, inrToUsd, usdToLocal: 1 };
 }

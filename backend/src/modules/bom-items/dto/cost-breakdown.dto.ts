@@ -1,3 +1,4 @@
+import type { MachiningToolUse } from '../costing/machining/tooling/tool-wear';
 import type { LhrRateSource } from '../costing/shared/core/cost-engine';
 import type { CostingInputs } from '../costing/shared/physics/costing-inputs';
 import type { CatalogOperation } from '../costing/sheet-metal/operation/catalog-operation-resolver';
@@ -469,6 +470,9 @@ export interface ProcessLineCost {
   otherCostPerPart?: number;
   /** What `otherCostPerPartUsd` is, e.g. "energy 0.0029 USD per casting". */
   otherCostDetail?: string;
+  /** The cutting tools a machining line's time is cut with, each with its life, the cost of one life, its minutes in cut and its wear
+   *  (costing/machining/tooling): what the line's tool wear in `otherCostPerPartUsd` is made of. */
+  tools?: MachiningToolUse[];
   // local currency/hr — the MACHINE hour rate, and only that.
   //
   // This said "fully burdened MHR (machine + labour)", which is not what any

@@ -13,7 +13,8 @@
 // one of the database functions listed below, which only read) is refused before it is sent, and the part's entry says what was refused.
 import { readFileSync, writeFileSync } from 'fs';
 
-interface QuoteLine { process: string; machine: string | null; cycleTimeMin: number | null; otherCostPerPartUsd: number | null; otherCostDetail: string | null; totalCost: number | null }
+interface QuoteTool { label: string | null; tool: string | null; diameterMm: number | null; minutesInCut: number | null; toolLifeMin: number | null; toolLifeCostUsd: number | null; wearCostUsd: number; changeCostUsd: number; notCosted: string | null }
+interface QuoteLine { process: string; machine: string | null; cycleTimeMin: number | null; otherCostPerPartUsd: number | null; otherCostDetail: string | null; totalCost: number | null; tools?: QuoteTool[] }
 interface QuotePart { itemId: string; name: string | null; family: string | null; currency: string | null; total: number | null; lines: QuoteLine[]; error?: string }
 
 const option = (name: string): string | undefined => {
@@ -88,6 +89,14 @@ async function summaries(userId: string, itemIds: string[], location: string): P
           lines: lines.map((l) => ({
             process: String(l['process'] ?? ''), machine: text(l['machineName']), cycleTimeMin: num(l['cycleTimeMin']),
             otherCostPerPartUsd: num(l['otherCostPerPartUsd']), otherCostDetail: text(l['otherCostDetail']), totalCost: num(l['totalCost']),
+            // The line's tools, when the engine lists them (tool wear by minutes in cut): what its tool wear is made of.
+            ...(Array.isArray(l['tools']) ? {
+              tools: (l['tools'] as Record<string, unknown>[]).map((t) => ({
+                label: text(t['label']) ?? text(t['operation']), tool: text(t['toolSeries']) ?? text(t['toolType']), diameterMm: num(t['diameterMm']),
+                minutesInCut: num(t['minutesInCut']), toolLifeMin: num(t['toolLifeMin']), toolLifeCostUsd: num(t['toolLifeCostUsd']),
+                wearCostUsd: num(t['wearCostUsd']) ?? 0, changeCostUsd: num(t['changeCostUsd']) ?? 0, notCosted: text(t['notCosted']),
+              })),
+            } : {}),
           })),
         });
       } catch (error) {

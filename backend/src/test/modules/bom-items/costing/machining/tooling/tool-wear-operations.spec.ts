@@ -64,6 +64,21 @@ describe('the Tool Wear calculators (migration 1185)', () => {
     expect(readFileSync(file, 'utf8')).toBe(buildMachiningCalculatorMigrationSql(1185));
   });
 
+  it('1187 retires the workbook tool price from the timing calculators, and is what the generator writes from the spec', () => {
+    const retired = readFileSync(join(BACKEND, 'migrations/1187_machining_tool_cost_fields_retired.sql'), 'utf8');
+    expect(retired).toBe(buildMachiningCalculatorMigrationSql(1187));
+    // the thirteen calculators whose tool is costed by its minutes in cut, and the two that copy one of them
+    const all = loadMachiningCalculatorSpec({ includeSuperseded: true }).calculators;
+    const revised = all.filter((c) => c.migration === 1187).map((c) => c.name).sort();
+    expect(revised).toEqual([
+      'Machining - Boring', 'Machining - Concave Fillet Milling', 'Machining - Drill Press', 'Machining - Drilling', 'Machining - End Facing',
+      'Machining - Groove Milling', 'Machining - Internal Boring', 'Machining - Parting', 'Machining - Plunge Milling', 'Machining - Plunging',
+      'Machining - Rigid Tapping', 'Machining - Rough Milling', 'Machining - Slot Milling', 'Machining - Step Drilling', 'Machining - Thread Turning',
+    ]);
+    for (const c of all.filter((x) => x.migration === 1187)) expect(c.fields.map((f) => f.name).filter((name) => name.startsWith('Tool'))).toEqual([]);
+    expect(retired).not.toContain('Tool Price');
+  });
+
   it('holds one calculator for each tool family the operations name, each with the same fields', () => {
     for (const name of TOOL_WEAR_CALCULATORS) expect(Object.keys(calculators)).toContain(name);
     const fields = base?.fields.map((f) => [f.field_name, f.field_type, f.default_value]);
@@ -119,7 +134,7 @@ describe('the reference tool tables, as they are staged', () => {
   });
 });
 
-describe('the library is not wired', () => {
+describe('where the library is wired in', () => {
   /** Every TypeScript source file under a folder. */
   const sources = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -127,21 +142,29 @@ describe('the library is not wired', () => {
     return name.endsWith('.ts') ? [path] : [];
   });
 
-  it('is read by no engine and by no costing service: only by the two readers that will hand it its data', () => {
+  it('is read by the machining engine and what feeds it: the costing service builds its input, the two readers hand it its data', () => {
     const importers = sources(SRC)
       .filter((file) => !file.includes('/costing/machining/tooling/'))
       .filter((file) => /from '[^']*\/tooling\/(tool-|material-key)/.test(readFileSync(file, 'utf8')))
       .map((file) => file.slice(SRC.length + 1))
       .sort();
     expect(importers).toEqual([
+      'bom-items/bom-item-costing.service.ts',
       'bom-items/costing/machining/lookup/machining-lookup.service.ts',
+      'bom-items/costing/machining/operation/operation-sequencer.ts',
+      'bom-items/costing/machining/operation/time-operations.ts',
+      'bom-items/costing/machining/process/cost-machining-engine.ts',
+      'bom-items/costing/machining/process/lathe-milling.ts',
+      'bom-items/dto/cost-breakdown.dto.ts',
       'bom-items/services/calculator-catalog.service.ts',
     ]);
   });
 
-  it('leaves the tool cost of today in place: the timing calculators still carry the workbook tool price over a life in parts', () => {
+  it('retires the workbook tool price over a life in parts from every timing calculator whose tool is now costed by its minutes in cut (migration 1187)', () => {
     const withToolPrice = timing.filter((c) => c.fields.some((f) => f.name === 'Tool Cost per Part' && f.formula === '{Tool Price} / {Tool Life}')).map((c) => c.name);
-    expect(withToolPrice).toContain('Machining - Drilling');
-    expect(withToolPrice.length).toBeGreaterThanOrEqual(14);
+    // what keeps it: the inspection gauge (no cutting tool) and the knurling wheel (no published tool life: the workbook's figure until one is on file)
+    expect(withToolPrice.sort()).toEqual(['Machining - Inspection', 'Machining - Knurling']);
+    for (const name of withToolPrice) expect(name in TOOL_WEAR_OPERATIONS).toBe(false);
+    for (const c of timing.filter((x) => x.name in TOOL_WEAR_OPERATIONS)) expect(c.fields.map((f) => f.name)).not.toContain('Tool Price');
   });
 });

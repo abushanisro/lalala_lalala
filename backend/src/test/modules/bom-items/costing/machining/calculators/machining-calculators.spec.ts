@@ -171,11 +171,12 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     // Threading sheet: M27 x 1 (Ø26.35 pitch diameter), 3.5 mm long, 5 m/min, 4 passes, feed = pitch:
     // n = 5000 / (pi x 26.35) = 60.40 rpm; (3.5 + 4) / (1 x 60.40) x 4 = 0.4967 min = 29.80 s -> 30 s, the sheet's own 30 s.
     const run = sheet('Thread Turning', { 'Thread Diameter': 26.35, 'Thread Length': 3.5, 'Pitch': 1 });
-    expect(run.missing.join('; ')).toMatch(/Tool Price.*Tool Life|Tool Life.*Tool Price/);
-    const timed = sheet('Thread Turning', { 'Thread Diameter': 26.35, 'Thread Length': 3.5, 'Pitch': 1, 'Tool Price': 100, 'Tool Life': 300 });
+    // the calculator prices no tool since migration 1187: the tool's wear is costed by its minutes in cut (Machining - Tool Wear)
+    expect(run.missing).toEqual([]);
+    const timed = run;
     expect(timed.value('Spindle Speed')).toBeCloseTo(60.40, 1);
     expect(timed.sec).toBe(30);
-    expect(timed.value('Tool Cost per Part')).toBeCloseTo(0.3333, 4);
+    expect(timed.value('Tool Cost per Part')).toBeNaN();
   });
 
   it('Knurling reproduces the workbook\'s Knurling sheet: the feed is the knurl\'s pitch, 25.4 / TPI (1158)', () => {
@@ -206,7 +207,8 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(facing.value('Passes')).toBe(2);
     expect(facing.value('Time per Face')).toBe(88);
     expect(facing.sec).toBe(176);
-    expect(facing.value('Tool Cost per Part')).toBeCloseTo(0.7324, 4);
+    // the calculator prices no tool since migration 1187: the tool's wear is costed by its minutes in cut (Machining - Tool Wear)
+    expect(facing.value('Tool Cost per Part')).toBeNaN();
     // Cutoff sheet: Ø50, 18 m/min, 0.8 mm a rev, 13 mm typed: ceil(15.06 s) = 16 s. Through the radius: n = 114.59 rpm;
     // (25 + 10) / (0.8 x 114.59) = 0.3818 min = 22.9 s -> 23 s. A tube's part-off cuts its wall only: Ø50 x Ø40, (5 + 10) mm -> 10 s.
     const part = (bore: number) => sheet('Parting', { 'Bar Diameter': 50, 'Bore Diameter': bore, 'Cutting Speed': 18, 'Feed': 0.8, 'Tool Price': 732.4, 'Tool Life': 1000 });
@@ -311,7 +313,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(r.value('Machining Time')).toBeCloseTo(24.12 / (0.0254 * 4 * (161544 / (Math.PI * 4))), 4);
     expect(r.value('Time per Fillet')).toBe(2);
     expect(r.sec).toBe(6);
-    expect(r.value('Tool Cost per Part')).toBeCloseTo(1.3375, 9);
+    expect(r.value('Tool Cost per Part')).toBeNaN();
     // Held to a 10 000 rpm machine: 24.12 / (0.0254 x 4 x 10 000) = 0.023740 min = 1.42 s -> still 2 s.
     expect(ballNose('Groove Milling', { 'Path Length': 12.12, Grooves: 1, 'Cutter Diameter': 4, 'Max Spindle Speed': 10000 }, STEEL_EIGHTH).sec).toBe(2);
   });
@@ -422,7 +424,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect([run.value('Stepover'), run.value('Width Passes'), run.value('Depth Passes')]).toEqual([58, 4, 5]);
     expect(run.value('Machining Time')).toBeCloseTo(32.9867, 4);
     expect(run.sec).toBe(1980);
-    expect(run.value('Tool Cost per Part')).toBeCloseTo(1.3375, 4);
+    expect(run.value('Tool Cost per Part')).toBeNaN();
   });
 
   it('the End Milling stepover is never less than half the cutter: a 3 mm cutter steps 1.5 mm, not D - 2 = 1 mm', () => {
@@ -457,16 +459,19 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(readFileSync(join(ROOT, 'migrations/1157_machining_slot_depth_and_tap_cost.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1157, spec));
     const all = loadMachiningCalculatorSpec({ includeSuperseded: true }).calculators;
     const versions = (name: string) => all.filter((c) => c.name === name).map((c) => [c.migration ?? 804, c.supersededBy ?? null]);
-    expect(versions('Machining - Slot Milling')).toEqual([[1031, 1140], [1140, 1157], [1157, 1158], [1158, null]]);
-    expect(versions('Machining - Rigid Tapping')).toEqual([[804, 1139], [1139, 1157], [1157, 1158], [1158, null]]);
+    expect(versions('Machining - Slot Milling')).toEqual([[1031, 1140], [1140, 1157], [1157, 1158], [1158, 1187], [1187, null]]);
+    expect(versions('Machining - Rigid Tapping')).toEqual([[804, 1139], [1139, 1157], [1157, 1158], [1158, 1187], [1187, null]]);
     // Half the cutter a pass until 1157: the sheet's own example (6.5 mm, a 12 mm cutter) took two passes.
     const ratioOf = (migration: number) => all.find((c) => c.name === 'Machining - Slot Milling' && c.migration === migration)!.fields.find((f) => f.name === 'Slotting Depth Ratio')!.default;
     expect([ratioOf(1140), ratioOf(1157)]).toEqual([0.5, 1]);
     // The tap's price and life are stated in the calculator (the workbook pictures the tap; its tool cost table has no row for one).
-    const tap = spec.calculators.find((c) => c.name === 'Machining - Rigid Tapping')!;
-    expect(tap.fields.filter((f) => f.name.startsWith('Tool')).map((f) => [f.name, f.source ?? null, f.default ?? f.formula])).toEqual([
+    const tapAt = (migration: number) => all.find((c) => c.name === 'Machining - Rigid Tapping' && c.migration === migration)!;
+    expect(tapAt(1158).fields.filter((f) => f.name.startsWith('Tool')).map((f) => [f.name, f.source ?? null, f.default ?? f.formula])).toEqual([
       ['Tool Price', 'default', 498.4], ['Tool Life', 'default', 300], ['Tool Cost per Part', null, '{Tool Price} / {Tool Life}'],
     ]);
+    // 1187 retires them: the tap's wear is costed by its minutes in cut (Machining - Tool Wear)
+    const tap = spec.calculators.find((c) => c.name === 'Machining - Rigid Tapping')!;
+    expect(tap.fields.filter((f) => f.name.startsWith('Tool'))).toEqual([]);
     expect(tap.fields.at(-1)!.name).toBe('Cycle Time');
   });
 
@@ -495,7 +500,8 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     const run = sheet('Drilling', { 'Hole Diameter': 6.5, 'Hole Depth': 95, 'Holes': 4, 'Speed Min': 18, 'Speed Max': 18, 'Feed': 0.15, 'Tool Price': 624.8, 'Tool Life': 600 });
     expect(run.value('Time per Hole')).toBe(48);
     expect(run.sec).toBe(192);
-    expect(run.value('Tool Cost per Part')).toBeCloseTo(1.0413, 4);
+    // the calculator prices no tool since migration 1187: the tool's wear is costed by its minutes in cut (Machining - Tool Wear)
+    expect(run.value('Tool Cost per Part')).toBeNaN();
   });
 
   it('Step Drilling reproduces the workbook\'s Step Drilling sheet: 16 s a step, 64 s for its 4 uses', () => {
@@ -521,7 +527,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     });
     expect(run.value('Passes')).toBe(2);
     expect(run.sec).toBe(200);
-    expect(run.value('Tool Cost per Part')).toBeCloseTo(0.7928, 4);
+    expect(run.value('Tool Cost per Part')).toBeNaN();
   });
 
   it('Tapping, corrected: the feed is the pitch and the tap goes in and back out (the sheet feeds 0.25 mm/rev, one way)', () => {
@@ -529,9 +535,8 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     // (The sheet: (60 + 4) / (0.25 x 560.22) = 0.457 min, a drilling cut.)
     const run = sheet('Tapping', { 'Thread Diameter': 25, 'Thread Depth': 60, 'Thread Pitch': 1.5, 'Threads': 1, 'Speed Min': 44, 'Speed Max': 44 });
     expect(run.sec).toBe(10);
-    // The tap's wear (1157): Rs 498.4, the middle of the Rs 36.02 - 960.85 the workbook pictures a tap at, over 300 parts = Rs 1.6613 a part.
-    expect((36.02 + 960.85) / 2).toBeCloseTo(498.4, 1);
-    expect(run.value('Tool Cost per Part')).toBeCloseTo(1.6613, 4);
+    // The tap's wear was the workbook's Rs 498.4 over 300 parts from 1157 to 1187; it is now costed by the tap's minutes in cut.
+    expect(run.value('Tool Cost per Part')).toBeNaN();
   });
 
   it('the milling calculator prices the line of every mill station, and of the live-tool turning machines', () => {

@@ -20,6 +20,7 @@ import { calculatorInputSteps } from '../../../../../../modules/bom-items/costin
 import { multiSpindleWork } from '../../../../../../modules/bom-items/costing/multi-spindle/multi-spindle-work';
 import { lineDataGap } from '../../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 import { realPartoffTable } from '../real-reference-tables';
+import { realMachiningTooling } from '../tooling/tool-wear-reference';
 import { TEST_INR_PER_USD, workbookFixture } from '../workbook-fixture';
 
 import type { TurnedRing } from '../../../../../../modules/bom-items/costing/machining/process/turned-diameters';
@@ -65,6 +66,9 @@ const sec = (l: ProcessLineCost | undefined) => (l ? l.cycleTimeMin * 60 : null)
 // Rs 100 a thread turning tool or a knurling tool, over 300 parts (the workbook's tool cost table).
 const TOOL_USD = 100 / 300 / TEST_INR_PER_USD;
 
+// The same workbook data with what tool wear is costed from, by the minutes each tool cuts (the real reference tables and prices).
+const TOOLED = workbookFixture({ tooling: realMachiningTooling('aluminum') });
+
 // The drawing calls "M12x1.75" (a drawing analysed before the class was read: no class), the CAD taps no M12 hole.
 const DRAWN_M12 = [{ size: 'M12', count: 1, pitchMm: 1.75 }];
 
@@ -79,22 +83,42 @@ describe('an M12 x 1.75 external thread on the Ø12 x 18.329 journal', () => {
     expect(lineOf(result.processLines, 'Tapping')).toBeUndefined();
     // Before: the same callout tapped as a hole, at the tapping calculator's engagement depth.
     expect(lineOf(cost(shaft({ threads: DRAWN_M12 })).processLines, 'Tapping')).toBeDefined();
-    // A tapped hole on the lathe carries its tap's wear (migration 1157): Rs 498.4 over 300 parts.
-    expect(lineOf(cost(shaft({ threads: DRAWN_M12 })).processLines, 'Tapping')!.otherCostPerPart).toBeCloseTo(498.4 / 300 / TEST_INR_PER_USD, 8);
+    // A tapped hole on the lathe carries its tap's wear, by the tap's minutes in cut: the reference table's tap, 15 minutes at 6 USD a life.
+    const tapped = lineOf(cost(shaft({ threads: DRAWN_M12, workbook: TOOLED })).processLines, 'Tapping')!;
+    expect(tapped.tools).toHaveLength(1);
+    expect(tapped.tools?.[0]).toMatchObject({ toolType: 'Tap', toolLifeMin: 15, toolLifeCostUsd: 6, priceBasis: 'reference' });
+    expect(tapped.otherCostPerPartUsd).toBeCloseTo((tapped.tools?.[0]?.minutesInCut ?? Number.NaN) / 15 * 6, 10);
+    // Without the tool data on file nothing is charged for the tap: the calculator itself prices no tool since migration 1187.
+    expect(lineOf(cost(shaft({ threads: DRAWN_M12 })).processLines, 'Tapping')!.otherCostPerPart).toBeUndefined();
   });
 
   it('timed as the Threading sheet times it, with the thread turning tool\'s wear', () => {
     // n = 5000 / (pi x 12) = 132.63 rpm; (18.329 + 4) / (1.75 x 132.63) x 4 = 0.3848 min = 23.09 s -> 24 s, one thread.
     expect(sec(threading)).toBeCloseTo(24, 4);
     expect(threading.calculatorId).toBe('Machining - Thread Turning');
-    expect(threading.otherCostPerPart).toBeCloseTo(TOOL_USD, 8);
-    expect(threading.totalCost).toBeCloseTo((24 * 900) / 3600 + TOOL_USD, 6);
+    // The calculator prices no tool since migration 1187: the threading insert's wear is costed by its minutes in cut (the next example).
+    expect(threading.otherCostPerPart).toBeUndefined();
+    expect(threading.totalCost).toBeCloseTo((24 * 900) / 3600, 6);
     // The lathe's setup is on its facing.
     expect(threading.setupCost).toBe(0);
     expect(lineDataGap(threading)).toBeNull();
     expect(threading.featureBreakdown).toEqual([
       { name: 'Thread Turning // Ring Ø12 x 18.33 mm', timeSec: expect.closeTo(24, 4), featureType: 'Ring', count: 1, faceIds: [17] },
     ]);
+  });
+
+  it('the threading insert wears by its minutes in cut: the reference tables\' 15 minutes an edge at 6 USD', () => {
+    const tooled = cost(shaft({ threads: split.internal, externalThreads: split.external, workbook: TOOLED }));
+    const line = lineOf(tooled.processLines, 'Thread Turning')!;
+    const tool = line.tools?.[0];
+    expect(line.tools).toHaveLength(1);
+    expect(tool).toMatchObject({ toolType: 'Thread Chaser Insert', toolLifeMin: 15, toolLifeCostUsd: 6, priceBasis: 'reference' });
+    // in cut: 18.329 mm at 1.75 mm a turn and 132.63 rpm, four passes (no approach, no rounding up)
+    const inCut = 18.329 / (1.75 * (5000 / (Math.PI * 12))) * 4;
+    expect(tool?.minutesInCut).toBeCloseTo(inCut, 6);
+    expect(line.otherCostPerPartUsd).toBeCloseTo(inCut / 15 * 6, 6);
+    expect(line.totalCost).toBeCloseTo((24 * 900) / 3600 + inCut / 15 * 6, 6);
+    expect(line.otherCostDetail).toMatch(/^tool wear 0\.\d{4} USD per part \(1 tool\)$/);
   });
 
   it('every input says where it came from, and the thread\'s diameter and length open the journal\'s faces', () => {

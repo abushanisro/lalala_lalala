@@ -105,10 +105,10 @@ describe('specLookupSeeds: the machining workbook\'s tables', () => {
     expect([seeds['Rough Speed Min']!.value, seeds['Rough Speed Max']!.value]).toEqual([80, 150]);
   });
 
-  it('a tool price by name alone (`where`): the turning insert holder Parting and End Facing wear', () => {
-    const { seeds, missing } = specLookupSeeds(fieldsOf('Machining - End Facing'), workbook('aluminum'), { 'Depth of Cut': 0.5 });
+  it('a tool price by name alone (`where`): the inspection gauge, the one workbook tool the calculators still price by its life in parts', () => {
+    const { seeds, missing } = specLookupSeeds(fieldsOf('Machining - Inspection'), workbook('aluminum'), {});
     expect(missing).toEqual([]);
-    expect([seeds['Tool Price']!.value, seeds['Tool Life']!.value]).toEqual([732.4, 1000]);
+    expect([seeds['Tool Price']!.value, seeds['Tool Life']!.value]).toEqual([3500, 10000]);
   });
 
   it('names the gap: a material with no workbook turning row (plastic), a depth outside the bands, a table not read', () => {
