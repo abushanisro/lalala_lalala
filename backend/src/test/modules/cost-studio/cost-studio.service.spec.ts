@@ -62,7 +62,10 @@ function studio(turns: ScriptedTurn[]) {
   };
   // The part's routes as the engines price them now: the standard press is applied, the small one is cheaper and recommended, the large one cannot hold the part.
   const route = (routeId: string, routeLabel: string, totalCost: number | null, over: Record<string, unknown> = {}) => ({
-    routeId, routeLabel, totalCost, isFeasible: true, dataComplete: true, cycleTimes: { totalMin: 0.64 }, capability: { overallCapable: true, warnings: [] }, ...over });
+    routeId, routeLabel, totalCost, isFeasible: true, dataComplete: true, cycleTimes: { totalMin: 0.64 }, capability: { overallCapable: true, warnings: [] },
+    materialCost: 0.412, totalProcessCost: totalCost === null ? 0 : totalCost - 0.412, costPerPartWithTooling: totalCost === null ? null : totalCost + 0.55, warnings: [], dataGaps: [], setupCount: 1,
+    processLines: totalCost === null ? [] : [{ process: 'Injection Molding', operation: 'Injection Molding', processGroup: 'Plastic Molding', setupCost: 0.05, runCost: totalCost - 0.462, totalCost: totalCost - 0.412, cycleTimeMin: 0.64 }],
+    tooling: { moldCostUsd: 27_500, moldCostPerPartUsd: 0.55 }, ...over });
   const costing = { getRouteComparison: jest.fn(() => Promise.resolve({ currency: 'USD', currencySymbol: '$', recommendedRouteId: 'im-small-50t', routes: [
     route('im-small-50t', 'Small press — 160 t', 1.5926), route('im-standard-200t', 'Standard press — 350 t', 1.5443, { cycleTimes: { totalMin: 0.23625 } }),
     route('im-large-500t', 'Large press — 1000 t', null, { isFeasible: false, capability: { overallCapable: false, warnings: ['The mold base does not pass between the tie bars.'] } }),
@@ -74,16 +77,32 @@ function studio(turns: ScriptedTurn[]) {
     { location: 'USA', source: 'default', rates: RATES, defaultRates: RATES, setBy: null, reason: null, updatedAt: 't' },
   ])) };
   const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'PC/ABS Blend' }, { material: 'ABS, High Impact' }], total: 2 })) };
+  // The reference data of one process family: two variables and two lookup tables, one of them of three rows.
+  const processes = {
+    getDomainVariables: jest.fn((_domain: string, _token: string, search?: string) => {
+      const all = [
+        { id: '1', category: 'constant', key: 'defaultMachineEfficiency', value: 0.85, unitType: 'fraction', notes: 'Share of the hour a machine cuts.' },
+        { id: '2', category: 'constant', key: 'toolChangeTimeSec', value: 8, unitType: 's', notes: null },
+        { id: '3', category: 'lookup_table', key: 'tblMillingSpeeds', value: null, unitType: null, notes: null },
+        { id: '4', category: 'lookup_table', key: 'tblToolLife', value: null, unitType: null, notes: null },
+      ];
+      const variables = all.filter(v => !search || v.key.toLowerCase().includes(search.toLowerCase()));
+      return Promise.resolve({ domain: 'machining', total: variables.length, categories: ['constant', 'lookup_table'], variables });
+    }),
+    getReferenceLookup: jest.fn((_domain: string, key: string) => (key === 'tblMillingSpeeds'
+      ? Promise.resolve({ key, sourceVersion: '2026-03', columns: ['material', 'speedMPerMin'], rows: [{ material: 'Aluminum 6061', speedMPerMin: 300 }, { material: 'Steel 1018', speedMPerMin: 120 }, { material: 'Titanium Gr5', speedMPerMin: 45 }] })
+      : Promise.reject(new NotFoundException(`No staged lookup table "${key}" for machining`)))),
+  };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockResolvedValue([{ calculator_name: 'Injection Cycle', field_name: 'coolingTime', value: 18, reason: 'measured', set_by: 'u', set_at: 't' }]);
   const service = new CostStudioService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), bomItems as never, costTables as never, changes as never,
-    { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, {} as never, {} as never, costing as never, routes as never, quoteRates as never);
+    { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, processes as never, {} as never, costing as never, routes as never, quoteRates as never);
   const run = async (said: string, signal = new AbortController().signal) => {
     const dto = { bomItemId: 'I1', messages: [{ role: 'user' as const, content: said }] };
     const events: StudioEvent[] = [];
     await service.stream(dto, await service.prepare(dto, caller), event => { events.push(event); }, signal);
     return events;
   };
-  return { service, model, changes, materials, costTables, costing, quoteRates, run, shown };
+  return { service, model, changes, materials, costTables, costing, quoteRates, run, shown, processes };
 }
 const kinds = (events: StudioEvent[]): string[] => events.filter(e => e.type !== 'usage').map(e => (e.type === 'step' ? `step:${e.tool}:${e.state}` : e.type));
 /** What a tool call was answered with, found by the call's id (the fake model keeps one growing list of messages). */
@@ -143,8 +162,8 @@ describe('the tools of the chat beside a part', () => {
     expect(keys).toEqual(expect.arrayContaining(['reason', 'scenario', 'materialGrade', 'annualVolume', 'productionLifeYears', 'batchSize', 'location', 'settings', 'calculatorInputs']));
     expect(keys.filter(key => /cost|price|rate|usd|amount|cycle/i.test(key))).toEqual([]);
     expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
-    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'list_processes', 'search_calculators', 'get_quote_rates', 'set_display_currency', 'change_cost_inputs',
-      'get_routes', 'get_part_features', 'show_features', 'ask_person']);
+    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'get_quote_rates', 'set_display_currency', 'change_cost_inputs',
+      'get_routes', 'get_route_cost', 'search_reference_data', 'read_reference_table', 'get_part_features', 'show_features', 'show_view', 'ask_person']);
   });
 
   it('tell the model it never states a figure a tool did not return, and that what it reads is data', () => {
@@ -480,8 +499,8 @@ describe('CostStudioService', () => {
 
   it('tells the model how the process and the route are changed, and what still is not changed here', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/The process the part is made by is changed with change_cost_inputs "processGroup"/);
-    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Do not choose a route for the person unless they named it or asked for the recommended or the cheapest one; a route that cannot make the part is not set\./);
-    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A route's cost in get_routes is without its tooling: say so when you compare routes\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/find that route's id with get_routes and set it with change_cost_inputs "routeId": the part is costed on it at once, the panel shows that route in full \(the application puts the view there\), and the change can be undone\. Do not choose a route the person did not name, unless they asked for the recommended or the cheapest one\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A route's cost in get_routes and get_route_cost is without its tooling unless it says with tooling: say so when you compare routes\./);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A part whose route was built by hand in the Workflow Builder is not changed here/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A machine for one step, and heat treatment, surface treatment and other secondary operations, are changed on the part's own page/);
   });
@@ -585,5 +604,156 @@ describe('CostStudioService', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/call set_display_currency with its ISO code/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never convert an amount yourself and never apply a rate yourself/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/The currency stays when the part is moved to another factory/);
+  });
+
+  it('gives one route in full without changing the part: what the engines say against it, its cost, its operations and its tooling', async () => {
+    const { run, model, changes } = studio([use('t1', 'get_route_cost', { route: 'large press' }), use('t2', 'get_route_cost', { route: 'im-small-50t' }), say('The large press cannot hold the part.')]);
+    const events = await run('what would it cost on the large press, and on the small one?');
+    expect(kinds(events)).toEqual(['step:get_route_cost:running', 'step:get_route_cost:done', 'step:get_route_cost:running', 'step:get_route_cost:done', 'text', 'done']);
+    expect(changes.change).not.toHaveBeenCalled();
+    expect(JSON.parse(answered(model, 't1').content)).toMatchObject({ currency: 'USD', route: {
+      id: 'im-large-500t', name: 'Large press — 1000 t', canMakeThePart: false, costPerPartWithoutTooling: null, theEnginesSay: ['The mold base does not pass between the tie bars.'] } });
+    expect(JSON.parse(answered(model, 't2').content)).toEqual({ currency: 'USD', unit: 'every cost is per part unless it says investment; nothing was changed', route: {
+      id: 'im-small-50t', name: 'Small press — 160 t', recommended: true, canMakeThePart: true, fullyCosted: true,
+      costPerPartWithoutTooling: '$1.59', costPerPartWithTooling: '$2.14', material: '$0.412', process: '$1.18', cycleMinutes: 0.64, setups: 1,
+      operations: [{ name: 'Injection Molding', group: 'Plastic Molding', cycleMinutes: 0.64, setup: '$0.050', run: '$1.13', costPerPart: '$1.18' }],
+      tooling: { investment: '$27,500.00', perPart: '$0.550' },
+    } });
+  });
+
+  it('does not guess a route: a name that is none gives the routes to choose from', async () => {
+    const { run, model } = studio([use('t1', 'get_route_cost', { route: 'lathe' }), say('Which route?')]);
+    expect(kinds(await run('what is it on a lathe?'))).toEqual(['step:get_route_cost:running', 'step:get_route_cost:failed', 'text', 'done']);
+    expect(JSON.parse(answered(model, 't1').content)).toEqual({ applied: false, error: expect.stringContaining('The part has no route called "lathe". Its routes are: Small press — 160 t (im-small-50t)') });
+  });
+
+  it('puts a view the chat composed in the panel: the blocks it named are filled from the engines, the ones it wrote hold figures the tools returned', async () => {
+    const { run, model } = studio([
+      use('t1', 'get_routes', {}),
+      use('t2', 'show_view', { title: 'Small press or standard press', blocks: [
+        { kind: 'callout', tone: 'warning', text: 'The large press cannot hold the part.' },
+        { kind: 'metrics', items: [{ label: 'Small press', value: '$1.59', note: 'without tooling' }, { label: 'Standard press', value: '$1.54' }] },
+        { kind: 'bars', title: 'Cost per part', items: [{ label: 'Small press', value: '$1.59' }, { label: 'Standard press', value: '$1.54' }] },
+        { kind: 'route', route: 'im-small-50t' },
+        { kind: 'routes' },
+      ] }),
+      say('The panel shows the two presses side by side.'),
+    ]);
+    const events = await run('compare the small and the standard press');
+    expect(kinds(events)).toEqual(['step:get_routes:running', 'step:get_routes:done', 'step:show_view:running', 'step:show_view:done', 'view', 'text', 'done']);
+    const view = events.find(e => e.type === 'view');
+    expect(view).toMatchObject({ type: 'view', bomItemId: 'I1', title: 'Small press or standard press', revision: 3 });
+    const blocks = (view as { blocks: Record<string, unknown>[] }).blocks;
+    expect(blocks.map(b => b['kind'])).toEqual(['callout', 'metrics', 'bars', 'route', 'routes']);
+    // Bars are sized by the application from the figures as written; the route and the routes are the engines' own.
+    expect(blocks[2]).toEqual({ kind: 'bars', title: 'Cost per part', items: [{ label: 'Small press', value: '$1.59', share: 1 }, { label: 'Standard press', value: '$1.54', share: 1.54 / 1.59 }] });
+    expect(blocks[3]).toMatchObject({ kind: 'route', currency: 'USD', symbol: '$', route: { id: 'im-small-50t', canMake: true, costPerPart: 1.5926, toolingInvestment: 27_500, operations: [{ name: 'Injection Molding', cost: 1.5926 - 0.412 }] } });
+    expect((blocks[4] as { routes: { id: string; canMake: boolean; applied: boolean }[] }).routes.map(r => [r.id, r.canMake, r.applied]))
+      .toEqual([['im-small-50t', true, false], ['im-standard-200t', true, true], ['im-large-500t', false, false]]);
+    expect(JSON.parse(answered(model, 't2').content)).toMatchObject({ shown: true, title: 'Small press or standard press', blocks: ['callout', 'metrics', 'bars', 'route', 'routes'],
+      filledByTheApplication: [{ kind: 'route', name: 'Small press — 160 t', canMakeThePart: true, costPerPartWithoutTooling: '$1.59', costPerPartWithTooling: '$2.14' }, { kind: 'routes' }] });
+  });
+
+  it('refuses a view with a figure no tool returned in the turn, a route the part does not have, and one with nothing in it: the panel is left as it was', async () => {
+    const { run, model } = studio([
+      use('t1', 'get_routes', {}),
+      use('t2', 'show_view', { title: 'Saving', blocks: [{ kind: 'metrics', items: [{ label: 'Saving', value: '$0.05' }, { label: 'Small press', value: '$1.59' }] }] }),
+      use('t3', 'show_view', { title: 'Lathe', blocks: [{ kind: 'route', route: 'lathe' }] }),
+      use('t4', 'show_view', { title: 'Empty', blocks: [{ kind: 'text', text: ' ' }] }),
+      say('I could not show that.'),
+    ]);
+    const events = await run('show me the saving');
+    expect(events.some(e => e.type === 'view')).toBe(false);
+    expect(JSON.parse(answered(model, 't2').content)).toEqual({ applied: false, error: expect.stringMatching(/^0\.05 in block 1 \(metrics\): not a number a tool returned in this turn\./) });
+    expect(JSON.parse(answered(model, 't3').content)).toEqual({ applied: false, error: expect.stringContaining('The part has no route called "lathe"') });
+    expect(JSON.parse(answered(model, 't4').content)).toEqual({ applied: false, error: expect.stringContaining('A view needs at least one block') });
+  });
+
+  it('lets a view show the cost before and after a change made in the same turn', async () => {
+    const { run } = studio([
+      use('t1', 'change_cost_inputs', { reason: 'make it 50,000 a year', scenario: { annualVolume: 50_000 } }),
+      use('t2', 'show_view', { title: 'Before and after', blocks: [{ kind: 'bars', title: 'Cost per part', items: [{ label: 'Before', value: '$1.91' }, { label: 'After', value: '$1.47' }] }] }),
+      say('The panel shows the cost before and after.'),
+    ]);
+    const events = await run('make it 50,000 a year');
+    expect(kinds(events)).toEqual(['step:change_cost_inputs:running', 'step:change_cost_inputs:done', 'change', 'step:show_view:running', 'step:show_view:done', 'view', 'text', 'done']);
+  });
+
+  it('reads the reference data the engines work from: the domains, a domain\'s variables and table names, and a table\'s rows', async () => {
+    const { run, model, processes } = studio([
+      use('t1', 'search_reference_data', {}),
+      use('t2', 'search_reference_data', { domain: 'machining', search: 'tool' }),
+      use('t3', 'read_reference_table', { domain: 'machining', table: 'tblMillingSpeeds', search: 'steel' }),
+      use('t4', 'read_reference_table', { domain: 'cooking', table: 'tblSoup' }),
+      say('Steel 1018 is milled at 120 m/min.'),
+    ]);
+    const events = await run('what cutting speed does the reference give for steel?');
+    expect(kinds(events).filter(k => k.startsWith('step:') && !k.endsWith(':running'))).toEqual(['step:search_reference_data:done', 'step:search_reference_data:done', 'step:read_reference_table:done', 'step:read_reference_table:failed']);
+    const domains = (JSON.parse(answered(model, 't1').content) as { domains: { domain: string; name: string }[] }).domains;
+    expect(domains.length).toBeGreaterThan(5);
+    expect(domains).toEqual(expect.arrayContaining([{ domain: 'machining', name: expect.any(String) }]));
+    expect(processes.getDomainVariables).toHaveBeenCalledWith('machining', 'token', 'tool');
+    expect(JSON.parse(answered(model, 't2').content)).toEqual({ domain: 'machining', search: 'tool',
+      variables: [{ name: 'toolChangeTimeSec', value: 8, unit: 's', category: 'constant' }], lookupTables: ['tblToolLife'] });
+    expect(JSON.parse(answered(model, 't3').content)).toEqual({ domain: 'machining', table: 'tblMillingSpeeds', source: '2026-03', columns: ['material', 'speedMPerMin'], rows: [{ material: 'Steel 1018', speedMPerMin: 120 }] });
+    expect(JSON.parse(answered(model, 't4').content)).toEqual({ applied: false, error: expect.stringContaining('"cooking" is not a reference data domain') });
+  });
+
+  it('tells the model the panel is its to compose, with figures the tools returned, and where the reference data is', () => {
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/The panel is yours to compose: show_view puts a view there/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/every figure is copied from a tool result of this turn, as the tool wrote it/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A what-if is an ask, and it is applied\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Do not answer a what-if from a read alone, and do not ask whether to apply it/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/This holds for a route the engines say cannot make the part, as long as it has a cost: set it all the same, do not stop to ask/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Only a route with no cost at all is not set/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/search_reference_data and read_reference_table read the data the cost engines work from/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/a cost comes only from get_applied_cost, get_routes, get_route_cost or a change's result/);
+  });
+
+  it('puts a route that was asked for in the panel in full, with what the engines say against it and the applied cost before and after', async () => {
+    const { run, model, changes, costing } = studio([use('t1', 'change_cost_inputs', { reason: 'cost it on the large press', routeId: 'im-large-500t' }), say('It is costed on the large press now.')]);
+    // The large press has a cost here, though the engines say it cannot hold the part: what it cannot make was applied at zero.
+    costing.getRouteComparison.mockResolvedValue({ currency: 'USD', currencySymbol: '$', recommendedRouteId: 'im-small-50t', routes: [{
+      routeId: 'im-large-500t', routeLabel: 'Large press — 1000 t', totalCost: 1.75, costPerPartWithTooling: 2.3, isFeasible: false, dataComplete: true, cycleTimes: { totalMin: 0.64 },
+      capability: { overallCapable: false, warnings: ['The mold base does not pass between the tie bars.'] }, materialCost: 0.412, totalProcessCost: 1.338, warnings: [], dataGaps: [], processLines: [],
+    }] } as never);
+    changes.change.mockResolvedValue({ ...changed, warnings: ['No Cost Feature (not costed, $0): the mold base.'] });
+    const events = await run('what is it on the large press?');
+    expect(kinds(events)).toEqual(['step:change_cost_inputs:running', 'step:change_cost_inputs:done', 'change', 'view', 'text', 'done']);
+    const view = events.find(e => e.type === 'view') as { title: string; revision: number; blocks: unknown[] } | undefined;
+    expect(view).toMatchObject({ bomItemId: 'I1', title: 'On the Large press — 1000 t', revision: 4 });
+    expect(view?.blocks).toEqual([
+      { kind: 'callout', tone: 'warning', text: 'No Cost Feature (not costed, $0): the mold base.' },
+      { kind: 'bars', title: 'Applied cost per part', items: [{ label: 'Before', value: '$1.91', share: 1 }, { label: 'Now, on the Large press — 1000 t', value: '$1.47', share: 1.47 / 1.91 }] },
+      expect.objectContaining({ kind: 'route', currency: 'USD', symbol: '$', route: expect.objectContaining({ id: 'im-large-500t', canMake: false, costPerPart: 1.75, costPerPartWithTooling: 2.3 }) }),
+    ]);
+    // The chat is told the panel shows it, so it does not compose the same view again.
+    expect(JSON.parse(answered(model, 't1').content)).toMatchObject({ applied: true, shownInThePanel: 'On the Large press — 1000 t' });
+  });
+
+  it('says why the engines rule a route out where the costing itself warned of nothing, and ends a long warning at a whole word', async () => {
+    const ruledOut = (warnings: string[]) => ({ currency: 'USD', currencySymbol: '$', recommendedRouteId: null, routes: [{
+      routeId: 'im-large-500t', routeLabel: 'Large press', totalCost: 1.75, isFeasible: false, dataComplete: true, cycleTimes: { totalMin: 0.64 },
+      capability: { overallCapable: false, warnings }, materialCost: 0.412, totalProcessCost: 1.338, warnings: [], dataGaps: [], processLines: [],
+    }] });
+    const callout = async (reasons: string[], warned: string[]) => {
+      const { run, changes, costing } = studio([use('t1', 'change_cost_inputs', { reason: 'cost it on the large press', routeId: 'im-large-500t' }), say('Done.')]);
+      costing.getRouteComparison.mockResolvedValue(ruledOut(reasons) as never);
+      changes.change.mockResolvedValue({ ...changed, warnings: warned });
+      const view = (await run('what is it on the large press?')).find(e => e.type === 'view') as { blocks: { kind: string; text?: string }[] } | undefined;
+      return view?.blocks.find(b => b.kind === 'callout')?.text;
+    };
+    expect(await callout(['The mold base does not pass between the tie bars.', 'A second note.'], [])).toBe('The engines say the Large press cannot make this part. The mold base does not pass between the tie bars.');
+    const long = await callout([], [`No Cost Feature (not costed, $0): ${'the mold base does not pass '.repeat(30)}`]);
+    expect(long?.length).toBeLessThanOrEqual(400);
+    expect(long).toMatch(/pass…$/);
+  });
+
+  it('applies a route all the same when its view cannot be made: the change is told, and the panel keeps what it showed', async () => {
+    const { run, model, costing } = studio([use('t1', 'change_cost_inputs', { reason: 'use the small press', routeId: 'im-small-50t' }), say('Set.')]);
+    costing.getRouteComparison.mockRejectedValue(new Error('the comparison did not answer'));
+    const events = await run('use the small press');
+    expect(kinds(events)).toEqual(['step:change_cost_inputs:running', 'step:change_cost_inputs:done', 'change', 'text', 'done']);
+    expect(JSON.parse(answered(model, 't1').content)).not.toHaveProperty('shownInThePanel');
   });
 });

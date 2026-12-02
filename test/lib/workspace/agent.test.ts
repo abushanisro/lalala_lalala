@@ -17,15 +17,17 @@ function deps(turns: StudioEvent[][], over: Partial<AgentDeps> = {}) {
   const sent: { bomItemId: string; messages: StudioMessage[] }[] = [];
   const refreshed: string[] = [];
   const shown: { itemId: string; shown: ShownFeatures }[] = [];
+  const opened: { itemId: string; entryId: number }[] = [];
   let i = 0;
   const all: AgentDeps = {
     turn: (body, onEvent) => { sent.push(body); for (const event of turns[i++] ?? []) onEvent(event); return Promise.resolve(); },
     restore: () => Promise.resolve({ ...changed, before: changed.after, after: changed.before, revision: 5 }),
     changed: itemId => { refreshed.push(itemId); },
     show: (itemId, what) => { shown.push({ itemId, shown: what }); },
+    view: (itemId, entryId) => { opened.push({ itemId, entryId }); },
     ...over,
   };
-  return { all, sent, refreshed, shown };
+  return { all, sent, refreshed, shown, opened };
 }
 const thread = () => intakeDraft.get().thread;
 const kinds = () => thread().map(e => e.kind);
@@ -123,6 +125,26 @@ describe("the chat beside a part", () => {
     const { all } = deps([[{ type: "change", summary: "make it in India", ...changed, display }, { type: "done" }]]);
     await sendToAgent("make it in India", part, all);
     expect(of("change")[0]?.display).toEqual(display);
+  });
+
+  it("keeps a view the chat composed with the conversation, opens it in the panel, and changes nothing of the part", async () => {
+    const blocks = [
+      { kind: "callout" as const, tone: "warning" as const, text: "The route cannot make the part." },
+      { kind: "bars" as const, title: "Cost per part", items: [{ label: "Route A", value: "$3.50", share: 0.875 }, { label: "Route B", value: "$4.00", share: 1 }] },
+    ];
+    const { all, opened, refreshed } = deps([[
+      { type: "step", id: "s1", tool: "show_view", title: "Putting it in the panel", state: "done", detail: "Route A or route B" },
+      { type: "view", bomItemId: "I1", title: "Route A or route B", blocks, revision: 3 },
+      { type: "text", delta: "The panel shows the two routes." }, { type: "done" },
+    ]]);
+    await sendToAgent("compare the two routes", part, all);
+    expect(kinds()).toEqual(["user", "step", "view", "agent"]);
+    const view = of("view")[0];
+    expect(view).toMatchObject({ itemId: "I1", title: "Route A or route B", blocks, revision: 3 });
+    expect(opened).toEqual([{ itemId: "I1", entryId: view?.id }]);
+    expect(refreshed).toEqual([]);
+    // The agent is told it showed a view, by its title, without its figures.
+    expect(historyOf(thread()).at(-2)).toEqual({ role: "assistant", content: "(A view was put in the panel beside the chat: Route A or route B)" });
   });
 
   it("starts a new paragraph after a step, so words said before and after a tool are not run together", async () => {

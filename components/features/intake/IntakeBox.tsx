@@ -12,6 +12,7 @@ import { WorkPicker } from '@/components/features/intake/WorkPicker';
 import { BomPanel } from '@/components/features/workspace/BomPanel';
 import { AskOptions, ChangeCard, type UndoRefusal } from '@/components/features/workspace/ChangeCard';
 import { CostWorkspace } from '@/components/features/workspace/CostWorkspace';
+import { ViewCard } from '@/components/features/workspace/GeneratedView';
 import { MiniMI } from '@/components/features/workspace/MiniMI';
 import { PartSwitcher } from '@/components/features/workspace/PartSwitcher';
 import { Button } from '@/components/ui/button';
@@ -52,6 +53,7 @@ import { useKeptChats } from '@/lib/intake/use-kept-chats';
 import { cn } from '@/lib/utils';
 import { sendToAgent, stopAgent, undoChange, type AgentDeps } from '@/lib/workspace/agent';
 import { aboutWords } from '@/lib/workspace/features';
+import { viewsOf, type ViewEntry } from '@/lib/workspace/view';
 import { shownPart, workspaceParts } from '@/lib/workspace/workspace';
 
 import { ChatMenu, ChatTitleEdit } from './ChatMenu';
@@ -190,6 +192,9 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const [shownIn, setShownIn] = useState<{ itemId: string; shown: ShownFeatures; at: number } | null>(null);
   /** When the person last asked for a part to be shown in the preview (a part of an imported file, opened from its box): a narrow screen turns to it. */
   const [previewAsked, setPreviewAsked] = useState(0);
+  /** The view the chat composed that the panel shows, and of which part; none: the panel shows the part's applied cost. `at` is when it was opened. */
+  const [openView, setOpenView] = useState<{ itemId: string; id: number; at: number } | null>(null);
+  const showView = (itemId: string, id: number | null): void => { setOpenView(id === null ? null : { itemId, id, at: Date.now() }); };
   /** A message typed now is about the part that was made: no file is being added, no question of the build is open, no plan waits, and the build is not still on its way to the part's cost. */
   const aboutPart = part !== null && files.length === 0 && !open && plan === null && !(build?.made !== undefined && !dropped);
   const [typedWhy, setTypedWhy] = useState<string | null>(null);
@@ -293,6 +298,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       for (const key of [['bom-items', 'detail', itemId], ['bom-items', itemId], ['projects'], ['cost-analytics']]) void queryClient.invalidateQueries({ queryKey: key });
     },
     show: (itemId, shown) => { setShownIn(shown.faces.length > 0 ? { itemId, shown, at: Date.now() } : null); },
+    view: showView,
   });
   /** What is lit up in the shown part's 3D model: it is what is selected, and the next message is about it. */
   const selected = part && shownIn?.itemId === part.itemId ? shownIn.shown : null;
@@ -576,6 +582,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
             <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onApprove={approve} onUndo={undo} onChoose={toAgent} onEdit={edit}
+              openView={openView?.id ?? null} onOpenView={entry => { showView(entry.itemId, entry.id); if (parts.some(p => p.itemId === entry.itemId)) setChosenPart(entry.itemId); }}
               onOpenFile={setPreviewing}
               imported={importedBom ? { ...importedBom, working, onOpen: itemId => { setFromBom(itemId); setPreviewAsked(Date.now()); } } : null}
               written={{ ready: writtenReady && !working, blocker: build && writtenReady ? planBlockers(build.plan)[0] ?? null : null, onCreate: () => { void createPlanned(buildDeps()); }, onStartOver: reset }} />
@@ -608,9 +615,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     }
     return beside
       ? (
-        <CostWorkspace chat={conversation} previewAt={Math.max(shownIn?.itemId === beside.itemId ? shownIn.at : 0, previewAsked)}
+        <CostWorkspace chat={conversation} previewAt={Math.max(shownIn?.itemId === beside.itemId ? shownIn.at : 0, openView?.itemId === beside.itemId ? openView.at : 0, previewAsked)}
           preview={(
             <MiniMI key={beside.itemId} part={beside} shown={shownIn?.itemId === beside.itemId ? shownIn.shown : null}
+              views={viewsOf(thread, beside.itemId)} openView={openView?.itemId === beside.itemId ? openView.id : null} onOpenView={id => { showView(beside.itemId, id); }}
               onShown={lit => { setShownIn(was => (lit ? { itemId: beside.itemId, shown: lit, at: was?.itemId === beside.itemId ? was.at : 0 } : null)); }}
               parts={part ? parts : madeSoFar} onChoose={setChosenPart}
               {...(parts.length > 1 ? { others: <PartSwitcher parts={parts} shown={beside.itemId} onChoose={setChosenPart} /> } : {})} />
@@ -851,8 +859,10 @@ function AssemblyPlanCard({ written, parts, partsTotal, current, carried, blocke
   );
 }
 
-function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, onChoose, onEdit, onOpenFile, written, imported }: {
+function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, onChoose, onEdit, onOpenFile, written, imported, openView, onOpenView }: {
   thread: Entry[]; busy: boolean; /** A plan is waiting to be checked: the box is the plan's. */ planWaits: boolean;
+  /** The view the panel beside the chat shows (its entry's id), and what a press on a view's card does. */
+  openView: number | null; onOpenView: (entry: ViewEntry) => void;
   onAnswer: (id: number, answer: Answer) => Promise<string | null>;
   /** The OK on a review of processes, with the process chosen for each of its parts. */
   onApprove: (id: number, chosen: (string | null)[]) => Promise<string | null>;
@@ -910,6 +920,7 @@ function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, on
         }
         if (entry.kind === 'change') return <ChangeCard key={entry.id} entry={entry} busy={busy} onUndo={force => onUndo(entry.id, force)} />;
         if (entry.kind === 'ask') return <AskOptions key={entry.id} entry={entry} busy={busy} onChoose={onChoose} />;
+        if (entry.kind === 'view') return <ViewCard key={entry.id} entry={entry} open={openView === entry.id} onOpen={() => { onOpenView(entry); }} />;
         return null;
       })}
     </div>

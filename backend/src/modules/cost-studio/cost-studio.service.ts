@@ -84,7 +84,7 @@ export class CostStudioService {
     const said = dto.messages[dto.messages.length - 1]?.content ?? '';
     const tools = new StudioToolRunner(dto.bomItemId, {
       bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials, costing: this.costing, routes: this.scenarios,
-      quoteRates: this.quoteRates,
+      quoteRates: this.quoteRates, processes: this.processes,
       lookups: new IntakeToolRunner({ materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators }, { userId, accessToken }),
     }, { userId, organizationId: organizationId ?? '', accessToken }, said);
     // What the person has selected in the 3D model, read from the part's own analysis: the ids are theirs, the words are the server's.
@@ -154,6 +154,7 @@ export class CostStudioService {
     if (outcome.question) emit({ type: 'question', ...outcome.question });
     if (outcome.show) emit({ type: 'show', ...outcome.show });
     if (outcome.display) emit({ type: 'display', ...outcome.display });
+    if (outcome.view) emit({ type: 'view', ...outcome.view });
     return outcome;
   }
 }

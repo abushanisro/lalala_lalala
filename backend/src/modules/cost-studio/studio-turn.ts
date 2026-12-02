@@ -6,6 +6,7 @@
  */
 import type { CostChangeResult } from './cost-change.service';
 import type { CostChange } from './cost-change';
+import type { StudioView } from './studio-view';
 
 export interface StudioUsage { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; iterations: number }
 /** `cut_short`: the answer ran out of room and stops mid-way. */
@@ -20,6 +21,8 @@ export type StudioEvent =
   | ({ type: 'show' } & ShownFeatures)
   /** The part's cost is shown in another currency now (its figures are the same): what shows the part reads it again. */
   | { type: 'display'; bomItemId: string; currency: string; symbol: string }
+  /** A view the chat composed for the panel beside it (studio-view.ts): the page shows it there and keeps it with the conversation. */
+  | ({ type: 'view'; bomItemId: string } & StudioView)
   | { type: 'usage'; usage: StudioUsage }
   | { type: 'done'; usage: StudioUsage }
   | { type: 'error'; code: StudioErrorCode };

@@ -8,9 +8,11 @@ import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-tu
 import { useBOMItem } from '@/lib/api/hooks/useBOMItems';
 import { useCostTable } from '@/lib/api/hooks/useCostTable';
 import { appliedRevision, currencyNote, cycle, miniInputs, miniMiFrom, money, type MiniMi, type MiniOperation, type MiniQuote, type MiniSplit } from '@/lib/workspace/mini-mi';
+import { madeBefore, viewTabs, type ViewEntry } from '@/lib/workspace/view';
 import { partPagePath, type WorkspacePart } from '@/lib/workspace/workspace';
 
 import { ComponentInformation } from './ComponentInformation';
+import { GeneratedView } from './GeneratedView';
 import { MiniModel } from './MiniModel';
 import { PartsList } from './PartsList';
 import { ShownFeature } from './ShownFeature';
@@ -28,14 +30,18 @@ const TONE: Record<MiniSplit['key'], string> = {
  * volume), and the cost below them. It reads the applied
  * (stored) cost, the same figures as the full page, and reads them again whenever the part's applied revision moves. The cost is
  * written in the currency the part's scenario shows it in, with the ex-works quote (the price the part is quoted at) under it. The
- * full page opens in a new tab; when this tab is shown again the part is read again, so what was changed there shows here. `others` is the switch between the chat's parts, when it made several. `shown` is what the 3D model lights up
+ * full page opens in a new tab; when this tab is shown again the part is read again, so what was changed there shows here. Under the
+ * part's own figures the panel shows either the applied cost or a view the chat composed (`views`: the conversation's views of this
+ * part; `openView`: the one shown, null for the cost): a row of tabs chooses. `others` is the switch between the chat's parts, when it made several. `shown` is what the 3D model lights up
  * and zooms to: the chat sets it, and so does a click on a face of the model; a bar under the bill of material names it, steps
  * through its occurrences and clears it.
  */
-export function MiniMI({ part, others, shown, onShown, parts, onChoose }: {
+export function MiniMI({ part, others, shown, onShown, parts, onChoose, views = [], openView = null, onOpenView }: {
   part: WorkspacePart; others?: React.ReactNode; shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void;
   /** The chat's parts, for the bill of material under the model, and what a press on one of them does. */
   parts?: readonly WorkspacePart[]; onChoose?: (itemId: string) => void;
+  /** The views the chat composed for this part, the one that is open (null: the applied cost), and what a press on a tab does. */
+  views?: readonly ViewEntry[]; openView?: number | null; onOpenView?: (id: number | null) => void;
 }) {
   const { data: item, isLoading: itemLoading, error: itemError } = useBOMItem(part.itemId);
   // The part may have been changed on its own page (the Preview tab: another factory, another currency, an Apply). The app does not
@@ -64,6 +70,8 @@ export function MiniMI({ part, others, shown, onShown, parts, onChoose }: {
   const { data: table, isLoading: tableLoading, isFetching } = useCostTable(part.itemId, appliedRevision(item));
   const mi = miniMiFrom(table);
   const name = item?.name ?? mi?.name ?? part.file;
+  const tabs = viewTabs(views, openView);
+  const view = openView === null ? null : views.find(entry => entry.id === openView) ?? null;
   return (
     <section aria-label="Preview" className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
@@ -89,8 +97,15 @@ export function MiniMI({ part, others, shown, onShown, parts, onChoose }: {
         <PartsList parts={parts ?? [part]} shown={part} onChoose={onChoose} />
         <ShownFeature shown={shown} onShown={onShown} />
         <ComponentInformation itemId={part.itemId} />
-        {mi ? <Cost mi={mi} detail={part.detail} /> : <div className="p-6"><Waiting text={tableLoading || itemLoading ? 'Reading the cost' : 'No cost to show yet.'} busy={tableLoading || itemLoading} /></div>}
-        {item && (
+        {tabs.length > 0 && onOpenView && (
+          <div role="tablist" aria-label="What the panel shows" className="sticky top-0 z-10 flex gap-1 overflow-x-auto border-b border-border bg-card px-4 py-2">
+            <Tab chosen={view === null} onChoose={() => { onOpenView(null); }}>Cost</Tab>
+            {tabs.map(entry => <Tab key={entry.id} chosen={view?.id === entry.id} onChoose={() => { onOpenView(entry.id); }}>{entry.title}</Tab>)}
+          </div>
+        )}
+        {view && <GeneratedView view={view} stale={madeBefore(view, appliedRevision(item))} />}
+        {!view && (mi ? <Cost mi={mi} detail={part.detail} /> : <div className="p-6"><Waiting text={tableLoading || itemLoading ? 'Reading the cost' : 'No cost to show yet.'} busy={tableLoading || itemLoading} /></div>)}
+        {!view && item && (
           <div className="border-t border-border px-4 py-4">
             <h3 className={HEAD}>Costed with</h3>
             <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 text-sm xl:grid-cols-3">
@@ -105,6 +120,16 @@ export function MiniMI({ part, others, shown, onShown, parts, onChoose }: {
         )}
       </div>
     </section>
+  );
+}
+
+/** One of the panel's tabs: the applied cost, or a view the chat composed, by its title. */
+function Tab({ chosen, onChoose, children }: { chosen: boolean; onChoose: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" role="tab" aria-selected={chosen} onClick={onChoose} title={typeof children === 'string' ? children : undefined}
+      className={`max-w-56 shrink-0 truncate rounded-full px-3 py-1 text-sm font-medium transition-colors ${chosen ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
+      {children}
+    </button>
   );
 }
 

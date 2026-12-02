@@ -1,6 +1,7 @@
 import { notifyAiUsage } from "@/lib/ai/usage-events";
 import type { CostDisplay } from "@/lib/costing/cost-table";
 import { sseFrames } from "@/lib/workspace/sse";
+import type { StudioView } from "@/lib/workspace/view";
 
 import { BFF_PATH } from "./bff";
 import { apiClient } from "./client";
@@ -47,6 +48,8 @@ export type StudioEvent =
   | ({ type: "show" } & ShownFeatures)
   /** The part's cost is shown in another currency now (the cost itself is the same): what shows the part reads it again. */
   | { type: "display"; bomItemId: string; currency: string; symbol: string }
+  /** A view the chat composed for the panel beside it (backend cost-studio/studio-view.ts). */
+  | ({ type: "view"; bomItemId: string } & StudioView)
   | { type: "usage" }
   | { type: "done" }
   | { type: "error"; code: StudioErrorCode };
