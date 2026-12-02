@@ -1,0 +1,49 @@
+# A customer's own server: the same stack as production, with the customer's TLS reverse proxy instead of the Cloudflare tunnel.
+#
+#   docker compose -p emithran-onprem -f docker-compose.prod.yml -f docker-compose.data.yml -f docker-compose.onprem.yml \
+#     --env-file env/onprem.env up -d --build
+#
+# The proxy is the only container that publishes ports (80 redirects, 443 serves). Everything else stays on the private networks.
+# Runbook: docs/runbooks/onprem-install.md.
+
+services:
+  # No tunnel on this server: it only starts if someone asks for the "tunnel" profile.
+  cloudflared:
+    profiles: [tunnel]
+
+  proxy:
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    image: caddy:2.10.2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/onprem/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The customer's certificate and key (their own CA or a public one): fullchain.pem and privkey.pem.
+      - ${TLS_CERT_DIR:?set TLS_CERT_DIR (the folder holding fullchain.pem and privkey.pem) in the env file}:/certs:ro
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS (the host name people open, e.g. emithran.example.com) in the env file}
+    tmpfs:
+      - /data
+      - /config
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks: [edge]
+    depends_on:
+      frontend:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits: { cpus: '0.5', memory: 128M, pids: 128 }
