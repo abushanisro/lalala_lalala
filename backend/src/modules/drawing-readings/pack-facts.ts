@@ -90,13 +90,17 @@ export class PackReader {
     let report: AssemblyReport;
     try { report = await this.measure(steps); }
     catch (error) {
-      const why = error instanceof Error ? error.message : 'the CAD engine did not answer';
+      const why = engineWhy(error);
       return { lines: [`Their names: ${steps.map(s => s.path).join(', ')}.`], failed: `the STEP files could not be measured (${why})` };
     }
     const out = [`Measured parts (mm, mm², mm³; engine status ${report.status}):`];
+    // A STEP file of one part carries the name of its last feature ("Chamfer", "Hole003"): such a part is named by its file, which is what the person called it.
+    const inFile = new Map<string, number>();
+    for (const p of report.parts) inFile.set(p.file, (inFile.get(p.file) ?? 0) + 1);
     for (const p of report.parts) {
+      const label = inFile.get(p.file) === 1 ? stemOf(p.file) : p.name;
       const box = p.bounding_box ? `${p.bounding_box.length.toFixed(1)} x ${p.bounding_box.width.toFixed(1)} x ${p.bounding_box.height.toFixed(1)}` : 'size unknown';
-      out.push(`- ${p.name} (${p.file}) qty ${p.quantity_total}, box ${box}, volume ${p.volume_mm3 === null ? 'unknown' : p.volume_mm3.toFixed(0)}, surface ${p.surface_area_mm2 === null ? 'unknown' : p.surface_area_mm2.toFixed(0)}`);
+      out.push(`- ${label} (${p.file}) qty ${p.quantity_total}, box ${box}, volume ${p.volume_mm3 === null ? 'unknown' : p.volume_mm3.toFixed(0)}, surface ${p.surface_area_mm2 === null ? 'unknown' : p.surface_area_mm2.toFixed(0)}`);
     }
     for (const problem of report.problems) out.push(`Problem: ${problem.part}: ${problem.code}.`);
     return { lines: out };
@@ -138,4 +142,17 @@ async function convertWithEngine(file: Entry): Promise<Converted> {
     if (status && [400, 413, 415, 422].includes(status)) return { ok: false, why: 'the CAD engine could not convert it: export it as STEP' };
     return { ok: false, why: 'the CAD engine did not answer: try again, or export it as STEP' };
   }
+}
+
+/** A file's name without its folders, its extension and the "(as STEP)" of a converted Parasolid file. */
+function stemOf(path: string): string {
+  return (path.split('/').pop() ?? path).replace(/ \(as STEP\)$/, '').replace(/\.[^.]+$/, '');
+}
+
+/** Why the engine could not measure, in words a person can act on (never an HTTP status). */
+function engineWhy(error: unknown): string {
+  const status = (error as { response?: { status?: number } }).response?.status;
+  if (status === 401 || status === 403) return 'the CAD engine refused the request: its access key is not set up';
+  if (status === 413 || status === 415 || status === 422) return 'the CAD engine could not read these STEP files';
+  return 'the CAD engine did not answer';
 }

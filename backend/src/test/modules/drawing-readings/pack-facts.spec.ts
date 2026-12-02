@@ -56,16 +56,26 @@ describe('PackReader', () => {
     expect(measured).toHaveLength(1);
     expect(measured[0]![0]).toMatch(/flange\.step$/);
     expect(facts.card).toContain('1 STEP or Parasolid, 1 drawing');
-    expect(facts.card).toMatch(/Flange .* qty 2, box 100\.0 x 50\.0 x 10\.0, volume 12346/);
+    expect(facts.card).toMatch(/flange \(.*flange\.step\) qty 2, box 100\.0 x 50\.0 x 10\.0, volume 12346/);
     expect(facts.drawings.map(d => d.type)).toEqual(['text', 'image']);
   });
 
   it('says so, and goes on, when the engine cannot measure', async () => {
-    const reader = new PackReader(() => Promise.reject(new Error('engine down')));
+    const reader = new PackReader(() => Promise.reject(new Error('socket hang up')));
     const facts = await reader.read([{ buffer: Buffer.from('ISO-10303-21;'), originalname: 'a.step' }]);
-    expect(facts.card).toContain('could not be measured (engine down)');
+    expect(facts.card).toContain('could not be measured (the CAD engine did not answer)');
     expect(facts.card).toContain('a.step');
-    expect(facts.notRead).toEqual(['the STEP files could not be measured (engine down)']);
+    expect(facts.notRead).toEqual(['the STEP files could not be measured (the CAD engine did not answer)']);
+  });
+
+  it('names a one-part file by its file, not by its last feature, and says a refused engine in words', async () => {
+    const named = { ...report(), parts: [{ ...report().parts[0]!, name: 'Chamfer', file: 'pack/1_1_cylinderBlock.step' }, { ...report().parts[0]!, id: 'p2', name: 'Boss', file: 'pack/asm.step' }, { ...report().parts[0]!, id: 'p3', name: 'Rib', file: 'pack/asm.step' }] };
+    const facts = await new PackReader(() => Promise.resolve(named)).read([{ buffer: Buffer.from('ISO-10303-21;'), originalname: 'a.step' }]);
+    expect(facts.card).toContain('- 1_1_cylinderBlock (pack/1_1_cylinderBlock.step)');
+    expect(facts.card).toContain('- Boss (pack/asm.step)');
+    expect(facts.card).toContain('- Rib (pack/asm.step)');
+    const refused = await new PackReader(() => Promise.reject(Object.assign(new Error('Request failed with status code 403'), { response: { status: 403 } }))).read([{ buffer: Buffer.from('ISO-10303-21;'), originalname: 'a.step' }]);
+    expect(refused.notRead[0]).toBe('the STEP files could not be measured (the CAD engine refused the request: its access key is not set up)');
   });
 
   it('names what it did not read and caps the drawings shown', async () => {
