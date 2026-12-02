@@ -655,43 +655,15 @@ export class StudioToolRunner {
     const result = await this.services.changes.change(this.bomItemId, change as CostChange, { userId: this.caller.userId, organizationId: this.caller.organizationId, token: this.caller.accessToken });
     // Each side as it was shown: the rate is taken again when the change moved the part to a factory of another currency.
     const before = moneyIn(result.display.before), after = moneyIn(result.display.after);
-    // A route that was asked for is shown in the panel in full, with what the engines say of it: the answer to "what is it on that route".
-    const view = change.routeId ? await this.routeView(change.routeId, result).catch(() => undefined) : undefined;
     return {
       title, detail: `Applied (revision ${result.revision})`,
       content: JSON.stringify({
         applied: true, ...currencyOf(result.display.after), costPerPartBefore: moneyOf(result.before, before), costPerPartAfter: moneyOf(result.after, after),
         changedRows: result.rows.map(r => ({ kind: r.kind, name: r.name, before: before(r.before), after: after(r.after) })), warnings: result.warnings,
         cyclesAfter: await this.cycles(),
-        ...(view ? { shownInThePanel: view.title } : {}),
       }),
       change: { ...result, summary: change.reason },
-      ...(view ? { view } : {}),
     };
-  }
-
-  /**
-   * The view a change of route puts in the panel: what the engines say against the route (and what the costing warned of), the
-   * applied cost per part before and after, and the route in full as the engines price it. Composed here, from the change's own
-   * result and the engines' comparison, so the panel shows it whatever the chat goes on to say.
-   */
-  private async routeView(routeId: string, result: CostChangeResult): Promise<(StudioView & { bomItemId: string }) | undefined> {
-    const all = await this.priced();
-    if ('error' in all) return undefined;
-    const route = all.priced.routes.find(r => r.id === routeId);
-    if (!route) return undefined;
-    // What the costing itself warned of says exactly what was applied at zero; without one, why the engines rule the route out.
-    const said = clipped(result.warnings.length > 0 ? result.warnings.join(' ') : route.canMake ? '' : `The engines say the ${route.name} cannot make this part. ${route.notes[0] ?? ''}`.trim(), 400);
-    const bars = barsFrom([
-      { label: 'Before', value: moneyIn(result.display.before)(result.before.total) ?? '' },
-      { label: `Now, on the ${route.name}`, value: moneyIn(result.display.after)(result.after.total) ?? '' },
-    ]);
-    const blocks: ViewBlock[] = [
-      ...(said ? [{ kind: 'callout' as const, tone: 'warning' as const, text: said }] : []),
-      ...('items' in bars ? [{ kind: 'bars' as const, title: 'Applied cost per part', items: bars.items }] : []),
-      { kind: 'route', currency: all.priced.currency, symbol: all.priced.symbol, route },
-    ];
-    return { bomItemId: this.bomItemId, title: `On the ${route.name}`.slice(0, 80), place: 'panel', blocks, revision: result.revision };
   }
 
   /**
@@ -750,13 +722,6 @@ export class StudioToolRunner {
     if (exact) return { grade: exact };
     return { error: names.length > 0 ? `Raw Materials has no grade written "${grade}". Close ones: ${names.slice(0, 6).join('; ')}. Use one exactly as written, or ask the person which.` : `Raw Materials has no grade like "${grade}". Search it with search_raw_materials.` };
   }
-}
-
-/** A text of at most `max` characters: a longer one ends at a whole word, with a mark that it goes on. */
-function clipped(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max - 1), space = cut.lastIndexOf(' ');
-  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 /** Why a change is not valid, each reason with the field it is about ("scenario.toolingCost: property toolingCost should not exist"). */

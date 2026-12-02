@@ -303,7 +303,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   /** What is lit up in the shown part's 3D model: it is what is selected, and the next message is about it. */
   const selected = part && shownIn?.itemId === part.itemId ? shownIn.shown : null;
   const about = aboutPart ? aboutWords(selected) : '';
-  const toAgent = (said: string) => { if (part) void sendToAgent(said, part, agentDeps(), selected); };
+  /** A message about the part. The panel beside the chat goes back to the part's cost, which is what a change is seen in: a view is shown there only when this message asks for one. */
+  const toAgent = (said: string) => { if (!part) return; setOpenView(null); void sendToAgent(said, part, agentDeps(), selected); };
   const undo = (id: number, force: boolean): Promise<UndoRefusal> => undoChange(id, agentDeps(), force);
 
   /**

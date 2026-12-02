@@ -288,8 +288,7 @@ export function GeneratedView({ view, stale, shown, onShow }: { view: StudioView
   return (
     <div className="space-y-5 px-4 py-4" aria-label={view.title}>
       <div>
-        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><Sparkles className="h-3.5 w-3.5 text-primary" /> Made by the chat</p>
-        <h3 className="mt-1 break-words text-lg font-semibold tracking-tight text-foreground">{view.title}</h3>
+        <h3 className="break-words text-lg font-semibold tracking-tight text-foreground">{view.title}</h3>
         {stale && (
           <p className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" /> The part was costed again since this was made: these figures are of before. Ask again to see it as it is now.
