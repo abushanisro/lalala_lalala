@@ -54,7 +54,7 @@ import {
   shapeRankForFamily,
   isDiscouragedShapeForFamily,
 } from '../../../../../../modules/raw-materials/constants/material-shape-ranking';
-import { realWorkholdingReference } from '../workholding/workholding-reference';
+import { realWorkholdingItemPrices, realWorkholdingReference } from '../workholding/workholding-reference';
 
 // The stock a fixture part is cut from, unless the test states one: a billet of the part's own box. The engine sizes no stock itself (the
 // stock model chooses it, costing/stock), so every test that prices a part gives it one.
@@ -2840,5 +2840,26 @@ describe('the workholder of each setup is on the summary (machiningWorkholding),
     // a block cut from plate has no round to grip: the 4-jaw chuck
     const block = computeTurningCostSummary(turnedInput({ materialGrade: 'MS', workbook: workbookFixture(), blankResult: { ...bar, form: 'billet' }, workholding }), mc('2_axis_lathe'));
     expect(block.machiningWorkholding?.setups[0]).toMatchObject({ rule: 'T3', workholder: '4 Jaw Chuck', installMin: 20 });
+  });
+
+  it('the soft jaws of the second chucking are an investment beside the piece cost, spread over the job\'s parts', () => {
+    const bar = { form: 'round_bar', sizeLabel: 'Ø30 round bar', barDiameterMm: 30, billetVolMm3: Math.PI * 15 ** 2 * 100, utilizationPct: 50 };
+    const tooling = {
+      location: 'USA', prices: realWorkholdingItemPrices(), shop: { buildRate: null, mandrelBar: null, stock: null }, inrToUsd: 1 / TEST_INR_PER_USD, amortizationParts: 20000,
+    };
+    const named = computeTurningCostSummary(turnedInput({ materialGrade: 'MS', workbook: workbookFixture(), blankResult: bar, workholding }), mc('2_axis_lathe'));
+    const costed = computeTurningCostSummary(turnedInput({ materialGrade: 'MS', workbook: workbookFixture(), blankResult: bar, workholding: { ...workholding, tooling } }), mc('2_axis_lathe'));
+    // named only: the summary says which setup takes soft jaws, and costs none
+    expect(named.machiningTooling).toBeUndefined();
+    expect(costed.machiningTooling?.map((t) => [t.key, t.description, t.costUsd, t.amortizationParts, t.priceBasis])).toEqual([
+      ['soft-jaws-setup-2', 'Lathe soft jaws (setup 2)', 68, 20000, 'regional'],
+    ]);
+    expect(costed.machiningTooling?.at(0)?.perPartUsd).toBeCloseTo(0.0034, 10);
+    // the piece cost is the same: the jaws are tooling, written as a tooling record on Apply
+    expect(costed.totalProcessCost).toBe(named.totalProcessCost);
+    expect(costed.processLines.map((l) => l.totalCost)).toEqual(named.processLines.map((l) => l.totalCost));
+    // a part held once in the machine's own chuck has nothing made for it
+    const once = computeMillingCostSummary(milledInput({ workbook: workbookFixture(), workholding: { ...workholding, tooling } }), mc('3_axis_mill'));
+    expect(once.machiningTooling).toBeUndefined();
   });
 });
