@@ -80,6 +80,11 @@ export interface SecondaryPartFacts {
   /** The CAD summary's hole diameters (mm), one per hole. */
   holeDiametersMm?: ReadonlyArray<number> | null;
   batchSize: number | null;
+  /**
+   * The factory currency the result is shown in, and how many of it one US dollar is: the rate the service converts the result with.
+   * A price a machine row states in that currency (a market floor) is converted with it, so it is shown as stated.
+   */
+  localCurrency?: { code: string; perUsd: number } | null;
 }
 
 export interface SecondaryReference {
