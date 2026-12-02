@@ -44,7 +44,14 @@ export interface DrawingReadingResult { fileName: string; model: string; reading
  * One answer to a question asked on the New page (backend intake-answers.service.ts). `lookups` is what was looked up in the
  * organization's Master Data to answer, one line each. A figure in the answer is one a lookup returned; it never works out a part's cost.
  */
-export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[]; notRead?: string[] }
+export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[]; notRead?: string[]; report?: AskReport }
+
+/** A report Ask wrote beside its answer (backend ask-report.ts): drawn as text and a table, copied and downloaded; never as HTML. */
+export interface AskReport {
+  title: string;
+  sections: { heading: string; paragraphs: string[]; table?: { columns: string[]; rows: string[][] } }[];
+  sources: { title: string; url: string }[];
+}
 
 /** A choice the model picked from a list it was given, and why (backend intake-pick.ts). Always one of the choices sent. */
 export interface IntakePick { choice: string; why: string }
