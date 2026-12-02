@@ -56,6 +56,10 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
   const logger = app.get(Logger);
 
+  // A stop (SIGTERM from Docker on a restart or a release) stops the background runners and finishes the requests in flight before
+  // the process ends, instead of cutting them. Docker waits stop_grace_period for that (docker-compose.prod.yml), then kills.
+  app.enableShutdownHooks();
+
   // First middleware, so it times (and counts) every request, including ones rejected by guards.
   if (telemetry) app.use(httpMetricsMiddleware);
 

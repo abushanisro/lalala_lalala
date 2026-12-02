@@ -197,6 +197,9 @@ services:
       - casting-worker-socket:/run/casting-worker
     tmpfs:
       - /tmp
+    # On a stop the backend finishes the requests in flight (main.ts: enableShutdownHooks). Docker's default wait is 10 s, shorter
+    # than a costing or an upload can take; after this long it is killed whatever is still running.
+    stop_grace_period: 30s
     healthcheck:
       # Liveness only: a database or engine outage must not make Docker restart a healthy process.
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
