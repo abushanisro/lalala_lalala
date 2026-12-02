@@ -2665,22 +2665,38 @@ const LOAD_TABLE = [
   { equipment: 'None', weight_kg: 20, part_max_dimension_mm: 915, load_time_s: 15, unload_time_s: 15, reorientation_time_s: 15 },
   { equipment: 'Lifting Aid 1', weight_kg: 25, part_max_dimension_mm: 915, load_time_s: 20, unload_time_s: 20, reorientation_time_s: 20 },
 ];
-const partSetup = (setups: number | null, loadTable: any[] | null = LOAD_TABLE) => ({ loadTable, setups, adjustmentFactor: 1, repetitions: 1 });
+// The machining centre's own times for each setup (memory/Machining/variables.csv: clampingTime 2 s, unclampingTime 2 s, workHolderBlowDownTime 10 s).
+const CLAMPING = { clampingSec: 2, unclampingSec: 2, blowDownSec: 10 };
+const partSetup = (setups: number | null, loadTable: any[] | null = LOAD_TABLE) => ({ loadTable, setups, adjustmentFactor: 1, repetitions: 1, ...CLAMPING });
 
-describe('Part Setup: loading, unloading and reorienting each part is part of the machining time', () => {
+describe('Part Setup: loading, clamping, unclamping, unloading and reorienting each part is part of the machining time', () => {
   const line = (over: Partial<MachiningCostInput>) =>
     computeMillingCostSummary(milledInput(over), mc('3_axis_mill')).processLines.find((l) => l.process === 'Part Setup');
 
-  it('a small part handled by hand: load 10 s + unload 10 s, on the mill at its rate, with no second setup', () => {
+  it('a small part handled by hand: load 10 s + unload 10 s, and its one setup clamps 2 s, unclamps 2 s and blows the holder down 10 s', () => {
     const l = line({ partSetup: partSetup(null) })!;
-    expect(l.cycleTimeMin).toBeCloseTo(20 / 60, 4);
+    expect(l.cycleTimeMin).toBeCloseTo(34 / 60, 4);
     expect(l.setupCost).toBe(0);
-    expect(l.runCost).toBeCloseTo((20 / 3600) * 900, 2);
+    expect(l.runCost).toBeCloseTo((34 / 3600) * 900, 2);
     expect(l.calculatorId).toBe('Machining - Part Setup');
   });
 
-  it('each setup after the first adds a reorientation (three setups: 20 s + 2 x 10 s)', () => {
-    expect(line({ partSetup: partSetup(3) })!.cycleTimeMin).toBeCloseTo(40 / 60, 4);
+  it('each setup after the first adds a reorientation, and every setup its clamping (three setups: 20 s + 2 x 10 s + 3 x 14 s)', () => {
+    expect(line({ partSetup: partSetup(3) })!.cycleTimeMin).toBeCloseTo(82 / 60, 4);
+  });
+
+  it('the clamping times are the reference\'s own variables, each with its source', () => {
+    const steps = line({ partSetup: partSetup(3) })?.calculationTrace ?? [];
+    const step = (name: string) => steps.find((st) => st.fieldName === name);
+    expect([step('Clamping Time')?.value, step('Unclamping Time')?.value, step('Blow-down Time')?.value]).toEqual([2, 2, 10]);
+    expect(step('Clamping Time')?.ref).toEqual({ kind: 'variable', domain: 'machining', name: 'clampingTime' });
+    expect(step('Blow-down Time')?.ref).toEqual({ kind: 'variable', domain: 'machining', name: 'workHolderBlowDownTime' });
+  });
+
+  it('with the clamping times not staged the line is a named gap, not a shorter time', () => {
+    const l = line({ partSetup: { ...partSetup(1), clampingSec: null, unclampingSec: null, blowDownSec: null } });
+    expect(l?.cycleTimeMin).toBe(0);
+    expect(JSON.stringify(l?.physicsGap)).toContain('Clamping Time');
   });
 
   it('with no tool axes the line is costed as one setup and says so', () => {
@@ -2691,7 +2707,7 @@ describe('Part Setup: loading, unloading and reorienting each part is part of th
   it('a heavier stock takes the row that holds it, lifting aid included', () => {
     // 300 x 300 x 100 mm of aluminium = 24.3 kg: the first row that holds it is the lifting aid's.
     const l = line({ maxLength: 300, maxWidth: 300, maxHeight: 100, volume: 5_000_000, finishedWeightKg: 13.5, partSetup: partSetup(null) })!;
-    expect(l.cycleTimeMin).toBeCloseTo(40 / 60, 4);
+    expect(l.cycleTimeMin).toBeCloseTo(54 / 60, 4);
     expect(JSON.stringify(l.calculationTrace)).toContain('Lifting Aid 1');
   });
 
@@ -2861,5 +2877,58 @@ describe('the workholder of each setup is on the summary (machiningWorkholding),
     // a part held once in the machine's own chuck has nothing made for it
     const once = computeMillingCostSummary(milledInput({ workbook: workbookFixture(), workholding: { ...workholding, tooling } }), mc('3_axis_mill'));
     expect(once.machiningTooling).toBeUndefined();
+  });
+});
+
+// The times that follow from the workholder (the project owner's plan of 2026-12-02): a second chucking is timed with the holder chosen
+// for it, and a batch's setup is the larger of the machine's own setup and the first holder's install. On the reference export's own
+// install table (tblInstallingTurningWorkholders).
+describe('install times follow the chosen workholder', () => {
+  const workholding = { reference: realWorkholdingReference(), thinWall: false, cutCodeFamily: 30 };
+  const workholderTable = Object.entries(realWorkholdingReference().installs).flatMap(([table, rows]) => (table === 'tblInstallingTurningWorkholders' ? [...rows] : []));
+  const bar = { form: 'round_bar', sizeLabel: 'Ø30 round bar', barDiameterMm: 30, billetVolMm3: Math.PI * 15 ** 2 * 100, utilizationPct: 50 };
+  const lathe = (setupTimeHr?: number) => rate(900, { machineClass: '2_axis_lathe', maxSpindleRpm: 4000, ...(setupTimeHr != null ? { setupTimeHr } : {}) });
+  const turned = (over: Partial<MachiningCostInput>) =>
+    computeTurningCostSummary(turnedInput({ materialGrade: 'MS', workbook: workbookFixture(), blankResult: bar, batchSize: 50, workholderTable, ...over }), mc('2_axis_lathe'));
+  const rechuck = (r: ReturnType<typeof turned>) => r.processLines.find((l) => l.process === 'Secondary Setup (Rechuck)');
+  const setupOf = (r: ReturnType<typeof turned>) => r.processLines.find((l) => (l.setupTimeMin ?? 0) > 0);
+
+  it('the second chucking is timed with the holder chosen for it: soft jaws take 25 min to fit, where a plain chuck was assumed at 15', () => {
+    const assumed = rechuck(turned({}));
+    const chosen = rechuck(turned({ workholding }));
+    // the install-and-remove time, spread over the batch of 50
+    expect(assumed?.cycleTimeMin).toBeCloseTo(15 / 50, 6);
+    expect(chosen?.cycleTimeMin).toBeCloseTo(25 / 50, 6);
+    expect(JSON.stringify(assumed?.calculationTrace)).toContain('Assumption: part re-held in a standard 3-jaw chuck');
+    expect(JSON.stringify(chosen?.calculationTrace)).toContain('The workholder chosen for the second chucking (rule T4): tblInstallingTurningWorkholders \\"3 Jaw Chuck with Soft Jaw\\" row');
+  });
+
+  it('a lathe that sets up in 15 min holds a round bar in its 3-jaw chuck (15 min) inside that setup: the machine\'s own time stands', () => {
+    const line = setupOf(turned({ mhrRate: lathe(0.25), workholding }));
+    expect(line).toMatchObject({ setupTimeMin: 15, setupTimeSource: 'machine' });
+  });
+
+  it('a 4-jaw chuck takes 20 min to fit, longer than that lathe\'s 15 min setup: the batch\'s setup is the holder\'s, and says so', () => {
+    const block = { ...bar, form: 'billet' };
+    const without = setupOf(turned({ mhrRate: lathe(0.25), blankResult: block }));
+    const held = setupOf(turned({ mhrRate: lathe(0.25), blankResult: block, workholding }));
+    expect(without).toMatchObject({ setupTimeMin: 15, setupTimeSource: 'machine' });
+    expect(held).toMatchObject({ setupTimeMin: 20, setupTimeSource: 'workholder' });
+    // 5 more minutes over the batch of 50, at the lathe's rate
+    expect((held?.setupCost ?? 0) - (without?.setupCost ?? 0)).toBeCloseTo((5 / 50 / 60) * 900, 6);
+    expect(JSON.stringify(held?.calculationTrace)).toContain('Workholder: 4 Jaw Chuck install-and-remove time (tblInstallingTurningWorkholders), longer than the 15 min setup of');
+  });
+
+  it('a mill sets up in 30 min, longer than its vise takes to fit (18 min): nothing moves', () => {
+    const mill = rate(900, { setupTimeHr: 0.5 });
+    const bare = computeMillingCostSummary(milledInput({ workbook: workbookFixture(), mhrRate: mill }), mc('3_axis_mill'));
+    const held = computeMillingCostSummary(milledInput({ workbook: workbookFixture(), mhrRate: mill, workholding }), mc('3_axis_mill'));
+    expect(held.processLines.map((l) => [l.process, l.setupTimeMin, l.setupTimeSource, l.totalCost])).toEqual(bare.processLines.map((l) => [l.process, l.setupTimeMin, l.setupTimeSource, l.totalCost]));
+  });
+
+  it('a machine with no setup time on file keeps its gap: the holder\'s time does not stand in for the machine\'s', () => {
+    const held = turned({ mhrRate: lathe(), blankResult: { ...bar, form: 'billet' }, workholding });
+    expect(held.processLines.some((l) => l.setupTimeSource === 'workholder')).toBe(false);
+    expect(setupOf(held)).toBeUndefined();
   });
 });

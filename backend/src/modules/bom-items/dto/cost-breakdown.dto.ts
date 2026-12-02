@@ -449,11 +449,14 @@ export interface ProcessLineCost {
    * Which real source `setupTimeMin` came from — 'calculator' is a real DB
    * calculator that modelled THIS part, 'machine' is this machine's own
    * mhr_records.setup_time_hr, 'operation_lookup' the per-operation
-   * sm_lookup_op_setup_time row, 'class_default' the cited per-class constant.
+   * sm_lookup_op_setup_time row, 'workholder' the install-and-remove time of the
+   * first setup's workholder where that is longer than the machine's own setup
+   * (machining; process_cost_records allows it from migration 1190),
+   * 'class_default' the cited per-class constant.
    * Disclosed rather than inferred so the UI never presents a class default as
    * if it were the selected machine's real setup time. See resolveSetupMinutes().
    */
-  setupTimeSource?: 'calculator' | 'machine' | 'operation_lookup' | 'none';
+  setupTimeSource?: 'calculator' | 'machine' | 'operation_lookup' | 'workholder' | 'none';
   /**
    * Real per-machine operator headcount (mhr_records.operators, via the selected
    * MachineCandidate) that this line was costed with. Surfaced so apply-route can

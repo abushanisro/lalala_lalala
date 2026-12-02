@@ -454,7 +454,7 @@ export class RouteApplicationService {
        * NULL rather than a stand-in.
        */
       labourRate?: number | null;
-      setupTimeSource?: 'calculator' | 'machine' | 'operation_lookup' | 'none';
+      setupTimeSource?: 'calculator' | 'machine' | 'operation_lookup' | 'workholder' | 'none';
       /** The cycle's machine / labour split when the engine states it (ProcessLineCost); persisted into machine_cost_per_part / labor_cost_per_part (migration 970). */
       machineCostPerPart?: number;
       laborCostPerPart?: number;

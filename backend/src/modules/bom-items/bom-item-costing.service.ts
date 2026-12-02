@@ -1662,16 +1662,22 @@ export class BomItemCostingService {
     return axes.required != null && setups > 0 ? setups : null;
   }
 
-  /** The reference's individual part setup inputs (componentLoadTime and its two variables), with the setups the part's tool axes need. */
+  /**
+   * The reference's individual part setup inputs (componentLoadTime, its two variables, and the machining centre's clamping, unclamping
+   * and blow-down times), with the setups the part's tool axes need.
+   */
   private async partSetupInput(setups: number | null): Promise<NonNullable<MachiningCostInput['partSetup']>> {
     const [loadTable, variables] = await Promise.all([
       this.machiningLookup.getComponentLoadTime(),
-      this.machiningLookup.getVariables(['partSetupTimeAdjustmentFactor', 'repetitionsOfIndividualPartSetup']),
+      this.machiningLookup.getVariables(['partSetupTimeAdjustmentFactor', 'repetitionsOfIndividualPartSetup', 'clampingTime', 'unclampingTime', 'workHolderBlowDownTime']),
     ]);
     return {
       loadTable, setups,
       adjustmentFactor: variables['partSetupTimeAdjustmentFactor'] ?? null,
       repetitions: variables['repetitionsOfIndividualPartSetup'] ?? null,
+      clampingSec: variables.clampingTime ?? null,
+      unclampingSec: variables.unclampingTime ?? null,
+      blowDownSec: variables.workHolderBlowDownTime ?? null,
     };
   }
 

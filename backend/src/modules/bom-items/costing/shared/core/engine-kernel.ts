@@ -147,7 +147,7 @@ export function eMithranTerms(args: EMithranTermsArgs): EMithranTermsResult {
 //
 // `source` is returned, not inferred, so the line can disclose which tier it
 // used rather than presenting a class default as if it were machine-specific.
-type SetupTimeSource = 'calculator' | 'machine' | 'operation_lookup' | 'none';
+type SetupTimeSource = 'calculator' | 'machine' | 'operation_lookup' | 'workholder' | 'none';
 
 export interface SetupTimeResolution {
   /** Real, un-amortised setup minutes for one batch. */

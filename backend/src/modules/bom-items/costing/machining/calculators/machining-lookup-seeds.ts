@@ -556,16 +556,25 @@ export function deburringLookupSeeds(ctx: MachiningLookupContext): LookupSeeds {
   };
 }
 
-export function rechuckLookupSeeds(ctx: MachiningLookupContext): LookupSeeds {
-  const chuck = ctx.workholderTable?.find((r) => r.Name === '3 Jaw Chuck');
+export function rechuckLookupSeeds(
+  ctx: MachiningLookupContext,
+  /** The workholder chosen for the second chucking (workholding-selection.ts); none while no workholding rules are staged. */
+  chosen?: { workholder: string | null; rule: string | null; installTable: string | null } | null,
+): LookupSeeds {
+  // The holder the part is held in for its second chucking, when one was chosen from the turning install table; else a plain 3-jaw chuck.
+  const held = chosen?.workholder != null && chosen.installTable === 'tblInstallingTurningWorkholders' ? chosen : null;
+  const name = held?.workholder ?? '3 Jaw Chuck';
+  const chuck = ctx.workholderTable?.find((r) => r.Name === name);
   const min = chuck?.['Install And Remove Time (min)'];
-  if (!positive(min)) return { seeds: {}, missing: ['tblInstallingTurningWorkholders "3 Jaw Chuck" install-and-remove time'] };
+  if (!positive(min)) return { seeds: {}, missing: [`tblInstallingTurningWorkholders "${name}" install-and-remove time`] };
   return {
     missing: [],
     seeds: {
       'Workholder Install and Remove Time': lookupSeed(min,
-        'Assumption: part re-held in a standard 3-jaw chuck — tblInstallingTurningWorkholders "3 Jaw Chuck" row',
-        { table: 'tblInstallingTurningWorkholders', row: { Name: '3 Jaw Chuck' } }, 'Install And Remove Time (min)'),
+        held
+          ? `The workholder chosen for the second chucking (rule ${held.rule ?? 'not named'}): tblInstallingTurningWorkholders "${name}" row`
+          : 'Assumption: part re-held in a standard 3-jaw chuck — tblInstallingTurningWorkholders "3 Jaw Chuck" row',
+        { table: 'tblInstallingTurningWorkholders', row: { Name: name } }, 'Install And Remove Time (min)'),
     },
   };
 }

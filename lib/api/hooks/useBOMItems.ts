@@ -987,7 +987,7 @@ export interface ProcessLineCost {
    * mhr_records.setup_time_hr, 'operation_lookup' a real sm_lookup_op_setup_time
    * row, 'none' no real setup data (setup not costed — never a constant).
    */
-  setupTimeSource?: 'calculator' | 'machine' | 'operation_lookup' | 'none';
+  setupTimeSource?: 'calculator' | 'machine' | 'operation_lookup' | 'workholder' | 'none';
   /** Real per-machine operator headcount this line was costed with. */
   operators?: number | null;
   hourlyRate: number;
