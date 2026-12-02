@@ -13,6 +13,8 @@ import { HealthController } from './health.controller';
 import { CastingWorkerHealthIndicator } from './indicators/casting-worker.health';
 import { EngineHealthIndicator } from './indicators/engine.health';
 import { DatabaseHealthIndicator } from './indicators/database.health';
+import { FileStoreHealthIndicator } from './indicators/file-store.health';
+import { OBJECT_STORE } from '../../common/storage/object-store';
 
 // A stand-in engine we can switch between answering, erroring and hanging.
 type Behaviour = 'up' | 'http503' | 'hang';
@@ -54,6 +56,8 @@ describe('HealthController: liveness and readiness', () => {
   // Everything a test may change before boot(). Reset for each test.
   let database: ReturnType<typeof databaseReturning>;
   let cadConfigured: boolean;
+  /** What the file store answers a ping with: nothing (it is there), or the error it throws. */
+  let storeFailure: Error | null;
 
   const server = () => app!.getHttpServer();
 
@@ -74,7 +78,9 @@ describe('HealthController: liveness and readiness', () => {
         DatabaseHealthIndicator,
         EngineHealthIndicator,
         CastingWorkerHealthIndicator,
+        FileStoreHealthIndicator,
         { provide: DatabaseService, useValue: database },
+        { provide: OBJECT_STORE, useValue: { ping: () => (storeFailure ? Promise.reject(storeFailure) : Promise.resolve()) } },
       ],
     }).compile();
     app = moduleRef.createNestApplication();
@@ -94,6 +100,7 @@ describe('HealthController: liveness and readiness', () => {
     cad.paths = [];
     cadConfigured = true;
     database = databaseReturning(null);
+    storeFailure = null;
   });
   afterEach(async () => {
     await app?.close();
@@ -118,14 +125,26 @@ describe('HealthController: liveness and readiness', () => {
   });
 
   describe('GET /api/health/ready', () => {
-    it('is 200 when the database and the CAD engine answer', async () => {
+    it('is 200 when the database, the file store and the CAD engine answer', async () => {
       await boot();
       const res = await request(server()).get('/api/health/ready').expect(200);
       expect(res.body.status).toBe('ok');
       expect(res.body.info).toMatchObject({
         database: { status: 'up' },
+        file_store: { status: 'up' },
         cad_engine: { status: 'up' },
       });
+    });
+
+    it('is 503 and names file_store when the store does not answer, while the process stays live', async () => {
+      storeFailure = Object.assign(new Error('https://files.internal/bucket-a refused'), { $metadata: { httpStatusCode: 403 } });
+      await boot();
+      const res = await request(server() as http.Server).get('/api/health/ready').expect(503);
+      const body = res.body as { error: { file_store: unknown }; info: { database: { status: string } } };
+      expect(body.error.file_store).toEqual({ status: 'down', reason: 'denied' });
+      expect(body.info.database.status).toBe('up'); // the others are still reported as up
+      expect(JSON.stringify(body)).not.toMatch(/files\.internal|bucket-a/);
+      await request(server() as http.Server).get('/api/health/live').expect(200);
     });
 
     it('probes the CAD engine on its own /ready route', async () => {

@@ -97,6 +97,17 @@ export class S3ObjectStore implements ObjectStore {
     return names;
   }
 
+  /**
+   * One listing of at most one key, under a prefix nothing writes to: the cheapest call the app's own permissions already cover
+   * (`list` uses the same one). Unlike a lookup of a missing key, it fails when the bucket itself is missing.
+   */
+  async ping(signal?: AbortSignal): Promise<void> {
+    await this.client.send(
+      new ListObjectsV2Command({ Bucket: this.settings.bucket, Prefix: 'readiness-probe/', MaxKeys: 1 }),
+      signal ? { abortSignal: signal } : {},
+    );
+  }
+
   async exists(bucket: string, key: string): Promise<boolean> {
     try {
       await this.client.send(new HeadObjectCommand({ Bucket: this.settings.bucket, Key: this.key(bucket, key) }));

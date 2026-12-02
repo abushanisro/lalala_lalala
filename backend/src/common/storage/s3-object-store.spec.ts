@@ -90,6 +90,21 @@ describe('S3ObjectStore', () => {
     await expect(s.get('a/b', 'k')).rejects.toThrow('invalid storage key');
   });
 
+  it('pings with one small listing of its own bucket, under the time limit it is given, and lets a refusal through', async () => {
+    const s3 = fakeS3();
+    const store = new S3ObjectStore({ bucket: 'real-bucket', region: 'us-east-1', accessKeyId: 'k', secretAccessKey: 's' }, s3.client);
+    const limit = AbortSignal.timeout(1_000);
+    await store.ping(limit);
+    expect(s3.send).toHaveBeenCalledTimes(1);
+    const [command, options] = s3.send.mock.calls[0] as unknown as [ListObjectsV2Command, { abortSignal?: AbortSignal }];
+    expect(command).toBeInstanceOf(ListObjectsV2Command);
+    expect(command.input).toEqual({ Bucket: 'real-bucket', Prefix: 'readiness-probe/', MaxKeys: 1 });
+    expect(options.abortSignal).toBe(limit);
+
+    s3.send.mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'NoSuchBucket', $metadata: { httpStatusCode: 404 } }));
+    await expect(store.ping()).rejects.toMatchObject({ name: 'NoSuchBucket' });
+  });
+
   it('signs a download URL without sending any request', async () => {
     // A real client (no injected fake): signing is local, so nothing is sent and no network is needed.
     const s = new S3ObjectStore({ bucket: 'real', region: 'eu-west-1', accessKeyId: 'a', secretAccessKey: 'b', endpoint: 'http://minio.local:9000', forcePathStyle: true });
