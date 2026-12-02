@@ -144,12 +144,13 @@ describe('CostChangeService.change', () => {
     expect(bomItems.update.mock.calls.every(([, patch]: [string, Record<string, unknown>]) => !('file3dPath' in patch) && !('fileStepPath' in patch))).toBe(true);
   });
 
-  it('changes the process: the process is set, the part analysed for it, then one Apply on the route its engine recommends, with the part\'s own grade', async () => {
+  it('changes the process: the process is set, the part analysed for it, then one Apply on the route its engine recommends', async () => {
     const { service, state, analysis } = world();
     const result = await service.change('I1', { reason: 'it is machined, not molded', processGroup: 'Machining' }, caller);
     expect(state.order).toEqual(['settings:processGroup', 'analyse', 'apply']);
     expect(analysis.analyse).toHaveBeenCalledWith('I1', caller);
-    expect(state.applies[0]).toEqual({ location: 'USA', expectedRevision: 3, route: { mode: 'auto' }, materialGrade: 'ABS, High Impact', scenarioPatch: {} });
+    // No grade is sent: it was not changed, and the Apply writes the material record for the grade the part is costed as either way.
+    expect(state.applies[0]).toEqual({ location: 'USA', expectedRevision: 3, route: { mode: 'auto' }, scenarioPatch: {} });
     expect(state.item.scenarioOverrides['processGroup']).toBe('Machining');
     expect(result.revision).toBe(4);
     // The checkpoint keeps the process and the route the part had.
@@ -253,7 +254,8 @@ describe('CostChangeService.restore', () => {
     state.order.length = 0;
     await service.restore(made.checkpointId, caller);
     expect(state.order).toEqual(['settings:processGroup', 'analyse', 'apply']);
-    expect(state.applies.at(-1)).toMatchObject({ route: { mode: 'route', routeId: 'im-standard-200t' }, materialGrade: 'ABS, High Impact' });
+    expect(state.applies.at(-1)).toMatchObject({ route: { mode: 'route', routeId: 'im-standard-200t' } });
+    expect(state.applies.at(-1)).not.toHaveProperty('materialGrade');                         // the grade is the same one
     expect(state.applies.at(-1)?.['scenarioPatch']).not.toHaveProperty('processGroup');       // set before the analysis, not again by the Apply
     expect(state.item.scenarioOverrides['processGroup']).toBe('Plastic Molding');
     expect(state.route.routeId).toBe('im-standard-200t');
