@@ -184,6 +184,10 @@ jobs:
         run: |
           sudo apt-get install -y -qq age >/dev/null
           bash infra/onprem/backup.test.sh
+      # The health signal of a customer's server (infra/onprem/health-signal.sh): a stand-in app behind the real proxy configuration
+      # with a certificate made for the test, and a listener in place of the address we watch. Each thing that can go wrong is
+      # reported by name, and no value of the env file travels with a signal.
+      - run: bash infra/onprem/health-signal.test.sh
 
   core:
     name: Assembly core (Rust)

@@ -92,6 +92,8 @@ The database comes first (steps 1 to 5), then the files its rows name (steps 6 a
 - **Backups:** every night, the database and every stored file, encrypted, on their backup disk: see "Backup and restore" below.
 - **Update:** pull the next release tag, re-run step 5 with `--build`, run the smoke check. Roll back by checking out the previous tag and repeating it.
 - **Logs:** `docker compose ... logs -f backend`; every container keeps 3 x 10 MB.
+- **Health signal:** every five minutes the server checks itself and reports outward: see "Health signal" below. It is how we
+  learn of a failure, since the server cannot be reached from outside.
 - **Failure:** every service restarts on its own. `GET /api/health/ready` answers 503 when a dependency is down, and the backend refuses requests (503, not a sign-out) if it cannot check the session.
 - **Sand casting's own analysis** (draw direction, cores) needs one more container, which this stack does not start: add `--profile sand-casting` to the compose command and set `CASTING_WORKER_SOCKET` (`docs/runbooks/sand-casting.md`). Without it those analyses stay queued. No other process depends on it.
 - **Rotate secrets:** `docs/runbooks/rotate-secrets.md`. Rotate the customer's first password after handover.
@@ -129,3 +131,31 @@ People sign in as before: each account is found again by its verified email. Wha
 
 A backup is taken and restored with the server's own Postgres version (the scripts read it from the running database). After a
 Postgres upgrade, run the drill again.
+
+## Health signal
+The server is inside their network, so nothing outside can ask it how it is. It tells us itself.
+
+**What it checks, every five minutes** (`infra/onprem/health-signal.sh`):
+- **app**: the readiness address answers inside the backend (the database, the file store and the CAD engine answer);
+- **site**: the app answers over HTTPS through the proxy, with a certificate their workstations trust;
+- **certificate**: at least 21 days left (`HEALTH_CERT_MIN_DAYS`);
+- **disk**: at least 5 GB free on the server's disk and on the backup disk (`HEALTH_DISK_MIN_FREE_GB`);
+- **backup**: the newest database archive and the newest files archive are younger than 36 hours (`HEALTH_BACKUP_MAX_AGE_HOURS`).
+
+**What it sends.** All well: one call to `HEALTH_HEARTBEAT_URL`. Something not: one call to `<that address>/fail`, with a line per
+failed check (a name and numbers; no host name, no value of the env file). Server off, internet cut, timer dead: nothing, and the
+monitor alerts on the silence. Set the monitor to expect a call every five minutes and to alert after fifteen without one.
+
+**Set it up** (once, on their server): make a check at the heartbeat monitor we use, put its address in `env/onprem.env` as
+`HEALTH_HEARTBEAT_URL`, allow that host in their outgoing firewall, then `infra/onprem/install-health-timer.sh`.
+Run it by hand at any time: `infra/onprem/health-signal.sh` prints every check and what it found.
+
+**When it reports a failure**
+| It says | Do |
+|---|---|
+| app: readiness answered 503 | `docker compose ... ps` and `logs backend`: a dependency is down (the readiness answer names it) |
+| site: answered 000 | the proxy is down, or the certificate is not the one `ca.pem` vouches for: `docker compose ... logs proxy` |
+| certificate: N days left | replace `fullchain.pem`, `privkey.pem` (and `ca.pem` if the authority changed) in `TLS_CERT_DIR`, then `docker compose ... restart proxy backend frontend` |
+| disk: N GB free | `docker image prune`, old `good-*` images; on the backup disk, lower `BACKUP_KEEP_DAYS` |
+| backup: N hours old | `journalctl -u emithran-backup.service -n 50`; run `infra/onprem/backup.sh` by hand |
+

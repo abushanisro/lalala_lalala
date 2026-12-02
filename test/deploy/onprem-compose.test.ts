@@ -370,3 +370,54 @@ describe("the backup of a customer's server", () => {
   })
 })
 
+// A customer's server cannot be seen from outside their network, so it reports outward itself (infra/onprem/health-signal.sh, every
+// five minutes). What it finds and sends is proven by infra/onprem/health-signal.test.sh in CI, with a stand-in app behind the real
+// proxy configuration; here: the rules a change to the script must not break.
+describe("the health signal of a customer's server", () => {
+  const signal = read('infra/onprem/health-signal.sh')
+  const timer = read('infra/onprem/install-health-timer.sh')
+  const code = signal.split('\n').filter((line) => !line.trimStart().startsWith('#')).join('\n')
+
+  it('checks the five things that fail quietly', () => {
+    expect(signal).toContain('checks="${HEALTH_CHECKS:-app site certificate disk backup}"')
+    for (const check of ['app)', 'site)', 'certificate)', 'disk)', 'backup)']) expect(code, check).toContain(`    ${check}`)
+  })
+
+  it('the site is asked as a workstation asks it: over HTTPS, with the certificate verified against their authority', () => {
+    expect(code).toContain('--cacert "$cert_dir/ca.pem" --resolve "$site:$site_port:127.0.0.1" "https://$site:$site_port/api/health/ready"')
+    expect(code).not.toMatch(/curl[^\n]*(\s-k\s|--insecure)/)
+  })
+
+  it('all well is one plain call; a failure is reported to <address>/fail and ends the run with an error', () => {
+    expect(code).toContain('curl -fsS -m 15 -o /dev/null "$url"')
+    expect(code).toContain('curl -fsS -m 15 -o /dev/null --data-binary @- "$url/fail"')
+    expect(code.indexOf('if [ -z "$failed" ]; then')).toBeLessThan(code.indexOf('"$url/fail"'))
+    expect(code.trimEnd().endsWith('exit 1')).toBe(true)
+  })
+
+  it('reads the env file as text, and what it reports names no host and no setting value', () => {
+    expect(code).not.toMatch(/(^|\s)(source|\.)\s+"?\$?\{?env_file|set -a/m)
+    // every reported line is built by bad(): none of them puts the site, the address or a folder of the env file into its text
+    const reported = [...code.matchAll(/bad "([^"]*)"/g)].map((match) => match[1] ?? '')
+    expect(reported.length).toBeGreaterThan(10)
+    expect(reported.filter((text) => /\$\{?(site|url|cert_dir|backup_dir|env_file)\b/.test(text))).toEqual([])
+  })
+
+  it('the timer runs it every five minutes as the user who installed it, and refuses to be set up with nowhere to report to', () => {
+    expect(timer).toContain('OnCalendar=*:0/5')
+    expect(timer).toContain('User=$(id -un)')
+    expect(timer).toContain("grep -Eq '^HEALTH_HEARTBEAT_URL=https://.+'")
+  })
+
+  it('the scripts are executable, CI runs the test, and the template and the runbook know them', () => {
+    for (const script of ['health-signal.sh', 'install-health-timer.sh', 'health-signal.test.sh']) {
+      expect(fs.statSync(path.resolve(process.cwd(), 'infra/onprem', script)).mode & 0o111, script).not.toBe(0)
+    }
+    expect(read('.github/workflows/ci.yml')).toContain('bash infra/onprem/health-signal.test.sh')
+    expect(read('env/onprem.env.example')).toMatch(/^HEALTH_HEARTBEAT_URL=$/m)
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('infra/onprem/install-health-timer.sh')
+    expect(runbook).toContain('## Health signal')
+  })
+})
+
