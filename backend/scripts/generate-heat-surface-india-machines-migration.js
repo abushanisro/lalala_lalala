@@ -168,5 +168,9 @@ ${block(heat, 'india_heat_treatment')}
 ${block(surface, 'india_surface_treatment')}
 NOTIFY pgrst, 'reload schema';
 `;
-writeFileSync(OUT, sql);
-console.log(`wrote ${OUT} (${heat.rows.length} heat treatment + ${surface.rows.length} surface treatment machines)`);
+// Run as a script it writes the migration; required, it only gives its maps (generate-heat-surface-india-cost-values-migration.js).
+if (require.main === module) {
+  writeFileSync(OUT, sql);
+  console.log(`wrote ${OUT} (${heat.rows.length} heat treatment + ${surface.rows.length} surface treatment machines)`);
+}
+module.exports = { HEAT_CLASS, SURFACE_CLASS, HEAT_PRICED_THROUGH_ANOTHER, USA_NAME };
