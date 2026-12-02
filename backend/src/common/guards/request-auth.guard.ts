@@ -2,9 +2,13 @@ import {
   Injectable,
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { RefusedSignIns, refusedSignInLimit } from './refused-sign-ins';
 import { IdentityService } from '../../modules/auth/identity.service';
 import { DatabaseService } from '../database/database.service';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
@@ -19,6 +23,8 @@ export class RequestAuthGuard implements CanActivate {
   private get adminUserEmail(): string {
     return this.databaseService.getAdminFallbackEmail() ?? '';
   }
+  /** A login refused again and again is not looked at any more for the rest of the minute (refused-sign-ins.ts). */
+  private readonly refused = new RefusedSignIns(refusedSignInLimit());
 
   constructor(
     private reflector: Reflector,
@@ -120,7 +126,16 @@ export class RequestAuthGuard implements CanActivate {
 
     // Auth0: an invalid token, an uninvited person or an unreachable key set is rejected outright (the bypass above only covers a
     // request with no token at all). The inactivity timeout is enforced here so no client can skip it.
-    const who = await this.identity.authenticate(token);
+    const retryAfter = this.refused.retryAfterSeconds(token);
+    if (retryAfter > 0) {
+      context.switchToHttp().getResponse<{ setHeader(name: string, value: string): void }>().setHeader('Retry-After', String(retryAfter));
+      throw new HttpException('This sign-in was refused too many times. Try again in a minute.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const who = await this.identity.authenticate(token).catch((error: unknown) => {
+      // 401 and 403 are verdicts on this login and count against it; an outage (503) is not held against anyone.
+      if (error instanceof UnauthorizedException || error instanceof ForbiddenException) this.refused.record(token);
+      throw error;
+    });
     await this.sessionActivity.assertActive(who.sessionId, who.user.id);
     request.user = who.user;
     request.accessToken = who.dbToken;
