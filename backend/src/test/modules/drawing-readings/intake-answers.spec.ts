@@ -58,7 +58,7 @@ describe('IntakeAnswersService', () => {
 
   it('sends the drawing before the question, and gives back the answer and the file it was about', async () => {
     const { answers, open, create, close } = service();
-    const result = await answers.ask('  What is this part?  ', { buffer: PNG, originalname: 'bracket.png' }, caller);
+    const result = await answers.ask('  What is this part?  ', [{ buffer: PNG, originalname: 'bracket.png' }], caller);
     expect(result).toEqual({ answer: 'It is a machined bracket.', model: INTAKE_ANSWER_MODEL, fileName: 'bracket.png', lookups: [] });
     expect(open).toHaveBeenCalledWith(caller, 'drawing_question');
     const [params] = sent(create);
@@ -75,29 +75,29 @@ describe('IntakeAnswersService', () => {
 
   it('sends a PDF as a document, and a question with no file as text alone', async () => {
     const pdf = service();
-    await pdf.answers.ask('Which process?', { buffer: PDF, originalname: 'drawing.pdf' }, caller);
+    await pdf.answers.ask('Which process?', [{ buffer: PDF, originalname: 'drawing.pdf' }], caller);
     expect((sent(pdf.create)[0].messages[0].content as { type: string }[])[0]).toMatchObject({ type: 'document', source: { media_type: 'application/pdf' } });
     const alone = service();
-    const result = await alone.answers.ask('When is forging better than machining?', undefined, caller);
+    const result = await alone.answers.ask('When is forging better than machining?', [], caller);
     expect(result.fileName).toBeNull();
     expect(sent(alone.create)[0].messages).toEqual([{ role: 'user', content: 'When is forging better than machining?' }]);
   });
 
   it('refuses a bad question or a file that is not a drawing before any AI is spent', async () => {
     const { answers, open } = service();
-    await expect(answers.ask('   ', undefined, caller)).rejects.toBeInstanceOf(BadRequestException);
-    await expect(answers.ask('x'.repeat(MAX_QUESTION_CHARS + 1), undefined, caller)).rejects.toBeInstanceOf(BadRequestException);
-    await expect(answers.ask('What is it?', { buffer: Buffer.from('PK\u0003\u0004 a zip'), originalname: 'part.zip' }, caller)).rejects.toBeInstanceOf(UnsupportedMediaTypeException);
-    await expect(answers.ask('What is it?', { buffer: Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]), originalname: 'big.png' }, caller)).rejects.toBeInstanceOf(PayloadTooLargeException);
+    await expect(answers.ask('   ', [], caller)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(answers.ask('x'.repeat(MAX_QUESTION_CHARS + 1), [], caller)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(answers.ask('What is it?', [{ buffer: Buffer.from('just some text'), originalname: 'notes.txt' }], caller)).rejects.toBeInstanceOf(UnsupportedMediaTypeException);
+    await expect(answers.ask('What is it?', [{ buffer: Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]), originalname: 'big.png' }], caller)).rejects.toBeInstanceOf(PayloadTooLargeException);
     expect(open).not.toHaveBeenCalled();
   });
 
   it('answers 502 when the model declines or writes nothing, and frees the AI slot either way', async () => {
     const declined = service({ stop_reason: 'refusal', content: [] });
-    await expect(declined.answers.ask('What is it?', undefined, caller)).rejects.toBeInstanceOf(BadGatewayException);
+    await expect(declined.answers.ask('What is it?', [], caller)).rejects.toBeInstanceOf(BadGatewayException);
     expect(declined.close).toHaveBeenCalledTimes(1);
     const empty = service({ content: [{ type: 'thinking', thinking: '...' }] });
-    await expect(empty.answers.ask('What is it?', undefined, caller)).rejects.toBeInstanceOf(BadGatewayException);
+    await expect(empty.answers.ask('What is it?', [], caller)).rejects.toBeInstanceOf(BadGatewayException);
     expect(empty.close).toHaveBeenCalledTimes(1);
   });
 
@@ -112,7 +112,7 @@ describe('IntakeAnswersService', () => {
     const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close }) } as unknown as AiBudgetService,
       materials as unknown as RawMaterialsService, rates as unknown as MHRService, unused(), unused(), unused(), unused(), unused());
 
-    const result = await answers.ask('What does ABS cost per kg, and an injection machine per hour in India?', undefined, caller);
+    const result = await answers.ask('What does ABS cost per kg, and an injection machine per hour in India?', [], caller);
     expect(result).toMatchObject({ answer: 'Generic ABS is stored at 2.31 USD per kg.', lookups: ['Raw Materials: "ABS" in Plastic Molding, 1 record', 'search_machine_rates: not read'] });
     expect(materials.findAll).toHaveBeenCalledWith({ limit: 8, search: 'ABS', processGroup: 'Plastic Molding' }, 'u', 't');
     expect(rates.findAll).toHaveBeenCalledWith({ limit: 8, search: 'injection', location: 'India' }, 'u', 't');
@@ -133,7 +133,7 @@ describe('IntakeAnswersService', () => {
     const processes = { findAll: jest.fn().mockResolvedValue({ count: 0, processes: [] }) };
     const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close: jest.fn() }) } as unknown as AiBudgetService,
       unused(), unused(), unused(), processes as unknown as ProcessesService, unused(), unused(), unused());
-    const result = await answers.ask('Which processes are there?', undefined, caller);
+    const result = await answers.ask('Which processes are there?', [], caller);
     expect(result.answer).toBe('That is what the lookups gave.');
     expect(create).toHaveBeenCalledTimes(MAX_LOOKUP_ROUNDS + 1);
     expect((create.mock.calls.at(-1) as [Sent])[0].tool_choice).toEqual({ type: 'none' });

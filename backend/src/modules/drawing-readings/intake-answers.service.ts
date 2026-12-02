@@ -1,6 +1,7 @@
 import { BadGatewayException, BadRequestException, Injectable } from '@nestjs/common';
 
 import { drawingBlock } from './drawing-readings.service';
+import { PackReader, type AttachedFile } from './pack-facts';
 import { INTAKE_ANSWER_SYSTEM, IntakeQuestionError, answerFrom, questionFrom } from './intake-answer';
 import { INTAKE_TOOLS, IntakeToolRunner, pickedCard, pickedFrom } from './intake-tools';
 import { AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
@@ -41,7 +42,7 @@ export class IntakeAnswersService {
     private readonly items: BOMItemsService,
   ) {}
 
-  async ask(rawQuestion: unknown, file: { buffer: Buffer; originalname: string } | undefined, caller: AiCaller, rawPicked?: unknown): Promise<IntakeAnswer> {
+  async ask(rawQuestion: unknown, files: readonly AttachedFile[], caller: AiCaller, rawPicked?: unknown): Promise<IntakeAnswer> {
     let question: string;
     try {
       question = questionFrom(rawQuestion);
@@ -49,8 +50,11 @@ export class IntakeAnswersService {
       if (error instanceof IntakeQuestionError) throw new BadRequestException({ code: 'bad_question', message: error.message });
       throw error;
     }
-    // Refused here, before any AI is spent, when the file is not a drawing the model can take.
-    const drawing = file ? drawingBlock(file.buffer) : null;
+    // Everything attached is read before any AI is spent: a lone drawing or picture is shown to the model as it is (and refused here when
+    // it is not one it can take); zips and STEP files are unpacked and measured, and their drawings shown, with a card of what was found.
+    const lone = files.length === 1 && !isPack(files[0]!.originalname) ? files[0]! : null;
+    const drawing = lone ? drawingBlock(lone.buffer) : null;
+    const pack = lone ? null : files.length > 0 ? await new PackReader().read(files) : null;
 
     // BOMs and parts of their own work the person picked to compare with: named to the model, read with read_your_work, as the person.
     const picked = pickedFrom(rawPicked);
@@ -59,7 +63,7 @@ export class IntakeAnswersService {
       { userId: caller.userId, accessToken: caller.accessToken, picked: picked.map(pick => pick.id) },
     );
     const asked = picked.length > 0 ? `${question}\n\n${pickedCard(picked).join('\n')}` : question;
-    const messages: Anthropic.MessageParam[] = [{ role: 'user', content: drawing ? [drawing, { type: 'text', text: asked }] : asked }];
+    const messages: Anthropic.MessageParam[] = [{ role: 'user', content: drawing ? [drawing, { type: 'text', text: asked }] : pack ? [...pack.drawings, { type: 'text', text: `${pack.card}\n\n${asked}` }] : asked }];
     const lookups: string[] = [];
     const session = await this.ai.open(caller, 'drawing_question');
     try {
@@ -78,7 +82,7 @@ export class IntakeAnswersService {
         if (message.stop_reason !== 'tool_use') {
           const answer = answerFrom(message.content);
           if (answer === null) throw new BadGatewayException('The AI service did not return an answer. Ask again, or ask a narrower question.');
-          return { answer, model: INTAKE_ANSWER_MODEL, fileName: file?.originalname ?? null, lookups };
+          return { answer, model: INTAKE_ANSWER_MODEL, fileName: files.length === 0 ? null : files.length === 1 ? files[0]!.originalname : `${files.length} files`, lookups };
         }
         // Thinking blocks must go back unchanged, so the whole content is appended; every lookup asked for is answered.
         messages.push({ role: 'assistant', content: message.content });
@@ -94,4 +98,9 @@ export class IntakeAnswersService {
       session.close();
     }
   }
+}
+
+/** A file that holds a pack of files or a 3D model rather than one drawing. */
+function isPack(name: string): boolean {
+  return /\.(zip|step|stp)$/i.test(name);
 }

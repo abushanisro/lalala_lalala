@@ -39,7 +39,7 @@ import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_
 import { pastedNames, pasteIsOfFiles } from '@/lib/intake/paste';
 import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
 import {
-  askCannotRead, carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, refusedFiles, shapeSummary, type IntakePlan, type PlanPart,
+  carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, refusedFiles, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
 import { stopPlanner } from '@/lib/intake/planner';
 import { beginIntake, runIntake } from '@/lib/intake/run';
@@ -333,9 +333,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     } else if (aboutPart) {
       toAgent(note);
     } else if (mode === 'ask') {
-      const unread = askCannotRead(files.map(file => file.name));
-      if (unread) { setTypedWhy(unread); return; }
-      void askQuestion(note.trim(), files.find(file => intakeFileKind(file.name) === 'drawing'), (question, drawing, chosen) => drawingReadingsApi.ask(question, drawing, chosen), buildDeps().title, picked);
+      void askQuestion(note.trim(), files, (question, attached, chosen) => drawingReadingsApi.ask(question, attached, chosen), buildDeps().title, picked);
       setPicked([]);
     } else if (open) {
       void answer(open.id, { action: 'accept', value: note }).then(why => { if (why) setTypedWhy(why); else setNote(''); });

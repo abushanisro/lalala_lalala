@@ -589,21 +589,21 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
 }
 
 /**
- * Ask: the question goes to the model with the drawing or picture added, if there is one, and its answer joins the conversation,
+ * Ask: the question goes to the model with what is attached (drawings, pictures, STEP files, a zip) read and added, and its answer joins the conversation,
  * under a line for each thing it looked up in the Master Data to give it. Nothing is created.
  */
-export async function askQuestion(question: string, drawing: File | undefined, ask: (question: string, drawing?: File, picked?: readonly PickedWork[]) => Promise<{ answer: string; lookups: string[] }>,
+export async function askQuestion(question: string, files: readonly File[], ask: (question: string, files?: readonly File[], picked?: readonly PickedWork[]) => Promise<{ answer: string; lookups: string[] }>,
   title?: BuildDeps["title"], picked: readonly PickedWork[] = []): Promise<void> {
   const run = newId(), mine = stops;
-  push({ kind: "user", id: run, text: question, files: drawing ? [drawing] : [], via: "ask", ...(picked.length > 0 ? { picked: [...picked] } : {}) });
-  if (title) void nameChat(title, question, drawing ? drawing.name : "");
+  push({ kind: "user", id: run, text: question, files: [...files], via: "ask", ...(picked.length > 0 ? { picked: [...picked] } : {}) });
+  if (title) void nameChat(title, question, files.map(file => file.name).join(", "));
   intakeDraft.setNote("");
   intakeDraft.setWorking(true);
   const key = `ask:${run}`;
   step(key, "Answering", "running", "");
   try {
     // The picks go only when there are some: a question with none is asked as it always was.
-    const { answer, lookups } = picked.length > 0 ? await ask(question, drawing, picked) : await ask(question, drawing);
+    const { answer, lookups } = picked.length > 0 ? await ask(question, files, picked) : await ask(question, files);
     if (stops !== mine) return;
     dropStep(key);
     lookups.forEach((looked, i) => { step(`looked:${run}:${i}`, `Looked up ${looked}`, "done", ""); });
