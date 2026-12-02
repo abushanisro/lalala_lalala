@@ -28,9 +28,11 @@ import {
   DiagramAnnotationDto,
 } from './dto/project-reports.dto';
 import { OrgRole } from '../../common/authz/authz-policy';
+import { BelongsToModule } from '../../common/modules/optional-module';
 
 @ApiTags('Project Reports')
 @ApiBearerAuth()
+@BelongsToModule('project-reports')
 @OrgRole('member')
 @Controller({ path: '', version: '1' })
 @UseGuards(RequestAuthGuard)
