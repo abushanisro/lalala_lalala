@@ -155,6 +155,8 @@ describe('where the library is wired in', () => {
       'bom-items/costing/machining/operation/time-operations.ts',
       'bom-items/costing/machining/process/cost-machining-engine.ts',
       'bom-items/costing/machining/process/lathe-milling.ts',
+      // the price region only (which rows of a price table a location reads): the workholding items are priced the same way
+      'bom-items/costing/machining/workholding/workholding-tooling.ts',
       'bom-items/dto/cost-breakdown.dto.ts',
       'bom-items/services/calculator-catalog.service.ts',
     ]);

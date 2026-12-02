@@ -158,6 +158,40 @@ export class MaterialResolutionService {
     return rows;
   }
 
+  /**
+   * The cheapest stock of one kind of material that a location prices in one form, by what a volume of it costs (its price per kg
+   * x its density): the steel bar a mandrel is turned from (costing/machining/workholding). Null when the location prices none of that
+   * kind in the form in US dollars, or none of them has a density on file.
+   */
+  async cheapestStockOfType(
+    accessToken: string, location: string, form: StockPriceForm, materialType: string,
+  ): Promise<{ material: string; densityKgM3: number; pricePerKgUsd: number; source: string } | null> {
+    const client = this.databaseService.getClient(accessToken);
+    const rows = (await this.loadStockPrices(client, location)).filter((r) => r.stock_form === form && r.currency_code === 'USD' && Number(r.price_per_kg) > 0);
+    const names = [...new Set(rows.map((r) => r.raw_material_name).filter((n): n is string => !!n))];
+    if (names.length === 0) return null;
+    const { data, error } = await client.from('raw_materials').select('grade, material_type, density_kg_m3, density').in('grade', names).order('material_group').order('id');
+    if (error) return null;
+    interface Row { grade: string | null; material_type: string | null; density_kg_m3: unknown; density: unknown }
+    const density = new Map<string, number>();
+    for (const r of (data as Row[] | null) ?? []) {
+      const key = r.grade?.toLowerCase();
+      const d = Number(r.density_kg_m3) > 0 ? Number(r.density_kg_m3) : Number(r.density) > 0 ? Number(r.density) * 1000 : null;
+      if (key && d != null && !density.has(key) && r.material_type?.toLowerCase() === materialType.toLowerCase()) density.set(key, d);
+    }
+    let best: { material: string; densityKgM3: number; pricePerKgUsd: number; source: string } | null = null;
+    // By name where two cost the same, so the same data always gives the same bar.
+    for (const r of [...rows].sort((x, y) => String(x.raw_material_name).localeCompare(String(y.raw_material_name)))) {
+      const d = density.get(String(r.raw_material_name).toLowerCase());
+      if (d == null) continue;
+      const price = Number(r.price_per_kg);
+      if (!best || price * d < best.pricePerKgUsd * best.densityKgM3) {
+        best = { material: String(r.raw_material_name), densityKgM3: d, pricePerKgUsd: price, source: `Stock price of ${form.replace('_', ' ')} for ${location}: ${r.source}` };
+      }
+    }
+    return best;
+  }
+
   // The material type and density of the materials a location prices as stock, by their stock price name (raw_materials.grade): what
   // the closest-material rule compares (closestStockPrice). Reference data, cached per location; none for the reference's own location.
   private stockPriceMaterials = new Map<string, Map<string, { materialType: string | null; densityKgM3: number | null }>>();

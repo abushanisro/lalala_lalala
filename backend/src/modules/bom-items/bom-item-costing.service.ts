@@ -3,6 +3,7 @@ import { HydroformingCostService } from './costing/hydroforming/hydroforming-cos
 import { HYDROFORMING_KEYS, HYDROFORMING_ROUTES, type HydroformingRouteKey } from './costing/hydroforming/hydroforming-route';
 import { hydroformingRouteFor, hydroformingRouteId } from './costing/hydroforming/hydroforming-route-comparison';
 import { measuredWalls } from './costing/machining/dfm/machining-dfm';
+import { toolPriceRegion } from './costing/machining/tooling/tool-price';
 import { buildRollFormingCostSummary } from './costing/roll-forming/roll-forming-cost-summary';
 import { RollFormingCostService, type RollFormingCostResult } from './costing/roll-forming/roll-forming-cost.service';
 import { ROLL_FORMING_ROUTES, type RollFormingRouteKey } from './costing/roll-forming/roll-forming-route';
@@ -477,6 +478,22 @@ function tappingSeedRefs(
  * The features of a part's feature graph, from the row that holds it: the graph sits on the row itself, or under its
  * machining features on an older row.
  */
+/** The part and the job whose made workholding (soft jaws, a mandrel) is costed: BomItemCostingService.machiningWorkholdingTooling. */
+interface MadeWorkholdingContext {
+  item: BOMItemResponseDto;
+  fg: unknown;
+  family: string;
+  location: string;
+  accessToken: string;
+  rates: { convertStrict(from: string, to: string): number };
+  /** The location's currency. */
+  localCode: string;
+  /** The location's 3-axis mill, as its rate was resolved. */
+  mill: MHRRateInput | null | undefined;
+  annualVolume: number | null | undefined;
+  productionLifeYears: number | null | undefined;
+}
+
 function graphFeaturesOf(row: unknown): unknown[] | undefined {
   interface Graph { features?: unknown[] }
   const held = row as { feature_graph_v2?: Graph; machining_features?: { feature_graph_v2?: Graph } } | null | undefined;
@@ -2694,7 +2711,9 @@ export class BomItemCostingService {
         deburrMatch: deburrParams.dataFound ? deburrParams.match ?? null : null,
         machiningCalculators,
         workholderTable: await this.machiningLookup.getWorkholderTable(),
-        workholding: await this.machiningWorkholdingInput(grade, fgv2Features),
+        workholding: await this.machiningWorkholdingInput(grade, fgv2Features, {
+          item, fg, family, location, accessToken, rates, localCode: locInfo.code, mill: mhrRates.mill3ax, annualVolume, productionLifeYears,
+        }),
         toothForms: this.resolveToothForms(fg),
         hobRate: mhrRates.hobMachine,
         hobbing: await this.machiningLookup.getHobbingReference(),
@@ -9009,17 +9028,64 @@ export class BomItemCostingService {
    * what the choice needs of the part: whether its smallest measured wall is below the material's recommended minimum wall
    * (tblMachiningMinWall), and its material's cut-code family. Null while the rules are not staged (migration 1188): nothing is chosen.
    */
-  private async machiningWorkholdingInput(grade: string | null | undefined, features: readonly unknown[] | null | undefined): Promise<MachiningWorkholdingInput | null> {
+  private async machiningWorkholdingInput(
+    grade: string | null | undefined, features: readonly unknown[] | null | undefined,
+    /** What the items made for the one part are costed with (machiningWorkholdingTooling). Absent: they are named, and not costed. */
+    made?: MadeWorkholdingContext,
+  ): Promise<MachiningWorkholdingInput | null> {
     const matClass = detectMaterialClass(grade ?? null);
     const [reference, minWall, cutCode] = await Promise.all([
       this.machiningLookup.getWorkholdingReference(), this.machiningLookup.getMachiningMinWall(matClass), this.machiningLookup.getMaterialCutCode(matClass),
     ]);
     if (reference.rules.length === 0) return null;
     const walls = measuredWalls(features).map((w) => w.value);
+    const tooling = made ? await this.machiningWorkholdingTooling(made) : null;
     return {
       reference,
       thinWall: walls.length > 0 && minWall ? Math.min(...walls) < minWall.recommendedMm : null,
       cutCodeFamily: cutCode != null ? Math.trunc(cutCode) : null,
+      ...(tooling ? { tooling } : {}),
+    };
+  }
+
+  /**
+   * What the workholding made for one machined part is costed with (costing/machining/workholding/workholding-tooling.ts): the
+   * published prices of the bought items, the rate an hour of building is costed at, the steel bar a mandrel is turned from, the
+   * stock model's own rules, and the parts the investment is spread over. Null while the prices are not staged (migration 1188).
+   *
+   * The build rate is the reference's own fixture build rate (its machine records); for India, which the reference gives none, the
+   * India 3-axis mill's own machine and labour rate on file (the project owner's decision of 2026-12-02).
+   */
+  private async machiningWorkholdingTooling(made: MadeWorkholdingContext): Promise<NonNullable<MachiningWorkholdingInput['tooling']> | null> {
+    const prices = await this.machiningLookup.getWorkholdingItemPrices();
+    if (prices.length === 0) return null;
+    // A rate not on file is null: the item then says what it could not convert, it is never taken as 1.
+    const to = (from: string, code: string): number | null => {
+      if (code === from) return 1;
+      try { return made.rates.convertStrict(from, code); } catch { return null; }
+    };
+    const usdToLocal = to('USD', made.localCode);
+    const mill = made.mill;
+    const indiaRate = (): NonNullable<MachiningWorkholdingInput['tooling']>['shop']['buildRate'] => {
+      if (mill?.source !== 'mhr_database' || !(mill.rate > 0) || usdToLocal == null) return null;
+      const local = mill.rate + (mill.labourRate ?? 0);
+      const labour = mill.labourRate != null ? 'machine and labour' : 'machine';
+      return {
+        usdPerHr: local / usdToLocal,
+        source: `${made.location}: the 3-axis mill's own ${labour} rate on file (${mill.machineName ?? '3-axis mill'}), ${Math.round(local * 100) / 100} ${made.localCode}/h; the reference gives the location no fixture build rate`,
+      };
+    };
+    const [buildRate, mandrelBar, stock] = await Promise.all([
+      toolPriceRegion(made.location) === 'India' ? indiaRate() : this.machiningLookup.getFixtureBuildRate(),
+      this.materialResolutionService.cheapestStockOfType(made.accessToken, made.location, 'round_bar', 'Steel'),
+      usesStockModel(made.item, made.family) ? this.stockMachiningChoice(made.item, made.fg, made.family as MachiningFamily, made.location) : null,
+    ]);
+    const choice = stock?.choice;
+    return {
+      location: made.location, prices,
+      shop: { buildRate, mandrelBar, stock: choice ? { reference: choice.stock, unitSystem: choice.unitSystem, remnantMm: choice.remnant.mm } : null },
+      inrToUsd: to('INR', 'USD'),
+      amortizationParts: made.annualVolume && made.productionLifeYears ? made.annualVolume * made.productionLifeYears : null,
     };
   }
 

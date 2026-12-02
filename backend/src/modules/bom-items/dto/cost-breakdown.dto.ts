@@ -1,5 +1,6 @@
 import type { MachiningToolUse } from '../costing/machining/tooling/tool-wear';
 import type { WorkholdingSelection } from '../costing/machining/workholding/workholding-selection';
+import type { MachiningWorkholdingItem } from '../costing/machining/workholding/workholding-tooling';
 import type { LhrRateSource } from '../costing/shared/core/cost-engine';
 import type { CostingInputs } from '../costing/shared/physics/costing-inputs';
 import type { CatalogOperation } from '../costing/sheet-metal/operation/catalog-operation-resolver';
@@ -717,6 +718,11 @@ export interface CostSummaryDto {
    * nothing: the holders belong to the machine.
    */
   machiningWorkholding?: WorkholdingSelection;
+  /**
+   * Machining: the workholding made for the one part (soft jaws, a mandrel), each an investment in USD kept out of the piece cost and
+   * spread over the job's parts, as hydroformingTooling (costing/machining/workholding/workholding-tooling.ts).
+   */
+  machiningTooling?: MachiningWorkholdingItem[];
 
   // Blank stock selected for this part — visible in the Cost Guide Panel.
   // CNC: the stock the stock model chose (costing/stock): bar, plate, tube or billet; a multi-spindle's its own bar.

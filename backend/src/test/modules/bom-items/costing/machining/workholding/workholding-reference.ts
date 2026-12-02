@@ -3,6 +3,7 @@
 import { join } from 'path';
 
 import type { WorkholderInstall, WorkholdingReference, WorkholdingRule } from '../../../../../../modules/bom-items/costing/machining/workholding/workholding-selection';
+import type { WorkholdingItemPrice } from '../../../../../../modules/bom-items/costing/machining/workholding/workholding-tooling';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { readCsv } = require('../../../../../../../migrations/scripts/lib/memory-machine-seed.js') as { readCsv: (path: string) => { rows: unknown[] } };
@@ -23,4 +24,12 @@ export function realWorkholdingReference(): WorkholdingReference {
     ferromagneticFamilies: (readCsv(join(MEMORY, 'secondary process/lookup/ferromagneticMaterials.csv')).rows as { 'Cut Code Family': number }[]).map((r) => r['Cut Code Family']),
   };
   return reference;
+}
+
+let prices: WorkholdingItemPrice[] | null = null;
+
+/** The published prices of the workholding items made for one part (memory/machining/tooling/tblWorkholdingItemPrices.csv, migration 1188). */
+export function realWorkholdingItemPrices(): WorkholdingItemPrice[] {
+  prices ??= machining('tooling/tblWorkholdingItemPrices.csv') as WorkholdingItemPrice[];
+  return prices;
 }

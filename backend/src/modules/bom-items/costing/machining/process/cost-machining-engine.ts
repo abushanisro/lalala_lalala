@@ -2,6 +2,9 @@ import { latheMillingLines, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
 import { cylindersToTurn, ringLabel, type TurnedCylinder, type TurnedRing } from './turned-diameters';
 import { selectWorkholding, type WorkholdingReference, type WorkholdingSelection } from '../workholding/workholding-selection';
+import {
+  workholdingTooling, type MachiningWorkholdingItem, type WorkholdingCutTimer, type WorkholdingItemPrice, type WorkholdingShop,
+} from '../workholding/workholding-tooling';
 import type { ExternalThread, KnurlOp } from '../external-threads';
 import { RATES_SOURCE_LABEL, isoCoarsePitchMm, HOLE_OP_UNLOAD_SEC, TIGHT_TOLERANCE_REAM_THRESHOLD_MM, MACHINE_REGISTRY, type SurfaceTreatmentDbRate } from '../../shared/core/default-rates.constants';
 import { findRouteDataGaps, persistableCycleSec, resolveSetupMinutes, type RankableRoute, type RouteCompatibilityVerdict, type RouteDataGap, type SetupTimeResolution } from '../../shared/core/engine-kernel';
@@ -1477,6 +1480,34 @@ export interface MachiningWorkholdingInput {
   thinWall?: boolean | null;
   /** The material's cut-code family, as the reference keys it. */
   cutCodeFamily?: number | null;
+  /**
+   * What the items made for the one part are costed with (workholding-tooling.ts): the published prices, the toolroom's rate and
+   * stock, and the parts the investment is spread over. Absent: the items are named on the summary, and not costed.
+   */
+  tooling?: {
+    location: string;
+    prices: readonly WorkholdingItemPrice[];
+    shop: WorkholdingShop;
+    /** US dollars per rupee; null when the rate is not on file. */
+    inrToUsd: number | null;
+    /** Annual volume x production life; null with no annual volume. */
+    amortizationParts: number | null;
+  } | null;
+}
+
+/**
+ * The seconds a cut of a made workholding item takes (a mandrel's turning), by the app's own calculators on the workbook's cutting
+ * data for the item's material: the same runs a part's own cuts are timed with, on the route's own machine.
+ */
+export function workholdingCutTimer(
+  workbook: MachiningWorkbookInput | null | undefined, calculators: MachiningCalculators | null | undefined,
+  /** The machine the item is cut on (its spindle limit): the route's own. */
+  machine: Record<string, CalcSeed> = {},
+): WorkholdingCutTimer {
+  return (operation, material, seeds) => {
+    const cycle = workbookCycle(operation, workbook, calculators, detectMaterialClass(material), { ...seeds, ...approachSeed(calculators, operation) }, machine);
+    return { sec: cycle.sec, missing: cycle.missing };
+  };
 }
 
 /**
@@ -1484,23 +1515,30 @@ export interface MachiningWorkholdingInput {
  * it costs nothing here: the holders belong to the machine, and the items made for the one part are charged apart.
  */
 function workholdingOf(
-  input: MachiningCostInput, machineClass: string, setups: number | null | undefined, turned: { diameterMm: number; lengthMm: number } | null,
-): { machiningWorkholding?: WorkholdingSelection } {
+  input: MachiningCostInput, machineClass: string, rate: MHRRateInput, setups: number | null | undefined, turned: { diameterMm: number; lengthMm: number } | null,
+): { machiningWorkholding?: WorkholdingSelection; machiningTooling?: MachiningWorkholdingItem[] } {
   const w = input.workholding;
   if (!w) return {};
   const blank = input.blankResult;
   const box = [input.maxLength, input.maxWidth, input.maxHeight].filter((v) => Number.isFinite(v) && v > 0);
-  return {
-    machiningWorkholding: selectWorkholding({
-      machineClass,
-      stock: blank ? { form: blank.form, largestMm: box.length > 0 ? Math.max(...box) : null, barDiameterMm: blank.barDiameterMm ?? null, tubeIdMm: blank.tubeIdMm ?? null } : null,
-      nearNet: w.nearNet ?? null,
-      setups: setups != null && setups > 0 ? setups : 1,
-      turned,
-      thinWall: w.thinWall ?? null,
-      material: { cutCodeFamily: w.cutCodeFamily ?? null, grade: input.materialGrade ?? null },
-    }, w.reference),
-  };
+  const piece = { largestMm: box.length > 0 ? Math.max(...box) : null, barDiameterMm: blank?.barDiameterMm ?? null, tubeIdMm: blank?.tubeIdMm ?? null };
+  const selection = selectWorkholding({
+    machineClass,
+    stock: blank ? { form: blank.form, ...piece } : null,
+    nearNet: w.nearNet ?? null,
+    setups: setups != null && setups > 0 ? setups : 1,
+    turned,
+    thinWall: w.thinWall ?? null,
+    material: { cutCodeFamily: w.cutCodeFamily ?? null, grade: input.materialGrade ?? null },
+  }, w.reference);
+  if (!w.tooling) return { machiningWorkholding: selection };
+  // The items made for the one part, costed: an investment kept out of the piece cost, as a die's or a mold's is.
+  const items = workholdingTooling({
+    selection, location: w.tooling.location, prices: w.tooling.prices, shop: w.tooling.shop, inrToUsd: w.tooling.inrToUsd,
+    amortizationParts: w.tooling.amortizationParts, piece, turned,
+    time: workholdingCutTimer(input.workbook, input.machiningCalculators, spindleLimitSeed(rate, input.location)),
+  });
+  return { machiningWorkholding: selection, ...(items.length > 0 ? { machiningTooling: items } : {}) };
 }
 
 /**
@@ -2551,7 +2589,7 @@ export function computeMillingCostSummary(
     ratesSource: RATES_SOURCE_LABEL,
     sustainability,
     setupCount,
-    ...workholdingOf(input, machineClass, input.partSetup?.setups ?? setupCount, null),
+    ...workholdingOf(input, machineClass, input.mhrRate, input.partSetup?.setups ?? setupCount, null),
     materialRemoval: {
       billetWeightKg,
       finishedWeightKg: r3(finishedWeightKg),
@@ -3257,7 +3295,7 @@ export function computeTurningCostSummary(
     ratesSource: RATES_SOURCE_LABEL,
     sustainability,
     setupCount,
-    ...workholdingOf(input, machineClass, setupCount, input.turnedGeometry ? { diameterMm: input.turnedGeometry.diameterMm, lengthMm: input.turnedGeometry.lengthMm } : null),
+    ...workholdingOf(input, machineClass, input.mhrRate, setupCount, input.turnedGeometry ? { diameterMm: input.turnedGeometry.diameterMm, lengthMm: input.turnedGeometry.lengthMm } : null),
     materialRemoval: {
       billetWeightKg: barWeightKg,
       finishedWeightKg: r3(finishedWeightKg),
