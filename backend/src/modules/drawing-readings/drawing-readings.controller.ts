@@ -74,7 +74,7 @@ export class IntakeAnswersController {
   @HttpCode(200) // an answer, given in full: nothing is created
   @SpendsAi()
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Answer one question about what is attached: drawings or pictures (PNG, JPEG, WebP, GIF, PDF), STEP files, or a zip of them. No cost figures; nothing is created.' })
+  @ApiOperation({ summary: 'Answer one question about what is attached: drawings or pictures (PNG, JPEG, WebP, GIF, PDF), STEP or Parasolid files, or a zip of them. No cost figures; nothing is created.' })
   @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
   ask(
     @UploadedFiles() files: Express.Multer.File[] | undefined,
