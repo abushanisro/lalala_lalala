@@ -18,9 +18,13 @@ no Cloudflare tunnel, one TLS reverse proxy (Caddy) in front of the app and of t
 2. Auth0 (the production tenant): an application with callback `https://<SITE_ADDRESS>/auth/callback` and logout `https://<SITE_ADDRESS>`;
    sign-ups off. Create the customer's user in the Auth0 dashboard and set the password there. Never write it in a file, ticket or chat;
    require a change at first login. The database connection must be named in `AUTH0_TRUSTED_CONNECTIONS`.
-3. Start the data tier alone, then load the schema and reference data: `docs/SELF-HOSTED.md` (baseline load, `authenticator` password).
+3. Start the data tier alone:
    `docker compose -p emithran-onprem -f docker-compose.prod.yml -f docker-compose.data.yml --env-file env/onprem.env up -d postgres storage`
    (without `docker-compose.onprem.yml`: the full stack does not start until step 4 has given it its organization).
+   Then load the database, one of two ways:
+   - **A database prepared for this customer** (every reference table, plus one organization's own projects, BOMs, parts and costs,
+     and nothing of anyone else): see "The customer's starting database" below.
+   - **An empty installation:** `docs/SELF-HOSTED.md` (baseline load, `authenticator` password).
 4. Make the organization and its people. This server serves one organization: nobody can create one in the app, and only its
    active members can sign in, so both are made here.
    `infra/onprem/people.sh create-organization "<organization name>" <owner email>` prints `SINGLE_ORGANIZATION_ID=...`: put that
@@ -37,6 +41,28 @@ within `AUTH_DECISION_CACHE_SECONDS`). The owner can also remove a member in Set
 
 `DISABLED_MODULES` and `PROCESS_GROUPS` are read at image build time (the browser bundle) and at backend boot. Change them, then re-run
 step 5 with `--build`.
+
+## The customer's starting database
+Made on our side, loaded on theirs. Use it when the customer starts with work that already exists (a demo workspace, a pilot).
+
+1. **On our side**, against the database the organization lives in:
+   `infra/onprem/customer-database.sh <source-connection-url> <organization-id> <folder>`
+   The source is only read. Rows are removed in a throwaway Postgres container that the run creates and deletes (no published port).
+   What each table keeps is in `infra/onprem/customer-database-tables.tsv`: reference tables whole, the organization's own rows,
+   other modules' data, logs and chats not carried. Of the people, only the organization's active members keep their email and name.
+   The run stops and writes nothing if a table has no class in that list (classify it, run again), or if the result holds a second
+   organization, a row of another organization, or a row whose parent is gone.
+2. Copy `<folder>` to their server over SSH. `<folder>.report.txt` (what was removed, table by table) stays with us: its row counts
+   are about the other organizations of the source.
+3. **On their server**, with the data tier up (step 3 of Install): `infra/onprem/load-database.sh <folder>`
+   It verifies the checksums, loads only an empty database (one that holds tables is left as it is), restores the record of the
+   migrations the database already contains, and sets the `authenticator` password from `env/onprem.env`.
+4. Apply the migrations of the release that are newer than the database (`docs/SELF-HOSTED.md`: `npm run db:migrate`). The record
+   restored in step 3 is what lets it apply only those: without it every migration since the first baseline would be replayed
+   onto a schema that already has them.
+5. `infra/onprem/people.sh list` prints the organization's id for `SINGLE_ORGANIZATION_ID` and its people; continue with step 4 of Install.
+
+The files of the organization's parts (models, drawings, previews) are not in the database: they are copied to the file store separately.
 
 ## Check it (before handing over)
 - `scripts/smoke.sh https://<SITE_ADDRESS>`: health, login redirect, home page, security headers, auth wall.
