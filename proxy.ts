@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { getAuth0 } from '@/lib/auth0'
+import { disabledModuleOfPath } from '@/lib/features/modules'
 
 import type { NextRequest } from 'next/server'
 
@@ -24,6 +25,9 @@ export async function proxy(request: NextRequest) {
   ) {
     return NextResponse.next()
   }
+
+  // A module this deployment does not offer looks absent: 404 for its pages and Next API routes (the backend does the same for its API).
+  if (disabledModuleOfPath(pathname)) return new NextResponse(null, { status: 404 })
 
   // Logging out with no session: there is nothing to log out of here, and Auth0's standard logout would then ask "Are you sure you
   // want to log out?" naming nobody (a second tab, an already-ended session). Straight to the sign-in page instead; both sign-in

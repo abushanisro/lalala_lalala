@@ -1,4 +1,5 @@
 interface User { id: string; email: string; [key: string]: any; }
+import { BelongsToModule } from '../../common/modules/optional-module';
 import {
   Controller,
   Get,
@@ -38,6 +39,7 @@ import { OrgRole } from '../../common/authz/authz-policy';
 @ApiTags('Quality Control')
 @ApiBearerAuth()
 @OrgRole('member')
+@BelongsToModule('quality-control')
 @Controller('quality-inspections')
 @UseGuards(RequestAuthGuard)
 export class QualityControlController {

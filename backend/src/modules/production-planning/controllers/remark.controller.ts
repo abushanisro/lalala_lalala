@@ -1,4 +1,5 @@
 interface User { id: string; email: string; [key: string]: any; }
+import { BelongsToModule } from '../../../common/modules/optional-module';
 import {
   Controller,
   Get,
@@ -41,6 +42,7 @@ import { OrgRole } from '../../../common/authz/authz-policy';
 @ApiTags('Remarks & Issues')
 @ApiBearerAuth()
 @OrgRole('member')
+@BelongsToModule('production-planning')
 @Controller('remarks')
 @UseGuards(RequestAuthGuard)
 export class RemarkController {

@@ -1,3 +1,4 @@
+import { BelongsToModule } from '../../../common/modules/optional-module';
 import { Body, Controller, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
@@ -19,6 +20,7 @@ import type { ShouldCostResult, VaveIdeaDraft } from './vave-ai.results';
 @ApiTags('VAVE')
 @ApiBearerAuth()
 @OrgRole('member')
+@BelongsToModule('vave')
 @Controller({ path: '', version: '1' })
 @UseGuards(OrganizationContextGuard)
 export class VaveAiController {

@@ -1,4 +1,5 @@
 interface User { id: string; email: string; [key: string]: any; }
+import { BelongsToModule } from '../../common/modules/optional-module';
 import {
   Controller, Get, Post, Put, Delete,
   Body, Param, HttpCode, HttpStatus,
@@ -22,6 +23,7 @@ import { OrgRole } from '../../common/authz/authz-policy';
 @ApiTags('VAVE')
 @ApiBearerAuth()
 @OrgRole('member')
+@BelongsToModule('vave')
 @Controller({ path: 'vave-projects', version: '1' })
 export class VaveController {
   constructor(private readonly vaveService: VaveService) {}

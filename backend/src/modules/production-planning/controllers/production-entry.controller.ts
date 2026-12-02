@@ -1,4 +1,5 @@
 interface User { id: string; email: string; [key: string]: any; }
+import { BelongsToModule } from '../../../common/modules/optional-module';
 import {
   Controller,
   Get,
@@ -29,6 +30,7 @@ import { OrgRole } from '../../../common/authz/authz-policy';
 @ApiBearerAuth()
 @UseGuards(RequestAuthGuard)
 @OrgRole('member')
+@BelongsToModule('production-planning')
 @Controller('production-entries')
 export class ProductionEntryController {
   constructor(private readonly productionEntryService: ProductionEntryService) {}

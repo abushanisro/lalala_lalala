@@ -1,4 +1,5 @@
 interface User { id: string; email: string; [key: string]: any; }
+import { BelongsToModule } from '../../common/modules/optional-module';
 import {
   Controller, Get, Post, Put, Delete,
   Body, Param, HttpCode, HttpStatus,
@@ -16,6 +17,7 @@ import { OrgRole } from '../../common/authz/authz-policy';
 @ApiTags('Benchmark Sessions')
 @ApiBearerAuth()
 @OrgRole('member')
+@BelongsToModule('benchmarks')
 @Controller({ path: 'benchmark-sessions', version: '1' })
 export class BenchmarkSessionsController {
   constructor(private readonly benchmarkSessionsService: BenchmarkSessionsService) {}

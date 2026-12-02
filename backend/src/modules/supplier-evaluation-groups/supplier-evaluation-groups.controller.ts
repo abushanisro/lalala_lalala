@@ -1,3 +1,4 @@
+import { BelongsToModule } from '../../common/modules/optional-module';
 import {
   Controller,
   Get,
@@ -26,6 +27,7 @@ import { OrgRole } from '../../common/authz/authz-policy';
 
 @ApiTags('supplier-evaluation-groups')
 @OrgRole('member')
+@BelongsToModule('supplier-evaluation')
 @Controller('supplier-evaluation-groups')
 export class SupplierEvaluationGroupsController {
   constructor(
