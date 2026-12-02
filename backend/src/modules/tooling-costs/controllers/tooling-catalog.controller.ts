@@ -3,6 +3,8 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequestAuthGuard } from '../../../common/guards/request-auth.guard';
 import { AccessToken } from '../../../common/decorators/access-token.decorator';
 import { OrgRole } from '../../../common/authz/authz-policy';
+import { CurrentOrganization } from '../../../common/decorators/current-organization.decorator';
+import { OrganizationContextGuard } from '../../../common/guards/organization-context.guard';
 import { ToolingCatalogService } from '../services/tooling-catalog.service';
 
 /**
@@ -24,9 +26,11 @@ export class ToolingCatalogController {
     return this.catalogs.domains();
   }
 
+  /** The organization is resolved for the prices a table states in another currency: they are converted with its budget rates. */
   @Get(':domain')
+  @UseGuards(OrganizationContextGuard)
   @ApiOperation({ summary: 'The priced tooling items of one domain, from its staged reference data' })
-  findOne(@Param('domain') domain: string, @AccessToken() accessToken: string) {
-    return this.catalogs.catalog(domain, accessToken);
+  findOne(@Param('domain') domain: string, @AccessToken() accessToken: string, @CurrentOrganization() organizationId: string) {
+    return this.catalogs.catalog(domain, accessToken, organizationId ?? null);
   }
 }

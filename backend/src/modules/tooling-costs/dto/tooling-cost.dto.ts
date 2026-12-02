@@ -22,6 +22,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { IsOptionalBoolean } from '../../../common/decorators/validation.decorators';
+import { isRouteToolingNote } from '../route-tooling-note';
 
 /**
  * DTO for creating a new tooling cost record
@@ -320,6 +321,9 @@ export class ToolingCostResponseDto {
   @ApiProperty({ description: 'The catalog item the price came from (dataset:table:row); null for a custom item', nullable: true, type: String })
   catalogSource: string | null;
 
+  @ApiProperty({ description: "True for a tool an applied route's cost engine priced and wrote; its notes are the engine's own marker, not a reason a person gave" })
+  fromAppliedRoute: boolean;
+
   @ApiProperty({ description: 'Is active' })
   isActive: boolean;
 
@@ -359,6 +363,7 @@ export class ToolingCostResponseDto {
       manufacturingProcess: row.manufacturing_process ?? null,
       subProcess: row.sub_process ?? null,
       catalogSource: row.catalog_source ?? null,
+      fromAppliedRoute: isRouteToolingNote(row.notes),
       isActive: row.is_active !== false,
       costCurrencyBasis: row.cost_currency_basis === 'local' || row.cost_currency_basis === 'converted' ? row.cost_currency_basis : 'legacy_unverified',
       createdAt: row.created_at,

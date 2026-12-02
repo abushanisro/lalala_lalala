@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 
 import { ToolingCostService } from '../../tooling-costs/services/tooling-cost.service';
 import type { CostSummaryResponseDto } from '../dto/cost-breakdown.dto';
@@ -10,7 +10,10 @@ export interface ToolingSnapshotResult {
   items: string[];
 }
 
-interface OwnedRecord { id: string; description: string; unitCost: number; amortizationParts: number; notes: string; costCurrencyBasis?: string }
+interface OwnedRecord {
+  id: string; description: string; unitCost: number; amortizationParts: number; notes: string; costCurrencyBasis?: string;
+  manufacturingProcess?: string | null; catalogSource?: string | null;
+}
 
 const sameMoney = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
@@ -23,9 +26,16 @@ const sameMoney = (a: number, b: number) => Math.abs(a - b) < 0.005;
  * Each record is written with the currency the engine priced the tool in (ROUTE_TOOLING_CURRENCY). A record with no declared currency
  * cannot be added into anything: the part's total in the BOM is then refused whole, and the BOM shows an old figure or none. So a record
  * of the engine's that was stored undeclared (every one was, before this was declared) is not "already right": it is written again.
+ *
+ * Each record also says where the tool belongs: its process (a tooling catalog domain) and, for a tool the engine priced from a catalog
+ * row (a set of soft jaws), that row. Such a record is an item of the catalog, not a custom one, so the Cost Guide opens it on its
+ * process and its item. A tool the engine worked out itself (a mold, a die) has no row: it stays marked as not from the catalog. A
+ * record written before this was stored has neither, and is written again on the next apply.
  */
 @Injectable()
 export class ToolingCostSnapshotService {
+  private readonly logger = new Logger(ToolingCostSnapshotService.name);
+
   constructor(private readonly tooling: ToolingCostService) {}
 
   async ensure(input: { bomItemId: string; summary: CostSummaryResponseDto; userId: string; organizationId: string; token: string }): Promise<ToolingSnapshotResult> {
@@ -38,14 +48,23 @@ export class ToolingCostSnapshotService {
 
     for (const r of owned) await this.tooling.remove(r.id, userId, token);
     for (const w of wanted) {
-      await this.tooling.create(
-        {
-          bomItemId, toolingType: w.toolingType, description: w.description, specifications: w.specifications,
-          unitCost: w.investmentUsd, quantity: 1, amortizationParts: w.amortizationParts, usagePercentage: 100, isCustom: true,
-          notes: `${ROUTE_TOOLING_NOTE_PREFIX}${w.key}`, isActive: true,
-        } as never,
-        userId, token, organizationId, { currency: ROUTE_TOOLING_CURRENCY },
-      );
+      const record = (catalogSource: string | null) => ({
+        bomItemId, toolingType: w.toolingType, description: w.description, specifications: w.specifications,
+        unitCost: w.investmentUsd, quantity: 1, amortizationParts: w.amortizationParts, usagePercentage: 100,
+        // A tool priced from a catalog row is that item; one the engine worked out itself is not from the catalog.
+        isCustom: catalogSource === null, manufacturingProcess: w.manufacturingProcess, catalogSource,
+        notes: `${ROUTE_TOOLING_NOTE_PREFIX}${w.key}`, isActive: true,
+      } as never);
+      const write = (catalogSource: string | null) => this.tooling.create(record(catalogSource), userId, token, organizationId, { currency: ROUTE_TOOLING_CURRENCY });
+      try {
+        await write(w.catalogSource);
+      } catch (e: unknown) {
+        // The catalog no longer lists the row (the staged reference data moved on): the tool and its cost are still the engine's, so it
+        // is written without the row rather than failing the apply.
+        if (!(e instanceof BadRequestException) || w.catalogSource === null) throw e;
+        this.logger.warn(`tooling ${w.key} of ${bomItemId}: catalog row ${w.catalogSource} was refused (${e.message}); written without it`);
+        await write(null);
+      }
     }
     return { action: wanted.length === 0 ? 'none' : 'replaced', items: wanted.map((w) => w.description) };
   }
@@ -61,6 +80,9 @@ export class ToolingCostSnapshotService {
   private isUpToDate(owned: OwnedRecord[], wanted: RouteToolingItem[]): boolean {
     if (owned.length !== wanted.length) return false;
     const declared = (r: OwnedRecord) => r.costCurrencyBasis === 'local' || r.costCurrencyBasis === 'converted';
-    return wanted.every((w) => owned.some((r) => r.notes === `${ROUTE_TOOLING_NOTE_PREFIX}${w.key}` && r.description === w.description && sameMoney(r.unitCost, w.investmentUsd) && r.amortizationParts === w.amortizationParts && declared(r)));
+    // The row is compared only where the engine names one: a record written without it (the catalog refused the row) is not rewritten at every apply.
+    const placed = (r: OwnedRecord, w: RouteToolingItem) => (r.manufacturingProcess ?? null) === w.manufacturingProcess
+      && (w.catalogSource === null ? (r.catalogSource ?? null) === null : true);
+    return wanted.every((w) => owned.some((r) => r.notes === `${ROUTE_TOOLING_NOTE_PREFIX}${w.key}` && r.description === w.description && sameMoney(r.unitCost, w.investmentUsd) && r.amortizationParts === w.amortizationParts && declared(r) && placed(r, w)));
   }
 }

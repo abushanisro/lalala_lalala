@@ -9208,6 +9208,10 @@
             "description": "Description of the tooling item",
             "type": "string"
           },
+          "fromAppliedRoute": {
+            "description": "True for a tool an applied route's cost engine priced and wrote; its notes are the engine's own marker, not a reason a person gave",
+            "type": "boolean"
+          },
           "id": {
             "description": "Record ID",
             "type": "string"
@@ -9305,6 +9309,7 @@
           "manufacturingProcess",
           "subProcess",
           "catalogSource",
+          "fromAppliedRoute",
           "isActive",
           "costCurrencyBasis",
           "createdAt",

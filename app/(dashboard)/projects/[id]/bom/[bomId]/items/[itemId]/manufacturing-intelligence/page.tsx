@@ -1598,12 +1598,6 @@ function CostSummaryTab({
         activeEvidenceLabel={activeEvidenceLabel ?? null}
       />
 
-      {/* ── PACKAGING & LOGISTICS ── */}
-      <SectionHeader label="Packaging & Logistics" />
-      <div className="-mx-4">
-        <PackagingLogisticsSection bomItemId={item.id} compact currencySymbol={sym} conversionRate={fromUsd} />
-      </div>
-
       {/* ── PROCURED PARTS ── */}
       <SectionHeader label="Procured Parts" />
       <div className="-mx-4">
@@ -1615,6 +1609,12 @@ function CostSummaryTab({
       <RouteTooling itemId={item.id} cost={cost} currencySymbol={sym} conversionRate={fromUsd} />
       <div className="-mx-4">
         <ToolingSection bomItemId={item.id} bomItem={item} partProcessGroup={partProcessGroup(item, fg)} compact currencySymbol={sym} conversionRate={fromUsd} />
+      </div>
+
+      {/* ── PACKAGING & LOGISTICS ── last of the cost sections: what the part is packed and shipped in, after everything that makes it ── */}
+      <SectionHeader label="Packaging & Logistics" />
+      <div className="-mx-4">
+        <PackagingLogisticsSection bomItemId={item.id} compact currencySymbol={sym} conversionRate={fromUsd} />
       </div>
 
       {/* Sand casting: freeze this cost for review (a different member approves or rejects it). */}

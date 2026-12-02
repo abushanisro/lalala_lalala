@@ -13,10 +13,15 @@ export function catalogItemFields(item: ToolingCatalogItem) {
 
 const UNIT_TEXT: Record<ToolingCatalogItem["unit"], string> = { each: "each", kg: "per kg", cavity: "per cavity" };
 
-/** Where the price came from: the staged table and its row (numbered from 1, as the table shows it). */
+/**
+ * Where the price came from: the staged table and its row (numbered from 1, as the table shows it). A price its table states in
+ * another currency is given as stated, with what it is in US dollars.
+ */
 export function catalogSourceLine(item: ToolingCatalogItem): string {
   const { dataset, table, row } = item.source;
-  return `${item.unitCostUsd} USD ${UNIT_TEXT[item.unit]}, from ${table} row ${row + 1} (${dataset})`;
+  const usd = Math.round(item.unitCostUsd * 10000) / 10000;
+  const price = item.listPrice ? `${item.listPrice.amount} ${item.listPrice.currency} (${usd} USD)` : `${usd} USD`;
+  return `${price} ${UNIT_TEXT[item.unit]}, from ${table} row ${row + 1} (${dataset})`;
 }
 
 /** Tooling spread over the part's lifetime volume: annual volume x production life. None without a real annual volume. */
@@ -30,11 +35,46 @@ export function defaultAmortization(
   };
 }
 
-/** Where a saved tooling row was priced from: its catalog row, or "custom"; nothing for a row saved before the catalog. */
-export function catalogSourceLabel(r: { isCustom?: boolean | null; catalogSource?: string | null }): string | null {
-  const m = r.catalogSource ? /^([^:]+):([^:]+):([0-9]+)$/.exec(r.catalogSource) : null;
-  if (m) return `from ${m[2] ?? ""} row ${Number(m[3]) + 1}`;
+/** A saved tooling record, as far as where it came from goes. */
+export interface ToolingOrigin { isCustom?: boolean | null; catalogSource?: string | null; fromAppliedRoute?: boolean | null }
+
+/**
+ * Where a saved tooling row came from, in a few words for its line in the list: a row of the catalog, the applied route's cost
+ * engine, or a custom item; nothing for a row saved before the catalog. The table and row are in the item's own dialog.
+ */
+export function catalogSourceLabel(r: ToolingOrigin): string | null {
+  if (r.catalogSource && /^[^:]+:[^:]+:[0-9]+$/.test(r.catalogSource)) return "from the catalog";
+  if (r.fromAppliedRoute) return "costed by the route";
   return r.isCustom ? "custom item" : null;
+}
+
+/** The item picker's value for an item that is not in the catalog: it needs a tooling type and a reason. */
+export const CUSTOM_ITEM = "__custom__";
+/** The item picker's value for a tool the applied route's cost engine worked out itself (a mold, a die): no catalog row holds it. */
+export const ROUTE_ITEM = "__route__";
+
+/**
+ * What the item picker shows for a saved record: its catalog row, the route's own tool, a custom item, or nothing chosen (a record
+ * saved before the catalog). A record the route wrote is never shown as a custom item, whatever its custom flag says.
+ */
+export function savedItemChoice(r: ToolingOrigin | null | undefined): string {
+  if (!r) return "";
+  if (r.catalogSource) return r.catalogSource;
+  if (r.fromAppliedRoute) return ROUTE_ITEM;
+  return r.isCustom ? CUSTOM_ITEM : "";
+}
+
+/** The tooling types a custom item can be: the kinds its process's catalog holds, and the record's own type when it is none of them. */
+export function toolingTypeOptions(items: readonly Pick<ToolingCatalogItem, "kind">[] | undefined, current: string | null | undefined): string[] {
+  const kinds = [...new Set((items ?? []).map((i) => i.kind))].sort((a, b) => a.localeCompare(b));
+  const own = current?.trim();
+  return own && !kinds.some((k) => k.toLowerCase() === own.toLowerCase()) ? [...kinds, own] : kinds;
+}
+
+/** A tooling type as it is read: "test_program" is "Test program". */
+export function toolingTypeLabel(type: string | null | undefined): string {
+  const words = (type ?? "").replace(/_/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** The tooling catalog of the part's process group (the Cost Guide's Process Group), matched on its label; null when that process has none. */

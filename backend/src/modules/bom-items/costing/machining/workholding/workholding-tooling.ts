@@ -19,6 +19,7 @@
  */
 import { isStockOption, stockOption, type StockPart } from '../../stock/stock-selection';
 import { MACHINING_REFERENCE_DOMAIN, inputStep, resultStep } from '../calculators/machining-source-refs';
+import { MACHINING_REFERENCE_SOURCE_VERSION } from '../lookup/machining-lookup-tables';
 import { toolPriceRegion } from '../tooling/tool-price';
 
 import type { ChargedWorkholdingItem, WorkholdingSelection } from './workholding-selection';
@@ -96,6 +97,12 @@ export interface MachiningWorkholdingItem {
   priceBasis: 'regional' | 'reference_converted' | null;
   /** The seller's page a bought item's price was read on. */
   sourceUrl: string | null;
+  /**
+   * The price row a bought item was priced from, as the tooling catalog names it (dataset:table:row; tooling-costs/catalog): the
+   * tooling record written for the item names this row, so the item is one of the catalog's and not a custom one. Null for an item
+   * made in the toolroom or not costed.
+   */
+  catalogSource: string | null;
   /** How the investment is made up, step by step. */
   steps: CalculationTraceStep[];
 }
@@ -111,7 +118,7 @@ function spread(costUsd: number | null, parts: number | null): Pick<MachiningWor
 function notCosted(
   key: string, item: ChargedWorkholdingItem, setup: number, description: string, why: string, parts: number | null, steps: CalculationTraceStep[] = [],
 ): MachiningWorkholdingItem {
-  return { key, item, setup, description, detail: `Not costed: ${why}`, ...spread(null, parts), notCosted: why, priceBasis: null, sourceUrl: null, steps };
+  return { key, item, setup, description, detail: `Not costed: ${why}`, ...spread(null, parts), notCosted: why, priceBasis: null, sourceUrl: null, catalogSource: null, steps };
 }
 
 /** The price row of an item for a piece of the given size: the location's own, else the USA's. */
@@ -173,7 +180,9 @@ function softJaws(input: WorkholdingToolingInput, setup: number): MachiningWorkh
   return {
     key, item: 'soft_jaws', setup, description,
     detail: `One set of ${row.PackQty} (${seller !== '' ? seller : (row.Seller ?? 'catalogue')}) for a piece up to ${mm(row.SizeMaxMm)}: ${row.Price} ${row.Currency}.${converted} ${boring}`,
-    ...spread(costUsd, input.amortizationParts), notCosted: null, priceBasis: basis, sourceUrl: row.Source, steps,
+    ...spread(costUsd, input.amortizationParts), notCosted: null, priceBasis: basis, sourceUrl: row.Source,
+    // The prices are the staged table's rows in its own order, so the row's place is its place in the catalog.
+    catalogSource: `${MACHINING_REFERENCE_SOURCE_VERSION}:${WORKHOLDING_ITEM_PRICE_TABLE}:${input.prices.indexOf(row)}`, steps,
   };
 }
 
@@ -237,7 +246,7 @@ function mandrel(input: WorkholdingToolingInput, setup: number): MachiningWorkho
     detail: `${option.sizeLabel} of ${bar.material}, ${massKg.toFixed(2)} kg at ${round4(bar.pricePerKgUsd)} USD/kg, turned to ${mm(boreMm)} x ${mm(lengthMm)}: `
       + `${round4(lathe.minutes)} min to set the lathe up for the one piece and ${(hours * 60).toFixed(1)} min of turning, at ${round4(buildRate.usdPerHr)} USD/h. `
       + 'Hardening and grinding it are not costed: the reference has no figure for them.',
-    ...spread(costUsd, input.amortizationParts), notCosted: null, priceBasis: null, sourceUrl: null, steps,
+    ...spread(costUsd, input.amortizationParts), notCosted: null, priceBasis: null, sourceUrl: null, catalogSource: null, steps,
   };
 }
 

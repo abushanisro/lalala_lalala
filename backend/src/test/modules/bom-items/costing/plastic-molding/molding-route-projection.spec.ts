@@ -105,9 +105,10 @@ describe('projectMoldingRoute: a part applied as a vacuum casting', () => {
   it('writes the master patterns and the moulds as the part\'s tooling, each spread over the whole quantity', () => {
     const s = injectionSummary();
     projectMoldingRoute(s, cast(), 'im-vacuum-casting');
+    // Vacuum casting has no tooling catalog, so its tools name no process and no catalog row.
     expect(routeToolingItems(s)).toEqual([
-      { key: 'vacuum-casting-master-pattern', toolingType: 'pattern', description: 'Master patterns (3)', specifications: '3 x 168.82 USD', investmentUsd: 506.47, amortizationParts: 50 },
-      { key: 'vacuum-casting-silicone-moulds', toolingType: 'mold', description: 'Silicone mould (1, 3 cavities each)', specifications: '1 x 251.69 USD', investmentUsd: 251.69, amortizationParts: 50 },
+      { key: 'vacuum-casting-master-pattern', toolingType: 'pattern', description: 'Master patterns (3)', specifications: '3 x 168.82 USD', investmentUsd: 506.47, amortizationParts: 50, manufacturingProcess: null, catalogSource: null },
+      { key: 'vacuum-casting-silicone-moulds', toolingType: 'mold', description: 'Silicone mould (1, 3 cavities each)', specifications: '1 x 251.69 USD', investmentUsd: 251.69, amortizationParts: 50, manufacturingProcess: null, catalogSource: null },
     ]);
   });
 

@@ -1,4 +1,5 @@
 import { routeToolingItems } from '../../../../../modules/bom-items/costing/shared/route-tooling';
+import { TOOLING_CATALOGS } from '../../../../../modules/tooling-costs/catalog/tooling-catalog';
 
 const mold = { moldClass: 'Class104', moldLifeShotRating: 100000, moldCostUsd: 9808.59, moldCostPerPartUsd: 1.9617, annualVolume: 1000, productionLifeYears: 5, moldsRequired: 1, moldToolLifeShots: 144000, moldBomSubtotalUsd: 4180 };
 
@@ -52,10 +53,44 @@ describe('routeToolingItems: hydroforming', () => {
   it('the hydroform tool is written over the parts the engine spread it over, not a count recovered from the rounded per-part cost', () => {
     expect(routeToolingItems({ family: 'sheet_metal', hydroformingTooling: [tool, die] })).toEqual([{
       key: 'hydroforming-hydroform-deep-draw', toolingType: 'die', description: tool.description, specifications: tool.detail, investmentUsd: 5244.69, amortizationParts: 10000,
+      manufacturingProcess: 'hydroforming', catalogSource: null,
     }]);
   });
 
   it('a hydroform tool with no volume to spread over, or not costed, is not written', () => {
     expect(routeToolingItems({ family: 'sheet_metal', hydroformingTooling: [{ ...tool, costUsd: null, perPartUsd: null, amortizationParts: null }, die] })).toEqual([]);
+  });
+});
+
+describe('routeToolingItems: where a tool belongs', () => {
+  const tool = (key: string) => ({ key, description: key, detail: '', costUsd: 500, perPartUsd: 0.5, amortizationParts: 1000 });
+  const die = { ok: true, complexity: 'medium', totalToolingUsd: 30000, perPartUsd: 3 };
+  const box = { boxes: 2, detail: '', costUsd: 1840, perPartUsd: 0.184 };
+
+  it('each tool names its process as a tooling catalog domain, so the Cost Guide opens it on its own process', () => {
+    const processOf = (summary: object) => routeToolingItems(summary as never).map((t) => [t.key, t.manufacturingProcess]);
+    expect(processOf({ family: 'plastic_molded', tooling: mold })).toEqual([['mold', 'injection_molding']]);
+    expect(processOf({ family: 'die_cast', dieTooling: die, coreboxTooling: box })).toEqual([['die', 'die_casting'], ['corebox', 'die_casting']]);
+    expect(processOf({ family: 'sand_cast', coreboxTooling: box })).toEqual([['corebox', 'sand_casting']]);
+    expect(processOf({ family: 'sheet_metal', rollFormingTooling: [tool('rolls')] })).toEqual([['roll-forming-rolls', 'sheet_roll_forming']]);
+    expect(processOf({ family: 'milled', machiningTooling: [tool('soft-jaws-setup-1')] })).toEqual([['machining-soft-jaws-setup-1', 'machining']]);
+  });
+
+  it('names only processes that have a tooling catalog; a tool of a process without one names none', () => {
+    const everything = routeToolingItems({
+      family: 'die_cast', tooling: mold, dieTooling: die, coreboxTooling: box, hydroformingTooling: [tool('a')], rollFormingTooling: [tool('b')], machiningTooling: [tool('c')],
+      forgingDies: { sets: 1, detail: '', costUsd: 9000, perPartUsd: 0.9 }, barTubeTooling: [tool('d')], rotoBlowTooling: [tool('e')],
+    } as never);
+    const named = [...new Set(everything.map((t) => t.manufacturingProcess).filter((p): p is string => p !== null))];
+    expect(named.length).toBeGreaterThan(4);
+    for (const process of named) expect(Object.keys(TOOLING_CATALOGS)).toContain(process);
+    expect(everything.filter((t) => t.manufacturingProcess === null).map((t) => t.key)).toEqual(['forging-dies', 'bar-tube-d', 'roto-blow-e']);
+  });
+
+  it('a tool the engine priced from a catalog row carries that row; one it worked out itself carries none', () => {
+    const jaws = { ...tool('soft-jaws-setup-1'), catalogSource: '2026-03:tblWorkholdingItemPrices:8' };
+    const mandrel = { ...tool('mandrel-setup-1'), catalogSource: null };
+    expect(routeToolingItems({ family: 'milled', machiningTooling: [jaws, mandrel] } as never).map((t) => t.catalogSource)).toEqual(['2026-03:tblWorkholdingItemPrices:8', null]);
+    expect(routeToolingItems({ family: 'plastic_molded', tooling: mold } as never)[0]?.catalogSource).toBeNull();
   });
 });
