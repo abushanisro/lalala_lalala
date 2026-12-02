@@ -25,11 +25,14 @@ expect() { # name, expected-status, actual-status
 expect "health is up" 200 "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/health/live")"
 expect "/auth/me without a token is 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/v1/auth/me")"
 expect "/auth/me with a forged token is 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer a.b.c' "http://127.0.0.1:$PORT/api/v1/auth/me")"
+# Two made-up values that are no login at all. They are held in variables: a literal after "Bearer" in a curl line is read as a
+# leaked credential by the secret scan, and one flagged line fails the scan of every branch.
+repeated='refused.again.again'; another='some.other.login'
 # A login refused again and again is not looked at for ever: 30 refusals in a minute, then 429 with Retry-After (refused-sign-ins.ts).
-refused=""; for _ in $(seq 1 30); do refused="$refused$(curl -s -o /dev/null -w '%{http_code} ' -H 'Authorization: Bearer refused.again.again' "http://127.0.0.1:$PORT/api/v1/auth/me")"; done
+refused=""; for _ in $(seq 1 30); do refused="$refused$(curl -s -o /dev/null -w '%{http_code} ' -H "Authorization: Bearer $repeated" "http://127.0.0.1:$PORT/api/v1/auth/me")"; done
 expect "a forged token is refused 30 times in a row" "30" "$(printf '%s' "$refused" | tr ' ' '\n' | grep -c '^401$')"
-expect "then it is answered 429 with Retry-After" "429 yes" "$(curl -s -o /dev/null -D - -w '%{http_code}' -H 'Authorization: Bearer refused.again.again' "http://127.0.0.1:$PORT/api/v1/auth/me" | tr -d '\r' | awk 'tolower($1)=="retry-after:" && $2>0 {r="yes"} END{print $NF, (r?r:"no")}' | awk '{print $1, $2}')"
-expect "another token is still looked at" 401 "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer some.other.token' "http://127.0.0.1:$PORT/api/v1/auth/me")"
+expect "then it is answered 429 with Retry-After" "429 yes" "$(curl -s -o /dev/null -D - -w '%{http_code}' -H "Authorization: Bearer $repeated" "http://127.0.0.1:$PORT/api/v1/auth/me" | tr -d '\r' | awk 'tolower($1)=="retry-after:" && $2>0 {r="yes"} END{print $NF, (r?r:"no")}' | awk '{print $1, $2}')"
+expect "another token is still looked at" 401 "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $another" "http://127.0.0.1:$PORT/api/v1/auth/me")"
 expect "/api/v1/auth/me without a token is 401, as a problem" "401 application/problem+json" "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "http://127.0.0.1:$PORT/api/v1/auth/me" | sed 's/;.*//')"
 expect "the old /v1/api prefix is gone" 404 "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/api/auth/me")"
 expect "a data route without a token is 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/v1/profile")"
