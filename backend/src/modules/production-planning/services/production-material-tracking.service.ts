@@ -450,11 +450,6 @@ export class ProductionMaterialTrackingService {
   // ============================================================================
 
   private async verifyLotAccess(lotId: string, userId: string): Promise<void> {
-    // Skip access verification in development mode for faster iteration
-    if (process.env.DISABLE_AUTH === 'true') {
-      return;
-    }
-
     const database = this.databaseService.getUserClient();
 
     const { data } = await database

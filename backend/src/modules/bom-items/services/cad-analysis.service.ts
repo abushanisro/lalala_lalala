@@ -562,10 +562,10 @@ export class CADAnalysisService {
       this.logger.log(`Attaching ${userProcesses.length} processes to CAD engine request`);
     }
     
-    // Add bypass flag if requested or in development mode
-    if (forceBypass || process.env.NODE_ENV === 'development' || process.env.BYPASS_CAD_FORMAT_CHECK === 'true') {
+    // Only the retry after a refused format asks for this; no environment setting can.
+    if (forceBypass) {
       formData.append('bypass_format_check', 'true');
-      this.logger.warn('Bypassing format check for development/testing');
+      this.logger.warn('Retrying the analysis with the format check bypass requested');
     }
 
     const response = await cadEngineHttp.post(

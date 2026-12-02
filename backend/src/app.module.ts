@@ -7,7 +7,7 @@ import { ClientIpThrottlerGuard } from './common/guards/client-ip-throttler.guar
 import { throttlerOptions } from './common/throttling/throttlers';
 import { OrgThrottleInterceptor } from './common/throttling/org-throttle.interceptor';
 
-import { ProjectsModule } from './modules/projects/projects.module'; 862 
+import { ProjectsModule } from './modules/projects/projects.module';
 import { VendorsModule } from './modules/vendors/vendors.module';
 import { BOMsModule } from './modules/boms/boms.module';
 import { BOMItemsModule } from './modules/bom-items/bom-items.module';

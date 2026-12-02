@@ -158,13 +158,6 @@ async function bootstrap() {
     new RequestAuthInterceptor(),
   );
 
-  // Test route registration immediately
-  setTimeout(async () => {
-    logger.log('🧪 Testing route registration...', 'Bootstrap');
-    logger.log('✅ Application started successfully', 'Bootstrap');
-  }, 1000);
-  
-
   // The API map at /docs is unauthenticated, so production does not mount it unless ENABLE_API_DOCS=true (runtime-flags.ts).
   const docs = apiDocsEnabled(process.env);
   if (docs) {
