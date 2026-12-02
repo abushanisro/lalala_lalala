@@ -87,6 +87,8 @@ export interface MHRRateInput {
   liveToolingMaxRpm?: number | null;
   // The selected machine's rapid traverse rate (mm/min, mhr_records.specs, migration 1141): the milling line's rapids between features.
   rapidTraverseMmPerMin?: number | null;
+  // The selected machine's time to replace a worn cutting tool (s, mhr_records.specs, migration 1183): what each tool life used costs the machine.
+  wornToolChangeSec?: number | null;
   // The selected machine's own mhr_records.setup_time_hr (via
   // MachineCandidate — see its own doc comment). Generic across any class;
   // Compression Molding / Reaction Injection Molding are the first real

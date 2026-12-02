@@ -10627,6 +10627,333 @@
           "formula": "{Grooves} * {Time per Groove}"
         }
       ]
+    },
+    {
+      "name": "Machining - Tool Wear",
+      "operation": "Tool Wear",
+      "machineClasses": [],
+      "migration": 1185,
+      "description": "The wear of the cutting tool an operation is cut with, costed by the minutes the tool cuts (the project owner's decision of 2026-12-02): tool lives used per part = minutes in cut / tool life; wear = lives x the cost of one tool life; and each life used also stands the machine for the time to replace the worn tool, at the machine's rate, when the variable toolReplacementTimeSwitch is on. The minutes in cut are the operation's own timing run's travel through the material over its feed (no approach, no return stroke, no rounding). The tool life and the cost of one life are the reference table's own row for the tool the cut is timed with (its Tool Life and Tool Life Cost columns); where the reference prices no such tool, the researched price table tblToolPrice gives the price of one life ((Price + Regrinds x RegrindPrice) / (LivesPerTool x (1 + Regrinds))) and, for a tool the reference states no life for, a published tool life. The adjustments are the machining variables toolLifeAdjustment and toolCostAdjustment; a tool series' own multipliers are tblToolSeriesMultipliers. It computes no operation of its own: no catalogue row maps to it, the engine runs it for each tool. One copy per tool family, so a value set for one part's drills is not its end mills'.",
+      "fields": [
+        {
+          "name": "Time in Cut",
+          "unit": "min",
+          "source": "engine"
+        },
+        {
+          "name": "Tool Life",
+          "unit": "min",
+          "source": "lookup",
+          "table": "tblToolPrice",
+          "alsoTables": [
+            "tblGeneralTurning",
+            "tblReaming",
+            "tblTapping",
+            "tblGunDrilling",
+            "deep_bore_drill_lookup",
+            "tblBoringV2",
+            "tblVirtualPartoffInsertCutData",
+            "tblGrooving",
+            "tblThreadChaserInsert",
+            "tblMilling",
+            "tblChamfering",
+            "tblCornerRoundingMill",
+            "tblHobbing",
+            "tblStraightBevelGearCutting",
+            "tblSpiralBevelGearCutting",
+            "tblRotaryBroaching",
+            "tblWireEDMing",
+            "tblDeburring"
+          ],
+          "column": "ToolLifeMin"
+        },
+        {
+          "name": "Tool Life Adjustment",
+          "unit": null,
+          "source": "lookup",
+          "table": "variables",
+          "column": "toolLifeAdjustment"
+        },
+        {
+          "name": "Series Life Multiplier",
+          "unit": null,
+          "source": "lookup",
+          "table": "tblToolSeriesMultipliers",
+          "column": "Multiplier",
+          "default": 1,
+          "note": "tblToolSeriesMultipliers (memory/machining/lookup) states a toolLife multiplier only for the series that differ from their parent: 1 for a series it does not list."
+        },
+        {
+          "name": "Tool Life Cost",
+          "unit": "USD",
+          "source": "lookup",
+          "table": "tblToolPrice",
+          "alsoTables": [
+            "tblGeneralTurning",
+            "tblReaming",
+            "tblTapping",
+            "tblGunDrilling",
+            "deep_bore_drill_lookup",
+            "tblBoringV2",
+            "tblVirtualPartoffInsertCutData",
+            "tblGrooving",
+            "tblThreadInsert",
+            "tblMilling",
+            "tblChamfering",
+            "tblCornerRoundingMill",
+            "tblHobbing",
+            "tblStraightBevelGearCutting",
+            "tblSpiralBevelGearCutting",
+            "tblRotaryBroaching",
+            "tblWireEDMing",
+            "tblDeburring"
+          ],
+          "column": "Price"
+        },
+        {
+          "name": "Inserts in Cut",
+          "unit": null,
+          "source": "default",
+          "default": 1,
+          "note": "A cutter that carries several inserts wears all of them together, and the researched price table (tblToolPrice) prices one insert: the engine gives the cutter's inserts (the teeth the operation is timed with). 1 for a tool with one cutting insert, a solid tool, and a tool whose reference row prices one life of the whole tool."
+        },
+        {
+          "name": "Tool Cost Adjustment",
+          "unit": null,
+          "source": "lookup",
+          "table": "variables",
+          "column": "toolCostAdjustment"
+        },
+        {
+          "name": "Series Cost Multiplier",
+          "unit": null,
+          "source": "lookup",
+          "table": "tblToolSeriesMultipliers",
+          "column": "Multiplier",
+          "default": 1,
+          "note": "tblToolSeriesMultipliers (memory/machining/lookup) states a toolLifeCost multiplier only for the series that differ from their parent: 1 for a series it does not list."
+        },
+        {
+          "name": "Worn Tool Change Time",
+          "unit": "s",
+          "source": "machine",
+          "note": "The selected machine's own time to replace a worn tool (mhr_records.specs time_to_replace_dull_tool_s, migration 1183, from memory/machining/machine: time.timeToReplaceDullToolSec)."
+        },
+        {
+          "name": "Tool Replacement Switch",
+          "unit": null,
+          "source": "lookup",
+          "table": "variables",
+          "column": "toolReplacementTimeSwitch"
+        },
+        {
+          "name": "Machine Hour Rate",
+          "unit": "USD/h",
+          "source": "machine",
+          "note": "The selected machine's hour rate in US dollars (mhr_records): what the machine costs while it stands for a worn tool."
+        },
+        {
+          "name": "Tool Lives per Part",
+          "unit": null,
+          "formula": "{Time in Cut} / ({Tool Life} * {Tool Life Adjustment} * {Series Life Multiplier})"
+        },
+        {
+          "name": "Tool Wear Cost per Part",
+          "unit": "USD",
+          "formula": "{Tool Lives per Part} * {Tool Life Cost} * {Inserts in Cut} * {Tool Cost Adjustment} * {Series Cost Multiplier}"
+        },
+        {
+          "name": "Worn Tool Change Time per Part",
+          "unit": "s",
+          "formula": "{Tool Lives per Part} * {Worn Tool Change Time} * {Tool Replacement Switch}"
+        },
+        {
+          "name": "Worn Tool Change Cost per Part",
+          "unit": "USD",
+          "formula": "{Worn Tool Change Time per Part} / 3600 * {Machine Hour Rate}"
+        },
+        {
+          "name": "Tool Cost per Part",
+          "unit": "USD",
+          "formula": "{Tool Wear Cost per Part} + {Worn Tool Change Cost per Part}"
+        }
+      ]
+    },
+    {
+      "name": "Machining - Tool Wear (Twist Drill)",
+      "operation": "Tool Wear (Twist Drill)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the twist drill: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Center Drill)",
+      "operation": "Tool Wear (Center Drill)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the center drill: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Countersink)",
+      "operation": "Tool Wear (Countersink)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the countersink: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Reamer)",
+      "operation": "Tool Wear (Reamer)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the reamer: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Tap)",
+      "operation": "Tool Wear (Tap)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the tap: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Gun Drill)",
+      "operation": "Tool Wear (Gun Drill)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the gun drill: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Deep Bore Drill)",
+      "operation": "Tool Wear (Deep Bore Drill)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the deep bore drill: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Boring Bar)",
+      "operation": "Tool Wear (Boring Bar)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the boring bar: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Turning Insert)",
+      "operation": "Tool Wear (Turning Insert)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the turning insert: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Parting Insert)",
+      "operation": "Tool Wear (Parting Insert)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the parting insert: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Grooving Insert)",
+      "operation": "Tool Wear (Grooving Insert)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the grooving insert: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Threading Insert)",
+      "operation": "Tool Wear (Threading Insert)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the threading insert: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Face Mill)",
+      "operation": "Tool Wear (Face Mill)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the face mill: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (End Mill)",
+      "operation": "Tool Wear (End Mill)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the end mill: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Ball End Mill)",
+      "operation": "Tool Wear (Ball End Mill)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the ball end mill: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Chamfer Mill)",
+      "operation": "Tool Wear (Chamfer Mill)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the chamfer mill: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Corner Rounding Mill)",
+      "operation": "Tool Wear (Corner Rounding Mill)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the corner rounding mill: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Hob)",
+      "operation": "Tool Wear (Hob)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the hob: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Bevel Gear Cutter)",
+      "operation": "Tool Wear (Bevel Gear Cutter)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the bevel gear cutter: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Rotary Broach)",
+      "operation": "Tool Wear (Rotary Broach)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the rotary broach: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (EDM Wire)",
+      "operation": "Tool Wear (EDM Wire)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the EDM wire: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
+    },
+    {
+      "name": "Machining - Tool Wear (Deburring Tool)",
+      "operation": "Tool Wear (Deburring Tool)",
+      "machineClasses": [],
+      "migration": 1185,
+      "sameFieldsAs": "Machining - Tool Wear",
+      "description": "Machining - Tool Wear for one tool family, the deburring tool: the same fields and formulas. A copy, so that a value an engineer sets for this family's tools on a part is theirs alone."
     }
   ],
   "retire": [
