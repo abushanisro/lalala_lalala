@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { HeldTolerance } from "@/lib/api/hooks/useFeatureTolerances";
-import { GDT_CATEGORY_BY_KEY, heldStart, heldText, typedAgainstHeld } from "@/lib/features/gdt-categories";
+import { GDT_CATEGORY_BY_KEY, finerEffect, heldStart, heldText, typedAgainstHeld } from "@/lib/features/gdt-categories";
 
 const meta = (key: HeldTolerance["category"]) => GDT_CATEGORY_BY_KEY.get(key)!;
 // What drilling holds on a 4 mm hole, as the backend states it from the capability table and ISO 286.
@@ -32,5 +32,12 @@ describe("what Auto amounts to in the Tolerance Editor", () => {
     expect(typedAgainstHeld("0.03", diameter)).toBe("finer");
     expect(typedAgainstHeld("0.8", roughness)).toBe("finer");
     for (const none of ["", "  ", "abc", "0", "-1"]) expect(typedAgainstHeld(none, diameter)).toBeNull();
+  });
+
+  it("says what a finer value leads to as the part's process treats it: priced, only named, or listed for review", () => {
+    expect(finerEffect("priced")).toEqual({ rule: "selects a finishing operation, and the cost follows.", typed: "a finishing operation is selected for this feature." });
+    expect(finerEffect("reported").rule).toMatch(/names the finer operation it needs\. That operation is not added to the cost yet\./);
+    expect(finerEffect("reported").typed).toMatch(/not added to the cost yet/);
+    expect(finerEffect("none").rule).toMatch(/listed for review/);
   });
 });
