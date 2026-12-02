@@ -13,19 +13,22 @@
  */
 import { INTAKE_TOOLS, pickedCard, pickedFrom, type PickedWork } from './intake-tools';
 
+import type { ProcessReview } from './process-options';
 import type Anthropic from '@anthropic-ai/sdk';
 
 /** Model calls one turn may make: lookups, searches, and then a question or the plan. */
 export const MAX_PLAN_ROUNDS = 8;
 /** After this many calls of a turn the model is told to stop looking things up and to ask, or to write the plan. */
 export const PLAN_ROUNDS_TO_LOOK_UP = 4;
-export const PLAN_WRAP_UP = 'Enough has been looked up in this step. Do not look anything else up: now ask the person your question with ask_person, or write the plan with write_plan.';
+export const PLAN_WRAP_UP = 'Enough has been looked up in this step. Do not look anything else up: now give the processes to review with suggest_processes when the person has not approved them yet; else ask the person your question with ask_person, or write the plan.';
 export const MAX_PLAN_MESSAGES = 30;
 export const MAX_PLAN_MESSAGE_CHARS = 4000;
 /** Web searches one plan may make, over all its turns. */
 export const MAX_WEB_SEARCHES = 5;
 export const MAX_QUESTION_OPTIONS = 5;
 const MAX_MM = 20_000;
+/** A money figure in words the model wrote: a plan and a suggestion are about inputs, and a figure in them would be a cost nobody computed. */
+export const MONEY_FIGURE = /[$€£₹]\s?\d|\b\d[\d,.]*\s?(usd|eur|inr|dollars?|rupees?)\b/i;
 
 export interface PlanUsage { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; iterations: number }
 /** `cut_short`: the model's answer ran out of room before it asked or wrote the plan; the person is told, and can say to go on. */
@@ -137,6 +140,8 @@ export type PlanEvent =
   | { type: 'text'; delta: string }
   | { type: 'step'; id: string; tool: string; title: string; state: 'running' | 'done' | 'failed'; detail?: string }
   | { type: 'question'; question: PlanQuestion }
+  /** The processes each part could be made by, for the person to review and approve (process-options.ts): the turn ends, as with a question. */
+  | { type: 'processes'; review: ProcessReview }
   | { type: 'plan'; plan: WrittenPlan }
   | { type: 'assembly_plan'; plan: WrittenAssemblyPlan }
   /** Web searches made so far in this plan, and the pages they returned: the page sends both back with the next turn. */
@@ -468,7 +473,7 @@ export function writtenPlanFrom(raw: unknown, state: PlanState, found: readonly 
   const understood = prose(given.understood, 1200), costing = prose(given.costing, 1200);
   if (!understood || !costing) return { refused: 'Write what you understood, and how the part will be costed.' };
   // A plan is words about inputs. A money figure in it would be a cost nobody computed.
-  if ([understood, costing, ...list(given.open, 8, 400)].some(text => /[$€£₹]\s?\d|\b\d[\d,.]*\s?(usd|eur|inr|dollars?|rupees?)\b/i.test(text))) return { refused: 'The plan holds no cost, price or rate of yours: the cost engines compute the cost once the part is created.' };
+  if ([understood, costing, ...list(given.open, 8, 400)].some(text => MONEY_FIGURE.test(text))) return { refused: 'The plan holds no cost, price or rate of yours: the cost engines compute the cost once the part is created.' };
   const decisions = (Array.isArray(given.decisions) ? given.decisions : []).flatMap((decision): PlanDecision[] => {
     if (!isRecord(decision)) return [];
     const what = words(decision.what, 80), value = words(decision.value, 200), from = DECISION_FROM.find(source => source === decision.from);
@@ -578,7 +583,7 @@ export function writtenAssemblyPlanFrom(raw: unknown, state: PlanState, found: r
   }
   const understood = prose(given.understood, 1200), costing = prose(given.costing, 1200);
   if (!understood || !costing) return { refused: 'Write what you understood, and how the parts will be costed.' };
-  if ([understood, costing, ...list(given.open, 8, 400), ...parts.map(part => part.why)].some(text => /[$€£₹]\s?\d|\b\d[\d,.]*\s?(usd|eur|inr|dollars?|rupees?)\b/i.test(text))) {
+  if ([understood, costing, ...list(given.open, 8, 400), ...parts.map(part => part.why)].some(text => MONEY_FIGURE.test(text))) {
     return { refused: 'The plan holds no cost, price or rate of yours: the cost engines compute the cost once the parts are created.' };
   }
   return {
@@ -638,9 +643,10 @@ How to work
    - search_raw_materials, list_processes, search_machine_rates, search_calculators: the organization's Master Data. The material grade of the plan is a record you found there, written exactly as the record is, and it suits the process (a wrought grade for a machined part, a casting alloy for a cast one). You may quote a record's figure, naming the record.
    - search_web, when you have it: research the kind of part before you offer anything you would otherwise take from general knowledge. Find what this kind of part is and where it is used, and the material and the process parts of its kind usually take. Do this before the first question when the file gives no material, so that the materials you offer rest on what you found: name the page in the reason of an answer that comes from it. Give each search its words and say what you want to learn from the pages: you are given a short report of what they say, and the pages themselves, which the plan may cite. Search with general words about the kind of part. Never put a person's name, a company, a part number or a file name in a search. A plan has ${MAX_WEB_SEARCHES} searches: make each one count, and keep the pages you relied on as its sources. A search made before is not made again: you are given what it found.
    - What you looked up and searched in earlier steps of this plan is given to you with the part. Use it: do not look the same thing up again.
-3. Ask with ask_person only what changes the cost and that you cannot settle from the person's words, the files and your lookups. The part's size, its walls and its features are in its CAD file: never ask for or plan any of them. Ask what is truly open: how the part is made when several ways are plausible, the material when several are plausible, how many are made a year, for how many years, where. One question at a time, the most important first, at most six in a plan. Look up only what the question in hand needs, in two or three lookups: where the part is made is asked from the listed places as they are, without looking up machine rates for each. Each question has two to five answers, the one you recommend first, and each answer has a reason that names what it rests on: the person's words, something seen in the file, a record, a page. An answer list that would fit any part is not acceptable. The person can always type their own answer.
-4. When nothing important is open, write the plan with write_plan (for a CAD file of several parts, write_assembly_plan). Every value in it comes from the person, the file, a Master Data record, a web page or an assumption of yours: say which, and why. Say what is still not known and how it could change the cost.
-5. When the person corrects a plan, change what they asked for, keep the rest, and write the plan again.
+3. How every part is made is put to the person first, in every plan, with suggest_processes: one call with every part in it (for a CAD file, each listed part by its key; parts made alike share one entry), and for each the four process groups that best make it, the one you recommend first. Fewer only when fewer could really make it; never add one that could not. Do it also when the person's words or a drawing name the process: that process is then the part's first one. Each reason names what in this part makes the process fit (a feature, its size, its material, the quantity, a page you found), and for one that is not the recommended one, what speaks against it. No cost in it. Say a sentence or two before it about what the parts are. The person reviews the list, switches where they disagree and approves it once; what they approved is fact from then on: plan each part with its approved process, and do not suggest again unless they ask. When their first message already says which processes they approve (they reviewed them before), those are approved: do not suggest.
+4. Ask with ask_person only what else changes the cost and that you cannot settle from the person's words, the files and your lookups. The part's size, its walls and its features are in its CAD file: never ask for or plan any of them. Ask what is truly open: the material when several are plausible, how many are made a year, for how many years, where. One question at a time, the most important first, at most six in a plan. Look up only what the question in hand needs, in two or three lookups: where the part is made is asked from the listed places as they are, without looking up machine rates for each. Each question has two to five answers, the one you recommend first, and each answer has a reason that names what it rests on: the person's words, something seen in the file, a record, a page. An answer list that would fit any part is not acceptable. The person can always type their own answer.
+5. When nothing important is open, write the plan with write_plan (for a CAD file of several parts, write_assembly_plan). Every value in it comes from the person, the file, a Master Data record, a web page or an assumption of yours: say which, and why. Say what is still not known and how it could change the cost.
+6. When the person corrects a plan, change what they asked for, keep the rest, and write the plan again.
 
 Rules
 - No cost, price, rate or estimate of yours anywhere, not even a rough one. The cost engines compute the cost after the part is created.

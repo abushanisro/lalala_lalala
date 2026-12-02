@@ -132,6 +132,16 @@ describe("the draft across a reload", () => {
     expect(settled(saved({ thread: [sent, question({ action: "skip" })], build })).build).toBeNull();   // nothing is open: there is no build to go on with
   });
 
+  it("keeps a review of processes that waits for its OK with its build, and lets the build go once it is approved", async () => {
+    const { settled } = await import("@/lib/intake/draft");
+    const review = { suggestions: [{ part: "Bracket", refs: ["a.step"], understood: "A plate.", options: [{ processGroup: "Machining", why: "Milled from plate.", available: true }] }], sources: [] };
+    const waiting: Entry = { kind: "processes", id: 9, review, from: "build" };
+    expect(settled(saved({ thread: [sent, waiting], build })).build).toBe(build);
+    expect(settled(saved({ thread: [sent, { ...waiting, approved: ["Machining"] }], build })).build).toBeNull();
+    // A review beside an answer has no build: its OK starts one.
+    expect(settled(saved({ thread: [sent, { ...waiting, from: "ask" }], build })).build).toBeNull();
+  });
+
   it("keeps a plan that was waiting to be checked, so it can still be corrected and created", async () => {
     const { settled } = await import("@/lib/intake/draft");
     const ready = { ...build, review: "ready" as const };

@@ -3,12 +3,15 @@ import Anthropic from '@anthropic-ai/sdk';
 import { AiBudgetExceededException, type AiSession } from '../../common/ai/ai-budget.service';
 import { INTAKE_SEARCH_MODEL, SEARCH_SYSTEM, SEARCH_WEB, SEARCH_WEB_TOOL, searchKey, searchPrompt, searchRefusal, searchResultFrom } from './intake-search';
 
+import type { PlanSource } from './intake-plan';
 import type { IntakeToolOutcome } from './intake-tools';
 
 /** Web searches one question may make. */
 export const MAX_ASK_SEARCHES = 5;
 const SEARCH_PARTS = 3;
 const SEARCH_TIMEOUT_MS = 90_000;
+/** Web research is on unless the installation switches it off (INTAKE_WEB_RESEARCH=off), as for the planner. */
+const webResearchOn = (): boolean => (process.env.INTAKE_WEB_RESEARCH ?? 'on').toLowerCase() !== 'off';
 
 /** The same search tool the planner has, worded for a question: tooling, fixtures and what things usually cost need current figures. */
 export const ASK_SEARCH_WEB_TOOL: Anthropic.Tool = {
@@ -23,10 +26,15 @@ export const ASK_SEARCH_WEB_TOOL: Anthropic.Tool = {
  */
 export class AskWeb {
   private readonly made = new Map<string, IntakeToolOutcome>();
+  private readonly found: PlanSource[] = [];
   private count = 0;
   private off = false;
 
-  constructor(private readonly session: AiSession, private readonly secret: readonly string[]) {}
+  /** `most`: how many searches may be made; a step the person waits at is given fewer than a question. */
+  constructor(private readonly session: AiSession, private readonly secret: readonly string[], private readonly most = MAX_ASK_SEARCHES) {}
+
+  /** Every page the searches made so far returned: what an answer may cite. */
+  get pages(): readonly PlanSource[] { return this.found; }
 
   async run(rawInput: unknown): Promise<IntakeToolOutcome> {
     const input = (typeof rawInput === 'object' && rawInput !== null ? rawInput : {}) as { query?: unknown; wanted?: unknown };
@@ -34,12 +42,13 @@ export class AskWeb {
     const wanted = typeof input.wanted === 'string' ? input.wanted.trim().slice(0, 300) : '';
     const refused = (why: string): IntakeToolOutcome => ({ content: JSON.stringify({ error: why }), isError: true, looked: `Web: ${query || 'no words'}, not searched`, found: why });
     if (query === '') return refused('Not searched: there were no words to search.');
+    if (!webResearchOn()) return refused('Web research is switched off for this installation, so nothing was searched. Answer from what you were given.');
     const private_ = searchRefusal(query, this.secret);
     if (private_) return refused(private_);
     const before = this.made.get(searchKey(query));
     if (before) return before;
     if (this.off) return refused('Web search is not switched on for this AI account, so nothing was searched.');
-    if (this.count >= MAX_ASK_SEARCHES) return refused(`This question has made its ${MAX_ASK_SEARCHES} searches. Answer from what was found, and say what is still unknown.`);
+    if (this.count >= this.most) return refused(`This question has made its ${this.most} searches. Answer from what was found, and say what is still unknown.`);
 
     const asked: Anthropic.MessageParam = { role: 'user', content: searchPrompt(query, wanted) };
     const content: Anthropic.ContentBlock[] = [];
@@ -63,6 +72,7 @@ export class AskWeb {
     const result = searchResultFrom(content);
     if (!result.ok) return refused(`The search did not work: ${result.why}.`);
     this.count++;
+    for (const page of result.pages) if (!this.found.some(known => known.url === page.url)) this.found.push(page);
     const outcome: IntakeToolOutcome = {
       content: JSON.stringify({ report: result.found, pages: result.pages.slice(0, 6) }),
       looked: `Web: ${query}, ${result.pages.length} page${result.pages.length === 1 ? '' : 's'}`,

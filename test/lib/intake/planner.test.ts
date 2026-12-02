@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NO_BRIEF, type DrawingReading } from "@/lib/api/drawing-readings";
+import { NO_BRIEF, type DrawingReading, type ProcessReview } from "@/lib/api/drawing-readings";
 import type { PlanEvent, PlanState, WrittenPlan } from "@/lib/api/intake-plans";
-import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, tellPlan, type BuildDeps } from "@/lib/intake/build";
+import { answerQuestion, approveProcesses, askQuestion, createPlanned, startBuild, stopBuild, tellPlan, type BuildDeps } from "@/lib/intake/build";
 import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft, type BuildState } from "@/lib/intake/draft";
 import { whyNotEditable } from "@/lib/intake/edit";
@@ -247,6 +247,34 @@ describe("Plan mode with the planner", () => {
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({ location: "India", productionLifeYears: 5, parts: [{ name: "Flange Boss", grade: "Aluminum, ANSI 6061", model: "flange.step" }] });
     expect(kinds()).toContain("result");
+  });
+
+  it("shows the planner's review of processes, and tells it what was approved before it plans on", async () => {
+    const review: ProcessReview = {
+      suggestions: [{ part: "Flange Boss", refs: ["flange.step"], understood: "A plate with a bored boss.", options: [
+        { processGroup: "Machining", why: "You wrote it is machined.", available: true },
+        { processGroup: "Die Casting", why: "It would cast well; the die does not pay back at this quantity.", available: true },
+        { processGroup: "Forging", why: "A forged blank is stronger, and still machined after.", available: false },
+      ] }],
+      sources: [],
+    };
+    const { all, sent, created } = deps([[{ type: "text", delta: "Here is how it could be made." }, { type: "processes", review }, { type: "done" }], [{ type: "plan", plan: written }]]);
+    await start(all);
+    expect(kinds().slice(-2)).toEqual(["agent", "processes"]);
+    const shown = thread().at(-1);
+    if (shown?.kind !== "processes") throw new Error("no review is shown");
+    expect(shown).toMatchObject({ from: "planner", review });
+    expect(draft()).toMatchObject({ working: false, build: { review: "asking" } });
+    expect(sent).toHaveLength(1);
+    // A process that is not costed here cannot be approved: the recommended one stands.
+    expect(await approveProcesses(shown.id, ["Forging"], all)).toBeNull();
+    expect(thread().find(e => e.kind === "processes")).toMatchObject({ approved: ["Machining"] });
+    expect(sent[1]?.state.messages.slice(-2)).toEqual([
+      { role: "assistant", content: "Here is how it could be made.\n\nI gave these processes to review, each part's first my recommendation:\n- Flange Boss [flange.step]: Machining, Die Casting, Forging (not available here)" },
+      { role: "user", content: "I approve these processes:\n- Flange Boss [flange.step]: Machining" },
+    ]);
+    expect(kinds().at(-1)).toBe("plan");
+    expect(created).toHaveLength(0);                     // Plan mode still waits for Create
   });
 
   it("takes a correction typed while the plan waits: the planner is told the plan it wrote, and writes it again", async () => {
@@ -537,6 +565,27 @@ describe("a zip in Build: imported first, then planned, then costed at once", ()
     expect(kinds().at(-1)).toBe("result");
     expect(draft().build).toBeNull();
     expect(draft().working).toBe(false);
+  });
+
+  it("costs nothing before the processes of its parts are approved: the review is one list, and its OK goes on to the plan and the cost", async () => {
+    const review: ProcessReview = {
+      suggestions: [
+        { part: "Sleeve", refs: ["0:2"], understood: "A thick round sleeve.", options: [{ processGroup: "Die Casting", why: "A thick round sleeve is cast.", available: true }, { processGroup: "Machining", why: "Turned from bar at a low quantity.", available: true }] },
+        { part: "Flange", refs: ["0:3"], understood: "A flat round flange.", options: [{ processGroup: "Machining", why: "Turned faces and a bolt circle.", available: true }] },
+      ],
+      sources: [],
+    };
+    const { page, carried } = importing();
+    const { all, sent } = deps([[{ type: "processes", review }], [{ type: "assembly_plan", plan }]], page);
+    await startBuild("cost this liner", [file("liner.zip")], all, "build");
+    const shown = thread().at(-1);
+    if (shown?.kind !== "processes") throw new Error("no review is shown");
+    expect(carried).toHaveLength(0);
+    expect(draft().working).toBe(false);
+    await approveProcesses(shown.id, ["Machining", "Machining"], all);
+    expect(sent[1]?.state.messages.at(-1)).toEqual({ role: "user", content: "I approve these processes:\n- Sleeve [0:2]: Machining\n- Flange [0:3]: Machining" });
+    expect(carried).toHaveLength(1);                             // the plan was written with them, and the parts are costed
+    expect(kinds().at(-1)).toBe("result");
   });
 
   it("is costed as well when the plan comes at once, or after an answer the person typed", async () => {

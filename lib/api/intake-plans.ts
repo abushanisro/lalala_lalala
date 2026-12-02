@@ -4,6 +4,8 @@ import { sseFrames } from "@/lib/workspace/sse";
 
 import { BFF_PATH } from "./bff";
 
+import type { ProcessReview } from "./drawing-readings";
+
 /** A question the planner asks: why it matters, and the answers offered, the recommended one first, each with what it rests on (backend intake-plan.ts). */
 export interface PlanQuestion { text: string; why: string; options: { label: string; why: string }[] }
 export interface PlanSource { title: string; url: string }
@@ -55,6 +57,8 @@ export type PlanEvent =
   | { type: "text"; delta: string }
   | { type: "step"; id: string; tool: string; title: string; state: "running" | "done" | "failed"; detail?: string }
   | { type: "question"; question: PlanQuestion }
+  /** The processes each part could be made by, for the person to review and approve: the turn ends, as with a question. */
+  | { type: "processes"; review: ProcessReview }
   | { type: "plan"; plan: WrittenPlan }
   | { type: "assembly_plan"; plan: WrittenAssemblyPlan }
   | { type: "searches"; used: number; sources: PlanSource[] }
