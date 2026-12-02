@@ -58,7 +58,7 @@ describe("the chat beside a part", () => {
     const selected: ShownFeatures = { label: "Undrafted Faces", faces: [[2], [3], [4], [5]], occurrence: 1, ids: ["f1"] };
     const { all, sent } = deps([[{ type: "text", delta: "That wall has no draft." }, { type: "done" }], [{ type: "text", delta: "The part costs $1.99." }, { type: "done" }]]);
     await sendToAgent("why is this a problem?", part, all, selected);
-    expect(sent[0]).toEqual({ bomItemId: "I1", messages: [{ role: "user", content: "why is this a problem?" }], about: { ids: ["f1"], occurrence: 1 } });
+    expect(sent[0]).toEqual({ bomItemId: "I1", messages: [{ role: "user", content: "why is this a problem?" }], about: { ids: ["f1"], occurrence: 1, label: "Undrafted Faces" } });
     expect(of("user")[0]).toMatchObject({ text: "why is this a problem?", about: "Undrafted Faces, 2 of 4" });
     // With nothing selected the message is about the part: no selection is sent, and none is written under it.
     await sendToAgent("what does it cost?", part, all);
@@ -145,6 +145,30 @@ describe("the chat beside a part", () => {
     expect(refreshed).toEqual([]);
     // The agent is told it showed a view, by its title, without its figures.
     expect(historyOf(thread()).at(-2)).toEqual({ role: "assistant", content: "(A view was put in the panel beside the chat: Route A or route B)" });
+  });
+
+  it("keeps a card the chat made in the conversation, where it is drawn: the panel is not turned, nothing is lit up, and the chat is told what the card says", async () => {
+    const holes = { label: "Small holes", faces: [[3], [5]], occurrence: null, ids: ["f1"], partial: true as const };
+    const blocks = [{ kind: "list" as const, title: "Findings", entries: [
+      { title: "Faces without draft", text: "Two faces have too little draft.", tone: "critical" as const, tag: "Critical", value: "2 faces", shown: { label: "Faces without draft", faces: [[0, 1]], occurrence: null, ids: ["f2"], partial: true as const } },
+      { title: "Small holes", text: "", tone: "info" as const, tag: "Minor", value: "", shown: holes },
+    ] }];
+    const { all, opened, shown, refreshed, sent } = deps([[
+      { type: "step", id: "s1", tool: "show_view", title: "Making a card in the chat", state: "done", detail: "Design for manufacturing" },
+      { type: "view", bomItemId: "I1", title: "Design for manufacturing", place: "chat", blocks, revision: 3 },
+      { type: "text", delta: "The card lists what the engine found." }, { type: "done" },
+    ], [{ type: "text", delta: "Open the hole up." }, { type: "done" }]]);
+    await sendToAgent("any dfm issue i should take care", part, all);
+    expect(kinds()).toEqual(["user", "step", "view", "agent"]);
+    expect(of("view")[0]).toMatchObject({ itemId: "I1", title: "Design for manufacturing", place: "chat", blocks, revision: 3 });
+    expect(opened).toEqual([]);
+    expect(shown).toEqual([]);
+    expect(refreshed).toEqual([]);
+    // An entry pressed on the card is what the next message is about: it goes with the entry's name, and the chat has the card's words to match it to.
+    await sendToAgent("how do I fix this?", part, all, holes);
+    expect(sent.at(-1)).toMatchObject({ about: { ids: ["f1"], occurrence: null, label: "Small holes" } });
+    expect(sent.at(-1)?.messages.at(-3)).toEqual({ role: "assistant",
+      content: "(A card was shown in the chat: Design for manufacturing. Findings: 1. Critical, Faces without draft, 2 faces: Two faces have too little draft. 2. Minor, Small holes)" });
   });
 
   it("starts a new paragraph after a step, so words said before and after a tool are not run together", async () => {

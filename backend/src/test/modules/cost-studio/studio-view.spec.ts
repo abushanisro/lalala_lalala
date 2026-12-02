@@ -1,4 +1,4 @@
-import { MAX_BLOCKS, SHOW_VIEW_TOOL, barsFrom, ungroundedInView, viewFrom, type AskedView } from '../../../modules/cost-studio/studio-view';
+import { MAX_BLOCKS, MAX_ENTRIES, MAX_ENTRY_IDS, SHOW_VIEW_TOOL, barsFrom, ungroundedInView, viewFrom, type AskedView } from '../../../modules/cost-studio/studio-view';
 
 const asked = (raw: unknown): AskedView => {
   const read = viewFrom(raw);
@@ -19,7 +19,7 @@ describe('a view the chat asks for', () => {
         { kind: 'text', text: 'Two routes  were\tcompared.' },
       ],
     })).toEqual({
-      title: 'On the 3 Axis Mill',
+      title: 'On the 3 Axis Mill', place: 'panel',
       blocks: [
         { kind: 'route', route: 'three-axis' }, { kind: 'routes' },
         { kind: 'callout', tone: 'warning', text: 'It cannot make the part.' }, { kind: 'callout', tone: 'info', text: 'A tone that is none is info.' },
@@ -33,7 +33,7 @@ describe('a view the chat asks for', () => {
 
   it('leaves out a block that holds nothing or is of no kind, keeps at most eight, and is refused when none is left', () => {
     expect(asked({ title: '', blocks: [{ kind: 'html', text: '<script>' }, { kind: 'text', text: '  ' }, { kind: 'route' }, { kind: 'table', columns: ['A'], rows: [] }, { kind: 'text', text: 'Kept.' }] }))
-      .toEqual({ title: 'View', blocks: [{ kind: 'text', text: 'Kept.' }] });
+      .toEqual({ title: 'View', place: 'panel', blocks: [{ kind: 'text', text: 'Kept.' }] });
     expect(asked({ title: 'Many', blocks: Array.from({ length: 20 }, (_, i) => ({ kind: 'text', text: `Block ${i}` })) }).blocks).toHaveLength(MAX_BLOCKS);
     for (const none of [null, 'a view', {}, { title: 'Empty', blocks: [] }, { title: 'Nothing', blocks: [{ kind: 'metrics', items: [] }] }]) {
       expect(viewFrom(none)).toEqual({ error: expect.stringContaining('A view needs at least one block') });
@@ -83,6 +83,63 @@ describe('the numbers of a view the chat wrote', () => {
 
   it('has nothing to check in a block the application fills', () => {
     expect(ungroundedInView(written([{ kind: 'route', route: 'three-axis' }, { kind: 'routes' }]), [])).toEqual([]);
+  });
+});
+
+describe('a list the person can press', () => {
+  it('is its entries, each with what it says and the ids of what of the part it is about', () => {
+    expect(asked({ title: 'What to watch', blocks: [{ kind: 'list', title: '  Design  points ', entries: [
+      { title: ' Deep holes ', text: 'Six holes are\tdeep for their size.', tone: 'critical', tag: 'Critical', value: '6 holes', features: ['d1', ' f3 ', 'f3', ''], occurrence: null },
+      { title: 'The second pocket', features: ['f2'], occurrence: 2 },
+      { title: 'The part as a whole', tone: 'loud', features: 'f1' },
+      { title: '  ', text: 'An entry with no title is none.' },
+    ] }] }).blocks).toEqual([{ kind: 'list', title: 'Design points', entries: [
+      { title: 'Deep holes', text: 'Six holes are deep for their size.', tone: 'critical', tag: 'Critical', value: '6 holes', features: ['d1', 'f3'], occurrence: null },
+      { title: 'The second pocket', text: '', tone: null, tag: '', value: '', features: ['f2'], occurrence: 2 },
+      // A tone that is none is left to the application; ids that are not a list are no ids.
+      { title: 'The part as a whole', text: '', tone: null, tag: '', value: '', features: [], occurrence: null },
+    ] }]);
+    // A list of no entries is no block.
+    expect(viewFrom({ title: 'Empty', blocks: [{ kind: 'list', entries: [{ title: '' }] }] })).toEqual({ error: expect.stringContaining('A view needs at least one block') });
+  });
+
+  it('keeps at most twelve entries and twelve ids to an entry', () => {
+    const list = asked({ title: 'Many', blocks: [{ kind: 'list', entries: Array.from({ length: 20 }, (_, i) => ({ title: `Point ${i}`, features: Array.from({ length: 30 }, (_, f) => `f${f + 1}`) })) }] }).blocks[0];
+    expect(list?.kind === 'list' ? [list.entries.length, list.entries[0]?.features.length] : null).toEqual([MAX_ENTRIES, MAX_ENTRY_IDS]);
+  });
+
+  it('holds only numbers a tool returned: a small count may stand in its words, a figure in its value must be given', () => {
+    const view = asked({ title: 'Design points', blocks: [{ kind: 'list', title: 'The 3 issues', entries: [
+      { title: 'Deep holes', text: 'The 6 holes reach 8.2 times their diameter, over the limit of 5.', value: '8.2', tag: 'Critical' },
+      { title: 'Thin wall', text: 'A wall of 0.4 mm.', value: '40 faces' },
+    ] }] });
+    expect(ungroundedInView(view, [8.2, 6])).toEqual([{ where: 'block 1 (list)', value: 0.4 }, { where: 'block 1 (list)', value: 40 }]);
+    expect(ungroundedInView(view, [8.2, 0.4, 40])).toEqual([]);
+  });
+});
+
+describe('where a view is put', () => {
+  const blocks = { list: { kind: 'list', entries: [{ title: 'Deep holes' }] }, text: { kind: 'text', text: 'Words.' }, routes: { kind: 'routes' } };
+  it('is where the chat says', () => {
+    expect(asked({ title: 'A', place: 'panel', blocks: [blocks.list] }).place).toBe('panel');
+    expect(asked({ title: 'A', place: 'chat', blocks: [blocks.routes] }).place).toBe('chat');
+  });
+
+  it('is the conversation for a list and the panel for anything else, when the chat does not say', () => {
+    expect(asked({ title: 'A', blocks: [blocks.text, blocks.list] }).place).toBe('chat');
+    expect(asked({ title: 'A', blocks: [blocks.text] }).place).toBe('panel');
+    // A route beside a list is read in the panel.
+    expect(asked({ title: 'A', blocks: [blocks.list, blocks.routes] }).place).toBe('panel');
+    expect(asked({ title: 'A', place: 'window', blocks: [blocks.list] }).place).toBe('chat');
+  });
+
+  it('is offered to the model with the list block and its entries', () => {
+    const schema = SHOW_VIEW_TOOL.input_schema as { properties: { place: { enum: string[] }; blocks: { items: { properties: { kind: { enum: string[] }; entries: { maxItems: number; items: { properties: Record<string, unknown> } } } } } } };
+    expect(schema.properties.place.enum).toEqual(['chat', 'panel']);
+    expect(schema.properties.blocks.items.properties.kind.enum).toContain('list');
+    expect(schema.properties.blocks.items.properties.entries.maxItems).toBe(MAX_ENTRIES);
+    expect(Object.keys(schema.properties.blocks.items.properties.entries.items.properties)).toEqual(['title', 'text', 'tone', 'tag', 'value', 'features', 'occurrence']);
+    expect(SHOW_VIEW_TOOL.description).toMatch(/Pressing an entry lights up exactly its own features in the 3D model, and nothing else/);
   });
 });
 

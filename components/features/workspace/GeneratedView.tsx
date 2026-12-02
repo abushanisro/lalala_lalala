@@ -1,9 +1,10 @@
 'use client';
 
-import { AlertTriangle, CheckCircle2, ExternalLink, Info, Sparkles } from '@/components/ui/icons';
+import { AlertTriangle, Check, CheckCircle2, CircleAlert, Crosshair, ExternalLink, Info, Sparkles } from '@/components/ui/icons';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import type { ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { USD_DISPLAY, money } from '@/lib/workspace/mini-mi';
-import { minutes, viewSummary, type RouteCost, type StudioView, type Tone, type ViewBlock, type ViewEntry } from '@/lib/workspace/view';
+import { isEntryShown, minutes, toneCounts, viewSummary, type EntryTone, type ListEntry, type RouteCost, type StudioView, type Tone, type ViewBlock, type ViewEntry } from '@/lib/workspace/view';
 
 const HEAD = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
 const TONES: Record<Tone, { box: string; icon: typeof Info; tint: string }> = {
@@ -11,6 +12,17 @@ const TONES: Record<Tone, { box: string; icon: typeof Info; tint: string }> = {
   warning: { box: 'border-warning/40 bg-warning/10', icon: AlertTriangle, tint: 'text-warning' },
   success: { box: 'border-success/40 bg-success/10', icon: CheckCircle2, tint: 'text-success' },
 };
+
+/** How an entry of a list shows how grave it is: its badge, the stripe at its side, its share of the list's bar. */
+const ENTRY_TONES: Record<EntryTone, { badge: string; tint: string; stripe: string; icon: typeof Info }> = {
+  critical: { badge: 'bg-destructive/10 text-destructive', tint: 'text-destructive', stripe: 'bg-destructive', icon: CircleAlert },
+  warning: { badge: 'bg-warning/10 text-warning', tint: 'text-warning', stripe: 'bg-warning', icon: AlertTriangle },
+  info: { badge: 'bg-info/10 text-info', tint: 'text-info', stripe: 'bg-info', icon: Info },
+  success: { badge: 'bg-success/10 text-success', tint: 'text-success', stripe: 'bg-success', icon: CheckCircle2 },
+};
+
+/** What pressing an entry of a list does: `shown` is what the 3D model lights up now, `onShow` lights up an entry's own faces (null clears it). */
+interface Pressing { shown: ShownFeatures | null; onShow: (shown: ShownFeatures | null) => void }
 
 /** Money of a block the application filled: already in the block's own currency, written as the panel writes money. */
 const shower = (symbol: string) => (value: number | null): string => money(value, { ...USD_DISPLAY, symbol });
@@ -122,7 +134,87 @@ function Routes({ routes, symbol }: { routes: RouteCost[]; symbol: string }) {
   );
 }
 
-function Block({ block }: { block: ViewBlock }) {
+/** How many places of the part an entry lights up, in words. One place of several faces is said by its faces. */
+function placesOf(shown: ShownFeatures): string {
+  const places = shown.faces.length, faces = shown.faces[0]?.length ?? 0;
+  if (places > 1) return `${places} places`;
+  return faces > 1 ? `${faces} faces` : '1 place';
+}
+
+/**
+ * One point of a list. With something of the part to show it is a button: pressed, the 3D model lights up this entry's own faces
+ * and nothing else; pressed again, the highlight is cleared. An entry about the part as a whole is drawn the same and cannot be pressed.
+ */
+function Entry({ entry, pressing }: { entry: ListEntry; pressing: Pressing | undefined }) {
+  const tone = ENTRY_TONES[entry.tone], Icon = tone.icon;
+  const target = pressing ? entry.shown : null;
+  const lit = pressing !== undefined && isEntryShown(entry, pressing.shown);
+  const body = (
+    <>
+      <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${tone.stripe}`} />
+      <span className="flex items-start justify-between gap-3">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          {/* With a word for it the tone is a badge; without one, its sign alone. */}
+          {entry.tag
+            ? <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${tone.badge}`}><Icon className="h-3.5 w-3.5" />{entry.tag}</span>
+            : <Icon aria-hidden className={`h-4 w-4 shrink-0 ${tone.tint}`} />}
+          <span className="min-w-0 break-words text-sm font-semibold text-foreground">{entry.title}</span>
+        </span>
+        {entry.value && <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">{entry.value}</span>}
+      </span>
+      {entry.text && <span className="mt-1 block break-words text-sm text-muted-foreground">{entry.text}</span>}
+      {target && (
+        <span className={`mt-2 inline-flex items-center gap-1.5 text-xs font-medium ${lit ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'}`}>
+          {lit ? <Check className="h-3.5 w-3.5" /> : <Crosshair className="h-3.5 w-3.5" />}
+          {lit ? `Shown in the 3D model · ${placesOf(target)}` : `Show in the 3D model · ${placesOf(target)}`}
+        </span>
+      )}
+    </>
+  );
+  const frame = 'relative block w-full overflow-hidden rounded-lg border py-2.5 pl-4 pr-3 text-left';
+  if (!pressing || !target) return <div className={`${frame} border-border bg-card`}>{body}</div>;
+  return (
+    <button type="button" aria-pressed={lit} title={lit ? 'Clear the highlight' : 'Show only this in the 3D model'} onClick={() => { pressing.onShow(lit ? null : target); }}
+      className={`group ${frame} transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${lit ? 'border-primary bg-primary/5 ring-1 ring-primary/40' : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/40'}`}>
+      {body}
+    </button>
+  );
+}
+
+/** Points about the part, pressed one at a time: over them, how many there are of each tone, as one bar. */
+function List({ block, pressing }: { block: Extract<ViewBlock, { kind: 'list' }>; pressing: Pressing | undefined }) {
+  const counts = toneCounts(block.entries);
+  return (
+    <div>
+      {block.title && <h4 className={HEAD}>{block.title}</h4>}
+      {counts.length > 0 && (
+        <div className={block.title ? 'mt-2' : ''}>
+          {/* The bar compares tones: with one tone there is nothing to compare, and its count alone is said. */}
+          {counts.length > 1 && (
+            <div className="mb-1.5 flex h-1.5 gap-0.5 overflow-hidden rounded-full" role="img" aria-label={counts.map(c => `${c.count} ${c.label}`).join(', ')}>
+              {counts.map(c => <span key={c.tone} className={`h-full rounded-full ${ENTRY_TONES[c.tone].stripe}`} style={{ flexGrow: c.count, flexBasis: 0 }} />)}
+            </div>
+          )}
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            {counts.map(c => (
+              <li key={c.tone} className="flex items-center gap-1.5">
+                <span aria-hidden className={`h-2 w-2 rounded-full ${ENTRY_TONES[c.tone].stripe}`} />
+                <span className="font-medium tabular-nums text-foreground">{c.count}</span>
+                <span className="text-muted-foreground">{c.label}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <ul className={`space-y-2 ${block.title || counts.length > 0 ? 'mt-3' : ''}`}>
+        {block.entries.map((entry, index) => <li key={`${index}:${entry.title}`}><Entry entry={entry} pressing={pressing} /></li>)}
+      </ul>
+    </div>
+  );
+}
+
+function Block({ block, pressing }: { block: ViewBlock; pressing?: Pressing | undefined }) {
+  if (block.kind === 'list') return <List block={block} pressing={pressing} />;
   if (block.kind === 'text') return <p className="whitespace-pre-wrap break-words text-sm text-foreground">{block.text}</p>;
   if (block.kind === 'callout') {
     const tone = TONES[block.tone], Icon = tone.icon;
@@ -188,9 +280,11 @@ function Block({ block }: { block: ViewBlock }) {
 
 /**
  * A view the chat composed for the panel: its blocks, top to bottom, drawn as data. `stale`: the part's cost was applied again since
- * the view was made, so its figures are of before, and it says so.
+ * the view was made, so its figures are of before, and it says so. `shown` and `onShow` make the entries of a list in it pressable:
+ * each lights up its own faces in the 3D model above.
  */
-export function GeneratedView({ view, stale }: { view: StudioView; stale: boolean }) {
+export function GeneratedView({ view, stale, shown, onShow }: { view: StudioView; stale: boolean; shown?: ShownFeatures | null; onShow?: (shown: ShownFeatures | null) => void }) {
+  const pressing = onShow ? { shown: shown ?? null, onShow } : undefined;
   return (
     <div className="space-y-5 px-4 py-4" aria-label={view.title}>
       <div>
@@ -202,8 +296,31 @@ export function GeneratedView({ view, stale }: { view: StudioView; stale: boolea
           </p>
         )}
       </div>
-      {view.blocks.map((block, index) => <Block key={`${index}:${block.kind}`} block={block} />)}
+      {view.blocks.map((block, index) => <Block key={`${index}:${block.kind}`} block={block} pressing={pressing} />)}
     </div>
+  );
+}
+
+/**
+ * A view the chat composed as a card in the conversation, where its answer is: the title, what it holds, and its blocks drawn as
+ * data. The entries of a list in it are pressed one at a time: each lights up its own faces in the 3D model beside the chat
+ * (`shown` is what the model lights up now; `onShow` with null clears it).
+ */
+export function ChatView({ entry, shown, onShow }: { entry: ViewEntry; shown: ShownFeatures | null; onShow: (shown: ShownFeatures | null) => void }) {
+  const pressable = entry.blocks.some(block => block.kind === 'list' && block.entries.some(point => point.shown !== null));
+  return (
+    <article aria-label={entry.title} className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+      <header className="flex items-start gap-2.5 border-b border-border bg-muted/40 px-4 py-3">
+        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+        <div className="min-w-0">
+          <h3 className="break-words text-sm font-semibold text-foreground">{entry.title}</h3>
+          <p className="break-words text-xs text-muted-foreground">{viewSummary(entry.blocks)}{pressable ? ' · press an entry to see it alone in the 3D model' : ''}</p>
+        </div>
+      </header>
+      <div className="space-y-4 px-4 py-4">
+        {entry.blocks.map((block, index) => <Block key={`${index}:${block.kind}`} block={block} pressing={{ shown, onShow }} />)}
+      </div>
+    </article>
   );
 }
 

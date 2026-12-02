@@ -8620,6 +8620,10 @@
             },
             "type": "array"
           },
+          "label": {
+            "description": "What the selection is named where it was chosen: the title of the entry of a card in the chat.",
+            "type": "string"
+          },
           "occurrence": {
             "description": "The occurrence zoomed in on, counted from 0; left out or null for all of them.",
             "nullable": true,

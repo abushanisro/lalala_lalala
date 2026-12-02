@@ -34,9 +34,17 @@ export interface ShownFeatures {
   label: string; faces: number[][]; occurrence: number | null;
   /** The ids of what is shown (PartFeature.id). What is shown is what is selected: they go back with the next message. */
   ids: string[];
+  /**
+   * Set when `faces` are only some of the occurrences of `ids` (an entry of a card about one hole of six, or about the places of one
+   * design-for-manufacturing finding): an occurrence then counts among `faces`, not among the features' own, so it is not sent back.
+   */
+  partial?: true;
 }
-/** What a message is about: the ids of what is selected in the 3D model, and the occurrence zoomed in on (counted from 0). */
-export interface StudioAbout { ids: string[]; occurrence: number | null }
+/**
+ * What a message is about: the ids of what is selected in the 3D model, the occurrence zoomed in on (counted from 0), and what the
+ * selection is named where it was chosen (a feature's own name, or the title of the entry of a card in the chat).
+ */
+export interface StudioAbout { ids: string[]; occurrence: number | null; label?: string }
 
 export type StudioErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "cut_short" | "internal";
 /** What one turn of the chat beside a part tells the page, in order (backend cost-studio/studio-turn.ts). */

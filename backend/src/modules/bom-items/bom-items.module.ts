@@ -108,6 +108,8 @@ import { BoardExtractionClient } from './costing/pcb/board-graph/board-extractio
     PartModelFileService, BomItemReanalysisService, AnalysisRunService,
     // The model preview queue (modules/model-previews) makes the mesh a browser shows from a stored model.
     StepConverterService,
+    // The chat beside a part (modules/cost-studio) reads the part's design-for-manufacturing findings from the engines the part's own page asks.
+    MachiningDfmService, ForgingDfmService, PlasticDfmService,
   ],
 })
 export class BOMItemsModule {}

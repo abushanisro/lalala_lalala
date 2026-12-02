@@ -12,7 +12,7 @@ import { WorkPicker } from '@/components/features/intake/WorkPicker';
 import { BomPanel } from '@/components/features/workspace/BomPanel';
 import { AskOptions, ChangeCard, type UndoRefusal } from '@/components/features/workspace/ChangeCard';
 import { CostWorkspace } from '@/components/features/workspace/CostWorkspace';
-import { ViewCard } from '@/components/features/workspace/GeneratedView';
+import { ChatView, ViewCard } from '@/components/features/workspace/GeneratedView';
 import { MiniMI } from '@/components/features/workspace/MiniMI';
 import { PartSwitcher } from '@/components/features/workspace/PartSwitcher';
 import { Button } from '@/components/ui/button';
@@ -53,7 +53,7 @@ import { useKeptChats } from '@/lib/intake/use-kept-chats';
 import { cn } from '@/lib/utils';
 import { sendToAgent, stopAgent, undoChange, type AgentDeps } from '@/lib/workspace/agent';
 import { aboutWords } from '@/lib/workspace/features';
-import { viewsOf, type ViewEntry } from '@/lib/workspace/view';
+import { inChat, viewsOf, type ViewEntry } from '@/lib/workspace/view';
 import { shownPart, workspaceParts } from '@/lib/workspace/workspace';
 
 import { ChatMenu, ChatTitleEdit } from './ChatMenu';
@@ -583,6 +583,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
             <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onApprove={approve} onUndo={undo} onChoose={toAgent} onEdit={edit}
               openView={openView?.id ?? null} onOpenView={entry => { showView(entry.itemId, entry.id); if (parts.some(p => p.itemId === entry.itemId)) setChosenPart(entry.itemId); }}
+              shown={shownIn} onShow={(itemId, lit) => {
+                // An entry of a card, pressed: the 3D model beside the chat lights up that entry alone (and turns to its part, when the chat made several).
+                setShownIn(lit ? { itemId, shown: lit, at: Date.now() } : null);
+                if (lit && parts.some(p => p.itemId === itemId)) setChosenPart(itemId);
+              }}
               onOpenFile={setPreviewing}
               imported={importedBom ? { ...importedBom, working, onOpen: itemId => { setFromBom(itemId); setPreviewAsked(Date.now()); } } : null}
               written={{ ready: writtenReady && !working, blocker: build && writtenReady ? planBlockers(build.plan)[0] ?? null : null, onCreate: () => { void createPlanned(buildDeps()); }, onStartOver: reset }} />
@@ -859,10 +864,12 @@ function AssemblyPlanCard({ written, parts, partsTotal, current, carried, blocke
   );
 }
 
-function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, onChoose, onEdit, onOpenFile, written, imported, openView, onOpenView }: {
+function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, onChoose, onEdit, onOpenFile, written, imported, openView, onOpenView, shown, onShow }: {
   thread: Entry[]; busy: boolean; /** A plan is waiting to be checked: the box is the plan's. */ planWaits: boolean;
   /** The view the panel beside the chat shows (its entry's id), and what a press on a view's card does. */
   openView: number | null; onOpenView: (entry: ViewEntry) => void;
+  /** What the 3D model beside the chat lights up, and of which part; and what a press on an entry of a card in the chat does (null clears it). */
+  shown: { itemId: string; shown: ShownFeatures } | null; onShow: (itemId: string, shown: ShownFeatures | null) => void;
   onAnswer: (id: number, answer: Answer) => Promise<string | null>;
   /** The OK on a review of processes, with the process chosen for each of its parts. */
   onApprove: (id: number, chosen: (string | null)[]) => Promise<string | null>;
@@ -920,7 +927,12 @@ function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, on
         }
         if (entry.kind === 'change') return <ChangeCard key={entry.id} entry={entry} busy={busy} onUndo={force => onUndo(entry.id, force)} />;
         if (entry.kind === 'ask') return <AskOptions key={entry.id} entry={entry} busy={busy} onChoose={onChoose} />;
-        if (entry.kind === 'view') return <ViewCard key={entry.id} entry={entry} open={openView === entry.id} onOpen={() => { onOpenView(entry); }} />;
+        if (entry.kind === 'view') {
+          // A card the chat put in the conversation is drawn here in full; a view of the panel is a card that opens it there again.
+          return inChat(entry)
+            ? <ChatView key={entry.id} entry={entry} shown={shown?.itemId === entry.itemId ? shown.shown : null} onShow={lit => { onShow(entry.itemId, lit); }} />
+            : <ViewCard key={entry.id} entry={entry} open={openView === entry.id} onOpen={() => { onOpenView(entry); }} />;
+        }
         return null;
       })}
     </div>

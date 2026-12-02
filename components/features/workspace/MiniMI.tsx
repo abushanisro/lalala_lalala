@@ -103,7 +103,7 @@ export function MiniMI({ part, others, shown, onShown, parts, onChoose, views = 
             {tabs.map(entry => <Tab key={entry.id} chosen={view?.id === entry.id} onChoose={() => { onOpenView(entry.id); }}>{entry.title}</Tab>)}
           </div>
         )}
-        {view && <GeneratedView view={view} stale={madeBefore(view, appliedRevision(item))} />}
+        {view && <GeneratedView view={view} stale={madeBefore(view, appliedRevision(item))} shown={shown} onShow={onShown} />}
         {!view && (mi ? <Cost mi={mi} detail={part.detail} /> : <div className="p-6"><Waiting text={tableLoading || itemLoading ? 'Reading the cost' : 'No cost to show yet.'} busy={tableLoading || itemLoading} /></div>)}
         {!view && item && (
           <div className="border-t border-border px-4 py-4">
