@@ -179,6 +179,7 @@ import { isStockMachiningItem } from '@/lib/costing/stock-machining-view';
 import { isTwoModelPart } from '@/lib/costing/two-model-view';
 import { hasDfmRiskFactor } from '@/lib/dfm/hasRiskFactor';
 import { featureOperations, operationsLabel } from '@/lib/features/feature-operations';
+import { isRightTabShown, rightTabsFor, type RightTabKey } from '@/lib/features/mi-right-tabs';
 import { completeRouteSelectability } from '@/lib/routing/complete-route-selectability';
 import { splitNote } from '@/lib/text/concise-note';
 import type { FeatureGraph, FeatureGraphSummary, CostDriver, DFMWarning, HoleGroup, FeatureNodeV2, DFMScoresResponse } from '@/lib/types/manufacturing';
@@ -223,16 +224,9 @@ const DEFAULT_VALIDATION_CONFIG: ValidationConfig = {
 // lines carry, which this table's were not. See activeOverrideProcesses.
 
 
-const RIGHT_TABS = [
-  { key: 'cost',          label: 'Cost'         },
-  { key: 'part_summary',  label: 'Summary'      },
-  { key: 'design_guidance', label: 'Validation' },
-  { key: 'sustainability', label: 'Sustain'     },
-  { key: 'detail',        label: 'Detail'       },
-  { key: 'investment',    label: 'Invest'       },
-  { key: 'vendor_network', label: 'Vendors'     },
-] as const;
-type RightTabKey = (typeof RIGHT_TABS)[number]['key'];
+// The right-hand tabs this deployment shows (lib/features/mi-right-tabs.ts): no Vendors tab where the vendors module is switched off.
+const SHOWN_RIGHT_TABS = rightTabsFor();
+const VENDORS_TAB_SHOWN = isRightTabShown('vendor_network');
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -7336,7 +7330,7 @@ function AnalysisTabsPanel({
     <div className="flex flex-col h-full">
       {/* Tab bar — wraps to 2 rows so all tabs stay visible at any panel width */}
       <div className="flex flex-wrap border-b shrink-0 bg-muted/20">
-        {RIGHT_TABS.map(({ key, label }) => (
+        {SHOWN_RIGHT_TABS.map(({ key, label }) => (
           <button key={key} onClick={() => { setTab(key); }}
             className={`px-2.5 py-1.5 text-[11px] font-medium border-b-2 whitespace-nowrap transition-colors ${
               tab === key ? 'border-primary/40 text-primary dark:text-primary bg-background' : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/40'
@@ -7395,7 +7389,7 @@ function AnalysisTabsPanel({
           />
         )}
 
-        {tab === 'vendor_network' && (
+        {VENDORS_TAB_SHOWN && tab === 'vendor_network' && (
           effBatchSize === null ? <ScenarioInputsPending /> :
           <VendorNetworkPanel
             projectId={projectId}
@@ -9559,7 +9553,7 @@ export default function ManufacturingIntelligencePage() {
       )}
 
       {/* Bridge to Vendor Network tab */}
-      {treeProcessNames.length > 0 && (
+      {VENDORS_TAB_SHOWN && treeProcessNames.length > 0 && (
         <button
           onClick={() => {
             setRightTab('vendor_network');
