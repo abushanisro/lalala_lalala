@@ -110,17 +110,20 @@ export class ScenarioApplicationService {
       // another process, is retired: it would count the material twice). One with no parts under it is its own one component, and keeps its own.
       let material: ScenarioApplicationResult['material'] = null;
       const hasParts = (await this.bomItems.findChildren(id, token)).length > 0;
-      if (grade || hasParts) {
-        const item = await this.bomItems.findOne(id, userId, token);
+      const item = await this.bomItems.findOne(id, userId, token);
+      // The grade the part is costed as, whether or not this Apply set it: another factory, quantity, route or stock changes the engine's material
+      // too, and the record is the engine's material at this scenario after every Apply (it is kept when nothing of it moved).
+      const partGrade = grade || (item.materialGrade ?? '').trim();
+      if (partGrade || hasParts) {
         const summary = await this.costing.getCostSummary(id, userId, token, undefined, request.location, request.productionLifeYears);
         if (summary.materialOfParts === true) {
           const retired = await this.materials.retireOwnMaterial(id, userId, token);
           if (retired > 0) warnings.push(`${item.name}'s material is its parts' (each part's is in the BOM roll-up): its own material record was retired.`);
-        } else if (grade) {
+        } else if (partGrade) {
           // The record holds the material the summary priced: the grade, or the process's closest own material when the grade is not one of the
           // process's (MaterialResolutionService.gradeForProcess), so the material cost and the process costs are of the same material.
-          const priced = summary.materialGrade.trim() || grade;
-          if (priced !== grade) warnings.push(`"${grade}" is priced as "${priced}", a material of the part's process (the cost summary says why).`);
+          const priced = summary.materialGrade.trim() || partGrade;
+          if (priced !== partGrade) warnings.push(`"${partGrade}" is priced as "${priced}", a material of the part's process (the cost summary says why).`);
           const snapshot = await this.materials.ensure({ item, grade: priced, location: request.location, summary, userId, organizationId, token });
           material = { grade: priced, action: snapshot.action, recordId: snapshot.recordId };
         }

@@ -102,9 +102,8 @@ export class CostChangeService {
         else await this.fields.set(request, input.calculator, input.field, input.value, change.reason);
       }
       const { annualVolume, productionLifeYears, batchSize } = change.scenario ?? {};
-      // Another process prices the material as that process uses it. The Apply writes the material record when it is given a grade,
-      // so it is given the part's own: the grade and where it came from stay as they are.
-      const materialGrade = change.scenario?.materialGrade ?? (processGroup ? text(item.materialGrade) || undefined : undefined);
+      // A grade is sent only when the person set one: the Apply writes the material record for the grade the part is costed as either way.
+      const materialGrade = change.scenario?.materialGrade;
       // The route that was asked for; with a new process, the one its engine recommends (the route applied before was the old process's).
       const route = change.routeId ? { mode: 'route' as const, routeId: change.routeId } : processGroup ? { mode: 'auto' as const } : { mode: 'keep' as const };
       const shown = await this.followFactory(item.scenarioOverrides, location, caller);
@@ -256,8 +255,8 @@ export class CostChangeService {
       ...request,
       request: {
         location, expectedRevision: revision, route,
-        // The grade when it was another one, and also when the process is the earlier one again: its material record is written anew.
-        ...(kept.materialGrade && (kept.materialGrade !== now.materialGrade || processBack) ? { materialGrade: kept.materialGrade } : {}),
+        // The grade when it was another one: the Apply writes the material record for the grade the part is costed as either way.
+        ...(kept.materialGrade && kept.materialGrade !== now.materialGrade ? { materialGrade: kept.materialGrade } : {}),
         ...(kept.annualVolume !== null ? { annualVolume: kept.annualVolume } : {}),
         batchSize, ...(life !== null ? { productionLifeYears: life } : {}),
         // The settings as they were: one that was added since is removed (null). The Apply's own fields above come last in its merge.

@@ -140,6 +140,20 @@ describe('ScenarioApplicationService.apply', () => {
     expect(r.warnings).toContain('"Generic PETG Copol" is priced as "Aluminum, ANSI 6061", a material of the part\'s process (the cost summary says why).');
   });
 
+  it('writes the material for the grade the part is costed as when the request names none: another factory, quantity or route moves the engine\'s material too', async () => {
+    const { svc, materials, bomItems } = build();
+    bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Frame', volume: 10, weight: 1, materialGrade: ' ABS ' });
+    const r = await svc.apply(input({}));
+    expect(materials.ensure).toHaveBeenCalledWith(expect.objectContaining({ grade: 'ABS', location: 'USA' }));
+    expect(r.material).toMatchObject({ grade: 'ABS', action: 'replaced' });
+    // The grade itself is not touched: it was not this Apply's to set.
+    expect(bomItems.update).not.toHaveBeenCalled();
+    // A part with no grade at all has no material to record.
+    const none = build();
+    expect((await none.svc.apply(input({}))).material).toBeNull();
+    expect(none.materials.ensure).not.toHaveBeenCalled();
+  });
+
   it('an assembly or a weldment with parts under it keeps no material record of its own: an earlier one is retired, with or without a grade', async () => {
     {
       const withGrade = build({ children: [{ id: 'a' }, { id: 'b' }], materialOfParts: true });
