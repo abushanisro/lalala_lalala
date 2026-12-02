@@ -47,6 +47,7 @@ import { ManufacturingKnowledgeModule } from './modules/manufacturing-knowledge/
 import { CostingModule } from './modules/costing/costing.module';
 import { ManufacturingRulesModule } from './modules/manufacturing-rules/manufacturing-rules.module';
 import { FxModule } from './common/fx/fx.module';
+import { QuoteRatesModule } from './common/quote-rates/quote-rates.module';
 import { LoggerModule } from './common/logger/logger.module';
 import { DatabaseService } from './common/database/database.service';
 import { RequestAuthGuard } from './common/guards/request-auth.guard';
@@ -120,6 +121,7 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
     CostingModule,
     ManufacturingRulesModule,
     FxModule,
+    QuoteRatesModule,
     SessionModule,
     AuthModule,
     AuthzModule,

@@ -32,7 +32,7 @@ function world() {
   const table = (): CostTable => {
     const life = Number(state.item.scenarioOverrides['productionLifeYears'] ?? 5), tooling = 27_500 / ((state.item.annualVolume ?? 1) * life);
     const cooling = Number(state.rows.find(r => r.field_name === 'coolingTime')?.value ?? 20), process = 0.6 + cooling * 0.015;
-    return { currency: 'USD', columns: [], rows: [
+    return { currency: 'USD', columns: [], quote: null, rows: [
       row('part:I1', null, 'part', 'Cover', { pieceCost: 0.412 + process + tooling, materialCost: 0.412, processCost: process, tooling }),
       row('material:M1', 'part:I1', 'material', state.item.materialGrade, { materialCost: 0.412, pieceCost: 0.412 }),
       row(`process:R${state.applies.length}`, 'part:I1', 'process', 'Injection Molding', { processCost: process, pieceCost: process }),

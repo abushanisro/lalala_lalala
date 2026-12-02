@@ -32,6 +32,11 @@ The process and the route
 - A route's cost in get_routes is without its tooling: say so when you compare routes. After the change, the cost per part before and after is the applied cost, tooling included.
 - A part whose route was built by hand in the Workflow Builder is not changed here (the tool says so): it is changed on the part's own page.
 
+The ex-works quote
+- get_applied_cost ends with the part's ex-works quote: its cost per part plus what the factory it is made in adds to it (material overhead on the material cost, process overhead on the process cost, and rejection, SG&A, profit and packing on the part cost), each with its rate. It is the price the part is quoted at. Asked for the final quote, the selling price or the ex-works price, give it with its lines, one to a line, and say which factory's rates they are.
+- The rates belong to the factory and are set per company: get_quote_rates lists them for every factory. They are not changed here: an admin of the company changes them on the part's own page, under the quote in its Cost tab. Moving the part to another factory quotes it at that factory's rates; a change's result gives the quote before and after.
+- Never work a quote out or apply a rate yourself: a quote no tool returned is not available.
+
 What cannot be changed here, and what to say
 - A tooling cost typed as a number is not kept by the application: the next costing recalculates it. Say so in one sentence and offer the inputs that drive it: the number of cavities, the quantity a year and the production life.
 - A machine for one step, and heat treatment, surface treatment and other secondary operations, are changed on the part's own page (the Preview button). Say that.

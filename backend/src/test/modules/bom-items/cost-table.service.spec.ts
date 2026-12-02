@@ -1,0 +1,78 @@
+import { NotFoundException } from '@nestjs/common';
+
+import { CostTableService } from '../../../modules/bom-items/services/cost-table.service';
+
+// The stored cost of a part as the Excel view, the chat beside a part and the Apply read it. Two things are laid over the stored rows here:
+// operations kept in their factory's currency are brought to USD, and the part is quoted at the rates of the factory it is made in.
+const RATES = { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, sgaPct: 10, profitPct: 10, packingPct: 3 };
+const ITEM = { id: 'i1', name: 'Bracket', annual_volume: 1000, organization_id: 'org-1', scenario_overrides: { location: 'India' } };
+const MATERIAL = { id: 'm', material_name: 'SS 304', unit_cost: '2', net_usage: '0.5', total_cost: '1.00', material_utilization_rate: '80' };
+/** An operation as the route apply stored it: 80 in its currency per part, of which 8 is setup, on a machine of 800 an hour. */
+const operation = (currency: string) => ({
+  id: 'p', operation: '5 Axis Mill', process_name: null, process_group: 'Machining', machine_name: 'DMU 50', cycle_time: '360', setup_cost_per_part: '8', total_cost_per_part: '80',
+  op_nbr: 10, created_at: '2026-12-01T10:00:00Z', machine_rate: '800', labor_rate: '0', currency, organization_id: 'org-1',
+});
+
+function make(over: { item?: object | null; processes?: object[]; factory?: object | null } = {}) {
+  const tables: Record<string, unknown[]> = {
+    process_cost_records: over.processes ?? [operation('INR')], raw_material_cost_records: [MATERIAL], packaging_logistics_cost_records: [], procured_parts_cost_records: [], tooling_cost_records: [],
+  };
+  const client = {
+    from: (table: string) => {
+      const rows = table === 'bom_items' ? (over.item === undefined ? ITEM : over.item) : tables[table] ?? [];
+      const query: Record<string, unknown> = {
+        select: () => query, eq: () => query, in: () => query,
+        maybeSingle: () => Promise.resolve({ data: rows, error: null }),
+        then: (resolve: (v: unknown) => unknown) => resolve({ data: rows, error: null }),
+      };
+      return query;
+    },
+  };
+  // 1 USD = 80 INR, the organization's budget rate.
+  const exchangeRates = { getSnapshot: jest.fn(() => Promise.resolve({ toUsd: (amount: number, currency: string) => (currency === 'INR' ? amount / 80 : amount) })) };
+  const quoteRates = { forFactory: jest.fn(() => Promise.resolve(over.factory === undefined ? { location: 'India', source: 'organization', rates: RATES } : over.factory)) };
+  return { service: new CostTableService({ getUserClient: () => client } as never, quoteRates as never, exchangeRates as never), exchangeRates, quoteRates };
+}
+
+describe('CostTableService', () => {
+  it("brings a route kept in its factory's currency to USD, with its organization's rates: rupees are not shown as dollars", async () => {
+    const { service, exchangeRates } = make();
+    const table = await service.forItem('i1', 'token');
+    const line = table.rows.find((r) => r.kind === 'process')!.values;
+    // INR 80 a part at 80 to the dollar is USD 1: 0.90 of process and 0.10 of setup, on a machine of USD 10 an hour.
+    expect(line.processCost).toBeCloseTo(0.9, 9);
+    expect(line.amortizedBatchSetup).toBeCloseTo(0.1, 9);
+    expect(line.machineRate).toBeCloseTo(10, 9);
+    expect(table.rows[0]?.values.pieceCost).toBeCloseTo(2, 9);
+    expect(exchangeRates.getSnapshot).toHaveBeenCalledWith('token', 'org-1');
+  });
+
+  it('reads a route kept in USD as it stands, without asking for exchange rates', async () => {
+    const { service, exchangeRates } = make({ processes: [operation('USD')] });
+    expect((await service.forItem('i1', 'token')).rows[0]?.values.pieceCost).toBeCloseTo(81, 9);
+    expect(exchangeRates.getSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("quotes the part at the rates of the factory its scenario names, for the part's organization, on the cost in USD", async () => {
+    const { service, quoteRates } = make();
+    const table = await service.forItem('i1', 'token');
+    expect(quoteRates.forFactory).toHaveBeenCalledWith('token', 'org-1', 'India');
+    // Material 1, process 1, part cost 2: 0.02 + 0.03 + 25% of 2.
+    expect(table.quote).toMatchObject({ location: 'India', source: 'organization', rates: RATES });
+    expect(table.quote?.total).toBeCloseTo(2.55, 9);
+    expect(table.rows[0]?.values.exWorksQuote).toBeCloseTo(2.55, 9);
+  });
+
+  it('has no quote for a part with no factory yet, or a factory with no quote rates on file: the stored cost is shown as before', async () => {
+    const unplaced = make({ item: { ...ITEM, scenario_overrides: null } });
+    expect((await unplaced.service.forItem('i1', 'token')).quote).toBeNull();
+    expect(unplaced.quoteRates.forFactory).not.toHaveBeenCalled();
+    const unrated = await make({ factory: null }).service.forItem('i1', 'token');
+    expect(unrated.quote).toBeNull();
+    expect(unrated.rows[0]?.values.pieceCost).toBeCloseTo(2, 9);
+  });
+
+  it('a part the caller cannot read is not found', async () => {
+    await expect(make({ item: null }).service.forItem('i1', 'token')).rejects.toThrow(NotFoundException);
+  });
+});

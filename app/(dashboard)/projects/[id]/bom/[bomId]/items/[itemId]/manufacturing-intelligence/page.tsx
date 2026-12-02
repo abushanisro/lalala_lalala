@@ -100,6 +100,7 @@ import { moldingRouteSelectability } from '@/lib/routing/molding-route-selectabi
 import { PartSummaryTab } from '@/components/features/manufacturing-intelligence/PartSummaryTab';
 import { PictureViewer } from '@/components/features/manufacturing-intelligence/PictureViewer';
 import { DesignGuidanceTab as PartDesignGuidance } from '@/components/features/manufacturing-intelligence/DesignGuidanceTab';
+import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features/manufacturing-intelligence/ExWorksQuoteSection';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
 import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/plastic-superseded';
 import { isPlasticGraph } from '@/lib/plastic/recognised-features';
@@ -801,6 +802,10 @@ function CostSummaryTab({
   // include the engine's estimate while "No raw materials added yet" is displayed.
   const matComponent = hasStoredMat ? storedMatTotal : 0;
   const grandTotal = matComponent + totalProcessCombined + packagingTotal + procuredTotal + toolingTotal;
+  // What the ex-works quote is worked out from: the same figures this tab prints (its material, its process total and the total above), so the
+  // quote's part cost is always the Total Manufacturing Cost on screen. Nothing to quote until a scenario is applied and it has a cost.
+  const quoteBases = isScenarioReady && grandTotal > 0 ? { material: matComponent, process: totalProcessCombined, partCost: grandTotal } : null;
+  const quoteDisplay = { format: (v: number) => fmtL(v), ...(showUsd ? { formatUsd: fmtUsd } : {}) };
 
 
   const SectionHeader = ({ label }: { label: string }) => (
@@ -874,6 +879,7 @@ function CostSummaryTab({
                 {fmtL(grandTotal)}
               </p>
               {showUsd && <p className="text-sm text-muted-foreground tabular-nums mt-0.5">{fmtUsd(grandTotal)}</p>}
+              <ExWorksQuoteHeadline factory={factory} bases={quoteBases} display={quoteDisplay} />
             </>
           ) : (
             <>
@@ -1632,6 +1638,9 @@ function CostSummaryTab({
           {showUsd && <span className="text-sm text-muted-foreground tabular-nums ml-2">{fmtUsd(grandTotal)}</span>}
         </div>
       </div>
+
+      {/* ── Ex-works quote ── the total above as the part cost, plus what this factory adds to it at its quote rates ── */}
+      <ExWorksQuoteSection factory={factory} bases={quoteBases} display={quoteDisplay} partial={cost.costStatus === 'incomplete'} />
 
       {/* override reset */}
       {hasAnyOverride && (
@@ -4181,6 +4190,11 @@ function CostGuidePanel({
       if (result.material) appliedParts.push(`Material: ${result.material.grade}`);
       if (batchSizeDraft !== null) appliedParts.push(`Batch: ${batchSizeDraft.toLocaleString()}`);
       appliedParts.push(`Location: ${factoryDraft}`);
+      // The ex-works quote of what was applied, as the backend states it (USD as stored), in the currency the Cost tab shows.
+      if (result.quote && cgpCostSummary?.usdToDisplayRate) {
+        const quoted = result.quote.total * cgpCostSummary.usdToDisplayRate;
+        appliedParts.push(`Ex-works quote: ${cgpCostSummary.currencySymbol ?? ''}${quoted.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+      }
       toast.success('Scenario applied', { description: appliedParts.join(' · ') });
       for (const w of result.warnings) toast.warning(w);
     } finally {

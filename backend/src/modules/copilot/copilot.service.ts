@@ -12,6 +12,7 @@ import { asksToChangeMemory, latestUserText } from './copilot-intent';
 import { COPILOT_MAX_USER_CHARS, type CopilotChatDto } from './dto/chat.dto';
 import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 import { copilotPartCard } from './copilot-context';
+import { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const MAX_TOOL_ITERATIONS = 5;
@@ -58,6 +59,7 @@ export class CopilotService {
     private readonly memory: CopilotMemoryService,
     private readonly costAggregation: CostAggregationService,
     private readonly ai: AiBudgetService,
+    private readonly quoteRates: QuoteRatesService,
   ) {
     this.model = config.get<string>('COPILOT_MODEL') || DEFAULT_MODEL;
   }
@@ -88,7 +90,7 @@ export class CopilotService {
     signal: AbortSignal,
   ): Promise<void> {
     const { session } = prepared;
-    const { userId, accessToken } = session.caller;
+    const { userId, organizationId, accessToken } = session.caller;
     const startedAt = Date.now();
     // Decided once, from the user's own latest turn as sent: tool results appended
     // below as user-role messages, assistant turns and the part card never count.
@@ -98,6 +100,7 @@ export class CopilotService {
       item: prepared.item,
       bomItemId: dto.bomItemId,
       userId,
+      organizationId: organizationId || null,
       accessToken,
       location: dto.location,
       batchSize: dto.batchSize,
@@ -105,7 +108,7 @@ export class CopilotService {
       conversationId: dto.conversationId,
       turn: dto.turn,
     };
-    const tools = new CopilotToolRunner(toolCtx, this.costing, this.memory, this.costAggregation, this.results);
+    const tools = new CopilotToolRunner(toolCtx, this.costing, this.memory, this.costAggregation, this.results, this.quoteRates);
     const messages = this.conversation(dto);
     const modeInstruction = dto.mode === 'deep_dive' || dto.mode === 'plan' ? COPILOT_MODE_INSTRUCTIONS[dto.mode] : null;
     const usage: CopilotUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, iterations: 0 };

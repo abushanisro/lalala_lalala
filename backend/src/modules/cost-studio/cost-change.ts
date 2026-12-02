@@ -111,7 +111,8 @@ export function restorePlan(kept: CostInputs, now: CostInputs): {
 
 // ── The cost before and after, read from the stored cost table ─────────────────────────────────────────────────────────────────
 
-export interface CostTotals { total: number | null; material: number | null; process: number | null; setup: number | null; tooling: number | null }
+/** `quote`: the ex-works quote, the total with what the part's factory adds to it; null when that factory has no quote rates on file. */
+export interface CostTotals { total: number | null; material: number | null; process: number | null; setup: number | null; tooling: number | null; quote: number | null }
 export interface CostRowChange { id: string; name: string; kind: CostRow['kind']; before: number | null; after: number | null }
 
 const num = (value: unknown): number | null => {
@@ -125,7 +126,10 @@ export function totalsOf(table: CostTable): CostTotals {
   const part = table.rows.find(r => r.kind === 'part');
   const costed = table.rows.some(r => r.kind !== 'part' && r.kind !== 'group' && r.kind !== 'phase');
   const value = (column: 'pieceCost' | 'materialCost' | 'processCost' | 'amortizedBatchSetup' | 'tooling'): number | null => (costed ? num(part?.values[column]) : null);
-  return { total: value('pieceCost'), material: value('materialCost'), process: value('processCost'), setup: value('amortizedBatchSetup'), tooling: value('tooling') };
+  return {
+    total: value('pieceCost'), material: value('materialCost'), process: value('processCost'), setup: value('amortizedBatchSetup'), tooling: value('tooling'),
+    quote: costed ? table.quote?.total ?? null : null,
+  };
 }
 
 /**

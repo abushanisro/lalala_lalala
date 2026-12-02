@@ -106,7 +106,7 @@ describe('buildCostTable', () => {
   it('declares the columns the model has no data for, with the reason, and puts no number in them', () => {
     const t = buildCostTable(input());
     const unmodelled = COST_COLUMNS.filter((c) => !c.modelled).map((c) => c.key);
-    expect(unmodelled).toEqual(['indirectOverhead', 'sga', 'margin', 'targetCost']);
+    expect(unmodelled).toEqual(['targetCost']);
     for (const c of COST_COLUMNS.filter((c) => !c.modelled)) {
       expect(c.note).toMatch(/Not modelled/);
       for (const r of t.rows) expect(r.values[c.key]).toBeUndefined();
@@ -227,5 +227,55 @@ describe('buildCostTable — the cells that can be set', () => {
     const t = buildCostTable(input({ processes: [molding() as never] }));
     for (const r of t.rows) for (const key of ['materialCost', 'processCost', 'pieceCost', 'machineRate', 'laborRate'] as const) expect(r.edits?.[key]).toBeUndefined();
     expect(row(t, 'group:Plastic Molding').edits).toBeUndefined();
+  });
+});
+
+describe('buildCostTable: the ex-works quote', () => {
+  const rates = { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, sgaPct: 10, profitPct: 10, packingPct: 3 };
+  const quote = { location: 'India', source: 'organization' as const, rates };
+  const PERIOD = ['materialOverhead', 'processOverhead', 'rejection', 'sga', 'profit', 'packing'] as const;
+
+  it("lays the factory's rates over the part's stored totals: overheads on the material and on the process with its setup, the rest on the piece part cost", () => {
+    const t = buildCostTable(input({ quote }));
+    const part = row(t, 'part:i1').values;
+    // Stored: material 0.101168; process 0.591421 + setup 0.063997 = 0.655418; piece part cost 0.756586.
+    expect(part.pieceCost).toBeCloseTo(0.756586, 9);
+    expect(part.materialOverhead).toBeCloseTo(0.00202336, 9);
+    expect(part.processOverhead).toBeCloseTo(0.01966254, 9);
+    expect(part.rejection).toBeCloseTo(0.01513172, 9);
+    expect(part.sga).toBeCloseTo(0.0756586, 9);
+    expect(part.profit).toBeCloseTo(0.0756586, 9);
+    expect(part.packing).toBeCloseTo(0.02269758, 9);
+    expect(part.exWorksQuote).toBeCloseTo(0.9674184, 9);
+    // The table states the quote whole, with the rates and whose they are, for what reads it without the columns (the Apply, the chat).
+    expect(t.quote).toMatchObject({ location: 'India', source: 'organization', rates });
+    expect(t.quote?.partCost).toBeCloseTo(0.756586, 9);
+    expect(t.quote?.total).toBeCloseTo(0.9674184, 9);
+    expect(t.quote?.lines.map((line) => line.key)).toEqual([...PERIOD]);
+  });
+
+  it('leaves the stored cost as it is: the piece part cost and its parts are the same with and without quote rates', () => {
+    const plain = row(buildCostTable(input()), 'part:i1').values, quoted = row(buildCostTable(input({ quote })), 'part:i1').values;
+    for (const key of ['materialCost', 'processCost', 'amortizedBatchSetup', 'totalVariable', 'pieceCost'] as const) expect(quoted[key]).toBe(plain[key]);
+  });
+
+  it('is on the part only: a material, a process group, an operation and a tool carry no period cost', () => {
+    const t = buildCostTable(input({ quote, tooling: [{ id: 't', tooling_type: 'Die', description: 'Blanking die', unit_cost: '300', quantity: '1', total_cost: '0.06', total_tooling_investment: '300' }] }));
+    for (const r of t.rows.filter((r) => r.kind !== 'part')) for (const key of [...PERIOD, 'exWorksQuote' as const]) expect(r.values[key]).toBeUndefined();
+    // Tooling is part of the piece part cost, so of the bases the part-cost rates apply to, and of neither overhead base.
+    expect(t.quote?.partCost).toBeCloseTo(0.816586, 9);
+    expect(t.quote?.lines.find((line) => line.key === 'processOverhead')?.baseAmount).toBeCloseTo(0.655418, 9);
+  });
+
+  it('has no quote, and puts no number in its columns, when the factory has no quote rates on file or no cost is applied', () => {
+    for (const t of [buildCostTable(input()), buildCostTable(input({ quote: null })), buildCostTable(input({ quote, processes: [], materials: [] }))]) {
+      expect(t.quote).toBeNull();
+      for (const key of [...PERIOD, 'exWorksQuote' as const]) expect(t.rows[0]?.values[key]).toBeUndefined();
+    }
+  });
+
+  it('shows the period costs and the quote in the full table only: the compact one still adds up to the piece part cost', () => {
+    for (const key of [...PERIOD, 'exWorksQuote' as const]) expect(COST_COLUMNS.find((c) => c.key === key)).toMatchObject({ modelled: true, basic: false, unit: 'usd' });
+    expect(COST_COLUMNS.findIndex((c) => c.key === 'exWorksQuote')).toBeGreaterThan(COST_COLUMNS.findIndex((c) => c.key === 'pieceCost'));
   });
 });
