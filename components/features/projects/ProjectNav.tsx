@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
+import { disabledModuleOfPath, type OptionalModule } from '@/lib/features/modules';
 import { cn } from '@/lib/utils';
 
 interface ProjectNavProps {
@@ -18,10 +19,13 @@ interface ProjectNavTab {
   exact?: boolean;
 }
 
-/** The project's workflow tabs. Hrefs are the same links the overview page has always used. */
-export function getProjectNavTabs(projectId: string): ProjectNavTab[] {
+/**
+ * The project's workflow tabs. Hrefs are the same links the overview page has always used. A tab whose page belongs to a module this
+ * deployment has switched off is left out (the page itself answers "not found" there).
+ */
+export function getProjectNavTabs(projectId: string, off?: ReadonlySet<OptionalModule>): ProjectNavTab[] {
   const base = `/projects/${projectId}`;
-  return [
+  const tabs: ProjectNavTab[] = [
     { label: 'Overview', href: base, match: [base], exact: true },
     { label: 'BOM', href: `/bom?projectId=${projectId}`, match: ['/bom', `${base}/bom`] },
     { label: 'Process Planning', href: `${base}/process-planning`, match: [`${base}/process-planning`] },
@@ -32,6 +36,7 @@ export function getProjectNavTabs(projectId: string): ProjectNavTab[] {
     { label: 'Quality', href: `${base}/quality-control`, match: [`${base}/quality-control`] },
     { label: 'Reports', href: `${base}/reports`, match: [`${base}/reports`] },
   ];
+  return tabs.filter((tab) => disabledModuleOfPath(tab.href.split('?')[0] ?? tab.href, off) === null);
 }
 
 export function isProjectNavTabActive(tab: ProjectNavTab, pathname: string): boolean {
