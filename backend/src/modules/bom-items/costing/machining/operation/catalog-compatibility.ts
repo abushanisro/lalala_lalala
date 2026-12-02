@@ -70,3 +70,76 @@ export function machiningCatalogCompatibility(
   const incompatibilities = [...missing.values()];
   return { status: incompatibilities.length > 0 ? 'incompatible' : 'compatible', incompatibilities, notAssessed: [], warnings: [] };
 }
+
+/**
+ * The operation names the catalog gives each process, on any feature. A row is "<Process>:<Operation>[//<Feature>]", and an operation
+ * may be a step of another ("Bulk Milling:Bulk Milling Op//BulkRemoval", "Setup:Rough Milling//Flat"): every step counts. A turning
+ * machine's milled version of an operation is named "Mill <Operation>" (performs): it counts as the operation.
+ */
+function operationsByProcess(catalogKeys: readonly string[]): Map<string, Set<string>> {
+  const byProcess = new Map<string, Set<string>>();
+  for (const key of catalogKeys) {
+    const [process = '', ...steps] = key.split(':');
+    const names = byProcess.get(process) ?? new Set<string>();
+    for (const step of steps) {
+      const name = (step.split('//')[0] ?? '').trim();
+      names.add(name);
+      if (name.startsWith('Mill ')) names.add(name.slice(5));
+    }
+    byProcess.set(process, names);
+  }
+  return byProcess;
+}
+
+/**
+ * The work of the part a machine the catalog rules out can still do. Manual routing may choose such a machine (user decision
+ * 2026-12-02): its route is priced on this, and what is left out is stated (the verdict's features, and `leftOut`) and applied as No
+ * Cost Features, never priced as if the machine could make it.
+ *
+ * An operation is left out when its feature is one the verdict rules out (an operation belongs to one feature: operation-sequencer.ts
+ * gives each its feature id), or when the catalog gives the machine no operation of that name: on the operation's feature type when it
+ * has one, on any feature for an operation on the part as a whole or on the stock (Facing, Bulk Milling). A name the catalog gives no
+ * machine is not a catalog operation and stays. A thread group loses the holes of the ruled-out features and goes when none is left,
+ * or when the machine has no Tapping; a thread the drawing alone states has no feature to be ruled out by.
+ */
+export function workTheMachineCanMake<
+  O extends { name: string; featureIds?: string[]; cadFeatureType?: string; count?: number },
+  T extends { count: number; occurrences?: readonly { featureId: string }[] },
+>(
+  compatibility: Pick<RouteCompatibility, 'incompatibilities'>,
+  catalogKeys: readonly string[],
+  process: string,
+  operations: readonly O[] | undefined,
+  threads: readonly T[],
+): { operations: O[] | undefined; threads: T[]; leftOut: string[] } {
+  const unmade = new Set(compatibility.incompatibilities.flatMap((i) => i.featureIds));
+  const catalog = new Set(catalogKeys);
+  const compound = catalogKeys.filter((k) => k.indexOf('//') !== k.lastIndexOf('//'));
+  const byProcess = operationsByProcess(catalogKeys);
+  const own = byProcess.get(process) ?? new Set<string>();
+  const isCatalogOperation = (name: string) => [...byProcess.values()].some((names) => names.has(name));
+  const lacks = (o: O) => isCatalogOperation(o.name)
+    && !(o.cadFeatureType ? performs(catalog, compound, process, o.name, o.cadFeatureType) : own.has(o.name));
+  // Each operation the machine has no catalog entry for, on features the verdict did not already rule out: named once, with its count.
+  const leftOut = new Map<string, number>();
+  const kept = operations?.filter((o) => {
+    if ((o.featureIds ?? []).some((id) => unmade.has(id))) return false;
+    if (!lacks(o)) return true;
+    const what = o.cadFeatureType ? `${o.name} (${o.cadFeatureType})` : o.name;
+    leftOut.set(what, (leftOut.get(what) ?? 0) + (o.cadFeatureType ? o.count ?? 1 : 0));
+    return false;
+  });
+  const taps = own.has('Tapping');
+  if (!taps && threads.length > 0) leftOut.set('Tapping', threads.reduce((n, t) => n + t.count, 0));
+  return {
+    operations: kept,
+    threads: !taps ? [] : threads.flatMap((t) => {
+      const left = (t.occurrences ?? []).filter((o) => !unmade.has(o.featureId));
+      const ruledOut = (t.occurrences?.length ?? 0) - left.length;
+      if (ruledOut === 0) return [t];
+      const count = t.count - ruledOut;
+      return count > 0 ? [{ ...t, count, occurrences: left }] : [];
+    }),
+    leftOut: [...leftOut].map(([what, n]) => (n > 0 ? `${what} x ${n}` : what)),
+  };
+}

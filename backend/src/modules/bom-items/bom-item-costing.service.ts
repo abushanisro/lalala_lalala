@@ -99,7 +99,7 @@ import type { OperationLine } from './costing/machining/operation/operation-sequ
 import { featureRemovedVolumeMm3, stockExcess } from './costing/machining/operation/stock-excess';
 import { splitDeepHoleOccurrences, resolveDeepHoleRules } from './costing/machining/operation/deep-hole-routing';
 import { broachWidthRangeMm, splitKeywayOccurrences } from './costing/machining/operation/keyway-routing';
-import { catalogGapSummary, machiningCatalogCompatibility } from './costing/machining/operation/catalog-compatibility';
+import { catalogGapSummary, machiningCatalogCompatibility, workTheMachineCanMake } from './costing/machining/operation/catalog-compatibility';
 import type { RouteCompatibility } from './costing/plastic-molding/operation/route-compatibility';
 import { splitWireEdmOccurrences } from './costing/machining/operation/wire-edm-routing';
 import { computeInjectionMoldedCostSummary, costMoldOnPresses, moldingInputOn, type MoldingPress } from './costing/plastic-molding/process/cost-injection-molding-engine';
@@ -9227,7 +9227,8 @@ export class BomItemCostingService {
   /**
    * The machines a milled part's routes are priced on at a location, each with what the operation catalog says of it for this part
    * (machiningVerdicts): every mill, and the turning machines the catalog gives every operation the part's features need (they mill
-   * it with live tools). `cannotMake` are the turning machines it rules out: the comparison lists them, and nothing prices them. The
+   * it with live tools). `cannotMake` are the turning machines it rules out: the comparison prices each on what it can make and says
+   * what it leaves out (buildMilledRoutes), for manual routing; the cost summary does not price them, so none is ever quoted. The
    * cost summary and the route comparison price this one set, so the Cost tab can quote any route the comparison can recommend.
    */
   private async milledRouteMachines(fg: any, location: string, accessToken: string, rates: ReadonlyMap<string, MHRRateInput>) {
@@ -9410,10 +9411,25 @@ export class BomItemCostingService {
 
     const threadCount = baseInput.threads.reduce((s, t) => s + t.count, 0);
 
-    const routes: RouteResultDto[] = machines.priced.map(({ cls: mc, compatibility }) => {
+    // A turning machine the catalog rules out is priced too, on what it can make (workTheMachineCanMake): manual routing may choose it
+    // (user decision 2026-12-02), so its row shows a cost instead of a dash. It is never capable, never recommended and never the
+    // automatic choice: the operations it lacks are stated as gaps of the route, and Apply writes each as a No Cost Feature.
+    const priceable = [
+      ...machines.priced.map((m) => ({ ...m, ruledOut: null as RouteCompatibility | null })),
+      ...machines.cannotMake.map((m): { cls: MachineClassId; compatibility: RouteCompatibility | null; ruledOut: RouteCompatibility | null } => ({ cls: m.cls as MachineClassId, compatibility: m.compatibility, ruledOut: m.compatibility })),
+    ];
+    // The catalog a ruled-out machine's operations are read from, under the name the catalog gives the machine (machiningVerdicts).
+    const operationCatalog = machines.cannotMake.length > 0 ? (await this.machiningLookup.getOperationCatalog()) ?? [] : [];
+    const catalogProcess = (cls: string) => loadMachiningCalculatorSpec().stations[cls] ?? this.humanizeMachineClass(cls);
+    const routes: RouteResultDto[] = priceable.map(({ cls: mc, compatibility, ruledOut }) => {
       const routeRate = primaryRateByClass.get(mc)!;
+      const makeable = ruledOut ? workTheMachineCanMake(ruledOut, operationCatalog, catalogProcess(mc), baseInput.featureOps, baseInput.threads) : null;
       const engineCost = computeMillingCostSummary(
-        { ...baseInput, ...stock.input('saw'), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate) },
+        {
+          ...baseInput,
+          ...(makeable ? { threads: makeable.threads, ...(makeable.operations ? { featureOps: makeable.operations } : {}) } : {}),
+          ...stock.input('saw'), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate),
+        },
         mc,
       );
       const cost = stock.apply(engineCost, 'saw');
@@ -9423,7 +9439,12 @@ export class BomItemCostingService {
         routeCandidate?.capability, routeCandidate?.capabilitySource,
       );
       const meetsClass = meetsRequiredMilledClass(mc, requiredClass);
-      const capabilityWarnings = [...envelope.machineCapabilityWarnings];
+      // The first warning is the reason shown on the route's row: for a machine the catalog rules out, each operation it lacks.
+      const alsoLeftOut = makeable?.leftOut.length ? ` Also not costed, as the catalog gives it no such operation: ${makeable.leftOut.join(', ')}.` : '';
+      const capabilityWarnings = [
+        ...(ruledOut ? [`${catalogGapSummary(this.humanizeMachineClass(mc), BomItemCostingService.catalogFeatures(fg), ruledOut.incompatibilities)}${alsoLeftOut}`] : []),
+        ...envelope.machineCapabilityWarnings,
+      ];
       if (!meetsClass && requiredClass) {
         capabilityWarnings.push(
           `Features need a ${requiredClass.replace(/_/g, ' ')} or higher: ${axisRequirement.reason}`,
@@ -9432,23 +9453,29 @@ export class BomItemCostingService {
       if (!requiredClass) capabilityWarnings.push(axisRequirement.reason);
       // A class with no machine rate on file is priced at 0 per hour: never a route the part can be quoted on (hasMachineRate).
       if (!hasMachineRate(routeRate)) capabilityWarnings.push(`HR Rates has no ${this.humanizeMachineClass(mc)} machine with a rate for ${location}.`);
-      const overallCapable = envelope.overallCapable && meetsClass && hasMachineRate(routeRate);
+      const overallCapable = envelope.overallCapable && meetsClass && hasMachineRate(routeRate) && !ruledOut;
       // Judged on the same facts as the Cost tab's candidate on this machine (machiningRouteStanding).
       const standing = machiningRouteStanding(mc, cost, overallCapable, compatibility);
+      // What a ruled-out machine leaves unmade is a gap of its route, one per operation it lacks: the route is never read as fully
+      // costed, and with no capable route Apply still takes one that prices the whole part before it (selectAppliableRoute).
+      const unmadeGaps = [
+        ...(ruledOut?.incompatibilities ?? []).map((i) => `${i.count} x ${i.featureType} not costed: ${i.reason}`),
+        ...(makeable?.leftOut ?? []).map((what) => `${what} not costed: ${this.humanizeMachineClass(mc)} has no such operation in the machining catalog`),
+      ].map((reason) => ({ process: this.humanizeMachineClass(mc), machineClass: mc, reason }));
       const routeSetups = cost.setupCount ?? 1;
       return {
         routeId: mc as unknown as RouteId,
         routeLabel: this.humanizeMachineClass(mc),
         processFamily: 'cutting',
         toolingVolumeNote: null,
-        autoRoutable: true, // cutting-family route: always eligible, as before
+        autoRoutable: !ruledOut, // a machine the catalog rules out is the engineer's choice only
         processLines: cost.processLines,
         materialCost: cost.materialCost,
         abrasiveCost: 0,
         totalProcessCost: cost.totalProcessCost,
         isFeasible: standing.isFeasible,
-        dataComplete: standing.dataComplete,
-        dataGaps: standing.dataGaps,
+        dataComplete: standing.dataComplete && unmadeGaps.length === 0,
+        dataGaps: [...standing.dataGaps, ...unmadeGaps],
         totalCost: cost.totalCost,
         cycleTimes: {
           cuttingMin:    cost.cycleTimes.laserMin,
@@ -9459,10 +9486,10 @@ export class BomItemCostingService {
         },
         badges: { lowestCost: false, fastest: false, bestQuality: false },
         capability: {
-          cuttingCapable:    envelope.overallCapable,
+          cuttingCapable:    envelope.overallCapable && !ruledOut,
           pressBrakeCapable: true,
           overallCapable,
-          confidence:        overallCapable ? 'high' : 'low',
+          confidence:        overallCapable || ruledOut ? 'high' : 'low',
           estimatedTonnage:  null,
           reasonCodes:       [],
           warnings:          capabilityWarnings,
@@ -9485,10 +9512,6 @@ export class BomItemCostingService {
         compatibility,
       };
     });
-    // Listed, never costed: the machine cannot make the part, and the reason is each operation it lacks.
-    for (const { cls, compatibility } of machines.cannotMake) {
-      routes.push(this.listedMachiningRoute(cls, compatibility!, primaryRateByClass.get(cls)!.source, BomItemCostingService.catalogFeatures(fg)));
-    }
     routes.push(...await this.routerRoutes(fg, location, accessToken, routes[0]?.ratesSource ?? RATES_SOURCE_LABEL));
 
     // Badges — only among capable routes. Lowest cost names the route the comparison recommends (badgeLowestCost), which is the
