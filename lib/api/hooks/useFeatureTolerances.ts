@@ -125,6 +125,13 @@ export function useSetTolerancePolicy(itemId: string) {
 
 export interface MachiningCandidate { operation: string; capabilityProcess: string; detail: string[] }
 
+/**
+ * What a process holds in one category on a feature of a given size (backend process-capability.ts): its finest and its coarsest value, in the category's own
+ * unit (+/- mm for a size tolerance, the zone width in mm for a geometric one, um for roughness, degrees for a bend angle). `grade`: the ISO 286 grades behind
+ * the values, when the capability is a grade.
+ */
+export interface HeldTolerance { category: GtolCategory; best: number; worst: number; unit: 'mm' | 'um' | 'deg'; grade: { best: number; worst: number } | null }
+
 export interface FeatureMachiningNeed {
   featureKey: string | null;
   label: string;
@@ -140,6 +147,12 @@ export interface FeatureMachiningNeed {
   /** Finishing operations that hold every requirement. */
   candidates: MachiningCandidate[];
   rejected: Array<{ operation: string; reason: string }>;
+  /**
+   * What a tolerance left on Auto amounts to: the process that makes the feature (the operation that forms it where the primary process cannot, else the
+   * process it is judged as made by), and what that process holds in every category the capability table has a row for. A requirement no finer than `best`
+   * needs no other operation. Absent from an older backend.
+   */
+  assumed?: { process: string | null; holds: HeldTolerance[] };
 }
 
 export interface MachiningNeedView {
