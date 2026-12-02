@@ -626,9 +626,9 @@ describe("what the person picked from their own work", () => {
   });
 
   it("goes with a question asked in Ask", async () => {
-    const ask = vi.fn((question: string, _drawing?: File, chosen?: readonly { id: string; name: string }[]) => Promise.resolve({ answer: `${chosen?.length ?? 0} picked: ${question}`, lookups: ["Your work: BOM Liner Archive, 15 records"] }));
-    await askQuestion("How does this compare with the liner?", undefined, ask, undefined, picks);
-    expect(ask).toHaveBeenCalledWith("How does this compare with the liner?", undefined, picks);
+    const ask = vi.fn((question: string, _files?: readonly File[], chosen?: readonly { id: string; name: string }[]) => Promise.resolve({ answer: `${chosen?.length ?? 0} picked: ${question}`, lookups: ["Your work: BOM Liner Archive, 15 records"] }));
+    await askQuestion("How does this compare with the liner?", [], ask, undefined, picks);
+    expect(ask).toHaveBeenCalledWith("How does this compare with the liner?", [], picks);
     expect(thread().find(e => e.kind === "user")).toMatchObject({ picked: picks, via: "ask" });
   });
 });

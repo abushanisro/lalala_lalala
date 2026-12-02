@@ -44,7 +44,7 @@ export interface DrawingReadingResult { fileName: string; model: string; reading
  * One answer to a question asked on the New page (backend intake-answers.service.ts). `lookups` is what was looked up in the
  * organization's Master Data to answer, one line each. A figure in the answer is one a lookup returned; it never works out a part's cost.
  */
-export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[] }
+export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[]; notRead?: string[] }
 
 /** A choice the model picked from a list it was given, and why (backend intake-pick.ts). Always one of the choices sent. */
 export interface IntakePick { choice: string; why: string }
@@ -73,14 +73,14 @@ export const drawingReadingsApi = {
     if (note?.trim()) form.append("note", note.trim());
     return spendingAi(apiClient.uploadFiles<DrawingReadingResult>("/drawing-readings", form, { timeout: 240_000, headers: aiSubjectHeaders() }));   // a dense drawing takes the reader up to three minutes
   },
-  /** POST /intake-answers: one question, about the attached drawing or picture when there is one. Spends the caller's AI budget. */
-  ask: (question: string, file?: File, picked: readonly { id: string; name: string }[] = []) => {
+  /** POST /intake-answers: one question, about what is attached: drawings, pictures, STEP files or a zip of them. Spends the caller's AI budget. */
+  ask: (question: string, files: readonly File[] = [], picked: readonly { id: string; name: string }[] = []) => {
     const form = new FormData();
     form.append("question", question);
-    if (file) form.append("file", file);
+    for (const file of files) form.append("file", file);
     // BOMs and parts of the person's own work to compare with: the answer reads them as the person (read_your_work).
     if (picked.length > 0) form.append("picked", JSON.stringify(picked));
-    return spendingAi(apiClient.uploadFiles<IntakeAnswer>("/intake-answers", form, { timeout: 150_000, headers: aiSubjectHeaders() }));
+    return spendingAi(apiClient.uploadFiles<IntakeAnswer>("/intake-answers", form, { timeout: 400_000, headers: aiSubjectHeaders() }));   // a zip is unpacked and its STEP files measured before the model answers
   },
   /**
    * POST /intake-picks: up to three likely materials, or the answer the person's words mean (a few when they could mean several); none
