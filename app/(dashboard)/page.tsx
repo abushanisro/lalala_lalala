@@ -18,6 +18,7 @@ import {
   PiggyBank,
   FolderKanban,
   Users,
+  Factory,
 } from '@/components/ui/icons';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -27,6 +28,8 @@ import { useCostAnalytics } from '@/lib/api/hooks/useCostAnalytics';
 import { formatProjectMoney, projectCostCurrency, projectSavings, summarizeProjectCosts } from '@/lib/costing/project-costs';
 import { money, percent } from '@/lib/dashboard/cost-analytics';
 import { projectCosts } from '@/lib/dashboard/project-costs';
+import { offeredModules, resourceReadiness } from '@/lib/dashboard/resource-readiness';
+import { isModuleEnabled } from '@/lib/features/modules';
 
 // Lazy load heavy chart components
 const CostChart = dynamic(() => import('@/components/features/dashboard/charts').then(mod => ({ default: mod.CostChart })), {
@@ -157,7 +160,9 @@ const STATUS_LABELS: Record<string, string> = {
 export default function DashboardPage() {
   const router = useRouter();
   const { data: projectsData } = useProjects({ limit: 100 });
-  const { data: vendorsData } = useVendors();
+  // No vendor call where the vendors module is switched off: its API answers 404 there.
+  const vendorsOffered = isModuleEnabled('vendors');
+  const { data: vendorsData } = useVendors(undefined, { enabled: vendorsOffered });
   const { data: rawMaterialsData } = useRawMaterials();
   // Only whether any machine is on file: one row and the total, not the rows.
   const { data: mhrData } = useMHRRecords({ limit: 1 });
@@ -171,7 +176,7 @@ export default function DashboardPage() {
   const rawMaterials = rawMaterialsData?.items || [];
   const mhrCount = mhrData?.total ?? 0;
 
-  const manufacturingModules = getManufacturingModules(projects);
+  const manufacturingModules = offeredModules(getManufacturingModules(projects));
 
   // Status distribution (non-zero statuses only)
   const statusDistribution = Object.keys(STATUS_LABELS)
@@ -208,12 +213,7 @@ export default function DashboardPage() {
     ? Math.min(100, (itemsWithCost / itemsForCoverage) * 100) * 0.4
     : 0;
 
-  const resourceScore = Math.min(30,
-    (vendors.length > 0 ? 8 : 0) +
-    (rawMaterials.length > 0 ? 8 : 0) +
-    (mhrCount > 0 ? 7 : 0) +
-    (lhrCount > 0 ? 7 : 0)
-  );
+  const resourceScore = resourceReadiness({ vendors: vendors.length, rawMaterials: rawMaterials.length, machines: mhrCount, labourRates: lhrCount });
 
   const maturityWeightMap: Record<string, number> = {
     draft: 0.1, active: 0.6, completed: 1.0, on_hold: 0.3, cancelled: 0.0,
@@ -335,27 +335,48 @@ export default function DashboardPage() {
             </div>
         </div>
 
-        <div className="p-6">
+        {vendorsOffered ? (
+          <div className="p-6">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-muted-foreground">Total Vendors</p>
+                <Users className="h-4 w-4 text-muted-foreground" />
+              </div>
+              <p className="mt-3 text-3xl font-semibold tabular-nums tracking-tight text-primary">{vendorsData?.total || vendors.length}</p>
+              <div className="mt-4 space-y-2 text-sm">
+                <p className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Active</span>
+                  <span className="font-medium tabular-nums text-primary">{vendorsData?.total || vendors.filter(v => v.status === 'active').length}</span>
+                </p>
+                <p className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Pending</span>
+                  <span className="font-medium tabular-nums text-primary">{vendors.filter(v => v.status === 'pending').length}</span>
+                </p>
+                <p className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Inactive</span>
+                  <span className="font-medium tabular-nums text-primary">{vendors.filter(v => v.status === 'inactive').length}</span>
+                </p>
+              </div>
+          </div>
+        ) : (
+          // Where the vendors module is switched off: the master data on file, which is what this deployment costs from.
+          <div className="p-6">
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-muted-foreground">Total Vendors</p>
-              <Users className="h-4 w-4 text-muted-foreground" />
+              <p className="text-sm font-medium text-muted-foreground">Machines on file</p>
+              <Factory className="h-4 w-4 text-muted-foreground" />
             </div>
-            <p className="mt-3 text-3xl font-semibold tabular-nums tracking-tight text-primary">{vendorsData?.total || vendors.length}</p>
+            <p className="mt-3 text-3xl font-semibold tabular-nums tracking-tight text-primary">{mhrCount}</p>
             <div className="mt-4 space-y-2 text-sm">
               <p className="flex items-center justify-between">
-                <span className="text-muted-foreground">Active</span>
-                <span className="font-medium tabular-nums text-primary">{vendorsData?.total || vendors.filter(v => v.status === 'active').length}</span>
+                <span className="text-muted-foreground">Labour rates</span>
+                <span className="font-medium tabular-nums text-primary">{lhrCount}</span>
               </p>
               <p className="flex items-center justify-between">
-                <span className="text-muted-foreground">Pending</span>
-                <span className="font-medium tabular-nums text-primary">{vendors.filter(v => v.status === 'pending').length}</span>
-              </p>
-              <p className="flex items-center justify-between">
-                <span className="text-muted-foreground">Inactive</span>
-                <span className="font-medium tabular-nums text-primary">{vendors.filter(v => v.status === 'inactive').length}</span>
+                <span className="text-muted-foreground">Raw materials</span>
+                <span className="font-medium tabular-nums text-primary">{rawMaterialsData?.total ?? rawMaterials.length}</span>
               </p>
             </div>
-        </div>
+          </div>
+        )}
 
         <div className="p-6">
             <div className="flex items-center justify-between">
