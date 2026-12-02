@@ -363,8 +363,11 @@ CREATE TABLE public.vendors (
   vendor_type text, user_id uuid, created_at timestamp with time zone, updated_at timestamp with time zone, company_email text, is_active boolean,
   overall_rating numeric(3,2), linkedin_url text
 );
--- the process cost table as the real database has it (migration 034 on): migration 970 adds columns to it and redefines the function that fills it
-CREATE TABLE public.process_cost_records (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bom_item_id uuid, is_active boolean DEFAULT true, cycle_time numeric(12,2));
+-- the process cost table as the real database has it (migration 034 on): migration 970 adds columns to it and redefines the function that fills it;
+-- its setup time source with the check migration 807 left on it (migrations 718 and 807): migration 1190 extends that check
+CREATE TABLE public.process_cost_records (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bom_item_id uuid, is_active boolean DEFAULT true, cycle_time numeric(12,2),
+  setup_time_source text CONSTRAINT ck_pcr_setup_time_source_known
+    CHECK (setup_time_source IS NULL OR setup_time_source IN ('calculator', 'machine', 'operation_lookup', 'none', 'class_default')));
 INSERT INTO public.projects (user_id, name) VALUES ('11111111-1111-4111-8111-111111111111','Alice project');
 ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
 CREATE POLICY own ON public.projects FOR SELECT TO authenticated USING (user_id = auth.uid());
