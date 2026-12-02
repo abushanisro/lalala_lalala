@@ -201,7 +201,14 @@ export interface MachiningCostInput {
    * the reference adjustment factor and repetitions, and the number of setups the part's tool axes need (null = not
    * derived, costed as one setup). Unset = the caller does not price it (no line).
    */
-  partSetup?: { loadTable: any[] | null; adjustmentFactor: number | null; repetitions: number | null; setups: number | null } | null;
+  partSetup?: {
+    loadTable: any[] | null; adjustmentFactor: number | null; repetitions: number | null; setups: number | null;
+    /**
+     * The machining centre's own times for each setup of each part, seconds (variables clampingTime, unclampingTime,
+     * workHolderBlowDownTime): clamping the part, unclamping it, and blowing the chips off the workholder. Null when not staged.
+     */
+    clampingSec?: number | null; unclampingSec?: number | null; blowDownSec?: number | null;
+  } | null;
   /** The material's milling removal rate (tblMillingRemovalRate, mm^3/min); null or unset = not on file. */
   millingRemovalRateMm3PerMin?: number | null;
   /**
@@ -1289,6 +1296,10 @@ function computePartSetupLine(
   }
   if (ps.adjustmentFactor != null) seeds['Adjustment Factor'] = variableSeed(ps.adjustmentFactor, 'partSetupTimeAdjustmentFactor');
   if (ps.repetitions != null) seeds['Repetitions'] = variableSeed(ps.repetitions, 'repetitionsOfIndividualPartSetup');
+  // Each setup clamps the part, unclamps it and leaves chips on the workholder: the machining centre's own times for the three.
+  if (ps.clampingSec != null) seeds['Clamping Time'] = variableSeed(ps.clampingSec, 'clampingTime');
+  if (ps.unclampingSec != null) seeds['Unclamping Time'] = variableSeed(ps.unclampingSec, 'unclampingTime');
+  if (ps.blowDownSec != null) seeds['Blow-down Time'] = variableSeed(ps.blowDownSec, 'workHolderBlowDownTime');
   const run = runMachiningCalculator(input.machiningCalculators, 'Part Setup', seeds);
   const extraMissing = row ? [] : [`a componentLoadTime row for a ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm part`];
   // On the part's own machine: no second setup, and the line is named for the operation, not the station.
@@ -1549,6 +1560,21 @@ function workholdingOf(
   return { machiningWorkholding: selection, ...(items.length > 0 ? { machiningTooling: items } : {}) };
 }
 
+/** A machine's batch setup, with the workholder whose install time it is when that is the longer of the two. */
+type HeldSetupResolution = SetupTimeResolution & { workholder?: { name: string; table: string | null; machineSetupMin: number } };
+
+/**
+ * A batch's setup on a machine, given the workholder of its first setup: the larger of the machine's own setup time and the holder's
+ * install-and-remove time. Fitting the first holder is part of setting the machine up, so the two are not added; a holder that takes
+ * longer to fit than the machine's setup allows (a 4-jaw chuck's 20 min on a lathe that sets up in 15) is the setup.
+ */
+function setupWithWorkholder(resolution: SetupTimeResolution, held: WorkholdingSelection | undefined): HeldSetupResolution {
+  const first = held?.setups.find((s) => s.setup === 1);
+  // A machine with no setup time on file keeps its named gap: the holder's time does not stand in for the machine's.
+  if (resolution.source === 'none' || first?.workholder == null || first.installMin == null || !(first.installMin > resolution.setupMin)) return resolution;
+  return { ...resolution, setupMin: first.installMin, source: 'workholder', workholder: { name: first.workholder, table: first.installTable, machineSetupMin: resolution.setupMin } };
+}
+
 /**
  * The machine a tapping line's worn taps are replaced on. Tapping on the route's own machine is priced at that machine's rate
  * (inheritCncTappingRate), and the tap is replaced there: its record and its time to replace a worn tool are that machine's.
@@ -1695,18 +1721,32 @@ export const BATCH_SIZE_REF: SourceRef = { kind: 'costingInput', field: 'batchSi
  * its setup_time_hr (a machine with none on file shows it blank: the setup is not costed), the batch the part's costing inputs.
  */
 function setupTraceSteps(
-  resolution: SetupTimeResolution,
+  resolution: HeldSetupResolution,
   machine: MHRRateInput,
   batchSize: number,
   location?: string | null,
 ): CalculationTraceStep[] {
   const machineName = machine.machineName;
+  const batch = Math.max(batchSize, 1);
+  // The first workholder takes longer to install than the machine takes to set up: the batch's setup is the holder's install time.
+  if (resolution.source === 'workholder' && resolution.workholder) {
+    const h = resolution.workholder;
+    const table = h.table ?? 'the workholder install table';
+    return [
+      {
+        ...traceInput('Setup time', resolution.setupMin, 'min',
+          `Workholder: ${h.name} install-and-remove time (${table}), longer than the ${r2(h.machineSetupMin)} min setup of ${machineName ?? 'the machine'}`),
+        ...(h.table ? { ref: { kind: 'lookup' as const, domain: MACHINING_REFERENCE_DOMAIN, table: h.table, column: 'Install And Remove Time (min)', row: { Name: h.name } } } : {}),
+      },
+      { ...traceInput('Batch size', batch, null, 'BOM: batch size'), ref: BATCH_SIZE_REF },
+      traceCalc('Setup per part', resolution.setupMin / batch, 'min', 'Setup time / Batch size'),
+    ];
+  }
   const source =
     resolution.source === 'machine' ? `Machine: ${machineName ?? 'selected machine'} setup_time_hr (mhr_records)`
     : resolution.source === 'calculator' ? 'Calculator: setup modelled for this part'
     : resolution.source === 'operation_lookup' ? 'Lookup: per-operation setup time'
     : 'Assumption: class default setup (no setup time on the machine record)';
-  const batch = Math.max(batchSize, 1);
   const machineId = machineRecordId(machine);
   const setupRef: SourceRef = machineId
     ? { kind: 'machine', machineId, machineName: machineName ?? '', machineClass: machine.machineClass, location: location ?? null, column: 'setup_time_hr' }
@@ -2225,11 +2265,13 @@ export function computeMillingCostSummary(
   // resolveSetupMinutes() (no per-operation machining_reference_data table
   // analogous to Sheet Metal's sm_lookup_op_setup_time exists yet).
   const setupCount = SETUP_COUNT[machineClass];
-  const setupResolution = resolveSetupMinutes({
+  // The workholder of each setup, chosen first: the batch's setup is the larger of the machine's own and the first holder's install.
+  const held = workholdingOf(input, machineClass, mhrRate, input.partSetup?.setups ?? setupCount, null);
+  const setupResolution = setupWithWorkholder(resolveSetupMinutes({
     process: realProcessName(machineClass),
     machineSetupTimeHr: mhrRate.setupTimeHr,
     machineName: mhrRate.machineName,
-  });
+  }), held.machiningWorkholding);
   if (setupResolution.warning) warnings.push(setupResolution.warning);
   const setupMin = setupResolution.setupMin / Math.max(batchSize, 1);
   const setupCostVal = (setupMin / 60) * mhrRate.rate;
@@ -2597,7 +2639,7 @@ export function computeMillingCostSummary(
     ratesSource: RATES_SOURCE_LABEL,
     sustainability,
     setupCount,
-    ...workholdingOf(input, machineClass, input.mhrRate, input.partSetup?.setups ?? setupCount, null),
+    ...held,
     materialRemoval: {
       billetWeightKg,
       finishedWeightKg: r3(finishedWeightKg),
@@ -2667,11 +2709,14 @@ export function computeTurningCostSummary(
   // Real per-machine mhr_records.setup_time_hr, else not costed — see
   // resolveSetupMinutes().
   const setupCount = SETUP_COUNT[machineClass];
-  const setupResolution = resolveSetupMinutes({
+  // The workholder of each setup, chosen first: the batch's setup is the larger of the machine's own and the first holder's install,
+  // and a second chucking is timed with the holder chosen for it.
+  const held = workholdingOf(input, machineClass, mhrRate, setupCount, input.turnedGeometry ? { diameterMm: input.turnedGeometry.diameterMm, lengthMm: input.turnedGeometry.lengthMm } : null);
+  const setupResolution = setupWithWorkholder(resolveSetupMinutes({
     process: realProcessName(machineClass),
     machineSetupTimeHr: mhrRate.setupTimeHr,
     machineName: mhrRate.machineName,
-  });
+  }), held.machiningWorkholding);
   if (setupResolution.warning) warnings.push(setupResolution.warning);
   const setupMin = setupResolution.setupMin / Math.max(batchSize, 1);
   const setupCostVal = (setupMin / 60) * mhrRate.rate;
@@ -3046,7 +3091,7 @@ export function computeTurningCostSummary(
   if (SETUP_COUNT[machineClass] > 1) {
     const seeds: Record<string, CalcSeed> = {
       'Batch Size': { value: Math.max(batchSize, 1), source: 'BOM: batch size', ref: BATCH_SIZE_REF },
-      ...rechuckLookupSeeds({ matClass, workholderTable: input.workholderTable }).seeds,
+      ...rechuckLookupSeeds({ matClass, workholderTable: input.workholderTable }, held.machiningWorkholding?.setups.find((u) => u.setup === 2)).seeds,
     };
     const run = runMachiningCalculator(input.machiningCalculators, 'Secondary Setup (Rechuck)', seeds);
     const rechuckMin = (run.sec ?? 0) / 60;
@@ -3303,7 +3348,7 @@ export function computeTurningCostSummary(
     ratesSource: RATES_SOURCE_LABEL,
     sustainability,
     setupCount,
-    ...workholdingOf(input, machineClass, input.mhrRate, setupCount, input.turnedGeometry ? { diameterMm: input.turnedGeometry.diameterMm, lengthMm: input.turnedGeometry.lengthMm } : null),
+    ...held,
     materialRemoval: {
       billetWeightKg: barWeightKg,
       finishedWeightKg: r3(finishedWeightKg),

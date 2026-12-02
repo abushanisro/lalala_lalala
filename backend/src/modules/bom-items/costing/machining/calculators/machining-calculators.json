@@ -8948,6 +8948,82 @@
           "unit": "s",
           "formula": "({Load Time} + {Unload Time} + ({Setups} - 1) * {Reorientation Time}) * {Adjustment Factor} * {Repetitions}"
         }
+      ],
+      "supersededBy": 1189
+    },
+    {
+      "name": "Machining - Part Setup",
+      "operation": "Part Setup",
+      "machineClasses": "lathes+mills",
+      "migration": 1189,
+      "description": "Loading and unloading each part on the machine, clamping and unclamping it and blowing the chips off the workholder in each setup, and turning it over between setups: the reference times for a part of this weight and size (componentLoadTime, variables partSetupTimeMethod weightAndSizeBased) and the machining centre's own clamping, unclamping and blow-down times (variables clampingTime, unclampingTime, workHolderBlowDownTime, seconds), adjusted by the reference factor and repetitions.",
+      "fields": [
+        {
+          "name": "Load Time",
+          "unit": "s",
+          "source": "lookup",
+          "table": "componentLoadTime",
+          "column": "load_time_s"
+        },
+        {
+          "name": "Unload Time",
+          "unit": "s",
+          "source": "lookup",
+          "table": "componentLoadTime",
+          "column": "unload_time_s"
+        },
+        {
+          "name": "Reorientation Time",
+          "unit": "s",
+          "source": "lookup",
+          "table": "componentLoadTime",
+          "column": "reorientation_time_s"
+        },
+        {
+          "name": "Setups",
+          "unit": null,
+          "source": "engine"
+        },
+        {
+          "name": "Clamping Time",
+          "unit": "s",
+          "source": "lookup",
+          "table": "variables",
+          "column": "clampingTime"
+        },
+        {
+          "name": "Unclamping Time",
+          "unit": "s",
+          "source": "lookup",
+          "table": "variables",
+          "column": "unclampingTime"
+        },
+        {
+          "name": "Blow-down Time",
+          "unit": "s",
+          "source": "lookup",
+          "table": "variables",
+          "column": "workHolderBlowDownTime"
+        },
+        {
+          "name": "Adjustment Factor",
+          "unit": null,
+          "source": "lookup",
+          "table": "variables",
+          "column": "partSetupTimeAdjustmentFactor"
+        },
+        {
+          "name": "Repetitions",
+          "unit": null,
+          "source": "lookup",
+          "table": "variables",
+          "column": "repetitionsOfIndividualPartSetup"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "({Load Time} + {Unload Time} + ({Setups} - 1) * {Reorientation Time} + {Setups} * ({Clamping Time} + {Unclamping Time} + {Blow-down Time})) * {Adjustment Factor} * {Repetitions}"
+        }
       ]
     },
     {
