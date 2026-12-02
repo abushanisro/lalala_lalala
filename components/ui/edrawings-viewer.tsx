@@ -2545,7 +2545,6 @@ function STLModel({
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geometry.attributes.color!.needsUpdate = true;
     if (materialRef.current) materialRef.current.needsUpdate = true;
-    console.log('[STLModel] heatmap applied: triCount=', riskValues.length, 'materialNeedsUpdate set');
   }, [heatmapSources, heatmapNormalization, geometry, heatmapRiskValuesRef]);
 
   // ─── Measurements ────────────────────────────────────────────────────────
@@ -2793,7 +2792,6 @@ function STLModel({
                   receiveShadow
                   onClick={(e) => {
                     e.stopPropagation();
-                    console.log('Part selected:', part.id);
                   }}
                   onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
                   onPointerOut={(e) => { e.stopPropagation(); document.body.style.cursor = 'default'; }}

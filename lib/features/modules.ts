@@ -48,3 +48,16 @@ export function disabledModuleOfPath(pathname: string, off: ReadonlySet<Optional
   const owner = segment ? BY_SEGMENT[segment] : undefined
   return owner && off.has(owner) ? owner : null
 }
+
+/**
+ * The process groups Master Data shows (NEXT_PUBLIC_PROCESS_GROUPS, comma separated, e.g. "Machining,Forging"). Unset = every group.
+ * A display scope for a customer who uses only some families, not a security boundary: the reference data is the same for everyone.
+ */
+export const SCOPED_PROCESS_GROUPS: readonly string[] = (process.env.NEXT_PUBLIC_PROCESS_GROUPS ?? '')
+  .split(',')
+  .map((g) => g.trim())
+  .filter(Boolean)
+
+export function isProcessGroupInScope(group: string | null | undefined, scope: readonly string[] = SCOPED_PROCESS_GROUPS): boolean {
+  return scope.length === 0 || (group != null && scope.includes(group))
+}

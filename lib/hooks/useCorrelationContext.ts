@@ -110,18 +110,7 @@ export function useOperationTracing() {
     const startTime = performance.now();
 
     try {
-      const result = await operation();
-      const duration = performance.now() - startTime;
-
-      // Log successful operation with correlation context
-      console.log(`[TRACE] ${operationName}`, {
-        ...context && correlationManager.getLogMetadata(),
-        duration: `${duration.toFixed(2)}ms`,
-        success: true,
-        ...metadata
-      });
-
-      return result;
+      return await operation();
     } catch (error) {
       const duration = performance.now() - startTime;
 

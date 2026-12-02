@@ -70,10 +70,9 @@ export default function RFQPage() {
   const avgResponseTime = calculateAvgResponseTime();
 
   // File download function - industry standard approach  
-  const handleFileDownload = async (bomItemId: string, fileType: '2d' | '3d', fileName: string, partNumber?: string) => {
+  const handleFileDownload = async (bomItemId: string, fileType: '2d' | '3d', fileName: string, _partNumber?: string) => {
     try {
       const apiUrl = `${apiConfig.endpoints.api.v1}/bom-items/${bomItemId}/file-url/${fileType}`;
-      console.log('Attempting download:', { bomItemId, fileType, fileName, partNumber, apiUrl });
       
       // The API checks access and returns a short-lived signed link.
       const response = await fetch(apiUrl, {
@@ -82,7 +81,6 @@ export default function RFQPage() {
       
       if (response.ok) {
         const responseData = await response.json();
-        console.log('API Response:', responseData);
         
         // Try different possible response structures
         const url = responseData.url || 
@@ -94,8 +92,6 @@ export default function RFQPage() {
                     responseData.data?.signedUrl;
         
         if (url) {
-          console.log('✅ Download URL found:', url);
-          console.log('🔥 Starting download with filename:', fileName);
           
           // Create temporary link for download
           const link = document.createElement('a');
@@ -109,7 +105,6 @@ export default function RFQPage() {
           link.click();
           document.body.removeChild(link);
           
-          console.log('✅ Download initiated successfully');
           return; // Exit function after successful download
         } else {
           console.error('❌ No download URL found in API response');

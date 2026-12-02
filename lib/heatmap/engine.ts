@@ -38,21 +38,6 @@ export function computeHeatmap(input: HeatmapEngineInput): HeatmapEngineOutput {
     }
   }
 
-  // DEBUG: log coordinate space diagnostics
-  console.log('[HeatmapEngine] triCount:', triCount, '| sources:', sources.length, '| maxRawRisk:', maxRawRisk);
-  if (pruned.length > 0 && triCount > 0) {
-    const s = pruned[0]!;
-    const cx0 = (positions[0]! + positions[3]! + positions[6]!) / 3;
-    const cy0 = (positions[1]! + positions[4]! + positions[7]!) / 3;
-    const cz0 = (positions[2]! + positions[5]! + positions[8]!) / 3;
-    const dx = cx0 - s.centroid[0], dy = cy0 - s.centroid[1], dz = cz0 - s.centroid[2];
-    console.log('[HeatmapEngine] tri[0] centroid:', cx0.toFixed(4), cy0.toFixed(4), cz0.toFixed(4),
-      '| src[0] centroid:', s.centroid,
-      '| dist:', Math.sqrt(dx*dx + dy*dy + dz*dz).toFixed(4),
-      '| src[0] maxD (3.5σ):', Math.sqrt(s.maxD2).toFixed(4),
-      '| sigma:', s.sigma);
-  }
-
   const scale = normalization === 'relative' && maxRawRisk > 0 ? 1 / maxRawRisk : 1;
 
   let cCritical = 0, cHigh = 0, cMedium = 0;

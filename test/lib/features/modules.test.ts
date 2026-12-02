@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { disabledModuleOfPath, isModuleEnabled, parseDisabledModules } from '@/lib/features/modules'
+import { disabledModuleOfPath, isModuleEnabled, isProcessGroupInScope, parseDisabledModules } from '@/lib/features/modules'
 
 describe('optional modules', () => {
   const off = parseDisabledModules('vave, vendors, quality-control, supplier-nomination')
@@ -26,5 +26,18 @@ describe('optional modules', () => {
     expect(disabledModuleOfPath('/vave', new Set())).toBeNull()
     expect(isModuleEnabled('vave', off)).toBe(false)
     expect(isModuleEnabled('benchmarks', off)).toBe(true)
+  })
+})
+
+describe('process group scope', () => {
+  it('shows every group when no scope is set', () => {
+    expect(isProcessGroupInScope('Sheet Metal', [])).toBe(true)
+  })
+
+  it('shows only the scoped groups', () => {
+    expect(isProcessGroupInScope('Machining', ['Machining', 'Forging'])).toBe(true)
+    expect(isProcessGroupInScope('Forging', ['Machining', 'Forging'])).toBe(true)
+    expect(isProcessGroupInScope('Sheet Metal', ['Machining', 'Forging'])).toBe(false)
+    expect(isProcessGroupInScope(undefined, ['Machining'])).toBe(false)
   })
 })

@@ -130,7 +130,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
 
         // Check if entries is an array before mapping
         if (Array.isArray(entries)) {
-          console.log('Sample entry structure:', entries[0]);
           setEntries(entries.map(entry => ({
             id: entry.id,
             date: entry.entry_date || entry.date || '',
@@ -236,7 +235,6 @@ export const ProductionEntry = ({ lotId = '' }: ProductionEntryProps) => {
         issuesEncountered: formData.qualityIssues || ''
       };
 
-      console.log('Sending production entry data:', entryData);
 
       await productionEntriesApi.createEntry(entryData as any);
 

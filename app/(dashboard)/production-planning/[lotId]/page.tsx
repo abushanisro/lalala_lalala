@@ -166,13 +166,6 @@ const LotDetailPage = ({ params }: LotDetailPageProps) => {
         // Calculate progress percentage based on total tasks (processes + subtasks)
         const progress = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
         
-        console.log('Progress Calculation:', {
-          processCount,
-          completedProcesses,
-          totalTasks,
-          completedTasks,
-          progress: `${progress}%`
-        });
         
         // Calculate total estimated hours from all processes and subtasks
         const totalEstimatedHours = processesResponse.reduce((total: number, process: any) => {
