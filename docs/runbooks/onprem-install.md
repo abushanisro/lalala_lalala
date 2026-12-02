@@ -1,6 +1,6 @@
 # Install on a customer's own server
 
-For a customer who uses only part of eMithran (for example: New, Dashboard, Projects, BOM, and Master Data for two process families). The stack is production's (`docker-compose.prod.yml` + `docker-compose.data.yml`) with `docker-compose.onprem.yml` on top:
+For a customer who uses only part of eMithran (for example: New, Dashboard, Projects, BOM and Master Data). The stack is production's (`docker-compose.prod.yml` + `docker-compose.data.yml`) with `docker-compose.onprem.yml` on top:
 no Cloudflare tunnel, one TLS reverse proxy (Caddy) in front of the app and of the file store.
 
 ## What the customer provides
@@ -41,7 +41,7 @@ step 5 with `--build`.
 ## Check it (before handing over)
 - `scripts/smoke.sh https://<SITE_ADDRESS>`: health, login redirect, home page, security headers, auth wall.
 - Signed in: only New, Dashboard, Projects and Master Data (Raw Materials, HR Rates, Process) show. `/vave`, `/vendors`, `/benchmarks` give 404, and so do their API routes.
-- HR Rates and Process list only the Machining and Forging groups.
+- HR Rates and Process list every process group, and a part of any process is costed (the template sets no `PROCESS_GROUPS` limit; naming groups there limits both).
 - Create a project and a BOM, cost a machined part and a forged part.
 - Sign in from a second browser with email and password.
 - Sign in with an Auth0 account that `people.sh list` does not show: refused ("not invited"). Settings > Organization shows no "New organization", "Invite member" or "Delete organization".
@@ -55,4 +55,5 @@ step 5 with `--build`.
 - **Update:** pull the next release tag, re-run step 5 with `--build`, run the smoke check. Roll back by checking out the previous tag and repeating it.
 - **Logs:** `docker compose ... logs -f backend`; every container keeps 3 x 10 MB.
 - **Failure:** every service restarts on its own. `GET /api/health/ready` answers 503 when a dependency is down, and the backend refuses requests (503, not a sign-out) if it cannot check the session.
+- **Sand casting's own analysis** (draw direction, cores) needs one more container, which this stack does not start: add `--profile sand-casting` to the compose command and set `CASTING_WORKER_SOCKET` (`docs/runbooks/sand-casting.md`). Without it those analyses stay queued. No other process depends on it.
 - **Rotate secrets:** `docs/runbooks/rotate-secrets.md`. Rotate the customer's first password after handover.

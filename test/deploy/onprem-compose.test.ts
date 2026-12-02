@@ -150,7 +150,8 @@ describe('one organization and a capped AI spend on a customer server', () => {
   it('hands the process groups it costs to the backend as well as to the browser bundle', () => {
     expect(prod.backend?.environment?.PROCESS_GROUPS).toBe('${PROCESS_GROUPS:-}')
     expect(read('docker-compose.prod.yml')).toContain('NEXT_PUBLIC_PROCESS_GROUPS: ${PROCESS_GROUPS:-}')
-    expect(value('PROCESS_GROUPS')).toBe('Machining,Forging')
+    // The template limits nothing: every process is shown and costed on a customer's server. A limit is one value in the env file.
+    expect(value('PROCESS_GROUPS')).toBe('')
   })
 
   it('the people script needs no env file and no secret: it finds the database container by its compose labels', () => {
