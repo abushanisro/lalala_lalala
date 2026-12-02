@@ -38,6 +38,10 @@ These need a value the reference does not contain. The audit searched every file
 
 Anodize (the anodizing type), Mask-Bench, Mask-Spray, Screen Printing (what is masked, the printed area). These are requirements of the drawing, not CAD facts; they cost as soon as the callout is entered.
 
+## A researched market floor: hard anodizing in India
+
+The reference prices an anodizing line by its time and its minimum batch cost. For Type III (hard anodizing) in India that is far below what job shops quote per area, so the three India Type III lines carry a market price per area in `specs` (`market_floor_*`, migration 1194): 2,325 INR per m² (1.50 INR per square inch; listings read on 2026-12-02 span 1 to 2). A part is charged at least its surface at that price. The price is kept in rupees and converted at the rate the result is shown with. A line priced by it is provisional and names the source; when the reference's own figure is the higher one, that figure stands. The project owner's decision of 2026-12-03.
+
 ## To make the rest cost
 
 Each row above names the value to add. They are values the reference tool holds and the exports in `memory/` do not carry (the export has the machine files, not these process times). Supplying them as staged reference data (a variable or a lookup row with its unit) lets the engine cost the operation with no code guess: the engines already have the structure for each.

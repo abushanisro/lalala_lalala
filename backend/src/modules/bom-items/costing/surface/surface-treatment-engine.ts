@@ -446,7 +446,40 @@ function anodize(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, 
     r.trace.push({ label: 'Minimum batch cost', value: minBatch, unit: 'USD', source: `line ${fit.m.name}: batch below the minimum, charged at it` });
     r.costPerPartUsd = Number((minBatch / batch).toFixed(4));
   }
+  // Nor below the market price per area, where the line's row carries one (marketFloor).
+  const floor = marketFloor(fit.m, part);
+  if (floor && r.costPerPartUsd != null && r.costPerPartUsd < floor.usdPerPart) {
+    const warning = `Provisional: ${type} anodizing on ${fit.m.name} is charged at the researched market price of ${floor.perM2} ${floor.currency} per m² `
+      + `(listings span ${floor.lowPerM2} to ${floor.highPerM2}), a published figure and not reference data; the reference's own figure for this part is ${r.costPerPartUsd.toFixed(4)} USD.`;
+    r.trace.push({ label: 'Market price per area (floor)', value: floor.perM2, unit: `${floor.currency}/m²`, source: `PROVISIONAL (not in memory/): ${floor.source}` });
+    r.trace.push({ label: 'Rate the floor is converted at', value: floor.perUsd, unit: `${floor.currency}/USD`, source: 'the exchange rate the result is shown with' });
+    r.costPerPartUsd = Number(floor.usdPerPart.toFixed(4));
+    r.provisional = true;
+    r.warnings.push(warning);
+    r.reason = `Provisional estimate, not reference data: ${r.warnings.filter((w) => w.startsWith('Provisional')).join(' ')}`;
+  }
   return r;
+}
+
+/**
+ * The least a line charges for a part, where its row carries a researched market price per area (`specs.market_floor_*`): hard anodizing
+ * in India (migration 1194; the project owner's decision of 2026-12-03). The reference prices an anodizing line by its time and its
+ * minimum batch, which for Type III in India comes out far below what job shops quote per area. The price is in the row's own currency
+ * and is converted at the rate the result is shown with, so it reads as stated. Null: the row has none, or the part's area or that
+ * currency's rate is not known (a floor is never converted at a guessed rate).
+ */
+function marketFloor(m: SecondaryMachine, part: SecondaryPartFacts) {
+  const perM2 = num(m.specs.market_floor_price_per_m2);
+  const currency = typeof m.specs.market_floor_currency === 'string' ? m.specs.market_floor_currency : null;
+  const perUsd = part.localCurrency?.code === currency ? part.localCurrency.perUsd : null;
+  if (perM2 == null || perM2 <= 0 || !currency || perUsd == null || perUsd <= 0 || part.surfaceAreaMm2 == null || part.surfaceAreaMm2 <= 0) return null;
+  return {
+    perM2, currency, perUsd,
+    lowPerM2: num(m.specs.market_floor_low_per_m2) ?? perM2,
+    highPerM2: num(m.specs.market_floor_high_per_m2) ?? perM2,
+    source: typeof m.specs.market_floor_source === 'string' ? m.specs.market_floor_source : 'researched market price',
+    usdPerPart: ((part.surfaceAreaMm2 / 1e6) * perM2) / perUsd,
+  };
 }
 
 function wetCoatLine(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, pool: SecondaryMachine[]): SecondaryProcessResult {
