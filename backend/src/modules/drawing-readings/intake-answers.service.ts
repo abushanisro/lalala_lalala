@@ -1,12 +1,13 @@
 import { BadGatewayException, BadRequestException, Injectable } from '@nestjs/common';
 
-import { drawingBlock } from './drawing-readings.service';
-import { PackReader, attachedFiles } from './pack-facts';
+import { attachedFiles, shownToModel } from './pack-facts';
 import { INTAKE_ANSWER_SYSTEM, IntakeQuestionError, answerFrom, questionFrom } from './intake-answer';
 import { WRITE_REPORT, WRITE_REPORT_TOOL, reportFrom, type AskReport } from './ask-report';
 import { ASK_SEARCH_WEB_TOOL, AskWeb, SEARCH_WEB } from './ask-web';
 import { privateNumbers } from './intake-search';
 import { INTAKE_TOOLS, IntakeToolRunner, pickedCard, pickedFrom } from './intake-tools';
+import { processChoices } from './process-choices';
+import { SUGGEST_PROCESSES, SUGGEST_PROCESSES_TOOL, processChoicesCard, processReviewFrom, type ProcessReview } from './process-options';
 import { AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { BOMsService } from '../boms/boms.service';
@@ -22,10 +23,11 @@ import type Anthropic from '@anthropic-ai/sdk';
 export const INTAKE_ANSWER_MODEL = 'claude-sonnet-5-5';
 
 /** `lookups`: what was looked up in the Master Data to answer, one line each, in the order it was looked up. */
-export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[]; notRead: string[]; report?: AskReport }
+/** `processes`: the processes it suggested for the attached parts, each part's recommended one first: a review on the page, whose OK creates the parts and costs them. */
+export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[]; notRead: string[]; report?: AskReport; processes?: ProcessReview }
 
 /** The lookups of the Master Data, and the web: the tools of a question. The list is the same in every call. */
-const ASK_TOOLS: Anthropic.Tool[] = [...INTAKE_TOOLS, ASK_SEARCH_WEB_TOOL, WRITE_REPORT_TOOL];
+const ASK_TOOLS: Anthropic.Tool[] = [...INTAKE_TOOLS, ASK_SEARCH_WEB_TOOL, WRITE_REPORT_TOOL, SUGGEST_PROCESSES_TOOL];
 
 /** How many times the model may go back for more lookups before it must answer: a question needs one or two, a comparison a few. */
 export const MAX_LOOKUP_ROUNDS = 6;
@@ -59,9 +61,9 @@ export class IntakeAnswersService {
     const files = attachedFiles(rawFiles);
     // Everything attached is read before any AI is spent: a lone drawing or picture is shown to the model as it is (and refused here when
     // it is not one it can take); zips and STEP files are unpacked and measured, and their drawings shown, with a card of what was found.
-    const lone = files.length === 1 && !isPack(files[0]!.originalname) ? files[0]! : null;
-    const drawing = lone ? drawingBlock(lone.buffer) : null;
-    const pack = lone ? null : files.length > 0 ? await new PackReader().read(files) : null;
+    const shown = await shownToModel(files);
+    // What a suggestion of processes may name. Only parts that were attached are suggested for: a question with no file needs no list.
+    const choices = files.length > 0 ? await processChoices(this.processes, caller.accessToken) : null;
 
     // BOMs and parts of their own work the person picked to compare with: named to the model, read with read_your_work, as the person.
     const picked = pickedFrom(rawPicked);
@@ -70,9 +72,10 @@ export class IntakeAnswersService {
       { userId: caller.userId, accessToken: caller.accessToken, picked: picked.map(pick => pick.id) },
     );
     const asked = picked.length > 0 ? `${question}\n\n${pickedCard(picked).join('\n')}` : question;
-    const messages: Anthropic.MessageParam[] = [{ role: 'user', content: drawing ? [drawing, { type: 'text', text: asked }] : pack ? [...pack.drawings, { type: 'text', text: `${pack.card}\n\n${asked}` }] : asked }];
+    const messages: Anthropic.MessageParam[] = [{ role: 'user', content: files.length > 0 ? [...shown.blocks, { type: 'text', text: shown.card ? `${shown.card}\n\n${asked}` : asked }] : asked }];
     const lookups: string[] = [];
     let report: AskReport | undefined;
+    let processes: ProcessReview | undefined;
     const session = await this.ai.open(caller, 'drawing_question');
     // Web research, for tooling and fixture practice and what such things usually cost: never with a number from the person's file names.
     const web = new AskWeb(session, privateNumbers(files.map(file => file.originalname)));
@@ -81,7 +84,8 @@ export class IntakeAnswersService {
         const message = await session.create({
           model: INTAKE_ANSWER_MODEL,
           // The instruction and the tools are the same in every request, so they are cached as one prefix.
-          system: [{ type: 'text', text: INTAKE_ANSWER_SYSTEM, cache_control: { type: 'ephemeral' } }],
+          // What this installation costs differs per organization, so it follows the cached part.
+          system: [{ type: 'text', text: INTAKE_ANSWER_SYSTEM, cache_control: { type: 'ephemeral' } }, ...(choices ? [{ type: 'text' as const, text: processChoicesCard(choices) }] : [])],
           output_config: { effort: 'medium' },
           tools: ASK_TOOLS,
           // The last round has no tools to ask for: the model answers from what it has.
@@ -92,7 +96,7 @@ export class IntakeAnswersService {
         if (message.stop_reason !== 'tool_use') {
           const answer = answerFrom(message.content);
           if (answer === null) throw new BadGatewayException('The AI service did not return an answer. Ask again, or ask a narrower question.');
-          return { answer, model: INTAKE_ANSWER_MODEL, fileName: files.length === 0 ? null : files.length === 1 ? files[0]!.originalname : `${files.length} files`, lookups, notRead: pack?.notRead ?? [], ...(report ? { report } : {}) };
+          return { answer, model: INTAKE_ANSWER_MODEL, fileName: files.length === 0 ? null : files.length === 1 ? files[0]!.originalname : `${files.length} files`, lookups, notRead: shown.notRead, ...(report ? { report } : {}), ...(processes ? { processes } : {}) };
         }
         // Thinking blocks must go back unchanged, so the whole content is appended; every lookup asked for is answered.
         messages.push({ role: 'assistant', content: message.content });
@@ -104,6 +108,15 @@ export class IntakeAnswersService {
             if (written) report = written;
             return { looked: '', result: { type: 'tool_result' as const, tool_use_id: call.id, content: written ? 'The report is written and shown to the person. Now say in two or three spoken sentences what is in it.' : 'The report had nothing to show. Write it again with sections, or answer in words.', ...(written ? {} : { is_error: true }) } };
           }
+          if (call.name === SUGGEST_PROCESSES) {
+            // The processes go to the person as a card beside the answer; the model is told they are shown (or why not), and goes on to speak.
+            const said = (content: string, isError = false) => ({ looked: '', result: { type: 'tool_result' as const, tool_use_id: call.id, content, ...(isError ? { is_error: true } : {}) } });
+            if (!choices) return said('No part is attached, so there is nothing to review. Say in words how such a part could be made.', true);
+            const checked = processReviewFrom(call.input, choices, web.pages);
+            if ('refused' in checked) return said(checked.refused, true);
+            processes = checked.review;                                         // given again, it replaces the one before
+            return said('The processes are shown to the person as one review: each part with its recommended process first and the alternatives to switch to. Their OK creates the parts and costs them with what they approved. Now say in two or three spoken sentences what you recommend and why.');
+          }
           const outcome = call.name === SEARCH_WEB ? await web.run(call.input) : await tools.run(call.name, call.input);
           return { looked: outcome.looked, result: { type: 'tool_result' as const, tool_use_id: call.id, content: outcome.content, ...(outcome.isError ? { is_error: true } : {}) } };
         }));
@@ -114,9 +127,4 @@ export class IntakeAnswersService {
       session.close();
     }
   }
-}
-
-/** A file that holds a pack of files or a 3D model rather than one drawing. */
-function isPack(name: string): boolean {
-  return /\.(zip|step|stp|x_t|x_b)$/i.test(name);
 }

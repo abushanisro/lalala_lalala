@@ -119,6 +119,24 @@ export class PackReader {
   }
 }
 
+/** A file that holds a pack of files or a 3D model rather than one drawing. */
+const isPack = (name: string): boolean => /\.(zip|step|stp|x_t|x_b)$/i.test(name);
+
+/** What is attached as the model is given it: the drawings to look at, a card of what was found (empty for one drawing alone), and what could not be read. */
+export interface Shown { blocks: Anthropic.ContentBlockParam[]; card: string; notRead: string[] }
+
+/**
+ * Everything attached, read before any AI is spent: a lone drawing or picture is shown to the model as it is (and refused here when it
+ * is not one it can take); zips and 3D models are unpacked and measured, and their drawings shown, with a card of what was found.
+ */
+export async function shownToModel(files: readonly AttachedFile[], reader: Pick<PackReader, 'read'> = new PackReader()): Promise<Shown> {
+  if (files.length === 0) return { blocks: [], card: '', notRead: [] };
+  const lone = files.length === 1 && files[0] && !isPack(files[0].originalname) ? files[0] : null;
+  if (lone) return { blocks: [drawingBlock(lone.buffer)], card: '', notRead: [] };
+  const pack = await reader.read(files);
+  return { blocks: pack.drawings, card: pack.card, notRead: pack.notRead };
+}
+
 /** Files go out under a unique name (position, then base name), as the upload runner sends them, and come back mapped to their paths. */
 async function measureWithEngine(steps: Entry[]): Promise<AssemblyReport> {
   const url = process.env.CAD_ENGINE_URL || DEFAULT_CAD_ENGINE_URL;

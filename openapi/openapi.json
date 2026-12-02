@@ -18973,6 +18973,26 @@
         ]
       }
     },
+    "/api/v1/intake-process-options": {
+      "post": {
+        "operationId": "IntakeProcessOptionsController_suggest_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`). No cost figures; nothing is created.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
     "/api/v1/intake-titles": {
       "post": {
         "operationId": "IntakeTitlesController_name_v1",

@@ -9,6 +9,7 @@ import { IntakeAnswersService, type IntakeAnswer } from './intake-answers.servic
 import { IntakeBriefsService, type IntakeBriefResult } from './intake-briefs.service';
 import { IntakePicksService, type IntakePicks } from './intake-picks.service';
 import { IntakePlansService } from './intake-plans.service';
+import { IntakeProcessOptionsService, type IntakeProcessOptions } from './intake-process-options.service';
 import { IntakeTitlesService, type IntakeTitle } from './intake-titles.service';
 import { SpentOn } from '../../common/ai/ai-subject.decorator';
 import { OrgRole } from '../../common/authz/authz-policy';
@@ -85,6 +86,38 @@ export class IntakeAnswersController {
     @SpentOn() spentOn: AiSubject,
   ): Promise<IntakeAnswer> {
     return this.answers.ask(body.question, files ?? [], { userId: user.id, organizationId, accessToken: token, spentOn }, body.picked);
+  }
+}
+
+/**
+ * The processes the parts that were sent could be made by, for the review the intake page shows before it costs anything: the
+ * drawings and the 3D models are read, the web is searched where a part's kind is not plain, and each part is given up to four
+ * processes, the recommended one first; one this installation does not cost is marked. Suggested, not stored: the person approves,
+ * and nothing is created here. It spends the caller's AI budget (429 when used up, 503 when AI is off).
+ */
+@ApiTags('Drawing readings')
+@ApiBearerAuth()
+@OrgRole('member')
+@UseGuards(OrganizationContextGuard)
+@Controller({ path: 'intake-process-options', version: '1' })
+export class IntakeProcessOptionsController {
+  constructor(private readonly options: IntakeProcessOptionsService) {}
+
+  @Post()
+  @HttpCode(200) // a suggestion, given in full: nothing is created
+  @SpendsAi()
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Suggest, for each part sent, up to four processes that could make it, the recommended one first, from the drawings and 3D models (`file`, repeated), what the person wrote (`note`) and what was read of the parts (`known`). No cost figures; nothing is created.' })
+  @UseInterceptors(FilesInterceptor('file', MAX_ASK_FILES, { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
+  suggest(
+    @UploadedFiles() files: Express.Multer.File[] | undefined,
+    @Body() body: { note?: unknown; known?: unknown },
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
+  ): Promise<IntakeProcessOptions> {
+    return this.options.suggest(body.note, body.known, files ?? [], { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 }
 

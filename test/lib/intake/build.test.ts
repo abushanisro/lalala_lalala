@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
-import { answerQuestion, askQuestion, createPlanned, sayOnce, startBuild, stopBuild, type BuildDeps } from "@/lib/intake/build";
+import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest, type ProcessReview } from "@/lib/api/drawing-readings";
+import { answerQuestion, approveProcesses, askQuestion, createPlanned, sayOnce, startBuild, stopBuild, type BuildDeps } from "@/lib/intake/build";
 import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft } from "@/lib/intake/draft";
 import type { IntakePlan } from "@/lib/intake/plan";
@@ -648,5 +648,120 @@ describe("a drawing sent with the STEP of the same part", () => {
       expect(created[0]).toMatchObject({ cadFiles: ["Car side mirror cover.step"] });
       expect(created[0]?.parts[0]).not.toHaveProperty("model");
     }
+  });
+});
+
+describe("the processes of an upload, reviewed before anything is costed", () => {
+  beforeEach(() => { intakeDraft.clear(); });
+  const option = (processGroup: string, available = true) => ({ processGroup, why: `Why ${processGroup} fits this cover.`, available });
+  /** What the page is given for the cover: moulding first, as the picture and the model suggest. */
+  const review = (options = [option("Plastic Molding"), option("Machining"), option("Die Casting"), option("Sheet Metal")]): ProcessReview => ({
+    suggestions: [{ part: "Car side mirror cover", refs: ["mirror.step"], understood: "A thin moulded cover, about 2 mm walls.", options }],
+    sources: [],
+  });
+  type ReviewEntry = Extract<Entry, { kind: "processes" }>;
+  const shown = () => { const entry = thread().find((e): e is ReviewEntry => e.kind === "processes"); if (!entry) throw new Error("no review is shown"); return entry; };
+  const suggesting = (given: ProcessReview | null = review()) => vi.fn((_note: string, _known: string, _files: File[]) => Promise.resolve({ review: given, lookups: ["Web: how mirror covers are made, 2 pages"], notRead: [] }));
+
+  it("shows one review after the files are read and before any question, and waits for the OK: nothing is asked or created", async () => {
+    const processOptions = suggesting();
+    const { all, created } = deps({ processOptions });
+    await startBuild("cost this cover, it is moulded", cover(), all);
+    expect(kinds()).toEqual(["user", "step", "say", "say", "step", "processes"]);
+    expect(thread()[4]).toMatchObject({ title: "Looked up Web: how mirror covers are made, 2 pages", state: "done" });
+    expect(shown()).toMatchObject({ from: "build", review: review() });
+    expect(shown().approved).toBeUndefined();
+    expect(questions()).toHaveLength(0);
+    expect(created).toHaveLength(0);
+    expect(intakeDraft.get()).toMatchObject({ working: false, build: { reviewed: true } });
+    // The part's own files go, with what the person wrote and what the reader read of the part.
+    const [note, known, files] = processOptions.mock.calls[0] ?? [];
+    expect(note).toBe("cost this cover, it is moulded");
+    expect(known).toContain("mirror.png + mirror.step: Car side mirror cover.");
+    expect(known).toContain("The reader saw: The form is a thin moulded cover.");
+    expect(files?.map(sent => sent.name)).toEqual(["mirror.png", "mirror.step"]);
+  });
+
+  it("costs each part with what was approved: a switched process is the part's, its material is asked for that process, and the review is not shown again", async () => {
+    const processOptions = suggesting();
+    const { all, created } = deps({ processOptions });
+    await startBuild("cost this cover", cover(), all);
+    expect(await approveProcesses(shown().id, ["Machining"], all)).toBeNull();
+    expect(shown().approved).toEqual(["Machining"]);
+    expect(openQuestion().question).toMatchObject({ need: { kind: "grade", part: "mirror.png" }, choices: ["Aluminum, ANSI 6061", "Aluminum, ANSI 7050"] });
+    await answerQuestion(openQuestion().id, { action: "accept", value: "6061" }, all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
+    await skipJob(all);
+    expect(created[0]?.parts[0]).toMatchObject({ processGroup: "Machining", processReason: "Why Machining fits this cover.", grade: "Aluminum, ANSI 6061", model: "mirror.step" });
+    expect(processOptions).toHaveBeenCalledTimes(1);
+    expect(await approveProcesses(shown().id, ["Die Casting"], all)).toBeNull();                    // approved once: a second OK changes nothing
+    expect(shown().approved).toEqual(["Machining"]);
+  });
+
+  it("takes the recommended process when nothing is switched, and never one that is not costed here", async () => {
+    const { all } = deps({ processOptions: suggesting(review([option("Die Casting", false), option("Plastic Molding"), option("Machining")])) });
+    await startBuild("cost this cover", cover(), all);
+    await approveProcesses(shown().id, ["Die Casting"], all);
+    expect(shown().approved).toEqual(["Plastic Molding"]);
+    expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ processGroup: "Plastic Molding" });
+  });
+
+  it("creates a part none of whose processes is costed here without a cost, and asks nothing about it", async () => {
+    const { all, created } = deps({ processOptions: suggesting(review([option("Die Casting", false), option("Sand Casting", false)])) });
+    await startBuild("cost this cover", cover(), all);
+    await approveProcesses(shown().id, [null], all);
+    expect(shown().approved).toEqual([null]);
+    expect(says("Car side mirror cover is created without a cost: none of the processes that could make it is costed in this installation.")).toBe(true);
+    // Nothing can be costed, so nothing a cost needs is asked: the part is created as it is.
+    expect(questions()).toHaveLength(0);
+    expect(created[0]?.parts[0]).toMatchObject({ processGroup: null, grade: null, model: "mirror.step" });
+  });
+
+  it("asks about each part's process as before when no review could be made, and says so", async () => {
+    for (const processOptions of [suggesting(null), vi.fn(() => Promise.reject(new Error("The AI service is busy.")))]) {
+      intakeDraft.clear();
+      const { all } = deps({ processOptions });
+      await startBuild("cost this cover", cover(), all);
+      expect(thread().some(e => e.kind === "processes")).toBe(false);
+      expect(thread().some(e => e.kind === "step" && e.state === "failed" && e.detail.includes("Each part's process is asked instead."))).toBe(true);
+      expect(openQuestion().question.need).toEqual({ kind: "grade", part: "mirror.png" });
+    }
+  });
+
+  it("suggests nothing for a part that has only a picture: it has no CAD file and no cost", async () => {
+    const processOptions = suggesting();
+    const { all } = deps({ processOptions });
+    await startBuild("cost this cover", [file("mirror.png")], all);
+    expect(processOptions).not.toHaveBeenCalled();
+    expect(thread().some(e => e.kind === "processes")).toBe(false);
+  });
+
+  it("builds the files of a question once its review is approved: the parts are created and costed with the approved processes, and not reviewed again", async () => {
+    const processOptions = suggesting();
+    const { all, created } = deps({ processOptions });
+    const ask = vi.fn(() => Promise.resolve({ answer: "I recommend moulding it.", lookups: [], processes: review() }));
+    await askQuestion("how would you make this?", cover(), ask);
+    expect(kinds()).toEqual(["user", "say", "processes"]);
+    expect(shown()).toMatchObject({ from: "ask" });
+    expect(intakeDraft.get().build).toBeNull();                                                     // nothing is created before the OK
+    expect(await approveProcesses(shown().id, ["Machining"], all)).toBeNull();
+    expect(shown().approved).toEqual(["Machining"]);
+    expect(thread().filter(e => e.kind === "user").at(-1)).toMatchObject({ text: "I approve these processes:\n- Car side mirror cover [mirror.step]: Machining" });
+    expect(processOptions).not.toHaveBeenCalled();
+    expect(thread().filter(e => e.kind === "processes")).toHaveLength(1);
+    expect(openQuestion().question.need).toEqual({ kind: "grade", part: "mirror.png" });
+    await answerQuestion(openQuestion().id, { action: "accept", value: "6061" }, all);
+    await answerQuestion(openQuestion().id, { action: "accept", value: "India" }, all);
+    await skipJob(all);
+    expect(created[0]?.parts[0]).toMatchObject({ processGroup: "Machining", grade: "Aluminum, ANSI 6061", model: "mirror.step" });
+  });
+
+  it("says why when the files of a question are no longer in the chat, and approves nothing", async () => {
+    const { all, created } = deps();
+    const kept = [new File([], "mirror.png"), new File([], "mirror.step")];                       // a chat opened from the account's copy: names only
+    await askQuestion("how would you make this?", kept, () => Promise.resolve({ answer: "Moulded.", lookups: [], processes: review() }));
+    expect(await approveProcesses(shown().id, ["Machining"], all)).toBe("The files of these parts are not in this chat any more. Add them again and send them in Build.");
+    expect(shown().approved).toBeUndefined();
+    expect(created).toHaveLength(0);
   });
 });

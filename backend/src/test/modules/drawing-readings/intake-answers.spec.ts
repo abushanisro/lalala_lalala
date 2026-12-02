@@ -6,6 +6,7 @@ import { INTAKE_ANSWER_MODEL, IntakeAnswersService, MAX_LOOKUP_ROUNDS } from '..
 import { WRITE_REPORT_TOOL } from '../../../modules/drawing-readings/ask-report';
 import { ASK_SEARCH_WEB_TOOL } from '../../../modules/drawing-readings/ask-web';
 import { INTAKE_TOOLS } from '../../../modules/drawing-readings/intake-tools';
+import { SUGGEST_PROCESSES_TOOL } from '../../../modules/drawing-readings/process-options';
 
 import type { AiBudgetService } from '../../../common/ai/ai-budget.service';
 import type { BOMItemsService } from '../../../modules/bom-items/bom-items.service';
@@ -65,8 +66,13 @@ describe('IntakeAnswersService', () => {
     expect(open).toHaveBeenCalledWith(caller, 'drawing_question');
     const [params] = sent(create);
     expect(params.model).toBe('claude-sonnet-5-5');
-    expect(params.system).toEqual([{ type: 'text', text: INTAKE_ANSWER_SYSTEM, cache_control: { type: 'ephemeral' } }]);
-    expect(params.tools).toEqual([...INTAKE_TOOLS, ASK_SEARCH_WEB_TOOL, WRITE_REPORT_TOOL]);
+    // The instruction is the cached block; what may be suggested for the file's parts follows it, uncached.
+    const system = params.system as { text: string; cache_control?: unknown }[];
+    expect(system[0]).toEqual({ type: 'text', text: INTAKE_ANSWER_SYSTEM, cache_control: { type: 'ephemeral' } });
+    expect(system).toHaveLength(2);
+    expect(system[1]?.text).toContain('Process groups the platform can cost');
+    expect(system[1]?.cache_control).toBeUndefined();
+    expect(params.tools).toEqual([...INTAKE_TOOLS, ASK_SEARCH_WEB_TOOL, WRITE_REPORT_TOOL, SUGGEST_PROCESSES_TOOL]);
     expect(params.output_config).toEqual({ effort: 'medium' });
     expect(params.messages).toEqual([{ role: 'user', content: [
       { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } },
@@ -142,8 +148,48 @@ describe('IntakeAnswersService', () => {
     expect(result.lookups).toHaveLength(MAX_LOOKUP_ROUNDS);
   });
 
+  it('gives the processes it suggested for an attached part beside the answer, and a refused suggestion back to the model with why', async () => {
+    const use = (id: string, input: unknown) => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name: 'suggest_processes', input }] });
+    const part = (options: { processGroup: string; why: string }[]) => ({ parts: [{ part: 'Bracket', refs: ['bracket.png'], understood: 'A small aluminium bracket with two bores.', options }] });
+    const create = jest.fn()
+      .mockResolvedValueOnce(use('s1', part([{ processGroup: 'Lost Wax', why: 'x' }])))
+      .mockResolvedValueOnce(use('s2', part([{ processGroup: 'Machining', why: 'Two toleranced bores and a low quantity.' }, { processGroup: 'Die Casting', why: 'Fits the alloy; the die does not pay back at this quantity.' }])))
+      .mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'I recommend machining it.' }] });
+    const close = jest.fn();
+    const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close }) } as unknown as AiBudgetService, ...NO_DATA);
+    const result = await answers.ask('How would you make this?', [{ buffer: PNG, originalname: 'bracket.png' }], caller);
+    expect(result.answer).toBe('I recommend machining it.');
+    expect(result.processes).toEqual({ sources: [], suggestions: [{
+      part: 'Bracket', refs: ['bracket.png'], understood: 'A small aluminium bracket with two bores.',
+      options: [{ processGroup: 'Machining', why: 'Two toleranced bores and a low quantity.', available: true }, { processGroup: 'Die Casting', why: 'Fits the alloy; the die does not pay back at this quantity.', available: true }],
+    }] });
+    const [refused] = (create.mock.calls[1] as [Sent])[0].messages[2]?.content as { content: string; is_error?: boolean }[];
+    expect(refused).toMatchObject({ is_error: true, content: expect.stringContaining('"Lost Wax" (for Bracket) is not a listed process group.') as string });
+    const [taken] = (create.mock.calls[2] as [Sent])[0].messages[4]?.content as { content: string; is_error?: boolean }[];
+    expect(taken?.is_error).toBeUndefined();
+    expect(taken?.content).toContain('Their OK creates the parts and costs them');
+  });
+
+  it('suggests no processes for a question with no file: there is no part to review', async () => {
+    const create = jest.fn()
+      .mockResolvedValueOnce({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 's1', name: 'suggest_processes', input: { parts: [] } }] })
+      .mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'A bracket is usually machined or cast.' }] });
+    const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close: jest.fn() }) } as unknown as AiBudgetService, ...NO_DATA);
+    const result = await answers.ask('How is a bracket usually made?', [], caller);
+    expect(result.processes).toBeUndefined();
+    const [params] = sent(create);
+    expect(params.system).toEqual([{ type: 'text', text: INTAKE_ANSWER_SYSTEM, cache_control: { type: 'ephemeral' } }]);   // no list of processes either
+    const [told] = (create.mock.calls[1] as [Sent])[0].messages[2]?.content as { content: string; is_error?: boolean }[];
+    expect(told).toMatchObject({ is_error: true, content: expect.stringContaining('No part is attached') as string });
+  });
+
+  it('is told to put the processes of attached parts to the person as one review, the stated one first', () => {
+    expect(INTAKE_ANSWER_SYSTEM).toMatch(/suggest_processes/);
+    expect(INTAKE_ANSWER_SYSTEM).toMatch(/OK on the review creates the parts and costs them/);
+  });
+
   it('has an output backstop of its own, and its tokens are counted with the drawing feature', () => {
-    expect(AI_MAX_TOKENS.drawing_question).toBe(4096);
+    expect(AI_MAX_TOKENS.drawing_question).toBe(10_000);
     expect(aiFeatureOf('drawing_question')).toBe('drawing_reading');
   });
 });

@@ -380,7 +380,7 @@ describe('IntakePlansService', () => {
     expect(request.system[1].text).toContain("The part's own 3D model: flange-boss.step");
     expect(request.messages[0].content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } });
     expect(request.messages[0].content[1]).toEqual({ type: 'text', text: 'What would this part cost? It is made by machining.' });
-    expect(request.tools.map((tool: { name: string }) => tool.name)).toEqual([...PLAN_TOOLS.map(tool => tool.name), 'search_web']);
+    expect(request.tools.map((tool: { name: string }) => tool.name)).toEqual([...PLAN_TOOLS.map(tool => tool.name), 'suggest_processes', 'search_web']);
     // Searching is the planner's own tool: the model API's web search is not among the planner's tools.
     expect(request.tools.at(-1)).toEqual(SEARCH_WEB_TOOL);
     expect(JSON.stringify(request.tools)).not.toContain('web_search_2');
@@ -653,6 +653,46 @@ describe('IntakePlansService', () => {
     }
   });
 
+  describe('the processes it suggests before it plans', () => {
+    const suggested = (options: { processGroup: string; why: string }[], refs = ['flange.pdf']) => ({ parts: [{ part: 'Flange', refs, understood: 'A round aluminium flange with a bolt circle and a bore.', options }] });
+    const good = [{ processGroup: 'Machining', why: 'The person wrote it is machined; turned faces and a bore.' }, { processGroup: 'Forging', why: 'A round blank suits a forging; the faces are machined after.' }];
+    const before = process.env.PROCESS_GROUPS;
+    afterEach(() => { if (before === undefined) delete process.env.PROCESS_GROUPS; else process.env.PROCESS_GROUPS = before; });
+
+    it('are put to the person as a review that ends the turn, a process costed elsewhere shown as not available here', async () => {
+      const { run, model } = planner([use('t1', 'suggest_processes', suggested(good))]);
+      const events = await run();
+      const review = events.find(event => event.type === 'processes');
+      expect(review).toMatchObject({ review: { suggestions: [{ part: 'Flange', refs: ['flange.pdf'], options: [{ processGroup: 'Machining', available: true }, { processGroup: 'Forging', available: false }] }], sources: [] } });
+      expect(kinds(events).at(-1)).toBe('done');
+      expect(model.requests).toHaveLength(1);                                                      // nothing more is asked of the model
+      // Forging is costed by the platform and not among the groups this plan was sent: the model is told so.
+      expect(model.requests[0]?.system[1].text).toMatch(/Forging/);
+    });
+
+    it('are given back when one is not a process the platform costs, and the turn goes on', async () => {
+      const { run, message } = planner([use('t1', 'suggest_processes', suggested([{ processGroup: 'Lost Wax', why: 'x' }])), use('t2', 'suggest_processes', suggested(good))]);
+      const events = await run();
+      expect(events.filter(event => event.type === 'processes')).toHaveLength(1);
+      const [result] = message(1, 2)?.content as { is_error?: boolean; content: string }[];
+      expect(result?.is_error).toBe(true);
+      expect(result?.content).toContain('is not a listed process group');
+    });
+
+    it('never offer as available a process this installation does not cost', async () => {
+      process.env.PROCESS_GROUPS = 'Sand Casting';
+      const { run } = planner([use('t1', 'suggest_processes', suggested(good))]);
+      const review = (await run()).find(event => event.type === 'processes');
+      expect(review).toMatchObject({ review: { suggestions: [{ options: [{ processGroup: 'Machining', available: false }, { processGroup: 'Forging', available: false }] }] } });
+    });
+
+    it('is told to suggest in every plan, and not again once the person has approved', () => {
+      expect(INTAKE_PLAN_SYSTEM).toMatch(/How every part is made is put to the person first, in every plan, with suggest_processes/);
+      expect(INTAKE_PLAN_SYSTEM).toMatch(/do not suggest/);
+      expect(PLAN_WRAP_UP).toMatch(/suggest_processes/);
+    });
+  });
+
   it('plans a part that is only its CAD file from the words and what is known of it: no picture is sent', async () => {
     const { model, run } = planner([use('t1', 'ask_person', question)]);
     await run({}, null);
@@ -714,7 +754,7 @@ describe('the plan of a CAD file', () => {
     const events: PlanEvent[] = [];
     await service.stream(await service.prepare(JSON.stringify(sent({ assembly })), undefined, caller), event => { events.push(event); }, new AbortController().signal);
     const tools = (model.requests[0]?.tools as { name: string }[]).map(tool => tool.name);
-    expect(tools).toEqual([...ASSEMBLY_PLAN_TOOLS.map(tool => tool.name), 'search_web']);
+    expect(tools).toEqual([...ASSEMBLY_PLAN_TOOLS.map(tool => tool.name), 'suggest_processes', 'search_web']);
     expect(tools).not.toContain('write_plan');
     expect(events.find(event => event.type === 'assembly_plan')).toMatchObject({ plan: { fallback: { materialGrade: 'Aluminum, ANSI 6061' }, parts: [{ materialGrade: 'Generic Aluminum, AA 380' }] } });
   });

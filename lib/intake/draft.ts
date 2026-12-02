@@ -43,6 +43,8 @@ export interface BuildState {
    * it, so its parts stand beside the chat while the questions are asked (run.ts beginIntake). The build carries on with these.
    */
   made?: Made;
+  /** The processes of its parts were put to the person to review (or could not be): they are not suggested a second time. */
+  reviewed?: true;
 }
 
 export interface IntakeDraft {
@@ -143,7 +145,8 @@ export function settled(saved: Omit<SavedDraft, "savedAt">): IntakeDraft {
   }
   const thread: Entry[] = saved.thread.map(e => (e.kind === "step" && e.state === "running" ? { ...e, state: "failed", detail: INTERRUPTED }
     : e.kind === "result" ? { ...e, restored: true } : e.kind === "agent" && e.streaming ? { ...e, streaming: false } : e));
-  const asked = thread.some(e => e.kind === "question" && e.answer === null);
+  // A review of processes that waits for its OK is the build's too (one after an Ask has no build: it starts one).
+  const asked = thread.some(e => (e.kind === "question" && e.answer === null) || (e.kind === "processes" && e.from !== "ask" && !e.approved));
   const settledDraft = { thread, working: false, stopping: false };
   // An open question can still be answered, and a plan that was waiting to be checked still is.
   if (!saved.working) return { ...settledDraft, note: saved.note, files: saved.files, build: asked || saved.build?.review === "ready" ? saved.build : null };

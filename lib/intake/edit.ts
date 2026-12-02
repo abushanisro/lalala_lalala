@@ -10,7 +10,8 @@ export type SentVia = NonNullable<UserEntry["via"]> | "agent";
 /** A message that began a build (Build or Plan): what the build asked and made after it is its own. */
 const beganBuild = (entry: Entry): boolean => entry.kind === "user" && !entry.agent && entry.via !== "ask" && entry.to !== "planner";
 /** Something a build did on its way to the parts: a question it asked, the creation it began, what it made. */
-const ofABuild = (entry: Entry): boolean => entry.kind === "question" || entry.kind === "result" || entry.kind === "model" || (entry.kind === "step" && entry.key.startsWith("make:"));
+const ofABuild = (entry: Entry): boolean => entry.kind === "question" || entry.kind === "result" || entry.kind === "model" || (entry.kind === "processes" && entry.from !== "ask")
+  || (entry.kind === "step" && entry.key.startsWith("make:"));
 
 /**
  * How the message is sent again: the way it was first sent. A message kept from before that was recorded goes the way the box is
