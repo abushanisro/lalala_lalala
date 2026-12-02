@@ -26,6 +26,7 @@ interface Service {
   networks?: string[];
   environment?: Record<string, string | number>;
   restart?: string;
+  stop_grace_period?: string;
   healthcheck?: unknown;
   deploy?: { resources?: { limits?: { memory?: string; cpus?: string; pids?: number } } };
   logging?: { options?: Record<string, string> };
@@ -198,6 +199,18 @@ describe('docker-compose.prod.yml', () => {
     const limitMb = limit ? Number(limit[1]) * (limit[2] === 'G' ? 1024 : 1) : NaN;
     expect(heapMb / limitMb).toBeGreaterThanOrEqual(0.6);
     expect(heapMb / limitMb).toBeLessThanOrEqual(0.75);
+  });
+
+  // A restart or a release stops the backend with SIGTERM. It then finishes the requests in flight (main.ts), which needs three
+  // things to hold: the signal reaches node (dumb-init forwards it; a shell as process 1 would not), the app listens for it, and
+  // Docker waits longer than its 10 s default before killing. backend/test/smoke/boot.sh proves the behaviour on the built app.
+  it('lets the backend finish requests in flight on a stop: the signal reaches it, it listens, and Docker waits 30 seconds', () => {
+    expect(compose.services.backend?.stop_grace_period).toBe('30s');
+    const dockerfile = read('backend/Dockerfile');
+    expect(dockerfile).toMatch(/^ENTRYPOINT \["dumb-init", "--"\]$/m);
+    expect(dockerfile).toMatch(/^CMD \["node", "dist\/main\.js"\]$/m);
+    expect(read('backend/src/main.ts')).toMatch(/^\s*app\.enableShutdownHooks\(\);$/m);
+    expect(read('backend/test/smoke/boot.sh')).toContain('a request in flight when the stop arrives is still answered');
   });
 
   it('gives the BFF and the backend the same required secret for the forwarded client address, and trusts no proxy hop', () => {

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { type BeforeApplicationShutdown, Logger, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { HttpModule } from '@nestjs/axios';
@@ -158,4 +158,9 @@ import { OptionalModuleGuard } from './common/modules/optional-module';
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements BeforeApplicationShutdown {
+  /** A stop leaves a line in the log, so a clean stop can be told from a crash or a kill. The requests in flight are finished next. */
+  beforeApplicationShutdown(signal?: string): void {
+    new Logger('Shutdown').log(`${signal ?? 'Stop'} received: finishing requests in flight, then stopping`);
+  }
+}
