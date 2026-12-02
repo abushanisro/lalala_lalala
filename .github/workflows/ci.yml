@@ -174,6 +174,9 @@ jobs:
       # The organization and people of a customer's own server (infra/onprem/people.sh), on a throwaway Postgres with the real
       # identity functions: who can sign in after each command, and that a second organization can never exist.
       - run: bash infra/onprem/people.test.sh
+      # A customer's starting database (infra/onprem/customer-database.sh, load-database.sh), on throwaway Postgres containers with two
+      # organizations: one is kept, nothing of the other is left, and an empty server loaded with the result holds exactly that.
+      - run: bash infra/onprem/customer-database.test.sh
 
   core:
     name: Assembly core (Rust)

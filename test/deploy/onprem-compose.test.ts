@@ -159,3 +159,115 @@ describe('one organization and a capped AI spend on a customer server', () => {
     expect(script).not.toMatch(/--env-file|PASSWORD|SECRET/)
   })
 })
+
+// A customer's starting database is made by infra/onprem/customer-database.sh (reference data plus ONE organization's own rows) and
+// loaded on their server by infra/onprem/load-database.sh. What it does to rows is proven on real Postgres containers by
+// infra/onprem/customer-database.test.sh, run in CI; here: the list that decides what each table keeps, and that the scripts can
+// only ever remove rows from a database they made themselves.
+describe("a customer's starting database", () => {
+  const rows = read('infra/onprem/customer-database-tables.tsv')
+    .split('\n')
+    .filter((line) => line.trim() !== '' && !line.startsWith('#'))
+    .map((line) => line.split('\t'))
+  const classOf = new Map(rows.map(([name, kind]) => [name, kind]))
+  const tool = read('infra/onprem/customer-database.sh')
+  const loader = read('infra/onprem/load-database.sh')
+
+  it('every line of the list is one table and one of the four classes, and no table is listed twice', () => {
+    expect(rows.length).toBeGreaterThan(200)
+    for (const row of rows) {
+      expect(row).toHaveLength(2)
+      expect(row[0]).toMatch(/^[a-z][a-z0-9_]*$/)
+      expect(['reference', 'tenant', 'empty', 'special']).toContain(row[1])
+    }
+    expect(classOf.size).toBe(rows.length)
+  })
+
+  // The manifest also names a few tables that no longer exist; those have no line, and a table the database does have but the list
+  // lacks stops the tool itself.
+  it('every table of the reference data manifest that is listed is kept whole', () => {
+    const manifest = JSON.parse(read('backend/migrations/REFERENCE_DATA.json')) as { reference: string[]; shared: Record<string, string> }
+    const names = [...manifest.reference, ...Object.keys(manifest.shared)].map((name) => name.replace(/^public\./, ''))
+    expect(names.filter((name) => classOf.has(name)).length).toBeGreaterThan(50)
+    expect(names.filter((name) => classOf.has(name) && classOf.get(name) !== 'reference')).toEqual([])
+  })
+
+  it('the tables that hold an organization and its work are the organization\'s own, never carried whole', () => {
+    for (const name of ['workspaces', 'projects', 'boms', 'bom_items', 'process_cost_records', 'raw_material_cost_records', 'cad_uploads']) {
+      expect(classOf.get(name), name).toBe('tenant')
+    }
+    for (const name of ['organizations', 'organization_members', 'authorized_users', 'user_profiles', 'platform_admins', 'schema_migrations']) {
+      expect(classOf.get(name), name).toBe('special')
+    }
+  })
+
+  it('what records people and what they did is not carried', () => {
+    for (const name of ['audit_events', 'user_session_activity', 'ai_usage_calls', 'intake_chats', 'vendors', 'vendor_contacts']) {
+      expect(classOf.get(name), name).toBe('empty')
+    }
+  })
+
+  it('rows are removed only inside a container the run itself creates, with no published port', () => {
+    // the one place the removing SQL is run: docker exec into the run's own container
+    expect(tool).toContain('name="customer-database-$$"')
+    expect(tool).toMatch(/cat "\$here\/keep-one-organization\.sql"\n\} \| docker exec -i "\$name" psql/)
+    expect(tool.match(/keep-one-organization\.sql/g)).toHaveLength(1)
+    expect(tool).not.toMatch(/-p \d|--publish/)
+    // the source connection is used by the two read-only steps alone: the baseline of it, and its record of applied migrations
+    expect(tool.match(/\$source_url/g)).toHaveLength(2)
+    expect(tool).toContain('bash "$scripts/baseline-dump.sh" "$source_url"')
+    expect(tool).toMatch(/SRC="\$source_url"[^\n]*\\\\copy \(select name, checksum, applied_at from public\.schema_migrations/)
+  })
+
+  it('the tool writes the result only after the three checks, and keeps the removal report out of the folder that is shipped', () => {
+    const checks = tool.indexOf('check "rows with no parent in all: 0"')
+    expect(tool.indexOf('check "organizations: 1"')).toBeGreaterThan(-1)
+    expect(tool.indexOf('check "rows stamped with another organization: 0"')).toBeGreaterThan(-1)
+    expect(checks).toBeGreaterThan(-1)
+    expect(tool.indexOf('baseline-dump.sh" "$inside" "$out"')).toBeGreaterThan(checks)
+    expect(tool).toContain('cp "$work/report.txt" "$out.report.txt"')
+    expect(tool).not.toMatch(/report\.txt" "\$out\//)
+  })
+
+  it('the loader never empties a database, verifies the files first, and reads the env file as text', () => {
+    expect(loader).not.toMatch(/\b(drop|truncate|delete)\b/i)
+    expect(loader.indexOf('shasum -a 256 -c SHA256SUMS')).toBeGreaterThan(-1)
+    expect(loader.indexOf('shasum -a 256 -c SHA256SUMS')).toBeLessThan(loader.indexOf('baseline-load.sh'))
+    expect(loader).not.toMatch(/(^|\s)(source|\.)\s+"?\$env_file/m)
+    expect(loader).toContain('label=com.docker.compose.service=postgres')
+  })
+
+  // The files of the organization (models, drawings, previews) are not in a database. The tool lists the ones the kept rows name
+  // (organization-files.sql, read from the reduced copy), and backend/src/cli/organization-files.ts carries them (file-pack.ts,
+  // proven by its own tests in the backend).
+  it('the list of files is read from the reduced copy, is covered by the checksums, and stops on an undeclared column', () => {
+    expect(tool).toMatch(/docker exec -i "\$name" psql [^\n]*< "\$here\/organization-files\.sql" > "\$out\/files\.txt"/)
+    expect(tool).toContain('shasum -a 256 schema_migrations.csv files.txt >> SHA256SUMS')
+    const files = read('infra/onprem/organization-files.sql')
+    expect(files).toContain("raise exception 'columns that may name a file and are not declared")
+    for (const column of ["('bom_items', 'file_3d_path', 'bom-files'", "('cad_uploads', 'storage_path', 'bom-files', 'source_deleted_at')", "('model_previews', 'mesh_path', 'bom-files'"]) {
+      expect(files).toContain(column)
+    }
+  })
+
+  it('the command that carries the files prints counts and reasons, never a key, and is in the image and the runbook', () => {
+    const cli = read('backend/src/cli/organization-files.ts')
+    // a key carries ids and file names: the only things printed are numbers and the reasons of failures
+    expect(cli).not.toMatch(/\.key\b/)
+    expect(cli).not.toMatch(/console\./)
+    expect(read('backend/package.json')).toContain('"organization-files": "ts-node --transpile-only -r tsconfig-paths/register src/cli/organization-files.ts"')
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('npm run organization-files -- export <folder> --apply')
+    expect(runbook).toContain('-v <folder>:/pack:ro backend node dist/cli/organization-files.js import /pack --apply')
+  })
+
+  it('the scripts are executable, are run by CI on real databases, and the runbook uses them', () => {
+    for (const script of ['customer-database.sh', 'load-database.sh', 'customer-database.test.sh']) {
+      expect(fs.statSync(path.resolve(process.cwd(), 'infra/onprem', script)).mode & 0o111, script).not.toBe(0)
+    }
+    expect(read('.github/workflows/ci.yml')).toContain('bash infra/onprem/customer-database.test.sh')
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('infra/onprem/customer-database.sh <source-connection-url> <organization-id> <folder>')
+    expect(runbook).toContain('infra/onprem/load-database.sh <folder>')
+  })
+})
