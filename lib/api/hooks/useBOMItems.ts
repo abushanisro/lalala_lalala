@@ -920,12 +920,49 @@ export type PhysicsGap = LookupGap | UnsupportedOperationGap;
  *  definition of each tier. */
 export type ConfidenceLevel = 'verified' | 'derived' | 'unsupported';
 
+/**
+ * One cutting tool a machining line cuts with, and what its wear costs the part: the minutes it is in cut over its tool life, at the
+ * cost of one tool life, plus the machine time of changing it when worn (backend MachiningToolUse, costing/machining/tooling/tool-wear.ts).
+ */
+export interface MachiningToolUse {
+  operation: string;
+  /** What the tool cuts on this line (a turned ring, a hole group); null when the operation's own name says it. */
+  label: string | null;
+  featureIds: string[];
+  toolType: string | null;
+  toolSeries: string | null;
+  toolMaterial: string | null;
+  diameterMm: number | null;
+  /** "solid" or "indexable", where the reference says. */
+  construction: string | null;
+  holder: { type: string; diameterMm: number } | null;
+  toolLifeMin: number | null;
+  /** What one tool life costs, USD. */
+  toolLifeCostUsd: number | null;
+  /** Where that cost was read: the reference table, the location's own price, or the USA price for a location with none of its own. */
+  priceBasis: 'reference' | 'regional' | 'reference_converted' | null;
+  priceSource: string | null;
+  minutesInCut: number | null;
+  livesPerPart: number;
+  wearCostUsd: number;
+  changeSecPerPart: number;
+  changeCostUsd: number;
+  /** Why the tool's wear is not in the cost, when it is not. */
+  notCosted?: string;
+  notes: string[];
+  /** The Tool Wear run, as the calculation the eye opens; null when the tool was not costed. */
+  ref: SourceRef | null;
+  calculationTrace: CalculationTraceStep[];
+}
+
 export interface ProcessLineCost {
   process: string;
   /** What the line charges beyond machine and crew time (energy, a consumable), USD per part, in its runCost and totalCost (backend ProcessLineCost). */
   otherCostPerPartUsd?: number;
   /** What otherCostPerPartUsd is, e.g. "energy 0.0029 USD per casting". */
   otherCostDetail?: string;
+  /** Machining: the cutting tools the line uses, each with its wear (otherCostPerPartUsd is their sum). Absent on a line that cuts with none. */
+  tools?: MachiningToolUse[];
   /** Real process_calculator_mappings identity for this line, resolved server-side
    *  from the DB (never hardcoded) — absent on paths not yet wired to resolve it,
    *  in which case callers must derive a process group from machineClass rather
