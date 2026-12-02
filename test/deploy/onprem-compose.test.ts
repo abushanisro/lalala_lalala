@@ -150,7 +150,8 @@ describe('one organization and a capped AI spend on a customer server', () => {
   it('hands the process groups it costs to the backend as well as to the browser bundle', () => {
     expect(prod.backend?.environment?.PROCESS_GROUPS).toBe('${PROCESS_GROUPS:-}')
     expect(read('docker-compose.prod.yml')).toContain('NEXT_PUBLIC_PROCESS_GROUPS: ${PROCESS_GROUPS:-}')
-    expect(value('PROCESS_GROUPS')).toBe('Machining,Forging')
+    // The template limits nothing: every process is shown and costed on a customer's server. A limit is one value in the env file.
+    expect(value('PROCESS_GROUPS')).toBe('')
   })
 
   it('the people script needs no env file and no secret: it finds the database container by its compose labels', () => {
@@ -159,3 +160,213 @@ describe('one organization and a capped AI spend on a customer server', () => {
     expect(script).not.toMatch(/--env-file|PASSWORD|SECRET/)
   })
 })
+
+// A customer's starting database is made by infra/onprem/customer-database.sh (reference data plus ONE organization's own rows) and
+// loaded on their server by infra/onprem/load-database.sh. What it does to rows is proven on real Postgres containers by
+// infra/onprem/customer-database.test.sh, run in CI; here: the list that decides what each table keeps, and that the scripts can
+// only ever remove rows from a database they made themselves.
+describe("a customer's starting database", () => {
+  const rows = read('infra/onprem/customer-database-tables.tsv')
+    .split('\n')
+    .filter((line) => line.trim() !== '' && !line.startsWith('#'))
+    .map((line) => line.split('\t'))
+  const classOf = new Map(rows.map(([name, kind]) => [name, kind]))
+  const tool = read('infra/onprem/customer-database.sh')
+  const loader = read('infra/onprem/load-database.sh')
+
+  it('every line of the list is one table and one of the four classes, and no table is listed twice', () => {
+    expect(rows.length).toBeGreaterThan(200)
+    for (const row of rows) {
+      expect(row).toHaveLength(2)
+      expect(row[0]).toMatch(/^[a-z][a-z0-9_]*$/)
+      expect(['reference', 'tenant', 'empty', 'special']).toContain(row[1])
+    }
+    expect(classOf.size).toBe(rows.length)
+  })
+
+  // The manifest also names a few tables that no longer exist; those have no line, and a table the database does have but the list
+  // lacks stops the tool itself.
+  it('every table of the reference data manifest that is listed is kept whole', () => {
+    const manifest = JSON.parse(read('backend/migrations/REFERENCE_DATA.json')) as { reference: string[]; shared: Record<string, string> }
+    const names = [...manifest.reference, ...Object.keys(manifest.shared)].map((name) => name.replace(/^public\./, ''))
+    expect(names.filter((name) => classOf.has(name)).length).toBeGreaterThan(50)
+    expect(names.filter((name) => classOf.has(name) && classOf.get(name) !== 'reference')).toEqual([])
+  })
+
+  it('the tables that hold an organization and its work are the organization\'s own, never carried whole', () => {
+    for (const name of ['workspaces', 'projects', 'boms', 'bom_items', 'process_cost_records', 'raw_material_cost_records', 'cad_uploads']) {
+      expect(classOf.get(name), name).toBe('tenant')
+    }
+    for (const name of ['organizations', 'organization_members', 'authorized_users', 'user_profiles', 'platform_admins', 'schema_migrations']) {
+      expect(classOf.get(name), name).toBe('special')
+    }
+  })
+
+  it('what records people and what they did is not carried', () => {
+    for (const name of ['audit_events', 'user_session_activity', 'ai_usage_calls', 'intake_chats', 'vendors', 'vendor_contacts']) {
+      expect(classOf.get(name), name).toBe('empty')
+    }
+  })
+
+  it('rows are removed only inside a container the run itself creates, with no published port', () => {
+    // the one place the removing SQL is run: docker exec into the run's own container
+    expect(tool).toContain('name="customer-database-$$"')
+    expect(tool).toMatch(/cat "\$here\/keep-one-organization\.sql"\n\} \| docker exec -i "\$name" psql/)
+    expect(tool.match(/keep-one-organization\.sql/g)).toHaveLength(1)
+    expect(tool).not.toMatch(/-p \d|--publish/)
+    // the source connection is used by the two read-only steps alone: the baseline of it, and its record of applied migrations
+    expect(tool.match(/\$source_url/g)).toHaveLength(2)
+    expect(tool).toContain('bash "$scripts/baseline-dump.sh" "$source_url"')
+    expect(tool).toMatch(/SRC="\$source_url"[^\n]*\\\\copy \(select name, checksum, applied_at from public\.schema_migrations/)
+  })
+
+  it('the tool writes the result only after the three checks, and keeps the removal report out of the folder that is shipped', () => {
+    const checks = tool.indexOf('check "rows with no parent in all: 0"')
+    expect(tool.indexOf('check "organizations: 1"')).toBeGreaterThan(-1)
+    expect(tool.indexOf('check "rows stamped with another organization: 0"')).toBeGreaterThan(-1)
+    expect(checks).toBeGreaterThan(-1)
+    expect(tool.indexOf('baseline-dump.sh" "$inside" "$out"')).toBeGreaterThan(checks)
+    expect(tool).toContain('cp "$work/report.txt" "$out.report.txt"')
+    expect(tool).not.toMatch(/report\.txt" "\$out\//)
+  })
+
+  it('the loader never empties a database, verifies the files first, and reads the env file as text', () => {
+    expect(loader).not.toMatch(/\b(drop|truncate|delete)\b/i)
+    expect(loader.indexOf('shasum -a 256 -c SHA256SUMS')).toBeGreaterThan(-1)
+    expect(loader.indexOf('shasum -a 256 -c SHA256SUMS')).toBeLessThan(loader.indexOf('baseline-load.sh'))
+    expect(loader).not.toMatch(/(^|\s)(source|\.)\s+"?\$env_file/m)
+    expect(loader).toContain('label=com.docker.compose.service=postgres')
+  })
+
+  // The files of the organization (models, drawings, previews) are not in a database. The tool lists the ones the kept rows name
+  // (organization-files.sql, read from the reduced copy), and backend/src/cli/organization-files.ts carries them (file-pack.ts,
+  // proven by its own tests in the backend).
+  it('the list of files is read from the reduced copy, is covered by the checksums, and stops on an undeclared column', () => {
+    expect(tool).toMatch(/docker exec -i "\$name" psql [^\n]*< "\$here\/organization-files\.sql" > "\$out\/files\.txt"/)
+    expect(tool).toContain('shasum -a 256 schema_migrations.csv files.txt >> SHA256SUMS')
+    const files = read('infra/onprem/organization-files.sql')
+    expect(files).toContain("raise exception 'columns that may name a file and are not declared")
+    for (const column of ["('bom_items', 'file_3d_path', 'bom-files'", "('cad_uploads', 'storage_path', 'bom-files', 'source_deleted_at')", "('model_previews', 'mesh_path', 'bom-files'"]) {
+      expect(files).toContain(column)
+    }
+  })
+
+  it('the command that carries the files prints counts and reasons, never a key, and is in the image and the runbook', () => {
+    const cli = read('backend/src/cli/organization-files.ts')
+    // a key carries ids and file names: the only things printed are numbers and the reasons of failures
+    expect(cli).not.toMatch(/\.key\b/)
+    expect(cli).not.toMatch(/console\./)
+    expect(read('backend/package.json')).toContain('"organization-files": "ts-node --transpile-only -r tsconfig-paths/register src/cli/organization-files.ts"')
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('npm run organization-files -- export <folder> --apply')
+    expect(runbook).toContain('-v <folder>:/pack:ro backend node dist/cli/organization-files.js import /pack --apply')
+  })
+
+  // The runbook builds env/onprem.env from the two templates. A setting the stack refuses to start without, and that neither
+  // template names, is one the installer only meets as an error on the customer's server (POSTGRES_PASSWORD was one).
+  it('the two env templates together name every setting the stack requires, and the loader finds the two it reads', () => {
+    const names = (file: string, pattern: RegExp) => new Set([...read(file).matchAll(pattern)].map((match) => match[1]))
+    const requiredBy = (file: string) => names(file, /\$\{([A-Z0-9_]+):\?/g)
+    const offered = new Set([...names('env/prd.env.example', /^#?\s*([A-Z0-9_]+)=/gm), ...names('env/onprem.env.example', /^#?\s*([A-Z0-9_]+)=/gm)])
+    const required = [...requiredBy('docker-compose.prod.yml'), ...requiredBy('docker-compose.data.yml'), ...requiredBy('docker-compose.onprem.yml')]
+    expect(required.length).toBeGreaterThan(20)
+    expect(required.filter((name) => !offered.has(name))).toEqual([])
+    const template = read('env/onprem.env.example')
+    expect(template).toMatch(/^POSTGRES_PASSWORD=REPLACE_ME$/m)
+    expect(template).toMatch(/^POSTGREST_DB_URI=postgres:\/\/authenticator:REPLACE_ME@postgres:5432\/postgres$/m)
+    expect(loader).toContain('setting POSTGRES_PASSWORD')
+    expect(loader).toContain('setting POSTGREST_DB_URI')
+  })
+
+  it('the scripts are executable, are run by CI on real databases, and the runbook uses them', () => {
+    for (const script of ['customer-database.sh', 'load-database.sh', 'customer-database.test.sh']) {
+      expect(fs.statSync(path.resolve(process.cwd(), 'infra/onprem', script)).mode & 0o111, script).not.toBe(0)
+    }
+    expect(read('.github/workflows/ci.yml')).toContain('bash infra/onprem/customer-database.test.sh')
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('infra/onprem/customer-database.sh <source-connection-url> <organization-id> <folder>')
+    expect(runbook).toContain('infra/onprem/load-database.sh <folder>')
+  })
+})
+
+// A customer's server backs itself up every night (infra/onprem/backup.sh, by a systemd timer) and the backup is proven to restore
+// (infra/onprem/restore-drill.sh). Both are run on real databases by infra/onprem/backup.test.sh in CI; the file store's side is
+// backend/src/common/storage/file-store-mirror.ts with its own tests. Here: the rules a change to the scripts must not break.
+describe("the backup of a customer's server", () => {
+  const backup = read('infra/onprem/backup.sh')
+  const drill = read('infra/onprem/restore-drill.sh')
+  const timer = read('infra/onprem/install-backup-timer.sh')
+  const code = (script: string) => script.split('\n').filter((line) => !line.trimStart().startsWith('#')).join('\n')
+
+  it('nothing reaches the backup disk unencrypted: every archive is written by the one function that encrypts', () => {
+    expect(backup).toContain('age -r "$recipient" > "$partial"')
+    // the only redirections into the backup folder are that one and nothing else; an archive gets its name by a rename
+    const writes = code(backup).match(/>\s*"\$backup_dir[^"]*"/g) ?? []
+    expect(writes).toEqual([])
+    expect(backup).toContain('mv "$partial" "$backup_dir/$name"')
+    expect(backup.match(/\| encrypt_to "/g)).toHaveLength(2)
+    expect(backup).toMatch(/grep -Eq '\^age1\[0-9a-z\]\{20,\}\$' \|\| \{ echo "BACKUP_AGE_RECIPIENT/)
+  })
+
+  it('it reads the env file as text, never makes the backup folder, and leaves no unencrypted database copy behind', () => {
+    expect(code(backup)).not.toMatch(/(^|\s)(source|\.)\s+"?\$?\{?env_file|set -a/m)
+    expect(code(backup)).not.toMatch(/mkdir[^\n]*\$backup_dir/)
+    expect(backup).toContain('rm -rf "$work/db"   # the unencrypted copy does not stay')
+    expect(backup).toContain('chmod 700 "$work"')
+  })
+
+  it('the database is dumped with the Postgres version the server runs, and loaded with it', () => {
+    expect(backup).toContain(`POSTGRES_IMAGE="$(docker inspect "$pg" --format '{{.Config.Image}}')"; export POSTGRES_IMAGE`)
+    expect(backup.indexOf('export POSTGRES_IMAGE')).toBeLessThan(backup.indexOf('baseline-dump.sh "postgres://'))
+    expect(read('infra/onprem/load-database.sh')).toContain(`POSTGRES_IMAGE="\${POSTGRES_IMAGE:-$(docker inspect "$pg" --format '{{.Config.Image}}')}"; export POSTGRES_IMAGE`)
+    expect(drill).toContain(`IMAGE="$(docker inspect "$running" --format '{{.Config.Image}}')"`)
+    expect(drill).toContain('export POSTGRES_IMAGE="$IMAGE"')
+  })
+
+  it('old archives go but the newest of each kind stays, and the heartbeat is the last thing a complete run does', () => {
+    expect(backup).toContain('! -name "$newest" -mtime +"$keep_days" -print -delete')
+    const heartbeat = backup.indexOf('curl -fsS -m 15 "$heartbeat"')
+    expect(heartbeat).toBeGreaterThan(backup.indexOf('-print -delete'))
+    expect(heartbeat).toBeGreaterThan(backup.lastIndexOf('encrypt_to "'))
+    expect(backup.indexOf('echo "backup ok:')).toBeGreaterThan(heartbeat)
+  })
+
+  it('the files are mirrored in the backend\'s own container, as the user who runs the backup, and never printed by key', () => {
+    expect(backup).toMatch(/run --rm --no-deps -T --user "\$\(id -u\):\$\(id -g\)" -v "\$work\/files-mirror":\/mirror backend node dist\/cli\/file-store-backup\.js mirror \/mirror/)
+    const cli = read('backend/src/cli/file-store-backup.ts')
+    expect(cli).not.toMatch(/\.key\b/)
+    expect(cli).not.toMatch(/console\./)
+  })
+
+  it('the drill never touches the server: it loads into a container of its own, with no published port, and removes what it decrypted', () => {
+    expect(drill).toContain('name="restore-drill-$$"')
+    expect(drill).toContain('PG_CONTAINER="$name" PG_HOST="$name" DOCKER_NETWORK="$name" ENV_FILE="$work/drill.env" bash infra/onprem/load-database.sh')
+    expect(code(drill)).not.toMatch(/docker compose|-p \d|--publish/)
+    // every psql of the drill is in its own container
+    expect((code(drill).match(/docker exec[^\n]*/g) ?? []).every((line) => line.includes('"$name"'))).toBe(true)
+    expect(drill).toMatch(/trap '[^']*rm -rf "\$work"' EXIT/)
+  })
+
+  it('the timer runs the backup as the user who installed it and makes up a night the server was off', () => {
+    expect(timer).toContain('User=$(id -un)')
+    expect(timer).toContain('ExecStart=/bin/bash $app/infra/onprem/backup.sh')
+    expect(timer).toContain('Persistent=true')
+  })
+
+  it('the scripts are executable, CI runs them on a real database, and the template, the ignore file and the runbook know them', () => {
+    for (const script of ['backup.sh', 'restore-drill.sh', 'install-backup-timer.sh', 'backup.test.sh']) {
+      expect(fs.statSync(path.resolve(process.cwd(), 'infra/onprem', script)).mode & 0o111, script).not.toBe(0)
+    }
+    expect(read('.github/workflows/ci.yml')).toContain('bash infra/onprem/backup.test.sh')
+    const template = read('env/onprem.env.example')
+    expect(template).toMatch(/^BACKUP_DIR=\S+$/m)
+    expect(template).toMatch(/^BACKUP_KEEP_DAYS=\d+$/m)
+    expect(read('env/prd.env.example')).toMatch(/^BACKUP_AGE_RECIPIENT=REPLACE_ME$/m)
+    expect(read('.gitignore')).toMatch(/^\/backup-work\/$/m)
+    const runbook = read('docs/runbooks/onprem-install.md')
+    for (const text of ['infra/onprem/install-backup-timer.sh', 'infra/onprem/restore-drill.sh <key file>', 'infra/onprem/load-database.sh restore/db', 'backend node dist/cli/file-store-backup.js restore /restore --apply']) {
+      expect(runbook, text).toContain(text)
+    }
+  })
+})
+

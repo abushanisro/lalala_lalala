@@ -1,5 +1,10 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
 import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3';
 
+import { mirrorStore, restoreMirror } from '../../src/common/storage/file-store-mirror';
 import { ObjectExistsError } from '../../src/common/storage/object-store';
 import { S3ObjectStore } from '../../src/common/storage/s3-object-store';
 
@@ -80,6 +85,36 @@ async function main(): Promise<void> {
     const started = Date.now();
     await new S3ObjectStore({ ...settings, endpoint: 'http://127.0.0.1:9' }).ping(AbortSignal.timeout(2_000)).then(() => must(false, 'a dead address answered'), () => undefined);
     must(Date.now() - started < 4_000, `a dead address held the ping for ${Date.now() - started} ms`);
+  });
+
+  // A backup of the file store (file-store-mirror.ts, infra/onprem/backup.sh) rests on the store's own listing and on the tag it
+  // gives each file: the same file must keep its tag from one night to the next, and a changed file must get another.
+  await check('a mirror copies every file once, then only what changed, and restores into an empty store', async () => {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 's3-mirror-'));
+    try {
+      const first = await mirrorStore({ source: store, folder });
+      must(first.listed >= 5 && first.copied === first.listed && first.failed.length === 0, `first run: ${JSON.stringify({ ...first, failed: first.failed.length })}`);
+      const second = await mirrorStore({ source: store, folder });
+      must(second.copied === 0 && second.unchanged === first.listed, `second run copied ${second.copied} of ${first.listed}`);
+      await store.put('bom-files', 'dup', Buffer.from('changed'), { upsert: true });
+      await store.remove('bom-files', ['same-key']);
+      const third = await mirrorStore({ source: store, folder });
+      must(third.copied === 1 && third.removed === 1 && third.listed === first.listed - 1, `third run: ${JSON.stringify({ ...third, failed: third.failed.length })}`);
+
+      const other = { ...settings, bucket: 'emithran-restored' };
+      await new S3Client({ region: other.region, endpoint, forcePathStyle: true, credentials: { accessKeyId: other.accessKeyId, secretAccessKey: other.secretAccessKey } })
+        .send(new CreateBucketCommand({ Bucket: other.bucket }));
+      const empty = new S3ObjectStore(other);
+      const restored = await restoreMirror({ folder, destination: empty, apply: true });
+      must(restored.failed.length === 0 && restored.copied === third.listed, `restore: ${JSON.stringify({ ...restored, failed: restored.failed.length })}`);
+      must((await empty.get('bom-files', 'dup'))?.toString() === 'changed', 'the restored file is not the newest');
+      must((await empty.get('bom-files', 'big.bin'))?.length === 12 * 1024 * 1024, 'the large file did not come back whole');
+      must((await empty.get('electronics-uploads', 'same-key'))?.toString() === 'E', 'a second logical bucket did not come back');
+      const again = await restoreMirror({ folder, destination: empty, apply: true });
+      must(again.copied === 0 && again.skipped === restored.copied, `second restore sent ${again.copied}`);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   if (failed) process.exit(1);

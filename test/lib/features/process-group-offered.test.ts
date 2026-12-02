@@ -14,9 +14,11 @@ const CATALOG = [
 ].map((processGroup) => ({ processGroup }))
 const SECONDARY = ['Heat Treatment', 'Other Secondary Processes', 'Surface Treatment']
 
+// An installation limited to two process groups (PROCESS_GROUPS=Machining,Forging): the backend test pins the same list for it.
+const templateScope = ['Machining', 'Forging']
 // What the on-premises template names: the same line the backend reads to decide which parts it costs.
 const templateLine = fs.readFileSync(path.resolve(process.cwd(), 'env/onprem.env.example'), 'utf8').split('\n').find((l) => l.startsWith('PROCESS_GROUPS='))
-const templateScope = (templateLine ?? '').slice('PROCESS_GROUPS='.length).split(',').map((g) => g.trim()).filter(Boolean)
+const namedByTemplate = (templateLine ?? '').slice('PROCESS_GROUPS='.length).split(',').map((g) => g.trim()).filter(Boolean)
 
 describe('the Processes a part can be set to', () => {
   it('are every primary process of the catalog where the deployment names no process groups: the list is what it always was', () => {
@@ -26,8 +28,12 @@ describe('the Processes a part can be set to', () => {
     expect(isProcessGroupOffered('Sheet Plastic', [])).toBe(true)
   })
 
-  it('are only the ones the deployment costs: the same four the backend costs for the on-premises template', () => {
-    expect(templateScope).toEqual(['Machining', 'Forging'])
+  it('are every primary process on a customer\'s server too: the on-premises template names no process groups', () => {
+    expect(templateLine).toBe('PROCESS_GROUPS=')
+    expect(processGroupOptionsFrom(CATALOG, namedByTemplate)).toEqual(processGroupOptionsFrom(CATALOG, []))
+  })
+
+  it('are only the ones the deployment costs where it names some: the same four the backend costs for Machining and Forging', () => {
     // backend: effective-family.spec.ts pins the same list for the same template line
     expect(processGroupOptionsFrom(CATALOG, templateScope)).toEqual(['Forging', 'Machining', 'Multi-Spindle Machining', 'Stock Machining'])
   })

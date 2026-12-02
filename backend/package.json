@@ -23,6 +23,7 @@
     "prebuild": "rimraf dist tsconfig.tsbuildinfo",
     "prestart:dev": "rimraf dist tsconfig.tsbuildinfo",
     "db:migrate": "ts-node -r tsconfig-paths/register scripts/migrate.ts",
+    "organization-files": "ts-node --transpile-only -r tsconfig-paths/register src/cli/organization-files.ts",
     "audit:plastic-data": "ts-node -r tsconfig-paths/register scripts/plastic-data-audit.ts",
     "should-cost:calibrate": "ts-node -r tsconfig-paths/register scripts/should-cost-calibrate.ts",
     "migrations:inventory": "ts-node -r tsconfig-paths/register scripts/migration-inventory.ts",
