@@ -6,7 +6,7 @@ import { GET } from '@/app/api/file-proxy/route';
 // The route requires a signed-in user (lib/server/auth); these tests are about
 // the destination boundary, so the caller is signed in.
 vi.mock('@/lib/server/auth', () => ({
-  requireUser: () => Promise.resolve({ ok: true, userId: 'user-1', accessToken: 'session-token' }),
+  requireUserWithinLimit: () => Promise.resolve({ ok: true, userId: 'user-1', accessToken: 'session-token' }),
 }));
 
 const fetchMock = vi.fn<typeof fetch>();

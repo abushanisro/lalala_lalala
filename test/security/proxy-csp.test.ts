@@ -40,6 +40,11 @@ describe('production CSP', () => {
     expect(res.headers.getSetCookie().join(';')).toContain('appSession=rolled');
   });
 
+  it('announces no rate limit of its own: the made-up figures are gone, the real ones come from the API', async () => {
+    const res = await proxy(new NextRequest('https://app.example.com/projects'));
+    expect([...res.headers.keys()].filter((name) => name.toLowerCase().startsWith('x-ratelimit'))).toEqual([]);
+  });
+
   it('uses a fresh nonce on every request', async () => {
     const nonceOf = async () => /'nonce-([^']+)'/.exec((await proxy(new NextRequest('https://app.example.com/'))).headers.get('content-security-policy') ?? '')?.[1];
     expect(await nonceOf()).not.toBe(await nonceOf());

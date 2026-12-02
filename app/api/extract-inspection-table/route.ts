@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { requireUser } from '@/lib/server/auth';
+import { requireUserWithinLimit } from '@/lib/server/auth';
 import { refuseCrossOrigin } from '@/lib/server/bff/origin';
 import { readFormDataBody } from '@/lib/server/read-body';
 
@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
   // Parses an uploaded PDF on the server: signed-in users only.
   const refused = refuseCrossOrigin(request);
   if (refused) return refused;
-  const auth = await requireUser();
+  const auth = await requireUserWithinLimit('extract-inspection-table');
   if (!auth.ok) return auth.response;
 
   try {
