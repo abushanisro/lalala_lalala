@@ -10,7 +10,9 @@
  *   Boring them to the diameter they grip is inside the install time the reference gives the holder ("3 Jaw Chuck with Soft Jaw"
  *   25 min against 15 for the plain chuck), so it is not charged a second time here.
  * - Mandrel: the round bar the stock model cuts for a cylinder of the bore's diameter and the part's length (costing/stock, as for
- *   any part), at the location's own bar price, plus its rough and finish turning by the app's own calculators at the build rate.
+ *   any part), at the location's own bar price, plus setting the lathe up for the one piece (the route's own lathe's setup time) and
+ *   its rough and finish turning by the app's own calculators, at the build rate (the project owner's decision of 2026-12-02: a
+ *   one-off is not made without a setup).
  *
  * A location with no price row of its own reads the USA row converted, and the item says so. What has no data is an item at no cost
  * with the reason ("Not costed: ..."): nothing here throws, and nothing is guessed.
@@ -71,6 +73,8 @@ export interface WorkholdingToolingInput {
   piece: { largestMm: number | null; barDiameterMm: number | null; tubeIdMm: number | null };
   /** A turned part's largest turned diameter and its length along the turning axis. */
   turned: { diameterMm: number; lengthMm: number } | null;
+  /** The setup time of the route's own machine, minutes: what setting it up to make a one-off item takes. Null: none on file. */
+  machineSetup: { minutes: number; source: string; ref?: SourceRef } | null;
   time: WorkholdingCutTimer;
 }
 
@@ -186,6 +190,8 @@ function mandrel(input: WorkholdingToolingInput, setup: number): MachiningWorkho
   if (!stock) return none('the stock model\'s reference is not staged, so the mandrel\'s bar could not be sized.');
   if (!bar) return none(`no steel round bar is priced for ${input.location}, so the mandrel's bar has no price.`);
   if (!buildRate) return none('no build rate is on file for the hours of turning it.');
+  const lathe = input.machineSetup;
+  if (!lathe || !(lathe.minutes > 0)) return none('the lathe\'s own setup time is not on file, so setting it up for the one mandrel has no time.');
   const cylinder: StockPart = {
     source: 'bounding box', family: 'turned', lengthMm, roundOdMm: boreMm, widthMm: boreMm, heightMm: boreMm, hexAcrossFlatsMm: null, boreMm: null,
     volumeMm3: (Math.PI / 4) * boreMm ** 2 * lengthMm,
@@ -214,17 +220,22 @@ function mandrel(input: WorkholdingToolingInput, setup: number): MachiningWorkho
   if (rough.sec == null || finish.sec == null) return none(`its turning could not be timed (missing: ${missing.join('; ') || 'the turning calculators'}).`, steps);
   const hours = (rough.sec + finish.sec) / 3600;
   const buildUsd = hours * buildRate.usdPerHr;
-  const costUsd = barUsd + buildUsd;
+  // One mandrel is a batch of one: it carries the whole of the lathe's setup.
+  const setupUsd = (lathe.minutes / 60) * buildRate.usdPerHr;
+  const costUsd = barUsd + setupUsd + buildUsd;
   steps.push(
+    inputStep('Lathe setup', 'min', lathe.minutes, `Setting the lathe up for the one mandrel: ${lathe.source}`, lathe.ref),
     inputStep('Rough turning', 's', rough.sec, `The Rough Turning calculator on the mandrel, in ${bar.material}`),
     inputStep('Finish turning', 's', finish.sec, `The Finish Turning calculator on the mandrel, in ${bar.material}`),
     inputStep('Build rate', 'USD/h', buildRate.usdPerHr, buildRate.source, buildRate.ref),
+    resultStep('Setup cost', 'USD', setupUsd, 'Lathe setup / 60 x Build rate'),
     resultStep('Turning cost', 'USD', buildUsd, '(Rough turning + Finish turning) / 3600 x Build rate'),
-    resultStep('Mandrel', 'USD', costUsd, 'Bar cost + Turning cost'),
+    resultStep('Mandrel', 'USD', costUsd, 'Bar cost + Setup cost + Turning cost'),
   );
   return {
     key, item: 'mandrel', setup, description,
-    detail: `${option.sizeLabel} of ${bar.material}, ${massKg.toFixed(2)} kg at ${round4(bar.pricePerKgUsd)} USD/kg, turned to ${mm(boreMm)} x ${mm(lengthMm)} in ${(hours * 60).toFixed(1)} min at ${buildRate.usdPerHr} USD/h. `
+    detail: `${option.sizeLabel} of ${bar.material}, ${massKg.toFixed(2)} kg at ${round4(bar.pricePerKgUsd)} USD/kg, turned to ${mm(boreMm)} x ${mm(lengthMm)}: `
+      + `${round4(lathe.minutes)} min to set the lathe up for the one piece and ${(hours * 60).toFixed(1)} min of turning, at ${round4(buildRate.usdPerHr)} USD/h. `
       + 'Hardening and grinding it are not costed: the reference has no figure for them.',
     ...spread(costUsd, input.amortizationParts), notCosted: null, priceBasis: null, sourceUrl: null, steps,
   };

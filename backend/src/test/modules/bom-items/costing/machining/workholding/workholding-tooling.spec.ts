@@ -40,7 +40,8 @@ function items(part: WorkholdingInput, over: Partial<WorkholdingToolingInput> = 
   return workholdingTooling({
     selection: selectWorkholding(part, realWorkholdingReference()), location: 'USA', prices: PRICES, shop: SHOP, inrToUsd: INR_TO_USD, amortizationParts: 10000,
     piece: { largestMm: part.stock?.largestMm ?? null, barDiameterMm: part.stock?.barDiameterMm ?? null, tubeIdMm: part.stock?.tubeIdMm ?? null },
-    turned: part.turned, time: workholdingCutTimer(workbookFixture(), specAsCalculators(), LATHE), ...over,
+    turned: part.turned, machineSetup: { minutes: 30, source: 'The lathe\'s setup_time_hr (its machine record)' },
+    time: workholdingCutTimer(workbookFixture(), specAsCalculators(), LATHE), ...over,
   });
 }
 
@@ -107,7 +108,7 @@ describe('vise soft jaws, for a thin-walled part on a mill', () => {
 describe('a mandrel, for a part turned from tube', () => {
   const tube = lathe({ stock: { form: 'round_tube', largestMm: 80, barDiameterMm: 50, tubeIdMm: 40 }, setups: 1 });
 
-  it('is its bar, as the stock model cuts it, and its rough and finish turning at the build rate', () => {
+  it('is its bar, as the stock model cuts it, the lathe\'s setup for the one piece, and its rough and finish turning, at the build rate', () => {
     const made = items(tube).at(0);
     expect(made).toMatchObject({ key: 'mandrel-setup-1', item: 'mandrel', description: 'Mandrel (setup 1)', notCosted: null, amortizationParts: 10000 });
     const value = (name: string) => Number(made?.steps.find((s) => s.fieldName === name)?.value);
@@ -119,18 +120,24 @@ describe('a mandrel, for a part turned from tube', () => {
     expect(value('Rough turning')).toBeGreaterThan(0);
     expect(value('Finish turning')).toBeGreaterThan(0);
     expect(value('Turning cost')).toBeCloseTo(((value('Rough turning') + value('Finish turning')) / 3600) * 81, 2);
-    expect(made?.costUsd).toBeCloseTo(value('Bar cost') + value('Turning cost'), 2);
+    // the setup: one mandrel carries the whole of the lathe's 30 min, at the build rate
+    expect(value('Lathe setup')).toBe(30);
+    expect(value('Setup cost')).toBeCloseTo((30 / 60) * 81, 6);
+    expect(made?.costUsd).toBeCloseTo(value('Bar cost') + value('Setup cost') + value('Turning cost'), 2);
+    // 2.34 of bar + 40.50 of setup + 1.22 of turning
+    expect(made?.costUsd).toBeCloseTo(44.05, 1);
     expect(made?.perPartUsd).toBeCloseTo((made?.costUsd ?? 0) / 10000, 8);
     if (process.env.SHOW_MANDREL) console.log(JSON.stringify(made?.steps.map((x) => [x.fieldName, x.value, x.source ?? x.formula]), null, 1), made?.detail);
     expect(made?.detail).toContain('Hardening and grinding it are not costed');
   });
 
-  it('says what it lacks: a bore, a bar price, a build rate, the stock model', () => {
+  it('says what it lacks: a bore, a bar price, a build rate, the lathe\'s setup time, the stock model', () => {
     const why = (over: Partial<WorkholdingToolingInput>, part = tube) => items(part, over).find((i) => i.item === 'mandrel')?.notCosted;
     // a thin bored part cut from bar has no measured bore
     expect(why({}, lathe({ thinWall: true, setups: 1 }))).toBe('the bore the mandrel holds the part by is not on file (only a tube\'s bore is measured).');
     expect(why({ shop: { ...SHOP, mandrelBar: null } })).toBe('no steel round bar is priced for USA, so the mandrel\'s bar has no price.');
     expect(why({ shop: { ...SHOP, buildRate: null } })).toBe('no build rate is on file for the hours of turning it.');
+    expect(why({ machineSetup: null })).toBe('the lathe\'s own setup time is not on file, so setting it up for the one mandrel has no time.');
     expect(why({ shop: { ...SHOP, stock: null } })).toBe('the stock model\'s reference is not staged, so the mandrel\'s bar could not be sized.');
     expect(why({ time: () => ({ sec: null, missing: ['Rough Speed Min'] }) })).toBe('its turning could not be timed (missing: Rough Speed Min).');
     // on no machine there is no spindle to time it on

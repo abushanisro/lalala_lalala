@@ -1533,9 +1533,17 @@ function workholdingOf(
   }, w.reference);
   if (!w.tooling) return { machiningWorkholding: selection };
   // The items made for the one part, costed: an investment kept out of the piece cost, as a die's or a mold's is.
+  // A one-off item is made on the route's own machine: its setup time, when its record holds one.
+  const ownSetup = resolveSetupMinutes({ process: machineClass, machineSetupTimeHr: rate.setupTimeHr, machineName: rate.machineName });
+  const machineId = machineRecordId(rate);
+  const machineSetup = ownSetup.source === 'machine' && ownSetup.setupMin > 0 ? {
+    minutes: ownSetup.setupMin,
+    source: `${rate.machineName ?? 'the route\'s machine'} setup_time_hr (mhr_records)`,
+    ...(machineId ? { ref: { kind: 'machine' as const, machineId, machineName: rate.machineName ?? '', machineClass: rate.machineClass, location: input.location ?? null, column: 'setup_time_hr' } } : {}),
+  } : null;
   const items = workholdingTooling({
     selection, location: w.tooling.location, prices: w.tooling.prices, shop: w.tooling.shop, inrToUsd: w.tooling.inrToUsd,
-    amortizationParts: w.tooling.amortizationParts, piece, turned,
+    amortizationParts: w.tooling.amortizationParts, piece, turned, machineSetup,
     time: workholdingCutTimer(input.workbook, input.machiningCalculators, spindleLimitSeed(rate, input.location)),
   });
   return { machiningWorkholding: selection, ...(items.length > 0 ? { machiningTooling: items } : {}) };
