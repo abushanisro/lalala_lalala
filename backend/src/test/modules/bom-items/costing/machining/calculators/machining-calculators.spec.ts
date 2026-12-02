@@ -275,7 +275,8 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(calcs['Plunging']?.name).toBe('Machining - Plunging');
     // Groove Milling keeps its place and its machines (a live-tool lathe mills a groove in a slot); the new ones are appended.
     expect(current.findIndex((c) => c.name === 'Machining - Groove Milling')).toBeLessThan(current.findIndex((c) => c.name === 'Machining - Mask Cure'));
-    expect(current.slice(-2).map((c) => c.name)).toEqual(['Machining - Concave Fillet Milling', 'Machining - Plunging']);
+    // (the Tool Wear calculators of 1185 come after them: they time no operation)
+    expect(current.filter((c) => !c.name.startsWith('Machining - Tool Wear')).slice(-2).map((c) => c.name)).toEqual(['Machining - Concave Fillet Milling', 'Machining - Plunging']);
     expect(byName('Machining - Groove Milling').machineClasses).toHaveLength(9);
     expect(byName('Machining - Concave Fillet Milling').machineClasses).toEqual(['3_axis_mill', '4_axis_mill', '5_axis_mill']);
     expect(byName('Machining - Plunging').machineClasses).toHaveLength(6);
@@ -537,7 +538,10 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(['3 Axis Mill', '4 Axis Mill', '5 Axis Mill', 'MillTurn', '3 Axis Lathe'].map((station) => calcs[station]?.name)).toEqual(Array(5).fill('Machining - Milling'));
   });
 
-  it.each(spec.calculators.map((c) => [c.name, c] as const))('%s: every formula references only its own fields, and it outputs Cycle Time', (_name, c) => {
+  // The Tool Wear calculators (1185) time no operation: they output a cost, Tool Cost per Part, and are checked in tooling/tool-wear-operations.spec.ts.
+  const timingCalculators = spec.calculators.filter((c) => !c.name.startsWith('Machining - Tool Wear'));
+
+  it.each(timingCalculators.map((c) => [c.name, c] as const))('%s: every formula references only its own fields, and it outputs Cycle Time', (_name, c) => {
     const names = new Set(c.fields.map((f) => f.name));
     expect(names.has(CYCLE_TIME_FIELD)).toBe(true);
     for (const f of c.fields.filter((x) => x.formula)) {
@@ -546,7 +550,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     }
   });
 
-  it.each(spec.calculators.map((c) => [c.name, c] as const))('%s: evaluates to a finite cycle time from its inputs', (_name, c) => {
+  it.each(timingCalculators.map((c) => [c.name, c] as const))('%s: evaluates to a finite cycle time from its inputs', (_name, c) => {
     const seeds: Record<string, CalcSeed> = Object.fromEntries(
       c.fields.filter((f) => !f.formula && f.source !== 'default').map((f) => [f.name, { value: 2, source: 'test' }]),
     );

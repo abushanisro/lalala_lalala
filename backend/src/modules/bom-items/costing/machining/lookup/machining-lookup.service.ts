@@ -13,6 +13,11 @@ import {
 } from './machining-material-hardness';
 import { readAllRows } from '../../../../../common/database/read-all-rows';
 import { MACHINING_REFERENCE_SOURCE_VERSION } from './machining-lookup-tables';
+import { TOOL_PRICE_TABLE, type ToolPriceRow } from '../tooling/tool-price';
+import type { ToolDeclaration, ToolHolderRow, ToolSeriesMultiplier } from '../tooling/tool-selection';
+import { toolRowsOf } from '../tooling/tool-tables';
+import type { ToolWearReference } from '../tooling/tool-wear';
+import { TOOL_WEAR_TABLES } from '../tooling/tool-wear-operations';
 import { rowKeys } from '../calculators/machining-source-refs';
 import { SETUP_AXIS_VARIABLE_KEYS, resolveSetupAxisRule, type SetupAxisRule } from '../setup-axis-rule';
 import { ReferenceMemo } from '../../../../../common/cache/reference-memo';
@@ -261,6 +266,51 @@ export class MachiningLookupService {
       cuttingSpeedMPerMin: Number(row?.CuttingSpeedMPerMin), feedPerToothPerDiameter: Number(row?.FeedPerToothPerDiameter),
     };
     return Object.values(finishing).every((v) => Number.isFinite(v) && v > 0) ? finishing : null;
+  }
+
+  private rawCache = new Map<string, unknown>();
+
+  /** A staged table as it was staged (a row array, or the document its source file was): null when it is not staged, which is not remembered. */
+  private async loadRaw(key: string): Promise<unknown> {
+    if (this.rawCache.has(key)) return this.rawCache.get(key);
+    const { data, error } = await this.referenceDb
+      .from('machining_reference_data')
+      .select('raw')
+      .eq('category', 'lookup_table')
+      .eq('source_version', MACHINING_REFERENCE_SOURCE_VERSION)
+      .eq('key', key)
+      .maybeSingle();
+    if (error || data?.raw == null) return null;
+    this.rawCache.set(key, data.raw);
+    return data.raw;
+  }
+
+  /**
+   * What machining tool wear is costed from: each operation's reference tool rows (their tool life and the cost of one life), the
+   * researched price table, the reference tool list with its series multipliers and holders, and the three tool variables. A table that
+   * is not staged has no rows, and the tools it would price are named as not costed.
+   */
+  async getToolWearReference(): Promise<ToolWearReference> {
+    const rows = async <T>(key: string): Promise<T[]> => {
+      const raw = await this.loadRaw(key);
+      return Array.isArray(raw) ? (raw as T[]) : [];
+    };
+    const [tables, prices, declarations, multipliers, holders, variables] = await Promise.all([
+      Promise.all(TOOL_WEAR_TABLES.map(async (key) => [key, toolRowsOf(key, await this.loadRaw(key))] as const)),
+      rows<ToolPriceRow>(TOOL_PRICE_TABLE),
+      rows<ToolDeclaration>('tblSystemToolDeclarations'),
+      rows<ToolSeriesMultiplier>('tblToolSeriesMultipliers'),
+      rows<ToolHolderRow>('toolHolderSize'),
+      this.getVariables(['toolLifeAdjustment', 'toolCostAdjustment', 'toolReplacementTimeSwitch']),
+    ]);
+    return {
+      tables: Object.fromEntries(tables), prices, declarations, multipliers, holders,
+      variables: {
+        toolLifeAdjustment: variables.toolLifeAdjustment ?? null,
+        toolCostAdjustment: variables.toolCostAdjustment ?? null,
+        toolReplacementTimeSwitch: variables.toolReplacementTimeSwitch ?? null,
+      },
+    };
   }
 
   /** A staged lookup table by name, for a calculator whose spec names the table (specLookupSeeds). */

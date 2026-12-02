@@ -616,17 +616,26 @@ export class MaterialResolutionService {
    * material property comes from. null when the grade matches no row or the
    * row carries no code.
    */
-  async resolveCutCode(accessToken: string, grade: string, family: string = 'unknown'): Promise<{ cutCode: number | null; materialName: string | null; materialGroup: string | null; materialType: string | null; materialClass: string | null }> {
-    const none = { cutCode: null, materialName: null, materialGroup: null, materialType: null, materialClass: null };
+  async resolveCutCode(accessToken: string, grade: string, family: string = 'unknown'): Promise<{
+    cutCode: number | null; materialName: string | null; materialGroup: string | null; materialType: string | null; materialClass: string | null;
+    /** The row's hardness and the scale it is in (raw_materials.hardness, hardness_system): with the cut code, what a cutting tool's reference row is matched by. */
+    hardness: number | null; hardnessSystem: string | null;
+  }> {
+    const none = { cutCode: null, materialName: null, materialGroup: null, materialType: null, materialClass: null, hardness: null, hardnessSystem: null };
     const g = grade?.trim();
     if (!g) return none;
     const client = this.databaseService.getClient(accessToken);
     const { row } = await this.matchBestRawMaterialRow(client, g, family, 'cost');
     if (!row) return none;
-    const { data } = await client.from('raw_materials').select('cut_code, material_class').eq('id', row.id).maybeSingle();
+    const { data } = await client.from('raw_materials').select('cut_code, material_class, hardness, hardness_system').eq('id', row.id).maybeSingle();
     const code = data?.cut_code != null ? Number(data.cut_code) : NaN;
     const materialClass = typeof data?.material_class === 'string' && data.material_class.trim() ? data.material_class.trim() : null;
-    return { cutCode: Number.isFinite(code) ? code : null, materialName: row.materialGrade ?? row.material, materialGroup: row.materialGroup, materialType: row.materialType, materialClass };
+    const hardness = data?.hardness != null ? Number(data.hardness) : NaN;
+    const hardnessSystem = typeof data?.hardness_system === 'string' && data.hardness_system.trim() ? data.hardness_system.trim() : null;
+    return {
+      cutCode: Number.isFinite(code) ? code : null, materialName: row.materialGrade ?? row.material, materialGroup: row.materialGroup, materialType: row.materialType, materialClass,
+      hardness: Number.isFinite(hardness) ? hardness : null, hardnessSystem,
+    };
   }
 
   /**

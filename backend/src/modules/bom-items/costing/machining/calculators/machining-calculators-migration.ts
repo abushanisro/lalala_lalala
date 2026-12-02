@@ -33,7 +33,19 @@ BEGIN
     (calculator_id, field_name, display_label, field_type, unit, data_source, source_table, source_field, default_value, display_order, is_required)
   VALUES
 ${rows.map((r) => `    (v_id, ${q(r.field_name)}, ${q(r.display_label)}, ${q(r.field_type)}, ${q(r.unit)}, ${q(r.data_source)}, ${q(r.source_table)}, ${q(r.source_field)}, ${q(r.default_value as string | null)}, ${r.display_order}, ${r.field_type !== 'calculated'})`).join(',\n')};
+${mappingSql(spec, c, operation, displayOrder)}END
+$calc$;
+`;
+}
 
+/**
+ * The calculator's catalogue rows: one for each machine class that runs its operation. A calculator that computes no operation of its own
+ * (Machining - Tool Wear: the engine runs it for each tool of an operation) names no machine class and gets no row, so it is never
+ * offered as an operation of a process.
+ */
+function mappingSql(spec: MachiningCalculatorSpec, c: SpecCalculator, operation: string, displayOrder: number): string {
+  if (c.machineClasses.length === 0) return '';
+  return `
   INSERT INTO public.process_calculator_mappings
     (process_group, process_route, operation, calculator_id, calculator_name, is_active, display_order, machine_class, canonical_process_id)
   SELECT 'Machining', s.station, ${operation}, v_id, ${q(c.name)}, true, ${displayOrder}, s.cls,
@@ -45,8 +57,6 @@ ${rows.map((r) => `    (v_id, ${q(r.field_name)}, ${q(r.display_label)}, ${q(r.f
       machine_class = EXCLUDED.machine_class,
       is_active = true,
       canonical_process_id = EXCLUDED.canonical_process_id;
-END
-$calc$;
 `;
 }
 

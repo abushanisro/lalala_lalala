@@ -25,6 +25,9 @@ import { loadHydroformingCalculatorSpec } from '../costing/hydroforming/calculat
 import { loadRollFormingCalculatorSpec } from '../costing/roll-forming/calculators/roll-forming-calculator-spec';
 import { loadStockMachiningCalculatorSpec } from '../costing/stock-machining/calculators/stock-machining-calculator-spec';
 import { loadPlasticMoldingCalculatorSpec } from '../costing/plastic-molding/calculators/plastic-molding-calculator-spec';
+import { loadMachiningCalculatorSpec, withSpecNotes } from '../costing/machining/calculators/machining-calculator-spec';
+import { TOOL_WEAR_CALCULATOR } from '../costing/machining/tooling/tool-wear-operations';
+import type { MachiningCalculatorField } from '../costing/machining/calculators/machining-calculator';
 
 @Injectable()
 export class CalculatorCatalogService {
@@ -243,6 +246,33 @@ export class CalculatorCatalogService {
   /** The Roto & Blow Molding calculators (migration 1108), from the database. */
   loadRotoBlowCalculators(accessToken: string): Promise<ReferenceCalculators> {
     return this.loadSpecCalculators('roto-blow-calculators', loadRotoBlowCalculatorSpec(), accessToken);
+  }
+
+  /**
+   * The machining Tool Wear calculators (migration 1185), keyed by their own name: they compute no operation of their own, so no catalogue
+   * row maps to them and the machining set (one calculator per operation) does not hold them. One not in the database is absent, and the
+   * tool it would cost is then named as not costed.
+   */
+  loadMachiningToolWearCalculators(accessToken: string): Promise<ReferenceCalculators> {
+    return cachedRead('machining-tool-wear-calculators', async () => {
+      const names = loadMachiningCalculatorSpec().calculators.map((c) => c.name).filter((name) => name.startsWith(TOOL_WEAR_CALCULATOR));
+      const client = this.databaseService.getClient(accessToken);
+      const { data: calcs } = await client.from('calculators').select('id, name, version').in('name', names).is('user_id', null).is('retired_at', null);
+      const found = (calcs ?? []) as { id: string; name: string; version: number | null }[];
+      if (found.length === 0) return {};
+      const { data: fields } = await client
+        .from('calculator_fields')
+        .select('calculator_id, field_name, display_label, field_type, unit, default_value, display_order, data_source, source_table, source_field')
+        .in('calculator_id', found.map((c) => c.id))
+        .order('display_order');
+      const rows = (fields ?? []) as (MachiningCalculatorField & { calculator_id: string })[];
+      const out: ReferenceCalculators = {};
+      for (const c of found) {
+        const own = rows.filter((f) => f.calculator_id === c.id);
+        if (own.length) out[c.name] = { calculatorId: c.id, name: c.name, version: c.version ?? 1, fields: withSpecNotes(c.name, own) };
+      }
+      return out;
+    });
   }
 
   /** The vacuum casting calculators (migration 1182), from the database. */
