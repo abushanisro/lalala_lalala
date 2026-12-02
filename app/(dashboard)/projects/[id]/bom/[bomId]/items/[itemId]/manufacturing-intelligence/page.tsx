@@ -179,6 +179,7 @@ import { isStockMachiningItem } from '@/lib/costing/stock-machining-view';
 import { isTwoModelPart } from '@/lib/costing/two-model-view';
 import { hasDfmRiskFactor } from '@/lib/dfm/hasRiskFactor';
 import { featureOperations, operationsLabel } from '@/lib/features/feature-operations';
+import { completeRouteSelectability } from '@/lib/routing/complete-route-selectability';
 import { splitNote } from '@/lib/text/concise-note';
 import type { FeatureGraph, FeatureGraphSummary, CostDriver, DFMWarning, HoleGroup, FeatureNodeV2, DFMScoresResponse } from '@/lib/types/manufacturing';
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -2827,17 +2828,13 @@ function RouteSelectionDialog({
         // against that real 35/38-material compatibility set). Shown for
         // honest cost comparison, not offered as a switchable route here —
         // same disclosed-constraint pattern as the forming-route branch above.
-        if (isMachining) {
+        // A complete route (a machining machine, a casting or forging process) can be set whenever it is priced: manual routing is the
+        // engineer's choice, and a route the engine does not recommend says so on its row (completeRouteSelectability). Molding keeps its own rule below.
+        if (isCompleteRouteFamily && !isIM) {
           const dto = allRoutesForTree.find((r) => r.routeId === node.id);
-          if (dto && !dto.isFeasible) {
-            return {
-              ...node,
-              selectable: false,
-              // Why this machine cannot be picked: its own capability reason. The route's general warnings (chip loss, stock price) are about the part.
-              selectionNote: dto.capability.warnings[0] ?? 'This machine cannot produce the part (capability check failed).',
-            };
-          }
-          return node;
+          if (!dto) return node;
+          const { selectable, note } = completeRouteSelectability(dto);
+          return { ...node, selectable, selectionNote: note };
         }
         // Reported live (Rtp2): a staged Turret Punching route was refused at Apply
         // with 400 "cycle time is unavailable ... No records were written" because
@@ -2871,7 +2868,7 @@ function RouteSelectionDialog({
       }
       return [];
     }
-  }, [allRoutesForTree, isIM, isMachining, isSheetMetal]);
+  }, [allRoutesForTree, isCompleteRouteFamily, isIM, isSheetMetal]);
   // The selected route as the comparison list itself models it, plus the raw
   // DTO behind it — the editor needs route-level material cost and the display
   // currency, which are real fields on RouteResultDto that the tree adapter's
@@ -3192,14 +3189,14 @@ function RouteSelectionDialog({
   // tonnage tiers, or Compression/Reaction Injection/Structural Foam
   // Molding) is already a complete, self-contained multi-line quote (Mold
   // Setup/Injection/Packing/Cooling/Ejection/Inspections all included). ═══
-  // A complete route can be set when apply-route accepts it: for plastic, one of the 3 injection tonnage tiers (the other molding processes are
-  // compared, not set); for every other family whose comparison lists complete routes (machining, casting, forging, powder metal,
-  // composites, additive, bar and tube, an assembly, a weldment), a feasible one: an infeasible row still says why.
+  // A complete route can be set when apply-route accepts it: for plastic, a molding process the part can be made by
+  // (moldingRouteSelectability); for every other family whose comparison lists complete routes (machining, casting, forging, powder
+  // metal, composites, additive, bar and tube, an assembly, a weldment), any priced one, recommended or not (completeRouteSelectability).
   const isCompleteRouteApplicable = (routeId: string | null): boolean => {
     const dto = routeId ? allRoutesForTree.find((r) => r.routeId === routeId) : undefined;
     if (!dto) return false;
     if (isIM) return moldingRouteSelectability(dto).selectable;
-    return isCompleteRouteFamily && dto.isFeasible;
+    return isCompleteRouteFamily && completeRouteSelectability(dto).selectable;
   };
 
   function handleApplyCompleteRoute() {
@@ -3355,7 +3352,7 @@ function RouteSelectionDialog({
                 description: 'Real, priced alternatives for this part. Any molding process can be set when the part\'s material and features can be made by it and it is priced; a process that cannot says why on its row.',
               } : {
                 title: 'Machine',
-                description: 'One real, priced route per catalog machine for this part. Machines that cannot produce it stay listed with the reason.',
+                description: 'One real, priced route per catalog machine for this part. Any priced machine can be set; one the engine does not recommend says why. A machine with nothing priced stays listed with the reason.',
               }}
               {...(isHydroforming ? { formingGroupMeta: {
                 title: 'Hydroforming',
@@ -3400,9 +3397,17 @@ function RouteSelectionDialog({
                       ))}
                     </tbody>
                   </table>
-                  {!isCompleteRouteApplicable(selectedRouteDto.routeId) && (
+                  {!isCompleteRouteApplicable(selectedRouteDto.routeId) ? (
                     <p className="mt-3 text-[11px] leading-snug text-muted-foreground">
                       This process cannot be set from here — see the note on its row in the list.
+                    </p>
+                  ) : !isIM && completeRouteSelectability(selectedRouteDto).note && (
+                    <p className="mt-3 flex items-start gap-1.5 text-[11px] leading-snug text-amber-700 dark:text-amber-400">
+                      <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
+                      <span>
+                        The engine does not recommend this route{selectedRouteDto.capability.warnings[0] ? `: ${selectedRouteDto.capability.warnings[0]}` : '.'}{' '}
+                        Set Route still applies it as your manual choice; what it cannot make is listed on the quote as not costed.
+                      </span>
                     </p>
                   )}
                 </>
