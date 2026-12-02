@@ -271,6 +271,13 @@ describe("a customer's starting database", () => {
     const required = [...requiredBy('docker-compose.prod.yml'), ...requiredBy('docker-compose.data.yml'), ...requiredBy('docker-compose.onprem.yml')]
     expect(required.length).toBeGreaterThan(20)
     expect(required.filter((name) => !offered.has(name))).toEqual([])
+    // Named is not enough: the runbook says "fill every REPLACE_ME", so a required setting left as a blank line is one the
+    // installer is never told to fill (DB_JWT_SECRET was). Only the organization's id is blank on purpose: people.sh prints it.
+    const merged = new Map<string, string>()
+    for (const file of ['env/prd.env.example', 'env/onprem.env.example']) {
+      for (const [, name, value] of read(file).matchAll(/^([A-Z0-9_]+)=(.*)$/gm)) merged.set(name ?? '', value ?? '')
+    }
+    expect(required.filter((name) => (merged.get(name) ?? '') === '')).toEqual(['SINGLE_ORGANIZATION_ID'])
     const template = read('env/onprem.env.example')
     expect(template).toMatch(/^POSTGRES_PASSWORD=REPLACE_ME$/m)
     expect(template).toMatch(/^POSTGREST_DB_URI=postgres:\/\/authenticator:REPLACE_ME@postgres:5432\/postgres$/m)
@@ -418,6 +425,104 @@ describe("the health signal of a customer's server", () => {
     const runbook = read('docs/runbooks/onprem-install.md')
     expect(runbook).toContain('infra/onprem/install-health-timer.sh')
     expect(runbook).toContain('## Health signal')
+  })
+})
+
+// A customer's server is installed and updated by infra/onprem/release.sh, on the server itself, and every compose command goes
+// through infra/onprem/compose.sh. The script was rehearsed for real (a first installation, an update, and a release that fails
+// and is rolled back); here: the order and the rules a change to it must not break.
+describe("a release on a customer's server", () => {
+  const release = read('infra/onprem/release.sh')
+  const compose = read('infra/onprem/compose.sh')
+  const at = (text: string) => {
+    const index = release.indexOf(text)
+    expect(index, text).toBeGreaterThan(-1)
+    return index
+  }
+
+  it('one compose command: the project, the three files, the env file, and the server\'s own override last', () => {
+    expect(compose).toContain('files=(-f docker-compose.prod.yml -f docker-compose.data.yml)')
+    expect(compose).toContain('files+=(-f docker-compose.onprem.yml)')
+    expect(compose).toContain('[ ! -f env/onprem.compose.yml ] || files+=(-f env/onprem.compose.yml)')
+    expect(compose).toContain('exec docker compose -p "${COMPOSE_PROJECT:-emithran-onprem}" "${files[@]}" --env-file "$env_file" "$@"')
+    // no script spells the compose files out again
+    for (const script of ['release.sh', 'backup.sh', 'health-signal.sh', 'restore-drill.sh']) {
+      expect(read(`infra/onprem/${script}`), script).not.toMatch(/docker compose -p/)
+    }
+    expect(read('.gitignore')).toMatch(/^\/env\/onprem\.compose\.yml$/m)
+    expect(read('.gitignore')).toMatch(/^\/\.release-sha$/m)
+  })
+
+  it('the whole script is read before any of it runs: it replaces its own file when it checks the release out', () => {
+    expect(release).toMatch(/^main\(\) \{$/m)
+    expect(release.trimEnd().endsWith('main "$@"; exit $?')).toBe(true)
+  })
+
+  it('checks first and changes nothing until they pass; a dry run stops there', () => {
+    const firstChange = at('docker tag "$project-$s:latest" "$project-$s:good-$oldshort"')
+    for (const check of [
+      'is not a release tag',
+      'git status --porcelain --untracked-files=no',
+      'only $free GB free on this disk',
+      'the database is empty: load it first',
+      'SINGLE_ORGANIZATION_ID is not set',
+      'no backup is set up',
+      'is not healthy: fix that first',
+      'if [ "$dry" = 1 ]; then',
+    ]) {
+      expect(at(check), check).toBeLessThan(firstChange)
+    }
+    expect(at('git checkout --quiet --detach "$sha"')).toBeGreaterThan(firstChange)
+  })
+
+  it('builds beside the running release, then backs up, then migrates, and only then replaces anything', () => {
+    const build = at('compose build "${built[@]}"')
+    const backup = at('BACKUP_PARTS=database bash infra/onprem/backup.sh')
+    const migrate = at('scripts/migrate.ts --env prd --env-file /release/migrate.env --confirm')
+    const start = at('compose up -d --no-build --wait --wait-timeout 300 > "$work/up.log"')
+    expect(build).toBeLessThan(backup)
+    expect(backup).toBeLessThan(migrate)
+    expect(migrate).toBeLessThan(start)
+    // a failure before the start puts the files and image names back and leaves the old release running
+    expect(release.match(/\{ (?:tail -30 "\$work\/build\.log" >&2; )?put_back; echo "[^"]*(nothing was replaced)/g)).toHaveLength(3)
+  })
+
+  it('migrations run in a container, from a read-only copy of the release: nothing is installed on the server or written to its disk', () => {
+    expect(release).toContain('git archive "$sha" backend | tar -x -C "$work/export"')
+    expect(release).toContain('--user "$(id -u):$(id -g)"')
+    expect(release).toContain('-v "$work/export/backend":/release/backend:ro -v "$work/migrate.env":/release/migrate.env:ro')
+    expect(release).toContain("cp -R /release/backend /tmp/backend && cd /tmp/backend && npm ci")
+  })
+
+  it('a release is carried out by its own copy of the script, not by the one of the release before it', () => {
+    const own = at('RELEASE_OWN_SCRIPT_OF="$sha" RELEASE_OWN_SCRIPT_FILE="$own" exec bash "$own" "$@"')
+    expect(at('git show "$sha:infra/onprem/release.sh" > "$own"')).toBeLessThan(own)
+    // before anything else is decided or changed
+    expect(own).toBeLessThan(at('git status --porcelain --untracked-files=no'))
+    expect(release).toContain('cd "${RELEASE_APP_DIR:-$(dirname "$0")/../..}"')
+  })
+
+  it('a release that does not come up healthy is rolled back by itself, and only a healthy one is recorded', () => {
+    const rollback = at('rollback() {')
+    expect(at('compose up -d --no-build --wait --wait-timeout 300 > "$work/up.log" 2>&1 || { tail -15 "$work/up.log" >&2; rollback; }')).toBeGreaterThan(rollback)
+    expect(at('[ -n "$ok" ] || { sed \'s/^/   /\' "$work/health.log" >&2; rollback; }')).toBeGreaterThan(rollback)
+    expect(at('printf \'%s\\n\' "$sha" > .release-sha')).toBeGreaterThan(at('[ -n "$ok" ] ||'))
+    expect(release).toContain('HEALTH_SILENT=1 HEALTH_CHECKS="app site" bash infra/onprem/health-signal.sh')
+    // a first installation has no bucket in its file store, and readiness says "not ready" without one: made before the checks
+    const bucket = at('backend node dist/cli/file-store-backup.js bucket')
+    expect(bucket).toBeGreaterThan(at('compose up -d --no-build --wait --wait-timeout 300 > "$work/up.log"'))
+    expect(bucket).toBeLessThan(at('for i in $(seq 1 24); do if healthy'))
+  })
+
+  it('the scripts are executable and the runbook installs and updates with them', () => {
+    for (const script of ['release.sh', 'compose.sh']) {
+      expect(fs.statSync(path.resolve(process.cwd(), 'infra/onprem', script)).mode & 0o111, script).not.toBe(0)
+    }
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('infra/onprem/compose.sh --data-tier up -d postgres storage')
+    expect(runbook).toContain('infra/onprem/release.sh <tag>')
+    expect(runbook).toContain('## Releases')
+    expect(runbook).not.toContain('docker compose -p')
   })
 })
 

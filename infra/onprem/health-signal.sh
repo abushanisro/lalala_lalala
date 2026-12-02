@@ -9,6 +9,7 @@
 #
 #   infra/onprem/health-signal.sh            from the app folder; prints every check; exit code 0 only when all are well
 #   HEALTH_CHECKS="app disk" ...             some checks only (default: all five)
+#   HEALTH_SILENT=1 ...                      check and print, call nobody (a release asks this way whether the server is well)
 #   [ENV_FILE=env/onprem.env] [COMPOSE_PROJECT=emithran-onprem]
 #
 # The checks, and the settings they read from the env file (as text; the file is never executed):
@@ -29,6 +30,7 @@ number() { local value; value="$(setting "$1")"; printf '%s' "${value:-$2}" | gr
 project="${COMPOSE_PROJECT:-emithran-onprem}"
 checks="${HEALTH_CHECKS:-app site certificate disk backup}"
 url="$(setting HEALTH_HEARTBEAT_URL)"
+[ "${HEALTH_SILENT:-}" != 1 ] || url=""
 site="$(setting SITE_ADDRESS)"
 cert_dir="$(setting TLS_CERT_DIR)"
 backup_dir="$(setting BACKUP_DIR)"

@@ -46,6 +46,9 @@ lerna-debug.log*
 /env/*.env
 # The nightly backup's working copy on a customer's server (infra/onprem/backup.sh)
 /backup-work/
+# What only one customer's server needs in its compose project, and the release it runs (infra/onprem/compose.sh, release.sh)
+/env/onprem.compose.yml
+/.release-sha
 /backend/.env.local
 /backend/.env.development
 /backend/.env.production

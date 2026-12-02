@@ -79,7 +79,7 @@ for part in $parts; do
     echo "== files"
     mkdir -p "$work/files-mirror"
     # In the backend's own container, as this user (so the working copy is this user's): it sees the store the backend sees.
-    docker compose -p "$project" -f docker-compose.prod.yml -f docker-compose.data.yml -f docker-compose.onprem.yml --env-file "$env_file" \
+    ENV_FILE="$env_file" COMPOSE_PROJECT="$project" bash infra/onprem/compose.sh \
       run --rm --no-deps -T --user "$(id -u):$(id -g)" -v "$work/files-mirror":/mirror backend node dist/cli/file-store-backup.js mirror /mirror | sed 's/^/   /'
     tar -C "$work/files-mirror" -cf - . | encrypt_to "files-$stamp.tar.age"
   fi
