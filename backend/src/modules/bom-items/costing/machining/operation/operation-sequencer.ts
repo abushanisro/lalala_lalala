@@ -70,6 +70,7 @@ import { calculationRef, graphFeatureRef, inputStep, MACHINING_REFERENCE_DOMAIN,
 import type { CalculationTraceStep, SourceRef } from '../../../dto/cost-breakdown.dto';
 import type { FeatureOccurrenceRef } from '../feature-occurrences';
 import type { MaterialClass } from '../process/cost-machining-engine';
+import type { ToolWearJob } from '../tooling/tool-wear';
 import { isTurnedDiameter, type StockExcess } from './stock-excess';
 import type { StockFacing } from '../../stock/stock-facing';
 import { holeAxes, holeUnder } from './countersunk-holes';
@@ -454,8 +455,8 @@ export interface OperationLine {
   plan?: PlannedRun[];
   /** A factor the drawing put on the operation's time (a fine surface finish), kept so a re-timed plan keeps it. */
   timeFactor?: number;
-  /** The tool wear its timed runs charge per part (Tool Cost per Part, rupees: the workbook's tool price over its life). */
-  toolCostInr?: number;
+  /** The tools its timed runs are cut with, as the jobs their wear is costed from (tooling/tool-wear.ts); none for a run that was not timed. */
+  toolJobs?: ToolWearJob[];
 }
 
 

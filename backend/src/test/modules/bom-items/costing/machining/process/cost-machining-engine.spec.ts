@@ -32,6 +32,7 @@ function expectGapLine(result: { processLines: any[]; warnings: string[] }, proc
 }
 import { realCapabilityRules, realGrindingParams, realGroovingTable, realKeywayBroachReference, realPartoffTable, realSurfaceGrindingParams } from '../real-reference-tables';
 import type { TurnedGroove } from '../../../../../../modules/bom-items/costing/machining/operation/turned-grooves';
+import { realMachiningTooling } from '../tooling/tool-wear-reference';
 import { TEST_INR_PER_USD, workbookFixture } from '../workbook-fixture';
 import { timeOperations } from '../../../../../../modules/bom-items/costing/machining/operation/time-operations';
 
@@ -254,15 +255,23 @@ describe('a milled part with no feature data: faced, bulk milled, drilled and bo
 
   it('a hole the drills do not reach is drilled at the largest drill and bored to size, with the tools\' wear on the line', () => {
     const largest = largestDrillMm(workbookFixture(), 'aluminum')!;
-    const over = { holeCount: 1, holeGroups: [{ diameter_mm: largest + 20, count: 1, depth_mm: 20 }] };
+    // with what tool wear is costed from on file: each tool by the minutes it cuts
+    const over = { holeCount: 1, holeGroups: [{ diameter_mm: largest + 20, count: 1, depth_mm: 20 }], workbook: workbookFixture({ tooling: realMachiningTooling('aluminum') }) };
     const line = millOf(over);
     const drilling = drillOf(over);
     expect(step(line, 'Boring · Initial Diameter')!.value).toBe(largest);
     expect(step(line, 'Boring · Final Diameter')!.value).toBe(largest + 20);
     expect(step(drilling, 'Drilling · Hole Diameter')!.value).toBe(largest);
-    // The boring bar's price over its life on the milling line, the drill's on the Drilling line.
+    // The face mill's and the boring insert's wear on the milling line, the drill's on the Drilling line; bulk milling names no cutter.
+    expect(line.tools?.map((t) => [t.operation, t.toolType, t.notCosted == null])).toEqual([
+      ['Facing', 'Face Mill', true], ['Bulk Milling', null, false], ['Boring', 'Turning Insert', true],
+    ]);
     expect(line.otherCostPerPart).toBeGreaterThan(0);
+    expect(drilling.tools).toHaveLength(1);
+    expect(drilling.tools?.[0]).toMatchObject({ toolType: 'Straight Drill', toolMaterial: 'High Speed Steel', diameterMm: largest, toolLifeMin: 45 });
     expect(drilling.otherCostPerPart).toBeGreaterThan(0);
+    // a tool that is not costed is a row of the line's tools, not a warning on the quote
+    expect(line.tools?.[1]?.notCosted).toMatch(/^Not costed: bulk milling is timed by a material removal rate/);
     expect(line.physicsGap).toBeUndefined();
     expect(drilling.physicsGap).toBeUndefined();
   });
@@ -452,20 +461,24 @@ describe('machining inputs light exactly the features they counted', () => {
     expect(tap.featureBreakdown).toBeUndefined();
   });
 
-  it('the Tapping line carries its taps\' wear: one tap for each thread size (migration 1157)', () => {
-    // Rs 498.4 a tap (the middle of the Rs 36.02 - 960.85 the workbook pictures a tap at) over 300 parts = Rs 1.6613 a part and size.
-    const TAP_USD = 498.4 / 300 / TEST_INR_PER_USD;
-    const tapLine = (threads: Array<{ size: string; count: number; depthMm: number }>) =>
-      computeMillingCostSummary(milledInput({ threads, workbook: workbookFixture(), materialGrade: 'AISI 1018' }), mc('3_axis_mill')).processLines.find((l) => l.process === 'Tapping')!;
+  it('the Tapping line carries its taps\' wear: each tap by the minutes it cuts (the reference table\'s tap, 15 minutes at 6 USD a life)', () => {
+    const tapLine = (threads: Array<{ size: string; count: number; depthMm: number }>, tooled = true) =>
+      computeMillingCostSummary(milledInput({ threads, workbook: workbookFixture(tooled ? { tooling: realMachiningTooling('mild_steel') } : {}), materialGrade: 'AISI 1018' }), mc('3_axis_mill'))
+        .processLines.find((l) => l.process === 'Tapping')!;
     const one = tapLine([{ size: 'M4', count: 3, depthMm: 8 }]);
-    expect(one.otherCostPerPart).toBeCloseTo(TAP_USD, 9);
-    // Three threads of one size wear one tap; two sizes wear two.
+    const wearOf = (line: typeof one) => (line.tools ?? []).reduce((t, tool) => t + (tool.minutesInCut ?? Number.NaN) / 15 * 6, 0);
+    expect(one.tools?.map((t) => [t.label, t.toolType, t.toolLifeMin, t.toolLifeCostUsd])).toEqual([['M4 ×3', 'Tap', 15, 6]]);
+    expect(one.otherCostPerPartUsd).toBeCloseTo(wearOf(one), 10);
+    // One tap for each thread size: two sizes are two tools.
     const two = tapLine([{ size: 'M2', count: 4, depthMm: 5 }, { size: 'M3', count: 4, depthMm: 6 }]);
-    expect(two.otherCostPerPart).toBeCloseTo(2 * TAP_USD, 9);
-    // The wear is on the line's run and total cost, beside its machine time.
-    const noTool = one.runCost - TAP_USD;
-    expect(noTool).toBeGreaterThan(0);
-    expect(one.totalCost).toBeCloseTo(one.setupCost + noTool + TAP_USD, 9);
+    expect(two.tools?.map((t) => t.label)).toEqual(['M2 ×4', 'M3 ×4']);
+    expect(two.otherCostPerPartUsd).toBeCloseTo(wearOf(two), 10);
+    // The wear is on the line's run and total cost, beside its machine time; the cycle time is the machine's alone.
+    const bare = tapLine([{ size: 'M4', count: 3, depthMm: 8 }], false);
+    expect(bare.otherCostPerPart).toBeUndefined();
+    expect(one.cycleTimeMin).toBe(bare.cycleTimeMin);
+    expect(one.runCost).toBeCloseTo(bare.runCost + wearOf(one), 9);
+    expect(one.totalCost).toBeCloseTo(bare.totalCost + wearOf(one), 9);
     expect(one.physicsGap).toBeUndefined();
   });
 
@@ -634,8 +647,8 @@ describe('a turned groove is plunged on the lathe (Plunging, tblGrooving)', () =
     materialGrade: 'MS', workbook: workbookFixture(), turnedGrooves: grooves, groovingTable: realGroovingTable(), ...over,
   } as any), mc('2_axis_lathe'));
 
-  it('one Plunging line after Finish Turning, 2 s a groove, its grooves as rows, the insert holder\'s wear charged', () => {
-    const result = run([groove()]);
+  it('one Plunging line after Finish Turning, 2 s a groove, its grooves as rows, the grooving insert\'s wear charged', () => {
+    const result = run([groove()], { workbook: workbookFixture({ tooling: realMachiningTooling('mild_steel') }) });
     const names = result.processLines.map((l) => l.process);
     const line = result.processLines.find((l) => l.process === 'Plunging')!;
     expect(line).toBeDefined();
@@ -650,7 +663,9 @@ describe('a turned groove is plunged on the lathe (Plunging, tblGrooving)', () =
     expect(line.featureBreakdown).toEqual([expect.objectContaining({
       name: 'Plunging // Ø30 groove 4 x 2 mm', timeSec: 4, featureType: 'Ring', count: 2, featureIds: ['Ring-groove_d30.0_c2'], faceIds: [11, 12],
     })]);
-    expect(line.otherCostDetail).toMatch(/tool wear/);
+    // the grooving insert by its minutes in cut: the reference table's 15 minutes an edge at 6 USD
+    expect(line.tools?.map((t) => [t.toolType, t.toolLifeMin, t.toolLifeCostUsd])).toEqual([['Grooving Insert', 15, 6]]);
+    expect(line.otherCostDetail).toMatch(/^tool wear 0\.\d{4} USD per part \(1 tool\)/);
     if (names.includes('Finish Turning')) expect(names.indexOf('Plunging')).toBeGreaterThan(names.indexOf('Finish Turning'));
     expect(result.warnings.some((w) => w.includes('Plunging not priced'))).toBe(false);
   });

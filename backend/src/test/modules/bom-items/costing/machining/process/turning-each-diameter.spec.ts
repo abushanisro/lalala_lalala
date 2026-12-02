@@ -24,7 +24,8 @@ import { specAsCalculators } from '../../../../../../modules/bom-items/costing/m
 import { calculatorInputSteps } from '../../../../../../modules/bom-items/costing/machining/process/machining-trace';
 import { lineDataGap } from '../../../../../../modules/bom-items/costing/shared/core/engine-kernel';
 import { realPartoffTable } from '../real-reference-tables';
-import { TEST_INR_PER_USD, workbookFixture } from '../workbook-fixture';
+import { realMachiningTooling } from '../tooling/tool-wear-reference';
+import { workbookFixture } from '../workbook-fixture';
 
 import type { TurnedRing } from '../../../../../../modules/bom-items/costing/machining/process/turned-diameters';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
@@ -93,10 +94,28 @@ describe('a stepped shaft from a Ø16 bar: each diameter is turned on its own ra
   it('faces both ends first: across the bar radius, one pass over the 0.5 mm end allowance, whole seconds a face, with the tool', () => {
     // (8 + 10) / 380 = 0.0474 min = 2.84 s -> 3 s a face; both ends: 6 s.
     expect(sec(facing)).toBeCloseTo(6, 2);
-    // Tool wear: the workbook's turning insert holder, Rs 732.40 over 1000 parts = Rs 0.7324 a part.
-    expect(facing.otherCostPerPart).toBeCloseTo(0.7324 / TEST_INR_PER_USD, 8);
-    expect(facing.otherCostDetail).toBe('tool wear Rs 0.73 per part');
-    expect(facing.totalCost).toBeCloseTo(SETUP_COST + (6 * 900) / 3600 + 0.7324 / TEST_INR_PER_USD, 6);
+    // The calculator prices no tool since migration 1187: without the tool data on file the line is its machine time alone.
+    expect(facing.otherCostPerPart).toBeUndefined();
+    expect(facing.totalCost).toBeCloseTo(SETUP_COST + (6 * 900) / 3600, 6);
+  });
+
+  it('the turning inserts wear by their minutes in cut: the reference table\'s 35 minutes an edge at 6 USD, on each turning line', () => {
+    const tooled = cost(shaft({ workbook: workbookFixture({ tooling: realMachiningTooling('aluminum') }) }));
+    const lines = ['End Machining', 'Rough Turning', 'Finish Turning'].map((name) => lineOf(tooled.processLines, name)!);
+    for (const line of lines) {
+      expect(line.tools?.length).toBeGreaterThan(0);
+      for (const tool of line.tools ?? []) expect(tool).toMatchObject({ toolType: 'Turning Insert', toolLifeMin: 35, toolLifeCostUsd: 6, priceBasis: 'reference' });
+      const inCut = (line.tools ?? []).reduce((t, tool) => t + (tool.minutesInCut ?? Number.NaN), 0);
+      // less than the line's time: no approach, no return, no rounding up to whole seconds
+      expect(inCut).toBeGreaterThan(0);
+      expect(inCut).toBeLessThan(line.cycleTimeMin);
+      expect(line.otherCostPerPartUsd).toBeCloseTo(inCut / 35 * 6, 10);
+    }
+    // each turned diameter is its own cut: a tool row for each on the roughing line
+    const [, roughed] = lines;
+    expect(roughed?.tools?.length).toBe(lineOf(result.processLines, 'Rough Turning')!.featureBreakdown?.length);
+    // the time of each line is the machine's, as without the tool data
+    expect(lines.map((l) => l.cycleTimeMin)).toEqual([facing, rough, finish].map((l) => l.cycleTimeMin));
   });
 
   it('rough turns every diameter from the bar, each a whole pass and whole seconds', () => {

@@ -478,8 +478,11 @@ describe('Counterbore — Step Drilling on the workbook', () => {
     const op = step('aluminum');
     expect(op.timeSec).toBe(2);
     expect(op.calculator?.id).toBe('Machining - Step Drilling');
-    expect(op.trace!.find((s) => s.fieldName === 'Tool Cost per Part')).toMatchObject({ value: 0.1133 });
-    expect(op.toolCostInr).toBeCloseTo(0.11327, 5);
+    // the step drill, as the job its wear is costed from by its minutes in cut: the calculator itself prices no tool (migration 1187)
+    expect(op.trace!.find((s) => s.fieldName === 'Tool Cost per Part')).toBeUndefined();
+    expect(op.toolJobs).toHaveLength(1);
+    expect(op.toolJobs?.[0]).toMatchObject({ calculator: 'Machining - Step Drilling', operation: 'Step Drilling' });
+    expect(op.toolJobs?.[0]?.run.inputs?.['Step Diameter']).toBe(10);
   });
 
   it('without the workbook\'s tables it is a named gap, never a flat time', () => {
@@ -581,7 +584,9 @@ describe('inside fillets and grooves: a ball nose end mill of their radius along
     expect(step('Teeth').value).toBe(2);
     expect(step('Feed per Tooth').value).toBe(0.093);
     expect(step('Path Length').source).toMatch(/path_length_mm/);
-    expect(fillet.toolCostInr).toBeCloseTo(1.3375, 9);
+    expect(fillet.toolJobs?.[0]).toMatchObject({ calculator: 'Machining - Concave Fillet Milling' });
+    expect(fillet.toolJobs?.[0]?.run.outputs['Tool Cost per Part']).toBeUndefined();
+    expect(fillet.toolJobs?.[0]?.run.inputs?.['Cutter Diameter']).toBe(8);
   });
 
   it('the arc, not the circle: the CANNULA HOLDER\'s fillets were 7.5 x too long at pi x D', () => {
