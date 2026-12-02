@@ -54,6 +54,7 @@ import {
   shapeRankForFamily,
   isDiscouragedShapeForFamily,
 } from '../../../../../../modules/raw-materials/constants/material-shape-ranking';
+import { realWorkholdingReference } from '../workholding/workholding-reference';
 
 // The stock a fixture part is cut from, unless the test states one: a billet of the part's own box. The engine sizes no stock itself (the
 // stock model chooses it, costing/stock), so every test that prices a part gives it one.
@@ -2804,5 +2805,40 @@ describe('a blank cut from stock: the piece is machined, the stock bought is the
     // A stock a lathe cannot turn from (a plate) is named with why.
     const plate = turned({ blankResult: { form: 'plate', sizeLabel: '1" plate', billetVolMm3: pieceVol, utilizationPct: 50, sizeSource: 'Stock Machining stock (tblPreferredSizes)' } });
     expect(plate.warnings.join(' ')).toContain('the stock chosen is 1" plate, which a lathe does not turn from');
+  });
+});
+
+describe('the workholder of each setup is on the summary (machiningWorkholding), and costs nothing', () => {
+  const workholding = { reference: realWorkholdingReference(), thinWall: false, cutCodeFamily: 30 };
+
+  it('a milled block on a 3-axis mill: the plain milling vise, for each of its three setups', () => {
+    const bare = computeMillingCostSummary(milledInput({ workbook: workbookFixture() }), mc('3_axis_mill'));
+    const held = computeMillingCostSummary(milledInput({ workbook: workbookFixture(), workholding }), mc('3_axis_mill'));
+    expect(bare.machiningWorkholding).toBeUndefined();
+    expect(held.machiningWorkholding?.machineKind).toBe('mill');
+    expect(held.machiningWorkholding?.setups.map((s) => [s.setup, s.rule, s.workholder, s.installMin, s.chargedItems])).toEqual([
+      [1, 'M1', 'Plain Milling Vise', 18, []], [2, 'M1', 'Plain Milling Vise', 18, []], [3, 'M1', 'Plain Milling Vise', 18, []],
+    ]);
+    // naming the holder moves no figure: a vise belongs to the machine
+    expect(held.totalProcessCost).toBe(bare.totalProcessCost);
+    expect(held.processLines.map((l) => l.totalCost)).toEqual(bare.processLines.map((l) => l.totalCost));
+  });
+
+  it('a 5-axis mill holds the part once; thin walls take soft jaws in the vise', () => {
+    const held = computeMillingCostSummary(milledInput({ workbook: workbookFixture(), workholding: { ...workholding, thinWall: true } }), mc('5_axis_mill'));
+    expect(held.machiningWorkholding?.setups.map((s) => [s.rule, s.workholder, s.chargedItems])).toEqual([['M5', 'Plain Milling Vise', ['soft_jaws']]]);
+  });
+
+  it('a turned part on a chucker lathe: the 3-jaw chuck, then soft jaws for the second chucking', () => {
+    const bar = { form: 'round_bar', sizeLabel: 'Ø30 round bar', barDiameterMm: 30, billetVolMm3: Math.PI * 15 ** 2 * 100, utilizationPct: 50 };
+    const bare = computeTurningCostSummary(turnedInput({ materialGrade: 'MS', workbook: workbookFixture(), blankResult: bar }), mc('2_axis_lathe'));
+    const held = computeTurningCostSummary(turnedInput({ materialGrade: 'MS', workbook: workbookFixture(), blankResult: bar, workholding }), mc('2_axis_lathe'));
+    expect(held.machiningWorkholding?.setups.map((s) => [s.setup, s.rule, s.workholder, s.installMin, s.chargedItems])).toEqual([
+      [1, 'T2', '3 Jaw Chuck', 15, []], [2, 'T4', '3 Jaw Chuck with Soft Jaw', 25, ['soft_jaws']],
+    ]);
+    expect(held.totalProcessCost).toBe(bare.totalProcessCost);
+    // a block cut from plate has no round to grip: the 4-jaw chuck
+    const block = computeTurningCostSummary(turnedInput({ materialGrade: 'MS', workbook: workbookFixture(), blankResult: { ...bar, form: 'billet' }, workholding }), mc('2_axis_lathe'));
+    expect(block.machiningWorkholding?.setups[0]).toMatchObject({ rule: 'T3', workholder: '4 Jaw Chuck', installMin: 20 });
   });
 });

@@ -1,4 +1,5 @@
 import type { MachiningToolUse } from '../costing/machining/tooling/tool-wear';
+import type { WorkholdingSelection } from '../costing/machining/workholding/workholding-selection';
 import type { LhrRateSource } from '../costing/shared/core/cost-engine';
 import type { CostingInputs } from '../costing/shared/physics/costing-inputs';
 import type { CatalogOperation } from '../costing/sheet-metal/operation/catalog-operation-resolver';
@@ -710,6 +711,12 @@ export interface CostSummaryDto {
   batchSize: number;
   family: string;
   setupCount?: number;  // CNC: number of machine setups (1 = 5-axis, 2 = 4-axis, 3 = 3-axis)
+  /**
+   * Machining: the workholder each setup of the part is held in on the route's machine, the rule that chose it and that rule's source
+   * (costing/machining/workholding, tblWorkholdingRules), with the items made for the one part that a setup needs. It names; it costs
+   * nothing: the holders belong to the machine.
+   */
+  machiningWorkholding?: WorkholdingSelection;
 
   // Blank stock selected for this part — visible in the Cost Guide Panel.
   // CNC: the stock the stock model chose (costing/stock): bar, plate, tube or billet; a multi-spindle's its own bar.

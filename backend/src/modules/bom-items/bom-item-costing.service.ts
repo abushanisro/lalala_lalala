@@ -2,6 +2,7 @@ import { buildHydroformingCostSummary } from './costing/hydroforming/hydroformin
 import { HydroformingCostService } from './costing/hydroforming/hydroforming-cost.service';
 import { HYDROFORMING_KEYS, HYDROFORMING_ROUTES, type HydroformingRouteKey } from './costing/hydroforming/hydroforming-route';
 import { hydroformingRouteFor, hydroformingRouteId } from './costing/hydroforming/hydroforming-route-comparison';
+import { measuredWalls } from './costing/machining/dfm/machining-dfm';
 import { buildRollFormingCostSummary } from './costing/roll-forming/roll-forming-cost-summary';
 import { RollFormingCostService, type RollFormingCostResult } from './costing/roll-forming/roll-forming-cost.service';
 import { ROLL_FORMING_ROUTES, type RollFormingRouteKey } from './costing/roll-forming/roll-forming-route';
@@ -64,7 +65,7 @@ import {
   meetsRequiredMilledClass, hasMachineRate, machiningRouteStanding,
   detectMaterialClass, MILLING_DOUBLE_BILLED_ELSEWHERE, MILLING_DRILLING_OPERATIONS, resolveOperationName,
 } from './costing/machining/process/cost-machining-engine';
-import type { MachiningCostInput, MachineClassId, MachiningRouteStanding, MachiningToolingInput, MachiningWorkbookInput, SpindleMachine } from './costing/machining/process/cost-machining-engine';
+import type { MachiningCostInput, MachineClassId, MachiningRouteStanding, MachiningToolingInput, MachiningWorkbookInput, MachiningWorkholdingInput, SpindleMachine } from './costing/machining/process/cost-machining-engine';
 import { machiningMaterialKey } from './costing/machining/tooling/material-key';
 import { machineSpindleSeed, spindleColumn, spindleLimitSeed } from './costing/machining/process/cost-machining-engine';
 import { timeOperations } from './costing/machining/operation/time-operations';
@@ -472,6 +473,16 @@ function tappingSeedRefs(
 }
 
 /** Where a database calculator field's default comes from, when its row states it (input_config.source, else its help text); null: not yet sourced. */
+/**
+ * The features of a part's feature graph, from the row that holds it: the graph sits on the row itself, or under its
+ * machining features on an older row.
+ */
+function graphFeaturesOf(row: unknown): unknown[] | undefined {
+  interface Graph { features?: unknown[] }
+  const held = row as { feature_graph_v2?: Graph; machining_features?: { feature_graph_v2?: Graph } } | null | undefined;
+  return (held?.feature_graph_v2 ?? held?.machining_features?.feature_graph_v2)?.features;
+}
+
 function fieldSourceNote(field: { input_config?: unknown }): string | null {
   const config = (field.input_config ?? {}) as Record<string, unknown>;
   const note = config.source ?? config.helpText;
@@ -2683,6 +2694,7 @@ export class BomItemCostingService {
         deburrMatch: deburrParams.dataFound ? deburrParams.match ?? null : null,
         machiningCalculators,
         workholderTable: await this.machiningLookup.getWorkholderTable(),
+        workholding: await this.machiningWorkholdingInput(grade, fgv2Features),
         toothForms: this.resolveToothForms(fg),
         hobRate: mhrRates.hobMachine,
         hobbing: await this.machiningLookup.getHobbingReference(),
@@ -8993,6 +9005,25 @@ export class BomItemCostingService {
   }
 
   /**
+   * What a machined part's workholding is chosen from (costing/machining/workholding): the rules and the reference they rest on, and
+   * what the choice needs of the part: whether its smallest measured wall is below the material's recommended minimum wall
+   * (tblMachiningMinWall), and its material's cut-code family. Null while the rules are not staged (migration 1188): nothing is chosen.
+   */
+  private async machiningWorkholdingInput(grade: string | null | undefined, features: readonly unknown[] | null | undefined): Promise<MachiningWorkholdingInput | null> {
+    const matClass = detectMaterialClass(grade ?? null);
+    const [reference, minWall, cutCode] = await Promise.all([
+      this.machiningLookup.getWorkholdingReference(), this.machiningLookup.getMachiningMinWall(matClass), this.machiningLookup.getMaterialCutCode(matClass),
+    ]);
+    if (reference.rules.length === 0) return null;
+    const walls = measuredWalls(features).map((w) => w.value);
+    return {
+      reference,
+      thinWall: walls.length > 0 && minWall ? Math.min(...walls) < minWall.recommendedMm : null,
+      cutCodeFamily: cutCode != null ? Math.trunc(cutCode) : null,
+    };
+  }
+
+  /**
    * What a machined part's tool wear is costed from, by the minutes each tool cuts (costing/machining/tooling): the reference tool
    * rows and researched prices, the Tool Wear calculators, and the part's material as the tool rows are keyed (its own cut code and
    * hardness when its record has them, else its class). Null while the Tool Wear calculators are not in the database (migration 1185):
@@ -9261,6 +9292,7 @@ export class BomItemCostingService {
       workbook,
       machiningCalculators: await this.resolveMachiningCalculators(accessToken, id),
       workholderTable: await this.machiningLookup.getWorkholderTable(),
+      workholding: await this.machiningWorkholdingInput(grade, graphFeaturesOf(fg)),
       jigBoreTable: jigBoreTable ?? null,
       jigBoreRate: mhrRates.jigBore,
       ...(await this.machiningCapabilityInput()),
@@ -9792,6 +9824,7 @@ export class BomItemCostingService {
       deburrMatch: (await this.machiningLookup.getDeburrParams(detectMaterialClass(grade))).match ?? null,
       machiningCalculators: await this.resolveMachiningCalculators(accessToken, id),
       workholderTable: await this.machiningLookup.getWorkholderTable(),
+      workholding: await this.machiningWorkholdingInput(grade, graphFeaturesOf(fg)),
       // Same real Ra signal + real grinding physics getCostSummary resolves
       // — must match line for line.
       tightestRaMicron: this.resolveTightestRaMicron(item),
