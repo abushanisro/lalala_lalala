@@ -12815,7 +12815,7 @@
             "description": "The Health Check is not successful\n\nA dependency is not ready"
           }
         },
-        "summary": "Readiness (database and engines)",
+        "summary": "Readiness (database, file store and engines)",
         "tags": [
           "Health"
         ]

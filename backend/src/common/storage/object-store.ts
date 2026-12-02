@@ -15,6 +15,8 @@ export interface ObjectStore {
   exists(bucket: string, key: string): Promise<boolean>;
   /** A time-limited download URL that needs no credentials. */
   signedGetUrl(bucket: string, key: string, ttlSeconds: number): Promise<string>;
+  /** Resolves when the store answers for its bucket with these credentials (for the readiness check); throws as any other call does. */
+  ping(signal?: AbortSignal): Promise<void>;
 }
 
 export const OBJECT_STORE = Symbol('OBJECT_STORE');
