@@ -14,11 +14,21 @@ export interface AuthUser {
   organizationRole?: OrganizationRole | null
   /** Platform administrator (operators): platform-wide actions such as refreshing the reference FX snapshot. */
   platformAdmin?: boolean
+  /** True on an installation for one customer: its organization is given, so the API refuses to create or delete one. */
+  singleOrganization?: boolean
 }
 
 /** Whether the person may change organization-wide settings (budget FX rates, API keys, members): an admin or the owner. */
 export function isOrganizationAdmin(user: AuthUser | null | undefined): boolean {
   return user?.organizationRole === 'admin' || user?.organizationRole === 'owner'
+}
+
+/**
+ * Whether the organization is given by the installation (one customer's own server). There the app offers no way to create or
+ * delete an organization, and none to invite people: the operator adds them.
+ */
+export function isSingleOrganization(user: AuthUser | null | undefined): boolean {
+  return user?.singleOrganization === true
 }
 
 export interface AuthContextType {
