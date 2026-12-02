@@ -1,7 +1,7 @@
 import { BadGatewayException, BadRequestException, Injectable } from '@nestjs/common';
 
 import { drawingBlock } from './drawing-readings.service';
-import { PackReader, type AttachedFile } from './pack-facts';
+import { PackReader, attachedFiles } from './pack-facts';
 import { INTAKE_ANSWER_SYSTEM, IntakeQuestionError, answerFrom, questionFrom } from './intake-answer';
 import { WRITE_REPORT, WRITE_REPORT_TOOL, reportFrom, type AskReport } from './ask-report';
 import { ASK_SEARCH_WEB_TOOL, AskWeb, SEARCH_WEB } from './ask-web';
@@ -48,7 +48,7 @@ export class IntakeAnswersService {
     private readonly items: BOMItemsService,
   ) {}
 
-  async ask(rawQuestion: unknown, files: readonly AttachedFile[], caller: AiCaller, rawPicked?: unknown): Promise<IntakeAnswer> {
+  async ask(rawQuestion: unknown, rawFiles: unknown, caller: AiCaller, rawPicked?: unknown): Promise<IntakeAnswer> {
     let question: string;
     try {
       question = questionFrom(rawQuestion);
@@ -56,6 +56,7 @@ export class IntakeAnswersService {
       if (error instanceof IntakeQuestionError) throw new BadRequestException({ code: 'bad_question', message: error.message });
       throw error;
     }
+    const files = attachedFiles(rawFiles);
     // Everything attached is read before any AI is spent: a lone drawing or picture is shown to the model as it is (and refused here when
     // it is not one it can take); zips and STEP files are unpacked and measured, and their drawings shown, with a card of what was found.
     const lone = files.length === 1 && !isPack(files[0]!.originalname) ? files[0]! : null;

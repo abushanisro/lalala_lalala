@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 
-import { MAX_DRAWINGS_SHOWN, MAX_PARASOLID_CONVERTED, PackReader } from '../../../modules/drawing-readings/pack-facts';
+import { attachedFiles, MAX_DRAWINGS_SHOWN, MAX_PARASOLID_CONVERTED, PackReader } from '../../../modules/drawing-readings/pack-facts';
 
 import type { AssemblyReport } from '../../../modules/cad-uploads/assembly-report';
 
@@ -107,5 +107,18 @@ describe('the Ask prompt', () => {
     expect(INTAKE_ANSWER_SYSTEM).toContain('Tooling and fixtures');
     expect(INTAKE_ANSWER_SYSTEM).toContain('that a page you searched states');
     expect(INTAKE_ANSWER_SYSTEM).toContain('search_web');
+  });
+});
+
+describe('attachedFiles', () => {
+  it('takes a list of files and leaves out anything that is not one', () => {
+    const file = { buffer: Buffer.from('x'), originalname: 'a.step' };
+    expect(attachedFiles([file, { originalname: 'b.step' }, { buffer: 'text', originalname: 'c.step' }, { buffer: Buffer.from('y'), originalname: 7 }, null, 'x'])).toEqual([file]);
+  });
+
+  it('is empty for a request whose files are not a list (a string, an object, nothing)', () => {
+    expect(attachedFiles(undefined)).toEqual([]);
+    expect(attachedFiles('a.zip')).toEqual([]);
+    expect(attachedFiles({ length: 1, 0: { buffer: Buffer.from('x'), originalname: 'a.zip' } })).toEqual([]);
   });
 });

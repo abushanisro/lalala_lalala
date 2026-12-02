@@ -15,6 +15,18 @@ import type Anthropic from '@anthropic-ai/sdk';
 /** A file attached to a question. */
 export interface AttachedFile { buffer: Buffer; originalname: string }
 
+/**
+ * The files of a request as a list of files, whatever the request sent: a multipart field that is repeated is a list, a single one or
+ * a tampered one may not be. Anything that is not a file (a name and its bytes) is left out.
+ */
+export function attachedFiles(raw: unknown): AttachedFile[] {
+  const list: unknown[] = Array.isArray(raw) ? raw : [];
+  return list.flatMap((file): AttachedFile[] => {
+    const { buffer, originalname } = (typeof file === 'object' && file !== null ? file : {}) as { buffer?: unknown; originalname?: unknown };
+    return Buffer.isBuffer(buffer) && typeof originalname === 'string' && originalname !== '' ? [{ buffer, originalname }] : [];
+  });
+}
+
 /** What a question is given about its attachments: a text card (what is in them) and the drawings themselves for the model to look at. */
 export interface PackFacts {
   card: string;
