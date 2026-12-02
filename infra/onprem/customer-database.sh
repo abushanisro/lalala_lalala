@@ -26,7 +26,7 @@ printf '%s' "$organization" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 
 here="$(cd "$(dirname "$0")" && pwd)"
 scripts="$here/../../backend/scripts"
-IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b}"
+IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73}"
 name="customer-database-$$"
 work="$(mktemp -d)"
 # A run that stops while it writes leaves no half-made folder behind: what is there is complete, or is not there.
