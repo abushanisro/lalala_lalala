@@ -38,7 +38,7 @@ import {
   type ResolvedRequirement,
   type TolerancePolicy,
 } from '@/lib/api/hooks/useFeatureTolerances';
-import { GDT_CATEGORIES, formatRequirement, type GdtCategoryMeta } from '@/lib/features/gdt-categories';
+import { GDT_CATEGORIES, formatRequirement, heldStart, heldText, typedAgainstHeld, type GdtCategoryMeta } from '@/lib/features/gdt-categories';
 import type { FeatureGraph, FeatureNodeV2 } from '@/lib/types/manufacturing';
 
 const SOURCE_LABEL: Record<ResolvedRequirement['source'], string> = {
@@ -218,6 +218,7 @@ export function GcdToleranceTab({ itemId, fg, onSelectHighlight }: {
           instance={editing}
           current={instances.find((i) => i.instance.label === editing.label)?.requirements ?? []}
           policy={view.policy}
+          assumed={needByLabel.get(editing.label)?.assumed ?? null}
           onClose={() => { setEditing(null); }}
         />
       )}
@@ -318,11 +319,13 @@ function SelectedStatus({ need, instance }: { need: FeatureMachiningNeed | undef
 
 type Draft = Record<GtolCategory, { mode: 'auto' | 'manual'; value: string }>;
 
-function EditTolerancesDialog({ itemId, instance, current, policy, onClose }: {
+function EditTolerancesDialog({ itemId, instance, current, policy, assumed, onClose }: {
   itemId: string;
   instance: FeatureInstance;
   current: ResolvedRequirement[];
   policy: TolerancePolicy;
+  /** What a category left on Auto amounts to: the process that makes the feature and what it holds (machining-need). Null when not assessed. */
+  assumed: FeatureMachiningNeed['assumed'] | null;
   onClose: () => void;
 }) {
   const save = useSetFeatureTolerances(itemId);
@@ -334,11 +337,14 @@ function EditTolerancesDialog({ itemId, instance, current, policy, onClose }: {
   const [draft, setDraft] = useState<Draft>(initial);
   const [error, setError] = useState<string | null>(null);
 
+  const heldOf = (c: GdtCategoryMeta) => assumed?.holds.find((h) => h.category === c.key) ?? null;
   const autoText = (c: GdtCategoryMeta) => {
     const a = auto.get(c.key);
     if (a) return `${c.plusMinus ? '±' : ''}${a.value} ${c.unit} (${SOURCE_LABEL[a.source]})`;
     if (policy.mode === 'uniform' && policy.values[c.key] != null) return `${c.plusMinus ? '±' : ''}${policy.values[c.key]} ${c.unit} (Policy)`;
-    return '<unspecified>';
+    // Nothing is required of it: the feature comes out as the process that makes it holds.
+    const held = heldOf(c);
+    return held && assumed?.process ? heldText(c, held, assumed.process) : '<unspecified>';
   };
 
   const submit = async (close: boolean) => {
@@ -367,8 +373,15 @@ function EditTolerancesDialog({ itemId, instance, current, policy, onClose }: {
         <div className="grid grid-cols-[1fr_20rem] min-h-0" style={{ maxHeight: '68vh' }}>
           <div className="overflow-y-auto p-3 space-y-2 border-r">
             <p className="text-xs font-semibold">Set Tolerance and Roughness</p>
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              {assumed?.process
+                ? <>Auto is what <span className="font-medium text-foreground">{assumed.process}</span>, which makes this feature, holds. Choose Manual to require a value: one finer than it holds selects a finishing operation, and the cost follows.</>
+                : 'No process with a tolerance capability on file makes this feature, so Auto states nothing. A Manual value is kept and listed for review.'}
+            </p>
             {GDT_CATEGORIES.map((c) => {
               const d = draft[c.key];
+              const held = heldOf(c);
+              const against = d.mode === 'manual' && held ? typedAgainstHeld(d.value, held) : null;
               return (
                 <fieldset key={c.key} className="border border-border/60 rounded px-2 py-1">
                   <legend className="text-[11px] px-1">{c.label}{c.plusMinus ? ' (±)' : ''}{c.note ? ` — ${c.note}` : ''}</legend>
@@ -377,7 +390,8 @@ function EditTolerancesDialog({ itemId, instance, current, policy, onClose }: {
                     Auto <span className="text-muted-foreground">[{autoText(c)}]</span>
                   </label>
                   <label className="flex items-center gap-2 text-xs">
-                    <input type="radio" checked={d.mode === 'manual'} onChange={() => { setDraft({ ...draft, [c.key]: { ...d, mode: 'manual' } }); }} className="accent-brand-600" />
+                    {/* Manual starts from what Auto assumes, so the value is edited rather than typed from nothing. */}
+                    <input type="radio" checked={d.mode === 'manual'} onChange={() => { setDraft({ ...draft, [c.key]: { mode: 'manual', value: d.value !== '' || !held ? d.value : heldStart(held) } }); }} className="accent-brand-600" />
                     Manual
                     <input
                       type="number" min={0} step="any"
@@ -388,6 +402,13 @@ function EditTolerancesDialog({ itemId, instance, current, policy, onClose }: {
                     />
                     <span className="w-8 text-muted-foreground">{c.unit}</span>
                   </label>
+                  {against && assumed?.process && (
+                    <p className={`pl-5 text-[11px] leading-snug ${against === 'finer' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>
+                      {against === 'finer'
+                        ? `Finer than ${assumed.process} holds: a finishing operation is selected for this feature.`
+                        : `${assumed.process} holds this: no other operation is needed for it.`}
+                    </p>
+                  )}
                 </fieldset>
               );
             })}

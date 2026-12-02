@@ -54,6 +54,19 @@ const result = evaluateMachiningNeed({
 const f = (label: string) => result.features.find((x) => x.label === label)!;
 const ops = (label: string) => f(label).candidates.map((c) => c.operation);
 
+describe('what Auto amounts to on a cast part (HPDC)', () => {
+  it('is what the casting holds on a feature it forms, and what the drilling holds on a hole it cannot cast', () => {
+    // An 8 mm hole is cast: the casting sets its tolerances.
+    expect(f('SimpleHole:4')).toMatchObject({ verdict: 'as_primary', forming: null, assumed: { process: HPDC } });
+    // A 2 mm hole is below the least castable diameter: it is drilled after casting, and it is the drilling that sets its tolerances.
+    const small = f('SimpleHole:2');
+    expect(small.forming?.operation).toBe('Drilling');
+    expect(small).toMatchObject({ primaryProcess: HPDC, assumed: { process: 'Drilling' } });
+    expect(small.assumed.holds.find((a) => a.category === 'roughness')).toMatchObject({ best: 1.6, worst: 6.3 });
+    expect(small.assumed.holds.find((a) => a.category === 'diamTolerance')?.grade).toEqual({ best: 11, worst: 15 });
+  });
+});
+
 describe('evaluateMachiningNeed (HPDC, real capability + castability data)', () => {
   it('an IT7 hole is beyond HPDC: reamed or bored, never just drilled', () => {
     expect(f('SimpleHole:1').verdict).toBe('needs_machining');
@@ -161,6 +174,21 @@ describe('a machined part: each feature is judged by the operation that makes it
     expect(hole).toMatchObject({ verdict: 'as_primary', primaryProcess: 'Drilling' });
     expect(hole.achieved.map((a) => a.category)).toEqual(['diamTolerance', 'positionTolerance', 'roughness']);
     expect(hole.achieved[0]).toMatchObject({ best: 0.0375, worst: 0.24 });
+  });
+
+  it('a tolerance left on Auto amounts to what the operation that makes the feature holds, in every category the table has a row for', () => {
+    const hole = run([]).features.find((f) => f.label === 'SimpleHole:1')!;
+    expect(hole.assumed.process).toBe('Drilling');
+    const held = new Map(hole.assumed.holds.map((a) => [a.category, a]));
+    // A 4 mm hole: IT11 to IT15 is a band of 75 to 480 um. A size is written +/- half its band; a geometric tolerance is the zone itself.
+    expect(held.get('diamTolerance')).toEqual({ category: 'diamTolerance', best: 0.0375, worst: 0.24, unit: 'mm', grade: { best: 11, worst: 15 } });
+    expect(held.get('positionTolerance')).toMatchObject({ best: 0.075, worst: 0.48, unit: 'mm' });
+    expect(held.get('roughness')).toEqual({ category: 'roughness', best: 1.6, worst: 6.3, unit: 'um', grade: null });
+    // A bend angle is in degrees: drilling's row is a grade, which gives none, so nothing is stated for it.
+    expect(held.has('bendAngleTolerance')).toBe(false);
+    expect(hole.assumed.holds).toHaveLength(17);
+    // No operation with a capability on file makes the rounded edge: nothing is assumed of it.
+    expect(run([]).features.find((f) => f.label === 'Edge:1')!.assumed).toEqual({ process: null, holds: [] });
   });
 
   it('a diameter finer than drilling holds needs a finer operation, and drilling itself is not offered again', () => {
