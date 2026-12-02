@@ -266,11 +266,11 @@ export class SecondaryProcessService {
     const machines = applyMachineOverrides(await this.loadMachines(location, SECONDARY_PROCESSES.map((p) => p.machineClass), accessToken), overrides);
     if (machines.length === 0) dataWarnings.push(`No secondary process machines on file for ${location} (migrations 806/818 seed USA only).`);
     const surfaceMachines = applyMachineOverrides(await this.loadMachines(location, SURFACE_PROCESSES.map((p) => p.machineClass), accessToken), overrides);
-    if (surfaceMachines.length === 0) dataWarnings.push(`No surface treatment machines on file for ${location} (migration 820 seeds USA only).`);
+    if (surfaceMachines.length === 0) dataWarnings.push(`No surface treatment machines on file for ${location} (migration 820 seeds the USA, 1191 India).`);
     const heatRef = await this.loadReference(HEAT_TREATMENT_SOURCE_VERSION);
     if (!heatRef) dataWarnings.push('Heat treatment reference data is not staged: run migration 823.');
     const heatMachines = applyMachineOverrides(await this.loadMachines(location, HEAT_TREATMENT_PROCESSES.map((p) => p.machineClass), accessToken), overrides);
-    if (heatMachines.length === 0) dataWarnings.push(`No heat treatment machines on file for ${location} (migration 826 seeds USA only).`);
+    if (heatMachines.length === 0) dataWarnings.push(`No heat treatment machines on file for ${location} (migration 826 seeds the USA, 1191 India).`);
 
     const fg = item.featureGraph ?? {};
     const family: string = fg?.classification?.family ?? 'unknown';
