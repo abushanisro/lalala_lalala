@@ -9,6 +9,11 @@
  * price is researched and recorded with the page it was read on, for the USA and for India (India reads its own row first; where no
  * Indian price is published the USA figure is converted, and the line says so).
  *
+ * The same folder holds what a machined part's workholding is chosen and costed from (the project owner's decisions of 2026-12-02): the
+ * rules that choose a workholder for each setup, each with its source (tblWorkholdingRules); the published prices of the items made for
+ * one part (soft jaws, fixture locators and clamps: tblWorkholdingItemPrices); and the values a dedicated fixture is costed with, as a
+ * part is (tblFixtureRecipe). The reference export has install times for its workholders and no price for any.
+ *
  * Each CSV is staged whole as one lookup_table row of machining_reference_data, the shape MachiningLookupService.loadTable reads. Every
  * table names its own migration: a migration never changes once applied, and a table added later ships in a file of its own, written by
  * this same script from the same folder.
@@ -39,7 +44,54 @@ const OWN_TOOL_TYPES = {
   'Band Saw Blade': 'Band Saw (Stock Machining)',
 };
 
+// What a workholding rule can charge: an item made for the one part, costed and spread over its lifetime volume.
+const CHARGED_ITEMS = ['dedicated_fixture', 'soft_jaws', 'mandrel', 'machine_record_fixture'];
+// The priced items a charged item is made of.
+const PRICED_ITEMS = ['lathe_soft_jaws', 'vise_soft_jaws', 'rest_button', 'round_locating_pin', 'strap_clamp_assembly'];
+const MACHINE_KINDS = ['mill', 'lathe', 'lathe_bar_fed', 'surface_grinder', 'gear_machine', 'other'];
+const SUPPORTS = ['none', 'tailstock centre', 'steady rest'];
+// The reference export's own workholder lists (install-and-remove minutes): a rule that names one of them names a row of it.
+const INSTALL_TABLES = ['tblInstallingMillingWorkholders', 'tblInstallingTurningWorkholders'];
+// The values a dedicated fixture cannot be costed without.
+const RECIPE_KEYS = [
+  'primaryLocators', 'secondaryLocators', 'tertiaryLocators', 'clampsUpToThreshold', 'clampsAboveThreshold', 'clampCountThresholdVariable',
+  'plateMarginPerClampedSideMm', 'clampedSides', 'plateThicknessMm', 'plateMaterials', 'fixturesPerSetup', 'indiaBuildRate',
+];
+const WORKHOLDING = {
+  migration: 1188, file: '1188_machining_workholding_reference.sql',
+  title: 'workholding rules, item prices and the fixture recipe',
+  why: [
+    'A machined part is held in a workholder for each of its setups, and a part that no standard holder suits needs something made for',
+    'it. The project owner\'s decisions of 2026-12-02: the workholder is chosen from the raw material\'s form and the part; a vise, a chuck,',
+    'a collet chuck, a rotary table and a magnetic chuck belong to the machine (their install time is the reference export\'s own); the',
+    'items made for the one part are charged and spread over its lifetime volume: soft jaws, a mandrel, a dedicated fixture. A dedicated',
+    'fixture is costed as a part is: a base plate, locators by the 3-2-1 rule and clamps, machined at the fixture build rate.',
+    '',
+    'tblWorkholdingRules: one row per rule, the workholder it chooses (a row of the reference export\'s own install tables where it names',
+    'one), the item it charges and where the rule is from: a reference variable or table, the project owner\'s table, or a published page.',
+    'tblWorkholdingItemPrices: prices read on the seller\'s own page on the day in RetrievedOn, in the region\'s own currency; India has',
+    'no sized, priced locator or clamp set on a seller\'s page, so those read the USA row converted, and the line says so.',
+    'tblFixtureRecipe: the locators of the 3-2-1 rule, and the four values no source states, which are the project owner\'s decisions:',
+    'the clamps by part size, the plate margin, the plate thickness and the rate India\'s fixture hours are costed at.',
+  ],
+};
+
 const TABLES = [
+  {
+    key: 'tblWorkholdingRules', ...WORKHOLDING,
+    from: 'the rule that chooses a workholder for each setup of a machined part, each with its source',
+    required: ['Rule', 'MachineKind', 'Condition', 'Source'],
+  },
+  {
+    key: 'tblWorkholdingItemPrices', ...WORKHOLDING,
+    from: 'published prices of the workholding items made for one part (soft jaws, fixture locators and clamps), each with its URL',
+    required: ['Item', 'Region', 'SizeMinMm', 'SizeMaxMm', 'Price', 'Currency', 'PackQty', 'Seller', 'Source', 'RetrievedOn', 'Basis'],
+  },
+  {
+    key: 'tblFixtureRecipe', ...WORKHOLDING,
+    from: 'the values a dedicated fixture is costed with, as a part is: locators, clamps, plate margin, thickness and materials',
+    required: ['Key', 'Value', 'Unit', 'Source'],
+  },
   {
     key: 'tblToolPrice', migration: 1184, file: '1184_machining_tool_prices.sql',
     title: 'researched cutting tool prices, USA and India',
@@ -105,6 +157,62 @@ for (const t of tables.filter((x) => x.key === 'tblToolPrice')) {
       if (i > 0 && r.DiameterMinMm <= sorted[i - 1].DiameterMaxMm) throw new Error(`${t.key} ${key}: rows ${sorted[i - 1].row} and ${r.row} both cover ${r.DiameterMinMm} mm`);
     });
   }
+}
+
+const workholders = new Map(INSTALL_TABLES.map((name) => [name, new Set(readCsv(join(MEMORY, `machining/lookup/${name}.csv`)).rows.map((r) => r.Name))]));
+const url = (v) => /^https:[/][/]/.test(String(v));
+
+for (const t of tables.filter((x) => x.key === 'tblWorkholdingRules')) {
+  const seen = new Set();
+  t.rows.forEach((r, i) => {
+    if (seen.has(r.Rule)) fail(t, i, `rule ${r.Rule} is listed twice`);
+    seen.add(r.Rule);
+    if (!MACHINE_KINDS.includes(r.MachineKind)) fail(t, i, `MachineKind "${r.MachineKind}" is not one of ${MACHINE_KINDS.join(', ')}`);
+    if (r.InstallTable != null) {
+      if (!workholders.has(r.InstallTable)) fail(t, i, `InstallTable "${r.InstallTable}" is not one of ${INSTALL_TABLES.join(', ')}`);
+      if (!workholders.get(r.InstallTable).has(r.Workholder)) fail(t, i, `"${r.Workholder}" is no row of ${r.InstallTable}`);
+    }
+    if (r.ChargedItem != null && !CHARGED_ITEMS.includes(r.ChargedItem)) fail(t, i, `ChargedItem "${r.ChargedItem}" is not one of ${CHARGED_ITEMS.join(', ')}`);
+    if (r.Support != null && !SUPPORTS.includes(r.Support)) fail(t, i, `Support "${r.Support}" is not one of ${SUPPORTS.join(', ')}`);
+    if (r.Workholder == null && r.Support == null) fail(t, i, 'a rule chooses a workholder or a support');
+    if (r.SourceUrl != null && !url(r.SourceUrl)) fail(t, i, 'SourceUrl is not a URL');
+  });
+}
+
+for (const t of tables.filter((x) => x.key === 'tblWorkholdingItemPrices')) {
+  const bands = new Map();
+  t.rows.forEach((r, i) => {
+    if (!PRICED_ITEMS.includes(r.Item)) fail(t, i, `Item "${r.Item}" is not one of ${PRICED_ITEMS.join(', ')}`);
+    if (!CURRENCY[r.Region]) fail(t, i, `Region "${r.Region}" is not one of ${Object.keys(CURRENCY).join(', ')}`);
+    if (r.Currency !== CURRENCY[r.Region]) fail(t, i, `${r.Region} prices are in ${CURRENCY[r.Region]}, not ${r.Currency}`);
+    if (!(typeof r.Price === 'number' && r.Price > 0)) fail(t, i, `Price "${r.Price}" is not a price`);
+    if (!(Number.isInteger(r.PackQty) && r.PackQty >= 1)) fail(t, i, `PackQty "${r.PackQty}" is not a whole number of pieces`);
+    if (!(typeof r.SizeMinMm === 'number' && typeof r.SizeMaxMm === 'number' && r.SizeMinMm >= 0 && r.SizeMaxMm >= r.SizeMinMm)) fail(t, i, `sizes ${r.SizeMinMm}-${r.SizeMaxMm} are not a band`);
+    if (!url(r.Source)) fail(t, i, 'Source is not a URL');
+    if (!isDate(r.RetrievedOn)) fail(t, i, `RetrievedOn "${r.RetrievedOn}" is not a date (YYYY-MM-DD)`);
+    const key = `${r.Region} | ${r.Item}`;
+    bands.set(key, [...(bands.get(key) ?? []), { ...r, row: i + 2 }]);
+  });
+  // An item's rows are its sizes (a chuck's jaws): their bands must not overlap, or a size would have two prices.
+  for (const [key, rows] of bands) {
+    const sorted = [...rows].sort((a, b) => a.SizeMinMm - b.SizeMinMm);
+    sorted.forEach((r, i) => {
+      if (i > 0 && r.SizeMinMm <= sorted[i - 1].SizeMaxMm) throw new Error(`${t.key} ${key}: rows ${sorted[i - 1].row} and ${r.row} both cover ${r.SizeMinMm} mm`);
+    });
+  }
+  // The USA prices every item: a region with no row of its own reads it.
+  for (const item of PRICED_ITEMS) {
+    if (!t.rows.some((r) => r.Region === 'USA' && r.Item === item)) throw new Error(`${t.key}: no USA price for ${item}`);
+  }
+}
+
+for (const t of tables.filter((x) => x.key === 'tblFixtureRecipe')) {
+  const keys = t.rows.map((r) => r.Key);
+  const twice = keys.find((k, i) => keys.indexOf(k) !== i);
+  if (twice) throw new Error(`${t.key}: ${twice} is listed twice`);
+  const absent = RECIPE_KEYS.filter((k) => !keys.includes(k));
+  if (absent.length) throw new Error(`${t.key}: no ${absent.join(', ')}`);
+  t.rows.forEach((r, i) => { if (r.SourceUrl != null && !url(r.SourceUrl)) fail(t, i, 'SourceUrl is not a URL'); });
 }
 
 const insert = (t) => `INSERT INTO machining_reference_data (category, source_region, source_version, key, value, notes, raw)

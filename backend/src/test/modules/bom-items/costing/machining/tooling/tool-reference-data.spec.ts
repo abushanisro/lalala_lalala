@@ -113,3 +113,81 @@ describe('the researched cutting tool prices (migration 1184, memory/machining/t
     }
   });
 });
+
+// What a machined part's workholding is chosen and costed from (migration 1188, memory/machining/tooling): the rules, each with its
+// source; the published prices of the items made for one part; and the values a dedicated fixture is costed with, as a part is.
+describe('the workholding reference data (migration 1188)', () => {
+  const file = join(MIGRATIONS, '1188_machining_workholding_reference.sql');
+  interface Rule { Rule: string; MachineKind: string; Condition: string; Workholder: string | null; InstallTable: string | null; ChargedItem: string | null; Support: string | null; Source: string; SourceUrl: string | null }
+  interface ItemPrice { Item: string; Region: string; SizeMinMm: number; SizeMaxMm: number; Price: number; Currency: string; PackQty: number; Seller: string; Source: string; RetrievedOn: string; Basis: string }
+  interface Recipe { Key: string; Value: number | string; Unit: string; Source: string; SourceUrl: string | null }
+  const rules = readCsv(join(MEMORY, 'tooling/tblWorkholdingRules.csv')).rows as Rule[];
+  const prices = readCsv(join(MEMORY, 'tooling/tblWorkholdingItemPrices.csv')).rows as ItemPrice[];
+  const recipe = readCsv(join(MEMORY, 'tooling/tblFixtureRecipe.csv')).rows as Recipe[];
+  const installed = (table: string) => new Map((readCsv(join(MEMORY, `lookup/${table}.csv`)).rows as { Name: string; 'Install And Remove Time (min)': number }[]).map((r) => [r.Name, r['Install And Remove Time (min)']]));
+  const value = (key: string) => recipe.find((r) => r.Key === key)?.Value;
+
+  it('is what the generator writes from memory/machining/tooling, which leaves the tool prices of 1184 as they are', () => {
+    const committed = readFileSync(file, 'utf8');
+    const toolPrices = readFileSync(join(MIGRATIONS, '1184_machining_tool_prices.sql'), 'utf8');
+    execFileSync('node', [join(BACKEND, 'scripts/generate-machining-tooling-reference-migration.js')], { stdio: 'ignore' });
+    expect(readFileSync(file, 'utf8')).toBe(committed);
+    expect(readFileSync(join(MIGRATIONS, '1184_machining_tool_prices.sql'), 'utf8')).toBe(toolPrices);
+  });
+
+  it('stages each table as one lookup_table row', () => {
+    const sql = readFileSync(file, 'utf8');
+    expect(sql).toContain(`'lookup_table', 'USA', '2026-03', 'tblWorkholdingRules', '${rules.length}',`);
+    expect(sql).toContain(`'lookup_table', 'USA', '2026-03', 'tblWorkholdingItemPrices', '${prices.length}',`);
+    expect(sql).toContain(`'lookup_table', 'USA', '2026-03', 'tblFixtureRecipe', '${recipe.length}',`);
+  });
+
+  it('names a workholder as the reference export does, with the install time that list gives it', () => {
+    const milling = installed('tblInstallingMillingWorkholders');
+    const turning = installed('tblInstallingTurningWorkholders');
+    const chosen = (rule: string) => rules.find((r) => r.Rule === rule);
+    for (const r of rules.filter((x) => x.InstallTable != null)) {
+      expect((r.InstallTable === 'tblInstallingMillingWorkholders' ? milling : turning).has(String(r.Workholder))).toBe(true);
+    }
+    expect(milling.get(String(chosen('M1')?.Workholder))).toBe(18); // Plain Milling Vise
+    expect(milling.get(String(chosen('M2')?.Workholder))).toBe(12); // Table Clamping
+    expect(turning.get(String(chosen('T1')?.Workholder))).toBe(10); // Collet Chuck
+    expect(turning.get(String(chosen('T4')?.Workholder))).toBe(25); // 3 Jaw Chuck with Soft Jaw
+  });
+
+  it('gives every rule its source, and charges only the items made for the one part', () => {
+    for (const r of rules) {
+      expect(r.Source.length).toBeGreaterThan(20);
+      if (r.SourceUrl != null) expect(r.SourceUrl).toMatch(/^https:\/\//);
+    }
+    const charged = new Map(rules.filter((r) => r.ChargedItem != null).map((r) => [r.Rule, r.ChargedItem]));
+    expect(Object.fromEntries(charged)).toEqual({ M4: 'dedicated_fixture', M5: 'soft_jaws', T4: 'soft_jaws', T5: 'mandrel', X1: 'machine_record_fixture' });
+    // a vise, a chuck, a collet chuck and table clamps belong to the machine: no item
+    for (const rule of ['M1', 'M2', 'M3', 'T1', 'T2', 'T3']) expect(charged.has(rule)).toBe(false);
+  });
+
+  it('supports a long turned part by its length over its diameter, as the published rule states', () => {
+    expect(rules.filter((r) => r.Support != null).map((r) => [r.Rule, r.Support])).toEqual([['T6', 'none'], ['T7', 'tailstock centre'], ['T8', 'steady rest']]);
+  });
+
+  it('prices each item in the USA, read on a page, and soft jaws by the chuck they fit', () => {
+    for (const p of prices) {
+      expect(p.Source).toMatch(/^https:\/\//);
+      expect(p.RetrievedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(p.Currency).toBe(p.Region === 'USA' ? 'USD' : 'INR');
+    }
+    const usa = (item: string) => prices.filter((p) => p.Region === 'USA' && p.Item === item);
+    for (const item of ['lathe_soft_jaws', 'vise_soft_jaws', 'rest_button', 'round_locating_pin', 'strap_clamp_assembly']) expect(usa(item).length).toBeGreaterThan(0);
+    expect(usa('lathe_soft_jaws').map((p) => [p.SizeMaxMm, p.Price, p.PackQty])).toEqual([[165, 68, 3], [210, 86, 3], [254, 93, 3], [305, 218, 3]]);
+    // India lists soft jaws; a locator or a clamp set has no sized, priced Indian listing, so it reads the USA row
+    expect([...new Set(prices.filter((p) => p.Region === 'India').map((p) => p.Item))]).toEqual(['lathe_soft_jaws']);
+  });
+
+  it('holds the 3-2-1 locators and the project owner\'s four decisions for a dedicated fixture', () => {
+    expect([value('primaryLocators'), value('secondaryLocators'), value('tertiaryLocators')]).toEqual([3, 2, 1]);
+    expect([value('clampsUpToThreshold'), value('clampsAboveThreshold'), value('clampCountThresholdVariable')]).toEqual([2, 4, 'maxViseSize']);
+    expect([value('plateMarginPerClampedSideMm'), value('clampedSides')]).toEqual([88.9, 2]);
+    expect(value('plateThicknessMm')).toBe(28);
+    expect(value('indiaBuildRate')).toBe('mill');
+  });
+});
