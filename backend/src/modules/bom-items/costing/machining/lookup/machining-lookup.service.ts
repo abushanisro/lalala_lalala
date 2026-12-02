@@ -17,6 +17,7 @@ import { TOOL_PRICE_TABLE, type ToolPriceRow } from '../tooling/tool-price';
 import type { ToolDeclaration, ToolHolderRow, ToolSeriesMultiplier } from '../tooling/tool-selection';
 import { toolRowsOf } from '../tooling/tool-tables';
 import type { ToolWearReference } from '../tooling/tool-wear';
+import type { WorkholderInstall, WorkholdingReference, WorkholdingRule } from '../workholding/workholding-selection';
 import { TOOL_WEAR_TABLES } from '../tooling/tool-wear-operations';
 import { rowKeys } from '../calculators/machining-source-refs';
 import { SETUP_AXIS_VARIABLE_KEYS, resolveSetupAxisRule, type SetupAxisRule } from '../setup-axis-rule';
@@ -369,6 +370,35 @@ export class MachiningLookupService {
   // ── Part load / unload / reorientation by equipment, weight and size (componentLoadTime).
   async getComponentLoadTime(): Promise<any[] | null> {
     return this.loadTable('componentLoadTime');
+  }
+
+  /**
+   * What a machined part's workholding is chosen from (workholding/workholding-selection.ts): the rules (tblWorkholdingRules, migration
+   * 1188), the reference export's two workholder install tables, the vise limit (the variable maxViseSize) and the cut-code families
+   * the reference lists as ferromagnetic (staged with the secondary processes, migration 817). With the rules not staged there are
+   * none, and no workholder is chosen.
+   */
+  async getWorkholdingReference(): Promise<WorkholdingReference> {
+    const rows = async <T>(key: string): Promise<T[]> => {
+      const raw = await this.loadRaw(key);
+      return Array.isArray(raw) ? (raw as T[]) : [];
+    };
+    const [rules, milling, turning, variables, ferromagnetic] = await Promise.all([
+      rows<WorkholdingRule>('tblWorkholdingRules'),
+      rows<WorkholderInstall>('tblInstallingMillingWorkholders'),
+      rows<WorkholderInstall>('tblInstallingTurningWorkholders'),
+      this.getVariables(['maxViseSize']),
+      this.referenceDb.from('machining_reference_data').select('raw')
+        .eq('category', 'lookup_table').eq('source_version', '2026-Secondary').eq('key', 'ferromagneticMaterials').maybeSingle(),
+    ]);
+    const families = ((ferromagnetic.data?.raw as { rows?: Record<string, unknown>[] } | null)?.rows ?? [])
+      .map((r) => Number(r['Cut Code Family'])).filter((v) => Number.isFinite(v));
+    return {
+      rules,
+      installs: { tblInstallingMillingWorkholders: milling, tblInstallingTurningWorkholders: turning },
+      maxViseSizeMm: variables.maxViseSize ?? null,
+      ferromagneticFamilies: families,
+    };
   }
 
   // ── Workholder install/remove times (tblInstallingTurningWorkholders).

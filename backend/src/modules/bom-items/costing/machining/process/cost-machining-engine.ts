@@ -1,6 +1,7 @@
 import { latheMillingLines, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
 import { cylindersToTurn, ringLabel, type TurnedCylinder, type TurnedRing } from './turned-diameters';
+import { selectWorkholding, type WorkholdingReference, type WorkholdingSelection } from '../workholding/workholding-selection';
 import type { ExternalThread, KnurlOp } from '../external-threads';
 import { RATES_SOURCE_LABEL, isoCoarsePitchMm, HOLE_OP_UNLOAD_SEC, TIGHT_TOLERANCE_REAM_THRESHOLD_MM, MACHINE_REGISTRY, type SurfaceTreatmentDbRate } from '../../shared/core/default-rates.constants';
 import { findRouteDataGaps, persistableCycleSec, resolveSetupMinutes, type RankableRoute, type RouteCompatibilityVerdict, type RouteDataGap, type SetupTimeResolution } from '../../shared/core/engine-kernel';
@@ -220,8 +221,8 @@ export interface MachiningCostInput {
   // (BomItemsService.resolveSurfaceTreatmentDbRate). Null = the callout names no
   // reference process: no line, a warning.
   surfaceTreatmentDbRate?: SurfaceTreatmentDbRate | null;
-  // Per-piece fixture cost in local currency (from DB or 0 when not configured).
-  fixtureUnitCostLocal?: number;
+  /** What the part's workholding is chosen from, for each setup on the route's machine. Absent: none is chosen or shown. */
+  workholding?: MachiningWorkholdingInput | null;
   // Real process_calculator_mappings identity per machine class, resolved by the
   // caller (BomItemsService.resolveProcessIdentities()) — never hardcoded here.
   // Looked up per-line by that line's own rate.machineClass; a class missing from
@@ -1135,9 +1136,6 @@ function computeWireEdmLine(
 }
 
 // ── Per-machine constants ─────────────────────────────────────────────────────
-// Fixture costs are 0 until the cnc_fixture_rates table is seeded in a future
-// migration. The service will pass fixtureUnitCostLocal via MachiningCostInput.
-
 // SETUP_COUNT: how many setups (rechucks) a class needs for a part — used for
 // route ranking (setupCount on the result), NOT for setup cost. Setup cost is
 // the selected machine's real mhr_records.setup_time_hr via
@@ -1465,6 +1463,44 @@ export function spindleLimitSeed(rate: MHRRateInput, location: string | null | u
     id: machineRecordId(rate), name: rate.machineName ?? null, machineClass: rate.machineClass,
     maxSpindleRpm: rate.maxSpindleRpm ?? null, liveToolingMaxRpm: rate.liveToolingMaxRpm ?? null,
   }, location, liveTool);
+}
+
+/**
+ * What a machined part's workholding is chosen from (workholding/workholding-selection.ts), with what the choice needs to know of the
+ * part that the engine is not otherwise given.
+ */
+export interface MachiningWorkholdingInput {
+  reference: WorkholdingReference;
+  /** The piece is a casting, a forging or a pressing: the part is machined after another process made its shape. */
+  nearNet?: 'casting' | 'forging' | 'pressing' | null;
+  /** The part's smallest wall is below the recommended minimum wall; null when its walls were not measured. */
+  thinWall?: boolean | null;
+  /** The material's cut-code family, as the reference keys it. */
+  cutCodeFamily?: number | null;
+}
+
+/**
+ * The workholder of each setup on the route's machine, for the summary (`machiningWorkholding`). It names what holds the part and why;
+ * it costs nothing here: the holders belong to the machine, and the items made for the one part are charged apart.
+ */
+function workholdingOf(
+  input: MachiningCostInput, machineClass: string, setups: number | null | undefined, turned: { diameterMm: number; lengthMm: number } | null,
+): { machiningWorkholding?: WorkholdingSelection } {
+  const w = input.workholding;
+  if (!w) return {};
+  const blank = input.blankResult;
+  const box = [input.maxLength, input.maxWidth, input.maxHeight].filter((v) => Number.isFinite(v) && v > 0);
+  return {
+    machiningWorkholding: selectWorkholding({
+      machineClass,
+      stock: blank ? { form: blank.form, largestMm: box.length > 0 ? Math.max(...box) : null, barDiameterMm: blank.barDiameterMm ?? null, tubeIdMm: blank.tubeIdMm ?? null } : null,
+      nearNet: w.nearNet ?? null,
+      setups: setups != null && setups > 0 ? setups : 1,
+      turned,
+      thinWall: w.thinWall ?? null,
+      material: { cutCodeFamily: w.cutCodeFamily ?? null, grade: input.materialGrade ?? null },
+    }, w.reference),
+  };
 }
 
 /**
@@ -2150,8 +2186,7 @@ export function computeMillingCostSummary(
   });
   if (setupResolution.warning) warnings.push(setupResolution.warning);
   const setupMin = setupResolution.setupMin / Math.max(batchSize, 1);
-  const fixtureCost = (input.fixtureUnitCostLocal ?? 0) / Math.max(batchSize, 1);
-  const setupCostVal = (setupMin / 60) * mhrRate.rate + fixtureCost;
+  const setupCostVal = (setupMin / 60) * mhrRate.rate;
   // The mill's lines ask for its setup in the order they are built: the
   // milling line, the part's loading and unloading (Part Setup), then the
   // tapping, rotary broaching and reaming the mill does. The first with a
@@ -2516,6 +2551,7 @@ export function computeMillingCostSummary(
     ratesSource: RATES_SOURCE_LABEL,
     sustainability,
     setupCount,
+    ...workholdingOf(input, machineClass, input.partSetup?.setups ?? setupCount, null),
     materialRemoval: {
       billetWeightKg,
       finishedWeightKg: r3(finishedWeightKg),
@@ -2592,8 +2628,7 @@ export function computeTurningCostSummary(
   });
   if (setupResolution.warning) warnings.push(setupResolution.warning);
   const setupMin = setupResolution.setupMin / Math.max(batchSize, 1);
-  const fixtureCost = (input.fixtureUnitCostLocal ?? 0) / Math.max(batchSize, 1);
-  const setupCostVal = (setupMin / 60) * mhrRate.rate + fixtureCost;
+  const setupCostVal = (setupMin / 60) * mhrRate.rate;
   const setupDisclosure = { setupTimeMin: setupResolution.setupMin, setupTimeSource: setupResolution.source };
   const setupTrace = setupTraceSteps(setupResolution, mhrRate, batchSize, input.location);
 
@@ -3222,6 +3257,7 @@ export function computeTurningCostSummary(
     ratesSource: RATES_SOURCE_LABEL,
     sustainability,
     setupCount,
+    ...workholdingOf(input, machineClass, setupCount, input.turnedGeometry ? { diameterMm: input.turnedGeometry.diameterMm, lengthMm: input.turnedGeometry.lengthMm } : null),
     materialRemoval: {
       billetWeightKg: barWeightKg,
       finishedWeightKg: r3(finishedWeightKg),
