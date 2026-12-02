@@ -1,0 +1,3190 @@
+{
+  "materialCost": 59.02,
+  "materialGrade": "Steel, AISI 4140, Medium-Carbon",
+  "grossWeightKg": 60.969,
+  "materialCostPerKg": 0.968,
+  "materialSource": "db",
+  "processLines": [
+    {
+      "process": "Band Saw",
+      "processGroup": "Forging",
+      "processRoute": "Band Saw",
+      "operation": "Band Saw",
+      "setupCost": 0.04,
+      "runCost": 7.19,
+      "totalCost": 7.23,
+      "machineCostPerPart": 3.0022,
+      "laborCostPerPart": 4.1879,
+      "cycleTimeMin": 8.39,
+      "setupTimeMin": 10.2,
+      "setupTimeSource": "machine",
+      "operators": 1,
+      "hourlyRate": 21.47,
+      "rateSource": "mhr_database",
+      "machineClass": "forging_band_saw",
+      "machineName": "Band Saw - 500mm x 400mm Max Stock Cross Section",
+      "commodityCode": null,
+      "labourRate": 29.95,
+      "mhrId": "forging_band_saw-6",
+      "featureBreakdown": [
+        {
+          "name": "Band Saw: 503.39 s per forging",
+          "featureType": "Part",
+          "timeSec": 503.39,
+          "count": 1
+        }
+      ],
+      "calculationTrace": [
+        {
+          "fieldName": "Bar Diameter",
+          "displayLabel": "Bar Diameter (mm)",
+          "kind": "input",
+          "value": 139.7,
+          "unit": "mm",
+          "source": "round bar 139.7 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Mult volume",
+                "displayLabel": "Mult volume (mm³)",
+                "kind": "input",
+                "value": 7477800,
+                "unit": "mm³",
+                "source": "the metal forged, with its heating's scale loss",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "Mult volume",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Part Volume",
+                      "displayLabel": "Part Volume (mm³)",
+                      "kind": "input",
+                      "value": 6000000,
+                      "unit": "mm³",
+                      "source": "part volume (mm³)",
+                      "ref": {
+                        "kind": "cad",
+                        "evidence": "part_volume"
+                      },
+                      "evidence": "part_volume"
+                    },
+                    {
+                      "fieldName": "Flash Percentage",
+                      "displayLabel": "Flash Percentage (%)",
+                      "kind": "input",
+                      "value": 21,
+                      "unit": "%",
+                      "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+                      "stepType": "lookup",
+                      "ref": {
+                        "kind": "lookup",
+                        "domain": "forging",
+                        "table": "forging_partComplexityBasedData",
+                        "column": "Hot Forging - Flash Percentage Volume",
+                        "row": {
+                          "Part Complexity": 7
+                        }
+                      }
+                    },
+                    {
+                      "fieldName": "Scale Loss",
+                      "displayLabel": "Scale Loss (%)",
+                      "kind": "input",
+                      "value": 3,
+                      "unit": "%",
+                      "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "scaleLossAllowancePercentage"
+                      }
+                    },
+                    {
+                      "fieldName": "Forged Volume",
+                      "displayLabel": "Forged Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 7260000,
+                      "unit": "mm³",
+                      "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+                      "stepType": "physics"
+                    },
+                    {
+                      "fieldName": "Flash Volume",
+                      "displayLabel": "Flash Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 1260000,
+                      "unit": "mm³",
+                      "formula": "{Forged Volume} - {Part Volume}",
+                      "stepType": "physics"
+                    },
+                    {
+                      "fieldName": "Mult Volume",
+                      "displayLabel": "Mult Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 7477800,
+                      "unit": "mm³",
+                      "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+                      "stepType": "physics"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Least billet ratio",
+                "displayLabel": "Least billet ratio",
+                "kind": "input",
+                "value": 0.3,
+                "unit": null,
+                "source": "Forging variable minBilletRatio",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "minBilletRatio"
+                }
+              },
+              {
+                "fieldName": "Greatest billet ratio",
+                "displayLabel": "Greatest billet ratio",
+                "kind": "input",
+                "value": 3.5,
+                "unit": null,
+                "source": "Forging variable maxBilletRatio",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "maxBilletRatio"
+                }
+              },
+              {
+                "fieldName": "Round bar size",
+                "displayLabel": "Round bar size (mm)",
+                "kind": "input",
+                "value": 139.7,
+                "unit": "mm",
+                "source": "forging_roundBarSizes: the thinnest size within the range",
+                "ref": {
+                  "kind": "lookup",
+                  "domain": "forging",
+                  "table": "forging_roundBarSizes",
+                  "column": "Size (mm)",
+                  "row": {
+                    "Size (mm)": 139.7
+                  }
+                }
+              },
+              {
+                "fieldName": "Bar Diameter",
+                "displayLabel": "Bar Diameter (mm)",
+                "kind": "calculated",
+                "value": 139.7,
+                "unit": "mm",
+                "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Cutting Rate",
+          "displayLabel": "Cutting Rate (mm²/min)",
+          "kind": "input",
+          "value": 5806.44,
+          "unit": "mm²/min",
+          "source": "bandSawCutting (Material Cut Code Family 2, Material Width (mm) 150): Cutting Rate (mm^2 / min)",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "forging",
+            "table": "forging_bandSawCutting",
+            "column": "Cutting Rate (mm^2 / min)",
+            "row": {
+              "Material Cut Code Family": 2,
+              "Material Width (mm)": 150
+            }
+          }
+        },
+        {
+          "fieldName": "Mult Unload Time",
+          "displayLabel": "Mult Unload Time (s)",
+          "kind": "input",
+          "value": 270,
+          "unit": "s",
+          "source": "bandSawHandling (Weight (kg) 300): Unload Time (s)",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "forging",
+            "table": "forging_bandSawHandling",
+            "column": "Unload Time (s)",
+            "row": {
+              "Weight (kg)": 300
+            }
+          }
+        },
+        {
+          "fieldName": "Bar Load Time",
+          "displayLabel": "Bar Load Time (s)",
+          "kind": "input",
+          "value": 900,
+          "unit": "s",
+          "source": "bandSawHandling (Weight (kg) 2000): Load Time (s)",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "forging",
+            "table": "forging_bandSawHandling",
+            "column": "Load Time (s)",
+            "row": {
+              "Weight (kg)": 2000
+            }
+          }
+        },
+        {
+          "fieldName": "Mults per Bar",
+          "displayLabel": "Mults per Bar",
+          "kind": "input",
+          "value": 12,
+          "unit": null,
+          "source": "mults a standard bar gives (Bar stock)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Forging - Bar stock",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Mult Volume",
+                "displayLabel": "Mult Volume (mm³)",
+                "kind": "input",
+                "value": 7477800,
+                "unit": "mm³",
+                "source": "mult volume",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "Mult volume",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Part Volume",
+                      "displayLabel": "Part Volume (mm³)",
+                      "kind": "input",
+                      "value": 6000000,
+                      "unit": "mm³",
+                      "source": "part volume (mm³)",
+                      "ref": {
+                        "kind": "cad",
+                        "evidence": "part_volume"
+                      },
+                      "evidence": "part_volume"
+                    },
+                    {
+                      "fieldName": "Flash Percentage",
+                      "displayLabel": "Flash Percentage (%)",
+                      "kind": "input",
+                      "value": 21,
+                      "unit": "%",
+                      "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+                      "stepType": "lookup",
+                      "ref": {
+                        "kind": "lookup",
+                        "domain": "forging",
+                        "table": "forging_partComplexityBasedData",
+                        "column": "Hot Forging - Flash Percentage Volume",
+                        "row": {
+                          "Part Complexity": 7
+                        }
+                      }
+                    },
+                    {
+                      "fieldName": "Scale Loss",
+                      "displayLabel": "Scale Loss (%)",
+                      "kind": "input",
+                      "value": 3,
+                      "unit": "%",
+                      "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "scaleLossAllowancePercentage"
+                      }
+                    },
+                    {
+                      "fieldName": "Forged Volume",
+                      "displayLabel": "Forged Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 7260000,
+                      "unit": "mm³",
+                      "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+                      "stepType": "physics"
+                    },
+                    {
+                      "fieldName": "Flash Volume",
+                      "displayLabel": "Flash Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 1260000,
+                      "unit": "mm³",
+                      "formula": "{Forged Volume} - {Part Volume}",
+                      "stepType": "physics"
+                    },
+                    {
+                      "fieldName": "Mult Volume",
+                      "displayLabel": "Mult Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 7477800,
+                      "unit": "mm³",
+                      "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+                      "stepType": "physics"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Bar Diameter",
+                "displayLabel": "Bar Diameter (mm)",
+                "kind": "input",
+                "value": 139.7,
+                "unit": "mm",
+                "source": "round bar 139.7 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Mult volume",
+                      "displayLabel": "Mult volume (mm³)",
+                      "kind": "input",
+                      "value": 7477800,
+                      "unit": "mm³",
+                      "source": "the metal forged, with its heating's scale loss",
+                      "ref": {
+                        "kind": "calculation",
+                        "name": "Mult volume",
+                        "evidence": null,
+                        "steps": [
+                          {
+                            "fieldName": "Part Volume",
+                            "displayLabel": "Part Volume (mm³)",
+                            "kind": "input",
+                            "value": 6000000,
+                            "unit": "mm³",
+                            "source": "part volume (mm³)",
+                            "ref": {
+                              "kind": "cad",
+                              "evidence": "part_volume"
+                            },
+                            "evidence": "part_volume"
+                          },
+                          {
+                            "fieldName": "Flash Percentage",
+                            "displayLabel": "Flash Percentage (%)",
+                            "kind": "input",
+                            "value": 21,
+                            "unit": "%",
+                            "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+                            "stepType": "lookup",
+                            "ref": {
+                              "kind": "lookup",
+                              "domain": "forging",
+                              "table": "forging_partComplexityBasedData",
+                              "column": "Hot Forging - Flash Percentage Volume",
+                              "row": {
+                                "Part Complexity": 7
+                              }
+                            }
+                          },
+                          {
+                            "fieldName": "Scale Loss",
+                            "displayLabel": "Scale Loss (%)",
+                            "kind": "input",
+                            "value": 3,
+                            "unit": "%",
+                            "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+                            "ref": {
+                              "kind": "variable",
+                              "domain": "forging",
+                              "name": "scaleLossAllowancePercentage"
+                            }
+                          },
+                          {
+                            "fieldName": "Forged Volume",
+                            "displayLabel": "Forged Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 7260000,
+                            "unit": "mm³",
+                            "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+                            "stepType": "physics"
+                          },
+                          {
+                            "fieldName": "Flash Volume",
+                            "displayLabel": "Flash Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 1260000,
+                            "unit": "mm³",
+                            "formula": "{Forged Volume} - {Part Volume}",
+                            "stepType": "physics"
+                          },
+                          {
+                            "fieldName": "Mult Volume",
+                            "displayLabel": "Mult Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 7477800,
+                            "unit": "mm³",
+                            "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+                            "stepType": "physics"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "fieldName": "Least billet ratio",
+                      "displayLabel": "Least billet ratio",
+                      "kind": "input",
+                      "value": 0.3,
+                      "unit": null,
+                      "source": "Forging variable minBilletRatio",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "minBilletRatio"
+                      }
+                    },
+                    {
+                      "fieldName": "Greatest billet ratio",
+                      "displayLabel": "Greatest billet ratio",
+                      "kind": "input",
+                      "value": 3.5,
+                      "unit": null,
+                      "source": "Forging variable maxBilletRatio",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "maxBilletRatio"
+                      }
+                    },
+                    {
+                      "fieldName": "Round bar size",
+                      "displayLabel": "Round bar size (mm)",
+                      "kind": "input",
+                      "value": 139.7,
+                      "unit": "mm",
+                      "source": "forging_roundBarSizes: the thinnest size within the range",
+                      "ref": {
+                        "kind": "lookup",
+                        "domain": "forging",
+                        "table": "forging_roundBarSizes",
+                        "column": "Size (mm)",
+                        "row": {
+                          "Size (mm)": 139.7
+                        }
+                      }
+                    },
+                    {
+                      "fieldName": "Bar Diameter",
+                      "displayLabel": "Bar Diameter (mm)",
+                      "kind": "calculated",
+                      "value": 139.7,
+                      "unit": "mm",
+                      "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                      "stepType": "physics"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Kerf",
+                "displayLabel": "Kerf (mm)",
+                "kind": "input",
+                "value": 3.175,
+                "unit": "mm",
+                "source": "Forging variable bandSawKerfWidth (Length)",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "bandSawKerfWidth"
+                }
+              },
+              {
+                "fieldName": "Standard Stock Length",
+                "displayLabel": "Standard Stock Length (mm)",
+                "kind": "input",
+                "value": 6096,
+                "unit": "mm",
+                "source": "Forging variable standardStockLength (Length)",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "standardStockLength"
+                }
+              },
+              {
+                "fieldName": "Density",
+                "displayLabel": "Density (kg/m³)",
+                "kind": "input",
+                "value": 7830,
+                "unit": "kg/m³",
+                "source": "Steel, AISI 4140, Medium-Carbon: density_kg_m3",
+                "ref": {
+                  "kind": "material",
+                  "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+                  "materialName": "Steel, AISI 4140, Medium-Carbon",
+                  "column": "density_kg_m3"
+                }
+              },
+              {
+                "fieldName": "Bar Price",
+                "displayLabel": "Bar Price (USD/kg)",
+                "kind": "input",
+                "value": 0.968,
+                "unit": "USD/kg",
+                "source": "Steel, AISI 4140, Medium-Carbon: round_bar_unit_cost",
+                "ref": {
+                  "kind": "material",
+                  "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+                  "materialName": "Steel, AISI 4140, Medium-Carbon",
+                  "column": "round_bar_unit_cost"
+                }
+              },
+              {
+                "fieldName": "Bar Area",
+                "displayLabel": "Bar Area (mm²)",
+                "kind": "calculated",
+                "value": 15327.9,
+                "unit": "mm²",
+                "formula": "pi * {Bar Diameter} ^ 2 / 4",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Mult Length",
+                "displayLabel": "Mult Length (mm)",
+                "kind": "calculated",
+                "value": 487.86,
+                "unit": "mm",
+                "formula": "{Mult Volume} / {Bar Area}",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Mults per Bar",
+                "displayLabel": "Mults per Bar",
+                "kind": "calculated",
+                "value": 12,
+                "unit": null,
+                "formula": "max(1, floor({Standard Stock Length} / ({Mult Length} + {Kerf})))",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Bought Length",
+                "displayLabel": "Bought Length (mm)",
+                "kind": "calculated",
+                "value": 508,
+                "unit": "mm",
+                "formula": "{Standard Stock Length} / {Mults per Bar}",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Bought Mass",
+                "displayLabel": "Bought Mass (kg)",
+                "kind": "calculated",
+                "value": 60.9689,
+                "unit": "kg",
+                "formula": "{Bar Area} * {Bought Length} * 1e-9 * {Density}",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Material Cost",
+                "displayLabel": "Material Cost (USD)",
+                "kind": "calculated",
+                "value": 59.0179,
+                "unit": "USD",
+                "formula": "{Bought Mass} * {Bar Price}",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Cut Time",
+          "displayLabel": "Cut Time (s)",
+          "kind": "calculated",
+          "value": 158.39,
+          "unit": "s",
+          "formula": "pi * {Bar Diameter} ^ 2 / 4 / {Cutting Rate} * 60",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 503.39,
+          "unit": "s",
+          "formula": "{Cut Time} + {Mult Unload Time} + {Bar Load Time} / {Mults per Bar}",
+          "stepType": "physics"
+        }
+      ],
+      "lookupMatches": {
+        "Cutting Rate": {
+          "table": "forging_bandSawCutting",
+          "row": {
+            "Material Cut Code Family": 2,
+            "Material Width (mm)": 150
+          }
+        },
+        "Mult Unload Time": {
+          "table": "forging_bandSawHandling",
+          "row": {
+            "Weight (kg)": 300
+          }
+        },
+        "Bar Load Time": {
+          "table": "forging_bandSawHandling",
+          "row": {
+            "Weight (kg)": 2000
+          }
+        }
+      },
+      "calculatorId": "Forging - Band saw",
+      "calculatorVersion": 1,
+      "machineChoice": {
+        "rule": "Technical first, then cost: only the machines that meet every criterion below, of them the plant's preferred machines (usePreferredMachines), then the cheapest cost per part (machine rate, crew, setup and energy)",
+        "criteria": [
+          "It takes the 139.7 mm bar",
+          "A cutting rate for the material's cut code family"
+        ],
+        "chosen": "Band Saw - 500mm x 400mm Max Stock Cross Section",
+        "capableCount": 15,
+        "checkedCount": 15,
+        "candidates": [
+          {
+            "name": "Band Saw - 500mm x 400mm Max Stock Cross Section",
+            "status": "chosen",
+            "perPartCost": 7.23,
+            "reasons": []
+          },
+          {
+            "name": "Band Saw - 1200mm x 1000mm Max Stock Cross Section",
+            "status": "capable",
+            "perPartCost": 9,
+            "reasons": []
+          },
+          {
+            "name": "Band Saw - 2000mm x 2000mm Max Stock Cross Section",
+            "status": "capable",
+            "perPartCost": 10.53,
+            "reasons": []
+          }
+        ]
+      },
+      "actsOnWholePart": true
+    },
+    {
+      "process": "Preheat",
+      "processGroup": "Forging",
+      "processRoute": "Preheat",
+      "operation": "Preheat",
+      "setupCost": 0.3,
+      "runCost": 11.06,
+      "totalCost": 11.36,
+      "machineCostPerPart": 9.0748,
+      "laborCostPerPart": 1.9851,
+      "cycleTimeMin": 2.756,
+      "setupTimeMin": 15,
+      "setupTimeSource": "machine",
+      "operators": 1,
+      "hourlyRate": 197.53,
+      "rateSource": "mhr_database",
+      "machineClass": "forging_oven_furnace",
+      "machineName": "Oven - 20' x 10'",
+      "commodityCode": null,
+      "labourRate": 43.21,
+      "mhrId": "forging_oven_furnace-7",
+      "featureBreakdown": [
+        {
+          "name": "Preheat: 165.39 s per forging",
+          "featureType": "Part",
+          "timeSec": 165.39,
+          "count": 1
+        }
+      ],
+      "calculationTrace": [
+        {
+          "fieldName": "Mult Mass",
+          "displayLabel": "Mult Mass (kg)",
+          "kind": "input",
+          "value": 58.5512,
+          "unit": "kg",
+          "source": "mult mass: mult volume x density",
+          "ref": {
+            "kind": "calculation",
+            "name": "Mult mass",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Mult volume",
+                "displayLabel": "Mult volume (mm³)",
+                "kind": "input",
+                "value": 7477800,
+                "unit": "mm³",
+                "source": "the metal forged, with its heating's scale loss",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "Mult volume",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Part Volume",
+                      "displayLabel": "Part Volume (mm³)",
+                      "kind": "input",
+                      "value": 6000000,
+                      "unit": "mm³",
+                      "source": "part volume (mm³)",
+                      "ref": {
+                        "kind": "cad",
+                        "evidence": "part_volume"
+                      },
+                      "evidence": "part_volume"
+                    },
+                    {
+                      "fieldName": "Flash Percentage",
+                      "displayLabel": "Flash Percentage (%)",
+                      "kind": "input",
+                      "value": 21,
+                      "unit": "%",
+                      "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+                      "stepType": "lookup",
+                      "ref": {
+                        "kind": "lookup",
+                        "domain": "forging",
+                        "table": "forging_partComplexityBasedData",
+                        "column": "Hot Forging - Flash Percentage Volume",
+                        "row": {
+                          "Part Complexity": 7
+                        }
+                      }
+                    },
+                    {
+                      "fieldName": "Scale Loss",
+                      "displayLabel": "Scale Loss (%)",
+                      "kind": "input",
+                      "value": 3,
+                      "unit": "%",
+                      "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "scaleLossAllowancePercentage"
+                      }
+                    },
+                    {
+                      "fieldName": "Forged Volume",
+                      "displayLabel": "Forged Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 7260000,
+                      "unit": "mm³",
+                      "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+                      "stepType": "physics"
+                    },
+                    {
+                      "fieldName": "Flash Volume",
+                      "displayLabel": "Flash Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 1260000,
+                      "unit": "mm³",
+                      "formula": "{Forged Volume} - {Part Volume}",
+                      "stepType": "physics"
+                    },
+                    {
+                      "fieldName": "Mult Volume",
+                      "displayLabel": "Mult Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 7477800,
+                      "unit": "mm³",
+                      "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+                      "stepType": "physics"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Density",
+                "displayLabel": "Density (kg/m³)",
+                "kind": "input",
+                "value": 7830,
+                "unit": "kg/m³",
+                "source": "Steel, AISI 4140, Medium-Carbon: density_kg_m3",
+                "ref": {
+                  "kind": "material",
+                  "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+                  "materialName": "Steel, AISI 4140, Medium-Carbon",
+                  "column": "density_kg_m3"
+                }
+              },
+              {
+                "fieldName": "Mult Mass",
+                "displayLabel": "Mult Mass (kg)",
+                "kind": "calculated",
+                "value": 58.5512,
+                "unit": "kg",
+                "formula": "{Mult volume} x 1e-9 x {Density}",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Mults per Load",
+          "displayLabel": "Mults per Load",
+          "kind": "input",
+          "value": 200,
+          "unit": null,
+          "source": "mults standing on the oven floor at 209.55 mm pitch (ovenPartSpacingFactor), at most the batch",
+          "ref": {
+            "kind": "calculation",
+            "name": "Mults per Load: the mults the oven floor holds",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Oven length",
+                "displayLabel": "Oven length (mm)",
+                "kind": "input",
+                "value": 6096,
+                "unit": "mm",
+                "source": "machine Oven - 20' x 10': oven_length_mm",
+                "ref": {
+                  "kind": "machine",
+                  "machineId": "forging_oven_furnace-7",
+                  "machineName": "Oven - 20' x 10'",
+                  "machineClass": "forging_oven_furnace",
+                  "location": "USA",
+                  "column": "oven_length_mm"
+                }
+              },
+              {
+                "fieldName": "Oven width",
+                "displayLabel": "Oven width (mm)",
+                "kind": "input",
+                "value": 6096,
+                "unit": "mm",
+                "source": "machine Oven - 20' x 10': oven_width_mm",
+                "ref": {
+                  "kind": "machine",
+                  "machineId": "forging_oven_furnace-7",
+                  "machineName": "Oven - 20' x 10'",
+                  "machineClass": "forging_oven_furnace",
+                  "location": "USA",
+                  "column": "oven_width_mm"
+                }
+              },
+              {
+                "fieldName": "Bar diameter",
+                "displayLabel": "Bar diameter (mm)",
+                "kind": "input",
+                "value": 139.7,
+                "unit": "mm",
+                "source": "round bar 139.7 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Mult volume",
+                      "displayLabel": "Mult volume (mm³)",
+                      "kind": "input",
+                      "value": 7477800,
+                      "unit": "mm³",
+                      "source": "the metal forged, with its heating's scale loss",
+                      "ref": {
+                        "kind": "calculation",
+                        "name": "Mult volume",
+                        "evidence": null,
+                        "steps": [
+                          {
+                            "fieldName": "Part Volume",
+                            "displayLabel": "Part Volume (mm³)",
+                            "kind": "input",
+                            "value": 6000000,
+                            "unit": "mm³",
+                            "source": "part volume (mm³)",
+                            "ref": {
+                              "kind": "cad",
+                              "evidence": "part_volume"
+                            },
+                            "evidence": "part_volume"
+                          },
+                          {
+                            "fieldName": "Flash Percentage",
+                            "displayLabel": "Flash Percentage (%)",
+                            "kind": "input",
+                            "value": 21,
+                            "unit": "%",
+                            "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+                            "stepType": "lookup",
+                            "ref": {
+                              "kind": "lookup",
+                              "domain": "forging",
+                              "table": "forging_partComplexityBasedData",
+                              "column": "Hot Forging - Flash Percentage Volume",
+                              "row": {
+                                "Part Complexity": 7
+                              }
+                            }
+                          },
+                          {
+                            "fieldName": "Scale Loss",
+                            "displayLabel": "Scale Loss (%)",
+                            "kind": "input",
+                            "value": 3,
+                            "unit": "%",
+                            "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+                            "ref": {
+                              "kind": "variable",
+                              "domain": "forging",
+                              "name": "scaleLossAllowancePercentage"
+                            }
+                          },
+                          {
+                            "fieldName": "Forged Volume",
+                            "displayLabel": "Forged Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 7260000,
+                            "unit": "mm³",
+                            "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+                            "stepType": "physics"
+                          },
+                          {
+                            "fieldName": "Flash Volume",
+                            "displayLabel": "Flash Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 1260000,
+                            "unit": "mm³",
+                            "formula": "{Forged Volume} - {Part Volume}",
+                            "stepType": "physics"
+                          },
+                          {
+                            "fieldName": "Mult Volume",
+                            "displayLabel": "Mult Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 7477800,
+                            "unit": "mm³",
+                            "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+                            "stepType": "physics"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "fieldName": "Least billet ratio",
+                      "displayLabel": "Least billet ratio",
+                      "kind": "input",
+                      "value": 0.3,
+                      "unit": null,
+                      "source": "Forging variable minBilletRatio",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "minBilletRatio"
+                      }
+                    },
+                    {
+                      "fieldName": "Greatest billet ratio",
+                      "displayLabel": "Greatest billet ratio",
+                      "kind": "input",
+                      "value": 3.5,
+                      "unit": null,
+                      "source": "Forging variable maxBilletRatio",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "maxBilletRatio"
+                      }
+                    },
+                    {
+                      "fieldName": "Round bar size",
+                      "displayLabel": "Round bar size (mm)",
+                      "kind": "input",
+                      "value": 139.7,
+                      "unit": "mm",
+                      "source": "forging_roundBarSizes: the thinnest size within the range",
+                      "ref": {
+                        "kind": "lookup",
+                        "domain": "forging",
+                        "table": "forging_roundBarSizes",
+                        "column": "Size (mm)",
+                        "row": {
+                          "Size (mm)": 139.7
+                        }
+                      }
+                    },
+                    {
+                      "fieldName": "Bar Diameter",
+                      "displayLabel": "Bar Diameter (mm)",
+                      "kind": "calculated",
+                      "value": 139.7,
+                      "unit": "mm",
+                      "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                      "stepType": "physics"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Spacing factor",
+                "displayLabel": "Spacing factor",
+                "kind": "input",
+                "value": 0.5,
+                "unit": null,
+                "source": "Forging variable ovenPartSpacingFactor",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "ovenPartSpacingFactor"
+                }
+              },
+              {
+                "fieldName": "Pitch",
+                "displayLabel": "Pitch (mm)",
+                "kind": "calculated",
+                "value": 209.55,
+                "unit": "mm",
+                "formula": "{Bar diameter} x (1 + {Spacing factor})",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Batch size",
+                "displayLabel": "Batch size",
+                "kind": "input",
+                "value": 200,
+                "unit": null,
+                "source": "The part's batch",
+                "ref": {
+                  "kind": "costingInput",
+                  "field": "batchSize"
+                }
+              },
+              {
+                "fieldName": "Mults per Load",
+                "displayLabel": "Mults per Load",
+                "kind": "calculated",
+                "value": 200,
+                "unit": null,
+                "formula": "min(floor({Oven length} / {Pitch}) x floor({Oven width} / {Pitch}), {Batch size})",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Specific Heat",
+          "displayLabel": "Specific Heat (J/(kg K))",
+          "kind": "input",
+          "value": 470,
+          "unit": "J/(kg K)",
+          "source": "Steel, AISI 4140, Medium-Carbon: specific_heat_capacity",
+          "ref": {
+            "kind": "material",
+            "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+            "materialName": "Steel, AISI 4140, Medium-Carbon",
+            "column": "specific_heat_capacity"
+          }
+        },
+        {
+          "fieldName": "Forging Temperature",
+          "displayLabel": "Forging Temperature (°C)",
+          "kind": "input",
+          "value": 1218,
+          "unit": "°C",
+          "source": "Steel, AISI 4140, Medium-Carbon: forging_temperature",
+          "ref": {
+            "kind": "material",
+            "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+            "materialName": "Steel, AISI 4140, Medium-Carbon",
+            "column": "forging_temperature"
+          }
+        },
+        {
+          "fieldName": "Initial Temperature",
+          "displayLabel": "Initial Temperature (°C)",
+          "kind": "input",
+          "value": 16,
+          "unit": "°C",
+          "source": "Forging variable preheatInitialTemperature (Temperature)",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "preheatInitialTemperature"
+          }
+        },
+        {
+          "fieldName": "Furnace Power",
+          "displayLabel": "Furnace Power (kW)",
+          "kind": "input",
+          "value": 200,
+          "unit": "kW",
+          "source": "machine Oven - 20' x 10': machine_power_kw",
+          "ref": {
+            "kind": "machine",
+            "machineId": "forging_oven_furnace-7",
+            "machineName": "Oven - 20' x 10'",
+            "machineClass": "forging_oven_furnace",
+            "location": "USA",
+            "column": "machine_power_kw"
+          }
+        },
+        {
+          "fieldName": "Load Heat",
+          "displayLabel": "Load Heat (J)",
+          "kind": "calculated",
+          "value": 6615580047.91,
+          "unit": "J",
+          "formula": "{Mults per Load} * {Mult Mass} * {Specific Heat} * ({Forging Temperature} - {Initial Temperature})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Heat Time",
+          "displayLabel": "Heat Time (s)",
+          "kind": "calculated",
+          "value": 33077.9,
+          "unit": "s",
+          "formula": "{Load Heat} / ({Furnace Power} * 1000)",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 165.39,
+          "unit": "s",
+          "formula": "{Heat Time} / {Mults per Load}",
+          "stepType": "physics"
+        }
+      ],
+      "calculatorId": "Forging - Furnace heating",
+      "calculatorVersion": 1,
+      "machineChoice": {
+        "rule": "Technical first, then cost: only the machines that meet every criterion below, of them the plant's preferred machines (usePreferredMachines), then the cheapest cost per part (machine rate, crew, setup and energy)",
+        "criteria": [
+          "It reaches 1318 °C: the forging temperature plus ovenTemperatureOffset",
+          "The oven takes the 487.86 mm mult standing"
+        ],
+        "chosen": "Oven - 20' x 10'",
+        "capableCount": 3,
+        "checkedCount": 9,
+        "candidates": [
+          {
+            "name": "Oven - 20' x 10'",
+            "status": "chosen",
+            "perPartCost": 11.36,
+            "reasons": []
+          },
+          {
+            "name": "Oven - 12' x 8'",
+            "status": "capable",
+            "perPartCost": 11.58,
+            "reasons": []
+          },
+          {
+            "name": "Oven - 8' x 4'",
+            "status": "capable",
+            "perPartCost": 12.13,
+            "reasons": []
+          }
+        ]
+      },
+      "actsOnWholePart": true
+    },
+    {
+      "process": "Press",
+      "processGroup": "Forging",
+      "processRoute": "Press",
+      "operation": "Press",
+      "setupCost": 0,
+      "runCost": 0,
+      "totalCost": 0,
+      "cycleTimeMin": 0,
+      "hourlyRate": 0,
+      "rateSource": "no_db_rate",
+      "machineClass": "forging_press",
+      "machineName": null,
+      "commodityCode": null,
+      "labourRate": null,
+      "physicsGap": {
+        "gapType": "unsupported_operation",
+        "process": "Press",
+        "machineClass": "forging_press",
+        "reason": "no Press machine fits (Lasco KFP 1000: delivers 10000 kN, the finishing blow needs 59182.23 kN)"
+      },
+      "machineChoice": {
+        "rule": "Technical first, then cost: only the machines that meet every criterion below, then the cheapest cost per part (machine rate, crew, setup and energy)",
+        "criteria": [
+          "A press force of at least 59182.23 kN, the finishing blow"
+        ],
+        "chosen": null,
+        "capableCount": 0,
+        "checkedCount": 37,
+        "candidates": [
+          {
+            "name": "Lasco KFP 1000",
+            "status": "rejected",
+            "perPartCost": null,
+            "reasons": [
+              "delivers 10000 kN, the finishing blow needs 59182.23 kN"
+            ]
+          },
+          {
+            "name": "Lasco KFP 1200",
+            "status": "rejected",
+            "perPartCost": null,
+            "reasons": [
+              "delivers 12000 kN, the finishing blow needs 59182.23 kN"
+            ]
+          },
+          {
+            "name": "Lasco KFP 1500",
+            "status": "rejected",
+            "perPartCost": null,
+            "reasons": [
+              "delivers 15000 kN, the finishing blow needs 59182.23 kN"
+            ]
+          }
+        ]
+      },
+      "formsPartFeatures": true
+    },
+    {
+      "process": "Trim",
+      "processGroup": "Forging",
+      "processRoute": "Trim",
+      "operation": "Trim",
+      "setupCost": 0.21,
+      "runCost": 12.54,
+      "totalCost": 12.74,
+      "machineCostPerPart": 10.731,
+      "laborCostPerPart": 1.8052,
+      "cycleTimeMin": 9.042,
+      "setupTimeMin": 30,
+      "setupTimeSource": "machine",
+      "operators": 0.33,
+      "hourlyRate": 71.21,
+      "rateSource": "mhr_database",
+      "machineClass": "forging_trim",
+      "machineName": "Trim - 5,000kN Press Force",
+      "commodityCode": null,
+      "labourRate": 36.3,
+      "mhrId": "forging_trim-36",
+      "featureBreakdown": [
+        {
+          "name": "Trim: 542.5 s per forging",
+          "featureType": "Part",
+          "timeSec": 542.5,
+          "count": 1
+        }
+      ],
+      "calculationTrace": [
+        {
+          "fieldName": "Press Cycle Time",
+          "displayLabel": "Press Cycle Time (s)",
+          "kind": "input",
+          "value": 2.5,
+          "unit": "s",
+          "source": "machine Trim - 5,000kN Press Force: cycle_time_s",
+          "ref": {
+            "kind": "machine",
+            "machineId": "forging_trim-36",
+            "machineName": "Trim - 5,000kN Press Force",
+            "machineClass": "forging_trim",
+            "location": "USA",
+            "column": "cycle_time_s"
+          }
+        },
+        {
+          "fieldName": "Load Time",
+          "displayLabel": "Load Time (s)",
+          "kind": "input",
+          "value": 270,
+          "unit": "s",
+          "source": "materialHandling (Weight (kg) 300): Load Time (s)",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "forging",
+            "table": "forging_materialHandling",
+            "column": "Load Time (s)",
+            "row": {
+              "Weight (kg)": 300
+            }
+          }
+        },
+        {
+          "fieldName": "Unload Time",
+          "displayLabel": "Unload Time (s)",
+          "kind": "input",
+          "value": 270,
+          "unit": "s",
+          "source": "materialHandling (Weight (kg) 300): Unload Time (s)",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "forging",
+            "table": "forging_materialHandling",
+            "column": "Unload Time (s)",
+            "row": {
+              "Weight (kg)": 300
+            }
+          }
+        },
+        {
+          "fieldName": "Cycle Time Factor",
+          "displayLabel": "Cycle Time Factor",
+          "kind": "input",
+          "value": 1,
+          "unit": null,
+          "source": "Forging variable cycleTimeAdjustmentFactor",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "cycleTimeAdjustmentFactor"
+          }
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 542.5,
+          "unit": "s",
+          "formula": "({Press Cycle Time} + {Load Time} + {Unload Time}) * {Cycle Time Factor}",
+          "stepType": "physics"
+        }
+      ],
+      "lookupMatches": {
+        "Load Time": {
+          "table": "forging_materialHandling",
+          "row": {
+            "Weight (kg)": 300
+          }
+        },
+        "Unload Time": {
+          "table": "forging_materialHandling",
+          "row": {
+            "Weight (kg)": 300
+          }
+        }
+      },
+      "calculatorId": "Forging - Trim",
+      "calculatorVersion": 1,
+      "machineChoice": {
+        "rule": "Technical first, then cost: only the machines that meet every criterion below, of them the plant's preferred machines (usePreferredMachines), then the cheapest cost per part (machine rate, crew, setup and energy)",
+        "criteria": [
+          "A press force of at least 3375.07 kN, to shear the flash"
+        ],
+        "chosen": "Trim - 5,000kN Press Force",
+        "capableCount": 34,
+        "checkedCount": 37,
+        "candidates": [
+          {
+            "name": "Trim - 5,000kN Press Force",
+            "status": "chosen",
+            "perPartCost": 12.74,
+            "reasons": []
+          },
+          {
+            "name": "Trim - 10,000kN Press Force",
+            "status": "capable",
+            "perPartCost": 22,
+            "reasons": []
+          },
+          {
+            "name": "Trim - 16,000kN Press Force",
+            "status": "capable",
+            "perPartCost": 27.59,
+            "reasons": []
+          }
+        ]
+      },
+      "actsOnWholePart": true
+    }
+  ],
+  "totalProcessCost": 31.33,
+  "totalCost": 90.35,
+  "cycleTimes": {
+    "laserMin": 0,
+    "pressBrakeMin": 0,
+    "tappingMin": 0,
+    "deburrMin": 0,
+    "totalMin": 20.188
+  },
+  "batchSize": 200,
+  "family": "forged",
+  "sustainability": {
+    "netWeightKg": 46.98,
+    "scrapKg": 13.989,
+    "wasteCostInr": 13.54,
+    "materialUtilizationPct": 77.06,
+    "materialCo2Kg": 121.938,
+    "materialCo2PerKg": 2,
+    "materialCo2Source": "default",
+    "processCo2Breakdown": [
+      {
+        "process": "Band Saw",
+        "machineClass": "forging_band_saw",
+        "energyKwh": 0.559,
+        "co2Kg": 0.4,
+        "energySource": "default"
+      },
+      {
+        "process": "Preheat",
+        "machineClass": "forging_oven_furnace",
+        "energyKwh": 0.184,
+        "co2Kg": 0.132,
+        "energySource": "default"
+      },
+      {
+        "process": "Press",
+        "machineClass": "forging_press",
+        "energyKwh": 0,
+        "co2Kg": 0,
+        "energySource": "default"
+      },
+      {
+        "process": "Trim",
+        "machineClass": "forging_trim",
+        "energyKwh": 0.603,
+        "co2Kg": 0.432,
+        "energySource": "default"
+      }
+    ],
+    "totalProcessEnergyKwh": 1.346,
+    "totalProcessCo2Kg": 0.964,
+    "totalCo2Kg": 122.902,
+    "co2PerKgPart": 2.616,
+    "co2Contributors": [
+      {
+        "label": "Material Production",
+        "co2Kg": 121.938,
+        "pct": 99.22
+      },
+      {
+        "label": "Trim",
+        "co2Kg": 0.432,
+        "pct": 0.35
+      },
+      {
+        "label": "Band Saw",
+        "co2Kg": 0.4,
+        "pct": 0.33
+      },
+      {
+        "label": "Preheat",
+        "co2Kg": 0.132,
+        "pct": 0.11
+      },
+      {
+        "label": "Press",
+        "co2Kg": 0,
+        "pct": 0
+      }
+    ],
+    "recyclabilityPct": 85,
+    "sustainabilityScore": 77,
+    "scoreBreakdown": {
+      "materialEfficiency": 23.1,
+      "carbonIntensity": 22.2,
+      "recyclability": 17,
+      "processEnergy": 14.6
+    },
+    "opportunities": [
+      "Improve nesting layout — 23% scrap overhead currently",
+      "Material production is 99% of total CO₂ — consider recycled-content steel"
+    ],
+    "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
+  },
+  "warnings": [
+    "Forging: Closed-die forging · hydraulic press is set in the Cost Guide. Closed-die forging · die hammer incomplete (Hammer); Closed-die forging · mechanical press 103.30 USD; Open-die forging not a route for this part (complexity 7 carries flash (partComplexityBasedData): open-die forging makes only the flashless shapes (complexity 1 to 3)); Ring rolling not a route for this part (the part is not a ring: round in plan with a through bore along the die direction of at least minForgeableHoleDiameter).",
+    "The forging route is incomplete: a step no machine can do is shown as a named gap, and the total excludes it."
+  ],
+  "ratesSource": "mhr_database",
+  "calculatorRuns": {
+    "Forging forgedVolume": {
+      "calculatorId": "Forging - Forged volume",
+      "calculatorVersion": 1,
+      "name": "Forging - Forged volume",
+      "output": "Mult Volume",
+      "value": 7477800,
+      "trace": [
+        {
+          "fieldName": "Part Volume",
+          "displayLabel": "Part Volume (mm³)",
+          "kind": "input",
+          "value": 6000000,
+          "unit": "mm³",
+          "source": "part volume (mm³)",
+          "ref": {
+            "kind": "cad",
+            "evidence": "part_volume"
+          },
+          "evidence": "part_volume"
+        },
+        {
+          "fieldName": "Flash Percentage",
+          "displayLabel": "Flash Percentage (%)",
+          "kind": "input",
+          "value": 21,
+          "unit": "%",
+          "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "forging",
+            "table": "forging_partComplexityBasedData",
+            "column": "Hot Forging - Flash Percentage Volume",
+            "row": {
+              "Part Complexity": 7
+            }
+          }
+        },
+        {
+          "fieldName": "Scale Loss",
+          "displayLabel": "Scale Loss (%)",
+          "kind": "input",
+          "value": 3,
+          "unit": "%",
+          "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "scaleLossAllowancePercentage"
+          }
+        },
+        {
+          "fieldName": "Forged Volume",
+          "displayLabel": "Forged Volume (mm³)",
+          "kind": "calculated",
+          "value": 7260000,
+          "unit": "mm³",
+          "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Flash Volume",
+          "displayLabel": "Flash Volume (mm³)",
+          "kind": "calculated",
+          "value": 1260000,
+          "unit": "mm³",
+          "formula": "{Forged Volume} - {Part Volume}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Mult Volume",
+          "displayLabel": "Mult Volume (mm³)",
+          "kind": "calculated",
+          "value": 7477800,
+          "unit": "mm³",
+          "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+          "stepType": "physics"
+        }
+      ],
+      "lookupMatches": {
+        "Flash Percentage": {
+          "table": "forging_partComplexityBasedData",
+          "row": {
+            "Part Complexity": 7
+          }
+        }
+      },
+      "missing": []
+    },
+    "Forging flashLand": {
+      "calculatorId": "Forging - Flash land",
+      "calculatorVersion": 1,
+      "name": "Forging - Flash land",
+      "output": "Flash Thickness",
+      "value": 6.873879083576691,
+      "trace": [
+        {
+          "fieldName": "Forged Mass",
+          "displayLabel": "Forged Mass (kg)",
+          "kind": "input",
+          "value": 56.8458,
+          "unit": "kg",
+          "source": "forged mass: forged volume x density",
+          "ref": {
+            "kind": "calculation",
+            "name": "Forged mass",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Forged volume",
+                "displayLabel": "Forged volume (mm³)",
+                "kind": "input",
+                "value": 7260000,
+                "unit": "mm³",
+                "source": "the part with its flash (Forged volume)",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "Forging - Forged volume",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Part Volume",
+                      "displayLabel": "Part Volume (mm³)",
+                      "kind": "input",
+                      "value": 6000000,
+                      "unit": "mm³",
+                      "source": "part volume (mm³)",
+                      "ref": {
+                        "kind": "cad",
+                        "evidence": "part_volume"
+                      },
+                      "evidence": "part_volume"
+                    },
+                    {
+                      "fieldName": "Flash Percentage",
+                      "displayLabel": "Flash Percentage (%)",
+                      "kind": "input",
+                      "value": 21,
+                      "unit": "%",
+                      "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+                      "stepType": "lookup",
+                      "ref": {
+                        "kind": "lookup",
+                        "domain": "forging",
+                        "table": "forging_partComplexityBasedData",
+                        "column": "Hot Forging - Flash Percentage Volume",
+                        "row": {
+                          "Part Complexity": 7
+                        }
+                      }
+                    },
+                    {
+                      "fieldName": "Scale Loss",
+                      "displayLabel": "Scale Loss (%)",
+                      "kind": "input",
+                      "value": 3,
+                      "unit": "%",
+                      "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "scaleLossAllowancePercentage"
+                      }
+                    },
+                    {
+                      "fieldName": "Forged Volume",
+                      "displayLabel": "Forged Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 7260000,
+                      "unit": "mm³",
+                      "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+                      "stepType": "physics"
+                    },
+                    {
+                      "fieldName": "Flash Volume",
+                      "displayLabel": "Flash Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 1260000,
+                      "unit": "mm³",
+                      "formula": "{Forged Volume} - {Part Volume}",
+                      "stepType": "physics"
+                    },
+                    {
+                      "fieldName": "Mult Volume",
+                      "displayLabel": "Mult Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 7477800,
+                      "unit": "mm³",
+                      "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+                      "stepType": "physics"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Density",
+                "displayLabel": "Density (kg/m³)",
+                "kind": "input",
+                "value": 7830,
+                "unit": "kg/m³",
+                "source": "Steel, AISI 4140, Medium-Carbon: density_kg_m3",
+                "ref": {
+                  "kind": "material",
+                  "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+                  "materialName": "Steel, AISI 4140, Medium-Carbon",
+                  "column": "density_kg_m3"
+                }
+              },
+              {
+                "fieldName": "Forged Mass",
+                "displayLabel": "Forged Mass (kg)",
+                "kind": "calculated",
+                "value": 56.8458,
+                "unit": "kg",
+                "formula": "{Forged volume} x 1e-9 x {Density}",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Thickness Coefficient A",
+          "displayLabel": "Thickness Coefficient A",
+          "kind": "input",
+          "value": 1.13,
+          "unit": null,
+          "source": "Forging variable closedDieFlashLandThicknessCoefficientA",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "closedDieFlashLandThicknessCoefficientA"
+          }
+        },
+        {
+          "fieldName": "Thickness Coefficient B",
+          "displayLabel": "Thickness Coefficient B",
+          "kind": "input",
+          "value": 0.89,
+          "unit": null,
+          "source": "Forging variable closedDieFlashLandThicknessCoefficientB",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "closedDieFlashLandThicknessCoefficientB"
+          }
+        },
+        {
+          "fieldName": "Thickness Coefficient C",
+          "displayLabel": "Thickness Coefficient C",
+          "kind": "input",
+          "value": 0.017,
+          "unit": null,
+          "source": "Forging variable closedDieFlashLandThicknessCoefficientC",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "closedDieFlashLandThicknessCoefficientC"
+          }
+        },
+        {
+          "fieldName": "Width Coefficient A",
+          "displayLabel": "Width Coefficient A",
+          "kind": "input",
+          "value": 3,
+          "unit": null,
+          "source": "Forging variable closedDieFlashLandWidthCoefficientA",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "closedDieFlashLandWidthCoefficientA"
+          }
+        },
+        {
+          "fieldName": "Width Coefficient B",
+          "displayLabel": "Width Coefficient B",
+          "kind": "input",
+          "value": 1.25,
+          "unit": null,
+          "source": "Forging variable closedDieFlashLandWidthCoefficientB",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "closedDieFlashLandWidthCoefficientB"
+          }
+        },
+        {
+          "fieldName": "Width Coefficient C",
+          "displayLabel": "Width Coefficient C",
+          "kind": "input",
+          "value": -1.09,
+          "unit": null,
+          "source": "Forging variable closedDieFlashLandWidthCoefficientC",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "closedDieFlashLandWidthCoefficientC"
+          }
+        },
+        {
+          "fieldName": "Flash Thickness",
+          "displayLabel": "Flash Thickness (mm)",
+          "kind": "calculated",
+          "value": 6.8739,
+          "unit": "mm",
+          "formula": "{Thickness Coefficient A} + {Thickness Coefficient B} * sqrt({Forged Mass}) - {Thickness Coefficient C} * {Forged Mass}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Width to Thickness",
+          "displayLabel": "Width to Thickness",
+          "kind": "calculated",
+          "value": 3,
+          "unit": null,
+          "formula": "{Width Coefficient A} + {Width Coefficient B} * exp({Width Coefficient C} * {Forged Mass})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Flash Width",
+          "displayLabel": "Flash Width (mm)",
+          "kind": "calculated",
+          "value": 20.6216,
+          "unit": "mm",
+          "formula": "{Flash Thickness} * {Width to Thickness}",
+          "stepType": "physics"
+        }
+      ],
+      "lookupMatches": {},
+      "missing": []
+    },
+    "Forging pressForce": {
+      "calculatorId": "Forging - Press force",
+      "calculatorVersion": 1,
+      "name": "Forging - Press force",
+      "output": "Required Force",
+      "value": 59182.226818980605,
+      "trace": [
+        {
+          "fieldName": "Strength Coefficient",
+          "displayLabel": "Strength Coefficient (MPa)",
+          "kind": "input",
+          "value": 41.28,
+          "unit": "MPa",
+          "source": "Steel, AISI 4140, Medium-Carbon: strength_coefficient",
+          "ref": {
+            "kind": "material",
+            "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+            "materialName": "Steel, AISI 4140, Medium-Carbon",
+            "column": "strength_coefficient"
+          }
+        },
+        {
+          "fieldName": "Strain Rate Sensitivity",
+          "displayLabel": "Strain Rate Sensitivity",
+          "kind": "input",
+          "value": 0.25,
+          "unit": null,
+          "source": "Steel, AISI 4140, Medium-Carbon: strain_rate_sensitivity",
+          "ref": {
+            "kind": "material",
+            "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+            "materialName": "Steel, AISI 4140, Medium-Carbon",
+            "column": "strain_rate_sensitivity"
+          }
+        },
+        {
+          "fieldName": "Strain Rate",
+          "displayLabel": "Strain Rate (1/s)",
+          "kind": "input",
+          "value": 10,
+          "unit": "1/s",
+          "source": "Forging variable forgingStrainRate",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "forgingStrainRate"
+          }
+        },
+        {
+          "fieldName": "Pressure Factor",
+          "displayLabel": "Pressure Factor",
+          "kind": "input",
+          "value": 10,
+          "unit": null,
+          "source": "Forging variable forgingPressureFactorComplex (complexity 7)",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "forgingPressureFactorComplex"
+          }
+        },
+        {
+          "fieldName": "Projected Area",
+          "displayLabel": "Projected Area (mm²)",
+          "kind": "input",
+          "value": 60000,
+          "unit": "mm²",
+          "source": "outline on the parting plane, along the die direction (mm²)",
+          "ref": {
+            "kind": "cad",
+            "evidence": "projected_area"
+          },
+          "evidence": "projected_area"
+        },
+        {
+          "fieldName": "Parting Perimeter",
+          "displayLabel": "Parting Perimeter (mm)",
+          "kind": "input",
+          "value": 1000,
+          "unit": "mm",
+          "source": "parting line: the length of that outline (mm)",
+          "ref": {
+            "kind": "cad",
+            "evidence": "parting_perimeter"
+          },
+          "evidence": "parting_perimeter"
+        },
+        {
+          "fieldName": "Flash Width",
+          "displayLabel": "Flash Width (mm)",
+          "kind": "input",
+          "value": 20.6216,
+          "unit": "mm",
+          "source": "flash land width (Flash land)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Forging - Flash land",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Forged Mass",
+                "displayLabel": "Forged Mass (kg)",
+                "kind": "input",
+                "value": 56.8458,
+                "unit": "kg",
+                "source": "forged mass: forged volume x density",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "Forged mass",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Forged volume",
+                      "displayLabel": "Forged volume (mm³)",
+                      "kind": "input",
+                      "value": 7260000,
+                      "unit": "mm³",
+                      "source": "the part with its flash (Forged volume)",
+                      "ref": {
+                        "kind": "calculation",
+                        "name": "Forging - Forged volume",
+                        "evidence": null,
+                        "steps": [
+                          {
+                            "fieldName": "Part Volume",
+                            "displayLabel": "Part Volume (mm³)",
+                            "kind": "input",
+                            "value": 6000000,
+                            "unit": "mm³",
+                            "source": "part volume (mm³)",
+                            "ref": {
+                              "kind": "cad",
+                              "evidence": "part_volume"
+                            },
+                            "evidence": "part_volume"
+                          },
+                          {
+                            "fieldName": "Flash Percentage",
+                            "displayLabel": "Flash Percentage (%)",
+                            "kind": "input",
+                            "value": 21,
+                            "unit": "%",
+                            "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+                            "stepType": "lookup",
+                            "ref": {
+                              "kind": "lookup",
+                              "domain": "forging",
+                              "table": "forging_partComplexityBasedData",
+                              "column": "Hot Forging - Flash Percentage Volume",
+                              "row": {
+                                "Part Complexity": 7
+                              }
+                            }
+                          },
+                          {
+                            "fieldName": "Scale Loss",
+                            "displayLabel": "Scale Loss (%)",
+                            "kind": "input",
+                            "value": 3,
+                            "unit": "%",
+                            "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+                            "ref": {
+                              "kind": "variable",
+                              "domain": "forging",
+                              "name": "scaleLossAllowancePercentage"
+                            }
+                          },
+                          {
+                            "fieldName": "Forged Volume",
+                            "displayLabel": "Forged Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 7260000,
+                            "unit": "mm³",
+                            "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+                            "stepType": "physics"
+                          },
+                          {
+                            "fieldName": "Flash Volume",
+                            "displayLabel": "Flash Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 1260000,
+                            "unit": "mm³",
+                            "formula": "{Forged Volume} - {Part Volume}",
+                            "stepType": "physics"
+                          },
+                          {
+                            "fieldName": "Mult Volume",
+                            "displayLabel": "Mult Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 7477800,
+                            "unit": "mm³",
+                            "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+                            "stepType": "physics"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "fieldName": "Density",
+                      "displayLabel": "Density (kg/m³)",
+                      "kind": "input",
+                      "value": 7830,
+                      "unit": "kg/m³",
+                      "source": "Steel, AISI 4140, Medium-Carbon: density_kg_m3",
+                      "ref": {
+                        "kind": "material",
+                        "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+                        "materialName": "Steel, AISI 4140, Medium-Carbon",
+                        "column": "density_kg_m3"
+                      }
+                    },
+                    {
+                      "fieldName": "Forged Mass",
+                      "displayLabel": "Forged Mass (kg)",
+                      "kind": "calculated",
+                      "value": 56.8458,
+                      "unit": "kg",
+                      "formula": "{Forged volume} x 1e-9 x {Density}",
+                      "stepType": "physics"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Thickness Coefficient A",
+                "displayLabel": "Thickness Coefficient A",
+                "kind": "input",
+                "value": 1.13,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandThicknessCoefficientA",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandThicknessCoefficientA"
+                }
+              },
+              {
+                "fieldName": "Thickness Coefficient B",
+                "displayLabel": "Thickness Coefficient B",
+                "kind": "input",
+                "value": 0.89,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandThicknessCoefficientB",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandThicknessCoefficientB"
+                }
+              },
+              {
+                "fieldName": "Thickness Coefficient C",
+                "displayLabel": "Thickness Coefficient C",
+                "kind": "input",
+                "value": 0.017,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandThicknessCoefficientC",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandThicknessCoefficientC"
+                }
+              },
+              {
+                "fieldName": "Width Coefficient A",
+                "displayLabel": "Width Coefficient A",
+                "kind": "input",
+                "value": 3,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandWidthCoefficientA",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandWidthCoefficientA"
+                }
+              },
+              {
+                "fieldName": "Width Coefficient B",
+                "displayLabel": "Width Coefficient B",
+                "kind": "input",
+                "value": 1.25,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandWidthCoefficientB",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandWidthCoefficientB"
+                }
+              },
+              {
+                "fieldName": "Width Coefficient C",
+                "displayLabel": "Width Coefficient C",
+                "kind": "input",
+                "value": -1.09,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandWidthCoefficientC",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandWidthCoefficientC"
+                }
+              },
+              {
+                "fieldName": "Flash Thickness",
+                "displayLabel": "Flash Thickness (mm)",
+                "kind": "calculated",
+                "value": 6.8739,
+                "unit": "mm",
+                "formula": "{Thickness Coefficient A} + {Thickness Coefficient B} * sqrt({Forged Mass}) - {Thickness Coefficient C} * {Forged Mass}",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Width to Thickness",
+                "displayLabel": "Width to Thickness",
+                "kind": "calculated",
+                "value": 3,
+                "unit": null,
+                "formula": "{Width Coefficient A} + {Width Coefficient B} * exp({Width Coefficient C} * {Forged Mass})",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Flash Width",
+                "displayLabel": "Flash Width (mm)",
+                "kind": "calculated",
+                "value": 20.6216,
+                "unit": "mm",
+                "formula": "{Flash Thickness} * {Width to Thickness}",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Flow Stress",
+          "displayLabel": "Flow Stress (MPa)",
+          "kind": "calculated",
+          "value": 73.4074,
+          "unit": "MPa",
+          "formula": "{Strength Coefficient} * {Strain Rate} ^ {Strain Rate Sensitivity}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Area with Flash",
+          "displayLabel": "Area with Flash (mm²)",
+          "kind": "calculated",
+          "value": 80621.64,
+          "unit": "mm²",
+          "formula": "{Projected Area} + {Parting Perimeter} * {Flash Width}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Required Force",
+          "displayLabel": "Required Force (kN)",
+          "kind": "calculated",
+          "value": 59182.23,
+          "unit": "kN",
+          "formula": "{Pressure Factor} * {Flow Stress} * {Area with Flash} / 1000",
+          "stepType": "physics"
+        }
+      ],
+      "lookupMatches": {},
+      "missing": []
+    },
+    "Forging trimForce": {
+      "calculatorId": "Forging - Trim force",
+      "calculatorVersion": 1,
+      "name": "Forging - Trim force",
+      "output": "Required Force",
+      "value": 3375.074630036155,
+      "trace": [
+        {
+          "fieldName": "Shear Strength",
+          "displayLabel": "Shear Strength (MPa)",
+          "kind": "input",
+          "value": 491,
+          "unit": "MPa",
+          "source": "Steel, AISI 4140, Medium-Carbon: shear_strength",
+          "ref": {
+            "kind": "material",
+            "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+            "materialName": "Steel, AISI 4140, Medium-Carbon",
+            "column": "shear_strength"
+          }
+        },
+        {
+          "fieldName": "Parting Perimeter",
+          "displayLabel": "Parting Perimeter (mm)",
+          "kind": "input",
+          "value": 1000,
+          "unit": "mm",
+          "source": "parting line: the length of that outline (mm)",
+          "ref": {
+            "kind": "cad",
+            "evidence": "parting_perimeter"
+          },
+          "evidence": "parting_perimeter"
+        },
+        {
+          "fieldName": "Flash Thickness",
+          "displayLabel": "Flash Thickness (mm)",
+          "kind": "input",
+          "value": 6.8739,
+          "unit": "mm",
+          "source": "flash land thickness (Flash land)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Forging - Flash land",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Forged Mass",
+                "displayLabel": "Forged Mass (kg)",
+                "kind": "input",
+                "value": 56.8458,
+                "unit": "kg",
+                "source": "forged mass: forged volume x density",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "Forged mass",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Forged volume",
+                      "displayLabel": "Forged volume (mm³)",
+                      "kind": "input",
+                      "value": 7260000,
+                      "unit": "mm³",
+                      "source": "the part with its flash (Forged volume)",
+                      "ref": {
+                        "kind": "calculation",
+                        "name": "Forging - Forged volume",
+                        "evidence": null,
+                        "steps": [
+                          {
+                            "fieldName": "Part Volume",
+                            "displayLabel": "Part Volume (mm³)",
+                            "kind": "input",
+                            "value": 6000000,
+                            "unit": "mm³",
+                            "source": "part volume (mm³)",
+                            "ref": {
+                              "kind": "cad",
+                              "evidence": "part_volume"
+                            },
+                            "evidence": "part_volume"
+                          },
+                          {
+                            "fieldName": "Flash Percentage",
+                            "displayLabel": "Flash Percentage (%)",
+                            "kind": "input",
+                            "value": 21,
+                            "unit": "%",
+                            "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+                            "stepType": "lookup",
+                            "ref": {
+                              "kind": "lookup",
+                              "domain": "forging",
+                              "table": "forging_partComplexityBasedData",
+                              "column": "Hot Forging - Flash Percentage Volume",
+                              "row": {
+                                "Part Complexity": 7
+                              }
+                            }
+                          },
+                          {
+                            "fieldName": "Scale Loss",
+                            "displayLabel": "Scale Loss (%)",
+                            "kind": "input",
+                            "value": 3,
+                            "unit": "%",
+                            "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+                            "ref": {
+                              "kind": "variable",
+                              "domain": "forging",
+                              "name": "scaleLossAllowancePercentage"
+                            }
+                          },
+                          {
+                            "fieldName": "Forged Volume",
+                            "displayLabel": "Forged Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 7260000,
+                            "unit": "mm³",
+                            "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+                            "stepType": "physics"
+                          },
+                          {
+                            "fieldName": "Flash Volume",
+                            "displayLabel": "Flash Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 1260000,
+                            "unit": "mm³",
+                            "formula": "{Forged Volume} - {Part Volume}",
+                            "stepType": "physics"
+                          },
+                          {
+                            "fieldName": "Mult Volume",
+                            "displayLabel": "Mult Volume (mm³)",
+                            "kind": "calculated",
+                            "value": 7477800,
+                            "unit": "mm³",
+                            "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+                            "stepType": "physics"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "fieldName": "Density",
+                      "displayLabel": "Density (kg/m³)",
+                      "kind": "input",
+                      "value": 7830,
+                      "unit": "kg/m³",
+                      "source": "Steel, AISI 4140, Medium-Carbon: density_kg_m3",
+                      "ref": {
+                        "kind": "material",
+                        "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+                        "materialName": "Steel, AISI 4140, Medium-Carbon",
+                        "column": "density_kg_m3"
+                      }
+                    },
+                    {
+                      "fieldName": "Forged Mass",
+                      "displayLabel": "Forged Mass (kg)",
+                      "kind": "calculated",
+                      "value": 56.8458,
+                      "unit": "kg",
+                      "formula": "{Forged volume} x 1e-9 x {Density}",
+                      "stepType": "physics"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Thickness Coefficient A",
+                "displayLabel": "Thickness Coefficient A",
+                "kind": "input",
+                "value": 1.13,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandThicknessCoefficientA",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandThicknessCoefficientA"
+                }
+              },
+              {
+                "fieldName": "Thickness Coefficient B",
+                "displayLabel": "Thickness Coefficient B",
+                "kind": "input",
+                "value": 0.89,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandThicknessCoefficientB",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandThicknessCoefficientB"
+                }
+              },
+              {
+                "fieldName": "Thickness Coefficient C",
+                "displayLabel": "Thickness Coefficient C",
+                "kind": "input",
+                "value": 0.017,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandThicknessCoefficientC",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandThicknessCoefficientC"
+                }
+              },
+              {
+                "fieldName": "Width Coefficient A",
+                "displayLabel": "Width Coefficient A",
+                "kind": "input",
+                "value": 3,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandWidthCoefficientA",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandWidthCoefficientA"
+                }
+              },
+              {
+                "fieldName": "Width Coefficient B",
+                "displayLabel": "Width Coefficient B",
+                "kind": "input",
+                "value": 1.25,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandWidthCoefficientB",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandWidthCoefficientB"
+                }
+              },
+              {
+                "fieldName": "Width Coefficient C",
+                "displayLabel": "Width Coefficient C",
+                "kind": "input",
+                "value": -1.09,
+                "unit": null,
+                "source": "Forging variable closedDieFlashLandWidthCoefficientC",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "closedDieFlashLandWidthCoefficientC"
+                }
+              },
+              {
+                "fieldName": "Flash Thickness",
+                "displayLabel": "Flash Thickness (mm)",
+                "kind": "calculated",
+                "value": 6.8739,
+                "unit": "mm",
+                "formula": "{Thickness Coefficient A} + {Thickness Coefficient B} * sqrt({Forged Mass}) - {Thickness Coefficient C} * {Forged Mass}",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Width to Thickness",
+                "displayLabel": "Width to Thickness",
+                "kind": "calculated",
+                "value": 3,
+                "unit": null,
+                "formula": "{Width Coefficient A} + {Width Coefficient B} * exp({Width Coefficient C} * {Forged Mass})",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Flash Width",
+                "displayLabel": "Flash Width (mm)",
+                "kind": "calculated",
+                "value": 20.6216,
+                "unit": "mm",
+                "formula": "{Flash Thickness} * {Width to Thickness}",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Required Force",
+          "displayLabel": "Required Force (kN)",
+          "kind": "calculated",
+          "value": 3375.07,
+          "unit": "kN",
+          "formula": "{Shear Strength} * {Parting Perimeter} * {Flash Thickness} / 1000",
+          "stepType": "physics"
+        }
+      ],
+      "lookupMatches": {},
+      "missing": []
+    },
+    "Forging stock": {
+      "calculatorId": "Forging - Bar stock",
+      "calculatorVersion": 1,
+      "name": "Forging - Bar stock",
+      "output": "Material Cost",
+      "value": 59.01786915984212,
+      "trace": [
+        {
+          "fieldName": "Mult Volume",
+          "displayLabel": "Mult Volume (mm³)",
+          "kind": "input",
+          "value": 7477800,
+          "unit": "mm³",
+          "source": "mult volume",
+          "ref": {
+            "kind": "calculation",
+            "name": "Mult volume",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Part Volume",
+                "displayLabel": "Part Volume (mm³)",
+                "kind": "input",
+                "value": 6000000,
+                "unit": "mm³",
+                "source": "part volume (mm³)",
+                "ref": {
+                  "kind": "cad",
+                  "evidence": "part_volume"
+                },
+                "evidence": "part_volume"
+              },
+              {
+                "fieldName": "Flash Percentage",
+                "displayLabel": "Flash Percentage (%)",
+                "kind": "input",
+                "value": 21,
+                "unit": "%",
+                "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+                "stepType": "lookup",
+                "ref": {
+                  "kind": "lookup",
+                  "domain": "forging",
+                  "table": "forging_partComplexityBasedData",
+                  "column": "Hot Forging - Flash Percentage Volume",
+                  "row": {
+                    "Part Complexity": 7
+                  }
+                }
+              },
+              {
+                "fieldName": "Scale Loss",
+                "displayLabel": "Scale Loss (%)",
+                "kind": "input",
+                "value": 3,
+                "unit": "%",
+                "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "scaleLossAllowancePercentage"
+                }
+              },
+              {
+                "fieldName": "Forged Volume",
+                "displayLabel": "Forged Volume (mm³)",
+                "kind": "calculated",
+                "value": 7260000,
+                "unit": "mm³",
+                "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Flash Volume",
+                "displayLabel": "Flash Volume (mm³)",
+                "kind": "calculated",
+                "value": 1260000,
+                "unit": "mm³",
+                "formula": "{Forged Volume} - {Part Volume}",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Mult Volume",
+                "displayLabel": "Mult Volume (mm³)",
+                "kind": "calculated",
+                "value": 7477800,
+                "unit": "mm³",
+                "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Bar Diameter",
+          "displayLabel": "Bar Diameter (mm)",
+          "kind": "input",
+          "value": 139.7,
+          "unit": "mm",
+          "source": "round bar 139.7 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Mult volume",
+                "displayLabel": "Mult volume (mm³)",
+                "kind": "input",
+                "value": 7477800,
+                "unit": "mm³",
+                "source": "the metal forged, with its heating's scale loss",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "Mult volume",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Part Volume",
+                      "displayLabel": "Part Volume (mm³)",
+                      "kind": "input",
+                      "value": 6000000,
+                      "unit": "mm³",
+                      "source": "part volume (mm³)",
+                      "ref": {
+                        "kind": "cad",
+                        "evidence": "part_volume"
+                      },
+                      "evidence": "part_volume"
+                    },
+                    {
+                      "fieldName": "Flash Percentage",
+                      "displayLabel": "Flash Percentage (%)",
+                      "kind": "input",
+                      "value": 21,
+                      "unit": "%",
+                      "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+                      "stepType": "lookup",
+                      "ref": {
+                        "kind": "lookup",
+                        "domain": "forging",
+                        "table": "forging_partComplexityBasedData",
+                        "column": "Hot Forging - Flash Percentage Volume",
+                        "row": {
+                          "Part Complexity": 7
+                        }
+                      }
+                    },
+                    {
+                      "fieldName": "Scale Loss",
+                      "displayLabel": "Scale Loss (%)",
+                      "kind": "input",
+                      "value": 3,
+                      "unit": "%",
+                      "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "scaleLossAllowancePercentage"
+                      }
+                    },
+                    {
+                      "fieldName": "Forged Volume",
+                      "displayLabel": "Forged Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 7260000,
+                      "unit": "mm³",
+                      "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+                      "stepType": "physics"
+                    },
+                    {
+                      "fieldName": "Flash Volume",
+                      "displayLabel": "Flash Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 1260000,
+                      "unit": "mm³",
+                      "formula": "{Forged Volume} - {Part Volume}",
+                      "stepType": "physics"
+                    },
+                    {
+                      "fieldName": "Mult Volume",
+                      "displayLabel": "Mult Volume (mm³)",
+                      "kind": "calculated",
+                      "value": 7477800,
+                      "unit": "mm³",
+                      "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+                      "stepType": "physics"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Least billet ratio",
+                "displayLabel": "Least billet ratio",
+                "kind": "input",
+                "value": 0.3,
+                "unit": null,
+                "source": "Forging variable minBilletRatio",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "minBilletRatio"
+                }
+              },
+              {
+                "fieldName": "Greatest billet ratio",
+                "displayLabel": "Greatest billet ratio",
+                "kind": "input",
+                "value": 3.5,
+                "unit": null,
+                "source": "Forging variable maxBilletRatio",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "maxBilletRatio"
+                }
+              },
+              {
+                "fieldName": "Round bar size",
+                "displayLabel": "Round bar size (mm)",
+                "kind": "input",
+                "value": 139.7,
+                "unit": "mm",
+                "source": "forging_roundBarSizes: the thinnest size within the range",
+                "ref": {
+                  "kind": "lookup",
+                  "domain": "forging",
+                  "table": "forging_roundBarSizes",
+                  "column": "Size (mm)",
+                  "row": {
+                    "Size (mm)": 139.7
+                  }
+                }
+              },
+              {
+                "fieldName": "Bar Diameter",
+                "displayLabel": "Bar Diameter (mm)",
+                "kind": "calculated",
+                "value": 139.7,
+                "unit": "mm",
+                "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Kerf",
+          "displayLabel": "Kerf (mm)",
+          "kind": "input",
+          "value": 3.175,
+          "unit": "mm",
+          "source": "Forging variable bandSawKerfWidth (Length)",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "bandSawKerfWidth"
+          }
+        },
+        {
+          "fieldName": "Standard Stock Length",
+          "displayLabel": "Standard Stock Length (mm)",
+          "kind": "input",
+          "value": 6096,
+          "unit": "mm",
+          "source": "Forging variable standardStockLength (Length)",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "standardStockLength"
+          }
+        },
+        {
+          "fieldName": "Density",
+          "displayLabel": "Density (kg/m³)",
+          "kind": "input",
+          "value": 7830,
+          "unit": "kg/m³",
+          "source": "Steel, AISI 4140, Medium-Carbon: density_kg_m3",
+          "ref": {
+            "kind": "material",
+            "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+            "materialName": "Steel, AISI 4140, Medium-Carbon",
+            "column": "density_kg_m3"
+          }
+        },
+        {
+          "fieldName": "Bar Price",
+          "displayLabel": "Bar Price (USD/kg)",
+          "kind": "input",
+          "value": 0.968,
+          "unit": "USD/kg",
+          "source": "Steel, AISI 4140, Medium-Carbon: round_bar_unit_cost",
+          "ref": {
+            "kind": "material",
+            "materialId": "raw-materials:Steel, AISI 4140, Medium-Carbon",
+            "materialName": "Steel, AISI 4140, Medium-Carbon",
+            "column": "round_bar_unit_cost"
+          }
+        },
+        {
+          "fieldName": "Bar Area",
+          "displayLabel": "Bar Area (mm²)",
+          "kind": "calculated",
+          "value": 15327.9,
+          "unit": "mm²",
+          "formula": "pi * {Bar Diameter} ^ 2 / 4",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Mult Length",
+          "displayLabel": "Mult Length (mm)",
+          "kind": "calculated",
+          "value": 487.86,
+          "unit": "mm",
+          "formula": "{Mult Volume} / {Bar Area}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Mults per Bar",
+          "displayLabel": "Mults per Bar",
+          "kind": "calculated",
+          "value": 12,
+          "unit": null,
+          "formula": "max(1, floor({Standard Stock Length} / ({Mult Length} + {Kerf})))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Bought Length",
+          "displayLabel": "Bought Length (mm)",
+          "kind": "calculated",
+          "value": 508,
+          "unit": "mm",
+          "formula": "{Standard Stock Length} / {Mults per Bar}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Bought Mass",
+          "displayLabel": "Bought Mass (kg)",
+          "kind": "calculated",
+          "value": 60.9689,
+          "unit": "kg",
+          "formula": "{Bar Area} * {Bought Length} * 1e-9 * {Density}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Material Cost",
+          "displayLabel": "Material Cost (USD)",
+          "kind": "calculated",
+          "value": 59.0179,
+          "unit": "USD",
+          "formula": "{Bought Mass} * {Bar Price}",
+          "stepType": "physics"
+        }
+      ],
+      "lookupMatches": {},
+      "missing": []
+    },
+    "Forging dies": {
+      "calculatorId": "Forging - Dies",
+      "calculatorVersion": 1,
+      "name": "Forging - Dies",
+      "output": "Cost per Part",
+      "value": 1.1,
+      "trace": [
+        {
+          "fieldName": "Cavity Volume",
+          "displayLabel": "Cavity Volume (mm³)",
+          "kind": "input",
+          "value": 7260000,
+          "unit": "mm³",
+          "source": "forged volume: the cavity of the finishing die (Forged volume)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Forging - Forged volume",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Part Volume",
+                "displayLabel": "Part Volume (mm³)",
+                "kind": "input",
+                "value": 6000000,
+                "unit": "mm³",
+                "source": "part volume (mm³)",
+                "ref": {
+                  "kind": "cad",
+                  "evidence": "part_volume"
+                },
+                "evidence": "part_volume"
+              },
+              {
+                "fieldName": "Flash Percentage",
+                "displayLabel": "Flash Percentage (%)",
+                "kind": "input",
+                "value": 21,
+                "unit": "%",
+                "source": "partComplexityBasedData (Part Complexity 7): Hot Forging - Flash Percentage Volume",
+                "stepType": "lookup",
+                "ref": {
+                  "kind": "lookup",
+                  "domain": "forging",
+                  "table": "forging_partComplexityBasedData",
+                  "column": "Hot Forging - Flash Percentage Volume",
+                  "row": {
+                    "Part Complexity": 7
+                  }
+                }
+              },
+              {
+                "fieldName": "Scale Loss",
+                "displayLabel": "Scale Loss (%)",
+                "kind": "input",
+                "value": 3,
+                "unit": "%",
+                "source": "scale loss of the heating (scaleLossAllowancePercentage)",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "scaleLossAllowancePercentage"
+                }
+              },
+              {
+                "fieldName": "Forged Volume",
+                "displayLabel": "Forged Volume (mm³)",
+                "kind": "calculated",
+                "value": 7260000,
+                "unit": "mm³",
+                "formula": "{Part Volume} * (1 + {Flash Percentage} / 100)",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Flash Volume",
+                "displayLabel": "Flash Volume (mm³)",
+                "kind": "calculated",
+                "value": 1260000,
+                "unit": "mm³",
+                "formula": "{Forged Volume} - {Part Volume}",
+                "stepType": "physics"
+              },
+              {
+                "fieldName": "Mult Volume",
+                "displayLabel": "Mult Volume (mm³)",
+                "kind": "calculated",
+                "value": 7477800,
+                "unit": "mm³",
+                "formula": "{Forged Volume} * (1 + {Scale Loss} / 100)",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "CNC Setup Time",
+          "displayLabel": "CNC Setup Time (hr)",
+          "kind": "input",
+          "value": 2,
+          "unit": "hr",
+          "source": "Forging variable cavityCNCSetupTime (hr)",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "cavityCNCSetupTime"
+          }
+        },
+        {
+          "fieldName": "Roughing Rate",
+          "displayLabel": "Roughing Rate (hr/in³)",
+          "kind": "input",
+          "value": 0.004,
+          "unit": "hr/in³",
+          "source": "Forging variable roughingCNCRate (hr/in^3)",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "roughingCNCRate"
+          }
+        },
+        {
+          "fieldName": "Machining Rate",
+          "displayLabel": "Machining Rate (USD/hr)",
+          "kind": "input",
+          "value": 75,
+          "unit": "USD/hr",
+          "source": "tool shop machining rate (digital factory settings, USA)",
+          "ref": {
+            "kind": "lookup",
+            "domain": "injection_molding",
+            "table": "digital_factory_settings_usa",
+            "column": "machiningRateUsdPerHr",
+            "row": {
+              "name": "Default"
+            }
+          }
+        },
+        {
+          "fieldName": "Min Finish Die Cost",
+          "displayLabel": "Min Finish Die Cost (USD)",
+          "kind": "input",
+          "value": 5000,
+          "unit": "USD",
+          "source": "Forging variable minFinishDieCost (Currency)",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "minFinishDieCost"
+          }
+        },
+        {
+          "fieldName": "Max Finish Die Cost",
+          "displayLabel": "Max Finish Die Cost (USD)",
+          "kind": "input",
+          "value": 25000,
+          "unit": "USD",
+          "source": "Forging variable maxFinishDieCost (Currency)",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "maxFinishDieCost"
+          }
+        },
+        {
+          "fieldName": "Trim Die Cost",
+          "displayLabel": "Trim Die Cost (USD)",
+          "kind": "input",
+          "value": 500,
+          "unit": "USD",
+          "source": "Forging variable minTrimDieCostWithOutMaterial (Currency)",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "minTrimDieCostWithOutMaterial"
+          }
+        },
+        {
+          "fieldName": "Tool Life",
+          "displayLabel": "Tool Life (parts)",
+          "kind": "input",
+          "value": 7500,
+          "unit": "parts",
+          "source": "Forging variable pressToolLifeNumberOfParts",
+          "ref": {
+            "kind": "variable",
+            "domain": "forging",
+            "name": "pressToolLifeNumberOfParts"
+          }
+        },
+        {
+          "fieldName": "Lifetime Volume",
+          "displayLabel": "Lifetime Volume (pcs)",
+          "kind": "input",
+          "value": 5000,
+          "unit": "pcs",
+          "source": "annual volume x production life",
+          "ref": {
+            "kind": "calculation",
+            "name": "Lifetime volume",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Annual volume x production life",
+                "displayLabel": "Annual volume x production life",
+                "kind": "input",
+                "value": 5000,
+                "unit": null,
+                "source": "The part's costing inputs: its annual volume over its production life (years)",
+                "ref": {
+                  "kind": "costingInput",
+                  "field": "annualVolume"
+                }
+              },
+              {
+                "fieldName": "Lifetime Volume",
+                "displayLabel": "Lifetime Volume",
+                "kind": "calculated",
+                "value": 5000,
+                "unit": null,
+                "formula": "{Annual volume x production life}",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Machined Die Cost",
+          "displayLabel": "Machined Die Cost (USD)",
+          "kind": "calculated",
+          "value": 282.91,
+          "unit": "USD",
+          "formula": "({CNC Setup Time} + {Roughing Rate} * {Cavity Volume} / 16387.064) * {Machining Rate}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Finish Die Cost",
+          "displayLabel": "Finish Die Cost (USD)",
+          "kind": "calculated",
+          "value": 5000,
+          "unit": "USD",
+          "formula": "min(max({Machined Die Cost}, {Min Finish Die Cost}), {Max Finish Die Cost})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Die Sets",
+          "displayLabel": "Die Sets",
+          "kind": "calculated",
+          "value": 1,
+          "unit": null,
+          "formula": "max(1, CEIL({Lifetime Volume} / {Tool Life}))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Tooling Cost",
+          "displayLabel": "Tooling Cost (USD)",
+          "kind": "calculated",
+          "value": 5500,
+          "unit": "USD",
+          "formula": "{Die Sets} * ({Finish Die Cost} + {Trim Die Cost})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Cost per Part",
+          "displayLabel": "Cost per Part (USD)",
+          "kind": "calculated",
+          "value": 1.1,
+          "unit": "USD",
+          "formula": "{Tooling Cost} / {Lifetime Volume}",
+          "stepType": "physics"
+        }
+      ],
+      "lookupMatches": {},
+      "missing": []
+    }
+  },
+  "castingMetal": {
+    "partKg": 46.98,
+    "chargedKg": 60.9689
+  },
+  "forging": {
+    "route": "closed_die_press",
+    "routeLabel": "Closed-die forging · hydraulic press",
+    "complexity": 7,
+    "barDiameterMm": 139.7,
+    "multLengthMm": 487.86,
+    "heating": "furnace",
+    "hits": 3,
+    "forming": {
+      "quantity": "force_kn",
+      "value": 59182.23
+    },
+    "trimForceKn": 3375.07,
+    "flash": {
+      "thicknessMm": 6.87,
+      "widthMm": 20.62,
+      "volumeMm3": 1260000
+    },
+    "complete": false,
+    "options": [
+      {
+        "route": "closed_die_press",
+        "label": "Closed-die forging · hydraulic press",
+        "complete": false,
+        "totalCost": null,
+        "reason": "Press not costed"
+      },
+      {
+        "route": "closed_die_hammer",
+        "label": "Closed-die forging · die hammer",
+        "complete": false,
+        "totalCost": null,
+        "reason": "Hammer not costed"
+      },
+      {
+        "route": "closed_die_mechanical_press",
+        "label": "Closed-die forging · mechanical press",
+        "complete": true,
+        "totalCost": 103.3,
+        "reason": null
+      },
+      {
+        "route": "open_die",
+        "label": "Open-die forging",
+        "complete": false,
+        "totalCost": null,
+        "reason": "complexity 7 carries flash (partComplexityBasedData): open-die forging makes only the flashless shapes (complexity 1 to 3)"
+      },
+      {
+        "route": "ring_rolling",
+        "label": "Ring rolling",
+        "complete": false,
+        "totalCost": null,
+        "reason": "the part is not a ring: round in plan with a through bore along the die direction of at least minForgeableHoleDiameter"
+      }
+    ]
+  },
+  "forgingDies": {
+    "sets": 1,
+    "costUsd": 5500,
+    "perPartUsd": 1.1,
+    "detail": "1 set(s): finishing die 5000 USD and trim die 500 USD each"
+  }
+}
