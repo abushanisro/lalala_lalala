@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { requireUser } from '@/lib/server/auth';
+import { requireUserWithinLimit } from '@/lib/server/auth';
 import { refuseCrossOrigin } from '@/lib/server/bff/origin';
 import { MAX_REQUEST_BODY_BYTES } from '@/lib/server/body-limits';
 import { readFormDataBody } from '@/lib/server/read-body';
@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   try {
     const refused = refuseCrossOrigin(req);
     if (refused) return refused;
-    const auth = await requireUser();
+    const auth = await requireUserWithinLimit('cad');
     if (!auth.ok) return auth.response;
 
     const form = await readFormDataBody(req, MAX_REQUEST_BODY_BYTES);

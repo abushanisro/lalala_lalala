@@ -181,10 +181,6 @@ function addMonitoringHeaders(response: NextResponse, request: NextRequest, star
     'unknown'
   response.headers.set('X-Client-IP', clientIp)
 
-  // Basic rate limiting info (headers only - actual limiting should be done at CDN/proxy level)
-  response.headers.set('X-RateLimit-Limit', '1000')
-  response.headers.set('X-RateLimit-Window', '3600')
-
   // Response timing
   response.headers.set('X-Response-Time', (Date.now() - startTime).toString())
 }

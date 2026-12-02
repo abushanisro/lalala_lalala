@@ -1,6 +1,6 @@
 import { type NextRequest } from "next/server";
 
-import { requireUser } from "@/lib/server/auth";
+import { requireUserWithinLimit } from "@/lib/server/auth";
 import { refuseCrossOrigin } from "@/lib/server/bff/origin";
 import { readBodyBytes } from "@/lib/server/read-body";
 import { settingWithDevDefault } from '@/lib/utils/required-setting';
@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
   const refused = refuseCrossOrigin(request);
   if (refused) return refused;
   // The AI budget (daily tokens, concurrent requests, rate) is enforced by the backend, the one place that holds the AI key.
-  const gate = await requireUser();
+  const gate = await requireUserWithinLimit('manufacturing-copilot-chat');
   if (!gate.ok) return gate.response;
 
   // Capped while reading, not after: the body is never buffered past the limit.

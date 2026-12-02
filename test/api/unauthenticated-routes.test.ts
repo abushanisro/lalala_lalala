@@ -17,7 +17,7 @@ vi.mock('@/lib/server/auth', () => {
         ? { ok: true, userId: state.caller, accessToken: 'session-token' }
         : { ok: false, response: NextResponse.json({ error: 'Authentication required' }, { status: 401 }) },
     );
-  return { requireUser: session, requireUserForAi: session };
+  return { requireUser: session, requireUserForAi: session, requireUserWithinLimit: session };
 });
 
 const APP = 'https://app.example.com';
