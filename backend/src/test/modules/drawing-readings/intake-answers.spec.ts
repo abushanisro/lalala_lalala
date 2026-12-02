@@ -3,6 +3,7 @@ import { BadGatewayException, BadRequestException, PayloadTooLargeException, Uns
 import { AI_MAX_TOKENS, aiFeatureOf } from '../../../common/ai/ai-budget.service';
 import { INTAKE_ANSWER_SYSTEM, IntakeQuestionError, MAX_ANSWER_CHARS, MAX_QUESTION_CHARS, answerFrom, questionFrom } from '../../../modules/drawing-readings/intake-answer';
 import { INTAKE_ANSWER_MODEL, IntakeAnswersService, MAX_LOOKUP_ROUNDS } from '../../../modules/drawing-readings/intake-answers.service';
+import { WRITE_REPORT_TOOL } from '../../../modules/drawing-readings/ask-report';
 import { ASK_SEARCH_WEB_TOOL } from '../../../modules/drawing-readings/ask-web';
 import { INTAKE_TOOLS } from '../../../modules/drawing-readings/intake-tools';
 
@@ -65,7 +66,7 @@ describe('IntakeAnswersService', () => {
     const [params] = sent(create);
     expect(params.model).toBe('claude-sonnet-5-5');
     expect(params.system).toEqual([{ type: 'text', text: INTAKE_ANSWER_SYSTEM, cache_control: { type: 'ephemeral' } }]);
-    expect(params.tools).toEqual([...INTAKE_TOOLS, ASK_SEARCH_WEB_TOOL]);
+    expect(params.tools).toEqual([...INTAKE_TOOLS, ASK_SEARCH_WEB_TOOL, WRITE_REPORT_TOOL]);
     expect(params.output_config).toEqual({ effort: 'medium' });
     expect(params.messages).toEqual([{ role: 'user', content: [
       { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } },

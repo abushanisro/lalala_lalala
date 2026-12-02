@@ -5,7 +5,7 @@
 // draft (lib/intake/draft.ts), so it carries on while the page is not on screen. What it calls is given as `deps`, so the order can
 // be tested without a server.
 import type { AssemblyReport, CadUploadDrawing } from "@/lib/api/cad-uploads";
-import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
+import { NO_BRIEF, type AskReport, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
 import type { PickedWork } from "@/lib/api/intake-plans";
 
 import { assemblyContext, assemblyWords, drawingWords } from "./assembly";
@@ -592,7 +592,7 @@ export async function answerQuestion(entryId: number, answer: Answer, deps: Buil
  * Ask: the question goes to the model with what is attached (drawings, pictures, STEP files, a zip) read and added, and its answer joins the conversation,
  * under a line for each thing it looked up in the Master Data to give it. Nothing is created.
  */
-export async function askQuestion(question: string, files: readonly File[], ask: (question: string, files?: readonly File[], picked?: readonly PickedWork[]) => Promise<{ answer: string; lookups: string[]; notRead?: string[] }>,
+export async function askQuestion(question: string, files: readonly File[], ask: (question: string, files?: readonly File[], picked?: readonly PickedWork[]) => Promise<{ answer: string; lookups: string[]; notRead?: string[]; report?: AskReport }>,
   title?: BuildDeps["title"], picked: readonly PickedWork[] = []): Promise<void> {
   const run = newId(), mine = stops;
   push({ kind: "user", id: run, text: question, files: [...files], via: "ask", ...(picked.length > 0 ? { picked: [...picked] } : {}) });
@@ -603,12 +603,13 @@ export async function askQuestion(question: string, files: readonly File[], ask:
   step(key, "Answering", "running", "");
   try {
     // The picks go only when there are some: a question with none is asked as it always was.
-    const { answer, lookups, notRead = [] } = picked.length > 0 ? await ask(question, files, picked) : await ask(question, files);
+    const { answer, lookups, notRead = [], report } = picked.length > 0 ? await ask(question, files, picked) : await ask(question, files);
     if (stops !== mine) return;
     dropStep(key);
     lookups.forEach((looked, i) => { step(`looked:${run}:${i}`, `Looked up ${looked}`, "done", ""); });
     notRead.forEach((line, i) => { step(`notread:${run}:${i}`, `Could not read ${line}`, "failed", ""); });
     say(answer);
+    if (report) push({ kind: "report", id: newId(), report });
   } catch (error) {
     if (stops !== mine) return;
     step(key, "Could not answer", "failed", messageOf(error));

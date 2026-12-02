@@ -3,6 +3,7 @@ import { BadGatewayException, BadRequestException, Injectable } from '@nestjs/co
 import { drawingBlock } from './drawing-readings.service';
 import { PackReader, type AttachedFile } from './pack-facts';
 import { INTAKE_ANSWER_SYSTEM, IntakeQuestionError, answerFrom, questionFrom } from './intake-answer';
+import { WRITE_REPORT, WRITE_REPORT_TOOL, reportFrom, type AskReport } from './ask-report';
 import { ASK_SEARCH_WEB_TOOL, AskWeb, SEARCH_WEB } from './ask-web';
 import { privateNumbers } from './intake-search';
 import { INTAKE_TOOLS, IntakeToolRunner, pickedCard, pickedFrom } from './intake-tools';
@@ -21,10 +22,10 @@ import type Anthropic from '@anthropic-ai/sdk';
 export const INTAKE_ANSWER_MODEL = 'claude-sonnet-5-5';
 
 /** `lookups`: what was looked up in the Master Data to answer, one line each, in the order it was looked up. */
-export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[]; notRead: string[] }
+export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[]; notRead: string[]; report?: AskReport }
 
 /** The lookups of the Master Data, and the web: the tools of a question. The list is the same in every call. */
-const ASK_TOOLS: Anthropic.Tool[] = [...INTAKE_TOOLS, ASK_SEARCH_WEB_TOOL];
+const ASK_TOOLS: Anthropic.Tool[] = [...INTAKE_TOOLS, ASK_SEARCH_WEB_TOOL, WRITE_REPORT_TOOL];
 
 /** How many times the model may go back for more lookups before it must answer: a question needs one or two, a comparison a few. */
 export const MAX_LOOKUP_ROUNDS = 6;
@@ -70,6 +71,7 @@ export class IntakeAnswersService {
     const asked = picked.length > 0 ? `${question}\n\n${pickedCard(picked).join('\n')}` : question;
     const messages: Anthropic.MessageParam[] = [{ role: 'user', content: drawing ? [drawing, { type: 'text', text: asked }] : pack ? [...pack.drawings, { type: 'text', text: `${pack.card}\n\n${asked}` }] : asked }];
     const lookups: string[] = [];
+    let report: AskReport | undefined;
     const session = await this.ai.open(caller, 'drawing_question');
     // Web research, for tooling and fixture practice and what such things usually cost: never with a number from the person's file names.
     const web = new AskWeb(session, privateNumbers(files.map(file => file.originalname)));
@@ -89,16 +91,22 @@ export class IntakeAnswersService {
         if (message.stop_reason !== 'tool_use') {
           const answer = answerFrom(message.content);
           if (answer === null) throw new BadGatewayException('The AI service did not return an answer. Ask again, or ask a narrower question.');
-          return { answer, model: INTAKE_ANSWER_MODEL, fileName: files.length === 0 ? null : files.length === 1 ? files[0]!.originalname : `${files.length} files`, lookups, notRead: pack?.notRead ?? [] };
+          return { answer, model: INTAKE_ANSWER_MODEL, fileName: files.length === 0 ? null : files.length === 1 ? files[0]!.originalname : `${files.length} files`, lookups, notRead: pack?.notRead ?? [], ...(report ? { report } : {}) };
         }
         // Thinking blocks must go back unchanged, so the whole content is appended; every lookup asked for is answered.
         messages.push({ role: 'assistant', content: message.content });
         const calls = message.content.filter((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use');
         const results = await Promise.all(calls.map(async call => {
+          if (call.name === WRITE_REPORT) {
+            // The report goes to the person beside the answer; the model is told it was written (or why not), and goes on to speak.
+            const written = reportFrom(call.input);
+            if (written) report = written;
+            return { looked: '', result: { type: 'tool_result' as const, tool_use_id: call.id, content: written ? 'The report is written and shown to the person. Now say in two or three spoken sentences what is in it.' : 'The report had nothing to show. Write it again with sections, or answer in words.', ...(written ? {} : { is_error: true }) } };
+          }
           const outcome = call.name === SEARCH_WEB ? await web.run(call.input) : await tools.run(call.name, call.input);
           return { looked: outcome.looked, result: { type: 'tool_result' as const, tool_use_id: call.id, content: outcome.content, ...(outcome.isError ? { is_error: true } : {}) } };
         }));
-        lookups.push(...results.map(r => r.looked));
+        lookups.push(...results.map(r => r.looked).filter(Boolean));
         messages.push({ role: 'user', content: results.map(r => r.result) });
       }
     } finally {

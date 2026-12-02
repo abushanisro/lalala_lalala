@@ -2,7 +2,7 @@
 // when a cost needs something only they can say. A question is a small form with one answer (an option, or their own words) that
 // the person submits or skips. Everything here is pure: lib/intake/build.ts carries the conversation out.
 import type { TurnCostRowChange, TurnCostTotals } from "@/lib/api/cost-studio-turns";
-import type { DrawingReading, IntakeBrief, IntakePick, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { AskReport, DrawingReading, IntakeBrief, IntakePick, ProcessFamily } from "@/lib/api/drawing-readings";
 import type { AssemblyPartContext, PickedWork, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 
 import { gradeFor, modelled, processGroupFor, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
@@ -65,6 +65,8 @@ export type Entry =
    */
   | { kind: "model"; id: number; itemId: string; projectId: string; bomId: string; file: string; name: string; state: string; failure?: string }
   | { kind: "say"; id: number; text: string }
+  /** A report Ask wrote beside its answer: a card in the chat that opens in a panel, to read, copy and download. */
+  | { kind: "report"; id: number; report: AskReport }
   | { kind: "question"; id: number; question: Question; answer: Answer | null }
   /** A plan the planner wrote, for the person to approve or correct. The last one in the conversation is the one that is created. */
   | { kind: "plan"; id: number; written: WrittenPlan }

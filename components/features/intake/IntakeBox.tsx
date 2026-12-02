@@ -8,6 +8,7 @@ import { FilePreview } from '@/components/features/intake/FilePreview';
 import { ImportedPartsCard } from '@/components/features/intake/ImportedPartsCard';
 import { WorkPicker } from '@/components/features/intake/WorkPicker';
 import { BomPanel } from '@/components/features/workspace/BomPanel';
+import { ReportCard } from '@/components/features/intake/ReportCard';
 import { AskOptions, ChangeCard, type UndoRefusal } from '@/components/features/workspace/ChangeCard';
 import { CostWorkspace } from '@/components/features/workspace/CostWorkspace';
 import { MiniMI } from '@/components/features/workspace/MiniMI';
@@ -878,6 +879,7 @@ function Conversation({ thread, busy, planWaits, onAnswer, onUndo, onChoose, onE
         }
         // Kept from an earlier version only (a 3D model generated from a picture): none is made or shown any more.
         if (entry.kind === 'model') return null;
+        if (entry.kind === 'report') return <ReportCard key={entry.id} report={entry.report} />;
         if (entry.kind === 'say') return <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
         if (entry.kind === 'question') return <QuestionCard key={entry.id} entry={entry} onAnswer={given => onAnswer(entry.id, given)} />;
         if (entry.kind === 'plan') {
