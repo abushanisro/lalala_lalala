@@ -50,6 +50,17 @@ export function refusedFiles(names: readonly string[]): string[] {
   return lines;
 }
 
+/**
+ * What to tell a person who asks with files Ask cannot read, or null when it can read them all. Ask reads one drawing or picture; a zip
+ * or a STEP file was dropped without a word, so the question went out with no file and the answer said none was attached. Those files
+ * are costed by Build or Plan, which is where they belong.
+ */
+export function askCannotRead(names: readonly string[]): string | null {
+  const unread = names.filter(name => intakeFileKind(name) !== "drawing");
+  if (unread.length === 0) return null;
+  return `Ask reads a drawing or a picture, not ${unread.length === 1 ? (unread[0] ?? "") : `${unread.length} files (${unread.join(", ")})`}. Switch to Build or Plan to cost ${unread.length === 1 ? "it" : "them"}, or remove ${unread.length === 1 ? "it" : "them"} to ask a question.`;
+}
+
 /** Whether an added file is a picture the page can show as it is (a PDF drawing and a CAD file are named instead). */
 export function isPicture(fileName: string): boolean {
   return ["png", "jpg", "jpeg", "webp", "gif"].includes(fileName.toLowerCase().split(".").pop() ?? "");
