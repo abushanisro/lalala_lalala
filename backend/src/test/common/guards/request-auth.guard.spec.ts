@@ -1,4 +1,4 @@
-import { type ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { type ExecutionContext, ForbiddenException, HttpException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { type Reflector } from '@nestjs/core';
 
 import { IS_PUBLIC_KEY } from '../../../common/decorators/public.decorator';
@@ -49,15 +49,18 @@ function setup(
     fake<SessionActivityService>({ assertActive }),
     fake<IdentityService>({ authenticate }),
   );
+  /** The headers the guard set on the answer (Retry-After). */
+  const responseHeaders: Record<string, string> = {};
+  const response = { setHeader: (name: string, value: string) => { responseHeaders[name] = value; } };
   const run = (request: Request) =>
     guard.canActivate(
       fake<ExecutionContext>({
         getHandler: () => () => undefined,
         getClass: <T>() => class {} as T,
-        switchToHttp: () => fake<ReturnType<ExecutionContext['switchToHttp']>>({ getRequest: <T>() => request as T }),
+        switchToHttp: () => fake<ReturnType<ExecutionContext['switchToHttp']>>({ getRequest: <T>() => request as T, getResponse: (() => response) as ReturnType<ExecutionContext['switchToHttp']>['getResponse'] }),
       }),
     );
-  return { run, authenticate, assertActive, getAdminUserId, mintDbUserToken };
+  return { run, authenticate, assertActive, getAdminUserId, mintDbUserToken, responseHeaders };
 }
 
 describe('RequestAuthGuard (Auth0)', () => {
@@ -120,3 +123,70 @@ describe('RequestAuthGuard (Auth0)', () => {
     expect(getAdminUserId).toHaveBeenCalledTimes(2);
   });
 });
+
+// The rate limiter runs once the caller is known, so a request refused at sign-in is never counted by it. A login that Auth0 accepts
+// but that is not invited here costs database calls (and a row in the link log) on every attempt.
+describe('RequestAuthGuard: a login that keeps being refused', () => {
+  const bearer = (token: string): Request => ({ headers: { authorization: `Bearer ${token}` } });
+  const statusOf = async (attempt: Promise<boolean>): Promise<number> => attempt.then(() => 200, (e: unknown) => (e instanceof HttpException ? e.getStatus() : 0));
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('is looked at 30 times in a minute, then answered 429 with Retry-After and no further sign-in work', async () => {
+    const authenticate = jest.fn().mockRejectedValue(new ForbiddenException('This account has not been invited to EMITHRAN'));
+    const { run, responseHeaders } = setup({ authenticate });
+    for (let i = 0; i < 30; i++) expect(await statusOf(run(bearer('uninvited')))).toBe(403);
+    expect(authenticate).toHaveBeenCalledTimes(30);
+
+    expect(await statusOf(run(bearer('uninvited')))).toBe(429);
+    expect(await statusOf(run(bearer('uninvited')))).toBe(429);
+    expect(authenticate).toHaveBeenCalledTimes(30);
+    expect(Number(responseHeaders['Retry-After'])).toBeGreaterThan(0);
+    expect(Number(responseHeaders['Retry-After'])).toBeLessThanOrEqual(60);
+  });
+
+  it('counts a bad or expired token (401) the same way', async () => {
+    const authenticate = jest.fn().mockRejectedValue(new UnauthorizedException('Invalid or expired token'));
+    const { run } = setup({ authenticate });
+    for (let i = 0; i < 30; i++) expect(await statusOf(run(bearer('expired')))).toBe(401);
+    expect(await statusOf(run(bearer('expired')))).toBe(429);
+  });
+
+  it('holds back that login only: another person signs in as usual, from the same place or not', async () => {
+    const authenticate = jest.fn((token: string) => (token === 'uninvited' ? Promise.reject(new ForbiddenException()) : Promise.resolve(AUTH0_USER)));
+    const { run } = setup({ authenticate });
+    for (let i = 0; i < 31; i++) await statusOf(run(bearer('uninvited')));
+    expect(await statusOf(run(bearer('uninvited')))).toBe(429);
+    expect(await statusOf(run(bearer('a-colleague')))).toBe(200);
+  });
+
+  it('is looked at again when the minute is over: a person invited meanwhile gets in', async () => {
+    let now = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const authenticate = jest.fn().mockRejectedValue(new ForbiddenException());
+    const { run } = setup({ authenticate });
+    for (let i = 0; i < 30; i++) await statusOf(run(bearer('newcomer')));
+    expect(await statusOf(run(bearer('newcomer')))).toBe(429);
+    now += 60_000;
+    authenticate.mockResolvedValue(AUTH0_USER);
+    expect(await statusOf(run(bearer('newcomer')))).toBe(200);
+  });
+
+  it('does not count an outage (503) against anyone, nor a sign-in that succeeds', async () => {
+    const outage = jest.fn().mockRejectedValue(new ServiceUnavailableException('Sign-in is temporarily unavailable'));
+    const down = setup({ authenticate: outage });
+    for (let i = 0; i < 40; i++) expect(await statusOf(down.run(bearer('someone')))).toBe(503);
+    expect(outage).toHaveBeenCalledTimes(40);
+
+    const fine = setup();
+    for (let i = 0; i < 40; i++) expect(await statusOf(fine.run(bearer('member')))).toBe(200);
+  });
+
+  it('does not count an idle session against the login: that refusal comes after the sign-in itself succeeded', async () => {
+    const assertActive = jest.fn().mockRejectedValue(new UnauthorizedException('Session timed out'));
+    const { run, authenticate } = setup({ assertActive });
+    for (let i = 0; i < 40; i++) expect(await statusOf(run(bearer('idle')))).toBe(401);
+    expect(authenticate).toHaveBeenCalledTimes(40);
+  });
+});
+
