@@ -46,6 +46,11 @@ export interface CostTable {
   currency: "USD";
   columns: CostColumn[];
   rows: CostRow[];
+  /**
+   * The part's ex-works quote in USD (backend CostTableQuote): the piece part cost plus the period costs, at the quote rates of the factory the part is
+   * made in. Null or absent when no cost is applied or that factory has no rates on file. Its figures are also on the part's row, by column.
+   */
+  quote?: { location: string; source: "organization" | "default"; partCost: number; additions: number; total: number } | null;
 }
 
 export type ColumnSet = "basic" | "all";

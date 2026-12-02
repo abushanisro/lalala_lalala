@@ -4,12 +4,14 @@ import { CalculatorFieldOverridesService } from '../../../modules/bom-items/serv
 import { CostStudioService, conversationOf } from '../../../modules/cost-studio/cost-studio.service';
 import { STUDIO_SYSTEM_PROMPT } from '../../../modules/cost-studio/studio-prompt';
 import { STUDIO_TOOLS } from '../../../modules/cost-studio/studio-tools';
+import { exWorksQuote } from '../../../common/quote-rates/ex-works-quote';
 import { MAX_ROUNDS, numbersIn, ungrounded, type StudioEvent } from '../../../modules/cost-studio/studio-turn';
 import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } from '../../support/ai-fakes';
 
 import type { CostChangeResult } from '../../../modules/cost-studio/cost-change.service';
 
 const caller = { userId: 'user-1', organizationId: 'org-1', accessToken: 'token' };
+const RATES = { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, sgaPct: 10, profitPct: 10, packingPct: 3 };
 const item = { id: 'I1', name: 'Mirror cover', partNumber: 'MC-1', annualVolume: 10_000, materialGrade: 'ABS, High Impact', scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, cavityCount: 1, appliedScenario: { revision: 3, status: 'applied' } },
   // Four mounting holes and two faces without draft, on a model of six numbered faces.
   featureGraph: {
@@ -24,7 +26,7 @@ const item = { id: 'I1', name: 'Mirror cover', partNumber: 'MC-1', annualVolume:
   } };
 const changed: CostChangeResult = {
   checkpointId: 'C1', bomItemId: 'I1', revision: 4, warnings: [],
-  before: { total: 1.912, material: 0.412, process: 0.9, setup: 0.05, tooling: 0.55 }, after: { total: 1.472, material: 0.412, process: 0.9, setup: 0.05, tooling: 0.11 },
+  before: { total: 1.912, material: 0.412, process: 0.9, setup: 0.05, tooling: 0.55, quote: 2.42674 }, after: { total: 1.472, material: 0.412, process: 0.9, setup: 0.05, tooling: 0.11, quote: 1.87674 },
   rows: [{ id: 'tooling:T1', name: 'Injection mold', kind: 'tooling', before: 0.55, after: 0.11 }],
 };
 const use = (id: string, name: string, input: unknown): ScriptedTurn => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] });
@@ -33,7 +35,10 @@ const say = (text: string): ScriptedTurn => ({ stop_reason: 'end_turn', content:
 function studio(turns: ScriptedTurn[]) {
   const model = fakeAnthropic(turns);
   const bomItems = { findOne: jest.fn((id: string) => (id === 'I1' ? Promise.resolve(item) : Promise.reject(new NotFoundException('no such item')))) };
-  const costTables = { forItem: jest.fn(() => Promise.resolve({ currency: 'USD', columns: [], rows: [
+  const costTables = { forItem: jest.fn(() => Promise.resolve({ currency: 'USD', columns: [],
+    // The part's ex-works quote as the cost table states it: its stored totals at the default rates of the factory it is made in.
+    quote: { location: 'USA', source: 'default', rates: RATES, ...exWorksQuote({ material: 0.412, process: 0.9, partCost: 1.912 }, RATES) },
+    rows: [
     { id: 'part:I1', parentId: null, kind: 'part', name: 'Mirror cover', status: 'ok', values: { pieceCost: 1.912, materialCost: 0.412, processCost: 0.9, tooling: 0.55, capitalInvestment: 27_500 } },
     { id: 'process:R1', parentId: 'part:I1', kind: 'process', name: 'Injection Molding', status: 'ok', values: { pieceCost: 0.95, laborTimeSec: 38.4, machineName: 'Injection press 350 t' },
       // Two cavities: one shot of the mold takes 76.8 s, which is 38.4 s per part.
@@ -50,17 +55,22 @@ function studio(turns: ScriptedTurn[]) {
     route('im-large-500t', 'Large press — 1000 t', null, { isFeasible: false, capability: { overallCapable: false, warnings: ['The mold base does not pass between the tie bars.'] } }),
   ] })) };
   const routes = { appliedRoute: jest.fn(() => Promise.resolve({ routeId: 'im-standard-200t', custom: false })) };
+  // The company quotes with its own rates in India and with the default in the USA.
+  const quoteRates = { list: jest.fn(() => Promise.resolve([
+    { location: 'India', source: 'organization', rates: { ...RATES, profitPct: 12 }, defaultRates: RATES, setBy: 'a@b.c', reason: 'FY rates', updatedAt: 't' },
+    { location: 'USA', source: 'default', rates: RATES, defaultRates: RATES, setBy: null, reason: null, updatedAt: 't' },
+  ])) };
   const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'PC/ABS Blend' }, { material: 'ABS, High Impact' }], total: 2 })) };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockResolvedValue([{ calculator_name: 'Injection Cycle', field_name: 'coolingTime', value: 18, reason: 'measured', set_by: 'u', set_at: 't' }]);
   const service = new CostStudioService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), bomItems as never, costTables as never, changes as never,
-    { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, {} as never, {} as never, costing as never, routes as never);
+    { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, {} as never, {} as never, costing as never, routes as never, quoteRates as never);
   const run = async (said: string, signal = new AbortController().signal) => {
     const dto = { bomItemId: 'I1', messages: [{ role: 'user' as const, content: said }] };
     const events: StudioEvent[] = [];
     await service.stream(dto, await service.prepare(dto, caller), event => { events.push(event); }, signal);
     return events;
   };
-  return { service, model, changes, materials, costTables, costing, run };
+  return { service, model, changes, materials, costTables, costing, quoteRates, run };
 }
 const kinds = (events: StudioEvent[]): string[] => events.filter(e => e.type !== 'usage').map(e => (e.type === 'step' ? `step:${e.tool}:${e.state}` : e.type));
 /** What a tool call was answered with, found by the call's id (the fake model keeps one growing list of messages). */
@@ -120,7 +130,7 @@ describe('the tools of the chat beside a part', () => {
     expect(keys).toEqual(expect.arrayContaining(['reason', 'scenario', 'materialGrade', 'annualVolume', 'productionLifeYears', 'batchSize', 'location', 'settings', 'calculatorInputs']));
     expect(keys.filter(key => /cost|price|rate|usd|amount|cycle/i.test(key))).toEqual([]);
     expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
-    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'list_processes', 'search_calculators', 'change_cost_inputs',
+    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'list_processes', 'search_calculators', 'get_quote_rates', 'change_cost_inputs',
       'get_routes', 'get_part_features', 'show_features', 'ask_person']);
   });
 
@@ -153,8 +163,8 @@ describe('CostStudioService', () => {
       settings: { cavityCount: 1, stockForm: null }, ownCalculatorValues: [{ calculator: 'Injection Cycle', field: 'coolingTime', value: 18, reason: 'measured' }] });
     // Money goes to the model as the preview writes it, so it quotes what the person sees and rounds nothing itself.
     expect(JSON.parse(answered(model, 't2').content)).toEqual({ applied: true, currency: 'USD',
-      costPerPartBefore: { total: '$1.91', material: '$0.412', process: '$0.900', setup: '$0.050', tooling: '$0.550' },
-      costPerPartAfter: { total: '$1.47', material: '$0.412', process: '$0.900', setup: '$0.050', tooling: '$0.110' },
+      costPerPartBefore: { total: '$1.91', material: '$0.412', process: '$0.900', setup: '$0.050', tooling: '$0.550', quote: '$2.43' },
+      costPerPartAfter: { total: '$1.47', material: '$0.412', process: '$0.900', setup: '$0.050', tooling: '$0.110', quote: '$1.88' },
       changedRows: [{ kind: 'tooling', name: 'Injection mold', before: '$0.550', after: '$0.110' }], warnings: [],
       cyclesAfter: [{ operation: 'Injection Molding', cycleSeconds: 38.4, machineCycleSeconds: 76.8, phases: [{ phase: 'Cooling Time', seconds: 21 }] }, { operation: 'Visual Inspection', cycleSeconds: 58.9, phases: [] }] });
   });
@@ -262,7 +272,46 @@ describe('CostStudioService', () => {
       { kind: 'process', name: 'Injection Molding', costPerPart: '$0.950', cycleSeconds: 38.4, machine: 'Injection press 350 t', machineCycleSeconds: 76.8, canSetTime: true },
       { kind: 'phase', name: 'Cooling Time', cycleSeconds: 21, canSetTime: true },
       { kind: 'process', name: 'Visual Inspection', costPerPart: '$0.400', cycleSeconds: 58.9 },
-    ] });
+    ],
+    // The price the part is quoted at: each addition with its rate and the amount it is a percentage of, money as the preview writes it.
+    exWorksQuote: {
+      factory: 'USA', ratesAre: 'the default rates for this factory', partCost: '$1.91',
+      additions: [
+        { name: 'Material overhead', ratePct: 2, of: 'material cost', ofAmount: '$0.412', amount: '$0.008' },
+        { name: 'Process overhead', ratePct: 3, of: 'process cost', ofAmount: '$0.900', amount: '$0.027' },
+        { name: 'Rejection', ratePct: 2, of: 'part cost', ofAmount: '$1.91', amount: '$0.038' },
+        { name: 'SG&A', ratePct: 10, of: 'part cost', ofAmount: '$1.91', amount: '$0.191' },
+        { name: 'Profit', ratePct: 10, of: 'part cost', ofAmount: '$1.91', amount: '$0.191' },
+        { name: 'Packing', ratePct: 3, of: 'part cost', ofAmount: '$1.91', amount: '$0.057' },
+      ],
+      exWorksQuote: '$2.43', formula: 'part cost + material overhead + process overhead + rejection + SG&A + profit + packing',
+    } });
+  });
+
+  it('says there is no ex-works quote, and gives no figure, when the factory the part is made in has no quote rates on file', async () => {
+    const { run, model, costTables } = studio([use('t1', 'get_applied_cost', {}), say('There is no quote.')]);
+    costTables.forItem.mockResolvedValue({ currency: 'USD', columns: [], quote: null, rows: [] } as never);
+    await run('what is the final quote?');
+    expect((JSON.parse(answered(model, 't1').content) as { exWorksQuote: unknown }).exWorksQuote).toEqual({ unavailable: expect.stringContaining('no quote rates on file') });
+  });
+
+  it('lists the quote rates of every factory as the caller\'s company has them, saying which are its own', async () => {
+    const { run, model, quoteRates } = studio([use('t1', 'get_quote_rates', {}), say('India quotes 12% profit.')]);
+    const events = await run('what profit do we add in India?');
+    expect(quoteRates.list).toHaveBeenCalledWith('token', 'org-1');
+    expect(kinds(events)).toEqual(['step:get_quote_rates:running', 'step:get_quote_rates:done', 'text', 'done']);
+    expect((JSON.parse(answered(model, 't1').content) as { factories: unknown[] }).factories).toEqual([
+      { factory: 'India', ratesAre: "the company's own", ...RATES, profitPct: 12 },
+      { factory: 'USA', ratesAre: 'the default', ...RATES },
+    ]);
+  });
+
+  it('tells the model the ex-works quote is the price the part is quoted at, where its rates come from, and never to work one out', () => {
+    expect(STUDIO_SYSTEM_PROMPT).toContain('ex-works quote');
+    expect(STUDIO_SYSTEM_PROMPT).toContain('get_quote_rates');
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never work a quote out or apply a rate yourself/);
+    // The rates are a company setting: no tool of the chat sets one.
+    expect(JSON.stringify(STUDIO_TOOLS.find(t => t.name === 'change_cost_inputs')?.input_schema)).not.toMatch(/overheadPct|profitPct|sgaPct|rejectionPct|packingPct/);
   });
 
   it('sets an operation\'s cycle, or one phase of it, as the field of the calculator that computed it, in the field\'s own unit', async () => {

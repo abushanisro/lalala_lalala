@@ -5,7 +5,7 @@ import { BFF_PATH } from "./bff";
 import { apiClient } from "./client";
 
 /** A part's cost per part and what it is made of, in USD as the cost engines stored it (backend cost-studio/cost-change.ts). Null: no cost applied. */
-export interface TurnCostTotals { total: number | null; material: number | null; process: number | null; setup: number | null; tooling: number | null }
+export interface TurnCostTotals { total: number | null; material: number | null; process: number | null; setup: number | null; tooling: number | null; /** The ex-works quote on that total; null when the part's factory has no quote rates on file. */ quote?: number | null }
 /** A cost row that is not the same before and after a change. */
 export interface TurnCostRowChange { id: string; name: string; kind: string; before: number | null; after: number | null }
 

@@ -5,6 +5,7 @@ import {
 } from 'class-validator';
 
 import { LOCATION_INFO } from '../costing/shared/core/default-rates.constants';
+import type { CostTableQuote } from '../costing/shared/cost-table';
 import { ApplyCustomRouteStepDto, VALID_ROUTE_IDS } from './apply-route.dto';
 
 const SUPPORTED_LOCATIONS = Object.keys(LOCATION_INFO);
@@ -137,5 +138,10 @@ export interface ScenarioApplicationResult {
   tooling: { action: 'kept' | 'replaced' | 'none'; items: string[] };
   route: { mode: ScenarioRouteMode; routeId: string | null; routeLabel: string; created: number; operations: string[] };
   machineOverrides: { saved: number; failed: Array<{ processKey: string; message: string }> };
+  /**
+   * The part's ex-works quote after this apply, in USD: its applied cost and what the scenario's factory adds to it (material and process overhead,
+   * rejection, SG&A, profit, packing) at that factory's quote rates. Null when the factory has no quote rates on file.
+   */
+  quote: CostTableQuote | null;
   warnings: string[];
 }

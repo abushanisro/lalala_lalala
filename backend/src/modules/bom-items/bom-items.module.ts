@@ -63,6 +63,7 @@ import { LoggerModule } from '../../common/logger/logger.module';
 import { ManufacturingKnowledgeModule } from '../manufacturing-knowledge/manufacturing-knowledge.module';
 import { ManufacturingRulesModule } from '../manufacturing-rules/manufacturing-rules.module';
 import { ExchangeRateModule } from '../../common/exchange-rate/exchange-rate.module';
+import { QuoteRatesModule } from '../../common/quote-rates/quote-rates.module';
 import { MHRModule } from '../mhr/mhr.module';
 import { SandCastingModule } from '../sand-casting/sand-casting.module';
 import { SandMachineService } from './costing/casting/sand/sand-machine.service';
@@ -96,7 +97,7 @@ import { PcbCostService } from './costing/pcb/pcb-cost.service';
 import { BoardExtractionClient } from './costing/pcb/board-graph/board-extraction.client';
 
 @Module({
-  imports: [DatabaseModule, LoggerModule, ConfigModule, ManufacturingKnowledgeModule, ManufacturingRulesModule, ExchangeRateModule, MHRModule, SandCastingModule, RawMaterialsModule, ToolingCostsModule],
+  imports: [DatabaseModule, LoggerModule, ConfigModule, ManufacturingKnowledgeModule, ManufacturingRulesModule, ExchangeRateModule, MHRModule, SandCastingModule, RawMaterialsModule, ToolingCostsModule, QuoteRatesModule],
   controllers: [CadPreviewsController, BOMItemsController, BomItemStarsController, BomItemPullDirectionController, BomItemFillSimulationController, SandVariableOverridesController, CalculatorFieldOverridesController, SandSnapshotsController, SandSnapshotReviewController],
   providers: [BOMItemsService, BomItemCostingService, NestingCostService, GdtAnalysisService, CostOverridesService, MachineRateService, FileStorageService, StepConverterService, PartModelFileService, BomItemCostService, CADAnalysisService, AutoFillService, DFMScoringService, MaterialIntelligenceService, BlankOptimizerService, SheetMetalLookupService, MachiningLookupService, RateResolutionService, CalculatorCatalogService, MaterialResolutionService, MachineDiscoveryService, SecondaryProcessService, NreService, PlasticReferenceService, PlasticDfmService, MachiningDfmService, ForgingDfmService, PowderMetalCostService, CompositesCostService, AdditiveCostService, BarTubeCostService, RotoBlowCostService, AssemblyCostService, PartAssemblyCostService, InsertMoldingService, VacuumCastingService, MultiShotService, MultiSpindleCostService, PartSummaryService, DesignGuidanceService, PlasticRouteComparisonService, CastingReferenceService, SandReferenceService, SandMachineService, SandCostService, InvestmentReferenceService, InvestmentCostService, ForgingCostService, SandCatalogOperationsService, MachiningAllowanceService, SandVariableOverridesService, CalculatorFieldOverridesService, SandSnapshotsService, FeatureToleranceService, PmiReviewService, ToleranceReferenceService, SheetMetalCatalogOperationsService, PlasticCatalogOperationsService, PlasticPullDirectionService, BomItemReanalysisService, FillSimulationService, AnalysisRunService, RouteApplicationService, MaterialCostSnapshotService, ToolingCostSnapshotService, ScenarioApplicationService, CostTableService, HydroformingCostService, RollFormingCostService, StockMachiningCostService, AnalysisStatusService, BomItemStarsService, PcbBoardAnalysisService, BoardExtractionClient, PcbCostService],
   exports: [

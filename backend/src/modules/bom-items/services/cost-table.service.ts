@@ -1,15 +1,27 @@
 import { Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 
 import { DatabaseService } from '../../../common/database/database.service';
+import { ExchangeRateService } from '../../../common/exchange-rate/exchange-rate.service';
+import { QuoteRatesService } from '../../../common/quote-rates/quote-rates.service';
+import { processCostRowsInUsd } from '../costing/shared/core/persisted-process-cost';
 import { buildCostTable, type CostTable, type LogisticsRecord, type MaterialRecord, type ProcessRecord, type ProcuredRecord, type ToolingRecord } from '../costing/shared/cost-table';
 
 /**
  * The applied cost of a part as a table (see costing/shared/cost-table.ts): the active rows Apply Scenario wrote, read as the user (row-level security
  * decides whether the item is theirs) and laid out. No engine runs: it is as fast as five reads, and it shows what was applied, never an estimate.
+ * The part's ex-works quote is laid over it: the quote rates of the factory the part's applied scenario names, for the part's organization.
+ *
+ * The table is in USD. The material, logistics, procured and tooling records are kept in USD; a route applied in a factory of another currency
+ * keeps its operations in that currency (process_cost_records.currency, migration 707), so those rows are brought to USD with their
+ * organization's budget rates, as the records API and the cost report do. Read as they stand, an India route's rupees were shown as dollars.
  */
 @Injectable()
 export class CostTableService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly quoteRates: QuoteRatesService,
+    private readonly exchangeRates: ExchangeRateService,
+  ) {}
 
   async forItem(id: string, token: string): Promise<CostTable> {
     const client = this.database.getUserClient(token);
@@ -19,17 +31,20 @@ export class CostTableService {
         return (r.data ?? []) as unknown as T[];
       });
 
-    const { data: item, error } = await client.from('bom_items').select('id, name, annual_volume').eq('id', id).maybeSingle();
+    const { data: item, error } = await client.from('bom_items').select('id, name, annual_volume, organization_id, scenario_overrides').eq('id', id).maybeSingle();
     if (error) throw new InternalServerErrorException(`Could not read the BOM item: ${error.message}`);
     if (!item) throw new NotFoundException(`BOM item ${id} not found`);
 
-    const [processes, materials, logistics, procured, tooling] = await Promise.all([
-      active<ProcessRecord>('process_cost_records', 'id, operation, process_name, process_group, machine_name, cycle_time, setup_cost_per_part, total_cost_per_part, op_nbr, created_at, parts_per_cycle, scrap, setup_time, batch_size, machine_rate, labor_rate, timing_source, setup_time_source, machine_cost_per_part, labor_cost_per_part, cycle_phases, calculator_id, calculator_run'),
+    const [storedProcesses, materials, logistics, procured, tooling] = await Promise.all([
+      active<ProcessRecord & { currency?: string | null; organization_id?: string | null }>('process_cost_records', 'currency, organization_id, id, operation, process_name, process_group, machine_name, cycle_time, setup_cost_per_part, total_cost_per_part, op_nbr, created_at, parts_per_cycle, scrap, setup_time, batch_size, machine_rate, labor_rate, timing_source, setup_time_source, machine_cost_per_part, labor_cost_per_part, cycle_phases, calculator_id, calculator_run'),
       active<MaterialRecord>('raw_material_cost_records', 'id, material_name, unit_cost, net_usage, total_cost, material_utilization_rate'),
       active<LogisticsRecord>('packaging_logistics_cost_records', 'id, cost_name, total_cost'),
       active<ProcuredRecord>('procured_parts_cost_records', 'id, part_name, total_cost'),
       active<ToolingRecord>('tooling_cost_records', 'id, tooling_type, description, unit_cost, quantity, total_cost, total_tooling_investment, is_custom, catalog_source'),
     ]);
+
+    // Every operation in USD: a row kept in its factory's currency is converted with its organization's rates (none are read when all are USD).
+    const processes = await processCostRowsInUsd(storedProcesses, (organizationId) => this.exchangeRates.getSnapshot(token, organizationId));
 
     // Each line's calculator by name: a part's own value is kept per calculator name (calculator_field_overrides).
     const calculatorIds = [...new Set(processes.map((p) => p.calculator_id).filter((id): id is string => !!id))];
@@ -41,7 +56,11 @@ export class CostTableService {
     }
     const withCalculators = processes.map((p) => ({ ...p, calculator_name: names.get(p.calculator_id ?? '') ?? null }));
 
-    const row = item as { id: string; name: string; annual_volume: number | null };
-    return buildCostTable({ part: { id: row.id, name: row.name, annualVolume: row.annual_volume }, processes: withCalculators, materials, logistics, procured, tooling });
+    const row = item as { id: string; name: string; annual_volume: number | null; organization_id: string | null; scenario_overrides: { location?: unknown } | null };
+    // The factory the part is made in decides its quote rates. A part with none yet (never applied) has no quote.
+    const location = typeof row.scenario_overrides?.location === 'string' ? row.scenario_overrides.location.trim() : '';
+    const factory = location ? await this.quoteRates.forFactory(token, row.organization_id, location) : null;
+    const quote = factory ? { location: factory.location, source: factory.source, rates: factory.rates } : null;
+    return buildCostTable({ part: { id: row.id, name: row.name, annualVolume: row.annual_volume }, processes: withCalculators, materials, logistics, procured, tooling, quote });
   }
 }

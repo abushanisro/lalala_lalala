@@ -8496,6 +8496,54 @@
         ],
         "type": "object"
       },
+      "SetQuoteRatesDto": {
+        "properties": {
+          "materialOverheadPct": {
+            "description": "Percent of the material cost",
+            "example": 2,
+            "type": "number"
+          },
+          "packingPct": {
+            "description": "Percent of the part cost",
+            "example": 3,
+            "type": "number"
+          },
+          "processOverheadPct": {
+            "description": "Percent of the process cost",
+            "example": 3,
+            "type": "number"
+          },
+          "profitPct": {
+            "description": "Percent of the part cost",
+            "example": 10,
+            "type": "number"
+          },
+          "reason": {
+            "example": "FY2027 rates approved by finance",
+            "type": "string"
+          },
+          "rejectionPct": {
+            "description": "Percent of the part cost",
+            "example": 2,
+            "type": "number"
+          },
+          "sgaPct": {
+            "description": "Percent of the part cost",
+            "example": 10,
+            "type": "number"
+          }
+        },
+        "required": [
+          "materialOverheadPct",
+          "processOverheadPct",
+          "rejectionPct",
+          "sgaPct",
+          "profitPct",
+          "packingPct",
+          "reason"
+        ],
+        "type": "object"
+      },
       "SetSandVariableOverrideDto": {
         "properties": {
           "reason": {
@@ -25059,6 +25107,92 @@
         "summary": "Reset inspection status (undo approve/reject)",
         "tags": [
           "Quality Control"
+        ]
+      }
+    },
+    "/api/v1/quote-rates": {
+      "get": {
+        "operationId": "QuoteRatesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's organization's effective ex-works quote rates: every factory, or the one named by `location`",
+        "tags": [
+          "quote-rates"
+        ]
+      }
+    },
+    "/api/v1/quote-rates/{location}": {
+      "delete": {
+        "operationId": "QuoteRatesController_clear_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "location",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Return one factory to the default ex-works quote rates for the caller's organization",
+        "tags": [
+          "quote-rates"
+        ]
+      },
+      "put": {
+        "operationId": "QuoteRatesController_set_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "location",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetQuoteRatesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the caller's organization's own ex-works quote rates for one factory; the replaced rates are kept as history",
+        "tags": [
+          "quote-rates"
         ]
       }
     },

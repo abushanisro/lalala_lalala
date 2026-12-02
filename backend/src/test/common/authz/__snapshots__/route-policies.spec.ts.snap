@@ -44,6 +44,7 @@ org:member      DELETE /api/v1/projects/:id  ProjectsController.remove
 org:member      DELETE /api/v1/projects/:id/team/:memberId  ProjectsController.removeTeamMember
 org:member      DELETE /api/v1/quality-inspections/:id  QualityControlController.deleteInspection
 org:member      DELETE /api/v1/quality-inspections/:id/detailed-report  QualityControlController.deleteDetailedInspectionReport
+org:admin       DELETE /api/v1/quote-rates/:location  QuoteRatesController.clear
 org:member      DELETE /api/v1/raw-material-costs/:id  RawMaterialCostController.delete
 org:admin       DELETE /api/v1/raw-materials  RawMaterialsController.removeAll
 org:admin       DELETE /api/v1/raw-materials/:id  RawMaterialsController.remove
@@ -232,6 +233,7 @@ org:viewer      GET /api/v1/projects/:id/team  ProjectsController.getTeamMembers
 org:viewer      GET /api/v1/quality-inspections  QualityControlController.getInspections
 org:viewer      GET /api/v1/quality-inspections/:id  QualityControlController.getInspectionById
 org:viewer      GET /api/v1/quality-inspections/:id/detailed-report  QualityControlController.getDetailedInspectionReport
+org:viewer      GET /api/v1/quote-rates  QuoteRatesController.list
 org:viewer      GET /api/v1/raw-material-costs  RawMaterialCostController.findAll
 org:viewer      GET /api/v1/raw-material-costs/:id  RawMaterialCostController.findOne
 org:viewer      GET /api/v1/raw-materials  RawMaterialsController.findAll
@@ -482,6 +484,7 @@ org:member      PUT /api/v1/production-subtasks/:id  ProductionPlanningControlle
 org:member      PUT /api/v1/projects/:id  ProjectsController.update
 org:member      PUT /api/v1/projects/:id/team/:memberId  ProjectsController.updateTeamMember
 org:member      PUT /api/v1/quality-inspections/:id  QualityControlController.updateInspection
+org:admin       PUT /api/v1/quote-rates/:location  QuoteRatesController.set
 org:member      PUT /api/v1/raw-material-costs/:id  RawMaterialCostController.update
 org:admin       PUT /api/v1/raw-materials/:id  RawMaterialsController.update
 org:admin       PUT /api/v1/raw-materials/:id/editor  RawMaterialsController.saveEditor
