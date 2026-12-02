@@ -51,6 +51,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { useProfile } from '@/lib/api/hooks/useProfile';
+import { isModuleEnabled, type OptionalModule } from '@/lib/features/modules';
 import { intakeChats } from '@/lib/intake/draft';
 import { useAuth } from '@/lib/providers/auth';
 
@@ -61,9 +62,11 @@ type NavItem = {
   url: string;
   icon: React.ComponentType<{ className?: string }>;
   exact?: boolean;
+  /** The optional module this page belongs to: the entry is left out when a deployment switches it off. */
+  module?: OptionalModule;
 };
 
-export const navGroups: { label: string; items: NavItem[] }[] = [
+const allNavGroups: { label: string; items: NavItem[] }[] = [
   {
     label: 'Work',
     items: [
@@ -75,21 +78,25 @@ export const navGroups: { label: string; items: NavItem[] }[] = [
   {
     label: 'Insights',
     items: [
-      { title: 'Benchmarking', url: '/benchmarks', icon: DuoCompare },
-      { title: 'VAVE', url: '/vave', icon: DuoLightbulb },
+      { title: 'Benchmarking', url: '/benchmarks', icon: DuoCompare, module: 'benchmarks' },
+      { title: 'VAVE', url: '/vave', icon: DuoLightbulb, module: 'vave' },
     ],
   },
   {
     label: 'Master Data',
     items: [
-      { title: 'Vendors', url: '/vendors', icon: DuoUsers },
+      { title: 'Vendors', url: '/vendors', icon: DuoUsers, module: 'vendors' },
       { title: 'Raw Materials', url: '/raw-materials', icon: DuoDatabase },
       { title: 'HR Rates', url: '/hr-rates', icon: DuoCalculator },
       { title: 'Process', url: '/process', icon: DuoTable },
-      { title: 'Calculators', url: '/calculators', icon: DuoSigma },
+      { title: 'Calculators', url: '/calculators', icon: DuoSigma, module: 'calculators' },
     ],
   },
 ];
+
+export const navGroups = allNavGroups
+  .map((group) => ({ ...group, items: group.items.filter((item) => !item.module || isModuleEnabled(item.module)) }))
+  .filter((group) => group.items.length > 0);
 
 // ─────────────────────────────────────────────────────────────
 export function AppSidebar() {

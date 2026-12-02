@@ -1,4 +1,5 @@
 interface User { id: string; email: string; [key: string]: any; }
+import { BelongsToModule } from '../../common/modules/optional-module';
 import { AuditService } from '../../common/audit/audit.service';
 import { 
   Controller, 
@@ -41,6 +42,7 @@ import { OrgRole } from '../../common/authz/authz-policy';
 @ApiBearerAuth()
 @UseGuards(RequestAuthGuard)
 @OrgRole('member')
+@BelongsToModule('supplier-evaluation')
 @Controller({ path: 'rfq-trackings', version: '1' })
 export class RfqTrackingController {
   private readonly logger = new Logger(RfqTrackingController.name);

@@ -1,4 +1,5 @@
 interface User { id: string; email: string; [key: string]: any; }
+import { BelongsToModule } from '../../../common/modules/optional-module';
 import {
   Controller,
   Get,
@@ -25,6 +26,7 @@ import { OrgRole } from '../../../common/authz/authz-policy';
 
 @ApiTags('Production Processes')
 @OrgRole('member')
+@BelongsToModule('production-planning')
 @Controller('production-processes')
 @UseGuards(RequestAuthGuard)
 export class ProductionProcessController {

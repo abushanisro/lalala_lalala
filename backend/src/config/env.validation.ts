@@ -138,6 +138,11 @@ class EnvironmentVariables {
 
   // AI spend (common/ai/ai-budget.service.ts, decision D6). Tokens are input (including cached) plus output, from each response's
   // usage, counted per UTC day in ai_usage_daily (migration 949). A call over a limit is refused with 429 until 00:00 UTC.
+  /** Optional modules this deployment does not offer, comma separated (common/modules/optional-module.ts). Unset = all on. */
+  @IsString()
+  @IsOptional()
+  DISABLED_MODULES?: string;
+
   /** Kill switch: 'true' refuses every AI call with 503, at once, without a deploy of code. */
   @IsString()
   @IsOptional()

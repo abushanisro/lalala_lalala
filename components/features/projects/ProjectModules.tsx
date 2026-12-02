@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
 } from '@/components/ui/icons';
+import { isModuleEnabled } from '@/lib/features/modules';
 import { cn } from '@/lib/utils';
 
 interface ModuleCardProps {
@@ -112,6 +113,7 @@ export function ProjectModules({ projectId, bomCount, firstBomId: _firstBomId }:
     },
     {
       title: 'Supplier Evaluation',
+      module: 'supplier-evaluation' as const,
       description: 'Technical feasibility assessment, supplier shortlist management, and RFQ distribution',
       borderColor: 'border-l-4 border-l-orange-500',
       status: 'available' as const,
@@ -121,6 +123,7 @@ export function ProjectModules({ projectId, bomCount, firstBomId: _firstBomId }:
     },
     {
       title: 'Supplier Nomination',
+      module: 'supplier-nomination' as const,
       description: 'Cost analysis, weighted scoring, and final supplier recommendation for nomination decisions',
       borderColor: 'border-l-4 border-l-teal-500',
       status: 'available' as const,
@@ -130,6 +133,7 @@ export function ProjectModules({ projectId, bomCount, firstBomId: _firstBomId }:
     },
     {
       title: 'Production Planning',
+      module: 'production-planning' as const,
       description: 'Manage ISIR/FIA sample submission, PPAP lot, and batch lot production planning',
       borderColor: 'border-l-4 border-l-indigo-500',
       status: 'available' as const,
@@ -139,6 +143,7 @@ export function ProjectModules({ projectId, bomCount, firstBomId: _firstBomId }:
     },
     {
       title: 'Quality Control',
+      module: 'quality-control' as const,
       description: 'Manage quality inspections, testing protocols, defect tracking, and compliance documentation',
       borderColor: 'border-l-4 border-l-red-500',
       status: 'available' as const,
@@ -148,6 +153,7 @@ export function ProjectModules({ projectId, bomCount, firstBomId: _firstBomId }:
     },
     {
       title: 'Benchmark Analysis',
+      module: 'benchmarks' as const,
       description: 'Compare BOMs across projects, identify cost drivers, and discover VAVE opportunities for optimization',
       borderColor: 'border-l-4 border-l-yellow-500',
       status: 'available' as const,
@@ -157,6 +163,7 @@ export function ProjectModules({ projectId, bomCount, firstBomId: _firstBomId }:
     },
     {
       title: 'VAVE',
+      module: 'vave' as const,
       description: 'Value Analysis & Value Engineering — AI-accelerated cost reduction using SCAMPER, TRIZ, and should-cost analysis',
       borderColor: 'border-l-4 border-l-primary/40',
       status: 'available' as const,
@@ -164,7 +171,7 @@ export function ProjectModules({ projectId, bomCount, firstBomId: _firstBomId }:
         router.push(`/vave?sourceProjectId=${projectId}`);
       },
     },
-  ];
+  ].filter((module) => !('module' in module) || isModuleEnabled(module.module));
 
   return (
     <div className="space-y-4">
@@ -176,9 +183,10 @@ export function ProjectModules({ projectId, bomCount, firstBomId: _firstBomId }:
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {modules.map((module) => (
-          <ModuleCard key={module.title} {...module} />
-        ))}
+        {modules.map((entry) => {
+          const { module: _module, ...card } = 'module' in entry ? entry : { ...entry, module: undefined }
+          return <ModuleCard key={card.title} {...card} />
+        })}
       </div>
     </div>
   );
