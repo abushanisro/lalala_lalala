@@ -890,6 +890,10 @@ function CostSummaryTab({
         </div>
       </div>
 
+      {/* ── Ex-works quote ── right under the total it is built on: that total as the part cost, plus what this factory adds to it at its
+          quote rates, every line. It stood at the foot of the panel, below every cost section, where it was not found. ── */}
+      <ExWorksQuoteSection factory={factory} bases={quoteBases} display={quoteDisplay} partial={cost.costStatus === 'incomplete'} />
+
       {/* ── The cost sections below are the working view; the applied cost as a full table opens from here. ── */}
       <CostTablePanel itemId={item.id} refreshKey={costUpdatedAt} display={{ symbol: sym, fromUsd }} />
 
@@ -1638,9 +1642,6 @@ function CostSummaryTab({
           {showUsd && <span className="text-sm text-muted-foreground tabular-nums ml-2">{fmtUsd(grandTotal)}</span>}
         </div>
       </div>
-
-      {/* ── Ex-works quote ── the total above as the part cost, plus what this factory adds to it at its quote rates ── */}
-      <ExWorksQuoteSection factory={factory} bases={quoteBases} display={quoteDisplay} partial={cost.costStatus === 'incomplete'} />
 
       {/* override reset */}
       {hasAnyOverride && (
