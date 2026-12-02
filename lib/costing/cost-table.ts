@@ -2,6 +2,8 @@
  * The part's applied cost as a table (backend GET /bom-items/:id/cost-table), and how the page lays it out. Pure, so it is tested. The backend states every
  * number and which columns it has no data for; nothing here computes a cost.
  */
+import type { QuoteLine } from "./ex-works-quote";
+
 export type CostUnit = "usd" | "usd_per_kg" | "usd_per_hr" | "minutes" | "seconds" | "kg" | "percent" | "count" | "text";
 
 export interface CostColumn {
@@ -43,14 +45,18 @@ export interface CostRow {
 }
 
 export interface CostTable {
+  /** The currency every figure of the table is in. How the part's scenario shows them is `display`. */
   currency: "USD";
   columns: CostColumn[];
   rows: CostRow[];
   /**
    * The part's ex-works quote in USD (backend CostTableQuote): the piece part cost plus the period costs, at the quote rates of the factory the part is
    * made in. Null or absent when no cost is applied or that factory has no rates on file. Its figures are also on the part's row, by column.
+   * `lines` are the additions, each with its rate and the amount it is a percentage of.
    */
-  quote?: { location: string; source: "organization" | "default"; partCost: number; additions: number; total: number } | null;
+  quote?: { location: string; source: "organization" | "default"; partCost: number; additions: number; total: number; lines?: QuoteLine[] } | null;
+  /** The currency the part's scenario shows its cost in, and what a dollar of the table is in it (backend core/display-currency.ts). Absent: the dollar. */
+  display?: CostDisplay;
 }
 
 export type ColumnSet = "basic" | "all";
@@ -96,6 +102,12 @@ export interface Display {
   symbol: string;
   /** Multiplier from USD (the table's currency) to the display currency. */
   fromUsd: number;
+}
+
+/** How the table says it is shown: the currency by its ISO 4217 code, and the exchange rate behind it in words (null for the dollar). */
+export interface CostDisplay extends Display {
+  currency: string;
+  note: string | null;
 }
 
 const grouped = (n: number, digits: number) => n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });

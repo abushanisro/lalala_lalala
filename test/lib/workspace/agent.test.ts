@@ -104,6 +104,27 @@ describe("the chat beside a part", () => {
     expect(refreshed).toEqual(["I1"]);
   });
 
+  it("has the preview read the part again when the chat shows its cost in another currency, and makes no change card: nothing was costed", async () => {
+    const { all, refreshed } = deps([[
+      { type: "step", id: "s1", tool: "set_display_currency", title: "Changing the currency", state: "running" },
+      { type: "step", id: "s1", tool: "set_display_currency", title: "Changing the currency", state: "done", detail: "Shown in INR" },
+      { type: "display", bomItemId: "I1", currency: "INR", symbol: "₹" },
+      { type: "text", delta: "The cost per part is ₹562.50." }, { type: "done" },
+    ]]);
+    await sendToAgent("can you show it in rupees", part, all);
+    expect(kinds()).toEqual(["user", "step", "agent"]);
+    expect(of("step").map(s => [s.title, s.state, s.detail])).toEqual([["Changing the currency", "done", "Shown in INR"]]);
+    expect(refreshed).toEqual(["I1"]);
+  });
+
+  it("keeps with a change how its cost was shown on each side, for its card", async () => {
+    const rupees = { currency: "INR", symbol: "₹", fromUsd: 89.9, note: "1 USD = 89.90 INR, the reference rate of 2026-12-02" };
+    const display = { before: rupees, after: { ...rupees, fromUsd: 83.5, note: "1 USD = 83.50 INR, the organization's budget rate" } };
+    const { all } = deps([[{ type: "change", summary: "make it in India", ...changed, display }, { type: "done" }]]);
+    await sendToAgent("make it in India", part, all);
+    expect(of("change")[0]?.display).toEqual(display);
+  });
+
   it("starts a new paragraph after a step, so words said before and after a tool are not run together", async () => {
     const { all } = deps([[{ type: "text", delta: "One moment." }, { type: "step", id: "s1", tool: "get_part", title: "Reading the part", state: "done" }, { type: "text", delta: "It is ABS." }]]);
     await sendToAgent("what is it made of?", part, all);
@@ -207,6 +228,14 @@ describe("Undo on a change", () => {
     expect(intakeDraft.get().working).toBe(false);
     expect(await undoChange(1, all)).toBeNull();     // already undone: nothing is sent again
     expect(restore).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the cost it is back to in the currency the part is shown in", async () => {
+    intakeDraft.setThread(() => [change(1, "C1")]);
+    const rupees = { currency: "INR", symbol: "₹", fromUsd: 90, note: null };
+    const restore = vi.fn(() => Promise.resolve({ ...changed, after: changed.before, display: { before: rupees, after: rupees } }));
+    expect(await undoChange(1, deps([], { restore }).all)).toBeNull();
+    expect(of("say").at(-1)?.text).toBe('Undone: "change 1". The cost per part is ₹179.45 again.');
   });
 
   it("says why it could not be done, offers to undo anyway only when the part was changed elsewhere, and then does so when told", async () => {

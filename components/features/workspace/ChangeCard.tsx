@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, ArrowRight, CheckCircle2, Undo2 } from '@/components/ui/icons';
 import type { Entry } from '@/lib/intake/conversation';
-import { money } from '@/lib/workspace/mini-mi';
+import { displayOf, money } from '@/lib/workspace/mini-mi';
 
 type Change = Extract<Entry, { kind: 'change' }>;
 type Ask = Extract<Entry, { kind: 'ask' }>;
@@ -17,6 +17,7 @@ const SHOWN_ROWS = 5;
 /**
  * A change the chat made to the inputs of a part's cost: what was asked, the cost per part before and after as the cost engines
  * stored it, the cost rows that moved, any warning of the costing, and Undo. Every figure is the engines'; nothing is worked out here.
+ * Each side is written in the currency the part was shown in then (a change that moves the part to another factory takes the rate again).
  */
 export function ChangeCard({ entry, busy, onUndo }: { entry: Change; busy: boolean; onUndo: (force: boolean) => Promise<UndoRefusal> }) {
   const [refused, setRefused] = useState<UndoRefusal>(null);
@@ -27,6 +28,7 @@ export function ChangeCard({ entry, busy, onUndo }: { entry: Change; busy: boole
     setUndoing(false);
   };
   const more = entry.rows.length - SHOWN_ROWS;
+  const before = displayOf(entry.display?.before), after = displayOf(entry.display?.after);
   return (
     <article aria-label={`Change: ${entry.summary}`} className={`rounded-2xl border border-border bg-card shadow-sm ${entry.undone ? 'opacity-70' : ''}`}>
       <div className="px-4 pt-3">
@@ -38,16 +40,16 @@ export function ChangeCard({ entry, busy, onUndo }: { entry: Change; busy: boole
       <div className="px-4 py-3">
         <p className="text-xs text-muted-foreground">Cost per part</p>
         <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
-          <span className="text-base text-muted-foreground">{money(entry.before.total)}</span>
+          <span className="text-base text-muted-foreground">{money(entry.before.total, before)}</span>
           <ArrowRight className="h-4 w-4 self-center text-muted-foreground" aria-label="to" />
-          <span className="text-xl font-semibold text-foreground">{money(entry.after.total)}</span>
+          <span className="text-xl font-semibold text-foreground">{money(entry.after.total, after)}</span>
         </p>
         {entry.rows.length > 0 && (
           <ul className="mt-2 space-y-1 text-sm">
             {entry.rows.slice(0, SHOWN_ROWS).map(row => (
               <li key={`${row.kind}:${row.name}`} className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0 break-words text-muted-foreground">{row.name}</span>
-                <span className="shrink-0 tabular-nums text-foreground">{money(row.before)} <span className="text-muted-foreground">to</span> {money(row.after)}</span>
+                <span className="shrink-0 tabular-nums text-foreground">{money(row.before, before)} <span className="text-muted-foreground">to</span> {money(row.after, after)}</span>
               </li>
             ))}
             {more > 0 && <li className="text-xs text-muted-foreground">and {more} more {more === 1 ? 'row' : 'rows'}</li>}

@@ -1,7 +1,7 @@
 // The New page's conversation in Build mode: what is said and done, as a list of entries, and the questions the build asks the person
 // when a cost needs something only they can say. A question is a small form with one answer (an option, or their own words) that
 // the person submits or skips. Everything here is pure: lib/intake/build.ts carries the conversation out.
-import type { TurnCostRowChange, TurnCostTotals } from "@/lib/api/cost-studio-turns";
+import type { TurnCostChange, TurnCostRowChange, TurnCostTotals } from "@/lib/api/cost-studio-turns";
 import type { AskReport, DrawingReading, IntakeBrief, IntakePick, ProcessFamily, ProcessReview } from "@/lib/api/drawing-readings";
 import type { AssemblyPartContext, PickedWork, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 
@@ -54,7 +54,7 @@ export type Entry =
    * A change the chat made to the inputs of a part's cost: the cost before and after as the cost engines stored it, and the
    * checkpoint it is undone by. `undone` once it was.
    */
-  | { kind: "change"; id: number; itemId: string; checkpointId: string; summary: string; before: TurnCostTotals; after: TurnCostTotals; rows: TurnCostRowChange[]; warnings: string[]; undone?: boolean }
+  | { kind: "change"; id: number; itemId: string; checkpointId: string; summary: string; before: TurnCostTotals; after: TurnCostTotals; display?: TurnCostChange["display"]; rows: TurnCostRowChange[]; warnings: string[]; undone?: boolean }
   /** A question the chat beside a part asks, with answers to choose from; `answered` once the person replied. */
   | { kind: "ask"; id: number; text: string; options: string[]; answered?: boolean }
   | { kind: "step"; id: number; key: string; title: string; state: StepState; detail: string }

@@ -153,6 +153,7 @@ export class CostStudioService {
     if (outcome.change) emit({ type: 'change', ...outcome.change });
     if (outcome.question) emit({ type: 'question', ...outcome.question });
     if (outcome.show) emit({ type: 'show', ...outcome.show });
+    if (outcome.display) emit({ type: 'display', ...outcome.display });
     return outcome;
   }
 }

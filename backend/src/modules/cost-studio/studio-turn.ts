@@ -18,6 +18,8 @@ export type StudioEvent =
   | ({ type: 'change'; summary: string } & CostChangeResult)
   | { type: 'question'; text: string; options: string[] }
   | ({ type: 'show' } & ShownFeatures)
+  /** The part's cost is shown in another currency now (its figures are the same): what shows the part reads it again. */
+  | { type: 'display'; bomItemId: string; currency: string; symbol: string }
   | { type: 'usage'; usage: StudioUsage }
   | { type: 'done'; usage: StudioUsage }
   | { type: 'error'; code: StudioErrorCode };

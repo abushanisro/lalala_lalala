@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 
+import { costDisplayOf } from '../../../modules/bom-items/costing/shared/core/display-currency';
 import { CalculatorFieldOverridesService, type CalculatorFieldOverrideRow } from '../../../modules/bom-items/services/calculator-field-overrides.service';
 import { CostChangeService } from '../../../modules/cost-studio/cost-change.service';
 
@@ -28,11 +29,15 @@ function world() {
     route: { routeId: 'im-standard-200t' as string | null, custom: false },
     /** What was done, in order: the process set, the part analysed, an Apply. */
     order: [] as string[],
+    /** True: neither the reference rates nor the budget rates have a rate for what is asked. */
+    noRate: false,
   };
+  // The organization's budget rate: 83.5 rupees to the dollar. The live reference rate (below) is 89.9.
+  const budget = { convertStrict: (from: string, to: string) => (from === to ? 1 : from === 'USD' && to === 'INR' ? 83.5 : 1 / 83.5) };
   const table = (): CostTable => {
     const life = Number(state.item.scenarioOverrides['productionLifeYears'] ?? 5), tooling = 27_500 / ((state.item.annualVolume ?? 1) * life);
     const cooling = Number(state.rows.find(r => r.field_name === 'coolingTime')?.value ?? 20), process = 0.6 + cooling * 0.015;
-    return { currency: 'USD', columns: [], quote: null, rows: [
+    return { currency: 'USD', columns: [], quote: null, display: costDisplayOf(state.item.scenarioOverrides, budget), rows: [
       row('part:I1', null, 'part', 'Cover', { pieceCost: 0.412 + process + tooling, materialCost: 0.412, processCost: process, tooling }),
       row('material:M1', 'part:I1', 'material', state.item.materialGrade, { materialCost: 0.412, pieceCost: 0.412 }),
       row(`process:R${state.applies.length}`, 'part:I1', 'process', 'Injection Molding', { processCost: process, pieceCost: process }),
@@ -93,8 +98,19 @@ function world() {
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockImplementation(() => Promise.resolve(state.rows));
   // The part's analysis as the change sees it: made current for the process the part is made by.
   const analysis = { analyse: jest.fn(() => { state.order.push('analyse'); return Promise.resolve(); }) };
-  const service = new CostChangeService(bomItems as never, scenarios as never, fields as never, costTables as never, store as never, { getUserClient: () => ({}) } as never, audit as never, analysis as never);
-  return { service, state, bomItems, scenarios, fields, store, analysis };
+  // The exchange rates as the application takes them: the factory's own currency to the one asked for, the reference rate first.
+  const factoryCurrency = (location: string): string => (location === 'India' ? 'INR' : 'USD');
+  const currency = {
+    known: jest.fn((code: string) => Promise.resolve(['INR', 'EUR', 'USD'].includes(code.trim().toUpperCase()) ? code.trim().toUpperCase() : null)),
+    factoryCurrency,
+    settingsFor: jest.fn((location: string, code: string, _caller: unknown, prefer: 'reference' | 'budget' = 'reference') => {
+      if (state.noRate) return Promise.reject(new UnprocessableEntityException({ code: 'no_exchange_rate' }));
+      const from = factoryCurrency(location), rate = from === code ? 1 : from === 'USD' ? 89.9 : 1 / 89.9;
+      return Promise.resolve({ scenarioCurrency: code, fxSnapshot: { factoryCurrency: from, scenarioCurrency: code, provider: 'frankfurter', source: 'ECB', rate, rateDate: '2026-12-02', rateType: prefer, retrievedAt: 'now' } });
+    }),
+  };
+  const service = new CostChangeService(bomItems as never, scenarios as never, fields as never, costTables as never, store as never, { getUserClient: () => ({}) } as never, audit as never, analysis as never, currency as never);
+  return { service, state, bomItems, scenarios, fields, store, analysis, currency };
 }
 
 describe('CostChangeService.change', () => {
@@ -296,5 +312,83 @@ describe('CostChangeService.checkpoints', () => {
     expect(listed.map(c => [c.id, c.summary, c.revisionBefore, c.revisionAfter, c.restoredAt])).toEqual([['C2', 'second', 4, 5, null], ['C1', 'first', 3, 4, null]]);
     expect(listed[0]).not.toHaveProperty('snapshot');
     await expect(service.checkpoints('other', caller)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('the currency the cost is shown in', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('is set without a costing or a checkpoint: the currency and the rate taken for the factory are written, and the same stored cost is shown in it', async () => {
+    const { service, state, scenarios, store, bomItems, currency } = world();
+    const shown = await service.showIn('I1', 'inr', caller);
+    expect(currency.settingsFor).toHaveBeenCalledWith('USA', 'INR', { accessToken: 'token', organizationId: 'org-1' });
+    expect(bomItems.patchScenarioOverrides).toHaveBeenCalledWith('I1', { scenarioCurrency: 'INR', fxSnapshot: expect.objectContaining({ factoryCurrency: 'USD', scenarioCurrency: 'INR', rate: 89.9, rateType: 'reference' }) }, 'token');
+    expect(scenarios.apply).not.toHaveBeenCalled();
+    expect(store.insert).not.toHaveBeenCalled();
+    expect(state.item.scenarioOverrides['appliedScenario']).toEqual({ revision: 3, status: 'applied' });
+    expect(shown).toMatchObject({ asked: 'INR', display: { currency: 'INR', symbol: '₹', fromUsd: 89.9, note: '1 USD = 89.90 INR, the reference rate of 2026-12-02' } });
+    expect(shown.totals.total).toBeCloseTo(0.412 + 0.9 + 0.55, 9);          // the cost itself is the stored one, in USD
+  });
+
+  it('refuses a word that is no currency, and a part with no place it is made in, before anything is written', async () => {
+    const { service, state, bomItems } = world();
+    await expect(service.showIn('I1', 'rupees', caller)).rejects.toMatchObject({ response: { code: 'unknown_currency' } });
+    delete state.item.scenarioOverrides['location'];
+    await expect(service.showIn('I1', 'INR', caller)).rejects.toMatchObject({ response: { code: 'no_location' } });
+    expect(bomItems.patchScenarioOverrides).not.toHaveBeenCalled();
+  });
+
+  it('stays when the part moves to a factory of another currency: the rate is taken again in the same Apply, and each side of the change is as it was shown', async () => {
+    const { service, state, currency } = world();
+    await service.showIn('I1', 'INR', caller);
+    currency.settingsFor.mockClear();
+    const result = await service.change('I1', { reason: 'make it in India', scenario: { location: 'India' } }, caller);
+    expect(currency.settingsFor).toHaveBeenCalledWith('India', 'INR', { accessToken: 'token', organizationId: 'org-1' }, 'reference');
+    expect(state.applies[0]).toMatchObject({ location: 'India', scenarioPatch: { fxSnapshot: { factoryCurrency: 'INR', scenarioCurrency: 'INR', rate: 1 } } });
+    expect(state.item.scenarioOverrides['scenarioCurrency']).toBe('INR');
+    // Before: dollars to rupees at the reference rate taken for the USA. After: the factory's own rupees, the dollar at the budget rate.
+    expect(result.display.before).toMatchObject({ currency: 'INR', fromUsd: 89.9 });
+    expect(result.display.after).toMatchObject({ currency: 'INR', fromUsd: 83.5, note: "1 USD = 83.50 INR, the organization's budget rate" });
+    // The checkpoint keeps the inputs, not how they were shown.
+    expect(state.checkpoints[0]?.snapshot.scenario).toEqual({ location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5 });
+  });
+
+  it('stays through an undo: the part is back where it was made, in the currency the person chose, at a rate taken for that factory', async () => {
+    const { service, state } = world();
+    await service.showIn('I1', 'INR', caller);
+    const moved = await service.change('I1', { reason: 'make it in India', scenario: { location: 'India' } }, caller);
+    const undone = await service.restore(moved.checkpointId, caller);
+    expect(state.item.scenarioOverrides).toMatchObject({ location: 'USA', scenarioCurrency: 'INR', fxSnapshot: { factoryCurrency: 'USD', scenarioCurrency: 'INR', rate: 89.9 } });
+    expect(undone.display.after).toMatchObject({ currency: 'INR', fromUsd: 89.9 });
+  });
+
+  it('is not moved by the undo of a change made before it was chosen', async () => {
+    const { service, state } = world();
+    const more = await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 50_000 } }, caller);
+    await service.showIn('I1', 'INR', caller);
+    await service.restore(more.checkpointId, caller);
+    expect(state.item.annualVolume).toBe(10_000);
+    expect(state.item.scenarioOverrides).toMatchObject({ scenarioCurrency: 'INR', fxSnapshot: { factoryCurrency: 'USD', rate: 89.9 } });
+  });
+
+  it('asks for no rate where the person chose no currency, or the rate on file is the factory\'s', async () => {
+    const { service, state, currency } = world();
+    await service.change('I1', { reason: 'make it in India', scenario: { location: 'India' } }, caller);
+    expect(currency.settingsFor).not.toHaveBeenCalled();
+    expect(state.applies[0]?.['scenarioPatch']).toEqual({});
+    await service.showIn('I1', 'INR', caller);
+    currency.settingsFor.mockClear();
+    await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 50_000 } }, caller);
+    expect(currency.settingsFor).not.toHaveBeenCalled();
+  });
+
+  it('says so when no rate can be taken for the new factory: the change is made, and the cost is shown in dollars', async () => {
+    const { service, state } = world();
+    await service.showIn('I1', 'INR', caller);
+    state.noRate = true;
+    const result = await service.change('I1', { reason: 'make it in India', scenario: { location: 'India' } }, caller);
+    expect(result.warnings).toEqual(['There is no exchange rate to INR for India: the cost is shown in USD.']);
+    expect(result.display.after.currency).toBe('USD');
+    expect(state.item.scenarioOverrides['location']).toBe('India');
   });
 });

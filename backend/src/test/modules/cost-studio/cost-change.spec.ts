@@ -6,11 +6,13 @@ import {
   CHANGE_SETTINGS, appliedRevision, changedFields, changedRows, isEmpty, keptScenario, restorePlan, routeMoved, totalsOf, type CostInputs,
 } from '../../../modules/cost-studio/cost-change';
 
+import { USD_DISPLAY } from '../../../modules/bom-items/costing/shared/core/display-currency';
+
 import type { CostRow, CostTable } from '../../../modules/bom-items/costing/shared/cost-table';
 
 const row = (id: string, parentId: string | null, kind: CostRow['kind'], name: string, values: CostRow['values']): CostRow => ({ id, parentId, kind, name, status: 'ok', values });
 const table = (tooling: number, processId = 'process:R1', quote: CostTable['quote'] = null): CostTable => ({
-  currency: 'USD', columns: [], quote,
+  currency: 'USD', columns: [], quote, display: USD_DISPLAY,
   rows: [
     row('part:I1', null, 'part', 'Cover', { pieceCost: 1.362 + tooling, materialCost: 0.412, processCost: 0.9, amortizedBatchSetup: 0.05, tooling }),
     row('material:M1', 'part:I1', 'material', 'ABS, High Impact', { materialCost: 0.412, pieceCost: 0.412 }),
@@ -115,7 +117,7 @@ describe('the cost before and after', () => {
     const totals = totalsOf(table(0.55));
     expect(totals).toMatchObject({ material: 0.412, process: 0.9, setup: 0.05, tooling: 0.55 });
     expect(totals.total).toBeCloseTo(1.912, 9);
-    expect(totalsOf({ currency: 'USD', columns: [], quote: null, rows: [row('part:I1', null, 'part', 'Cover', { pieceCost: 0 })] })).toEqual({ total: null, material: null, process: null, setup: null, tooling: null, quote: null });
+    expect(totalsOf({ currency: 'USD', columns: [], quote: null, display: USD_DISPLAY, rows: [row('part:I1', null, 'part', 'Cover', { pieceCost: 0 })] })).toEqual({ total: null, material: null, process: null, setup: null, tooling: null, quote: null });
   });
 
   it('carries the ex-works quote the table states, and none where the part\'s factory has no quote rates on file', () => {
@@ -136,5 +138,22 @@ describe('the cost before and after', () => {
       { id: 'process:R2', name: 'Gate Trim', kind: 'process', before: null, after: 0.04 },
       { id: 'tooling:T1', name: 'Injection mold, 1 cavity', kind: 'tooling', before: 0.55, after: null },
     ]);
+  });
+});
+
+describe('the currency a cost is shown in is not an input of the cost', () => {
+  const rupees = { scenarioCurrency: 'INR', fxSnapshot: { factoryCurrency: 'USD', scenarioCurrency: 'INR', rate: 89.9, rateType: 'reference', rateDate: '2026-12-02' } };
+
+  it('is not kept by a checkpoint, with the applied state', () => {
+    expect(keptScenario({ location: 'USA', cavityCount: 2, ...rupees, appliedScenario: { revision: 4 } })).toEqual({ location: 'USA', cavityCount: 2 });
+  });
+
+  it('is never put back or removed by an undo: not from a checkpoint made before it was left out, and not when it was set since', () => {
+    // A checkpoint of an earlier version kept the dollars the part was shown in; the person asked for rupees since.
+    const old = inputs({ scenario: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, scenarioCurrency: 'USD', fxSnapshot: { factoryCurrency: 'USD', scenarioCurrency: 'USD', rate: 1 } } });
+    const now = inputs({ scenario: keptScenario({ location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 7, ...rupees }) });
+    expect(restorePlan(old, now).scenarioPatch).toEqual({ productionLifeYears: 5 });
+    // Nothing but the currency differs: there is nothing to undo.
+    expect(restorePlan(inputs(), inputs({ scenario: keptScenario({ location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, ...rupees }) })).changed).toBe(false);
   });
 });

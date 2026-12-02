@@ -1,4 +1,5 @@
 import { notifyAiUsage } from "@/lib/ai/usage-events";
+import type { CostDisplay } from "@/lib/costing/cost-table";
 import { sseFrames } from "@/lib/workspace/sse";
 
 import { BFF_PATH } from "./bff";
@@ -16,6 +17,8 @@ export interface TurnCostChange {
   revision: number;
   before: TurnCostTotals;
   after: TurnCostTotals;
+  /** How the part's scenario showed that cost before and shows it after: the currency, and what a dollar is in it. Absent in a change kept by an earlier version: dollars. */
+  display?: { before: CostDisplay; after: CostDisplay };
   rows: TurnCostRowChange[];
   warnings: string[];
 }
@@ -42,6 +45,8 @@ export type StudioEvent =
   | ({ type: "change"; summary: string } & TurnCostChange)
   | { type: "question"; text: string; options: string[] }
   | ({ type: "show" } & ShownFeatures)
+  /** The part's cost is shown in another currency now (the cost itself is the same): what shows the part reads it again. */
+  | { type: "display"; bomItemId: string; currency: string; symbol: string }
   | { type: "usage" }
   | { type: "done" }
   | { type: "error"; code: StudioErrorCode };
