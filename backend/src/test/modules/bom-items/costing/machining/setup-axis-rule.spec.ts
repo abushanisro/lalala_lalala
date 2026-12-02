@@ -4,8 +4,11 @@
  * are the real ones from memory/Machining/variables.csv (migration 639).
  */
 import {
+  featuresBySetups,
+  partSetups,
   resolveSetupAxisRule,
   requiredMilledClassFromToolAxes,
+  setupsBeyondClass,
 } from '../../../../../modules/bom-items/costing/machining/setup-axis-rule';
 
 const REFERENCE_ROWS = [
@@ -80,5 +83,49 @@ describe('requiredMilledClassFromToolAxes', () => {
     const along: [number, number, number] = [0, 0.6428, 0.766];
     const r = requiredMilledClassFromToolAxes([blind(along, along, along, [0, 0, 1])], rule);
     expect(r).toMatchObject({ required: '5_axis_mill', principalSetups: 1, obliqueSetups: 1 });
+  });
+});
+
+describe('the setups a mill cannot take, and the features reached in them', () => {
+  const Z = [0, 0, 1], X = [1, 0, 0], Y = [0, 1, 0], TILTED = [0.6, 0, 0.8];
+  // A block: pockets from the top (3), a hole from each side face (2), and one pocket set at an angle.
+  const part = [
+    { id: 'pockets', occurrences: [{ tool_axis: Z }, { tool_axis: Z }, { tool_axis: TILTED }, { tool_axis: Z }] },
+    { id: 'holes', occurrences: [{ tool_axis: X }, { tool_axis: Y }] },
+    { id: 'edges', occurrences: [{}, {}] },
+    { id: 'region' },
+  ];
+  const setups = partSetups(part, rule!);
+
+  it('are every oblique setup on a 3 or 4 axis mill, and none on a 5 axis mill or a machine the rule does not rank', () => {
+    expect(setups).toHaveLength(4);
+    for (const mill of ['3_axis_mill', '4_axis_mill']) {
+      expect(setupsBeyondClass(setups, mill, rule!).map((s) => s.members)).toEqual([[{ featureId: 'pockets', occurrenceIndex: 2 }]]);
+    }
+    expect(setupsBeyondClass(setups, '5_axis_mill', rule!)).toEqual([]);
+    expect(setupsBeyondClass(setups, '2_axis_lathe', rule!)).toEqual([]);
+  });
+
+  it('are, on a 3 axis mill, the perpendicular setups beyond the count it takes: the ones with the least work', () => {
+    // Six perpendicular setups, where a 3 axis mill takes four: the two with one feature each leave it, the 4 axis mill takes them all.
+    const six = partSetups([
+      { id: 'a', occurrences: [{ tool_axis: Z }, { tool_axis: Z }, { tool_axis: [0, 0, -1] }, { tool_axis: [0, 0, -1] }, { tool_axis: X }, { tool_axis: X }, { tool_axis: Y }, { tool_axis: Y }] },
+      { id: 'b', occurrences: [{ tool_axis: [-1, 0, 0] }, { tool_axis: [0, -1, 0] }] },
+    ], rule!);
+    expect(six.every((s) => s.principal)).toBe(true);
+    expect(setupsBeyondClass(six, '3_axis_mill', rule!).map((s) => s.members)).toEqual([[{ featureId: 'b', occurrenceIndex: 0 }], [{ featureId: 'b', occurrenceIndex: 1 }]]);
+    expect(setupsBeyondClass(six, '4_axis_mill', rule!)).toEqual([]);
+  });
+
+  it('split a feature by its occurrences: only those reached in the setups, or every other one', () => {
+    const beyond = setupsBeyondClass(setups, '3_axis_mill', rule!);
+    expect(featuresBySetups(part, beyond, 'only')).toEqual([{ id: 'pockets', occurrences: [{ tool_axis: TILTED }] }]);
+    // A feature reached in no setup (edges), and one that lists no occurrences, stay with the rest.
+    expect(featuresBySetups(part, beyond, 'rest')).toEqual([
+      { id: 'pockets', occurrences: [{ tool_axis: Z }, { tool_axis: Z }, { tool_axis: Z }] }, part[1], part[2], part[3],
+    ]);
+    // Nothing beyond: the rest is the part, and nothing is split off.
+    expect(featuresBySetups(part, [], 'rest')).toEqual(part);
+    expect(featuresBySetups(part, [], 'only')).toEqual([]);
   });
 });

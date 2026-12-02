@@ -150,6 +150,35 @@ export function partSetups(features: ReadonlyArray<AxisFeatureLike> | null | und
 }
 
 /**
+ * The setups a mill of this class cannot take by the reference rule, the ones with the least work in them: on a 3 or 4 axis mill every
+ * oblique setup beyond maxOblique4AMSetups, and on a 3 axis mill the perpendicular setups beyond perpendicularCountFor3AM. A 5 axis mill
+ * leaves none, and neither does a class the rule does not rank (a lathe). What is reached in these setups is made on a machine that takes them.
+ */
+export function setupsBeyondClass(setups: readonly PartSetup[], machineClass: string, rule: SetupAxisRule): PartSetup[] {
+  if (machineClass !== '3_axis_mill' && machineClass !== '4_axis_mill') return [];
+  const leastWorkFirst = (list: PartSetup[]) => [...list].sort((a, b) => a.members.length - b.members.length);
+  const beyond = (list: PartSetup[], taken: number) => leastWorkFirst(list).slice(0, Math.max(0, list.length - taken));
+  return [
+    ...beyond(setups.filter((s) => !s.principal), rule.maxOblique4AMSetups),
+    ...(machineClass === '3_axis_mill' ? beyond(setups.filter((s) => s.principal), rule.perpendicularCountFor3AM) : []),
+  ];
+}
+
+/**
+ * The features with only the occurrences reached in these setups ('only'), or with every other occurrence ('rest'). A feature left with
+ * no occurrence is dropped. One that lists no occurrences, or is reached in no setup (an edge, a surface region), is of the rest.
+ */
+export function featuresBySetups<F extends { id?: string; occurrences?: readonly unknown[] }>(features: readonly F[], setups: readonly PartSetup[], keep: 'only' | 'rest'): F[] {
+  const reached = new Set(setups.flatMap((s) => s.members.map((m) => `${m.featureId}#${m.occurrenceIndex}`)));
+  return features.flatMap((f) => {
+    const all = f.occurrences ?? [];
+    if (all.length === 0) return keep === 'rest' ? [f] : [];
+    const occurrences = all.filter((_, index) => reached.has(`${f.id}#${index}`) === (keep === 'only'));
+    return occurrences.length > 0 ? [{ ...f, occurrences }] : [];
+  });
+}
+
+/**
  * Distinct setup directions the features need, then the least machine class
  * that can take them: any oblique setup beyond maxOblique4AMSetups needs a
  * 5 axis mill; more principal (perpendicular) setups than

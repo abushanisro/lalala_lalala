@@ -72,7 +72,7 @@ import { machineSpindleSeed, spindleColumn, spindleLimitSeed } from './costing/m
 import { timeOperations } from './costing/machining/operation/time-operations';
 import { WORKBOOK_TABLES } from './costing/machining/lookup/workbook-cutting-data';
 import { machiningFeatureCounts } from './costing/machining/operation/machining-feature-counts';
-import { requiredMilledClassFromToolAxes } from './costing/machining/setup-axis-rule';
+import { featuresBySetups, partSetups, requiredMilledClassFromToolAxes, setupsBeyondClass } from './costing/machining/setup-axis-rule';
 import { PlasticReferenceService } from './costing/plastic-molding/lookup/plastic-reference.service';
 import { PlasticRouteComparisonService, assignMoldingRouteBadges } from './costing/plastic-molding/plastic-route-comparison.service';
 import { moldingRecommendation } from './costing/plastic-molding/molding-recommendation';
@@ -100,6 +100,7 @@ import { featureRemovedVolumeMm3, stockExcess } from './costing/machining/operat
 import { splitDeepHoleOccurrences, resolveDeepHoleRules } from './costing/machining/operation/deep-hole-routing';
 import { broachWidthRangeMm, splitKeywayOccurrences } from './costing/machining/operation/keyway-routing';
 import { catalogGapSummary, machiningCatalogCompatibility, workTheMachineCanMake } from './costing/machining/operation/catalog-compatibility';
+import { afterOwnMachine, ownMachineLines } from './costing/machining/process/route-transfer';
 import type { RouteCompatibility } from './costing/plastic-molding/operation/route-compatibility';
 import { splitWireEdmOccurrences } from './costing/machining/operation/wire-edm-routing';
 import { computeInjectionMoldedCostSummary, costMoldOnPresses, moldingInputOn, type MoldingPress } from './costing/plastic-molding/process/cost-injection-molding-engine';
@@ -387,15 +388,15 @@ function moldingMaterialOf(m: Awaited<ReturnType<BomItemCostingService['resolveM
   };
 }
 
-/** A quote with extra lines appended: process total, total, cycle time and completeness follow. */
-function appendLines<T extends CostSummaryDto>(dto: T, lines: ProcessLineCost[]): T {
+/** A quote with extra lines, appended or put in at `at`: process total, total, cycle time and completeness follow. */
+function appendLines<T extends CostSummaryDto>(dto: T, lines: ProcessLineCost[], at: number = dto.processLines.length): T {
   if (lines.length === 0) return dto;
   const extra = lines.reduce((t, l) => t + l.totalCost, 0);
   const gaps = lines.filter((l) => l.physicsGap).map((l) => l.process);
   const incomplete = [...(dto.incompleteProcesses ?? []), ...gaps];
   return {
     ...dto,
-    processLines: [...dto.processLines, ...lines],
+    processLines: [...dto.processLines.slice(0, at), ...lines, ...dto.processLines.slice(at)],
     totalProcessCost: dto.totalProcessCost + extra,
     totalCost: dto.totalCost + extra,
     cycleTimes: { ...dto.cycleTimes, totalMin: dto.cycleTimes.totalMin + lines.reduce((t, l) => t + l.cycleTimeMin, 0) },
@@ -9385,54 +9386,108 @@ export class BomItemCostingService {
     // The catalog a ruled-out machine's operations are read from, under the name the catalog gives the machine (machiningVerdicts).
     const operationCatalog = machines.cannotMake.length > 0 ? (await this.machiningLookup.getOperationCatalog()) ?? [] : [];
     const catalogProcess = (cls: string) => loadMachiningCalculatorSpec().stations[cls] ?? this.humanizeMachineClass(cls);
-    const routes: RouteResultDto[] = priceable.map(({ cls: mc, compatibility, ruledOut }) => {
+    // What a route's machine cannot make is made on the capable machine that makes it for the least, as that machine's own operation with
+    // its own setup (user decision 2026-12-03): the route is then makeable and its cost whole. Such a route is the engineer's choice only:
+    // the comparison recommends, and the Cost tab quotes, a machine that makes the whole part itself.
+    const envelopeOf = (cls: MachineClassId) => {
+      const candidate = primaryRateByClass.get(cls)!.selection?.balanced?.candidate;
+      return checkMachiningCapability(cls, maxLength, maxWidth, maxHeight, finishedWeightKg, candidate?.capability, candidate?.capabilitySource);
+    };
+    const makesThePart = (cls: MachineClassId) => envelopeOf(cls).overallCapable && meetsRequiredMilledClass(cls, requiredClass) && hasMachineRate(primaryRateByClass.get(cls)!);
+    const transferClasses = machines.priced.map((m) => m.cls).filter(makesThePart);
+    /** The lines of work on the capable machine that does it for the least: its cutting and its part setup, which lead its quote. */
+    const madeElsewhere = (away: { ops: OperationLine[]; threads: typeof baseInput.threads; setups: number | null }, from: MachineClassId) => {
+      const offers = transferClasses.filter((cls) => cls !== from).map((cls) => {
+        const rate = primaryRateByClass.get(cls)!;
+        // The piece it loads is the route's own (its stock, for the weight a setup handles): only these operations are cut on it here.
+        const quote = computeMillingCostSummary({
+          ...baseInput, ...stock.input('saw'), featureOps: away.ops, threads: away.threads,
+          ...(baseInput.partSetup ? { partSetup: { ...baseInput.partSetup, setups: away.setups } } : {}),
+          mhrRate: rate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, rate),
+        }, cls);
+        const lines = ownMachineLines(quote.processLines, cls);
+        return { cls, lines, cost: lines.reduce((t, l) => t + l.totalCost, 0), gaps: lines.filter((l) => l.physicsGap).length };
+      }).filter((offer) => offer.lines.length > 0);
+      return offers.sort((a, b) => a.gaps - b.gaps || a.cost - b.cost)[0] ?? null;
+    };
+    // The setups a mill's axes cannot take (setup-axis-rule.ts): the features reached in them are planned apart from the rest, each
+    // plan by the one definition of the part's operations, so each is timed on the machine that makes it.
+    const setupRule = (await this.machiningLookup.getSetupAxisRule()).rule;
+    const graphFeatures = (fg?.feature_graph_v2?.features ?? []) as Array<{ id?: string; occurrences?: Array<{ tool_axis?: readonly number[] | null; tool_axis_bidirectional?: boolean | null }> }>;
+    const setups = setupRule ? partSetups(graphFeatures, setupRule) : [];
+    const featureWork = (ops: OperationLine[] | undefined) => (ops ?? []).filter((o) => o.source === 'feature');
+    const setupSplits = new Map<MachineClassId, { stay: OperationLine[]; away: OperationLine[]; awaySetups: number }>();
+    for (const { cls } of machines.priced) {
+      const beyond = setupRule && featurePlan.featureOps && transferClasses.length > 0 ? setupsBeyondClass(setups, cls, setupRule) : [];
+      if (beyond.length === 0) continue;
+      const planOf = (keep: 'only' | 'rest', of: typeof item) => this.machiningFeaturePlan(
+        of, { ...fg, feature_graph_v2: { ...fg.feature_graph_v2, features: featuresBySetups(graphFeatures, beyond, keep) } }, grade, accessToken, stock.asSuppliedFaceIds,
+      );
+      // The work on the stock and on the part as a whole stays with the route's own machine; what the drawing adds is on the whole plan, once.
+      const [rest, only] = await Promise.all([planOf('rest', item), planOf('only', { ...item, drawingIntelligence: null })]);
+      const away = featureWork(only.featureOps);
+      if (away.length > 0) setupSplits.set(cls, { stay: [...featurePlan.featureOps!.filter((o) => o.source !== 'feature'), ...featureWork(rest.featureOps)], away, awaySetups: beyond.length });
+    }
+    const routes: RouteResultDto[] = priceable.map(({ cls: mc, compatibility: verdict, ruledOut }) => {
       const routeRate = primaryRateByClass.get(mc)!;
       const makeable = ruledOut ? workTheMachineCanMake(ruledOut, operationCatalog, catalogProcess(mc), baseInput.featureOps, baseInput.threads) : null;
+      const split = setupSplits.get(mc) ?? null;
+      const allSetups = baseInput.partSetup?.setups ?? null;
       const engineCost = computeMillingCostSummary(
         {
           ...baseInput,
           ...(makeable ? { threads: makeable.threads, ...(makeable.operations ? { featureOps: makeable.operations } : {}) } : {}),
+          ...(split ? { featureOps: split.stay, ...(baseInput.partSetup && allSetups !== null ? { partSetup: { ...baseInput.partSetup, setups: Math.max(1, allSetups - split.awaySetups) } } : {}) } : {}),
           ...stock.input('saw'), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate),
         },
         mc,
       );
-      const cost = stock.apply(engineCost, 'saw');
-      const routeCandidate = routeRate.selection?.balanced?.candidate;
-      const envelope = checkMachiningCapability(
-        mc, maxLength, maxWidth, maxHeight, finishedWeightKg,
-        routeCandidate?.capability, routeCandidate?.capabilitySource,
-      );
+      const ownCost = stock.apply(engineCost, 'saw');
+      // What this machine does not make itself: the setups its axes cannot take, or the operations the catalog gives it none of (with
+      // the threads, when it has no Tapping). Made on another machine where one that makes the whole part is priced.
+      const awayOps = split ? split.away : makeable?.operations ? (baseInput.featureOps ?? []).filter((o) => !makeable.operations!.includes(o)) : [];
+      const transfer = awayOps.length > 0
+        ? madeElsewhere({ ops: awayOps, threads: split || !makeable || makeable.threads.length > 0 ? [] : baseInput.threads, setups: split ? split.awaySetups : allSetups }, mc)
+        : null;
+      const cost = transfer ? appendLines(ownCost, transfer.lines, afterOwnMachine(ownCost.processLines, mc)) : ownCost;
+      // With its work made elsewhere the route makes the whole part: the catalog's verdict on the machine alone no longer rules it out.
+      const compatibility = transfer && ruledOut ? null : verdict;
+      const envelope = envelopeOf(mc);
       const meetsClass = meetsRequiredMilledClass(mc, requiredClass);
       // The first warning is the reason shown on the route's row: for a machine the catalog rules out, each operation it lacks.
       const alsoLeftOut = makeable?.leftOut.length ? ` Also not costed, as the catalog gives it no such operation: ${makeable.leftOut.join(', ')}.` : '';
+      const elsewhere = transfer ? this.humanizeMachineClass(transfer.cls) : null;
       const capabilityWarnings = [
-        ...(ruledOut ? [`${catalogGapSummary(this.humanizeMachineClass(mc), BomItemCostingService.catalogFeatures(fg), ruledOut.incompatibilities)}${alsoLeftOut}`] : []),
+        ...(ruledOut ? [elsewhere
+          ? `${catalogGapSummary(this.humanizeMachineClass(mc), BomItemCostingService.catalogFeatures(fg), ruledOut.incompatibilities)} That work is made on the ${elsewhere}, as its own operation with its own setup.`
+          : `${catalogGapSummary(this.humanizeMachineClass(mc), BomItemCostingService.catalogFeatures(fg), ruledOut.incompatibilities)}${alsoLeftOut}`] : []),
         ...envelope.machineCapabilityWarnings,
       ];
       if (!meetsClass && requiredClass) {
-        capabilityWarnings.push(
-          `Features need a ${requiredClass.replace(/_/g, ' ')} or higher: ${axisRequirement.reason}`,
-        );
+        capabilityWarnings.push(split && elsewhere
+          ? `${split.awaySetups} setup${split.awaySetups === 1 ? '' : 's'} the ${this.humanizeMachineClass(mc)} cannot take ${split.awaySetups === 1 ? 'is' : 'are'} made on the ${elsewhere}, as its own operation with its own setup: ${axisRequirement.reason}`
+          : `Features need a ${requiredClass.replace(/_/g, ' ')} or higher: ${axisRequirement.reason}`);
       }
       if (!requiredClass) capabilityWarnings.push(axisRequirement.reason);
       // A class with no machine rate on file is priced at 0 per hour: never a route the part can be quoted on (hasMachineRate).
       if (!hasMachineRate(routeRate)) capabilityWarnings.push(`HR Rates has no ${this.humanizeMachineClass(mc)} machine with a rate for ${location}.`);
-      const overallCapable = envelope.overallCapable && meetsClass && hasMachineRate(routeRate) && !ruledOut;
+      // A route whose machine leaves work to another is capable as that pair: the work its machine cannot make is in its lines, costed.
+      const overallCapable = envelope.overallCapable && hasMachineRate(routeRate) && (transfer !== null || (meetsClass && !ruledOut));
       // Judged on the same facts as the Cost tab's candidate on this machine (machiningRouteStanding).
       const standing = machiningRouteStanding(mc, cost, overallCapable, compatibility);
       // What a ruled-out machine leaves unmade is a gap of its route, one per operation it lacks: the route is never read as fully
       // costed, and with no capable route Apply still takes one that prices the whole part before it (selectAppliableRoute).
-      const unmadeGaps = [
+      const unmadeGaps = transfer ? [] : [
         ...(ruledOut?.incompatibilities ?? []).map((i) => `${i.count} x ${i.featureType} not costed: ${i.reason}`),
         ...(makeable?.leftOut ?? []).map((what) => `${what} not costed: ${this.humanizeMachineClass(mc)} has no such operation in the machining catalog`),
       ].map((reason) => ({ process: this.humanizeMachineClass(mc), machineClass: mc, reason }));
-      const routeSetups = cost.setupCount ?? 1;
+      const routeSetups = (ownCost.setupCount ?? 1) + (transfer ? (split ? split.awaySetups : allSetups ?? 1) : 0);
       return {
         routeId: mc as unknown as RouteId,
         routeLabel: this.humanizeMachineClass(mc),
         processFamily: 'cutting',
         toolingVolumeNote: null,
-        autoRoutable: !ruledOut, // a machine the catalog rules out is the engineer's choice only
+        autoRoutable: !ruledOut && !transfer, // a machine the catalog rules out, or one that leaves work to another, is the engineer's choice only
         processLines: cost.processLines,
         materialCost: cost.materialCost,
         abrasiveCost: 0,
