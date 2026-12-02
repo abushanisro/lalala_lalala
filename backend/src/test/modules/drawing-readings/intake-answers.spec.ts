@@ -59,7 +59,7 @@ describe('IntakeAnswersService', () => {
   it('sends the drawing before the question, and gives back the answer and the file it was about', async () => {
     const { answers, open, create, close } = service();
     const result = await answers.ask('  What is this part?  ', [{ buffer: PNG, originalname: 'bracket.png' }], caller);
-    expect(result).toEqual({ answer: 'It is a machined bracket.', model: INTAKE_ANSWER_MODEL, fileName: 'bracket.png', lookups: [] });
+    expect(result).toEqual({ answer: 'It is a machined bracket.', model: INTAKE_ANSWER_MODEL, fileName: 'bracket.png', lookups: [], notRead: [] });
     expect(open).toHaveBeenCalledWith(caller, 'drawing_question');
     const [params] = sent(create);
     expect(params.model).toBe('claude-sonnet-5-5');

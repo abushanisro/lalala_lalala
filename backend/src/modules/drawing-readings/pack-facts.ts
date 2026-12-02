@@ -16,13 +16,19 @@ import type Anthropic from '@anthropic-ai/sdk';
 export interface AttachedFile { buffer: Buffer; originalname: string }
 
 /** What a question is given about its attachments: a text card (what is in them) and the drawings themselves for the model to look at. */
-export interface PackFacts { card: string; drawings: Anthropic.ContentBlockParam[] }
+export interface PackFacts {
+  card: string;
+  drawings: Anthropic.ContentBlockParam[];
+  /** What could not be read or measured, one short line each, for the person to see beside the answer. */
+  notRead: string[];
+}
 
 /** How many drawings the model is shown, and how many STEP files the engine measures, for one question. The rest are listed by name. */
 export const MAX_DRAWINGS_SHOWN = 8;
 export const MAX_STEP_MEASURED = 60;
 
 const STEP = /\.(step|stp)$/i;
+const PARASOLID = /\.x_[tb]$/i;
 const READ_SUFFIXES = ['.step', '.stp', '.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'];
 const LIMITS: ArchiveLimits = { maxEntries: 10_000, maxEntryBytes: MAX_CAD_FILE_BYTES, maxTotalBytes: RESOURCE_LIMITS.archiveMaxExpandedBytes, readSuffixes: READ_SUFFIXES, oversized: 'leave' };
 
@@ -34,44 +40,54 @@ export class PackReader {
 
   async read(files: readonly AttachedFile[]): Promise<PackFacts> {
     const lines: string[] = [];
+    const notRead: string[] = [];
+    const miss = (line: string): void => { notRead.push(line); lines.push(`Not read: ${line}`); };
     const entries: Entry[] = [];
     for (const file of files) {
       if (!isZipName(file.originalname)) { entries.push({ path: file.originalname, bytes: file.buffer }); continue; }
       const archive = await expandArchiveInWorker(file.originalname, file.buffer, LIMITS);
-      if (!archive.ok) { lines.push(`${file.originalname}: could not be opened (${archive.message}).`); continue; }
+      if (!archive.ok) { miss(`${file.originalname} could not be opened (${archive.message})`); continue; }
       entries.push(...archive.entries.map(e => ({ path: e.path, bytes: e.bytes })));
-      for (const skipped of archive.skipped) lines.push(`Not read: ${skipped.path} (${skipped.reason}).`);
-      for (const unread of archive.unread) lines.push(`Not read: ${unread.path} (${unread.why === 'size' ? 'larger than one file may be' : 'not a drawing or STEP file'}).`);
+      for (const skipped of archive.skipped) miss(`${skipped.path} (${skipped.reason})`);
+      for (const unread of archive.unread) miss(`${unread.path} (${unread.why === 'size' ? 'too large' : 'not a drawing or STEP file'})`);
     }
 
     const steps = entries.filter(e => STEP.test(e.path));
     const drawings = entries.filter(e => !STEP.test(e.path) && drawingFileKind(e.bytes) !== null);
     const other = entries.filter(e => !steps.includes(e) && !drawings.includes(e));
     lines.unshift(`Attached: ${entries.length} file${entries.length === 1 ? '' : 's'} (${steps.length} STEP, ${drawings.length} drawing or picture).`);
-    for (const e of other) lines.push(`Not read: ${e.path}.`);
+    for (const e of other) miss(`${e.path} (${PARASOLID.test(e.path) ? 'Parasolid: export it as STEP' : 'not a drawing or STEP file'})`);
 
-    if (steps.length > 0) lines.push(...await this.geometry(steps.slice(0, MAX_STEP_MEASURED)), ...(steps.length > MAX_STEP_MEASURED ? [`Only the first ${MAX_STEP_MEASURED} STEP files were measured.`] : []));
+    if (steps.length > 0) {
+      const measured = await this.geometry(steps.slice(0, MAX_STEP_MEASURED));
+      lines.push(...measured.lines);
+      if (measured.failed) miss(measured.failed);
+      if (steps.length > MAX_STEP_MEASURED) miss(`${steps.length - MAX_STEP_MEASURED} STEP files past the first ${MAX_STEP_MEASURED} were not measured`);
+    }
 
     const shown: Anthropic.ContentBlockParam[] = [];
     for (const d of drawings.slice(0, MAX_DRAWINGS_SHOWN)) {
       try { shown.push({ type: 'text', text: `Drawing: ${d.path}` }, drawingBlock(d.bytes)); }
-      catch { lines.push(`Not shown: ${d.path} (not a drawing the model can take).`); }
+      catch { miss(`${d.path} (not a drawing the model can take)`); }
     }
-    if (drawings.length > MAX_DRAWINGS_SHOWN) lines.push(`Only the first ${MAX_DRAWINGS_SHOWN} of ${drawings.length} drawings are shown: ${drawings.slice(MAX_DRAWINGS_SHOWN).map(d => d.path).join(', ')}.`);
-    return { card: lines.join('\n'), drawings: shown };
+    if (drawings.length > MAX_DRAWINGS_SHOWN) miss(`${drawings.length - MAX_DRAWINGS_SHOWN} drawings past the first ${MAX_DRAWINGS_SHOWN} were not shown: ${drawings.slice(MAX_DRAWINGS_SHOWN).map(d => d.path).join(', ')}`);
+    return { card: lines.join('\n'), drawings: shown, notRead };
   }
 
-  private async geometry(steps: Entry[]): Promise<string[]> {
+  private async geometry(steps: Entry[]): Promise<{ lines: string[]; failed?: string }> {
     let report: AssemblyReport;
     try { report = await this.measure(steps); }
-    catch (error) { return [`The STEP files could not be measured (${error instanceof Error ? error.message : 'the CAD engine did not answer'}). Their names: ${steps.map(s => s.path).join(', ')}.`]; }
+    catch (error) {
+      const why = error instanceof Error ? error.message : 'the CAD engine did not answer';
+      return { lines: [`Their names: ${steps.map(s => s.path).join(', ')}.`], failed: `the STEP files could not be measured (${why})` };
+    }
     const out = [`Measured parts (mm, mm², mm³; engine status ${report.status}):`];
     for (const p of report.parts) {
       const box = p.bounding_box ? `${p.bounding_box.length.toFixed(1)} x ${p.bounding_box.width.toFixed(1)} x ${p.bounding_box.height.toFixed(1)}` : 'size unknown';
       out.push(`- ${p.name} (${p.file}) qty ${p.quantity_total}, box ${box}, volume ${p.volume_mm3 === null ? 'unknown' : p.volume_mm3.toFixed(0)}, surface ${p.surface_area_mm2 === null ? 'unknown' : p.surface_area_mm2.toFixed(0)}`);
     }
     for (const problem of report.problems) out.push(`Problem: ${problem.part}: ${problem.code}.`);
-    return out;
+    return { lines: out };
   }
 }
 

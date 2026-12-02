@@ -19,7 +19,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 export const INTAKE_ANSWER_MODEL = 'claude-sonnet-5-5';
 
 /** `lookups`: what was looked up in the Master Data to answer, one line each, in the order it was looked up. */
-export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[] }
+export interface IntakeAnswer { answer: string; model: string; fileName: string | null; lookups: string[]; notRead: string[] }
 
 /** How many times the model may go back for more lookups before it must answer: a question needs one or two, a comparison a few. */
 export const MAX_LOOKUP_ROUNDS = 6;
@@ -82,7 +82,7 @@ export class IntakeAnswersService {
         if (message.stop_reason !== 'tool_use') {
           const answer = answerFrom(message.content);
           if (answer === null) throw new BadGatewayException('The AI service did not return an answer. Ask again, or ask a narrower question.');
-          return { answer, model: INTAKE_ANSWER_MODEL, fileName: files.length === 0 ? null : files.length === 1 ? files[0]!.originalname : `${files.length} files`, lookups };
+          return { answer, model: INTAKE_ANSWER_MODEL, fileName: files.length === 0 ? null : files.length === 1 ? files[0]!.originalname : `${files.length} files`, lookups, notRead: pack?.notRead ?? [] };
         }
         // Thinking blocks must go back unchanged, so the whole content is appended; every lookup asked for is answered.
         messages.push({ role: 'assistant', content: message.content });
