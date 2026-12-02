@@ -1,0 +1,27 @@
+{
+	# No automatic certificates: the customer supplies the certificate (internal CA or public).
+	auto_https disable_redirects
+}
+
+http://{$SITE_ADDRESS} {
+	redir https://{$SITE_ADDRESS}{uri} permanent
+}
+
+https://{$SITE_ADDRESS} {
+	tls /certs/fullchain.pem /certs/privkey.pem
+
+	encode zstd gzip
+
+	# Uploads follow MAX_UPLOAD_MB (default 50); a little headroom for the form envelope.
+	request_body {
+		max_size 60MB
+	}
+
+	# The app reads the caller's address from CF-Connecting-IP (lib/server/bff/forward.ts). Behind this proxy there is no Cloudflare,
+	# so it is set here from the real connection and always overwrites whatever the client sent.
+	reverse_proxy frontend:3000 {
+		header_up CF-Connecting-IP {remote_host}
+		header_up -X-Forwarded-For
+		header_up -X-Real-IP
+	}
+}
