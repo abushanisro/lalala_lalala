@@ -1,5 +1,4 @@
 interface User { id: string; email: string; [key: string]: any; }
-import { BelongsToModule } from '../../common/modules/optional-module';
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, Inject, forwardRef, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { CalculatorsServiceV2 } from './calculators.service';
@@ -23,7 +22,6 @@ import { OrgRole } from '../../common/authz/authz-policy';
 @ApiTags('Calculators')
 @ApiBearerAuth()
 @OrgRole('member')
-@BelongsToModule('calculators')
 @Controller({ path: 'calculators', version: '1' })
 export class CalculatorsController {
   constructor(
