@@ -4,6 +4,10 @@
 #     --env-file env/onprem.env up -d --build
 #
 # The proxy is the only container that publishes ports (80 redirects, 443 serves). Everything else stays on the private networks.
+# It serves two host names with one certificate: the app (SITE_ADDRESS) and the file store (FILES_ADDRESS). Browsers fetch models and
+# drawings from the file store by signed URL, and the backend and the frontend reach it by that same name through the proxy, so a
+# signed URL means the same thing to all three. Set S3_ENDPOINT=https://<FILES_ADDRESS>, S3_FORCE_PATH_STYLE=true and
+# TRUSTED_STORAGE_HOSTS=<FILES_ADDRESS> in the env file.
 # Runbook: docs/runbooks/onprem-install.md.
 
 services:
@@ -17,7 +21,7 @@ services:
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
-    image: caddy:2.10.2-alpine
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
     ports:
       - "80:80"
       - "443:443"
@@ -27,6 +31,7 @@ services:
       - ${TLS_CERT_DIR:?set TLS_CERT_DIR (the folder holding fullchain.pem and privkey.pem) in the env file}:/certs:ro
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS (the host name people open, e.g. emithran.example.com) in the env file}
+      FILES_ADDRESS: ${FILES_ADDRESS:?set FILES_ADDRESS (the host name of the file store, e.g. files.example.com) in the env file}
     tmpfs:
       - /data
       - /config
@@ -35,9 +40,15 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-    networks: [edge]
+    networks:
+      # The backend and the frontend resolve the file store's name to this proxy, as a browser on the customer's network does.
+      edge:
+        aliases: ["${FILES_ADDRESS}"]
+      files: {}
     depends_on:
       frontend:
+        condition: service_healthy
+      storage:
         condition: service_healthy
     logging:
       driver: json-file
@@ -47,3 +58,28 @@ services:
     deploy:
       resources:
         limits: { cpus: '0.5', memory: 128M, pids: 128 }
+
+  # The file store joins the proxy's private network; it still publishes nothing.
+  storage:
+    networks: [files]
+
+  # Both fetch stored files over HTTPS by the file store's name, so both must trust the authority that issued the certificate
+  # (the customer's own CA, as a rule): ca.pem beside the certificate. With a public certificate, put its chain there.
+  backend:
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/secrets/tls_ca
+    secrets: [tls_ca]
+
+  frontend:
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/secrets/tls_ca
+    secrets: [tls_ca]
+
+secrets:
+  tls_ca:
+    file: ${TLS_CERT_DIR:?set TLS_CERT_DIR (the folder holding fullchain.pem, privkey.pem and ca.pem) in the env file}/ca.pem
+
+networks:
+  # The proxy and the file store only. No route out.
+  files:
+    internal: true

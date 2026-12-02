@@ -7,6 +7,10 @@ http://{$SITE_ADDRESS} {
 	redir https://{$SITE_ADDRESS}{uri} permanent
 }
 
+http://{$FILES_ADDRESS} {
+	redir https://{$FILES_ADDRESS}{uri} permanent
+}
+
 https://{$SITE_ADDRESS} {
 	tls /certs/fullchain.pem /certs/privkey.pem
 
@@ -23,5 +27,38 @@ https://{$SITE_ADDRESS} {
 		header_up CF-Connecting-IP {remote_host}
 		header_up -X-Forwarded-For
 		header_up -X-Real-IP
+	}
+}
+
+# The file store (models, drawings, previews), under a host name of its own. Browsers fetch files from it by signed URL, and the
+# backend and the frontend reach it by this same name (through this proxy), so a signed URL means the same thing to all three.
+# It is a separate origin from the app on purpose: a stored file opened by its URL can never run as the app.
+https://{$FILES_ADDRESS} {
+	tls /certs/fullchain.pem /certs/privkey.pem
+
+	# The app's pages read files from here (the 3D viewer, drawings): only the app's own origin may.
+	header Access-Control-Allow-Origin https://{$SITE_ADDRESS}
+	header Vary Origin
+	@preflight method OPTIONS
+	handle @preflight {
+		header Access-Control-Allow-Methods "GET, HEAD"
+		header Access-Control-Allow-Headers "*"
+		header Access-Control-Max-Age 600
+		respond 204
+	}
+
+	# Uploads arrive from the backend (MAX_UPLOAD_MB, default 50), never from a browser.
+	request_body {
+		max_size 60MB
+	}
+
+	# The Host header is passed as it came: a signed URL is signed over it. The store's own cross-origin headers are dropped, so the
+	# one set above is the only one a browser sees (two values for it and the browser refuses the response).
+	reverse_proxy storage:8333 {
+		header_down -Access-Control-Allow-Origin
+		header_down -Access-Control-Allow-Methods
+		header_down -Access-Control-Allow-Headers
+		header_down -Access-Control-Allow-Credentials
+		header_down -Access-Control-Expose-Headers
 	}
 }

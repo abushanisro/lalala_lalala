@@ -1,13 +1,15 @@
 # Install on a customer's own server
 
-For a customer who uses only part of eMithran (for example Bharat Forge: New, Dashboard, Projects, BOM, Master Data for Machining and
-Forging). The stack is production's (`docker-compose.prod.yml` + `docker-compose.data.yml`) with `docker-compose.onprem.yml` on top:
-no Cloudflare tunnel, one TLS reverse proxy (Caddy) in front of the app.
+For a customer who uses only part of eMithran (for example: New, Dashboard, Projects, BOM, and Master Data for two process families). The stack is production's (`docker-compose.prod.yml` + `docker-compose.data.yml`) with `docker-compose.onprem.yml` on top:
+no Cloudflare tunnel, one TLS reverse proxy (Caddy) in front of the app and of the file store.
 
 ## What the customer provides
 - A Linux server: 4 CPU, 12 GB RAM, 100 GB disk, Docker with Compose v2. Inbound 443 (and 80, which only redirects) from their network.
 - Outbound HTTPS to Auth0 (sign-in) and nothing else the app needs at run time. Anthropic is only for AI features: leave `ANTHROPIC_API_KEY` blank to keep them off.
-- A host name (`SITE_ADDRESS`) and its certificate: `fullchain.pem` and `privkey.pem` in one folder (`TLS_CERT_DIR`), from their own CA or a public one.
+- Two host names: the app (`SITE_ADDRESS`) and the file store (`FILES_ADDRESS`, where browsers fetch models and drawings from).
+  One certificate naming both, in one folder (`TLS_CERT_DIR`): `fullchain.pem`, `privkey.pem`, and `ca.pem` (the authority that issued it;
+  the backend and the frontend fetch files over HTTPS too and must trust it). From their own CA or a public one. Workstations must
+  trust that authority for both names, or the 3D viewer cannot load a model.
 
 ## Install
 1. `git clone` the release tag (never a branch) and `cp env/prd.env.example env/onprem.env`, then append `env/onprem.env.example` and fill every `REPLACE_ME`.
@@ -33,6 +35,8 @@ step 4 with `--build`.
 - Create a project and a BOM, cost a machined part and a forged part.
 - Sign in from a second browser with email and password.
 - `curl -I http://<SITE_ADDRESS>` redirects to https; `nmap` from outside shows only 80 and 443.
+- Open a part with a 3D model: the model shows. In the browser's network tab the file comes from `https://<FILES_ADDRESS>/...` with status 200.
+- `curl -I https://<FILES_ADDRESS>/` answers 403 (the store refuses a request that is not signed), not a certificate error.
 
 ## Run it
 - **Rate limits:** the app's own limits apply (100 requests a minute per caller and route, 3000 per organization, 20 AI calls a minute). The proxy adds no limit of its own; Auth0 throttles repeated wrong passwords itself.
