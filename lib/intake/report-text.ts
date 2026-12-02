@@ -1,6 +1,10 @@
 import type { AskReport } from "@/lib/api/drawing-readings";
 
-const cell = (value: string): string => value.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+/**
+ * A value as one cell of a Markdown table. The backslash is escaped first, then the pipe: a value that already holds a backslash
+ * before a pipe (a\|b) would otherwise come out as an escaped backslash and a bare pipe, which ends the cell and shifts the row.
+ */
+const cell = (value: string): string => value.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
 
 /** The report as Markdown, for Copy and Download: headings, paragraphs, tables, and the pages its figures come from. */
 export function reportToMarkdown(report: AskReport): string {

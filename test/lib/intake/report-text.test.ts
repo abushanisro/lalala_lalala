@@ -17,6 +17,16 @@ describe('report text', () => {
     ].join('\n'))
   })
 
+  it('keeps a table cell one cell whatever it holds: a backslash is escaped before a pipe, and a line break is a space', () => {
+    const table = (value: string) => reportToMarkdown({ title: 'T', sections: [{ heading: '', paragraphs: [], table: { columns: ['A', 'B'], rows: [[value, 'x']] } }], sources: [] }).split('\n').at(-2)
+    expect(table('a\\|b')).toBe('| a\\\\\\|b | x |')                                 // the backslash and the pipe each escaped
+    expect(table('C:\\parts\\')).toBe('| C:\\\\parts\\\\ | x |')                 // a trailing backslash does not escape the cell's own bar
+    expect(table('two\n  lines')).toBe('| two lines | x |')
+    // Read back as Markdown does (a backslash escapes the character after it), every row has the same bars that divide cells.
+    const dividers = (line: string | undefined) => (line ?? '').replace(/\\./g, '').split('|').length - 1
+    for (const value of ['a\\|b', '\\', '|', '\\\\|', 'plain']) expect(dividers(table(value))).toBe(3)
+  })
+
   it('names the download from the title, safely', () => {
     expect(reportFileName(report)).toBe('tooling-fixtures-flange-1.md')
     expect(reportFileName({ ...report, title: '../../etc/passwd!!' })).toBe('etc-passwd.md')
