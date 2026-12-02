@@ -8,6 +8,7 @@ import { useAuthEnabled } from "./useAuthEnabled";
 
 const KEY = ["ai-usage"] as const;
 const ACCOUNT_KEY = ["ai-account"] as const;
+const PROJECT_KEY = ["ai-usage-project"] as const;
 /** Anthropic's reports change a few times an hour at most, and the server keeps one reading for five minutes. */
 const ACCOUNT_POLL_MS = 5 * 60_000;
 /** Other members spend AI too, and so do other tabs: the figures are read again this often while the page is in view. */
@@ -42,3 +43,21 @@ export function useAiAccount() {
   });
 }
 
+
+/**
+ * What a project has cost in AI, in all and for each of its BOMs. Read again when anything in this window spends AI (the chat beside
+ * a part, Copilot) and when the window comes back into view; not on a timer, because a project's spend moves only when it is worked on.
+ */
+export function useProjectAiSpend(projectId: string | undefined) {
+  const queryClient = useQueryClient();
+  useEffect(() => onAiUsage(() => { void queryClient.invalidateQueries({ queryKey: PROJECT_KEY }); }), [queryClient]);
+  const signedIn = useAuthEnabled();
+  return useQuery({
+    queryKey: [...PROJECT_KEY, projectId],
+    queryFn: () => aiUsageApi.project(projectId ?? ""),
+    enabled: signedIn && Boolean(projectId),
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+}

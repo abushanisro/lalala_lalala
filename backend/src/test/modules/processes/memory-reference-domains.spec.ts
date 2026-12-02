@@ -6,7 +6,8 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { MEMORY_DOMAINS, REFERENCE_DOMAINS, REFERENCE_GROUP_DOMAIN } from '../../../modules/processes/reference-domains';
+import { MEMORY_DOMAINS, REFERENCE_DOMAINS, REFERENCE_GROUP_DOMAIN, RESEARCHED_DOMAINS } from '../../../modules/processes/reference-domains';
+import { VACUUM_CASTING_DOMAIN, VACUUM_CASTING_SOURCE_VERSION } from '../../../modules/bom-items/costing/plastic-molding/vacuum-casting/vacuum-casting-reference';
 import { SECONDARY_SOURCE_VERSION } from '../../../modules/bom-items/costing/secondary/secondary-process-engine';
 import { SURFACE_TREATMENT_SOURCE_VERSION } from '../../../modules/bom-items/costing/surface/surface-treatment-source';
 
@@ -28,8 +29,15 @@ describe('memory reference domains', () => {
     expect(MEMORY_DOMAINS.find((d) => d.key === 'surface_treatment')?.sourceVersion).toBe(SURFACE_TREATMENT_SOURCE_VERSION);
   });
 
-  it('Machining excludes every memory-folder version, so their variables never leak into it', () => {
-    expect([...(REFERENCE_DOMAINS['machining']!.excludeVersions ?? [])].sort()).toEqual(MEMORY_DOMAINS.map((d) => d.sourceVersion).sort());
+  it('Machining excludes every memory-folder version and every researched one, so their variables never leak into it', () => {
+    expect([...(REFERENCE_DOMAINS['machining']!.excludeVersions ?? [])].sort()).toEqual([...MEMORY_DOMAINS, ...RESEARCHED_DOMAINS].map((d) => d.sourceVersion).sort());
+  });
+
+  it('vacuum casting, which is no memory folder, is a domain of its own under the version its engine reads', () => {
+    expect(RESEARCHED_DOMAINS).toEqual([{ key: VACUUM_CASTING_DOMAIN, label: 'Vacuum Casting', sourceVersion: VACUUM_CASTING_SOURCE_VERSION }]);
+    expect(REFERENCE_DOMAINS[VACUUM_CASTING_DOMAIN]).toEqual({ label: 'Vacuum Casting', table: 'machining_reference_data', versions: [VACUUM_CASTING_SOURCE_VERSION], excludeVersions: null });
+    expect(VACUUM_CASTING_SOURCE_VERSION.length).toBeLessThanOrEqual(20);
+    expect(MEMORY_DOMAINS.map((d) => d.sourceVersion)).not.toContain(VACUUM_CASTING_SOURCE_VERSION);
   });
 
   it('each process group opens its own folder lookups', () => {

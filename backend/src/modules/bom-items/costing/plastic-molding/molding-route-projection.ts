@@ -1,16 +1,18 @@
-// A molding route applied for a part (Injection tiers, Structural Foam, Compression, Reaction Injection) becomes the part's cost summary: the summary adopts the route's own
-// priced lines, material and totals, so the Cost tab, the saved rows and the route comparison state one price. The injection tiers are what the summary computes itself
-// (its press is the selected one); the other three processes are priced by their own engines in the route comparison, and this takes what that priced. Pure.
+// A molding route applied for a part (Injection tiers, Structural Foam, Compression, Reaction Injection, Vacuum Casting) becomes the part's cost summary: the summary adopts
+// the route's own priced lines, material and totals, so the Cost tab, the saved rows and the route comparison state one price. The injection tiers are what the summary
+// computes itself (its press is the selected one); the other processes are priced by their own engines in the route comparison, and this takes what that priced. Pure.
+import { VACUUM_CASTING_ROUTE_ID } from './vacuum-casting/vacuum-casting-route';
+
 import type { CostSummaryDto, ToolingCostDto } from '../../dto/cost-breakdown.dto';
 import type { RouteResultDto } from '../../dto/route-comparison.dto';
 
 /** The route ids whose process the injection summary does not price: each has its own engine in the route comparison. */
-export const OTHER_MOLDING_ROUTE_IDS = ['im-structural-foam-molding', 'im-compression-molding', 'im-reaction-injection-molding'] as const;
+export const OTHER_MOLDING_ROUTE_IDS = ['im-structural-foam-molding', 'im-compression-molding', 'im-reaction-injection-molding', VACUUM_CASTING_ROUTE_ID] as const;
 export type OtherMoldingRouteId = (typeof OTHER_MOLDING_ROUTE_IDS)[number];
 
 export const isOtherMoldingRouteId = (id: string | null | undefined): id is OtherMoldingRouteId => !!id && (OTHER_MOLDING_ROUTE_IDS as readonly string[]).includes(id);
 
-/** The route id the active process records were written from (`auto_fill_from_route:<id>`), when it is one of the three other molding processes. */
+/** The route id the active process records were written from (`auto_fill_from_route:<id>`), when it is one of the other molding processes. */
 export function appliedOtherMoldingRouteId(notes: ReadonlyArray<string | null | undefined>): OtherMoldingRouteId | null {
   for (const n of notes) {
     const m = /^auto_fill_from_route:(.+)$/.exec(n ?? '');
@@ -46,6 +48,11 @@ export function projectMoldingRoute<T extends CostSummaryDto>(summary: T, route:
   delete (out as { driverImpacts?: unknown }).driverImpacts;
   if (route.tooling) out.tooling = route.tooling;
   else delete out.tooling;
+  // A vacuum casting's own breakdown and tools (its master patterns and silicone moulds): what the Cost tab shows and Apply writes as tooling.
+  if (route.vacuumCasting) {
+    out.vacuumCasting = route.vacuumCasting;
+    out.vacuumCastingTooling = route.vacuumCasting.tooling;
+  }
   out.warnings.push(`Priced as ${route.routeLabel}, the applied route.`);
   const noTooling = NO_TOOLING_MODEL[routeId];
   if (noTooling) out.warnings.push(noTooling);

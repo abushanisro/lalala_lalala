@@ -115,6 +115,7 @@ RESET ROLE;
 
 DO $$
 BEGIN
-  ASSERT (SELECT count(*) = 4 AND bool_and(p.prosecdef AND p.proconfig::text LIKE '%search_path=public, pg_temp%') FROM pg_proc p
-           WHERE p.proname IN ('ai_usage_today', 'ai_usage_record', 'ai_usage_summary')), 'the four definer functions pin search_path';
+  -- ai_usage_record has three forms: 949's, this migration's with the feature, and 1175's with the call's price and what it was spent on.
+  ASSERT (SELECT count(*) = 5 AND bool_and(p.prosecdef AND p.proconfig::text LIKE '%search_path=public, pg_temp%') FROM pg_proc p
+           WHERE p.proname IN ('ai_usage_today', 'ai_usage_record', 'ai_usage_summary')), 'the five definer functions pin search_path';
 END $$;

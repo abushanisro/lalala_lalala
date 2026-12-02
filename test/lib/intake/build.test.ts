@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
-import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, type BuildDeps } from "@/lib/intake/build";
+import { answerQuestion, askQuestion, createPlanned, sayOnce, startBuild, stopBuild, type BuildDeps } from "@/lib/intake/build";
 import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft } from "@/lib/intake/draft";
 import type { IntakePlan } from "@/lib/intake/plan";
@@ -394,6 +394,24 @@ describe("a build as a conversation", () => {
     expect(begin).not.toHaveBeenCalled();                // a part with its CAD file is created after the questions, with the rest
     expect(kinds()).not.toContain("model");
     expect(intakeDraft.get().build).not.toHaveProperty("made");
+  });
+});
+
+describe("a line that several steps of a build can each find out", () => {
+  const RULED_OUT = "Die Casting makes non-ferrous metal parts; Polycarbonate is plastic or rubber. No grade is suggested: choose a process that makes plastic or rubber parts, or say that the material has changed.";
+  const said = (text: string) => thread().filter(e => e.kind === "say" && e.text === text).length;
+
+  it("is said once, however many of them say it, and again after the person has written", () => {
+    intakeDraft.setThread([{ kind: "user", id: 1, text: "two covers", files: [] }]);
+    sayOnce(RULED_OUT);
+    sayOnce(RULED_OUT);                                   // the pick of the process found it, then the pick of the material
+    sayOnce("Another thing.");
+    sayOnce(RULED_OUT);
+    expect(said(RULED_OUT)).toBe(1);
+    expect(said("Another thing.")).toBe(1);
+    intakeDraft.setThread(current => [...current, { kind: "user", id: 2, text: "make it a die casting", files: [] }]);
+    sayOnce(RULED_OUT);                                   // a new message: what it leads to is said in answer to it
+    expect(said(RULED_OUT)).toBe(2);
   });
 });
 

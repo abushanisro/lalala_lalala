@@ -1,4 +1,5 @@
 interface User { id: string; email: string; [key: string]: any; }
+import { BelongsToModule } from '../../common/modules/optional-module';
 import { Throttle } from '@nestjs/throttler';
 import {
   Controller,
@@ -42,6 +43,7 @@ import { OrgRole } from '../../common/authz/authz-policy';
 @ApiTags('Vendors')
 @ApiBearerAuth()
 @OrgRole('member')
+@BelongsToModule('vendors')
 @Controller({ path: 'vendors', version: '1' })
 export class VendorsController {
   constructor(private readonly vendorsService: VendorsService, private readonly audit: AuditService) {}

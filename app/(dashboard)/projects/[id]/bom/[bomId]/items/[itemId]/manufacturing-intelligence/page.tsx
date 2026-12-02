@@ -15,6 +15,7 @@ import { CycleCalculator } from '@/components/costing/CycleCalculator';
 import { ForgingSection } from '@/components/costing/ForgingSection';
 import { HydroformingSection } from '@/components/costing/HydroformingSection';
 import { InsertMoldingCycle, InsertMoldingSection } from '@/components/costing/InsertMoldingSection';
+import { MachiningToolList } from '@/components/costing/MachiningToolList';
 import { MultiShotCycle, MultiShotSection } from '@/components/costing/MultiShotSection';
 import { MultiSpindleSection } from '@/components/costing/MultiSpindleSection';
 import { PartAssemblySection } from '@/components/costing/PartAssemblySection';
@@ -1414,6 +1415,8 @@ function CostSummaryTab({
                     <span className="text-xs tabular-nums text-foreground shrink-0">+{fmtL((setupPerPart + cyclePerPart) * (scrap / 100) * fromUsd)}</span>
                   </div>
                 )}
+                {/* The cutting tools a machining line uses: what its tool wear (in the consumables above) is made of. */}
+                <MachiningToolList tools={matchedEngineLine?.tools} money={(usd) => fmtL(usd * fromUsd, 4)} />
 
                 {/* Real clamp/shot tonnage math for this machine — same
                     formula and per-polymer-family clamp-factor table

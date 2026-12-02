@@ -1,4 +1,4 @@
-import type { ProcessLineCost, ResolvedCostingInputsDto, RouteResultSustainability, ToolingCostDto } from "./cost-breakdown.dto";
+import type { ProcessLineCost, ResolvedCostingInputsDto, RouteResultSustainability, ToolingCostDto, VacuumCastingBreakdown } from "./cost-breakdown.dto";
 import type { CapabilityReasonCode } from '../costing/shared/capability/machine-capability';
 import type { RouteDataGap } from '../costing/shared/core/engine-kernel';
 import type { FactMismatch } from '../costing/shared/physics/drawing-cad-consistency';
@@ -95,6 +95,11 @@ export interface RouteResultDto {
   abrasiveCost: number;
   totalProcessCost: number;
   totalCost: number | null;  // null when isFeasible === false — prevents sort/ML pollution
+  /**
+   * The cost a part with the route's tooling spread over the parts it is made for, in the currency of totalCost (RankableRoute). Set on the
+   * Plastic Molding routes whose tooling is priced: an injection tier and Structural Foam with their mold, when the part has a yearly quantity.
+   */
+  costPerPartWithTooling?: number | null;
   isFeasible: boolean;       // false when the machine cannot physically produce this part
   /**
    * False when this route's own process has no blank-generation operation in
@@ -144,6 +149,8 @@ export interface RouteResultDto {
   routeComplexityScore?: number;  // 0–100: holes + pockets + threads + setups + GD&T
   /** Real clamp-tonnage/shot-capacity sizing detail — set only on IM tonnage-tier routes. See RouteInjectionMoldingDetail. */
   injectionMolding?: RouteInjectionMoldingDetail;
+  /** Set on the vacuum casting route: the resin, the cavities, the moulds the quantity needs and the cost a part with the tooling. */
+  vacuumCasting?: VacuumCastingBreakdown;
   /**
    * Molding routes only: what THIS route's process can do with the part's recognised features: the feature types the reference lists for it, the features
    * it cannot make (process incompatibilities), and the types not assessed yet. Informational: it changes no cost, no cycle time, and not the route's feasibility.
@@ -172,6 +179,12 @@ export interface RouteComparisonDto {
    */
   recommendedRouteId: RouteId | null;
   /**
+   * What the recommendation weighed, for the families that can weigh tooling (Plastic Molding): 'with_tooling' when every route it chose from
+   * states its cost with tooling, 'piece_cost' when one states none and so material and process alone are compared; 'chosen' when the part's
+   * own route (Cost Guide moldingRoute) is recommended instead of the cheapest. Absent where tooling is never compared.
+   */
+  rankingBasis?: 'with_tooling' | 'piece_cost' | 'chosen';
+  /**
    * Set (to NO_COMPATIBLE_PROCESS_MESSAGE) when every route is incompatible: recommendedRouteId is then null and no route is chosen in its place.
    * Null/absent in every other case, including a null recommendation for another reason (missing data, no capable machine).
    */
@@ -184,7 +197,7 @@ export interface RouteComparisonDto {
   routes: RouteResultDto[];
   comparisonWarnings: string[];
   /** Molding only: why the material itself cannot be injection molded or lacks the reference data the engine reads; null when it is fine. Said once here, not per press. */
-  materialNote?: { kind: 'metal' | 'additive_feedstock' | 'not_molding_feedstock' | 'no_injection_data'; reason: string; missing: string[] } | null;
+  materialNote?: { kind: 'metal' | 'additive_feedstock' | 'casting_resin' | 'not_molding_feedstock' | 'no_injection_data'; reason: string; missing: string[] } | null;
   // Does the 2D drawing describe the same part as the 3D CAD model? Part-level,
   // same as CostSummaryDto's own field — see drawing-cad-consistency.ts.
   drawingCadConsistency?: FactMismatch[];

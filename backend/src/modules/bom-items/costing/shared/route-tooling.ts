@@ -41,7 +41,7 @@ function fromPerPart(
  * The tools of the summary's route: the injection mold (every mold the job wears out, one investment), the die casting die, the coreboxes of the
  * cores (die casting and sand casting), and the wax pattern die of an investment casting.
  */
-export function routeToolingItems(summary: Pick<CostSummaryDto, 'tooling' | 'family' | 'dieTooling' | 'coreboxTooling' | 'patternTooling' | 'forgingDies' | 'firstArticleInspection' | 'barTubeTooling' | 'rotoBlowTooling' | 'hydroformingTooling' | 'rollFormingTooling' | 'pcbTooling'>): RouteToolingItem[] {
+export function routeToolingItems(summary: Pick<CostSummaryDto, 'tooling' | 'family' | 'dieTooling' | 'coreboxTooling' | 'patternTooling' | 'forgingDies' | 'firstArticleInspection' | 'barTubeTooling' | 'rotoBlowTooling' | 'vacuumCastingTooling' | 'hydroformingTooling' | 'rollFormingTooling' | 'pcbTooling' | 'machiningTooling'>): RouteToolingItem[] {
   const items: RouteToolingItem[] = [];
   const die = summary.dieTooling;
   if (die?.ok) {
@@ -59,6 +59,10 @@ export function routeToolingItems(summary: Pick<CostSummaryDto, 'tooling' | 'fam
   if (dies) items.push(...fromPerPart('forging-dies', 'die', `Forging dies (${dies.sets} set${dies.sets === 1 ? '' : 's'})`, dies.detail, dies.costUsd, dies.perPartUsd));
   for (const t of summary.barTubeTooling ?? []) items.push(...fromPerPart(`bar-tube-${t.key}`, 'die', t.description, t.detail, t.costUsd, t.perPartUsd));
   for (const t of summary.rotoBlowTooling ?? []) items.push(...fromPerPart(`roto-blow-${t.key}`, 'mold', t.description, t.detail, t.costUsd, t.perPartUsd));
+  // A vacuum casting's master patterns and silicone moulds, each spread over the whole quantity the engine counted the moulds for.
+  for (const t of summary.vacuumCastingTooling ?? []) {
+    items.push(...fromPerPart(`vacuum-casting-${t.key}`, t.key === 'master-pattern' ? 'pattern' : 'mold', t.description, t.detail, t.costUsd, t.perPartUsd, t.amortizationParts));
+  }
   // A printed circuit board's stamping die, bed-of-nails fixture or flying-probe program.
   const PCB_TOOL_TYPE: Readonly<Record<string, string>> = {
     'stamp-die': 'die', 'bed-of-nails-fixture': 'fixture', 'flying-probe-program': 'test_program',
@@ -73,6 +77,10 @@ export function routeToolingItems(summary: Pick<CostSummaryDto, 'tooling' | 'fam
   // The mill's rolls and the press dies the roll forming job wears out (costUsd: that whole investment, over the parts the engine spread it).
   for (const t of summary.rollFormingTooling ?? []) {
     items.push(...fromPerPart(`roll-forming-${t.key}`, 'die', t.description, t.detail, t.costUsd, t.perPartUsd, t.amortizationParts));
+  }
+  // The workholding made for a machined part: its soft jaws and its mandrel (an item not costed has no investment, and is not written).
+  for (const t of summary.machiningTooling ?? []) {
+    items.push(...fromPerPart(`machining-${t.key}`, 'fixture', t.description, t.detail, t.costUsd, t.perPartUsd, t.amortizationParts));
   }
   const fai = summary.firstArticleInspection;
   if (fai) items.push(...fromPerPart('first-article-inspection', 'inspection', 'First article inspection (CMM)', fai.detail, fai.costUsd, fai.perPartUsd));

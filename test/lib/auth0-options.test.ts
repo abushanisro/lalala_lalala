@@ -1,6 +1,9 @@
 import { AuthorizationError, InvalidStateError, OAuth2Error } from '@auth0/nextjs-auth0/errors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { SessionIdleController } from '@/lib/auth/session-idle/controller';
+import { memoryIdleStorage, type IdleStorage } from '@/lib/auth/session-idle/shared-state';
+
 import type * as Auth0Server from '@auth0/nextjs-auth0/server';
 import type { Auth0ClientOptions, SessionData } from '@auth0/nextjs-auth0/types';
 
@@ -43,9 +46,9 @@ describe('Auth0 client options', () => {
     expect((await options()).session?.absoluteDuration).toBe(8 * 60 * 60);
   });
 
-  // The session cookie carries only what the app reads: the person's name and picture (auth0-auth-provider) and the session id the idle
+  // The session cookie carries only what the app reads: the person's name and picture (auth0-auth-provider) and the sign-in's id the idle
   // timer keys on (session-source), plus sub, the identity. Email and role come from the backend (/me), so the rest is weight in every request.
-  it("keeps only the profile fields the app reads, with the session's own id instead of the token's sid", async () => {
+  it("keeps only the profile fields the app reads, with the sign-in's own id instead of the token's sid", async () => {
     const { beforeSessionSaved } = await options();
     if (!beforeSessionSaved) throw new Error('beforeSessionSaved is not set');
     const session: SessionData = {
@@ -57,7 +60,7 @@ describe('Auth0 client options', () => {
       internal: { sid: 'sid-1', createdAt: 0 },
     };
     const saved = await beforeSessionSaved(session, null);
-    expect(saved.user).toEqual({ sub: 'auth0|1', name: 'A', picture: 'https://example.com/a.png', sid: 'sid-1' });
+    expect(saved.user).toEqual({ sub: 'auth0|1', name: 'A', picture: 'https://example.com/a.png', sid: 'sid-1.0' });
     expect(saved.tokenSet).toBe(session.tokenSet);
   });
 
@@ -65,7 +68,55 @@ describe('Auth0 client options', () => {
     const { beforeSessionSaved } = await options();
     if (!beforeSessionSaved) throw new Error('beforeSessionSaved is not set');
     const saved = await beforeSessionSaved({ user: { sub: 'auth0|1' }, tokenSet: { accessToken: 'at', expiresAt: 0 }, internal: { sid: 's', createdAt: 0 } }, null);
-    expect(saved.user).toEqual({ sub: 'auth0|1', sid: 's' });
+    expect(saved.user).toEqual({ sub: 'auth0|1', sid: 's.0' });
+  });
+});
+
+// Auth0 keeps its session id (sid) for as long as its own cookies live in a browser: across sign-ins, days, even people. The server
+// restarts its idle clock at every sign-in (POST /auth/sign-ins); the browser's timer keeps its state under the id from the profile.
+describe('the id the idle timer keys on', () => {
+  const HOUR = 3600;
+  const MONDAY_9AM = Date.parse('2026-11-30T09:00:00Z') / 1000;
+
+  /** The id the browser is told after a sign-in made at `createdAt`, in a browser whose Auth0 session id stays `auth0Sid`. */
+  async function signInId(createdAt: number, auth0Sid = 'kept-by-auth0'): Promise<string> {
+    const { beforeSessionSaved } = await options();
+    if (!beforeSessionSaved) throw new Error('beforeSessionSaved is not set');
+    const saved = await beforeSessionSaved({ user: { sub: 'auth0|1' }, tokenSet: { accessToken: 'at', expiresAt: 0 }, internal: { sid: auth0Sid, createdAt } }, null);
+    return saved.user.sid as string;
+  }
+
+  function tab(sessionId: string, storage: IdleStorage, nowSeconds: number) {
+    const onExpire = vi.fn();
+    const controller = new SessionIdleController(sessionId, {
+      now: () => nowSeconds * 1000,
+      storage,
+      status: () => Promise.resolve({ ok: true }),
+      beat: () => Promise.resolve({ ok: true }),
+      onExpire,
+      localJobCount: () => 0,
+    });
+    return { controller, onExpire };
+  }
+
+  it('is new for every sign-in, so what the last visit left in the browser cannot sign the next one out', async () => {
+    const browser = memoryIdleStorage();
+    // Monday: signed in, worked, closed the tab without logging out. Auth0's session lives on.
+    const monday = tab(await signInId(MONDAY_9AM), browser, MONDAY_9AM);
+    monday.controller.start();
+    monday.controller.stop();
+    // Tuesday: signs in again in the same browser. Auth0 answers with the same sid.
+    const tuesday = tab(await signInId(MONDAY_9AM + 24 * HOUR), browser, MONDAY_9AM + 24 * HOUR);
+    expect(tuesday.controller.start()).toMatchObject({ phase: 'active', remainingMs: 30 * 60_000 });
+    expect(tuesday.onExpire).not.toHaveBeenCalled();
+  });
+
+  it('stays the same through a token refresh, which saves the same sign-in again', async () => {
+    expect(await signInId(MONDAY_9AM)).toBe(await signInId(MONDAY_9AM));
+  });
+
+  it('still tells two browsers apart', async () => {
+    expect(await signInId(MONDAY_9AM, 'chrome')).not.toBe(await signInId(MONDAY_9AM, 'safari'));
   });
 });
 

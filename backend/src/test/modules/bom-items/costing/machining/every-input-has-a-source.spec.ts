@@ -83,7 +83,7 @@ function milled(over: Partial<MachiningCostInput> = {}): MachiningCostInput {
     workbook: workbookFixture(), millingRemovalRateMm3PerMin: 60000, rapidTransferDistanceFactor: 0.5,
     blankResult: { form: 'rectangular_bar', sizeLabel: '4" x 3-1/4" rectangular bar', billetVolMm3: PIECE_MM3, utilizationPct: 60, sizeSource: 'Stock Machining stock (tblPreferredSizes): 4" x 3-1/4" rectangular bar' },
     featureOps,
-    partSetup: { loadTable: LOAD_TABLE, adjustmentFactor: 1, repetitions: 1, setups: null },
+    partSetup: { loadTable: LOAD_TABLE, adjustmentFactor: 1, repetitions: 1, setups: null, clampingSec: 2, unclampingSec: 2, blowDownSec: 10 },
     sharpEdgeLengthMm: 600, sharpEdgeFaceIds: [3, 5, 8], deburrLinearSpeedMmPerSec: 22.7,
     deburrMatch: { table: 'tblDeburring', row: { material_cut_code_name: '1.0', deburr_type: 'Edge', tool_series: 'Virtual Debuiring Wire Wheel Brush' } },
     inspectedFeatures: [{ featureId: 'SimpleHole-through_d6.0_c4', occurrenceIndex: 0 }],

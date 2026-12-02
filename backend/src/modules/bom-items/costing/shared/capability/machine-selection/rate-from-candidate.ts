@@ -66,6 +66,7 @@ export function mhrRateFromCandidate(
     maxSpindleRpm: cand.maxSpindleRpm,
     liveToolingMaxRpm: cand.liveToolingMaxRpm,
     rapidTraverseMmPerMin: cand.rapidTraverseMmPerMin,
+    wornToolChangeSec: cand.wornToolChangeSec,
     setupTimeHr: cand.setupTimeHr,
     directOverheadRate: cand.directOverheadRate,
     indirectOverheadRate: cand.indirectOverheadRate,

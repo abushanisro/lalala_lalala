@@ -17,7 +17,7 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 /** The backend's AI budget codes (backend/src/common/ai/ai-budget.service.ts); anything else is not passed on. */
-const AI_ERROR_CODES = new Set(["AI_BUDGET_EXHAUSTED", "AI_TOO_MANY_REQUESTS", "AI_DISABLED", "AI_NOT_CONFIGURED"]);
+const AI_ERROR_CODES = new Set(["AI_BUDGET_EXHAUSTED", "AI_MONTH_BUDGET_EXHAUSTED", "AI_TOO_MANY_REQUESTS", "AI_DISABLED", "AI_NOT_CONFIGURED"]);
 function aiErrorCode(body: string): string | null {
   try {
     const code = (JSON.parse(body) as { error?: { code?: unknown } }).error?.code;

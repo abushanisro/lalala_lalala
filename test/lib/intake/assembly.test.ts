@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { AssemblyReport } from "@/lib/api/cad-uploads";
+import type { AssemblyReport, CadUploadDrawing } from "@/lib/api/cad-uploads";
 import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
-import { assemblyContext, assemblyWords, MOST_PLANNED_PARTS, planForPart } from "@/lib/intake/assembly";
+import { assemblyContext, assemblyWords, drawingWords, drawingsByPart, MOST_PLANNED_PARTS, planForPart } from "@/lib/intake/assembly";
 
 /** A liner: a sleeve and two flanges in one assembly, as the engine reads it (camel-cased by the API). */
 const report = (): AssemblyReport => ({
@@ -41,6 +41,43 @@ describe("a CAD file as the planner is told it", () => {
   });
 });
 
+describe("what the pack's own drawings state, told with their parts", () => {
+  const drawing = (over: Partial<CadUploadDrawing>): CadUploadDrawing => ({
+    path: "Pack/sleeve/SLEEVE rev B.pdf", sizeBytes: 1200, attached: true, pairedWith: "Sleeve", pairedBy: "name_words", bomItemId: null, reason: null, partKey: "0:2",
+    states: { partName: "SLEEVE", material: "POLY CARBONATE (PC 2805)", finish: "VDI 27", weightG: 39, process: "plastic_molding: draft is noted", notes: ["12 inserts flush within 0.15"], unsure: [] },
+    readError: null, ...over,
+  });
+
+  it("gives a part what its drawing states: its material, finish and weight as written, the process indicated and its notes", () => {
+    const context = assemblyContext("liner.zip", report(), [drawing({})]);
+    expect(context.parts.find(part => part.key === "0:2")?.drawing).toEqual({
+      file: "SLEEVE rev B.pdf", material: "POLY CARBONATE (PC 2805)", finish: "VDI 27", weightG: 39, process: "plastic_molding: draft is noted", notes: ["12 inserts flush within 0.15"],
+    });
+    expect(context.parts.find(part => part.key === "0:3")).not.toHaveProperty("drawing");
+    // With no drawing read the context is what it was.
+    expect(assemblyContext("liner.zip", report(), [])).toEqual(assemblyContext("liner.zip", report()));
+  });
+
+  it("tells nothing of a drawing that is not read, is of no part, or states nothing; and one drawing a part", () => {
+    const by = drawingsByPart([
+      drawing({ states: null }),                                           // not read, or it states nothing a plan needs
+      drawing({ partKey: null }),                                          // of an assembly with no main part
+      drawing({ path: "Pack/a.pdf", partKey: "0:3", readError: "The AI service declined to read this file.", states: null }),
+      drawing({ path: "Pack/first.pdf", partKey: "0:9" }), drawing({ path: "Pack/second.pdf", partKey: "0:9" }),
+    ]);
+    expect([...by.keys()]).toEqual(["0:9"]);
+    expect(by.get("0:9")?.file).toBe("first.pdf");
+  });
+
+  it("says what a drawing states in one sentence for the chat, and nothing when it states nothing to say", () => {
+    const [sleeve] = assemblyContext("liner.zip", report(), [drawing({})]).parts.filter(part => part.key === "0:2");
+    expect(drawingWords(sleeve ?? { name: "", drawing: undefined })).toBe("SLEEVE rev B.pdf states of Sleeve: material POLY CARBONATE (PC 2805), finish VDI 27, 39 g, and 1 note that bear on its cost.");
+    expect(drawingWords({ name: "Flange" })).toBe("");
+    expect(drawingWords({ name: "Lid", drawing: { file: "lid.pdf", material: "", finish: "", weightG: 4.25, process: "", notes: [] } })).toBe("lid.pdf states of Lid: 4.3 g.");
+    expect(drawingWords({ name: "Lid", drawing: { file: "lid.pdf", material: "", finish: "", weightG: null, process: "sheet_metal", notes: [] } })).toBe("");
+  });
+});
+
 describe("the plan's choice for a part", () => {
   const plan: WrittenAssemblyPlan = {
     name: "Liner", location: "India", annualVolume: 5000, productionLifeYears: 5, fallback: { processGroup: "Machining", materialGrade: "Aluminum, ANSI 6061" },
@@ -50,5 +87,10 @@ describe("the plan's choice for a part", () => {
   it("is its own when the plan named it, else the fallback", () => {
     expect(planForPart(plan, "0:2")).toEqual({ processGroup: "Sand Casting", materialGrade: "Generic Aluminum, AA 380", why: "A thick sleeve is cast." });
     expect(planForPart(plan, "0:3")).toEqual({ processGroup: "Machining", materialGrade: "Aluminum, ANSI 6061", why: "As the plan's other parts." });
+    // A process the plan named for a part, or for the rest, goes with it; a part that names none carries none.
+    const named: typeof plan = { ...plan, fallback: { ...plan.fallback, process: "Vacuum Casting" }, parts: plan.parts.map((part, n) => (n === 0 ? { ...part, process: "Green Sand" } : part)) };
+    expect(planForPart(named, plan.parts[0]!.key)).toMatchObject({ process: "Green Sand" });
+    expect(planForPart(named, "9:9")).toMatchObject({ process: "Vacuum Casting", why: "As the plan's other parts." });
+    expect(planForPart(plan, plan.parts[0]!.key)).not.toHaveProperty("process");
   });
 });

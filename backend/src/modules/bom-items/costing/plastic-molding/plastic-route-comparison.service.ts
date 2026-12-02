@@ -14,7 +14,7 @@ import { injectionMoldabilityGap } from '../../../raw-materials/material-moldabi
 import { buildMoldingCommonInput, cadFaceCount, type MoldingSummary } from './molding-input';
 import { fetchMachinePool } from '../shared/capability/machine-selection/selector';
 import { MATERIAL_OVERHEAD_PCT, RATES_SOURCE_LABEL } from '../shared/core/default-rates.constants';
-import { findRouteDataGaps } from '../shared/core/engine-kernel';
+import { findRouteDataGaps, rankedWithTooling, rankingCost } from '../shared/core/engine-kernel';
 import { resolveScenarioCavityCount } from '../shared/physics/scenario-overrides';
 import { undercutCountFromDraftSummary, type DraftSummary } from './draft-signals';
 import { injectionPressRequirements, moldingPressOf, selectIMmachinesByTier } from './machine/machine-selector-im';
@@ -23,6 +23,7 @@ import { computeInjectionMoldedCostSummary, costMoldOnPresses, type InjectionMol
 import { computeReactionInjectionMoldingCost } from './process/cost-reaction-injection-molding-engine';
 import { processCompatibilityGap, type MoldingProcess } from './process-compatibility';
 import { sideActionSignals } from './side-action-signals';
+import { VacuumCastingService } from './vacuum-casting/vacuum-casting.service';
 import type { PlasticFeatureGraph } from './operation/plastic-catalog-operations.service';
 
 type ResolvedMaterial = Awaited<ReturnType<MaterialResolutionService['resolveMaterialForFamily']>>;
@@ -65,6 +66,8 @@ export interface PlasticComparison {
  * The Lowest cost and Fastest badges of the molding routes, over the routes that are physically capable and not confirmed incompatible (a route whose process
  * cannot make a feature of the part is never presented as the best). Idempotent: it clears both badges first, so it can run again once compatibility is known
  * (bom-items.service attaches it after the catalog operations), and a badge can never name a route the recommendation excludes.
+ * Lowest cost is weighed as the recommendation is (engine-kernel rankedWithTooling): on the cost with tooling when every priced route states one, so a route with a
+ * cheap piece and a dear mold is not called the cheapest of a small quantity; on the piece cost otherwise.
  * No bestQuality badge for molding routes: the reference data gives no quality measure between presses (the former clamp-utilization sweet spot and score were invented).
  */
 export function assignMoldingRouteBadges(routes: RouteResultDto[]): void {
@@ -73,8 +76,9 @@ export function assignMoldingRouteBadges(routes: RouteResultDto[]): void {
   if (capableRoutes.length === 0) return;
   const feasibleRoutes = capableRoutes.filter((r) => r.isFeasible && r.totalCost != null);
   if (feasibleRoutes.length > 0) {
-    const minFeasibleCost = Math.min(...feasibleRoutes.map((r) => r.totalCost!));
-    feasibleRoutes.forEach((r) => { r.badges.lowestCost = r.totalCost === minFeasibleCost; });
+    const withTooling = rankedWithTooling(feasibleRoutes);
+    const minFeasibleCost = Math.min(...feasibleRoutes.map((r) => rankingCost(r, withTooling)));
+    feasibleRoutes.forEach((r) => { r.badges.lowestCost = rankingCost(r, withTooling) === minFeasibleCost; });
   }
   capableRoutes.reduce((a, b) => a.cycleTimes.totalMin < b.cycleTimes.totalMin ? a : b).badges.fastest = true;
 }
@@ -85,6 +89,7 @@ export class PlasticRouteComparisonService {
     private readonly database: DatabaseService,
     private readonly plasticReference: PlasticReferenceService,
     private readonly calculatorCatalog: CalculatorCatalogService,
+    private readonly vacuumCasting: VacuumCastingService,
   ) {}
 
   async compare(input: PlasticComparisonInput): Promise<PlasticComparison> {
@@ -176,6 +181,11 @@ export class PlasticRouteComparisonService {
       return [{ tier, ev: offered[Math.max(press, 0)]!, cost }];
     });
 
+    // A route on the injection engine with its mold spread over the parts the mold is made for (the yearly quantity x the years made): the
+    // engine prices the mold in USD and only with a yearly quantity, so a part with none states no cost with tooling (null).
+    const withMold = (cost: { totalCost: number; tooling?: { moldCostPerPartUsd: number } }): number | null =>
+      (cost.tooling ? cost.totalCost + cost.tooling.moldCostPerPartUsd * rcUsdToLocal : null);
+
     const TIER_ROUTE_IDS: Record<string, 'im-small-50t' | 'im-standard-200t' | 'im-large-500t'> = {
       small:  'im-small-50t',
       medium: 'im-standard-200t',
@@ -205,6 +215,7 @@ export class PlasticRouteComparisonService {
         dataComplete: findRouteDataGaps(cost.processLines).length === 0,
         dataGaps: findRouteDataGaps(cost.processLines),
         totalCost: capable ? cost.totalCost : null,
+        costPerPartWithTooling: capable ? withMold(cost) : null,
         cycleTimes: {
           cuttingMin: cost.cycleTimes.laserMin, pressBrakeMin: cost.cycleTimes.pressBrakeMin,
           tappingMin: cost.cycleTimes.tappingMin, deburrMin: cost.cycleTimes.deburrMin,
@@ -384,6 +395,7 @@ export class PlasticRouteComparisonService {
       dataComplete: findRouteDataGaps(structuralFoamCost.processLines).length === 0,
       dataGaps: findRouteDataGaps(structuralFoamCost.processLines),
       totalCost: structuralFoamCapable ? structuralFoamCost.totalCost : null,
+      costPerPartWithTooling: structuralFoamCapable ? withMold(structuralFoamCost) : null,
       cycleTimes: {
         cuttingMin: structuralFoamCost.cycleTimes.laserMin, pressBrakeMin: structuralFoamCost.cycleTimes.pressBrakeMin,
         tappingMin: structuralFoamCost.cycleTimes.tappingMin, deburrMin: structuralFoamCost.cycleTimes.deburrMin,
@@ -413,6 +425,13 @@ export class PlasticRouteComparisonService {
         sustainabilityScore: structuralFoamCost.sustainability.sustainabilityScore,
       } : undefined,
     } satisfies RouteResultDto);
+
+    // Vacuum casting: polyurethane cast in a silicone mould, the way a few tens of plastic parts are made without a steel mold. Priced by its own
+    // engine (vacuum-casting/), in the casting resin that stands in for the part's plastic; its master patterns and moulds are tooling.
+    imRoutes.push(await this.vacuumCasting.route({
+      client, accessToken, location, item, summary, grade, materialType: rcMaterialType ?? null, stockForm: rcStockForm ?? null,
+      batchSize, annualVolume, productionLifeYears, usdToLocal: rcUsdToLocal, rates, comparisonWarnings,
+    }));
 
     assignMoldingRouteBadges(imRoutes);
 

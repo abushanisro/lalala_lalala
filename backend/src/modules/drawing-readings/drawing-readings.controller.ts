@@ -10,6 +10,7 @@ import { IntakeBriefsService, type IntakeBriefResult } from './intake-briefs.ser
 import { IntakePicksService, type IntakePicks } from './intake-picks.service';
 import { IntakePlansService } from './intake-plans.service';
 import { IntakeTitlesService, type IntakeTitle } from './intake-titles.service';
+import { SpentOn } from '../../common/ai/ai-subject.decorator';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
@@ -18,6 +19,7 @@ import { OrganizationContextGuard } from '../../common/guards/organization-conte
 import { SpendsAi } from '../../common/throttling/throttlers';
 
 import type { PlanEvent } from './intake-plan';
+import type { AiSubject } from '../../common/ai/ai-budget.service';
 import type { Response } from 'express';
 
 /**
@@ -45,9 +47,10 @@ export class DrawingReadingsController {
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
   ): Promise<DrawingReadingResult> {
     if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the drawing as "file".' });
-    return this.readings.read(file, { userId: user.id, organizationId, accessToken: token }, typeof body.note === 'string' ? body.note : undefined);
+    return this.readings.read(file, { userId: user.id, organizationId, accessToken: token, spentOn }, typeof body.note === 'string' ? body.note : undefined);
   }
 }
 
@@ -75,8 +78,9 @@ export class IntakeAnswersController {
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
   ): Promise<IntakeAnswer> {
-    return this.answers.ask(body.question, file, { userId: user.id, organizationId, accessToken: token }, body.picked);
+    return this.answers.ask(body.question, file, { userId: user.id, organizationId, accessToken: token, spentOn }, body.picked);
   }
 }
 
@@ -102,8 +106,9 @@ export class IntakePicksController {
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
   ): Promise<IntakePicks> {
-    return this.picks.pick(body, { userId: user.id, organizationId, accessToken: token });
+    return this.picks.pick(body, { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 }
 
@@ -128,8 +133,9 @@ export class IntakeTitlesController {
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
   ): Promise<IntakeTitle> {
-    return this.titles.name(body, { userId: user.id, organizationId, accessToken: token });
+    return this.titles.name(body, { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 }
 
@@ -155,8 +161,9 @@ export class IntakeBriefsController {
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
   ): Promise<IntakeBriefResult> {
-    return this.briefs.read(body, { userId: user.id, organizationId, accessToken: token });
+    return this.briefs.read(body, { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 }
 
@@ -188,9 +195,10 @@ export class IntakePlansController {
     @CurrentUser() user: { id: string },
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
     @Res() res: Response,
   ): Promise<void> {
-    const prepared = await this.plans.prepare(body.state, file, { userId: user.id, organizationId, accessToken: token });
+    const prepared = await this.plans.prepare(body.state, file, { userId: user.id, organizationId, accessToken: token, spentOn });
     const abort = new AbortController();
     const emit = (event: PlanEvent) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`); };
     const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, PLAN_PING_MS);

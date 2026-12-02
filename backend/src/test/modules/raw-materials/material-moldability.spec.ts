@@ -1,6 +1,9 @@
 import {
+  CASTING_RESIN_FORM,
+  castingResinFilter,
   injectionMoldabilityGap,
   isAdditiveFeedstock,
+  isCastingResin,
   moldingFeedstockFilter,
   type MoldabilityMaterial,
 } from '../../../modules/raw-materials/material-moldability';
@@ -83,6 +86,40 @@ describe('injectionMoldabilityGap', () => {
     const lsr = row({ grade: 'Generic LSR', stockForm: null, injectionPressureMaxMpa: null, flowLengthRatio: null, cureTimeMin: 0.5 });
     expect(injectionMoldabilityGap(lsr, true)).toBeNull();
     expect(injectionMoldabilityGap(lsr, false)?.kind).toBe('no_injection_data');
+  });
+});
+
+describe('a casting resin for vacuum casting (migration 1179 stages them as "Liquid, two-component (vacuum casting)")', () => {
+  const resin = row({
+    grade: 'Vacuum Casting PU, PC-like (PX 520)', stockForm: 'Liquid, two-component (vacuum casting)', matlState: 'Thermoset',
+    injectionPressureMaxMpa: null, flowLengthRatio: null, meltingTempC: null, moldTempC: 70, densityOfMeltKgM3: null, cureTimeMin: 70, materialType: 'Polyurethane',
+  });
+
+  it('is known by the form it is supplied in, and is neither 3D-printing feedstock nor molding feedstock', () => {
+    expect(isCastingResin(resin.stockForm)).toBe(true);
+    expect([isCastingResin('Granules'), isCastingResin('Liquid Resin (SLA)'), isCastingResin(null), isCastingResin(undefined)]).toEqual([false, false, false, false]);
+    // Its form holds none of the words that mark printing feedstock: it must never be taken for an SLA resin.
+    expect(isAdditiveFeedstock(resin.stockForm, resin.matlState)).toBe(false);
+    for (const word of ['resin', 'powder', 'wax', 'granule', 'pellet', 'compound', 'prepreg']) expect((resin.stockForm ?? '').toLowerCase()).not.toContain(word);
+  });
+
+  it('is said to be one when it is given to an injection moulded part, with what to do, also when it has a cure time', () => {
+    const gap = injectionMoldabilityGap(resin);
+    expect(gap).toEqual({
+      kind: 'casting_resin',
+      reason: '"Vacuum Casting PU, PC-like (PX 520)" is a casting resin for vacuum casting (Liquid, two-component (vacuum casting), Thermoset): it is poured into a silicone mould, not injected. '
+        + 'Choose an injection-molding grade in Material Grade, or cost the part as a vacuum casting.',
+      missing: [],
+    });
+    // The cure model (silicone, thermosets) does not take it either: its cure time is its time in a silicone mould.
+    expect(injectionMoldabilityGap(resin, true)?.kind).toBe('casting_resin');
+  });
+
+  it('is what a picker for vacuum casting keeps, and what the injection picker leaves out', () => {
+    expect(castingResinFilter()).toBe(`stock_form.ilike.*${CASTING_RESIN_FORM}*`);
+    expect(CASTING_RESIN_FORM).toBe('vacuum casting');
+    // The injection picker keeps only forms with a feedstock word (or none recorded): this form has neither.
+    expect(moldingFeedstockFilter()).not.toContain('liquid');
   });
 });
 

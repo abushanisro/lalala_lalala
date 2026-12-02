@@ -338,26 +338,41 @@ export class BOMItemsService {
   }
 
   async setFile3dPathForUpload(itemId: string, file3dPath: string): Promise<void> {
-    const { error } = await this.databaseService
-      .getPrivilegedClient('cad-upload runner: attach the uploaded 3D file to its item')
-      .from('bom_items')
-      .update({ file_3d_path: file3dPath, thumbnail_url: null }) // a new model invalidates any stored thumbnail, as update() does
-      .eq('id', itemId);
-    if (error) throw new InternalServerErrorException(`Failed to attach the 3D file: ${error.message}`);
+    // a new model invalidates any stored thumbnail, as update() does
+    await this.patchForUpload(itemId, { file_3d_path: file3dPath, thumbnail_url: null }, 'the 3D file');
     modelPreviewsChanged(); // its mesh and picture are made now, not at the runner's next poll
   }
 
   /**
-   * Removes the items of a failed or retried upload and returns their stored 3D file paths, so the caller can remove
-   * those files too. Children go before parents (reverse creation order), so no item is removed while another still
-   * points at it.
+   * The drawing a pack held beside a part's model, attached as the part's 2D file, with what the drawing parser read of it when
+   * it was run (the same two things the file upload route sets for a drawing sent by hand).
+   */
+  async setFile2dPathForUpload(itemId: string, file2dPath: string, drawingIntelligence?: Record<string, unknown>): Promise<void> {
+    await this.patchForUpload(itemId, { file_2d_path: file2dPath, ...(drawingIntelligence ? { drawing_intelligence: drawingIntelligence } : {}) }, 'the drawing');
+  }
+
+  /** The one write the upload runner makes to an item it created: a file of the upload attached to it. */
+  private async patchForUpload(itemId: string, patch: Record<string, unknown>, what: string): Promise<void> {
+    const { error } = await this.databaseService
+      .getPrivilegedClient('cad-upload runner: attach an uploaded file (its model, its drawing) to its item')
+      .from('bom_items')
+      .update(patch)
+      .eq('id', itemId);
+    if (error) throw new InternalServerErrorException(`Failed to attach ${what}: ${error.message}`);
+  }
+
+  /**
+   * Removes the items of a failed or retried upload and returns their stored file paths (the model, and the drawing a pack held
+   * beside it), so the caller can remove those files too. Children go before parents (reverse creation order), so no item is
+   * removed while another still points at it.
    */
   async deleteItemsForUpload(itemIds: string[]): Promise<string[]> {
     const client = this.databaseService.getPrivilegedClient('cad-upload runner: remove the items of a failed or retried upload');
-    // Both files of an item: once its model is prepared for viewing, the item shows the mesh and keeps the STEP it was made from.
-    const { data } = await client.from('bom_items').select('file_3d_path, file_step_path').in('id', itemIds);
+    // Every file of an item: once its model is prepared for viewing, the item shows the mesh and keeps the STEP it was made from;
+    // and the drawing its pack held beside the model.
+    const { data } = await client.from('bom_items').select('file_3d_path, file_step_path, file_2d_path').in('id', itemIds);
     const paths = (data ?? [])
-      .flatMap((row: { file_3d_path: string | null; file_step_path: string | null }) => [row.file_3d_path, row.file_step_path])
+      .flatMap((row: { file_3d_path: string | null; file_step_path: string | null; file_2d_path: string | null }) => [row.file_3d_path, row.file_step_path, row.file_2d_path])
       .filter((p): p is string => !!p);
     for (const id of [...itemIds].reverse()) {
       const { error } = await client.from('bom_items').delete().eq('id', id);

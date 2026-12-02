@@ -34,7 +34,7 @@ export interface ShownFeatures {
 /** What a message is about: the ids of what is selected in the 3D model, and the occurrence zoomed in on (counted from 0). */
 export interface StudioAbout { ids: string[]; occurrence: number | null }
 
-export type StudioErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "internal";
+export type StudioErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "cut_short" | "internal";
 /** What one turn of the chat beside a part tells the page, in order (backend cost-studio/studio-turn.ts). */
 export type StudioEvent =
   | { type: "text"; delta: string }

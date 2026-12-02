@@ -2,6 +2,9 @@ import { ForbiddenException, HttpException, HttpStatus, Injectable, Logger, Serv
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
 
+import { AiAccountService } from './ai-account.service';
+import { monthSpentUsd, reportedSince, type ReportedMonth } from './ai-month-budget';
+import { aiCallCostUsd, aiCallUsage, aiModelPriced } from './ai-pricing';
 import { DatabaseService } from '../database/database.service';
 
 /**
@@ -57,7 +60,19 @@ export interface AiCaller {
   organizationId: string;
   /** The user's database token: usage is read and written through the user's own client (migration 949 functions). */
   accessToken: string;
+  /** What the request says it is spent on (the New page names its chat, and the BOM the chat has made): see AiSubject. */
+  spentOn?: AiSubject;
 }
+
+/**
+ * What a call is spent on, so a project and a BOM can be shown what they have cost in AI. Each id is optional: a part is enough (its
+ * BOM and project are looked up), and a chat of the New page spends before its project exists (`chatId`; migration 1175 gives the
+ * chat's calls the BOM it makes). An id that is not the organization's, or is no id at all, is left out: the call is recorded either way.
+ */
+export interface AiSubject { projectId?: string | null; bomId?: string | null; bomItemId?: string | null; chatId?: string | null }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const idOrNull = (value: string | null | undefined): string | null => (typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : null);
 
 export interface AiLimits {
   disabled: boolean;
@@ -78,21 +93,28 @@ export function aiLimitsFrom(config: ConfigService): AiLimits {
   };
 }
 
-export type AiBudgetScope = 'user' | 'organization' | 'global' | 'concurrency';
+export type AiBudgetScope = 'user' | 'organization' | 'global' | 'month' | 'concurrency';
 
 const RESETS = 'It resets at 00:00 UTC.';
 const BUDGET_MESSAGES: Record<AiBudgetScope, string> = {
   user: `You have used your daily AI allowance. ${RESETS}`,
   organization: `Your organization has used its daily AI allowance. ${RESETS}`,
   global: `The platform's daily AI allowance is used up. ${RESETS}`,
+  month: "This month's AI budget is used up. It starts again on the 1st of next month at 00:00 UTC.",
   concurrency: 'You already have the maximum number of AI requests running. Wait for one to finish and try again.',
+};
+
+/** The daily allowances share a code; the month's budget has its own, because it comes back on another day and for another reason. */
+const BUDGET_CODES: Record<AiBudgetScope, string> = {
+  user: 'AI_BUDGET_EXHAUSTED', organization: 'AI_BUDGET_EXHAUSTED', global: 'AI_BUDGET_EXHAUSTED',
+  month: 'AI_MONTH_BUDGET_EXHAUSTED', concurrency: 'AI_TOO_MANY_REQUESTS',
 };
 
 /** 429 with a message the UI shows as is, and a code it can branch on. */
 export class AiBudgetExceededException extends HttpException {
   constructor(readonly scope: AiBudgetScope) {
     super(
-      { message: BUDGET_MESSAGES[scope], code: scope === 'concurrency' ? 'AI_TOO_MANY_REQUESTS' : 'AI_BUDGET_EXHAUSTED', scope },
+      { message: BUDGET_MESSAGES[scope], code: BUDGET_CODES[scope], scope },
       HttpStatus.TOO_MANY_REQUESTS,
     );
   }
@@ -101,10 +123,13 @@ export class AiBudgetExceededException extends HttpException {
 type CreateParams = Omit<Anthropic.MessageCreateParamsNonStreaming, 'max_tokens' | 'stream'>;
 type StreamParams = Omit<Anthropic.MessageStreamParams, 'max_tokens' | 'stream'>;
 
-interface UsageToday {
+/** One row of ai_budget_state(): today's tokens, and the deployment's dollars this month (all of them, and since a moment). */
+interface BudgetState {
   user_tokens: number | string;
   organization_tokens: number | string;
   global_tokens: number | string;
+  month_cost_usd: number | string;
+  cost_since_usd: number | string | null;
 }
 
 /**
@@ -113,11 +138,14 @@ interface UsageToday {
  *   - AI_DISABLED kill switch (503);
  *   - daily token budgets per user, per organization and for the deployment, counted in Postgres from each response's usage, so
  *     every backend instance shares them (429);
+ *   - a monthly budget in US dollars for the deployment, under the Anthropic account's own monthly limit (429; ai-month-budget.ts):
+ *     each call is priced as it is recorded (ai-pricing.ts), and Anthropic's cost report adds what the account's other keys spent;
  *   - AI_MAX_CONCURRENT_PER_USER requests running at once per user (429). Held in this process: a crashed request frees its slot
  *     with the process, and the backend runs as one instance (docker-compose.prod.yml);
  *   - max_tokens per use (AI_MAX_TOKENS).
- * The budget is checked before every model call and the call's real usage recorded after it. A call that starts under the limit
- * can finish over it, by at most one call per running request; the next call is refused.
+ * The budget is checked before every model call and the call's real usage recorded after it, with its price and what it was spent
+ * on (a project, a BOM, a part, a chat). A call that starts under the limit can finish over it, by at most one call per running
+ * request; the next call is refused.
  */
 @Injectable()
 export class AiBudgetService {
@@ -126,8 +154,10 @@ export class AiBudgetService {
   private readonly client: Anthropic | null;
   private readonly running = new Map<string, number>();
   private globalWarnedFor: string | null = null;
+  private monthWarnedFor: string | null = null;
+  private readonly unpricedWarned = new Set<string>();
 
-  constructor(config: ConfigService, private readonly database: DatabaseService) {
+  constructor(config: ConfigService, private readonly database: DatabaseService, private readonly account: AiAccountService) {
     this.limits = aiLimitsFrom(config);
     const apiKey = config.get<string>('ANTHROPIC_API_KEY');
     // The SDK retries 429/5xx/connection errors itself (honouring retry-after).
@@ -137,9 +167,10 @@ export class AiBudgetService {
 
   /**
    * Starts one AI request for `caller`: refuses when AI is off or unconfigured (503), when the user already has the maximum number
-   * of requests running, or when a daily budget is spent (429). The session must be closed (finally) to free its slot.
+   * of requests running, or when a daily allowance or the month's budget is spent (429). `subject` is what the request's calls are
+   * spent on. The session must be closed (finally) to free its slot.
    */
-  async open(caller: AiCaller, useCase: AiUseCase): Promise<AiSession> {
+  async open(caller: AiCaller, useCase: AiUseCase, subject: AiSubject = {}): Promise<AiSession> {
     if (this.limits.disabled) {
       throw new ServiceUnavailableException({ message: 'AI features are switched off by the operator.', code: 'AI_DISABLED' });
     }
@@ -156,7 +187,7 @@ export class AiBudgetService {
       this.release(caller.userId);
       throw error;
     }
-    return new AiSession(this, this.client, caller, useCase);
+    return new AiSession(this, this.client, caller, useCase, { ...caller.spentOn, ...subject });
   }
 
   /** The tokens one user and one organization may spend per UTC day, as this server is configured. */
@@ -171,17 +202,20 @@ export class AiBudgetService {
     else this.running.delete(userId);
   }
 
-  /** @internal AiSession: refuses with 429 when any of today's totals has reached its limit. */
-  async assertWithinBudget(caller: AiCaller): Promise<void> {
+  /** @internal AiSession: refuses with 429 when any of today's totals, or the month's spend, has reached its limit. */
+  async assertWithinBudget(caller: AiCaller, now: Date = new Date()): Promise<void> {
+    // Anthropic's own figure for the month, as last read (never waited for): it also counts what the account's other keys spent.
+    const read = this.account.latest(now);
+    const reported: ReportedMonth | null = read ? { startsAt: read.month.startsAt, spendUsd: read.month.spendUsd, asOf: read.asOf } : null;
     const { data, error } = await this.database
       .getUserClient(caller.accessToken)
-      .rpc('ai_usage_today', { p_organization_id: caller.organizationId });
+      .rpc('ai_budget_state', { p_organization_id: caller.organizationId, p_since: reportedSince(reported, now) });
     if (error) {
       if (error.code === '42501') throw new ForbiddenException('You are not a member of this organization.');
       this.logger.error(`AI usage read failed user=${caller.userId}: ${error.message}`);
       throw new ServiceUnavailableException({ message: 'AI usage could not be checked. Try again shortly.', code: 'AI_USAGE_UNAVAILABLE' });
     }
-    const row = (Array.isArray(data) ? data[0] : data) as UsageToday | undefined;
+    const row = (Array.isArray(data) ? data[0] : data) as BudgetState | undefined;
     const used = {
       user: Number(row?.user_tokens ?? 0),
       organization: Number(row?.organization_tokens ?? 0),
@@ -189,24 +223,50 @@ export class AiBudgetService {
     };
     this.warnNearGlobalCeiling(used.global);
     if (used.global >= this.limits.globalDailyTokens) throw new AiBudgetExceededException('global');
+    const budget = this.account.monthBudgetUsd();
+    if (budget !== null) {
+      const spent = monthSpentUsd({
+        now, reported, ownMonthUsd: Number(row?.month_cost_usd ?? 0),
+        ownSinceReportUsd: row?.cost_since_usd === null || row?.cost_since_usd === undefined ? null : Number(row.cost_since_usd),
+      });
+      this.warnNearMonthBudget(spent, budget, now);
+      if (spent >= budget) throw new AiBudgetExceededException('month');
+    }
     if (used.organization >= this.limits.orgDailyTokens) throw new AiBudgetExceededException('organization');
     if (used.user >= this.limits.userDailyTokens) throw new AiBudgetExceededException('user');
   }
 
   /**
-   * @internal AiSession: adds one response's usage to today's counters, under the feature the use belongs to. A failure fails the
-   * request: an unrecorded call would be spend the budget never sees.
+   * @internal AiSession: records one response: its tokens on today's counters, under the feature the use belongs to, and the call
+   * itself with its price and what it was spent on (migration 1175). A failure fails the request: an unrecorded call would be spend
+   * the budget never sees.
    */
-  async record(caller: AiCaller, useCase: AiUseCase, usage: Anthropic.Usage): Promise<void> {
-    const input = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
-    const output = usage.output_tokens;
+  async record(caller: AiCaller, useCase: AiUseCase, model: string, usage: Anthropic.Usage, subject: AiSubject = {}): Promise<void> {
+    const used = aiCallUsage(usage);
+    const costUsd = aiCallCostUsd(model, used);
+    if (!aiModelPriced(model) && !this.unpricedWarned.has(model)) {
+      this.unpricedWarned.add(model);
+      this.logger.warn(`AI model ${model} has no listed price (common/ai/ai-pricing.ts): its calls are priced at the dearest listed prices until it is added`);
+    }
+    const input = used.uncachedInputTokens + used.cacheReadTokens + used.cacheWrite5mTokens + used.cacheWrite1hTokens;
+    const output = used.outputTokens;
     const { error } = await this.database.getUserClient(caller.accessToken).rpc('ai_usage_record', {
       p_organization_id: caller.organizationId,
-      p_input_tokens: input,
-      p_output_tokens: output,
       p_feature: aiFeatureOf(useCase),
+      p_use_case: useCase,
+      p_model: model,
+      p_uncached_input_tokens: used.uncachedInputTokens,
+      p_cache_read_tokens: used.cacheReadTokens,
+      p_cache_write_tokens: used.cacheWrite5mTokens + used.cacheWrite1hTokens,
+      p_output_tokens: output,
+      p_web_searches: used.webSearches,
+      p_cost_usd: costUsd,
+      p_project_id: idOrNull(subject.projectId),
+      p_bom_id: idOrNull(subject.bomId),
+      p_bom_item_id: idOrNull(subject.bomItemId),
+      p_chat_id: idOrNull(subject.chatId),
     });
-    this.logger.log(`ai usage user=${caller.userId} org=${caller.organizationId} use=${useCase} in=${input} out=${output}`);
+    this.logger.log(`ai usage user=${caller.userId} org=${caller.organizationId} use=${useCase} model=${model} in=${input} out=${output} usd=${costUsd}`);
     if (error) {
       this.logger.error(`AI usage write failed user=${caller.userId} use=${useCase} in=${input} out=${output}: ${error.message}`);
       throw new ServiceUnavailableException({ message: 'AI usage could not be recorded. Try again shortly.', code: 'AI_USAGE_UNAVAILABLE' });
@@ -218,6 +278,13 @@ export class AiBudgetService {
     if (globalTokens < this.limits.globalDailyTokens * 0.8 || this.globalWarnedFor === day) return;
     this.globalWarnedFor = day;
     this.logger.warn(`AI spend at ${globalTokens} of ${this.limits.globalDailyTokens} tokens today (AI_GLOBAL_DAILY_TOKENS): 80% reached`);
+  }
+
+  private warnNearMonthBudget(spentUsd: number, budgetUsd: number, now: Date): void {
+    const month = now.toISOString().slice(0, 7);
+    if (spentUsd < budgetUsd * 0.8 || this.monthWarnedFor === month) return;
+    this.monthWarnedFor = month;
+    this.logger.warn(`AI spend at $${spentUsd.toFixed(2)} of this month's $${budgetUsd.toFixed(2)} budget: 80% reached`);
   }
 }
 
@@ -232,6 +299,8 @@ export class AiSession {
     private readonly client: Anthropic,
     readonly caller: AiCaller,
     readonly useCase: AiUseCase,
+    /** What every call of this request is spent on. */
+    readonly subject: AiSubject = {},
   ) {}
 
   get maxTokens(): number {
@@ -241,7 +310,7 @@ export class AiSession {
   async create(params: CreateParams, options?: Anthropic.RequestOptions): Promise<Anthropic.Message> {
     await this.beforeCall();
     const message = await this.client.messages.create({ ...params, max_tokens: this.maxTokens }, options);
-    await this.budget.record(this.caller, this.useCase, message.usage);
+    await this.budget.record(this.caller, this.useCase, params.model, message.usage, this.subject);
     return message;
   }
 
@@ -255,10 +324,10 @@ export class AiSession {
       message = await stream.finalMessage();
     } catch (error) {
       const partial = stream.currentMessage?.usage;
-      if (partial) await this.budget.record(this.caller, this.useCase, partial).catch(() => undefined); // already logged; the call's own error wins
+      if (partial) await this.budget.record(this.caller, this.useCase, params.model, partial, this.subject).catch(() => undefined); // already logged; the call's own error wins
       throw error;
     }
-    await this.budget.record(this.caller, this.useCase, message.usage);
+    await this.budget.record(this.caller, this.useCase, params.model, message.usage, this.subject);
     return message;
   }
 

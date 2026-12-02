@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  cacheReadShare, completeTo, featureRows, historyTotals, modelName, resetDay, resetsIn, shareLabel, shareUsed, tokenCount, tokenShort, usageLevel, usd, usdLimit, wholePercent,
+  budgetNote, cacheReadShare, completeTo, featureRows, historyTotals, madeBeforeCount, modelName, resetDay, resetsIn, shareLabel, shareUsed, spendDetail, spendWords, tokenCount,
+  tokenShort, usageLevel, usd, usdLimit, wholePercent,
 } from "@/lib/ai/usage";
-import type { AiUsage } from "@/lib/api/ai-usage";
+import type { AiSpend, AiUsage } from "@/lib/api/ai-usage";
 
 const totals = (inputTokens: number, outputTokens: number, calls: number) => ({ tokens: inputTokens + outputTokens, inputTokens, outputTokens, calls });
 const usage = (over: Partial<AiUsage> = {}): AiUsage => ({
@@ -127,3 +128,40 @@ describe("the Anthropic account's figures, worded as the Claude Console words th
   });
 });
 
+
+describe("what was spent on a BOM or a project", () => {
+  // The chat that made a BOM of ten parts: most of its tokens were read from the prompt cache, most of its price is new input and output.
+  const spend: AiSpend = { calls: 23, tokens: 316_998, uncachedInputTokens: 104_000, cacheReadTokens: 168_000, cacheWriteTokens: 32_000, outputTokens: 12_998, costUsd: 0.7495 };
+
+  it("says the price first and then the tokens, and none when no AI call was made", () => {
+    expect(spendWords(spend)).toBe("$0.75 · 316K tokens");
+    expect(spendWords({ calls: 1, tokens: 950, costUsd: 0.0021 })).toBe("<$0.01 · 950 tokens");
+    for (const nothing of [null, undefined, { calls: 0, tokens: 0, costUsd: 0 }]) expect(spendWords(nothing)).toBe("none");
+  });
+
+  it("gives every kind of token apart in the hover text, because they are priced apart", () => {
+    expect(spendDetail("This BOM", spend)).toBe(
+      "This BOM: 23 AI calls, 316,998 tokens (104,000 new input, 168,000 read from the cache, 32,000 written to the cache, 12,998 output), $0.75.");
+    expect(spendDetail("The whole project", { ...spend, calls: 1, costUsd: 0.0021 })).toMatch(/^The whole project: 1 AI call, .*\$0\.0021\.$/);
+    expect(spendDetail("This BOM", null)).toBe("This BOM: no AI call.");
+  });
+
+  it("knows a BOM made before calls were counted one by one, whose figures may then be short", () => {
+    expect(madeBeforeCount("2026-11-27T09:00:00Z", "2026-12-01T04:30:00Z")).toBe(true);
+    expect(madeBeforeCount("2026-12-02T09:00:00Z", "2026-12-01T04:30:00Z")).toBe(false);
+    expect(madeBeforeCount("2026-11-27T09:00:00Z", null)).toBe(false);
+    expect(madeBeforeCount("not a date", "2026-12-01T04:30:00Z")).toBe(false);
+  });
+});
+
+describe("the month's budget", () => {
+  it("is said as where AI pauses, in whole dollars when it is whole", () => {
+    expect(budgetNote(18)).toBe("AI pauses at $18");
+    expect(budgetNote(12.5)).toBe("AI pauses at $12.50");
+  });
+
+  it("is not said when there is none", () => {
+    expect(budgetNote(null)).toBeNull();
+    expect(budgetNote(0)).toBeNull();
+  });
+});

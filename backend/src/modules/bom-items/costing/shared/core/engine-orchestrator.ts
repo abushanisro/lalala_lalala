@@ -66,7 +66,7 @@ interface CuttingProcessLineInput {
    */
   setupTimeMin?: number;
   /** Which tier resolveSetupMinutes() used — disclosed, never inferred downstream. */
-  setupTimeSource?: 'calculator' | 'machine' | 'operation_lookup' | 'none';
+  setupTimeSource?: 'calculator' | 'machine' | 'operation_lookup' | 'workholder' | 'none';
   /** Extra fields specific to the calling engine (physicsGap, calculatorId, etc.) — merged in as-is. */
   extra?: Partial<ProcessLineCost>;
 }

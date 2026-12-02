@@ -1,7 +1,7 @@
 import * as ExcelJS from 'exceljs';
 
 import { workbookToData, type SheetData } from './workbook-data';
-import { expandArchive, type ArchiveLimits, type ExpandedArchive } from '../archive/expand-archive';
+import { expandArchive, pickFromArchive, type ArchiveLimits, type ExpandedArchive, type PickLimits, type PickedArchive } from '../archive/expand-archive';
 import { verifyZip, type ZipLimits } from '../archive/inspect-zip';
 import { drawMesh, type MeshPicture } from '../model-picture/draw-mesh';
 import { MeshError, readMesh } from '../model-picture/read-mesh';
@@ -12,6 +12,8 @@ import { MeshError, readMesh } from '../model-picture/read-mesh';
 export type HeavyTask =
   | { kind: 'workbook'; bytes: Uint8Array; limits: ZipLimits }
   | { kind: 'archive'; name: string; bytes: Uint8Array; limits: ArchiveLimits }
+  /** Some entries of a .zip picked out by kind, the rest left packed (pickFromArchive). */
+  | { kind: 'archive-pick'; bytes: Uint8Array; limits: PickLimits }
   /** A stored mesh file (STL, OBJ) drawn as a picture of `width` x `height` pixels. */
   | { kind: 'model-picture'; name: string; bytes: Uint8Array; width: number; height: number };
 
@@ -19,6 +21,7 @@ export type HeavyResult =
   | { kind: 'workbook'; ok: true; sheets: SheetData[] }
   | { kind: 'workbook'; ok: false; message: string }
   | { kind: 'archive'; archive: ExpandedArchive }
+  | { kind: 'archive-pick'; archive: PickedArchive }
   | { kind: 'model-picture'; ok: true; picture: MeshPicture; triangles: number }
   | { kind: 'model-picture'; ok: false; message: string };
 
@@ -55,6 +58,7 @@ function drawModelPicture(name: string, bytes: Uint8Array, width: number, height
 export async function runHeavyTask(task: HeavyTask): Promise<HeavyResult> {
   if (task.kind === 'workbook') return readWorkbook(asBuffer(task.bytes), task.limits);
   if (task.kind === 'model-picture') return drawModelPicture(task.name, task.bytes, task.width, task.height);
+  if (task.kind === 'archive-pick') return { kind: 'archive-pick', archive: pickFromArchive(asBuffer(task.bytes), task.limits) };
   return { kind: 'archive', archive: expandArchive(task.name, asBuffer(task.bytes), task.limits) };
 }
 
@@ -64,8 +68,9 @@ export async function runHeavyTask(task: HeavyTask): Promise<HeavyResult> {
  */
 export function transferables(result: HeavyResult): ArrayBuffer[] {
   if (result.kind === 'model-picture') return result.ok ? [result.picture.rgba.buffer as ArrayBuffer] : [];
-  if (result.kind !== 'archive' || !result.archive.ok) return [];
-  return result.archive.entries.map((entry) => {
+  const entries: { bytes: Buffer }[] = result.kind === 'archive' && result.archive.ok ? result.archive.entries
+    : result.kind === 'archive-pick' && result.archive.ok ? result.archive.picked : [];
+  return entries.map((entry) => {
     const { bytes } = entry;
     // new Uint8Array(view) copies into a fresh ArrayBuffer of exactly that length (Buffer.from would take a pooled one).
     if (bytes.byteOffset !== 0 || bytes.byteLength !== bytes.buffer.byteLength) entry.bytes = Buffer.from(new Uint8Array(bytes).buffer);

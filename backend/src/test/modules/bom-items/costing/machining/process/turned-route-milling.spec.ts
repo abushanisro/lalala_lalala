@@ -31,7 +31,8 @@ import { realPartoffTable } from '../real-reference-tables';
 import type { TurnedRing } from '../../../../../../modules/bom-items/costing/machining/process/turned-diameters';
 import type { MHRRateInput } from '../../../../../../modules/bom-items/costing/shared/core/cost-engine';
 import type { ProcessLineCost } from '../../../../../../modules/bom-items/dto/cost-breakdown.dto';
-import { TEST_INR_PER_USD, workbookFixture } from '../workbook-fixture';
+import { realMachiningTooling } from '../tooling/tool-wear-reference';
+import { workbookFixture } from '../workbook-fixture';
 import type { MachiningWorkbookInput } from '../../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
 
 const CALCS = specAsCalculators();
@@ -53,7 +54,6 @@ const KEYWAY = {
 // 22 / 3900 = 0.00564 min = 0.34 s -> 1 s (plunging, 3 plunges of 13 mm, is no quicker). At 0.25 per second = 0.25, and the end mill's wear.
 const SLOT = { id: 'Slot-radial_c1', feature_type: 'Slot', variant: 'radial', occurrences: [{ extents_mm: [8, 4, 0], depth_mm: 3, material_removed_mm3: 96 }] };
 const SLOT_SEC = 1;
-const END_MILL = 1.3375 / TEST_INR_PER_USD;
 
 const FINISHING = { toolDiameterMm: 10, teeth: 3, cuttingSpeedMPerMin: 183, feedPerToothPerDiameter: 0.008 };
 // The keyway, 9.971 x 4 x 2.951 mm: 183 000 / (pi x 4) = 14 563 rpm, held to 10 000; feed 10 000 x 3 x 0.008 x 4 = 960 mm/min;
@@ -204,10 +204,17 @@ describe('a slot on a turned part: cut by Slot Milling, a line of the lathe', ()
   it('one Slot Milling line, the workbook\'s Slot Milling sheet on the slot\'s length, width and depth: no separate roughing of its volume', () => {
     expect(latheLines(result.processLines)).toEqual(['End Machining', 'Rough Turning', 'Finish Turning', 'Slot Milling', 'Parting']);
     expect(sec(slot)).toBeCloseTo(SLOT_SEC, 2);
-    expect(slot.runCost).toBeCloseTo(0.25 + END_MILL, 10);
-    // The end mill's wear: Rs 1.3375 a part, at Rs 84 to the dollar.
-    expect(slot.otherCostPerPart).toBeCloseTo(END_MILL, 10);
-    expect(slot.totalCost).toBeCloseTo(0.25 + END_MILL, 10);
+    // The calculator prices no tool since migration 1187: without the tool data on file the line is its machine time alone.
+    expect(slot.runCost).toBeCloseTo(0.25, 10);
+    expect(slot.otherCostPerPart).toBeUndefined();
+    expect(slot.totalCost).toBeCloseTo(0.25, 10);
+    // With it: the end mill by its minutes in cut, the milling table's 83 minutes a life, its price the researched one for its size.
+    const tooledBook = workbookFixture({ tooling: realMachiningTooling('aluminum') });
+    const tooled = lineOf(cost(shaft({ latheMilling: millingOf([SLOT], FINISHING, tooledBook), workbook: tooledBook })).processLines, 'Slot Milling')!;
+    expect(tooled.tools).toHaveLength(1);
+    expect(tooled.tools?.[0]).toMatchObject({ toolType: 'Flat End Mill', construction: 'Solid', toolLifeMin: 83, priceBasis: 'regional' });
+    expect(tooled.cycleTimeMin).toBe(slot.cycleTimeMin);
+    expect(tooled.runCost).toBeCloseTo(0.25 + (tooled.otherCostPerPartUsd ?? Number.NaN), 10);
     expect(slot.calculatorId).toBe('Machining - Slot Milling');
   });
 
@@ -250,9 +257,9 @@ describe('flats on a turned part: roughed on the lathe, as a line of the lathe',
     expect(sec(rough)).toBeCloseTo(FLATS_SEC, 2);
     expect(rough.calculatorId).toBe('Machining - Rough Milling');
     expect(calculatorInputSteps(rough.calculationTrace!).find((s) => s.fieldName === 'Cut Length')).toMatchObject({ value: 20 });
-    expect(rough.runCost).toBeCloseTo(FLATS_SEC * 0.25 + END_MILL, 10);
+    expect(rough.runCost).toBeCloseTo(FLATS_SEC * 0.25, 10);
     expect(lineDataGap(rough)).toBeNull();
-    expect(result.totalProcessCost).toBeCloseTo(without.totalProcessCost + FLATS_SEC * 0.25 + END_MILL, 10);
+    expect(result.totalProcessCost).toBeCloseTo(without.totalProcessCost + FLATS_SEC * 0.25, 10);
     expect(result.processLines.filter((l) => l.process !== 'Rough Milling')).toEqual(without.processLines);
   });
 

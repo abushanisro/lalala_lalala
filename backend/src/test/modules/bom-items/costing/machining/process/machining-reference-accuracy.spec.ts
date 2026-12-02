@@ -73,21 +73,21 @@ describe('hand-calculated cost chain', () => {
     expect(allowed.materialCost).toBeCloseTo(84.64, 2);
   });
 
-  it('setup: machine setup_time_hr x rate / batch, plus the fixture / batch; run = (cutting + tool changes + rapids) x rate', () => {
+  it('setup: machine setup_time_hr x rate / batch; run = (cutting + tool changes + rapids) x rate', () => {
     const result = computeMillingCostSummary(input({
-      blankResult: billet(100, 50, 20), batchSize: 10, fixtureUnitCostLocal: 100,
+      blankResult: billet(100, 50, 20), batchSize: 10,
       mhrRate: rate(600, { setupTimeHr: 0.5 }),
       featureOps: [{ name: 'Rough Mill', timeSec: 600, source: 'fixed' }, { name: 'Tapping', timeSec: 999, source: 'fixed' }],
     }), mc('3_axis_mill'));
     const line = result.processLines.find((l) => l.process === '3 Axis Mill')!;
-    // 30 min / 10 parts = 3 min x 600/h = 30.00, + fixture 100 / 10 = 10.00
-    expect(line.setupCost).toBeCloseTo(40, 2);
+    // 30 min / 10 parts = 3 min x 600/h = 30.00. A fixture made for the part is charged apart, as a tooling item, not in the setup.
+    expect(line.setupCost).toBeCloseTo(30, 2);
     expect(line.setupTimeMin).toBe(30);
     // 600 s of cutting (Tapping is billed on its own line, not here), one 4.2 s tool change (Haas VF-2 tool-to-tool) and one rapid
     // move of 0.5 x 100 mm at 30 000 mm/min (0.1 s): 604.3 s = 10.0717 min x 600/h = 100.72
     expect(line.cycleTimeMin).toBeCloseTo(10.0717, 4);
     expect(line.runCost).toBeCloseTo(100.72, 2);
-    expect(line.totalCost).toBeCloseTo(140.72, 2);
+    expect(line.totalCost).toBeCloseTo(130.72, 2);
   });
 
   it('turning, timed as the workbook\'s Turning sheet times a cut: whole passes over the stock, each the length + 10 mm at the start diameter\'s speed', () => {

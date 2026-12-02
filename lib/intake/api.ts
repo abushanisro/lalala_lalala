@@ -1,5 +1,7 @@
 // The intake's steps as calls to the app's existing endpoints. Nothing here is intake-only on the server: a part made by the box
 // is a part like any other.
+import { aiSubject } from "@/lib/ai/subject";
+import { aiUsageApi } from "@/lib/api/ai-usage";
 import { bomApi } from "@/lib/api/bom";
 import { cadUploadsApi } from "@/lib/api/cad-uploads";
 import { apiClient } from "@/lib/api/client";
@@ -10,7 +12,14 @@ import type { IntakeApi } from "./run";
 
 export const intakeApi: IntakeApi = {
   createProject: (name, description) => projectsApi.create({ name, ...(description ? { description } : {}) }),
-  createBom: (projectId, name) => bomApi.create({ name, projectId }),
+  createBom: async (projectId, name) => {
+    const bom = await bomApi.create({ name, projectId });
+    // What the chat has spent on AI so far (reading the drawing, its questions) was spent on this BOM: said the moment it exists, so
+    // the BOM and its project show it. The build does not wait for it, and goes on if it cannot be said.
+    const { chatId } = aiSubject();
+    if (chatId) void aiUsageApi.linkChat(chatId, bom.id).catch(() => undefined);
+    return bom;
+  },
   createItem: item => createBOMItem({ ...item, itemType: "child_part", unit: "pcs" }),
   uploadFiles: (itemId, files) => {
     const form = new FormData();

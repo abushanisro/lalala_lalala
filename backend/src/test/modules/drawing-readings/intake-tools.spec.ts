@@ -32,6 +32,27 @@ describe('the Master Data tools', () => {
     expect(out.isError).toBeUndefined();
   });
 
+  it('says a process group is not one with materials, and gives none, when the search names a group no material is linked to', async () => {
+    // The search itself drops a filter it cannot apply and answers with every material on record: the model took those for the group's.
+    const materials = {
+      findAll: jest.fn().mockResolvedValue({ total: 1925, processMaterialGroups: [], items: [{ id: 'm1', material: 'Aluminum, ANSI 1050A' }] }),
+      processMaterialGroups: jest.fn().mockResolvedValue([
+        { processGroup: 'Plastic Molding', materialGroup: 'Plastic & Rubber' }, { processGroup: 'Die Casting', materialGroup: 'Die Casting' }, { processGroup: 'Plastic Molding', materialGroup: 'Sheet Plastic' },
+      ]),
+    };
+    const out = await new IntakeToolRunner(services({ materials }), caller).run('search_raw_materials', { search: 'polyurethane', processGroup: 'Vacuum Casting' });
+    expect(out.isError).toBe(true);
+    expect(read(out.content)).toEqual({ error: 'No materials are on record for a process group named "Vacuum Casting", so nothing was searched. Process groups with materials: Die Casting, Plastic Molding.' });
+    expect(out.looked).toBe('Raw Materials: "polyurethane" in Vacuum Casting, not a process group with materials');
+
+    // A group that has materials is searched as before, whatever the search finds.
+    const known = { findAll: jest.fn().mockResolvedValue({ total: 0, processMaterialGroups: ['Plastic & Rubber'], items: [] }), processMaterialGroups: jest.fn() };
+    const found = await new IntakeToolRunner(services({ materials: known }), caller).run('search_raw_materials', { search: 'unobtainium', processGroup: 'Plastic Molding' });
+    expect(found.isError).toBeUndefined();
+    expect(found.looked).toBe('Raw Materials: "unobtainium" in Plastic Molding, 0 records');
+    expect(known.processMaterialGroups).not.toHaveBeenCalled();
+  });
+
   it('gives a machine\'s hour rates with their units, kept to a place and a process group when asked', async () => {
     const rates = { findAll: jest.fn().mockResolvedValue({ total: 1, records: [{ id: 'r1', machineName: 'Toyo TM-180H2', location: 'India', processGroup: 'Plastic Molding', mhrUsdPerHour: 14.2, usdLaborRatePerHr: 3.1, landedMachineCost: 90000, operators: 1 }] }) };
     const out = await new IntakeToolRunner(services({ rates }), caller).run('search_machine_rates', { search: 'toyo', location: 'India', processGroup: 'Plastic Molding' });
@@ -41,17 +62,65 @@ describe('the Master Data tools', () => {
     expect(out.looked).toBe('HR Rates: "toyo" in Plastic Molding, India, 1 record');
   });
 
-  it('lists vendors and processes, and says so when there are none', async () => {
+  it('lists vendors, and says so when there are none', async () => {
     const vendors = { findAll: jest.fn().mockResolvedValue({ total: 0, vendors: [] }) };
-    const processes = { findAll: jest.fn().mockResolvedValue({ count: 2, processes: [{ id: 'p1', processName: 'Injection Molding', processCategory: 'Plastic Molding', description: null }, { id: 'p2', processName: 'Gate Trimming', processCategory: 'Plastic Molding' }] }) };
-    const runner = new IntakeToolRunner(services({ vendors, processes }), caller);
-    const none = await runner.run('search_vendors', { country: 'India' });
+    const none = await new IntakeToolRunner(services({ vendors }), caller).run('search_vendors', { country: 'India' });
     expect(vendors.findAll).toHaveBeenCalledWith({ limit: 8, country: 'India' }, 'u', 't');
     expect(read(none.content)).toEqual({ total: 0, vendors: [] });
     expect(none.looked).toBe('Vendors: all in India, 0 records');
-    const listed = await runner.run('list_processes', { search: 'mold', category: 'Plastic Molding' });
-    expect(read(listed.content).processes).toEqual([{ id: 'p1', processName: 'Injection Molding', processCategory: 'Plastic Molding' }, { id: 'p2', processName: 'Gate Trimming', processCategory: 'Plastic Molding' }]);
-    expect(listed.looked).toBe('Process: "mold" in Plastic Molding, 2 records');
+  });
+
+  describe('the Process lookup', () => {
+    const row = (processGroup: string, process: string, active = true) => ({ processGroup, process, active });
+    /** The catalogue as the Process page shows it. The old lookup read another table, which held 2 rows for "casting". */
+    const CATALOGUE = [
+      row('Die Casting', 'High Pressure Die Casting'), row('Die Casting', 'Gravity Die Casting'), row('Sand Casting', 'Pour'), row('Casting', 'PM Molding', false),
+      row('Plastic Molding', 'Injection Molding'), row('Plastic Molding', 'Reaction Injection Molding'), row('Composites', 'Vacuum Bag'), row('Sheet Plastic', 'Single Station Thermoforming', false),
+    ];
+    const lookup = () => {
+      const processes = { catalogue: jest.fn().mockResolvedValue(CATALOGUE), findAll: jest.fn() };
+      return { processes, runner: new IntakeToolRunner(services({ processes }), caller) };
+    };
+
+    it('searches the process catalogue as the person, and says of each process whether it is modelled and its group costed', async () => {
+      const { processes, runner } = lookup();
+      const out = await runner.run('list_processes', { search: 'mold', processGroup: 'Plastic Molding' });
+      expect(processes.catalogue).toHaveBeenCalledWith('t');
+      expect(processes.findAll).not.toHaveBeenCalled();
+      expect(read(out.content)).toMatchObject({
+        total: 2,
+        processes: [
+          { processGroup: 'Plastic Molding', process: 'Injection Molding', modelled: true, groupHasCostEngine: true },
+          { processGroup: 'Plastic Molding', process: 'Reaction Injection Molding', modelled: true, groupHasCostEngine: true },
+        ],
+      });
+      expect(out.looked).toBe('Process: "mold" in Plastic Molding, 2 records');
+      const sheet = await runner.run('list_processes', { search: 'thermoforming' });
+      expect(read(sheet.content).processes).toEqual([{ processGroup: 'Sheet Plastic', process: 'Single Station Thermoforming', modelled: false, groupHasCostEngine: false }]);
+    });
+
+    it('finds every casting process for "casting", and tells the model that none is named "vacuum casting"', async () => {
+      const { runner } = lookup();
+      const casting = await runner.run('list_processes', { search: 'casting' });
+      expect(read(casting.content).total).toBe(4);
+      expect(casting.looked).toBe('Process: "casting", 4 records');
+      const vacuum = await runner.run('list_processes', { search: 'vacuum casting', limit: 3 });
+      expect(read(vacuum.content)).toMatchObject({
+        total: 5,
+        note: 'No process is named "vacuum casting": none holds both words. "vacuum" is in Vacuum Bag (Composites); "casting" is in High Pressure Die Casting (Die Casting), Gravity Die Casting (Die Casting), Pour (Sand Casting), PM Molding (Casting).',
+      });
+      expect((read(vacuum.content).processes as unknown[])).toHaveLength(3);
+      expect(vacuum.looked).toBe('Process: "vacuum casting", 3 of 5 records, none named "vacuum casting"');
+      const none = await runner.run('list_processes', { search: 'urethane' });
+      expect(read(none.content)).toMatchObject({ total: 0, wordsInNoProcess: ['urethane'], processes: [] });
+    });
+
+    it('is described to the model as the catalogue, with the note it must read', () => {
+      const tool = INTAKE_TOOLS.find(one => one.name === 'list_processes');
+      expect(tool?.description).toMatch(/the process catalogue, every process with its process group and whether it is modelled/);
+      expect(tool?.description).toMatch(/read that note before you say a process is or is not there/);
+      expect(Object.keys((tool?.input_schema as { properties: Record<string, unknown> }).properties)).toEqual(['search', 'processGroup', 'limit']);
+    });
   });
 
   it('finds calculators, and reads one in full with its inputs and formulas', async () => {
@@ -82,7 +151,7 @@ describe('the Master Data tools', () => {
     const calculators = { findAll: jest.fn(), findOne: jest.fn().mockRejectedValue(new NotFoundException('Calculator not found')) };
     const rates = { findAll: jest.fn().mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.5:5432')) };
     const runner = new IntakeToolRunner(services({ calculators, rates }), caller);
-    expect(await runner.run('search_calculators', { calculatorId: 'nope' })).toEqual({ content: '{"error":"Calculator not found"}', isError: true, looked: 'search_calculators: not read' });
+    expect(await runner.run('search_calculators', { calculatorId: 'nope' })).toEqual({ content: '{"error":"Calculator not found"}', isError: true, looked: 'search_calculators: not read', found: 'Calculator not found' });
     expect((await runner.run('search_machine_rates', {})).content).toBe('{"error":"The lookup did not answer."}');
     expect(await runner.run('drop_tables', {})).toMatchObject({ isError: true, content: '{"error":"There is no tool called drop_tables."}' });
   });

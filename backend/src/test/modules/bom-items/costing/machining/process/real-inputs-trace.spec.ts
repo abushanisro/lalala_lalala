@@ -59,8 +59,10 @@ describe('computeDrillCycle — the workbook\'s drilling data, gaps instead of g
     expect(step('Cutting Speed')).toMatchObject({ value: 85.5 });
     expect(step('Spindle Speed')).toMatchObject({ value: 6803.87 });
     expect(c.calculatorId).toBe('Machining - Drilling');
-    // The drill's wear: Rs 624.80 over 600 parts.
-    expect(step('Tool Cost per Part')).toMatchObject({ value: 1.0413 });
+    // The calculator prices no tool since migration 1187: the drill is the job its wear is costed from, by its minutes in cut.
+    expect(step('Tool Cost per Part')).toBeUndefined();
+    expect(c.toolJobs).toHaveLength(1);
+    expect(c.toolJobs?.[0]).toMatchObject({ calculator: 'Machining - Drilling', operation: 'Drilling' });
   });
 });
 

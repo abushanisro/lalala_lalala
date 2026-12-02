@@ -12,6 +12,7 @@ import { isLatheMilledFeatureType, type LatheMilledFeatureType } from '../capabi
 import type { FeatureOp } from '../../../dto/cost-breakdown.dto';
 import type { CalcRun } from '../calculators/machining-calculator';
 import type { OperationLine } from '../operation/operation-sequencer';
+import type { ToolWearJob } from '../tooling/tool-wear';
 
 /** A sequenced operation on a feature a lathe mills. */
 export type LatheMillingOp = OperationLine & { cadFeatureType: LatheMilledFeatureType };
@@ -28,8 +29,8 @@ export interface LatheMillingLine {
   run: CalcRun;
   /** Each sequenced operation that has a time: the features it mills. */
   rows: FeatureOp[];
-  /** The tool wear its timed operations charge per part (Tool Cost per Part, rupees: the workbook's end mill price over its life). */
-  toolCostInr: number;
+  /** The tools its timed operations are cut with, as the jobs their wear is costed from. */
+  toolJobs: ToolWearJob[];
 }
 
 /** The calculator run that timed a sequenced operation; one the sequencer could not time has no time and names what it lacks. */
@@ -75,7 +76,7 @@ export function latheMillingLines(ops: readonly LatheMillingOp[] | null | undefi
           ...(op.featureIds?.length ? { featureIds: [...op.featureIds] } : {}),
         }];
       }),
-      toolCostInr: group.filter((op) => !op.missing).reduce((t, op) => t + (op.toolCostInr ?? 0), 0),
+      toolJobs: group.filter((op) => !op.missing).flatMap((op) => op.toolJobs ?? []),
     };
   }).filter((line) => (line.run.sec ?? 0) > 0 || line.run.missing.length > 0);
 }

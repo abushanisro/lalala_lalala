@@ -237,6 +237,21 @@ describe("the draft across a reload", () => {
     expect(back).toMatchObject({ note: "", files: [], build: null, working: false });
   });
 
+  it("says what the page's AI calls are spent on: the open chat, and the BOM once the build under way has made one", async () => {
+    const { intakeDraft } = await freshDraft();
+    const { intakeChats } = await import("@/lib/intake/draft");
+    const { aiSubject, aiSubjectHeaders } = await import("@/lib/ai/subject");
+    expect(aiSubject()).toEqual({ chatId: null, bomId: null });                    // before the browser's storage is in use: no chat to name
+    await intakeDraft.keepIn(storage(null));
+    expect(aiSubjectHeaders()).toEqual({ "x-ai-chat-id": "c1" });
+    intakeDraft.setBuild({ ...build, made: { projectId: "P1", bomId: "B1" } });
+    expect(aiSubjectHeaders()).toEqual({ "x-ai-chat-id": "c1", "x-ai-bom-id": "B1" });
+    // The build is over and a new chat is begun: neither the old chat nor its BOM is named any more.
+    intakeDraft.setBuild(null);
+    intakeChats.startNew();
+    expect(aiSubjectHeaders()).toEqual({ "x-ai-chat-id": "c2" });
+  });
+
   it("takes back what the browser kept, once, and keeps every change from then on", async () => {
     const { intakeDraft } = await freshDraft();
     const kept = storage(saved({ note: "from before", files: [file("a.png")], thread: [sent] }));

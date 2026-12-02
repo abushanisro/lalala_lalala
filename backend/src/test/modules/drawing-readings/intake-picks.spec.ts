@@ -5,8 +5,10 @@ import {
   INTAKE_PICK_SCHEMA, INTAKE_PICK_SYSTEM, IntakePickError, MAX_CHOICE_CHARS, MAX_CHOICES, MAX_WHY_CHARS, PICK_LIMIT, PICK_PURPOSES, pickPrompt, pickRequestFrom, picksFrom,
 } from '../../../modules/drawing-readings/intake-pick';
 import { INTAKE_PICK_MODEL, IntakePicksService } from '../../../modules/drawing-readings/intake-picks.service';
+import { compatRules } from '../../../modules/raw-materials/process-material-compat';
 
 import type { AiBudgetService } from '../../../common/ai/ai-budget.service';
+import type { ProcessMaterialCompatService } from '../../../modules/raw-materials/process-material-compat.service';
 
 const GRADES = ['ABS, General Purpose', 'ABS, High Impact', 'Polypropylene, Homopolymer', 'Nylon 6, 30% Glass'];
 const caller = { userId: 'u', organizationId: 'o', accessToken: 't' };
@@ -132,12 +134,25 @@ describe('the picks that are kept', () => {
 
 describe('IntakePicksService', () => {
   interface Sent { model: string; system: string; output_config: unknown; messages: { role: string; content: unknown }[] }
+  /** Master Data in small: plastics are moulded or machined, the casting groups make metal. */
+  const RULES = compatRules(
+    [
+      { material_type: 'Polycarbonate', material_class: 'Plastic & Rubber', material_group: 'Plastic & Rubber' }, { material_type: 'ABS', material_class: 'Plastic & Rubber', material_group: 'Machining' },
+      { material_type: 'Aluminum', material_class: 'Non-Ferrous', material_group: 'Die Casting' }, { material_type: 'Aluminum', material_class: 'Non-Ferrous', material_group: 'Machining' },
+      { material_type: 'Steel', material_class: 'Ferrous', material_group: 'Casting' }, { material_type: 'Aluminum', material_class: 'Non-Ferrous', material_group: 'Casting' },
+    ],
+    [
+      { processGroup: 'Plastic Molding', materialGroup: 'Plastic & Rubber' }, { processGroup: 'Machining', materialGroup: 'Machining' },
+      { processGroup: 'Die Casting', materialGroup: 'Die Casting' }, { processGroup: 'Casting', materialGroup: 'Casting' },
+    ],
+  );
   function service(reply: { stop_reason?: string; text?: string } = {}) {
     const text = reply.text ?? JSON.stringify({ picks: [{ choice: 'ABS, High Impact', why: 'Exterior trim takes knocks.' }, { choice: 'Unobtainium', why: 'Made up.' }] });
     const create = jest.fn().mockResolvedValue({ stop_reason: reply.stop_reason ?? 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text }] });
     const close = jest.fn();
     const open = jest.fn().mockResolvedValue({ create, close });
-    return { picks: new IntakePicksService({ open } as unknown as AiBudgetService), open, create, close };
+    const rules = jest.fn().mockResolvedValue(RULES);
+    return { picks: new IntakePicksService({ open } as unknown as AiBudgetService, { rules } as unknown as ProcessMaterialCompatService), open, create, close, rules };
   }
 
   it('asks the model with the use\'s own instruction and the agreed answer form, and gives back only picks from the list', async () => {
@@ -150,6 +165,66 @@ describe('IntakePicksService', () => {
     expect(params.output_config).toEqual({ effort: 'low', format: { type: 'json_schema', schema: INTAKE_PICK_SCHEMA } });
     expect(params.messages).toEqual([{ role: 'user', content: pickPrompt(pickRequestFrom(material())) }]);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('what the part is stated to be made of', () => {
+    const GROUPS = ['Casting', 'Die Casting', 'Machining', 'Plastic Molding'];
+    const process = (part: Record<string, unknown>) => ({ purpose: 'process', choices: GROUPS, part: { name: 'Speaker cover', ...part } });
+    const picked = (choices: string[]) => JSON.stringify({ picks: choices.map(choice => ({ choice, why: 'It fits.' })) });
+
+    it('takes the metal casting groups off the list before the model is asked, for a polycarbonate cover from a pack named "Vacuum Casting"', async () => {
+      const { picks, create } = service({ text: picked(['Casting', 'Plastic Molding']) });   // the model still says Casting: it is not on its list any more
+      const out = await picks.pick(process({ materialRead: 'POLY CARBONATE (PC 2805)', note: 'Vacuum Casting - RFQ' }), caller);
+      expect(out.picks.map(p => p.choice)).toEqual(['Plastic Molding']);
+      const [params] = create.mock.calls[0] as [Sent, unknown];
+      expect(params.messages[0]?.content).toMatch(/Process groups to choose from\nMachining\nPlastic Molding$/);
+    });
+
+    it('goes by what the person wrote when the drawing states no material', async () => {
+      const { picks, create } = service({ text: picked(['Machining']) });
+      await picks.pick(process({ note: 'two covers in PC, black' }), caller);
+      expect((create.mock.calls[0] as [Sent, unknown])[0].messages[0]?.content).toMatch(/choose from\nMachining\nPlastic Molding$/);
+    });
+
+    it('offers every process when no material is stated, or the words name none or two', async () => {
+      for (const part of [{}, { materialRead: 'REFER NOTE' }, { note: 'ABS housing with aluminium inserts' }]) {
+        const { picks, create } = service({ text: picked(['Casting']) });
+        expect((await picks.pick(process(part), caller)).picks.map(p => p.choice)).toEqual(['Casting']);
+        expect((create.mock.calls[0] as [Sent, unknown])[0].messages[0]?.content).toMatch(/choose from\nCasting\nDie Casting\nMachining\nPlastic Molding$/);
+      }
+    });
+
+    it('does not read Master Data for a pick that has no stated material, nor for an answer', async () => {
+      const { picks, rules } = service({ text: '{"picks":[]}' });
+      await picks.pick(process({}), caller);
+      await picks.pick(answer(), caller);
+      expect(rules).not.toHaveBeenCalled();
+    });
+
+    it('asks no model, and says why, when no listed process makes the material', async () => {
+      const { picks, open } = service();
+      expect(await picks.pick({ purpose: 'process', choices: ['Casting', 'Die Casting'], part: { name: 'Speaker cover', materialRead: 'Polycarbonate' } }, caller)).toEqual({
+        picks: [], model: INTAKE_PICK_MODEL, ruledOut: 'None of the listed processes makes plastic or rubber parts, and the part is stated to be Polycarbonate.',
+      });
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('suggests no alloy "for a cast part" when the drawing states a plastic and the process is a metal casting one', async () => {
+      const { picks, open } = service();
+      const out = await picks.pick(material({ choices: ['Aluminum, ANSI 1050A', 'Aluminum, ANSI 2007'], part: { name: 'Speaker cover', processGroup: 'Die Casting', materialRead: 'POLY CARBONATE (PC 2805)' } }), caller);
+      expect(out).toEqual({
+        picks: [], model: INTAKE_PICK_MODEL,
+        ruledOut: 'Die Casting makes non-ferrous metal parts; Polycarbonate is plastic or rubber. No grade is suggested: choose a process that makes plastic or rubber parts, or say that the material has changed.',
+      });
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('suggests grades as before when the process makes the stated material', async () => {
+      const { picks, open } = service();
+      const out = await picks.pick(material({ part: { name: 'Mirror cover', processGroup: 'Plastic Molding', materialRead: 'ABS' } }), caller);
+      expect(out.picks.map(p => p.choice)).toEqual(['ABS, High Impact']);
+      expect(open).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('uses the other instruction for an answer, and no pick is a valid result', async () => {

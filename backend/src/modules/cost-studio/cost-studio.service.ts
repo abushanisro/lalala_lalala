@@ -65,7 +65,7 @@ export class CostStudioService {
   async prepare(dto: StudioTurnDto, caller: AiCaller): Promise<PreparedTurn> {
     conversationOf(dto);
     const item = await this.bomItems.findOne(dto.bomItemId, caller.userId, caller.accessToken);
-    const session = await this.ai.open(caller, 'copilot_studio');
+    const session = await this.ai.open(caller, 'copilot_studio', { bomItemId: dto.bomItemId });
     return { item, session };
   }
 
@@ -111,6 +111,8 @@ export class CostStudioService {
         emit({ type: 'usage', usage: { ...usage } });
 
         if (message.stop_reason === 'refusal') { emit({ type: 'error', code: 'refused' }); return; }
+        // Out of room: the answer stops mid-way. The person is told it is not whole, instead of being shown it as finished.
+        if (message.stop_reason === 'max_tokens') { emit({ type: 'error', code: 'cut_short' }); return; }
         if (message.stop_reason !== 'tool_use') { emit({ type: 'done', usage }); return; }
 
         // Thinking blocks go back unchanged, so the whole content is appended. The tools run one after another: a change is a write.

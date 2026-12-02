@@ -1,14 +1,13 @@
 import { Module } from '@nestjs/common';
 
-import { AiAccountService } from './ai-account.service';
-import { AiAccountController, AiUsageController } from './ai-usage.controller';
+import { AiAccountController, AiUsageChatsController, AiUsageController, AiUsageProjectsController } from './ai-usage.controller';
 import { AiUsageService } from './ai-usage.service';
 import { DatabaseModule } from '../../common/database/database.module';
 
-/** AiBudgetService (the daily allowances) comes from the global AiModule. */
+/** AiBudgetService (the allowances and the monthly budget) and AiAccountService (Anthropic's own reports) come from the global AiModule. */
 @Module({
   imports: [DatabaseModule],
-  controllers: [AiUsageController, AiAccountController],
-  providers: [AiUsageService, AiAccountService],
+  controllers: [AiUsageController, AiUsageProjectsController, AiUsageChatsController, AiAccountController],
+  providers: [AiUsageService],
 })
 export class AiUsageModule {}

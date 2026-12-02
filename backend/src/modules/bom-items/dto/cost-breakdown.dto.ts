@@ -1,3 +1,6 @@
+import type { MachiningToolUse } from '../costing/machining/tooling/tool-wear';
+import type { WorkholdingSelection } from '../costing/machining/workholding/workholding-selection';
+import type { MachiningWorkholdingItem } from '../costing/machining/workholding/workholding-tooling';
 import type { LhrRateSource } from '../costing/shared/core/cost-engine';
 import type { CostingInputs } from '../costing/shared/physics/costing-inputs';
 import type { CatalogOperation } from '../costing/sheet-metal/operation/catalog-operation-resolver';
@@ -446,11 +449,14 @@ export interface ProcessLineCost {
    * Which real source `setupTimeMin` came from — 'calculator' is a real DB
    * calculator that modelled THIS part, 'machine' is this machine's own
    * mhr_records.setup_time_hr, 'operation_lookup' the per-operation
-   * sm_lookup_op_setup_time row, 'class_default' the cited per-class constant.
+   * sm_lookup_op_setup_time row, 'workholder' the install-and-remove time of the
+   * first setup's workholder where that is longer than the machine's own setup
+   * (machining; process_cost_records allows it from migration 1190),
+   * 'class_default' the cited per-class constant.
    * Disclosed rather than inferred so the UI never presents a class default as
    * if it were the selected machine's real setup time. See resolveSetupMinutes().
    */
-  setupTimeSource?: 'calculator' | 'machine' | 'operation_lookup' | 'none';
+  setupTimeSource?: 'calculator' | 'machine' | 'operation_lookup' | 'workholder' | 'none';
   /**
    * Real per-machine operator headcount (mhr_records.operators, via the selected
    * MachineCandidate) that this line was costed with. Surfaced so apply-route can
@@ -469,6 +475,9 @@ export interface ProcessLineCost {
   otherCostPerPart?: number;
   /** What `otherCostPerPartUsd` is, e.g. "energy 0.0029 USD per casting". */
   otherCostDetail?: string;
+  /** The cutting tools a machining line's time is cut with, each with its life, the cost of one life, its minutes in cut and its wear
+   *  (costing/machining/tooling): what the line's tool wear in `otherCostPerPartUsd` is made of. */
+  tools?: MachiningToolUse[];
   // local currency/hr — the MACHINE hour rate, and only that.
   //
   // This said "fully burdened MHR (machine + labour)", which is not what any
@@ -609,6 +618,46 @@ export interface QuoteValidationDto {
   unsupported: Array<{ id: string; name: string; stagedData: string }>;
 }
 
+/** A tool of a vacuum casting: an investment in USD, kept out of the piece cost, spread over the parts it is made for. */
+export interface VacuumCastingToolDto {
+  key: string;
+  description: string;
+  detail: string;
+  costUsd: number | null;
+  perPartUsd: number | null;
+  amortizationParts: number;
+}
+
+/** A part priced as a vacuum casting: what the route decided, and what it rests on. */
+export interface VacuumCastingBreakdown {
+  /** The casting resin the part is cast in, and the plastic it stands in for when the part's own material is a thermoplastic. */
+  resin: { name: string; imitates: string | null; basis: string | null; priceBasis: string | null; perCastingKg: number };
+  /** The castings one mould gives a pour, and their grid in the mould. */
+  cavities: number;
+  layout: { columns: number; rows: number };
+  /** One mould: its block and its silicone. */
+  mould: { lengthMm: number; widthMm: number; heightMm: number; siliconeKg: number; costUsd: number };
+  /** How hard the part and the resin are on silicone (vcMouldLife), why, and the castings a cavity of one mould gives. */
+  mouldComplexity: string;
+  mouldComplexityReason: string;
+  castingsPerMould: number;
+  /** The moulds the whole quantity needs, and how many of them cure together in the oven. */
+  moulds: number;
+  mouldsCuredTogether: number | null;
+  /** The whole quantity the moulds are counted for and the tooling is spread over, and where it is from. */
+  quantity: number;
+  quantitySource: 'annual_volume' | 'batch';
+  /** Minutes a casting stays in the mould in the oven (the resin's data sheet, by the part's wall). */
+  timeInMouldMin: number;
+  /** The whole tooling, USD; null when a tool has no price. */
+  toolingUsd: number | null;
+  /** The piece cost with the tooling spread over the quantity, in the route's currency; null when either is not known. */
+  costPerPartWithTooling: number | null;
+  tooling: VacuumCastingToolDto[];
+  /** The time standards and prices the cost rests on that no source publishes: each is an estimate. */
+  estimates: string[];
+}
+
 export interface CostSummaryDto {
   // Scenario readiness gate — explicitly false when required inputs are missing.
   // Absent (undefined) or true means ready. Frontend blocks cost display on false.
@@ -666,6 +715,17 @@ export interface CostSummaryDto {
   batchSize: number;
   family: string;
   setupCount?: number;  // CNC: number of machine setups (1 = 5-axis, 2 = 4-axis, 3 = 3-axis)
+  /**
+   * Machining: the workholder each setup of the part is held in on the route's machine, the rule that chose it and that rule's source
+   * (costing/machining/workholding, tblWorkholdingRules), with the items made for the one part that a setup needs. It names; it costs
+   * nothing: the holders belong to the machine.
+   */
+  machiningWorkholding?: WorkholdingSelection;
+  /**
+   * Machining: the workholding made for the one part (soft jaws, a mandrel), each an investment in USD kept out of the piece cost and
+   * spread over the job's parts, as hydroformingTooling (costing/machining/workholding/workholding-tooling.ts).
+   */
+  machiningTooling?: MachiningWorkholdingItem[];
 
   // Blank stock selected for this part — visible in the Cost Guide Panel.
   // CNC: the stock the stock model chose (costing/stock): bar, plate, tube or billet; a multi-spindle's its own bar.
@@ -785,6 +845,10 @@ export interface CostSummaryDto {
   pcbTooling?: Array<{ key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null; amortizationParts: number | null }>;
   /** Roto & Blow Molding: the molds and trim tooling the quoted route needs, USD, kept out of the piece cost; costUsd null when its calculator cannot price it. */
   rotoBlowTooling?: Array<{ key: string; description: string; detail: string; costUsd: number | null; perPartUsd: number | null }>;
+  /** Vacuum casting (the applied route of a molded part): the resin, the mould's cavities and life, the moulds the quantity needs, and the cost a part with the tooling. */
+  vacuumCasting?: VacuumCastingBreakdown;
+  /** Vacuum casting: the master patterns and the silicone moulds, USD, kept out of the piece cost and spread over the whole quantity; costUsd null when not priced. */
+  vacuumCastingTooling?: VacuumCastingToolDto[];
   /** Sheet Metal - Hydroforming: memory's route rule, the draws, the blank and its nest, the press, the tray, the route quoted and every route. */
   hydroforming?: HydroformingBreakdown;
   /**

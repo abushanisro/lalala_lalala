@@ -25,6 +25,7 @@ const WHY: Record<PlanErrorCode, string> = {
   upstream_unavailable: "The AI could not be reached. Try again in a moment.",
   refused: "The AI declined to plan this.",
   tool_limit: "That took more steps than one turn may. Say what to do next.",
+  cut_short: "The planner ran out of room before it asked its question or wrote the plan, so what it wrote above is not whole. Nothing was created. Say \"go on\", or say what to do next.",
   internal: "Something went wrong while planning. Nothing was created.",
 };
 /** What a skipped question tells the planner. */
@@ -66,29 +67,53 @@ function planStart(thread: readonly Entry[]): number {
 
 /** The values of a written plan, as the planner is reminded of them when the person corrects it. */
 const planInWords = (part: PlannedPart): string => JSON.stringify({
-  name: part.name, processGroup: part.processGroup, materialGrade: part.materialGrade,
+  name: part.name, processGroup: part.processGroup, ...(part.process ? { process: part.process } : {}), materialGrade: part.materialGrade,
   location: part.location, annualVolume: part.annualVolume, productionLifeYears: part.productionLifeYears,
 });
 
 /** The values of a written plan of a CAD file, as the planner is reminded of them when the person corrects it. */
 const assemblyPlanInWords = (plan: WrittenAssemblyPlan): string => JSON.stringify({
   name: plan.name, location: plan.location, annualVolume: plan.annualVolume, productionLifeYears: plan.productionLifeYears, fallback: plan.fallback,
-  parts: plan.parts.map(part => ({ key: part.key, processGroup: part.processGroup, materialGrade: part.materialGrade })),
+  parts: plan.parts.map(part => ({ key: part.key, processGroup: part.processGroup, ...(part.process ? { process: part.process } : {}), materialGrade: part.materialGrade })),
 });
+
+/** The most one turn of the conversation may be, a little under what the server keeps of one (4,000 characters). */
+const MAX_TURN_CHARS = 3900;
+const MAX_OFFERED_REASON_CHARS = 140;
+
+/** The start of a reason: its first sentence, or as many whole words as fit. */
+function reasonInShort(why: string): string {
+  const text = why.replace(/\s+/g, " ").trim();
+  const first = /^.*?[.!?](?=\s|$)/.exec(text)?.[0] ?? text;
+  return first.length <= MAX_OFFERED_REASON_CHARS ? first : `${first.slice(0, MAX_OFFERED_REASON_CHARS - 1).replace(/\s+\S*$/, "")}…`;
+}
+
+/**
+ * A question as the planner is reminded of it: its words, and the answers it offered, the first its recommendation, each with the
+ * start of its reason. With the question alone it did not know, a turn later, what it had offered, or why the person's answer was
+ * one of them or not.
+ */
+export function askedInWords(question: Pick<Question, "text" | "options">): string {
+  const offered = question.options.map((option, index) => `${index + 1}. ${option.value}${option.why ? `: ${reasonInShort(option.why)}` : ""}`);
+  return offered.length === 0 ? `I asked: ${question.text}` : `I asked: ${question.text}\nThe answers I offered, the first my recommendation:\n${offered.join("\n")}`;
+}
 
 /**
  * The conversation as the planner is given it, from the message that began the plan: the person's words, what the planner said and
- * asked with the answers given, and a plan it wrote. Turns of one side that follow each other are one turn. Words only.
+ * asked with the answers it offered and the one given, and a plan it wrote. Turns of one side that follow each other are one turn.
+ * Words only.
  */
 export function plannerMessages(thread: readonly Entry[]): PlanState["messages"] {
   const start = planStart(thread);
   const said: PlanState["messages"] = [];
   const add = (role: "user" | "assistant", content: string): void => {
-    const text = content.trim();
+    const text = content.trim().slice(0, MAX_TURN_CHARS);
     if (!text) return;
     const last = said.at(-1);
-    if (last?.role === role) last.content = `${last.content}\n\n${text}`;
-    else said.push({ role, content: text });
+    if (last?.role !== role) { said.push({ role, content: text }); return; }
+    // What is said last is what the next turn answers: when the two do not fit, the earlier part gives way.
+    const room = MAX_TURN_CHARS - text.length - 3;
+    last.content = last.content.length <= room ? `${last.content}\n\n${text}` : room > 0 ? `${last.content.slice(0, room).trimEnd()}…\n\n${text}` : text;
   };
   for (const entry of start < 0 ? [] : thread.slice(start)) {
     if (entry.kind === "user") add("user", entry.text.trim() || "Plan the cost of this part.");
@@ -96,7 +121,7 @@ export function plannerMessages(thread: readonly Entry[]): PlanState["messages"]
     else if (entry.kind === "plan") add("assistant", `I wrote this plan: ${planInWords(entry.written.part)}`);
     else if (entry.kind === "assembly_plan") add("assistant", `I wrote this plan: ${assemblyPlanInWords(entry.written)}`);
     else if (entry.kind === "question" && entry.question.need.kind === "ask") {
-      add("assistant", `I asked: ${entry.question.text}`);
+      add("assistant", askedInWords(entry.question));
       if (entry.answer) add("user", entry.answer.action === "accept" ? entry.answer.value : PLANNER_SKIP);
     }
   }
@@ -123,6 +148,8 @@ export function plannerState(thread: readonly Entry[], build: BuildState, deps: 
     },
     processGroups: [...deps.groups], locations: [...deps.locations],
     searchesUsed: build.planner?.searchesUsed ?? 0, sources: build.planner?.sources ?? [], webResearch: deps.webResearch,
+    // What the planner looked up and searched in the plan's earlier turns: it is told it again, and does not do it twice.
+    ...(build.planner?.work ? { work: build.planner.work } : {}),
     // A CAD file's parts, read before anything was created: the planner plans each of them (write_assembly_plan).
     ...(build.cad ? { assembly: build.cad.context } : {}),
     // What the person picked from their own work with the message that began the plan: compared with, and reused where alike.
@@ -151,9 +178,15 @@ export function planFromWritten(plan: IntakePlan, written: WrittenPlan): IntakeP
   return {
     ...plan,
     location: planned.location, annualVolume: planned.annualVolume, productionLifeYears: planned.productionLifeYears,
-    parts: plan.parts.map((part, index) => (index !== 0 ? part : {
-      ...part, name: nameless(part) ? planned.name : part.name, processGroup: planned.processGroup, processReason: reason ?? part.processReason, grade: planned.materialGrade,
-    })),
+    parts: plan.parts.map((part, index) => {
+      if (index !== 0) return part;
+      // The process is the written plan's: one it named goes with the part, and a plan written again without one takes it away.
+      const { process: _earlier, ...rest } = part;
+      return {
+        ...rest, name: nameless(part) ? planned.name : part.name, processGroup: planned.processGroup, ...(planned.process ? { process: planned.process } : {}),
+        processReason: reason ?? part.processReason, grade: planned.materialGrade,
+      };
+    }),
   };
 }
 
@@ -197,7 +230,11 @@ export async function planTurn(deps: PlannerDeps): Promise<void> {
       push({ kind: "question", id: newId(), question: plannerQuestion(event.question), answer: null });
     } else if (event.type === "searches") {
       const now = intakeDraft.get().build;
-      if (now?.planner) intakeDraft.setBuild({ ...now, planner: { searchesUsed: event.used, sources: event.sources } });
+      if (now?.planner) intakeDraft.setBuild({ ...now, planner: { ...now.planner, searchesUsed: event.used, sources: event.sources } });
+    } else if (event.type === "work") {
+      // Kept as the server gives it (it is already within its limits), also when the turn is stopped right after.
+      const now = intakeDraft.get().build;
+      if (now?.planner) intakeDraft.setBuild({ ...now, planner: { ...now.planner, work: event.work } });
     } else if (event.type === "plan") {
       const now = intakeDraft.get().build;
       if (!now) return;

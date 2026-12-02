@@ -58,6 +58,7 @@ import { StorageModule } from './common/storage/storage.module';
 import { DatabaseModule } from './common/database/database.module';
 import { validate } from './config/env.validation';
 import { AppController } from './app.controller';
+import { OptionalModuleGuard } from './common/modules/optional-module';
 
 @Module({
   imports: [
@@ -128,6 +129,11 @@ import { AppController } from './app.controller';
   controllers: [AppController],
   providers: [
     DatabaseService,
+    // First, so a module switched off by DISABLED_MODULES is 404 to everyone before any other check.
+    {
+      provide: APP_GUARD,
+      useClass: OptionalModuleGuard,
+    },
     {
       provide: APP_GUARD,
       useClass: RequestAuthGuard,

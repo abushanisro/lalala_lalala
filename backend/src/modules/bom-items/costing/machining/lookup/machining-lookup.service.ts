@@ -13,6 +13,13 @@ import {
 } from './machining-material-hardness';
 import { readAllRows } from '../../../../../common/database/read-all-rows';
 import { MACHINING_REFERENCE_SOURCE_VERSION } from './machining-lookup-tables';
+import { TOOL_PRICE_TABLE, type ToolPriceRow } from '../tooling/tool-price';
+import type { ToolDeclaration, ToolHolderRow, ToolSeriesMultiplier } from '../tooling/tool-selection';
+import { toolRowsOf } from '../tooling/tool-tables';
+import type { ToolWearReference } from '../tooling/tool-wear';
+import type { WorkholderInstall, WorkholdingReference, WorkholdingRule } from '../workholding/workholding-selection';
+import type { WorkholdingItemPrice } from '../workholding/workholding-tooling';
+import { TOOL_WEAR_TABLES } from '../tooling/tool-wear-operations';
 import { rowKeys } from '../calculators/machining-source-refs';
 import { SETUP_AXIS_VARIABLE_KEYS, resolveSetupAxisRule, type SetupAxisRule } from '../setup-axis-rule';
 import { ReferenceMemo } from '../../../../../common/cache/reference-memo';
@@ -263,6 +270,51 @@ export class MachiningLookupService {
     return Object.values(finishing).every((v) => Number.isFinite(v) && v > 0) ? finishing : null;
   }
 
+  private rawCache = new Map<string, unknown>();
+
+  /** A staged table as it was staged (a row array, or the document its source file was): null when it is not staged, which is not remembered. */
+  private async loadRaw(key: string): Promise<unknown> {
+    if (this.rawCache.has(key)) return this.rawCache.get(key);
+    const { data, error } = await this.referenceDb
+      .from('machining_reference_data')
+      .select('raw')
+      .eq('category', 'lookup_table')
+      .eq('source_version', MACHINING_REFERENCE_SOURCE_VERSION)
+      .eq('key', key)
+      .maybeSingle();
+    if (error || data?.raw == null) return null;
+    this.rawCache.set(key, data.raw);
+    return data.raw;
+  }
+
+  /**
+   * What machining tool wear is costed from: each operation's reference tool rows (their tool life and the cost of one life), the
+   * researched price table, the reference tool list with its series multipliers and holders, and the three tool variables. A table that
+   * is not staged has no rows, and the tools it would price are named as not costed.
+   */
+  async getToolWearReference(): Promise<ToolWearReference> {
+    const rows = async <T>(key: string): Promise<T[]> => {
+      const raw = await this.loadRaw(key);
+      return Array.isArray(raw) ? (raw as T[]) : [];
+    };
+    const [tables, prices, declarations, multipliers, holders, variables] = await Promise.all([
+      Promise.all(TOOL_WEAR_TABLES.map(async (key) => [key, toolRowsOf(key, await this.loadRaw(key))] as const)),
+      rows<ToolPriceRow>(TOOL_PRICE_TABLE),
+      rows<ToolDeclaration>('tblSystemToolDeclarations'),
+      rows<ToolSeriesMultiplier>('tblToolSeriesMultipliers'),
+      rows<ToolHolderRow>('toolHolderSize'),
+      this.getVariables(['toolLifeAdjustment', 'toolCostAdjustment', 'toolReplacementTimeSwitch']),
+    ]);
+    return {
+      tables: Object.fromEntries(tables), prices, declarations, multipliers, holders,
+      variables: {
+        toolLifeAdjustment: variables.toolLifeAdjustment ?? null,
+        toolCostAdjustment: variables.toolCostAdjustment ?? null,
+        toolReplacementTimeSwitch: variables.toolReplacementTimeSwitch ?? null,
+      },
+    };
+  }
+
   /** A staged lookup table by name, for a calculator whose spec names the table (specLookupSeeds). */
   async getTable(name: string): Promise<any[] | null> {
     return this.loadTable(name);
@@ -319,6 +371,72 @@ export class MachiningLookupService {
   // ── Part load / unload / reorientation by equipment, weight and size (componentLoadTime).
   async getComponentLoadTime(): Promise<any[] | null> {
     return this.loadTable('componentLoadTime');
+  }
+
+  /**
+   * What a machined part's workholding is chosen from (workholding/workholding-selection.ts): the rules (tblWorkholdingRules, migration
+   * 1188), the reference export's two workholder install tables, the vise limit (the variable maxViseSize) and the cut-code families
+   * the reference lists as ferromagnetic (staged with the secondary processes, migration 817). With the rules not staged there are
+   * none, and no workholder is chosen.
+   */
+  async getWorkholdingReference(): Promise<WorkholdingReference> {
+    const rows = async <T>(key: string): Promise<T[]> => {
+      const raw = await this.loadRaw(key);
+      return Array.isArray(raw) ? (raw as T[]) : [];
+    };
+    const [rules, milling, turning, variables, ferromagnetic] = await Promise.all([
+      rows<WorkholdingRule>('tblWorkholdingRules'),
+      rows<WorkholderInstall>('tblInstallingMillingWorkholders'),
+      rows<WorkholderInstall>('tblInstallingTurningWorkholders'),
+      this.getVariables(['maxViseSize']),
+      this.referenceDb.from('machining_reference_data').select('raw')
+        .eq('category', 'lookup_table').eq('source_version', '2026-Secondary').eq('key', 'ferromagneticMaterials').maybeSingle(),
+    ]);
+    const families = ((ferromagnetic.data?.raw as { rows?: Record<string, unknown>[] } | null)?.rows ?? [])
+      .map((r) => Number(r['Cut Code Family'])).filter((v) => Number.isFinite(v));
+    return {
+      rules,
+      installs: { tblInstallingMillingWorkholders: milling, tblInstallingTurningWorkholders: turning },
+      maxViseSizeMm: variables.maxViseSize ?? null,
+      ferromagneticFamilies: families,
+    };
+  }
+
+  /** The published prices of the workholding items made for one part (tblWorkholdingItemPrices, migration 1188); none while not staged. */
+  async getWorkholdingItemPrices(): Promise<WorkholdingItemPrice[]> {
+    const raw = await this.loadRaw('tblWorkholdingItemPrices');
+    return Array.isArray(raw) ? (raw as WorkholdingItemPrice[]) : [];
+  }
+
+  /**
+   * The rate an hour of building a fixture is costed at (USD): the fixture build rate on the reference's own machine records. Only
+   * the gear cutting, broaching and spline rolling machines carry one, and they all give the same; the gear grinders give their own,
+   * a grinder's. Null when no cutting machine's record carries a rate, or they disagree: a rate is never picked among several.
+   */
+  private fixtureBuildRate: Promise<{ usdPerHr: number; source: string } | null> | null = null;
+  async getFixtureBuildRate(): Promise<{ usdPerHr: number; source: string } | null> {
+    this.fixtureBuildRate ??= (async () => {
+      const { data, error } = await this.referenceDb.from('machining_reference_data').select('key, raw')
+        .eq('category', 'machine').eq('source_version', MACHINING_REFERENCE_SOURCE_VERSION);
+      if (error) return null;
+      // The export spells the field three ways across its machine records.
+      interface Accounting { fixture_build_rate_usd_per_hr?: unknown; fixtureBuildRateUsdPerHr?: unknown; fixture_build_rate_usd_hr?: unknown }
+      const records = (data as { key: string; raw: { accounting?: Accounting } | null }[] | null) ?? [];
+      const rates = new Set<number>();
+      const kinds = new Set<string>();
+      for (const row of records) {
+        const kind = row.key.split(':').at(0) ?? '';
+        const accounting = row.raw?.accounting;
+        const rate = Number(accounting?.fixture_build_rate_usd_per_hr ?? accounting?.fixtureBuildRateUsdPerHr ?? accounting?.fixture_build_rate_usd_hr);
+        if (!(rate > 0) || /grinder/i.test(kind)) continue;
+        rates.add(rate);
+        kinds.add(kind);
+      }
+      const usdPerHr = [...rates].at(0);
+      if (rates.size !== 1 || usdPerHr == null) return null;
+      return { usdPerHr, source: `The fixture build rate of the reference's machine records (${[...kinds].sort().join(', ')}): ${usdPerHr} USD/h on each` };
+    })();
+    return this.fixtureBuildRate;
   }
 
   // ── Workholder install/remove times (tblInstallingTurningWorkholders).

@@ -1,5 +1,5 @@
 // The AI usage figures as the app words them. Pure: only types come from the API module.
-import type { AiFeature, AiUsage } from "@/lib/api/ai-usage";
+import type { AiFeature, AiSpend, AiUsage } from "@/lib/api/ai-usage";
 
 export const AI_FEATURE_LABEL: Record<AiFeature, string> = {
   copilot: "Manufacturing Copilot",
@@ -111,4 +111,41 @@ export function completeTo(asOf: string | null, now: Date): string | null {
   if (Number.isNaN(at.getTime())) return null;
   const time = `${at.toISOString().slice(11, 16)} UTC`;
   return at.toISOString().slice(0, 10) === now.toISOString().slice(0, 10) ? `${time} today` : `${time}, ${at.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
+}
+
+/** What was spent on AI, for a line of a page: its price first, then its tokens ("$0.75 · 317K tokens"). Nothing spent: "none". */
+export function spendWords(spend: Pick<AiSpend, "calls" | "tokens" | "costUsd"> | null | undefined): string {
+  if (!spend || spend.calls === 0) return "none";
+  return `${usd(spend.costUsd)} · ${tokenShort(spend.tokens)} tokens`;
+}
+
+/**
+ * The same in full, for the hover text: every kind of token apart, because they are priced apart (what was read from the prompt
+ * cache is most of the tokens and almost none of the price).
+ */
+export function spendDetail(what: string, spend: AiSpend | null | undefined): string {
+  if (!spend || spend.calls === 0) return `${what}: no AI call.`;
+  const kinds = [
+    `${tokenCount(spend.uncachedInputTokens)} new input`,
+    `${tokenCount(spend.cacheReadTokens)} read from the cache`,
+    `${tokenCount(spend.cacheWriteTokens)} written to the cache`,
+    `${tokenCount(spend.outputTokens)} output`,
+  ].join(", ");
+  const price = spend.costUsd > 0 && spend.costUsd < 0.01 ? `$${spend.costUsd.toFixed(4)}` : usd(spend.costUsd);
+  return `${what}: ${tokenCount(spend.calls)} AI ${spend.calls === 1 ? "call" : "calls"}, ${tokenCount(spend.tokens)} tokens (${kinds}), ${price}.`;
+}
+
+/**
+ * Whether something made at `madeAt` is older than the count of AI calls, which began at `countedSince`: AI may have been spent
+ * on it that the figures do not hold. Nothing counted yet (null) is older than nothing.
+ */
+export function madeBeforeCount(madeAt: string, countedSince: string | null): boolean {
+  if (countedSince === null) return false;
+  const made = Date.parse(madeAt), counted = Date.parse(countedSince);
+  return Number.isFinite(made) && Number.isFinite(counted) && made < counted;
+}
+
+/** Where the app stops calling the model this month, said beside the month's spend: "AI pauses at $18". Null with no budget. */
+export function budgetNote(budgetUsd: number | null): string | null {
+  return budgetUsd !== null && budgetUsd > 0 ? `AI pauses at ${usdLimit(budgetUsd)}` : null;
 }

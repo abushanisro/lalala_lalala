@@ -1,5 +1,6 @@
 import { ForbiddenException, HttpStatus, ServiceUnavailableException } from '@nestjs/common';
 
+import { AiAccountService } from './ai-account.service';
 import { AI_FEATURES, AI_MAX_TOKENS, AiBudgetExceededException, AiBudgetService, aiFeatureOf, type AiCaller, type AiUseCase } from './ai-budget.service';
 import { AI_TEST_LIMITS, aiBudget, configOf, fakeAiDatabase, fakeAnthropic } from '../../test/support/ai-fakes';
 import { fakeClient } from '../../test/support/fake-db-client';
@@ -7,7 +8,10 @@ import type { DatabaseService } from '../database/database.service';
 
 const caller: AiCaller = { userId: 'user-1', organizationId: 'org-1', accessToken: 'token' };
 const answer = { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] };
-const ask = { model: 'm', messages: [{ role: 'user' as const, content: 'hi' }] };
+const ask = { model: 'claude-sonnet-5-5', messages: [{ role: 'user' as const, content: 'hi' }] };
+const PROJECT = '11111111-1111-4111-8111-111111111111', BOM = '22222222-2222-4222-8222-222222222222', ITEM = '33333333-3333-4333-8333-333333333333', CHAT = '44444444-4444-4444-8444-444444444444';
+/** What ai_usage_record is sent for a call spent on nothing in particular. */
+const NOTHING = { p_project_id: null, p_bom_id: null, p_bom_item_id: null, p_chat_id: null };
 
 async function refusal(promise: Promise<unknown>): Promise<AiBudgetExceededException> {
   try {
@@ -30,7 +34,8 @@ describe('AiBudgetService', () => {
   });
 
   it('refuses with 503 when no API key is configured', async () => {
-    const ai = new AiBudgetService(configOf({ ...AI_TEST_LIMITS, ANTHROPIC_API_KEY: '' }), fakeAiDatabase().database);
+    const settings = configOf({ ...AI_TEST_LIMITS, ANTHROPIC_API_KEY: '' });
+    const ai = new AiBudgetService(settings, fakeAiDatabase().database, new AiAccountService(settings));
     await expect(ai.open(caller, 'copilot')).rejects.toThrow(ServiceUnavailableException);
   });
 
@@ -69,7 +74,7 @@ describe('AiBudgetService', () => {
     await ai2.open(caller, 'copilot');
   });
 
-  it('sets max_tokens per use, records real usage (cached input included) and re-checks before every further call', async () => {
+  it('sets max_tokens per use, records the real usage with its price, and re-checks before every further call', async () => {
     const db = fakeAiDatabase();
     const model = fakeAnthropic([{ ...answer, usage: { input_tokens: 100, output_tokens: 40, cache_read_input_tokens: 7, cache_creation_input_tokens: 3 } }]);
     const ai = aiBudget(db.database, model.client);
@@ -77,8 +82,16 @@ describe('AiBudgetService', () => {
     await session.create({ ...ask, max_tokens: 64_000 } as never);
     expect(model.requests[0].max_tokens).toBe(AI_MAX_TOKENS.vave_should_cost);
     expect(db.rpcCalls).toEqual([
-      { fn: 'ai_usage_today', args: { p_organization_id: 'org-1' } },
-      { fn: 'ai_usage_record', args: { p_organization_id: 'org-1', p_input_tokens: 110, p_output_tokens: 40, p_feature: 'vave' } },
+      { fn: 'ai_budget_state', args: { p_organization_id: 'org-1', p_since: null } },
+      {
+        fn: 'ai_usage_record',
+        args: {
+          p_organization_id: 'org-1', p_feature: 'vave', p_use_case: 'vave_should_cost', p_model: 'claude-sonnet-5-5',
+          p_uncached_input_tokens: 100, p_cache_read_tokens: 7, p_cache_write_tokens: 3, p_output_tokens: 40, p_web_searches: 0,
+          // 100 new input at $2, 7 read at $0.10, 3 written at $2.50 and 40 output at $10, each per million
+          p_cost_usd: 0.0006082, ...NOTHING,
+        },
+      },
     ]);
 
     // spent mid-request: the next call is refused before it reaches the model
@@ -103,7 +116,7 @@ describe('AiBudgetService', () => {
     };
     const session = await aiBudget(db.database, failing).open(caller, 'copilot');
     await expect(session.stream(ask, () => undefined)).rejects.toThrow('connection reset');
-    expect(db.rpcCalls.at(-1)).toEqual({ fn: 'ai_usage_record', args: { p_organization_id: 'org-1', p_input_tokens: 50, p_output_tokens: 20, p_feature: 'copilot' } });
+    expect(db.rpcCalls.at(-1)).toMatchObject({ fn: 'ai_usage_record', args: { p_organization_id: 'org-1', p_feature: 'copilot', p_model: 'claude-sonnet-5-5', p_uncached_input_tokens: 50, p_output_tokens: 20, p_cost_usd: 0.0003 } });
   });
 
   it('fails the request when usage cannot be recorded, and maps "not a member" to 403', async () => {
@@ -116,6 +129,94 @@ describe('AiBudgetService', () => {
     const notMember = fakeClient(() => ({ data: null, error: null }), () => ({ data: null, error: { message: 'not a member', code: '42501' } }));
     const ai2 = aiBudget({ getUserClient: () => notMember.client } as unknown as DatabaseService, fakeAnthropic([answer]).client);
     await expect(ai2.open(caller, 'copilot')).rejects.toThrow(ForbiddenException);
+  });
+});
+
+describe('what a call is spent on', () => {
+  const recorded = (db: ReturnType<typeof fakeAiDatabase>) => db.rpcCalls.filter(call => call.fn === 'ai_usage_record').map(call => call.args as Record<string, unknown>);
+
+  it('records the part a request is about, and the chat and BOM a request of the New page names', async () => {
+    const db = fakeAiDatabase();
+    const ai = aiBudget(db.database, fakeAnthropic([answer]).client);
+    const beside = await ai.open(caller, 'copilot_studio', { bomItemId: ITEM });
+    await beside.create(ask);
+    beside.close();
+    const intake = await ai.open({ ...caller, spentOn: { chatId: CHAT, bomId: BOM } }, 'drawing_pick');
+    await intake.create(ask);
+    intake.close();
+    expect(recorded(db)).toMatchObject([
+      { p_use_case: 'copilot_studio', p_project_id: null, p_bom_id: null, p_bom_item_id: ITEM, p_chat_id: null },
+      { p_use_case: 'drawing_pick', p_project_id: null, p_bom_id: BOM, p_bom_item_id: null, p_chat_id: CHAT },
+    ]);
+  });
+
+  it('leaves out what is no id, and still records the call: it has been paid for', async () => {
+    const db = fakeAiDatabase();
+    const ai = aiBudget(db.database, fakeAnthropic([answer]).client);
+    const session = await ai.open({ ...caller, spentOn: { chatId: 'not-an-id', bomId: "'; drop table boms; --" } }, 'drawing_title', { projectId: PROJECT.toUpperCase() });
+    await session.create(ask);
+    expect(recorded(db)).toMatchObject([{ p_project_id: PROJECT, p_bom_id: null, p_bom_item_id: null, p_chat_id: null }]);
+  });
+
+  it('prices a model that is not listed at the dearest listed prices, never as free', async () => {
+    const db = fakeAiDatabase();
+    const session = await aiBudget(db.database, fakeAnthropic([{ ...answer, usage: { input_tokens: 1_000_000, output_tokens: 0 } }]).client).open(caller, 'copilot');
+    await session.create({ ...ask, model: 'claude-someday-9' });
+    expect(recorded(db)).toMatchObject([{ p_model: 'claude-someday-9', p_cost_usd: 8 }]);
+  });
+});
+
+describe('the monthly budget', () => {
+  const NOW = new Date('2026-11-30T12:00:00Z');
+  /** An account service that has already read Anthropic's report: `spendUsd` this month, complete up to `asOf`. */
+  function read(spendUsd: number, asOf: string | null, settings: Record<string, unknown> = {}): AiAccountService {
+    const account = new AiAccountService(configOf({ ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: 20, ...settings }));
+    const month = { startsAt: '2026-11-01T00:00:00.000Z', resetsAt: '2026-12-01T00:00:00.000Z', spendUsd, limitUsd: 20, budgetUsd: account.monthBudgetUsd() };
+    Object.assign(account as unknown as { client: unknown; kept: unknown }, { client: {}, kept: { until: Number.MAX_SAFE_INTEGER, totals: { asOf, month, week: {} } } });
+    return account;
+  }
+  const quiet = { user_tokens: 0, organization_tokens: 0, global_tokens: 0 };
+
+  it('is nine tenths of the account limit, and stops calls once the deployment itself has spent it', async () => {
+    const settings = { ...AI_TEST_LIMITS, ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: 20 };
+    const db = fakeAiDatabase(undefined, { ...quiet, month_cost_usd: 17.99 });
+    const model = fakeAnthropic([answer]);
+    const ai = aiBudget(db.database, model.client, settings);
+    (await ai.open(caller, 'copilot')).close();          // 17.99 of 18.00: still under
+
+    db.today.month_cost_usd = 18;
+    const error = await refusal(ai.open(caller, 'copilot'));
+    expect(error.getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
+    expect(error.getResponse()).toMatchObject({ code: 'AI_MONTH_BUDGET_EXHAUSTED', scope: 'month', message: expect.stringMatching(/1st of next month/) as string });
+    expect(model.requests).toHaveLength(0);
+    await ai.open(caller, 'copilot').catch(() => undefined);
+    db.today.month_cost_usd = 0;
+    (await ai.open(caller, 'copilot')).close();          // a refusal kept no slot
+  });
+
+  it("counts what the account's other keys spent: Anthropic's figure, plus this deployment's calls since that figure was complete", async () => {
+    // Anthropic: 15.00 up to 10:00. This deployment: 4.00 this month, 2.50 of it since 10:00 (so 1.50 is inside the 15.00).
+    const db = fakeAiDatabase(undefined, { ...quiet, month_cost_usd: 4, cost_since_usd: 2.5 });
+    const ai = aiBudget(db.database, fakeAnthropic([answer]).client, AI_TEST_LIMITS, read(15, '2026-11-30T10:00:00Z'));
+    (await ai.assertWithinBudget(caller, NOW));                                // 17.50 of 18.00
+    expect(db.rpcCalls.at(-1)).toEqual({ fn: 'ai_budget_state', args: { p_organization_id: 'org-1', p_since: '2026-11-30T10:00:00.000Z' } });
+
+    db.today.cost_since_usd = 3;
+    await expect(ai.assertWithinBudget(caller, NOW)).rejects.toMatchObject({ scope: 'month' });   // 18.00
+  });
+
+  it('does not hold last month\'s figure against this month', async () => {
+    const db = fakeAiDatabase(undefined, { ...quiet, month_cost_usd: 1 });
+    const ai = aiBudget(db.database, fakeAnthropic([answer]).client, AI_TEST_LIMITS, read(19.5, '2026-11-30T23:00:00Z'));
+    await ai.assertWithinBudget(caller, new Date('2026-12-01T00:05:00Z'));
+    expect(db.rpcCalls.at(-1)).toMatchObject({ args: { p_since: null } });
+  });
+
+  it('follows AI_MONTHLY_BUDGET_USD when it is set, and is off when neither it nor a limit is known', async () => {
+    const db = fakeAiDatabase(undefined, { ...quiet, month_cost_usd: 5 });
+    await expect(aiBudget(db.database, fakeAnthropic([answer]).client, { ...AI_TEST_LIMITS, ANTHROPIC_MONTHLY_SPEND_LIMIT_USD: 20, AI_MONTHLY_BUDGET_USD: 5 }).open(caller, 'copilot')).rejects.toMatchObject({ scope: 'month' });
+    db.today.month_cost_usd = 1_000_000;
+    (await aiBudget(db.database, fakeAnthropic([answer]).client).open(caller, 'copilot')).close();
   });
 });
 

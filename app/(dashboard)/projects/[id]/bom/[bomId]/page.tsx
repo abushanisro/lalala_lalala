@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { BOMItemsFlat, BOMItemDialog, BOMTreeView, BOMItemDetailPanel } from '@/components/features/bom';
 import { AssemblyTreeGenerator } from '@/components/features/bom/AssemblyTreeGenerator';
+import { BomAiSpend } from '@/components/features/bom/BomAiSpend';
 import { HierarchicalBOMTree } from '@/components/features/bom/HierarchicalBOMTree';
 import { WorkflowNavigation } from '@/components/features/workflow/WorkflowNavigation';
 import { Badge } from '@/components/ui/badge';
@@ -990,6 +991,7 @@ export default function BOMDetailPage() {
               <span>Created <span className="font-medium text-foreground">{new Date(bom.createdAt).toLocaleDateString()}</span></span>
               <span aria-hidden="true">·</span>
               <span>Last updated <span className="font-medium text-foreground">{new Date(bom.updatedAt).toLocaleDateString()}</span></span>
+              <BomAiSpend projectId={projectId} bomId={bom.id} bomCreatedAt={bom.createdAt} />
             </p>
           </div>
         </div>

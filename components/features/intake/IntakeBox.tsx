@@ -26,11 +26,11 @@ import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculat
 import { rawMaterialsListQuery, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
 import { intakePlansApi, type AssemblyPartContext, type PickedWork, type PlanDecisionFrom, type WrittenAssemblyPlan, type WrittenPlan } from '@/lib/api/intake-plans';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
-import { processGroupOptionsFrom } from '@/lib/features/process-group';
+import { isCostedProcessGroup, processGroupOptionsFrom } from '@/lib/features/process-group';
 import { useDictation } from '@/lib/hooks/useDictation';
 import { intakeApi } from '@/lib/intake/api';
 import { planForPart } from '@/lib/intake/assembly';
-import { answerQuestion, askQuestion, createPlanned, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
+import { answerQuestion, askQuestion, createPlanned, sayOnce, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
 import type { Answer, Entry, Option } from '@/lib/intake/conversation';
 import { withDictation } from '@/lib/intake/dictation';
 import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
@@ -200,7 +200,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     : aboutPart ? PART_PLACEHOLDER : mode === 'ask' ? ASK_PLACEHOLDER : STILL_PLACEHOLDER;
   useTypedPlaceholder(textarea, idle && note === '' && mode !== 'ask' && thread.length === 0, stillPlaceholder);
   const { data: catalog } = useProcessCalculatorMappings({ limit: 1000 });
-  const groups = useMemo(() => processGroupOptionsFrom(catalog?.mappings), [catalog]);
+  // Only process groups that have a cost engine are offered and planned with: a part given one that has none is created and never costed.
+  const groups = useMemo(() => processGroupOptionsFrom(catalog?.mappings).filter(isCostedProcessGroup), [catalog]);
 
   // The box grows with what is typed, up to a few lines.
   useEffect(() => {
@@ -243,7 +244,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     },
     madeIn: madeInChoice.now(),
     brief: async (said, places) => (await drawingReadingsApi.brief({ said, places })).brief,
-    pick: async request => (await drawingReadingsApi.pick(request)).picks,
+    // A pick the stated material rules out comes back empty with the reason: it is said in the chat, once.
+    pick: async request => { const got = await drawingReadingsApi.pick(request); if (got.ruledOut) sayOnce(got.ruledOut); return got.picks; },
     title: async (said, about) => (await drawingReadingsApi.title({ said, about })).title,
     planner: intakePlansApi.turn,
     // Web research is part of Plan (up to 5 searches a plan): there is no switch for it.
@@ -251,6 +253,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     // A zip or STEP file in Plan is read before anything is created, and planned from its own parts.
     holdCad: file => cadUploadsApi.startHeld(file),
     cadUpload: uploadId => cadUploadsApi.get(uploadId),
+    // The drawings a pack holds beside its models are read, once each, and what each states is told to the planner with its part.
+    readDrawings: uploadId => cadUploadsApi.readDrawings(uploadId),
     // A zip or STEP file in Build is imported first, so its parts and their 3D models stand beside the chat while the planner asks.
     importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
     begin: (planned, onEvent) => beginIntake(planned, intakeApi, onEvent).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),

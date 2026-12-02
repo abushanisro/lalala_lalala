@@ -35,6 +35,19 @@
         ],
         "type": "object"
       },
+      "AiUsageChatDto": {
+        "properties": {
+          "bomId": {
+            "description": "The BOM the chat made.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bomId"
+        ],
+        "type": "object"
+      },
       "ApplyCustomRouteDto": {
         "properties": {},
         "type": "object"
@@ -12828,6 +12841,74 @@
         ]
       }
     },
+    "/api/v1/ai-usage-chats/{chatId}": {
+      "put": {
+        "operationId": "AiUsageChatsController_link_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chatId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiUsageChatDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "404": {
+            "description": "bom_not_found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The chat has made this BOM: the caller's AI calls of the chat that belong to nothing yet belong to it and to its project.",
+        "tags": [
+          "AI usage"
+        ]
+      }
+    },
+    "/api/v1/ai-usage-projects/{projectId}": {
+      "get": {
+        "operationId": "AiUsageProjectsController_project_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "project_not_found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A project's AI calls, tokens and dollars: in all, and for each BOM AI was spent on.",
+        "tags": [
+          "AI usage"
+        ]
+      }
+    },
     "/api/v1/ai-usage-totals": {
       "get": {
         "operationId": "AiUsageController_summary_v1",
@@ -16834,6 +16915,35 @@
           }
         ],
         "summary": "Put a held upload in a BOM: its parts are created from its reading, with no second analysis",
+        "tags": [
+          "CAD uploads"
+        ]
+      }
+    },
+    "/api/v1/cad-uploads/{id}/drawing-readings": {
+      "post": {
+        "operationId": "CadUploadsController_readDrawings_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every drawing of the pack, with what it states or why it has no reading, and a note when not all were read"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the drawings a pack holds beside its models, once each, and keep what each states with it. Spends the caller's AI budget.",
         "tags": [
           "CAD uploads"
         ]

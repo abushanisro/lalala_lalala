@@ -1,3 +1,4 @@
+import { BelongsToModule } from '../../common/modules/optional-module';
 import {
   Controller,
   Get,
@@ -50,6 +51,7 @@ import { OrgRole } from '../../common/authz/authz-policy';
 @ApiBearerAuth()
 @UseGuards(RequestAuthGuard)
 @OrgRole('member')
+@BelongsToModule('supplier-nomination')
 @Controller('supplier-nominations')
 export class SupplierNominationsController {
   constructor(

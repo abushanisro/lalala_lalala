@@ -175,6 +175,14 @@ INSERT INTO public.exchange_rates (from_currency, to_currency, rate, rate_type, 
 -- a material of each group migration 855 fills: migrations 1104 and 1107 link Rapid Prototyping and Roto & Blow Molding to their own group
 -- and fail when the group holds no material
 INSERT INTO public.raw_materials (name, material_group) VALUES ('Accura 60', 'Rapid Prototyping'), ('HDPE, Blow Molding', 'Roto & Blow Molding');
+-- a plastic material's own columns as the real database has them (migrations 069 on, 619, 897) and the properties table (855): migration 1179
+-- stages the six vacuum casting resins with their figures, prices and flags, and fails unless every one is there with them
+ALTER TABLE public.raw_materials ADD COLUMN organization_id uuid, ADD COLUMN material_class text, ADD COLUMN material_type varchar(255),
+  ADD COLUMN stock_form varchar(100), ADD COLUMN matl_state varchar(100), ADD COLUMN mold_temp_c numeric, ADD COLUMN cure_time_min numeric,
+  ADD COLUMN currency varchar(10), ADD COLUMN purchase_uom varchar(20), ADD COLUMN price_source varchar(120), ADD COLUMN price_version varchar(20),
+  ADD COLUMN country_code char(2), ADD COLUMN description text, ADD COLUMN data_source text;
+CREATE TABLE public.raw_material_properties (raw_material_id uuid NOT NULL REFERENCES public.raw_materials(id) ON DELETE CASCADE, property_key text NOT NULL,
+  value_num numeric, value_text text, unit text, source_version varchar(20), PRIMARY KEY (raw_material_id, property_key));
 -- the machine table (00_stubs.sql has it), plus the columns migration 981 reads and writes: a Black Oxide machine with no labor rate, and two machines of its wage grade that agree on one
 -- machine_name (migration 130) and updated_at as the real database has them: migration 1043 matches each turning machine by class and name
 ALTER TABLE public.mhr_records ADD COLUMN machine_class varchar(100), ADD COLUMN usd_labor_rate_per_hr numeric, ADD COLUMN usd_lhr_total numeric,
@@ -301,8 +309,65 @@ CREATE TABLE public.machining_reference_data (
   id serial PRIMARY KEY, category varchar(20) NOT NULL, source_region varchar(10) NOT NULL, source_version varchar(20) NOT NULL, key text NOT NULL,
   value text, unit_type text, notes text, raw jsonb, imported_at timestamptz DEFAULT now(), UNIQUE (category, source_region, source_version, key)
 );
--- the process cost table as the real database has it (migration 034 on): migration 970 adds columns to it and redefines the function that fills it
-CREATE TABLE public.process_cost_records (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bom_item_id uuid, is_active boolean DEFAULT true, cycle_time numeric(12,2));
+-- the vendors table and the supplier evaluation tables as the real database has them (migrations 046 and 052 on, before the baseline):
+-- migration 1177 keeps each of a vendor's lists to one entry each with a trigger on vendors, and 1178 gives the seven supplier
+-- evaluation tables their organization, its row-level security, and the functions that read them
+CREATE TABLE public.supplier_evaluation_activities (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), evaluation_group_id uuid, activity_type character varying(50), activity_description text,
+  vendor_id uuid, user_id uuid, metadata jsonb, created_at timestamp without time zone
+);
+CREATE TABLE public.supplier_evaluation_group_bom_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), evaluation_group_id uuid, bom_item_id uuid, bom_item_name character varying(255),
+  part_number character varying(100), material character varying(255), quantity numeric(15,4), created_at timestamp without time zone
+);
+CREATE TABLE public.supplier_evaluation_group_processes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), evaluation_group_id uuid, process_id character varying(255), process_name character varying(255),
+  process_group character varying(255), process_type character varying(50), is_predefined boolean, created_at timestamp without time zone
+);
+CREATE TABLE public.supplier_evaluation_groups (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, project_id uuid, name character varying(255), description text, notes text,
+  status character varying(50), created_at timestamp without time zone, updated_at timestamp without time zone,
+  vendor_selection_status character varying(50), rfq_status character varying(50), rfq_sent_at timestamp without time zone,
+  rfq_deadline timestamp without time zone, selected_vendors_count integer, total_vendors_invited integer,
+  evaluation_deadline timestamp without time zone, priority character varying(20), evaluation_type character varying(50)
+);
+CREATE TABLE public.supplier_evaluation_rfq_line_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), rfq_response_id uuid, bom_item_id uuid, item_name character varying(255),
+  part_number character varying(100), quantity_requested numeric(15,4), unit_price numeric(12,4), total_price numeric(15,2), lead_time_days integer,
+  minimum_order_qty numeric(15,4), tooling_cost numeric(12,2), setup_cost numeric(12,2), item_notes text, item_status character varying(50),
+  alternative_suggestion text, created_at timestamp without time zone, updated_at timestamp without time zone
+);
+CREATE TABLE public.supplier_evaluation_rfq_responses (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), evaluation_group_id uuid, vendor_selection_id uuid, response_status character varying(50),
+  submitted_at timestamp without time zone, reviewed_at timestamp without time zone, reviewed_by uuid, currency character varying(3),
+  total_quoted_value numeric(15,2), payment_terms text, delivery_lead_time integer, validity_period integer, warranty_period integer,
+  quality_certifications text[], compliance_standards text[], special_terms text, quote_document_url text, technical_spec_url text,
+  compliance_cert_url text, additional_docs jsonb, internal_notes text, risk_assessment text, recommendation character varying(50),
+  created_at timestamp without time zone, updated_at timestamp without time zone
+);
+CREATE TABLE public.supplier_evaluation_vendor_selections (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), evaluation_group_id uuid, vendor_id uuid, selection_status character varying(50),
+  selection_reason text, invited_at timestamp without time zone, response_received_at timestamp without time zone,
+  vendor_name character varying(255), vendor_email character varying(255), vendor_phone character varying(50),
+  vendor_contact_person character varying(255), rfq_sent boolean, rfq_opened boolean, rfq_response_status character varying(50),
+  technical_score numeric(5,2), commercial_score numeric(5,2), delivery_score numeric(5,2), quality_score numeric(5,2), overall_score numeric(5,2),
+  final_status character varying(50), rejection_reason text, created_at timestamp without time zone, updated_at timestamp without time zone
+);
+CREATE TABLE public.vendors (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), supplier_code text, name text, addresses text, website text, company_phone text,
+  major_customers text, countries_served text, company_turnover text, industries text[], process text[], materials text[], certifications text[],
+  inspection_options text, qms_metrics text, qms_procedures text, manufacturing_workshop text, warehouse boolean, packing boolean,
+  logistics_transportation boolean, maximum_production_capacity text, average_capacity_utilization text, num_hours_in_shift integer,
+  num_shifts_in_day integer, num_working_days_per_week integer, in_house_material_testing boolean, num_operators integer, num_engineers integer,
+  num_production_managers integer, city text, state text, country text, company_profile_url text, machine_list_url text, status text,
+  vendor_type text, user_id uuid, created_at timestamp with time zone, updated_at timestamp with time zone, company_email text, is_active boolean,
+  overall_rating numeric(3,2), linkedin_url text
+);
+-- the process cost table as the real database has it (migration 034 on): migration 970 adds columns to it and redefines the function that fills it;
+-- its setup time source with the check migration 807 left on it (migrations 718 and 807): migration 1190 extends that check
+CREATE TABLE public.process_cost_records (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bom_item_id uuid, is_active boolean DEFAULT true, cycle_time numeric(12,2),
+  setup_time_source text CONSTRAINT ck_pcr_setup_time_source_known
+    CHECK (setup_time_source IS NULL OR setup_time_source IN ('calculator', 'machine', 'operation_lookup', 'none', 'class_default')));
 INSERT INTO public.projects (user_id, name) VALUES ('11111111-1111-4111-8111-111111111111','Alice project');
 ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
 CREATE POLICY own ON public.projects FOR SELECT TO authenticated USING (user_id = auth.uid());

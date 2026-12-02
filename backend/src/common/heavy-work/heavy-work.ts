@@ -4,7 +4,7 @@ import { Worker } from 'node:worker_threads';
 import { BadRequestException, HttpStatus, PayloadTooLargeException } from '@nestjs/common';
 
 
-import { type ArchiveLimits, type ExpandedArchive } from '../archive/expand-archive';
+import { type ArchiveLimits, type ExpandedArchive, type PickLimits, type PickedArchive } from '../archive/expand-archive';
 import { xlsxZipLimits } from '../archive/xlsx-limits';
 import { TryAgainLaterException } from '../http/try-again-later.exception';
 import { currentRequestAuth } from '../request-context/request-auth-context';
@@ -126,4 +126,17 @@ export async function expandArchiveInWorker(name: string, bytes: Buffer, limits:
   // Transferred buffers arrive as plain Uint8Arrays; wrap them (no copy) so callers get Buffers as before.
   const entries = archive.entries.map((e) => ({ ...e, bytes: Buffer.from(e.bytes.buffer, e.bytes.byteOffset, e.bytes.byteLength) }));
   return { ...archive, entries };
+}
+
+/**
+ * Some entries of an uploaded .zip picked out by kind in a worker, the rest left packed (expand-archive.ts pickFromArchive). The
+ * caller holds the heavy-work slot, if it serves a request.
+ */
+export async function pickFromArchiveInWorker(bytes: Buffer, limits: PickLimits): Promise<PickedArchive> {
+  const result = await runInWorker({ kind: 'archive-pick', bytes, limits });
+  if (result.kind !== 'archive-pick') throw new Error('Heavy-work worker answered a pick from an archive with something else.');
+  const { archive } = result;
+  if (!archive.ok) return archive;
+  // Transferred buffers arrive as plain Uint8Arrays; wrap them (no copy) so callers get Buffers.
+  return { ...archive, picked: archive.picked.map((e) => ({ ...e, bytes: Buffer.from(e.bytes.buffer, e.bytes.byteOffset, e.bytes.byteLength) })) };
 }

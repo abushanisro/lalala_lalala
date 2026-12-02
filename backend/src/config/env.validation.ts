@@ -138,6 +138,11 @@ class EnvironmentVariables {
 
   // AI spend (common/ai/ai-budget.service.ts, decision D6). Tokens are input (including cached) plus output, from each response's
   // usage, counted per UTC day in ai_usage_daily (migration 949). A call over a limit is refused with 429 until 00:00 UTC.
+  /** Optional modules this deployment does not offer, comma separated (common/modules/optional-module.ts). Unset = all on. */
+  @IsString()
+  @IsOptional()
+  DISABLED_MODULES?: string;
+
   /** Kill switch: 'true' refuses every AI call with 503, at once, without a deploy of code. */
   @IsString()
   @IsOptional()
@@ -168,7 +173,7 @@ class EnvironmentVariables {
   @Min(1)
   AI_MAX_CONCURRENT_PER_USER: number = 2;
 
-  // The Anthropic account's own spend and usage, shown in the EMITHRAN AI bar (modules/ai-usage/ai-account.service.ts).
+  // The Anthropic account's own spend and usage, shown in the EMITHRAN AI bar (common/ai/ai-account.service.ts).
   /** An Admin API key of the Anthropic organization (sk-ant-admin...). It reads the usage and cost reports; models are not called with it. Unset = no account figures. */
   @IsString()
   @IsOptional()
@@ -179,6 +184,16 @@ class EnvironmentVariables {
   @IsOptional()
   @Min(0)
   ANTHROPIC_MONTHLY_SPEND_LIMIT_USD?: number;
+
+  /**
+   * What the deployment may spend on AI in a UTC calendar month, in US dollars, before it stops calling the model (429 until the 1st).
+   * Unset or 0: 90% of the account's monthly limit (the one Anthropic reports, else ANTHROPIC_MONTHLY_SPEND_LIMIT_USD), so the app
+   * stops with a message before Anthropic refuses every customer mid-request. With neither known there is no monthly budget.
+   */
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  AI_MONTHLY_BUDGET_USD?: number;
 
   @IsString()
   @IsOptional()

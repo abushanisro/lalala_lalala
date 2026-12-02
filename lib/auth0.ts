@@ -30,12 +30,17 @@ export function getAuth0(): Auth0Client {
     // The BFF attaches the token to API calls on the server, so the route that would hand tokens to browser JavaScript is closed.
     enableAccessTokenEndpoint: false,
     // The session cookie goes with every request, so the profile in it keeps only what the app reads: name and picture for the header,
-    // sub as the identity, and the session id the browser's idle timer keys on (it has no token to read it from). Email, role and
+    // sub as the identity, and the sign-in's id the browser's idle timer keys on (it has no token to read it from). Email, role and
     // organization come from the backend (/me). The tokens all stay: the access token calls the API, the refresh token renews it
     // (it lasts 1 hour), and the ID token lets Auth0 log out without asking the person to confirm.
+    //
+    // That id is Auth0's session id plus the time of the sign-in. Auth0's id alone does not name a sign-in: Auth0 keeps it for as long as
+    // its own cookies live in that browser, across sign-ins and days, so what an earlier visit left in the browser (its last activity,
+    // "signed out for inactivity") ended the next sign-in the moment the app opened. A token refresh saves the same sign-in: same id.
     beforeSessionSaved: (session) => {
       const { sub, name, picture } = session.user;
-      return Promise.resolve({ ...session, user: { sub, ...(name != null && { name }), ...(picture != null && { picture }), sid: session.internal.sid } });
+      const { sid, createdAt } = session.internal;
+      return Promise.resolve({ ...session, user: { sub, ...(name != null && { name }), ...(picture != null && { picture }), sid: `${sid}.${createdAt}` } });
     },
     // A failed sign-in returns to the sign-in page with the SDK's short error code. Auth0's own message is logged here, not shown:
     // it names the client and the API, and the SDK's default would render it as a bare 500 page.

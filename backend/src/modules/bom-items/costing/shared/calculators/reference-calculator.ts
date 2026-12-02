@@ -162,6 +162,13 @@ export interface CalcRun {
 export interface ReferenceCalcRun extends CalcRun {
   value: number | null;
   outputs: Record<string, number>;
+  /**
+   * The value every input field was run with, by field name (a seed, the part's own value, or the calculator's default), unrounded: what a
+   * later calculation over this run reads (the minutes a tool is in cut, from the travel and the feed the run was timed with). Absent on
+   * a run no calculator made. It is kept off the run's own listed fields (not enumerable): a run that is copied field by field, sent in
+   * a response or saved with a line does not carry it, so nothing that holds runs today grows by it.
+   */
+  inputs?: Record<string, number>;
 }
 
 export const CYCLE_TIME_FIELD = 'Cycle Time';
@@ -283,7 +290,7 @@ export function runReferenceCalculator(
 
   const base = { calculatorId: def.calculatorId, calculatorVersion: def.version, lookups };
   if (missingInputs.length > 0) {
-    return { ...base, value: null, sec: null, outputs: {}, trace: inputs, missing: [`${operation}: ${missingInputs.join(', ')}`] };
+    return withInputs({ ...base, value: null, sec: null, outputs: {}, trace: inputs, missing: [`${operation}: ${missingInputs.join(', ')}`] }, scope);
   }
 
   const rows: CalculatorFieldRow[] = ordered.map((f) => ({
@@ -325,12 +332,17 @@ export function runReferenceCalculator(
 
   const value = out[normalizeFieldName(outputField)];
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    return {
+    return withInputs({
       ...base, value: null, sec: null, outputs, trace: [...inputs, ...formulas],
       missing: [`${def.name} produced no finite ${outputField.toLowerCase()} from these inputs`],
-    };
+    }, scope);
   }
-  return { ...base, value, sec: value, outputs, trace: [...inputs, ...formulas], missing: [] };
+  return withInputs({ ...base, value, sec: value, outputs, trace: [...inputs, ...formulas], missing: [] }, scope);
+}
+
+/** A run with the values its inputs were run with, held where a copy, a response and a saved line do not take them (ReferenceCalcRun.inputs). */
+function withInputs(run: ReferenceCalcRun, scope: Record<string, number>): ReferenceCalcRun {
+  return Object.defineProperty(run, 'inputs', { value: scope, enumerable: false });
 }
 
 function round(v: number): number {

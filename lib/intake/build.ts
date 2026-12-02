@@ -4,11 +4,11 @@
 // what is created is decided by the rules in conversation.ts and plan.ts, never by generated text. Everything it learns goes into the
 // draft (lib/intake/draft.ts), so it carries on while the page is not on screen. What it calls is given as `deps`, so the order can
 // be tested without a server.
-import type { AssemblyReport } from "@/lib/api/cad-uploads";
+import type { AssemblyReport, CadUploadDrawing } from "@/lib/api/cad-uploads";
 import { NO_BRIEF, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest } from "@/lib/api/drawing-readings";
 import type { PickedWork } from "@/lib/api/intake-plans";
 
-import { assemblyContext, assemblyWords } from "./assembly";
+import { assemblyContext, assemblyWords, drawingWords } from "./assembly";
 import { answeredFromList, applyAnswer, LIVES, matchesNone, narrative, needKey, nextNeed, questionFor, VOLUMES, withBrief, type Answer, type Entry } from "./conversation";
 import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
 import { gradeFor, intakeFileKind, modelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
@@ -18,7 +18,11 @@ import type { BuildState } from "./draft";
 import type { IntakeEvent, IntakeResult, Made, StepState } from "./run";
 
 /** A CAD upload as the build reads it: where it stands, the report once it is read, and the parts it has created so far when it is being imported. */
-export interface HeldCad { id: string; status: string; errorDetail: string | null; result: { report: AssemblyReport } | null; createdItemIds?: string[] }
+export interface HeldCad {
+  id: string; status: string; errorDetail: string | null; result: { report: AssemblyReport } | null; createdItemIds?: string[];
+  /** The drawings the pack held beside its models, each with the part it is kept with. */
+  drawings?: CadUploadDrawing[];
+}
 
 export interface BuildDeps {
   read(file: File, note: string): Promise<DrawingReading>;
@@ -63,6 +67,11 @@ export interface BuildDeps {
   holdCad?(file: File): Promise<HeldCad>;
   cadUpload?(uploadId: string): Promise<HeldCad>;
   /**
+   * Has the drawings a pack holds beside its models read, once each (cad-uploads), and answers what each states. Spends AI for a
+   * drawing not read before. Absent: the pack is planned from its parts alone, as before.
+   */
+  readDrawings?(uploadId: string): Promise<{ drawings: CadUploadDrawing[]; note: string | null }>;
+  /**
    * Imports a CAD file into a BOM that exists (cad-uploads). With `begin`, `cadUpload` and the planner, Build mode shows a zip or
    * STEP file's parts first (the project and its BOM are made, the file imported, each part's 3D model beside the chat), then the
    * planner asks what a cost needs, and every part is costed as it answers. Without it the file is imported and left uncosted.
@@ -74,6 +83,16 @@ const messageOf = (error: unknown): string => (error instanceof Error && error.m
 
 const push = (entry: Entry): void => { intakeDraft.setThread(thread => [...thread, entry]); };
 const say = (text: string): void => { push({ kind: "say", id: newId(), text }); };
+/**
+ * Says a line once: not again while it was already said since the person last wrote. For what several steps of one build each find
+ * out by themselves: that the material a drawing states rules a process out is found by the pick of the process, and again by the
+ * pick of the material.
+ */
+export function sayOnce(text: string): void {
+  const thread = intakeDraft.get().thread;
+  const since = thread.slice(thread.map(entry => entry.kind).lastIndexOf("user") + 1);
+  if (!since.some(entry => entry.kind === "say" && entry.text === text)) say(text);
+}
 /** One line of progress, written again in place as its state changes. */
 function step(key: string, title: string, state: StepState, detail: string): void {
   intakeDraft.setThread(thread => (thread.some(e => e.kind === "step" && e.key === key)
@@ -250,6 +269,35 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
   await advance(deps);
 }
 
+/**
+ * The pack's drawings with what each states: those kept with a part are read (once each: one read before is not read again), and
+ * the reading is told as a step. A pack with no drawing kept with a part, and a page that cannot ask, plan from the parts alone.
+ * A reading that fails never stops the plan: the step says why, and the drawings are taken as they were.
+ */
+async function readPackDrawings(held: HeldCad, deps: BuildDeps, run: number, stopped: () => boolean): Promise<CadUploadDrawing[]> {
+  const drawings = held.drawings ?? [];
+  const kept = drawings.filter(drawing => drawing.attached).length;
+  if (kept === 0 || !deps.readDrawings) return drawings;
+  const key = `drawings:${run}:${held.id}`, what = `${kept} ${kept === 1 ? "drawing" : "drawings"} of the pack`;
+  step(key, `Reading ${what}`, "running", "What each states of its part: material, finish, weight");
+  try {
+    const read = await deps.readDrawings(held.id);
+    if (stopped()) return drawings;
+    const stating = read.drawings.filter(drawing => drawing.states).length;
+    const failed = read.drawings.filter(drawing => drawing.readError).length;
+    const detail = [
+      `${stating} of ${kept} ${stating === 1 ? "states" : "state"} something of ${stating === 1 ? "its part" : "their parts"}`,
+      ...(failed > 0 ? [`${failed} could not be read`] : []),
+      ...(read.note ? [read.note] : []),
+    ].join(". ");
+    step(key, `Read ${what}`, stating === 0 && (failed > 0 || read.note) ? "failed" : "done", detail);
+    return read.drawings;
+  } catch (error) {
+    if (!stopped()) step(key, `Could not read ${what}`, "failed", `${messageOf(error)} The pack is planned from its parts.`);
+    return drawings;
+  }
+}
+
 /** How long a CAD file's reading is waited for, and how often it is asked after: a large assembly takes a few minutes. */
 const CAD_READ_WAIT_MS = 6 * 60_000;
 const CAD_READ_POLL_MS = 3_000;
@@ -287,9 +335,13 @@ async function readCad(file: File, deps: BuildDeps, run: number, bomId?: string,
     }
     if (stops !== mine) return undefined;
     if (held.status === "failed" || !held.result) { step(key, importing ? `Could not import ${file.name}` : `Could not read ${file.name}`, "failed", held.errorDetail ?? "The file could not be read."); return undefined; }
-    const context = assemblyContext(file.name, held.result.report);
+    const drawings = await readPackDrawings(held, deps, run, () => stops !== mine);
+    if (stops !== mine) return undefined;
+    const context = assemblyContext(file.name, held.result.report, drawings);
     step(key, importing ? `Imported ${file.name}` : `Read ${file.name}`, "done", `${context.partsTotal} distinct ${context.partsTotal === 1 ? "part" : "parts"}${importing ? ", each with its 3D model, in the BOM beside this chat" : ""}`);
     say(assemblyWords(context));
+    // What each drawing states of its part is said before anything is asked: it is what the questions and the plan rest on.
+    for (const part of context.parts) { const stated = drawingWords(part); if (stated) say(stated); }
     return { uploadId: held.id, context };
   } catch (error) {
     if (stops !== mine) return undefined;

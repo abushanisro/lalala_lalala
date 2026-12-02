@@ -1,3 +1,4 @@
+import { BelongsToModule } from '../../common/modules/optional-module';
 import {
   Controller,
   Get,
@@ -22,6 +23,7 @@ import { OrgRole } from '../../common/authz/authz-policy';
 @ApiTags('Supplier Evaluation')
 @ApiBearerAuth()
 @OrgRole('member')
+@BelongsToModule('supplier-evaluation')
 @Controller({ path: 'supplier-evaluations', version: '1' })
 @UseGuards(RequestAuthGuard)
 export class SupplierEvaluationController {
