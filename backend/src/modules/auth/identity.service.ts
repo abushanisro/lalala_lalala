@@ -25,6 +25,11 @@ export interface IdentityPolicy {
   decisionTtlMs: number;
   /** The app's Auth0 client id (AUTH0_CLIENT_ID): the audience of its ID tokens. Without it a new sign-in cannot be proven (see verifyNewSignIn). */
   clientId?: string;
+  /**
+   * Set on an installation for one customer (SINGLE_ORGANIZATION_ID): only an active member of this organization may sign in. Being
+   * invited is then not enough, so removing a person from the organization also ends their access (within decisionTtlMs).
+   */
+  onlyOrganizationId?: string;
 }
 
 /** A sign-in older than this is not "the sign-in that just happened": the callback reports it at once. */
@@ -33,7 +38,8 @@ const NEW_SIGN_IN_WINDOW_MS = 10 * 60 * 1000;
 /**
  * Turns an Auth0 access token into the internal user: verify locally, map `sub` to our uuid (linking by VERIFIED email from a
  * TRUSTED connection only), confirm the person is still authorised (invite-only) and read their account email, mint the database
- * token. Unknown or unauthorised people get 403, a bad token 401, an unreachable key set 503.
+ * token. Unknown or unauthorised people get 403, a bad token 401, an unreachable key set 503. On an installation for one customer the
+ * person must also be an active member of its organization (IdentityPolicy.onlyOrganizationId).
  */
 @Injectable()
 export class IdentityService {
@@ -138,6 +144,19 @@ export class IdentityService {
     if (account.error) throw this.unavailable('identity_user_email failed', account.error);
     const email = account.data;
     if (typeof email !== 'string' || email === '') throw new ForbiddenException('This account has not been invited to EMITHRAN');
+
+    if (this.policy.onlyOrganizationId) {
+      const membership = await admin
+        .from('organization_members')
+        .select('id')
+        .eq('organization_id', this.policy.onlyOrganizationId)
+        .eq('user_id', userId)
+        .eq('status', 'active')
+        .limit(1);
+      if (membership.error) throw this.unavailable('organization membership could not be read', membership.error);
+      // The same answer as for anyone uninvited: a person outside the organization learns nothing about the installation.
+      if (membership.data.length === 0) throw new ForbiddenException('This account has not been invited to EMITHRAN');
+    }
     return { userId, email };
   }
 }

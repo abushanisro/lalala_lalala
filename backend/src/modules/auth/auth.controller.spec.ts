@@ -20,7 +20,18 @@ describe('AuthController', () => {
       email: 'a@x.com',
       organizationRole: 'admin',
       platformAdmin: false,
+      singleOrganization: false,
     });
+  });
+
+  it('tells the app when the installation serves one organization, so it offers no way to create or delete one', async () => {
+    process.env.SINGLE_ORGANIZATION_ID = '22222222-2222-4222-8222-222222222222';
+    try {
+      const controller = new AuthController(new AccessService(database(['member'], false)), {} as never, {} as never);
+      await expect(controller.me({ id: 'u1', email: 'a@x.com' }, 't')).resolves.toMatchObject({ organizationRole: 'member', singleOrganization: true });
+    } finally {
+      delete process.env.SINGLE_ORGANIZATION_ID;
+    }
   });
 
   it('reports the lowest role across memberships, and no role without one', async () => {
