@@ -35,6 +35,8 @@ if [ "$(psql_ -Atc "select count(*) from information_schema.tables where table_s
 else
   net="${DOCKER_NETWORK:-$(docker inspect "$pg" --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' | head -1)}"
   echo "loading the baseline..."
+  # With the tools of the server's own Postgres version (the baseline scripts' default is the version they were written against).
+  POSTGRES_IMAGE="${POSTGRES_IMAGE:-$(docker inspect "$pg" --format '{{.Config.Image}}')}"; export POSTGRES_IMAGE
   DOCKER_NETWORK="$net" bash "$here/../../backend/scripts/baseline-load.sh" "$dir" "postgres://postgres:$(enc "$postgres_password")@${PG_HOST:-postgres}:5432/postgres" | tail -1
   echo "restoring the record of applied migrations..."
   # The same table the migration runner creates (backend/scripts/migrate.ts): invisible to the API roles.

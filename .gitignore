@@ -44,6 +44,8 @@ lerna-debug.log*
 .env.test.local
 /backend/.env
 /env/*.env
+# The nightly backup's working copy on a customer's server (infra/onprem/backup.sh)
+/backup-work/
 /backend/.env.local
 /backend/.env.development
 /backend/.env.production
