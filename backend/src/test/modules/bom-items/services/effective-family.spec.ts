@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
+
+import { offeredCostedProcessGroups, parseOfferedProcessGroups } from '../../../../modules/bom-items/costing/shared/core/offered-process-groups';
 import { appliedCastingFamily } from '../../../../modules/bom-items/costing/shared/core/part-family-process-group';
 import { MaterialResolutionService } from '../../../../modules/bom-items/services/material-resolution.service';
 import type { BOMItemResponseDto } from '../../../../modules/bom-items/dto/bom-item-response.dto';
@@ -5,11 +9,12 @@ import type { BOMItemResponseDto } from '../../../../modules/bom-items/dto/bom-i
 // Which process a part is costed as. The Back cover defect: Process set to Die Casting, a plastic left as its material,
 // and the cost came back as an injection moulding route under a "Die Casting" heading.
 const service = new MaterialResolutionService(null as never);
-const resolve = (item: Partial<BOMItemResponseDto>, grade: string | null, geometryFamily?: string) =>
-  service.resolveEffectiveFamily({
+const resolveWith = (resolver: MaterialResolutionService, item: Partial<BOMItemResponseDto>, grade: string | null, geometryFamily?: string) =>
+  resolver.resolveEffectiveFamily({
     item: { ...item, familyClassification: geometryFamily ?? item.familyClassification } as BOMItemResponseDto,
     fg: null, grade, sheetThicknessMm: 0,
   });
+const resolve = (item: Partial<BOMItemResponseDto>, grade: string | null, geometryFamily?: string) => resolveWith(service, item, grade, geometryFamily);
 
 describe('the process a part is costed as', () => {
   it('is the Process the engineer chose, whatever the material', () => {
@@ -127,3 +132,120 @@ describe('the process a part is costed as', () => {
     expect(appliedCastingFamily([])).toBeNull();
   });
 });
+
+// A customer's own server that costs Machining and Forging only (PROCESS_GROUPS). Every costing path asks this one function, so a part
+// that points anywhere else, by a stored Process, its material or its shape, is not costed, and is never priced as another process.
+describe('the process a part is costed as, where the deployment costs Machining and Forging only', () => {
+  let limited: MaterialResolutionService;
+  const resolveLimited = (item: Partial<BOMItemResponseDto>, grade: string | null, geometryFamily?: string) => resolveWith(limited, item, grade, geometryFamily);
+  const OFFERED = 'Forging, Machining, Multi-Spindle Machining, Stock Machining';
+
+  beforeAll(() => {
+    process.env.PROCESS_GROUPS = 'Machining,Forging';
+    limited = new MaterialResolutionService(null as never);
+    delete process.env.PROCESS_GROUPS;
+  });
+
+  it('costs machined and forged parts exactly as everywhere else', () => {
+    const cases: [Partial<BOMItemResponseDto>, string | null, string | undefined][] = [
+      [{}, 'Aluminium 6061', 'milled'],
+      [{}, 'Steel 4140', 'turned'],
+      [{ scenarioOverrides: { processGroup: 'Machining' } }, 'Aluminium 6061', 'turned'],
+      [{ scenarioOverrides: { processGroup: 'Stock Machining' } }, 'Aluminium 6061', 'mill_turn'],
+      [{ scenarioOverrides: { processGroup: 'Multi-Spindle Machining' } }, 'Steel 12L14', 'milled'],
+      [{ scenarioOverrides: { processGroup: 'Forging' } }, 'Steel 4140', 'milled'],
+      [{ manufacturingFamilyOverride: 'turned' }, 'Steel 4140', 'milled'],
+    ];
+    for (const [item, grade, geometry] of cases) expect(resolveLimited(item, grade, geometry)).toEqual(resolve(item, grade, geometry));
+  });
+
+  it('does not cost a part whose shape reads as another process, and says which Processes it can be set to', () => {
+    const r = resolveLimited({}, 'Steel CR4', 'sheet_metal');
+    expect(r.family).toBe('unknown');
+    expect(r.familySource).toBe('geometry');
+    expect(r.warning).toBe(
+      `This part is a Sheet Metal part by its shape, and this installation does not cost Sheet Metal, so it is not costed. If it is made another way, set its Process to one of: ${OFFERED}.`,
+    );
+  });
+
+  it('does not cost a thermoplastic as a molded part: the material no longer routes it to a process this deployment lacks', () => {
+    const r = resolveLimited({}, 'Generic ABS, Fittings', 'milled');
+    expect(r).toMatchObject({ family: 'unknown', familySource: 'material' });
+    expect(r.warning).toContain('is a Plastic Molding part by its material');
+    // set to Machining by the engineer, the same plastic part is costed as a machined part
+    expect(resolveLimited({ scenarioOverrides: { processGroup: 'Machining' } }, 'Generic ABS, Fittings', 'milled')).toEqual({ family: 'milled', familySource: 'process', warning: null });
+  });
+
+  it('does not cost a part whose stored Process is one this deployment does not offer', () => {
+    for (const group of ['Die Casting', 'Casting', 'Sheet Metal', 'Sheet Metal - Hydroforming', 'Plastic Molding', '2-Model Machining', 'Additive Manufacturing', 'Assembly']) {
+      const r = resolveLimited({ scenarioOverrides: { processGroup: group } }, 'Aluminium 6061', 'milled');
+      expect([group, r.family, r.familySource]).toEqual([group, 'unknown', 'process']);
+      expect(r.warning).toContain(`is a ${group} part by its Process, and this installation does not cost ${group}`);
+      expect(r.warning).toContain(OFFERED);
+    }
+  });
+
+  it('does not cost an assembly\'s own assembly work, nor a part forced to another family', () => {
+    expect(resolveLimited({ itemType: 'assembly' as never }, null)).toMatchObject({ family: 'unknown', familySource: 'process' });
+    const forced = resolveLimited({ manufacturingFamilyOverride: 'sheet_metal' }, 'Steel CR4', 'milled');
+    expect(forced).toMatchObject({ family: 'unknown', familySource: 'override' });
+    expect(forced.warning).toContain('by its family override');
+  });
+
+  it('names only the Processes it offers when the chosen one has no cost model at all', () => {
+    const r = resolveLimited({ scenarioOverrides: { processGroup: 'Sheet Plastic' } }, 'Generic ABS, Fittings', 'milled');
+    expect(r.warning).toBe(`The Process "Sheet Plastic" has no cost model yet, so this part is not costed. Set its Process to one that has: ${OFFERED}.`);
+  });
+
+  it('leaves a part whose family is not known yet as it is everywhere: unknown, with no word about the deployment', () => {
+    expect(resolveLimited({}, 'Aluminium 6061')).toEqual(resolve({}, 'Aluminium 6061'));
+  });
+
+  // A cost run can name the family itself: a route comparison (forged, die cast), or each casting process of a part set to the generic
+  // Casting. Those never asked the part's own family, so the same rule is applied to the family they name.
+  it('prices a named family only when the deployment costs it, and the generic Casting only with every casting process', () => {
+    const own = { family: 'milled', familySource: 'geometry' as const, warning: null };
+    expect(limited.familyToPrice(undefined, own)).toBe(own);
+    expect(limited.familyToPrice('forged', own)).toEqual({ ...own, family: 'forged' });
+    expect(limited.familyToPrice('turned', own)).toEqual({ ...own, family: 'turned' });
+    const refused = limited.familyToPrice('die_cast', own);
+    expect(refused).toMatchObject({ family: 'unknown', familySource: 'geometry' });
+    expect(refused.warning).toBe(`This installation does not cost Die Casting, so this part is not costed as it. It costs: ${OFFERED}.`);
+    // a part that is already "not costed" keeps its own reason
+    const already = { family: 'unknown', familySource: 'process' as const, warning: 'its own reason' };
+    expect(limited.familyToPrice('sand_cast', already)).toEqual(already);
+
+    expect(limited.costsProcessGroup('Casting')).toBe(false);
+    expect(limited.costsProcessGroup('Forging')).toBe(true);
+    expect(limited.costsProcessGroup('Stock Machining')).toBe(true);
+  });
+
+  it('prices any named family and Casting where the deployment costs everything', () => {
+    const own = { family: 'milled', familySource: 'geometry' as const, warning: null };
+    expect(service.familyToPrice('die_cast', own)).toEqual({ ...own, family: 'die_cast' });
+    expect(service.familyToPrice(undefined, own)).toBe(own);
+    expect(service.costsProcessGroup('Casting')).toBe(true);
+  });
+
+  it('does not start on a list that offers nothing (a mistyped name): every part would silently be "not costed"', () => {
+    const start = (groups: string) => () => {
+      process.env.PROCESS_GROUPS = groups;
+      try {
+        return new MaterialResolutionService(null as never);
+      } finally {
+        delete process.env.PROCESS_GROUPS;
+      }
+    };
+    expect(start('Machning')).toThrow(/PROCESS_GROUPS names no process group that has a cost model \(Machning\)/);
+    expect(start('Heat Treatment, Surface Treatment')).toThrow(/PROCESS_GROUPS/);
+    expect(start('Machining')).not.toThrow();
+    expect(start('')).not.toThrow();
+  });
+
+  it('is what the on-premises template asks for: its PROCESS_GROUPS line offers these four Processes and no other', () => {
+    const template = readFileSync(resolvePath(__dirname, '../../../../../../env/onprem.env.example'), 'utf8');
+    const line = template.split('\n').find((l) => l.startsWith('PROCESS_GROUPS='));
+    expect(offeredCostedProcessGroups(parseOfferedProcessGroups(line?.slice('PROCESS_GROUPS='.length)))).toEqual(OFFERED.split(', '));
+  });
+});
+

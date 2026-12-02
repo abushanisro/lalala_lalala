@@ -2293,7 +2293,8 @@ export class BomItemCostingService {
   ): Promise<CostSummaryResponseDto> {
     const item = await this.items.findOne(id, userId, accessToken);
     // The generic Casting process: priced by every casting process, the cheapest fully costed one quoted (casting-process-choice.ts).
-    if (!forceFamily && isCastingChoice(item)) {
+    // Where the deployment does not cost Casting, the part falls through to the family resolution below, which says so.
+    if (!forceFamily && isCastingChoice(item) && this.materialResolutionService.costsProcessGroup(CASTING_PROCESS_GROUP)) {
       const { chosen, note, local } = await this.priceCastingFamilies(id, userId, accessToken, requestedBatchSize, requestedLocation, requestedProductionLifeYears, forceDieCastingProcess);
       if (localLinesOut) Object.assign(localLinesOut, local);
       return { ...chosen, warnings: [note, ...chosen.warnings] };
@@ -2344,7 +2345,7 @@ export class BomItemCostingService {
     // ── Assembly ────────────────────────────────────────────────────────────
     // An assembly's own work: its BOM children loaded and joined (costing/assembly). It has no material or model of its own, so it is priced
     // before the material gate; each child's own cost is added to it by the BOM roll-up, never here.
-    const ownWorkFamily = forceFamily ?? this.resolveEffectiveFamily({ item, fg, grade: itemGrade, sheetThicknessMm }).family;
+    const ownWorkFamily = this.materialResolutionService.familyToPrice(forceFamily, this.resolveEffectiveFamily({ item, fg, grade: itemGrade, sheetThicknessMm })).family;
     if (ownWorkFamily === ASSEMBLY_FAMILY) {
       return this.assemblyCostSummary(item, costingInputs, location, accessToken, forceDieCastingProcess, localLinesOut);
     }
@@ -2407,8 +2408,10 @@ export class BomItemCostingService {
 
     // Override > material > geometry — one precedence chain for both costing
     // endpoints (see resolveEffectiveFamily).
-    const familyResolution = this.resolveEffectiveFamily({ item, fg, grade: itemGrade, sheetThicknessMm });
-    let family = forceFamily ?? familyResolution.family;
+    // The family this run prices: the forced one (a route comparison, a casting process of a Casting part), else the part's own; "not
+    // costed" where the deployment does not cost it (material-resolution.service.ts).
+    const familyResolution = this.materialResolutionService.familyToPrice(forceFamily, this.resolveEffectiveFamily({ item, fg, grade: itemGrade, sheetThicknessMm }));
+    let family = familyResolution.family;
     // 2-Model Machining (user decision 2026-11-18): priced from the part's own model, its blank derived from it (two-model/derived-blank.ts).
     // A blank that cannot be derived or costed is a named gap, said once the rates are known; never priced from bar stock instead.
     let twoModelGap: string | null = null;
