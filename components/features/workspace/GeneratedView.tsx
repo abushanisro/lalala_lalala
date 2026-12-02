@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Check, CheckCircle2, CircleAlert, Crosshair, ExternalLink, Info, Sparkles } from '@/components/ui/icons';
+import { AlertTriangle, Check, CheckCircle2, CircleAlert, Crosshair, ExternalLink, Info } from '@/components/ui/icons';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { USD_DISPLAY, money } from '@/lib/workspace/mini-mi';
@@ -288,8 +288,7 @@ export function GeneratedView({ view, stale, shown, onShow }: { view: StudioView
   return (
     <div className="space-y-5 px-4 py-4" aria-label={view.title}>
       <div>
-        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><Sparkles className="h-3.5 w-3.5 text-primary" /> Made by the chat</p>
-        <h3 className="mt-1 break-words text-lg font-semibold tracking-tight text-foreground">{view.title}</h3>
+        <h3 className="break-words text-lg font-semibold tracking-tight text-foreground">{view.title}</h3>
         {stale && (
           <p className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" /> The part was costed again since this was made: these figures are of before. Ask again to see it as it is now.
@@ -310,12 +309,9 @@ export function ChatView({ entry, shown, onShow }: { entry: ViewEntry; shown: Sh
   const pressable = entry.blocks.some(block => block.kind === 'list' && block.entries.some(point => point.shown !== null));
   return (
     <article aria-label={entry.title} className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-      <header className="flex items-start gap-2.5 border-b border-border bg-muted/40 px-4 py-3">
-        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
-        <div className="min-w-0">
-          <h3 className="break-words text-sm font-semibold text-foreground">{entry.title}</h3>
-          <p className="break-words text-xs text-muted-foreground">{viewSummary(entry.blocks)}{pressable ? ' · press an entry to see it alone in the 3D model' : ''}</p>
-        </div>
+      <header className="border-b border-border bg-muted/40 px-4 py-3">
+        <h3 className="break-words text-sm font-semibold text-foreground">{entry.title}</h3>
+        <p className="break-words text-xs text-muted-foreground">{viewSummary(entry.blocks)}{pressable ? ' · press an entry to see it alone in the 3D model' : ''}</p>
       </header>
       <div className="space-y-4 px-4 py-4">
         {entry.blocks.map((block, index) => <Block key={`${index}:${block.kind}`} block={block} pressing={{ shown, onShow }} />)}
@@ -329,7 +325,6 @@ export function ViewCard({ entry, open, onOpen }: { entry: ViewEntry; open: bool
   return (
     <button type="button" onClick={onOpen} aria-pressed={open} title="Show it in the panel beside the chat"
       className={`flex w-full max-w-md items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors hover:bg-accent/50 ${open ? 'border-primary/50 bg-primary/5' : 'border-border bg-card'}`}>
-      <Sparkles className="h-5 w-5 shrink-0 text-primary" aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="block break-words text-sm font-medium text-foreground">{entry.title}</span>
         <span className="block break-words text-xs text-muted-foreground">In the panel · {viewSummary(entry.blocks)}</span>

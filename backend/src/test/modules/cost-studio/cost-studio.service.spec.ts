@@ -515,7 +515,7 @@ describe('CostStudioService', () => {
 
   it('tells the model how the process and the route are changed, and what still is not changed here', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/The process the part is made by is changed with change_cost_inputs "processGroup"/);
-    expect(STUDIO_SYSTEM_PROMPT).toMatch(/find that route's id with get_routes and set it with change_cost_inputs "routeId": the part is costed on it at once, the panel shows that route in full \(the application puts the view there\), and the change can be undone\. Do not choose a route the person did not name, unless they asked for the recommended or the cheapest one\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/find that route's id with get_routes and set it with change_cost_inputs "routeId": the part is costed on it at once, the panel beside the chat shows the new cost by itself, and the change can be undone\. Do not choose a route the person did not name, unless they asked for the recommended or the cheapest one\./);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A route's cost in get_routes and get_route_cost is without its tooling unless it says with tooling: say so when you compare routes\./);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A part whose route was built by hand in the Workflow Builder is not changed here/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A machine for one step, and heat treatment, surface treatment and other secondary operations, are changed on the part's own page/);
@@ -786,7 +786,7 @@ describe('CostStudioService', () => {
     expect(JSON.parse(answered(model, 't1').content)).toEqual({ checkedAs: 'forging', judged: false, why: 'The part has no forging analysis: set its Process to Forging and use Refresh analysis.', note: expect.stringContaining('as an observation, not as a finding') });
   });
 
-  it('keeps a view where the chat put it: a list with no place said is a card in the chat, a route is the panel\'s, and a change of route puts its own view in the panel', async () => {
+  it('keeps a view where the chat put it: a list with no place said is a card in the chat, a route is the panel\'s, and a change of route makes none', async () => {
     const { run } = studio([
       use('t1', 'get_part_features', {}),
       use('t2', 'show_view', { title: 'Holes', blocks: [{ kind: 'list', entries: [{ title: 'Holes', features: ['f1'] }] }] }),
@@ -796,7 +796,7 @@ describe('CostStudioService', () => {
       say('Done.'),
     ]);
     const events = await run('show the holes and the routes, then put it on the small press');
-    expect(events.filter(e => e.type === 'view').map(e => (e.type === 'view' ? [e.title, e.place] : []))).toEqual([['Holes', 'chat'], ['Holes, beside the model', 'panel'], ['Routes', 'panel'], ['On the Small press — 160 t', 'panel']]);
+    expect(events.filter(e => e.type === 'view').map(e => (e.type === 'view' ? [e.title, e.place] : []))).toEqual([['Holes', 'chat'], ['Holes, beside the model', 'panel'], ['Routes', 'panel']]);
     expect(events.filter(e => e.type === 'step' && e.tool === 'show_view').map(e => (e.type === 'step' ? `${e.state}: ${e.title}` : ''))).toEqual([
       'running: Composing the view', 'done: Making a card in the chat', 'running: Composing the view', 'done: Putting it in the panel', 'running: Composing the view', 'done: Putting it in the panel',
     ]);
@@ -836,7 +836,9 @@ describe('CostStudioService', () => {
   it('tells the model the panel is its to compose, with figures the tools returned, and where the reference data is', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/show_view composes a view, a title and a few blocks, for the question at hand/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/"chat" makes it a card in the conversation, right where you answer/);
-    expect(STUDIO_SYSTEM_PROMPT).toMatch(/"panel" puts it in the panel beside the chat, under the 3D model/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/The panel beside the chat shows the part as it is costed now, by itself/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/You do not fill it, and a change needs no view\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/"panel" puts it in the panel beside the chat, as a tab next to the cost: only when the person asks to see something there/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/every figure is copied from a tool result of this turn, as the tool wrote it/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A what-if is an ask, and it is applied\./);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/Do not answer a what-if from a read alone, and do not ask whether to apply it/);
@@ -846,50 +848,14 @@ describe('CostStudioService', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/a cost comes only from get_applied_cost, get_routes, get_route_cost or a change's result/);
   });
 
-  it('puts a route that was asked for in the panel in full, with what the engines say against it and the applied cost before and after', async () => {
+  it('makes no view of a change of route: the panel beside the chat shows the applied cost by itself, and the change tells what the engines warned of', async () => {
     const { run, model, changes, costing } = studio([use('t1', 'change_cost_inputs', { reason: 'cost it on the large press', routeId: 'im-large-500t' }), say('It is costed on the large press now.')]);
-    // The large press has a cost here, though the engines say it cannot hold the part: what it cannot make was applied at zero.
-    costing.getRouteComparison.mockResolvedValue({ currency: 'USD', currencySymbol: '$', recommendedRouteId: 'im-small-50t', routes: [{
-      routeId: 'im-large-500t', routeLabel: 'Large press — 1000 t', totalCost: 1.75, costPerPartWithTooling: 2.3, isFeasible: false, dataComplete: true, cycleTimes: { totalMin: 0.64 },
-      capability: { overallCapable: false, warnings: ['The mold base does not pass between the tie bars.'] }, materialCost: 0.412, totalProcessCost: 1.338, warnings: [], dataGaps: [], processLines: [],
-    }] } as never);
     changes.change.mockResolvedValue({ ...changed, warnings: ['No Cost Feature (not costed, $0): the mold base.'] });
     const events = await run('what is it on the large press?');
-    expect(kinds(events)).toEqual(['step:change_cost_inputs:running', 'step:change_cost_inputs:done', 'change', 'view', 'text', 'done']);
-    const view = events.find(e => e.type === 'view') as { title: string; revision: number; blocks: unknown[] } | undefined;
-    expect(view).toMatchObject({ bomItemId: 'I1', title: 'On the Large press — 1000 t', revision: 4 });
-    expect(view?.blocks).toEqual([
-      { kind: 'callout', tone: 'warning', text: 'No Cost Feature (not costed, $0): the mold base.' },
-      { kind: 'bars', title: 'Applied cost per part', items: [{ label: 'Before', value: '$1.91', share: 1 }, { label: 'Now, on the Large press — 1000 t', value: '$1.47', share: 1.47 / 1.91 }] },
-      expect.objectContaining({ kind: 'route', currency: 'USD', symbol: '$', route: expect.objectContaining({ id: 'im-large-500t', canMake: false, costPerPart: 1.75, costPerPartWithTooling: 2.3 }) }),
-    ]);
-    // The chat is told the panel shows it, so it does not compose the same view again.
-    expect(JSON.parse(answered(model, 't1').content)).toMatchObject({ applied: true, shownInThePanel: 'On the Large press — 1000 t' });
-  });
-
-  it('says why the engines rule a route out where the costing itself warned of nothing, and ends a long warning at a whole word', async () => {
-    const ruledOut = (warnings: string[]) => ({ currency: 'USD', currencySymbol: '$', recommendedRouteId: null, routes: [{
-      routeId: 'im-large-500t', routeLabel: 'Large press', totalCost: 1.75, isFeasible: false, dataComplete: true, cycleTimes: { totalMin: 0.64 },
-      capability: { overallCapable: false, warnings }, materialCost: 0.412, totalProcessCost: 1.338, warnings: [], dataGaps: [], processLines: [],
-    }] });
-    const callout = async (reasons: string[], warned: string[]) => {
-      const { run, changes, costing } = studio([use('t1', 'change_cost_inputs', { reason: 'cost it on the large press', routeId: 'im-large-500t' }), say('Done.')]);
-      costing.getRouteComparison.mockResolvedValue(ruledOut(reasons) as never);
-      changes.change.mockResolvedValue({ ...changed, warnings: warned });
-      const view = (await run('what is it on the large press?')).find(e => e.type === 'view') as { blocks: { kind: string; text?: string }[] } | undefined;
-      return view?.blocks.find(b => b.kind === 'callout')?.text;
-    };
-    expect(await callout(['The mold base does not pass between the tie bars.', 'A second note.'], [])).toBe('The engines say the Large press cannot make this part. The mold base does not pass between the tie bars.');
-    const long = await callout([], [`No Cost Feature (not costed, $0): ${'the mold base does not pass '.repeat(30)}`]);
-    expect(long?.length).toBeLessThanOrEqual(400);
-    expect(long).toMatch(/pass…$/);
-  });
-
-  it('applies a route all the same when its view cannot be made: the change is told, and the panel keeps what it showed', async () => {
-    const { run, model, costing } = studio([use('t1', 'change_cost_inputs', { reason: 'use the small press', routeId: 'im-small-50t' }), say('Set.')]);
-    costing.getRouteComparison.mockRejectedValue(new Error('the comparison did not answer'));
-    const events = await run('use the small press');
     expect(kinds(events)).toEqual(['step:change_cost_inputs:running', 'step:change_cost_inputs:done', 'change', 'text', 'done']);
+    expect(JSON.parse(answered(model, 't1').content)).toMatchObject({ applied: true, warnings: ['No Cost Feature (not costed, $0): the mold base.'] });
     expect(JSON.parse(answered(model, 't1').content)).not.toHaveProperty('shownInThePanel');
+    // The routes are not priced again for a view nobody asked for.
+    expect(costing.getRouteComparison).not.toHaveBeenCalled();
   });
 });
