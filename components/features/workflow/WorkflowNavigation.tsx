@@ -9,10 +9,11 @@ import { Card, CardContent } from '@/components/ui/card';
 import { ArrowRight, ArrowLeft, Clock, CheckCircle, Circle, Lock, Package, Cog, DollarSign, Search, UserCheck, FileText, Calendar, Shield, Truck, Sparkles } from '@/components/ui/icons';
 import { Progress } from '@/components/ui/progress';
 import {
-  WORKFLOW_MODULES,
   getNextModule,
   getPreviousModule,
   getModuleProgress,
+  isLastWorkflowModule,
+  offeredWorkflow,
 } from '@/lib/constants/module-workflow';
 import type { WorkflowModule } from '@/lib/constants/module-workflow';
 
@@ -44,13 +45,16 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
 }) => {
   const router = useRouter();
   
-  const nextModule = getNextModule(currentModuleId);
-  const previousModule = getPreviousModule(currentModuleId);
-  const progress = getModuleProgress(currentModuleId);
-  const currentModule = WORKFLOW_MODULES.find(m => m.id === currentModuleId);
+  // The steps this deployment offers: those of switched-off modules are not shown and never the next or previous step.
+  const modules = offeredWorkflow();
+  const nextModule = getNextModule(currentModuleId, modules);
+  const previousModule = getPreviousModule(currentModuleId, modules);
+  const progress = getModuleProgress(currentModuleId, modules);
+  const currentModule = modules.find(m => m.id === currentModuleId);
   
-  // Check if workflow is completed (at the last module with 100% progress)
-  const isWorkflowComplete = !nextModule && progress >= 100;
+  // Check if workflow is completed (at the last module with 100% progress). The "from BOM to delivery" message belongs to the last
+  // step of the whole workflow; the last step a trimmed deployment offers shows the ordinary strip with its "Workflow Complete" badge.
+  const isWorkflowComplete = !nextModule && progress >= 100 && isLastWorkflowModule(currentModuleId);
 
   const handleModuleNavigation = (module: WorkflowModule) => {
     const route = module.route.replace('[id]', projectId);
@@ -94,7 +98,7 @@ export const WorkflowNavigation: React.FC<WorkflowNavigationProps> = ({
           <Progress value={progress} className="mb-6" />
           
           <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
-            {WORKFLOW_MODULES.map((module) => {
+            {modules.map((module) => {
               const IconComponent = getIcon(module.icon);
               const StatusIcon = getStatusIcon(module.status);
               const isCurrent = module.id === currentModuleId;
