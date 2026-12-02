@@ -18709,7 +18709,7 @@
             "bearer": []
           }
         ],
-        "summary": "Answer one question about a drawing or a picture of a part (optional file: PNG, JPEG, WebP, GIF or PDF). No cost figures; nothing is created.",
+        "summary": "Answer one question about what is attached: drawings or pictures (PNG, JPEG, WebP, GIF, PDF), STEP files, or a zip of them. No cost figures; nothing is created.",
         "tags": [
           "Drawing readings"
         ]
