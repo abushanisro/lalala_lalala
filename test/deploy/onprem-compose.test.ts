@@ -237,6 +237,30 @@ describe("a customer's starting database", () => {
     expect(loader).toContain('label=com.docker.compose.service=postgres')
   })
 
+  // The files of the organization (models, drawings, previews) are not in a database. The tool lists the ones the kept rows name
+  // (organization-files.sql, read from the reduced copy), and backend/src/cli/organization-files.ts carries them (file-pack.ts,
+  // proven by its own tests in the backend).
+  it('the list of files is read from the reduced copy, is covered by the checksums, and stops on an undeclared column', () => {
+    expect(tool).toMatch(/docker exec -i "\$name" psql [^\n]*< "\$here\/organization-files\.sql" > "\$out\/files\.txt"/)
+    expect(tool).toContain('shasum -a 256 schema_migrations.csv files.txt >> SHA256SUMS')
+    const files = read('infra/onprem/organization-files.sql')
+    expect(files).toContain("raise exception 'columns that may name a file and are not declared")
+    for (const column of ["('bom_items', 'file_3d_path', 'bom-files'", "('cad_uploads', 'storage_path', 'bom-files', 'source_deleted_at')", "('model_previews', 'mesh_path', 'bom-files'"]) {
+      expect(files).toContain(column)
+    }
+  })
+
+  it('the command that carries the files prints counts and reasons, never a key, and is in the image and the runbook', () => {
+    const cli = read('backend/src/cli/organization-files.ts')
+    // a key carries ids and file names: the only things printed are numbers and the reasons of failures
+    expect(cli).not.toMatch(/\.key\b/)
+    expect(cli).not.toMatch(/console\./)
+    expect(read('backend/package.json')).toContain('"organization-files": "ts-node --transpile-only -r tsconfig-paths/register src/cli/organization-files.ts"')
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('npm run organization-files -- export <folder> --apply')
+    expect(runbook).toContain('-v <folder>:/pack:ro backend node dist/cli/organization-files.js import /pack --apply')
+  })
+
   it('the scripts are executable, are run by CI on real databases, and the runbook uses them', () => {
     for (const script of ['customer-database.sh', 'load-database.sh', 'customer-database.test.sh']) {
       expect(fs.statSync(path.resolve(process.cwd(), 'infra/onprem', script)).mode & 0o111, script).not.toBe(0)

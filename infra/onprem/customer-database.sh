@@ -15,6 +15,8 @@
 #
 # Two things are written: <output-dir> (what goes to the customer) and <output-dir>.report.txt (what was removed, table by table).
 # The report stays with us: its row counts are about the other organizations of the source.
+# <output-dir>/files.txt lists the files the kept rows name (organization-files.sql). The files themselves are not in a database:
+# `npm run organization-files -- export <output-dir>` (backend/) copies them from the file store into <output-dir>/files.
 set -Eeuo pipefail
 source_url="${1:?usage: customer-database.sh <source-connection-url> <organization-id> <output-dir>}"
 organization="${2:?usage: customer-database.sh <source-connection-url> <organization-id> <output-dir>}"
@@ -63,13 +65,17 @@ echo "== 5/5 the customer's baseline"
 writing=1
 DOCKER_NETWORK="$name" bash "$scripts/baseline-dump.sh" "$inside" "$out" | tail -1
 cp "$work/report.txt" "$out.report.txt"
+# The files the kept rows name, read from the reduced copy itself: nothing of another organization can be on the list.
+docker exec -i "$name" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -At -q < "$here/organization-files.sql" > "$out/files.txt" 2> "$work/files.err" \
+  || { cat "$work/files.err" >&2; echo "nothing was written to $out" >&2; exit 1; }
 # Which migrations the source has applied. A baseline does not carry that record, and without it the customer's server would replay
 # every migration since the first baseline onto a schema that already has them (old ones fail on it). load-database.sh restores it,
 # so a release applies only what is newer.
 net=(); [ -z "${SOURCE_DOCKER_NETWORK:-}" ] || net=(--network "$SOURCE_DOCKER_NETWORK")
 docker run --rm -i ${net[@]+"${net[@]}"} -e SRC="$source_url" "$IMAGE" sh -c 'psql "$SRC" -v ON_ERROR_STOP=1 -q -c "\\copy (select name, checksum, applied_at from public.schema_migrations order by name) to stdout with (format csv)"' > "$out/schema_migrations.csv"
 test -s "$out/schema_migrations.csv" || { echo "the source has no migration record: $out is not usable" >&2; exit 1; }
-(cd "$out" && shasum -a 256 schema_migrations.csv >> SHA256SUMS)
+(cd "$out" && shasum -a 256 schema_migrations.csv files.txt >> SHA256SUMS)
+echo "   files named by the kept rows: $(wc -l < "$out/files.txt" | tr -d ' ') (the list is files.txt; copy them with: npm run organization-files -- export $out)"
 echo "   migration record: $(wc -l < "$out/schema_migrations.csv" | tr -d ' ') migrations, the newest $(cut -d, -f1 "$out/schema_migrations.csv" | sort -n | tail -1)"
 finished=1
 echo "done: $out (load it on their server with infra/onprem/load-database.sh). What was removed: $out.report.txt (keep it here, not on their server)."

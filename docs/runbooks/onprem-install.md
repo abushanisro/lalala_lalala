@@ -44,6 +44,7 @@ step 5 with `--build`.
 
 ## The customer's starting database
 Made on our side, loaded on theirs. Use it when the customer starts with work that already exists (a demo workspace, a pilot).
+The database comes first (steps 1 to 5), then the files its rows name (steps 6 and 7).
 
 1. **On our side**, against the database the organization lives in:
    `infra/onprem/customer-database.sh <source-connection-url> <organization-id> <folder>`
@@ -61,8 +62,17 @@ Made on our side, loaded on theirs. Use it when the customer starts with work th
    restored in step 3 is what lets it apply only those: without it every migration since the first baseline would be replayed
    onto a schema that already has them.
 5. `infra/onprem/people.sh list` prints the organization's id for `SINGLE_ORGANIZATION_ID` and its people; continue with step 4 of Install.
-
-The files of the organization's parts (models, drawings, previews) are not in the database: they are copied to the file store separately.
+6. **The files, our side.** Models, drawings and previews are in the file store, not in the database. `<folder>/files.txt` lists the
+   ones the kept rows name (never another organization's: the list is read from the reduced copy). Pack them, before step 2:
+   `cd backend && DOTENV_CONFIG_PATH=<env file of the source> npm run organization-files -- export <folder> --apply`
+   It only reads the source store. It writes `<folder>/files` and their hashes (`files.sha256`); a listed file the store does not
+   hold is named in `<folder>/files-missing.txt`. Without `--apply` it only counts.
+7. **The files, their server**, once the stack is up (step 5 of Install):
+   `docker compose -p emithran-onprem -f docker-compose.prod.yml -f docker-compose.data.yml -f docker-compose.onprem.yml --env-file env/onprem.env run --rm --no-deps -v <folder>:/pack:ro backend node dist/cli/organization-files.js import /pack --apply`
+   It uses the backend's own file store settings, so a file lands where the backend looks for it. It makes the bucket on a new
+   store (until then `/api/health/ready` reports the file store as down), refuses the whole folder if a file changed on the way,
+   sends only listed files, deletes nothing, and can be repeated: a second run sends nothing.
+   Run it even when `files.txt` is empty: it is what makes the bucket.
 
 ## Check it (before handing over)
 - `scripts/smoke.sh https://<SITE_ADDRESS>`: health, login redirect, home page, security headers, auth wall.

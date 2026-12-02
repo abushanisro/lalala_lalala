@@ -42,18 +42,21 @@ INSERT INTO auth.link_events (email) VALUES ('person@other.example'), ('member@k
 CREATE TABLE public.organizations (id uuid PRIMARY KEY, name text NOT NULL, owner_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE);
 CREATE TABLE public.organization_members (id serial PRIMARY KEY, organization_id uuid NOT NULL REFERENCES public.organizations (id) ON DELETE CASCADE, user_id uuid REFERENCES auth.users (id) ON DELETE CASCADE, role text NOT NULL, status text);
 CREATE TABLE public.authorized_users (email text PRIMARY KEY, is_active boolean DEFAULT true);
-CREATE TABLE public.user_profiles (user_id uuid PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE, display_name text);
+CREATE TABLE public.user_profiles (user_id uuid PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE, display_name text, avatar_url text);
 CREATE TABLE public.platform_admins (user_id uuid PRIMARY KEY, granted_by uuid NOT NULL);
 CREATE TABLE public.workspaces (id serial PRIMARY KEY, organization_id uuid NOT NULL REFERENCES public.organizations (id) ON DELETE CASCADE, name text);
 CREATE TABLE public.projects (id serial PRIMARY KEY, organization_id uuid REFERENCES public.organizations (id), user_id uuid REFERENCES auth.users (id) ON DELETE CASCADE, name text);
 CREATE TABLE public.boms (id serial PRIMARY KEY, organization_id uuid REFERENCES public.organizations (id), project_id int REFERENCES public.projects (id), name text);
-CREATE TABLE public.bom_items (id serial PRIMARY KEY, organization_id uuid, bom_id int REFERENCES public.boms (id), name text);
+CREATE TABLE public.bom_items (id serial PRIMARY KEY, organization_id uuid, bom_id int REFERENCES public.boms (id), name text, file_3d_path text, file_2d_path text, thumbnail_url text);
 -- older rows carry no organization_id: they belong to an organization only through their part
 CREATE TABLE public.process_cost_records (id serial PRIMARY KEY, organization_id uuid REFERENCES public.organizations (id), bom_item_id int REFERENCES public.bom_items (id), calculator_id int, total numeric);
 -- no organization_id at all: by its part alone
 CREATE TABLE public.feature_tolerances (id serial PRIMARY KEY, bom_item_id int REFERENCES public.bom_items (id), note text);
 -- by its person alone
 CREATE TABLE public.bom_item_stars (id serial PRIMARY KEY, user_id uuid REFERENCES auth.users (id) ON DELETE CASCADE, item int);
+-- files: a row names its file in the file store by a key
+CREATE TABLE public.cad_uploads (id serial PRIMARY KEY, organization_id uuid NOT NULL REFERENCES public.organizations (id), storage_path text, source_deleted_at timestamptz);
+CREATE TABLE public.model_previews (source_path text, organization_id uuid NOT NULL REFERENCES public.organizations (id), mesh_path text, poster_path text, PRIMARY KEY (source_path, organization_id));
 -- reference: whole, whoever owns a row; only a row stamped with another organization goes
 CREATE TABLE public.calculators (id serial PRIMARY KEY, organization_id uuid REFERENCES public.organizations (id), user_id uuid REFERENCES auth.users (id) ON DELETE CASCADE, name text);
 CREATE TABLE public.mhr_records (id serial PRIMARY KEY, organization_id uuid, user_id uuid, process_group text);
@@ -66,12 +69,18 @@ INSERT INTO public.schema_migrations (name, checksum) VALUES ('930_postgres_comp
 INSERT INTO public.organizations VALUES ('$KEEP', 'Kept Works', 'a1111111-1111-4111-8111-111111111111'), ('$OTHER', 'Other Works', 'b1111111-1111-4111-8111-111111111111');
 INSERT INTO public.organization_members (organization_id, user_id, role, status) VALUES ('$KEEP', 'a1111111-1111-4111-8111-111111111111', 'owner', 'active'), ('$OTHER', 'b1111111-1111-4111-8111-111111111111', 'owner', 'active');
 INSERT INTO public.authorized_users VALUES ('member@kept.example'), ('person@other.example');
-INSERT INTO public.user_profiles VALUES ('a1111111-1111-4111-8111-111111111111', 'Kept'), ('b1111111-1111-4111-8111-111111111111', 'Other');
+INSERT INTO public.user_profiles VALUES ('a1111111-1111-4111-8111-111111111111', 'Kept', 'a1111111-1111-4111-8111-111111111111/avatar.png'), ('b1111111-1111-4111-8111-111111111111', 'Other', 'b1111111-1111-4111-8111-111111111111/avatar.png');
 INSERT INTO public.platform_admins VALUES ('b1111111-1111-4111-8111-111111111111', 'b1111111-1111-4111-8111-111111111111');
 INSERT INTO public.workspaces (organization_id, name) VALUES ('$KEEP', 'Default'), ('$OTHER', 'Default');
 INSERT INTO public.projects (organization_id, user_id, name) VALUES ('$KEEP', 'a1111111-1111-4111-8111-111111111111', 'kept project'), ('$OTHER', 'b1111111-1111-4111-8111-111111111111', 'other project');
 INSERT INTO public.boms (organization_id, project_id, name) VALUES ('$KEEP', 1, 'kept bom'), ('$OTHER', 2, 'other bom'), (NULL, 2, 'other bom without a stamp');
-INSERT INTO public.bom_items (organization_id, bom_id, name) VALUES ('$KEEP', 1, 'kept part'), (NULL, 1, 'kept part without a stamp'), ('$OTHER', 2, 'other part'), (NULL, 3, 'other part without a stamp');
+INSERT INTO public.bom_items (organization_id, bom_id, name, file_3d_path, file_2d_path, thumbnail_url) VALUES
+  ('$KEEP', 1, 'kept part', 'kept/3d/part.step', '', 'data:image/png;base64,AAAA'),
+  (NULL, 1, 'kept part without a stamp', 'kept/3d/old part.stl', 'https://elsewhere.example/drawing.pdf', NULL),
+  ('$OTHER', 2, 'other part', 'other/3d/part.step', 'other/2d/part.pdf', NULL),
+  (NULL, 3, 'other part without a stamp', 'other/3d/old part.stl', NULL, NULL);
+INSERT INTO public.cad_uploads (organization_id, storage_path, source_deleted_at) VALUES ('$KEEP', 'cad-uploads/kept/pack.zip', NULL), ('$KEEP', 'cad-uploads/kept/removed after import.zip', now()), ('$OTHER', 'cad-uploads/other/pack.zip', NULL);
+INSERT INTO public.model_previews VALUES ('kept/3d/part.step', '$KEEP', 'kept/3d/part.stl', 'kept/3d/part.webp'), ('other/3d/part.step', '$OTHER', 'other/3d/part.stl', 'other/3d/part.webp');
 INSERT INTO public.calculators (organization_id, user_id, name) VALUES (NULL, NULL, 'reference'), (NULL, 'c1111111-1111-4111-8111-111111111111', 'reference owned by a person'), ('$KEEP', 'a1111111-1111-4111-8111-111111111111', 'kept own'), ('$OTHER', 'b1111111-1111-4111-8111-111111111111', 'other own');
 INSERT INTO public.process_cost_records (organization_id, bom_item_id, calculator_id, total) VALUES ('$KEEP', 1, 1, 10), (NULL, 2, 2, 11), ('$OTHER', 3, 4, 20), (NULL, 4, 1, 21), (NULL, NULL, 1, 99);
 INSERT INTO public.feature_tolerances (bom_item_id, note) VALUES (1, 'kept'), (3, 'other'), (4, 'other');
@@ -95,6 +104,8 @@ bom_items tenant
 process_cost_records tenant
 feature_tolerances tenant
 bom_item_stars tenant
+cad_uploads tenant
+model_previews tenant
 calculators reference
 mhr_records reference
 exchange_rates reference
@@ -173,8 +184,13 @@ tool() { SOURCE_DOCKER_NETWORK="$NAME" bash infra/onprem/customer-database.sh "$
 log="$(tool "$source_url" "$KEEP" "$WORK/baseline")" || { echo "$log"; failed=1; }
 check "the tool says the three facts hold and what it wrote" "$(printf '%s\n' "$log" | grep -c -e 'ok: organizations: 1' -e 'ok: rows stamped with another organization: 0' -e 'ok: rows with no parent in all: 0' -e '^done: ')" "4"
 check "the source is only read" "$(state source)" "$before"
-check "the folder for the customer holds the baseline and the record of applied migrations, and not the report" "$(ls "$WORK/baseline" | sort | tr '\n' ' ')" \
-  "SHA256SUMS auth_users.count auth_users.csv counts.txt db.dump schema_migrations.csv "
+check "the folder for the customer holds the baseline, the record of applied migrations and the list of files, and not the report" "$(ls "$WORK/baseline" | sort | tr '\n' ' ')" \
+  "SHA256SUMS auth_users.count auth_users.csv counts.txt db.dump files.txt schema_migrations.csv "
+# Only keys of the file store: not the other organization's, not an address, not a picture kept inline, not an empty value, and not
+# an upload whose original the app has removed.
+check "the list of files names every file of the kept rows, each once, and no other" "$(LC_ALL=C sort "$WORK/baseline/files.txt" | tr '\t\n' '|;')" \
+  "avatars|a1111111-1111-4111-8111-111111111111/avatar.png;bom-files|cad-uploads/kept/pack.zip;bom-files|kept/3d/old part.stl;bom-files|kept/3d/part.step;bom-files|kept/3d/part.stl;bom-files|kept/3d/part.webp;"
+check "the list is covered by the checksums the loader verifies" "$(grep -c ' files.txt$' "$WORK/baseline/SHA256SUMS")" "1"
 check "the report of what was removed stays beside it" "$(grep -c -e '^projects (tenant): removed 1 rows' -e '^vendors (not carried): emptied, 2 rows' "$WORK/baseline.report.txt")" "2"
 check "the folder names nobody but the member" "$(cut -d, -f2 "$WORK/baseline/auth_users.csv" | sort | tr '\n' ' ')" "  member@kept.example "
 check "nothing of the run is left running" "$(docker ps -a --format '{{.Names}}' | grep -c '^customer-database-[0-9]*$' || true)" "0"
@@ -208,6 +224,10 @@ log="$(tool "$source_url" "$KEEP" "$WORK/baseline" || true)"
 check "when the output is already there" "$(printf '%s\n' "$log" | grep -c 'already exists')" "1"
 log="$(tool "$source_url" "not-an-id" "$WORK/bad-id" || true)"
 check "when the organization id is not an id" "$(printf '%s\n' "$log" | grep -c 'not an organization id') $(ls "$WORK" | grep -c bad-id || true)" "1 0"
+quiet source -c "ALTER TABLE public.projects ADD COLUMN cover_path text" -c "UPDATE public.projects SET cover_path = 'covers/' || id || '.png'"
+log="$(tool "$source_url" "$KEEP" "$WORK/undeclared" || true)"
+check "when a kept row may name a file in a column nobody declared, and says which" "$(printf '%s\n' "$log" | grep -c -e 'not declared (file of a bucket, or not a file): projects.cover_path' -e 'nothing was written') $(ls "$WORK" | grep -c undeclared || true)" "2 0"
+quiet source -c "ALTER TABLE public.projects DROP COLUMN cover_path"
 log="$(tool "$source_url" cccccccc-cccc-4ccc-8ccc-cccccccccccc "$WORK/unknown" || true)"
 check "when the organization is not in the source" "$(printf '%s\n' "$log" | grep -c -e 'is not in this database' -e 'nothing was written') $(ls "$WORK" | grep -c unknown || true)" "2 0"
 
