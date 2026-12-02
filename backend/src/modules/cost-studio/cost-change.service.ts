@@ -2,7 +2,9 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 
 import { AuditService } from '../../common/audit/audit.service';
 import { DatabaseService } from '../../common/database/database.service';
+import { ScenarioFxService } from '../../common/fx/scenario-fx.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
+import { resolveScenarioCurrency, resolveScenarioFxSnapshot } from '../bom-items/costing/shared/physics/scenario-overrides';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
 import { CostTableService } from '../bom-items/services/cost-table.service';
 import { ScenarioApplicationService } from '../bom-items/services/scenario-application.service';
@@ -14,6 +16,8 @@ import {
 } from './cost-change';
 import { PartAnalysisService } from './part-analysis.service';
 
+import type { CostDisplay } from '../bom-items/costing/shared/core/display-currency';
+
 export interface Caller { userId: string; organizationId: string; token: string }
 
 /** What a change, or the undoing of one, did: the checkpoint, the applied revision, and the cost before and after as the engines stored it. */
@@ -24,9 +28,14 @@ export interface CostChangeResult {
   /** In USD, as the cost is stored. Read from the cost table; nothing here is computed. */
   before: CostTotals;
   after: CostTotals;
+  /** How the part's scenario shows that cost, before and after: the currency and what a dollar is in it. */
+  display: { before: CostDisplay; after: CostDisplay };
   rows: CostRowChange[];
   warnings: string[];
 }
+
+/** How a part's cost is shown after its currency was set, and the stored cost it shows. */
+export interface ShownCost { asked: string; display: CostDisplay; totals: CostTotals }
 
 /** A checkpoint as the page lists it: what can be undone, without the kept inputs. */
 export interface CheckpointView { id: string; bomItemId: string; createdAt: string; summary: string; revisionBefore: number; revisionAfter: number | null; restoredAt: string | null }
@@ -43,6 +52,10 @@ const count = (value: unknown): number | null => (typeof value === 'number' && N
  * person's own CAD file: a change never touches it. Before the first
  * write the inputs are kept as a checkpoint; undoing writes those inputs back the same way and runs one Apply. A cost is never
  * written or copied: before and after are read from the stored cost table.
+ *
+ * The currency the cost is shown in is not an input of it: showIn sets it without a costing, a checkpoint does not keep it, and when
+ * a change or its undoing moves the part to a factory of another currency the exchange rate is taken again in that same Apply, so
+ * the cost stays in the currency the person chose.
  */
 @Injectable()
 export class CostChangeService {
@@ -57,6 +70,7 @@ export class CostChangeService {
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
     private readonly analysis: PartAnalysisService,
+    private readonly currency: ScenarioFxService,
   ) {}
 
   async change(bomItemId: string, change: CostChange, caller: Caller, expectedRevision?: number): Promise<CostChangeResult> {
@@ -93,13 +107,14 @@ export class CostChangeService {
       const materialGrade = change.scenario?.materialGrade ?? (processGroup ? text(item.materialGrade) || undefined : undefined);
       // The route that was asked for; with a new process, the one its engine recommends (the route applied before was the old process's).
       const route = change.routeId ? { mode: 'route' as const, routeId: change.routeId } : processGroup ? { mode: 'auto' as const } : { mode: 'keep' as const };
+      const shown = await this.followFactory(item.scenarioOverrides, location, caller);
       const applied = await this.scenarios.apply({
         ...request,
         request: {
           location, expectedRevision: revision, route,
           ...(materialGrade !== undefined ? { materialGrade } : {}), ...(annualVolume !== undefined ? { annualVolume } : {}),
           ...(productionLifeYears !== undefined ? { productionLifeYears } : {}), ...(batchSize !== undefined ? { batchSize } : {}),
-          scenarioPatch: Object.fromEntries((change.settings ?? []).map(s => [s.key, s.value])),
+          scenarioPatch: { ...Object.fromEntries((change.settings ?? []).map(s => [s.key, s.value])), ...shown.patch },
         },
       });
       const after = await this.costTables.forItem(bomItemId, caller.token);
@@ -108,7 +123,10 @@ export class CostChangeService {
         action: 'cost_studio.change_applied', targetType: 'bom_item', targetId: bomItemId, organizationId: caller.organizationId,
         meta: { checkpointId, revision: applied.scenario.revision, fields: changedFields(change).join(', ').slice(0, 400), reason: change.reason },
       });
-      return { checkpointId, bomItemId, revision: applied.scenario.revision, before: totalsOf(before), after: totalsOf(after), rows: changedRows(before, after), warnings: applied.warnings };
+      return {
+        checkpointId, bomItemId, revision: applied.scenario.revision, before: totalsOf(before), after: totalsOf(after), display: { before: before.display, after: after.display },
+        rows: changedRows(before, after), warnings: [...applied.warnings, ...shown.warnings],
+      };
     } catch (error) {
       // The change did not go through: the inputs go back to what was kept, and there is then nothing to undo.
       try {
@@ -141,7 +159,46 @@ export class CostChangeService {
       action: 'cost_studio.checkpoint_restored', targetType: 'bom_item', targetId: bomItemId, organizationId: caller.organizationId,
       meta: { checkpointId, revision: applied.revision, forced: force },
     });
-    return { checkpointId, bomItemId, revision: applied.revision, before: totalsOf(before), after: totalsOf(after), rows: changedRows(before, after), warnings: applied.warnings };
+    return {
+      checkpointId, bomItemId, revision: applied.revision, before: totalsOf(before), after: totalsOf(after), display: { before: before.display, after: after.display },
+      rows: changedRows(before, after), warnings: applied.warnings,
+    };
+  }
+
+  /**
+   * Shows the part's cost in another currency: the currency and the exchange rate taken for it now are written to the part's scenario,
+   * as the Currency widget of its own page writes them. Nothing is costed again and no checkpoint is made: the cost is the same cost,
+   * read from the stored table. `asked` is the currency as the application writes it; `display` is how the table is shown now.
+   */
+  async showIn(bomItemId: string, currency: string, caller: Caller): Promise<ShownCost> {
+    const item = await this.bomItems.findOne(bomItemId, caller.userId, caller.token);      // not theirs: not found
+    const location = text(item.scenarioOverrides?.location);
+    if (!location) throw new UnprocessableEntityException({ code: 'no_location', message: 'The part has no place it is made in yet, so it has no cost to show in a currency: say where it is made.' });
+    const asked = await this.currency.known(currency, caller.token);
+    if (!asked) throw new UnprocessableEntityException({ code: 'unknown_currency', message: `"${currency.trim().slice(0, 20)}" is not a currency the application converts. Give its three-letter code (INR, EUR, USD, ...).` });
+    const settings = await this.currency.settingsFor(location, asked, { accessToken: caller.token, organizationId: caller.organizationId || null });
+    await this.bomItems.patchScenarioOverrides(bomItemId, { ...settings }, caller.token);
+    const table = await this.costTables.forItem(bomItemId, caller.token);
+    return { asked, display: table.display, totals: totalsOf(table) };
+  }
+
+  /**
+   * What an Apply for `location` writes with its scenario so the cost stays in the currency the person chose: the exchange rate from
+   * that factory's own currency, taken again when the rate on file is another factory currency's. Nothing when no other currency than
+   * the dollar was chosen, or the rate on file is this factory's. A rate that cannot be taken leaves the cost shown in dollars, and
+   * says so.
+   */
+  private async followFactory(overrides: Record<string, unknown> | null | undefined, location: string, caller: Caller): Promise<{ patch: Record<string, unknown>; warnings: string[] }> {
+    const chosen = resolveScenarioCurrency(overrides), onFile = resolveScenarioFxSnapshot(overrides);
+    if (!chosen || chosen === 'USD') return { patch: {}, warnings: [] };
+    if (onFile && onFile.scenarioCurrency === chosen && onFile.factoryCurrency === this.currency.factoryCurrency(location)) return { patch: {}, warnings: [] };
+    try {
+      const settings = await this.currency.settingsFor(location, chosen, { accessToken: caller.token, organizationId: caller.organizationId || null }, onFile?.rateType === 'budget' ? 'budget' : 'reference');
+      return { patch: { fxSnapshot: settings.fxSnapshot }, warnings: onFile?.rateType === 'custom' ? [`The exchange rate entered by hand was for ${onFile.factoryCurrency}: ${settings.fxSnapshot.factoryCurrency} is converted to ${chosen} at the ${settings.fxSnapshot.rateType} rate.`] : [] };
+    } catch (error) {
+      this.logger.warn(`no exchange rate to keep ${chosen} for a part made in ${location}: ${error instanceof Error ? error.message : String(error)}`);
+      return { patch: {}, warnings: [`There is no exchange rate to ${chosen} for ${location}: the cost is shown in USD.`] };
+    }
   }
 
   /** The changes of the part that can be undone or were, the newest first. */
@@ -194,6 +251,7 @@ export class CostChangeService {
     }
     if (Object.keys(itemPatch).length > 0) await this.bomItems.update(bomItemId, itemPatch as never, caller.userId, caller.token);
     const batchSize = count(kept.scenario['batchSize']), life = count(kept.scenario['productionLifeYears']);
+    const shown = await this.followFactory(item.scenarioOverrides, location, caller);
     const applied = await this.scenarios.apply({
       ...request,
       request: {
@@ -203,14 +261,17 @@ export class CostChangeService {
         ...(kept.annualVolume !== null ? { annualVolume: kept.annualVolume } : {}),
         batchSize, ...(life !== null ? { productionLifeYears: life } : {}),
         // The settings as they were: one that was added since is removed (null). The Apply's own fields above come last in its merge.
-        scenarioPatch: Object.fromEntries(Object.entries(plan.scenarioPatch).filter(([key]) => !['location', 'batchSize', 'processGroup'].includes(key) && !(key === 'productionLifeYears' && life !== null))),
+        scenarioPatch: {
+          ...Object.fromEntries(Object.entries(plan.scenarioPatch).filter(([key]) => !['location', 'batchSize', 'processGroup'].includes(key) && !(key === 'productionLifeYears' && life !== null))),
+          ...shown.patch,
+        },
       },
     });
     // An Apply marks a grade it changes as picked by hand: where the grade came from goes back too.
     if (kept.materialGrade && kept.materialGrade !== now.materialGrade && kept.materialSource && kept.materialSource !== 'manual') {
       await this.bomItems.update(bomItemId, { materialSource: kept.materialSource } as never, caller.userId, caller.token);
     }
-    const warnings = [...applied.warnings];
+    const warnings = [...applied.warnings, ...shown.warnings];
     if (!kept.materialGrade && now.materialGrade) warnings.push('The part had no material grade before this change: the grade is kept, as a cost needs one.');
     return { revision: applied.scenario.revision, warnings };
   }

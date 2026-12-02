@@ -6,6 +6,7 @@ import { CHANGE_SETTINGS, appliedRevision, type CostChange } from './cost-change
 import { CostChangeBodyDto } from './dto/cost-change.dto';
 import { MAX_SELECTED, partFeatures, type PartFeature } from './part-features';
 import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
+import { USD_DISPLAY, moneyIn, type CostDisplay } from '../bom-items/costing/shared/core/display-currency';
 import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
 import { fitToBudget } from '../copilot/copilot.tools';
@@ -35,9 +36,13 @@ function machineCycle(row: CostRow): number | null {
 }
 
 /**
- * The tools of the chat beside a part. Reads call the services the pages call, as the person who is chatting. The one write tool,
- * change_cost_inputs, holds inputs only (no cost, price or rate) and goes through CostChangeService: a checkpoint, the owning
- * services, one Apply. ask_person ends the turn with a question for the person.
+ * The tools of the chat beside a part. Reads call the services the pages call, as the person who is chatting. The one tool that
+ * changes the cost, change_cost_inputs, holds inputs only (no cost, price or rate) and goes through CostChangeService: a checkpoint,
+ * the owning services, one Apply. set_display_currency changes how the cost is shown, never the cost. ask_person ends the turn with
+ * a question for the person.
+ *
+ * Money is written in the currency the part's scenario shows its cost in (the stored cost table's `display`), the way the panel beside
+ * the chat writes it: the model quotes what the person sees and converts nothing.
  */
 
 /** The Master Data lookups of the intake's "Ask" that help here (the vendors are not part of a cost's inputs). */
@@ -55,7 +60,7 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_applied_cost',
     description:
-      "The part's applied cost as the cost engines stored it, in USD: the cost per part and what it is made of, each operation with its machine, cycle time in seconds and cost per part, the phases of its cycle, the material, and each tool with its investment and its cost per part. cycleSeconds is the time per part. machineCycleSeconds, where an operation gives it, is one cycle of the machine, which makes more than one part (one shot of a mold of several cavities): the phases are parts of that cycle. It ends with exWorksQuote, the price the part is quoted at: the cost per part plus the material overhead, process overhead, rejection, SG&A, profit and packing of the factory it is made in, each with its rate. The only source of cost figures you may state.",
+      "The part's applied cost as the cost engines stored it, written in the currency the part is shown in (`currency`: the dollar unless another was set; `exchangeRate` then says the rate): the cost per part and what it is made of, each operation with its machine, cycle time in seconds and cost per part, the phases of its cycle, the material, and each tool with its investment and its cost per part. cycleSeconds is the time per part. machineCycleSeconds, where an operation gives it, is one cycle of the machine, which makes more than one part (one shot of a mold of several cavities): the phases are parts of that cycle. It ends with exWorksQuote, the price the part is quoted at: the cost per part plus the material overhead, process overhead, rejection, SG&A, profit and packing of the factory it is made in, each with its rate. The only source of cost figures you may state.",
     input_schema: object({}),
   },
   ...INTAKE_TOOLS.filter(tool => LOOKUPS.includes(tool.name)),
@@ -64,6 +69,12 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
     description:
       "The ex-works quote rates of the person's company for every factory, in percent: material overhead (of the material cost), process overhead (of the process cost), and rejection, SG&A, profit and packing (each of the part cost), and whether a factory's rates are the company's own or the default. Use it when asked about the rates or the margin, or how the quote would differ at another factory.",
     input_schema: object({}),
+  },
+  {
+    name: 'set_display_currency',
+    description:
+      "Show the part's cost in another currency (rupees, euros, dollars, ...): the panel beside the chat, the part's own page and every cost figure the tools return from then on are in it, converted at the live reference exchange rate (the organization's budget rate where there is no reference rate). It changes how the cost is shown, never the cost: nothing is costed again. The result gives the rate that was taken, and the cost per part and the ex-works quote in the new currency. Use it when the person asks to see the cost in a currency; USD returns it to dollars.",
+    input_schema: object({ currency: { type: 'string', description: 'The ISO 4217 code of the currency: INR for rupees, EUR for euros, USD for dollars, ...' } }, ['currency']),
   },
   {
     name: 'change_cost_inputs',
@@ -142,22 +153,22 @@ export interface StudioToolOutcome {
   question?: { text: string; options: string[] };
   /** What the 3D model beside the chat is to light up. */
   show?: ShownFeatures;
+  /** The part's cost is shown in another currency now: what shows the part reads it again. */
+  display?: { bomItemId: string; currency: string; symbol: string };
 }
 
 type Row = Record<string, unknown>;
 
 /**
- * Money as the preview beside the chat writes it: two decimals from a dollar up, three below it. Tool results carry money as this
- * text, so the model quotes what the person sees and never rounds a figure itself. Null for no figure.
+ * Money in dollars as the preview beside the chat writes it: two decimals from a dollar up, three below it. Tool results carry money
+ * as text written this way in the currency the part is shown in (moneyIn of the cost table's display), so the model quotes what the
+ * person sees and never rounds or converts a figure itself. Null for no figure.
  */
-export function usd(value: unknown): string | null {
-  if (value === null || value === undefined || value === '') return null;
-  const n = Number(value);
-  if (!Number.isFinite(n)) return null;
-  const digits = Math.abs(n) >= 1 || n === 0 ? 2 : 3;
-  return `$${n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
-}
-const moneyOf = <T extends object>(totals: T): Record<keyof T, string | null> => Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, usd(value)])) as Record<keyof T, string | null>;
+export const usd = moneyIn(USD_DISPLAY);
+type Money = (value: unknown) => string | null;
+const moneyOf = <T extends object>(totals: T, money: Money): Record<keyof T, string | null> => Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, money(value)])) as Record<keyof T, string | null>;
+/** The currency a tool result's money is in, with the rate behind it when that is not the dollar (the cost itself is kept in USD). */
+const currencyOf = (display: CostDisplay): { currency: string; exchangeRate?: string } => ({ currency: display.currency, ...(display.note ? { exchangeRate: `${display.note}. The cost is kept in USD and shown in ${display.currency}.` } : {}) });
 const words = (value: unknown, max = 300): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const refusal = (title: string, why: string): StudioToolOutcome => ({ content: JSON.stringify({ applied: false, error: why }), isError: true, title, detail: why });
 
@@ -165,7 +176,7 @@ export const TOOL_TITLES: Record<string, string> = {
   get_part: 'Reading the part', get_applied_cost: 'Reading the applied cost', search_raw_materials: 'Looking up Raw Materials', search_machine_rates: 'Looking up HR Rates',
   search_calculators: 'Looking up Calculators', list_processes: 'Looking up Process', change_cost_inputs: 'Changing the cost inputs', ask_person: 'Asking you',
   get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', get_routes: "Reading the part's routes",
-  get_quote_rates: 'Looking up the quote rates',
+  get_quote_rates: 'Looking up the quote rates', set_display_currency: 'Changing the currency',
 };
 
 /** Runs the tool calls of one turn for one part, as the person who is chatting. */
@@ -183,7 +194,7 @@ export class StudioToolRunner {
     const title = TOOL_TITLES[name] ?? name;
     try {
       const outcome = await this.call(name, input, title);
-      if (!outcome.isError && name !== 'change_cost_inputs' && name !== 'ask_person') this.given.push(...numbersIn(outcome.content));
+      if (!outcome.isError && name !== 'change_cost_inputs' && name !== 'ask_person' && name !== 'set_display_currency') this.given.push(...numbersIn(outcome.content));
       return outcome;
     } catch (error) {
       const why = error instanceof HttpException ? messageOf(error) : 'It did not answer.';
@@ -212,13 +223,14 @@ export class StudioToolRunner {
     }
     if (name === 'get_applied_cost') {
       const table = await this.services.costTables.forItem(this.bomItemId, accessToken);
+      const money = moneyIn(table.display);
       const rows = table.rows.filter(r => r.kind !== 'group').map(r => ({ row: r, machine: machineCycle(r) })).map(({ row: r, machine }) => ({
         kind: r.kind, name: r.name,
         ...Object.fromEntries(Object.entries({
-          costPerPart: r.kind === 'phase' ? null : usd(r.values.pieceCost), material: r.kind === 'part' ? usd(r.values.materialCost) : null, process: r.kind === 'part' ? usd(r.values.processCost) : null,
-          setup: usd(r.values.amortizedBatchSetup), toolingPerPart: usd(r.values.tooling), toolingInvestment: usd(r.values.capitalInvestment), cycleSeconds: r.values.laborTimeSec,
-          machine: r.values.machineName, machineRatePerHour: usd(r.values.machineRate), partsPerCycle: r.values.partsPerCycle, quantityAYear: r.values.annualVolume,
-          massKg: r.values.finishMassKg, materialPerKg: usd(r.values.materialUnitCost),
+          costPerPart: r.kind === 'phase' ? null : money(r.values.pieceCost), material: r.kind === 'part' ? money(r.values.materialCost) : null, process: r.kind === 'part' ? money(r.values.processCost) : null,
+          setup: money(r.values.amortizedBatchSetup), toolingPerPart: money(r.values.tooling), toolingInvestment: money(r.values.capitalInvestment), cycleSeconds: r.values.laborTimeSec,
+          machine: r.values.machineName, machineRatePerHour: money(r.values.machineRate), partsPerCycle: r.values.partsPerCycle, quantityAYear: r.values.annualVolume,
+          massKg: r.values.finishMassKg, materialPerKg: money(r.values.materialUnitCost),
         }).filter(([, value]) => value !== null && value !== undefined && value !== '')),
         ...(machine !== null ? { machineCycleSeconds: machine } : {}),
         ...(r.edits?.laborTimeSec?.kind === 'calculator' ? { canSetTime: true } : {}),
@@ -226,13 +238,14 @@ export class StudioToolRunner {
       }));
       // The price the part is quoted at: read from the table, which works it out from the stored cost and the factory's rates.
       const exWorks = table.quote
-        ? quoteForModel(table.quote, usd)
+        ? quoteForModel(table.quote, money)
         : { unavailable: 'The part has no ex-works quote: no cost is applied, or the factory it is made in has no quote rates on file.' };
       return {
         title, detail: `${rows.filter(r => r.kind === 'process').length} operations`,
-        content: fitToBudget({ currency: 'USD', unit: 'every cost is per part unless it says investment or per hour or per kg', rows, exWorksQuote: exWorks }),
+        content: fitToBudget({ ...currencyOf(table.display), unit: 'every cost is per part unless it says investment or per hour or per kg', rows, exWorksQuote: exWorks }),
       };
     }
+    if (name === 'set_display_currency') return this.showIn(input, title);
     if (name === 'get_quote_rates') {
       const factories = await this.services.quoteRates.list(accessToken, this.caller.organizationId || null);
       return {
@@ -327,6 +340,29 @@ export class StudioToolRunner {
     };
   }
 
+  /**
+   * Shows the part's cost in another currency. The rate is taken by the application (CostChangeService.showIn); the result says it and
+   * gives the cost per part and the quote in that currency, written as the panel writes them, so the answer needs no arithmetic.
+   */
+  private async showIn(input: Row, title: string): Promise<StudioToolOutcome> {
+    const asked = words(input['currency'], 20);
+    if (asked === '') return refusal(title, 'Give the currency as its three-letter code: INR for rupees, EUR for euros, USD for dollars.');
+    const shown = await this.services.changes.showIn(this.bomItemId, asked, { userId: this.caller.userId, organizationId: this.caller.organizationId, token: this.caller.accessToken });
+    // The currency is on file, but the organization's rates cannot say what a dollar is in it for this factory: the cost stays in dollars.
+    if (shown.display.currency !== shown.asked) {
+      return refusal(title, `The cost could not be shown in ${shown.asked}: the organization's exchange rates have no rate from the dollar to the currency of the factory the part is made in. It is shown in ${shown.display.currency}.`);
+    }
+    const money = moneyIn(shown.display);
+    return {
+      title, detail: `Shown in ${shown.display.currency}`,
+      content: JSON.stringify({
+        shown: true, ...currencyOf(shown.display), costPerPart: money(shown.totals.total), exWorksQuote: money(shown.totals.quote),
+        note: 'The panel beside the chat shows this currency now, and every cost figure the tools return from now on is in it. Nothing was costed again.',
+      }),
+      display: { bomItemId: this.bomItemId, currency: shown.display.currency, symbol: shown.display.symbol },
+    };
+  }
+
   private async change(input: Row, title: string): Promise<StudioToolOutcome> {
     if (this.changes >= MAX_CHANGES_PER_TURN) return refusal(title, `At most ${MAX_CHANGES_PER_TURN} changes are made in one turn. Tell the person what was done and ask before going on.`);
     // A cycle or phase time is one field of the calculator that computed the operation: found in the stored cost table, never guessed.
@@ -350,11 +386,13 @@ export class StudioToolRunner {
     }
     this.changes++;
     const result = await this.services.changes.change(this.bomItemId, change as CostChange, { userId: this.caller.userId, organizationId: this.caller.organizationId, token: this.caller.accessToken });
+    // Each side as it was shown: the rate is taken again when the change moved the part to a factory of another currency.
+    const before = moneyIn(result.display.before), after = moneyIn(result.display.after);
     return {
       title, detail: `Applied (revision ${result.revision})`,
       content: JSON.stringify({
-        applied: true, currency: 'USD', costPerPartBefore: moneyOf(result.before), costPerPartAfter: moneyOf(result.after),
-        changedRows: result.rows.map(r => ({ kind: r.kind, name: r.name, before: usd(r.before), after: usd(r.after) })), warnings: result.warnings,
+        applied: true, ...currencyOf(result.display.after), costPerPartBefore: moneyOf(result.before, before), costPerPartAfter: moneyOf(result.after, after),
+        changedRows: result.rows.map(r => ({ kind: r.kind, name: r.name, before: before(r.before), after: after(r.after) })), warnings: result.warnings,
         cyclesAfter: await this.cycles(),
       }),
       change: { ...result, summary: change.reason },

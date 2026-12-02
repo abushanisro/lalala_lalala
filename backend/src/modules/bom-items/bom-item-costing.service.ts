@@ -110,8 +110,9 @@ import { appliedOtherMoldingRouteId, projectMoldingRoute, type OtherMoldingRoute
 import type { InjectionMoldingCostInput } from './costing/plastic-molding/process/cost-injection-molding-engine';
 import { requiredClampForce, type MaterialClampProperties } from './costing/plastic-molding/clamp-force';
 import { shotGppsGramsPerCavity, shotWeightKgPerPart } from './costing/plastic-molding/shot-size';
-import { MATERIAL_OVERHEAD_PCT, RATES_SOURCE_LABEL, computeTapCycleSec, resolveTapPhysicsInputs, TAP_UNLOAD_SEC, TAP_MOTION_SOURCES, TAP_SURFACE_SPEED_SOURCE, TAP_ENGAGEMENT_SOURCE, isoCoarsePitchMm, resolveDrillingSpeedFeed, COUNTERSINK_SPEED_FACTOR, DRILL_SURFACE_SPEED_M_MIN_BY_MATERIAL, HOLE_OP_UNLOAD_SEC, resolveReamPhysicsInputs, TIGHT_TOLERANCE_REAM_THRESHOLD_MM, LOCATION_INFO, CURRENCY_SYMBOLS, recommendedBendTonnage, bendShoulderWidthMm, BEND_SHOULDER_RULE_SOURCE, estimateBurlTonnage, estimateBurlDiameterMm, type SurfaceTreatmentDbRate, resolveYieldPct } from './costing/shared/core/default-rates.constants';
+import { MATERIAL_OVERHEAD_PCT, RATES_SOURCE_LABEL, computeTapCycleSec, resolveTapPhysicsInputs, TAP_UNLOAD_SEC, TAP_MOTION_SOURCES, TAP_SURFACE_SPEED_SOURCE, TAP_ENGAGEMENT_SOURCE, isoCoarsePitchMm, resolveDrillingSpeedFeed, COUNTERSINK_SPEED_FACTOR, DRILL_SURFACE_SPEED_M_MIN_BY_MATERIAL, HOLE_OP_UNLOAD_SEC, resolveReamPhysicsInputs, TIGHT_TOLERANCE_REAM_THRESHOLD_MM, LOCATION_INFO, recommendedBendTonnage, bendShoulderWidthMm, BEND_SHOULDER_RULE_SOURCE, estimateBurlTonnage, estimateBurlDiameterMm, type SurfaceTreatmentDbRate, resolveYieldPct } from './costing/shared/core/default-rates.constants';
 import type { MachineClass } from './costing/shared/core/default-rates.constants';
+import { displayCurrencyOf, type DisplayCurrency } from './costing/shared/core/display-currency';
 import { rawMaterialPricePerKg } from './costing/shared/core/material-location-price';
 import { checkMachineCapability } from './costing/shared/capability/machine-capability';
 import type { CapabilityCheck as MachineCapabilityCheck, PartGeometryForCapability } from './costing/shared/capability/machine-capability';
@@ -124,7 +125,7 @@ import { getProcessLabelForClass, getEnginesForFamily, getRouteCoreProcessClasse
 // labor/inspection-sampling/yield-loss cost (see each engine file's own doc
 // comment for the specific divergence this closes).
 import { computePressBrakeCost } from './costing/sheet-metal/process/press-brake-engine';
-import { resolveEffectiveSheetThicknessMm, resolveScenarioFxSnapshot, resolveScenarioStockForm, resolveScenarioCavityCount, resolveScenarioMoldingRoute } from './costing/shared/physics/scenario-overrides';
+import { resolveEffectiveSheetThicknessMm, resolveScenarioStockForm, resolveScenarioCavityCount, resolveScenarioMoldingRoute } from './costing/shared/physics/scenario-overrides';
 import { resolveCostingInputs } from './costing/shared/physics/costing-inputs';
 import type { CostSummaryDto, CostSummaryResponseDto, ProcessLineCost, FeatureOp, CostStatus, SustainabilitySummaryDto } from './dto/cost-breakdown.dto';
 import type { BlankSpecDto } from './dto/blank-spec.dto';
@@ -586,54 +587,14 @@ export class BomItemCostingService {
     return convertSelectionRates(ms, conv);
   }
 
-  // The display currency for a costing response: the scenario's saved FX
-  // snapshot (Currency & Ask Price widget) when one is on file AND its
-  // factoryCurrency still matches this request's actual local currency —
-  // using its EXACT stored rate, never re-derived, so reopening a scenario
-  // reproduces the same cost even if today's rate has since changed (see
-  // resolveScenarioFxSnapshot's own doc comment). A stale snapshot from a
-  // Digital Factory that has since changed is deliberately ignored rather
-  // than misapplied to the wrong native currency.
-  //
-  // With no usable snapshot — the pre-existing, undocumented default every
-  // caller already depended on — falls back to USD via the live admin
-  // budget rate, identical to what the original USD-only normalization did.
-  //
-  // usdToDisplayRate is a SEPARATE concept from `rate`/toUsdRate below — it
-  // answers "how many units of the display currency is 1 USD worth?", for
-  // converting fields that are ALWAYS stored in USD regardless of factory
-  // (raw_material_cost_records.unit_cost, packaging/procured/tooling totals,
-  // process_cost_records.machineRate/laborRate — see process-cost.service.ts,
-  // which always writes these in USD via toUsdCreate/toUsdIfProvided). Do not
-  // confuse it with `rate` (local-native-currency → display), which is what
-  // the DTO's own already-computed fields below are converted through — a
-  // frontend bug conflated the two (assumed toUsdRate always meant "→USD"),
-  // which is exactly how a real $1.175/kg got relabeled ₹1.175/kg instead of
-  // converted when the factory's native currency was itself the display
-  // currency (toUsdRate/rate correctly = 1 there, but usdToDisplayRate is not).
+  // The display currency for a costing response: one rule for every view of a cost (costing/shared/core/display-currency.ts, which
+  // also says how usdToDisplayRate differs from `rate`/toUsdRate). The stored cost table and the chat beside a part use the same.
   private resolveDisplayCurrency(
     scenarioOverrides: Record<string, unknown> | null | undefined,
     localCurrencyCode: string,
     rates: RateSnapshot,
-  ): { currency: string; currencySymbol: string; rate: number; usdToDisplayRate: number } {
-    const snapshot = resolveScenarioFxSnapshot(scenarioOverrides);
-    if (snapshot && snapshot.factoryCurrency === localCurrencyCode) {
-      const currency = snapshot.scenarioCurrency;
-      return {
-        currency,
-        currencySymbol: CURRENCY_SYMBOLS[currency] ?? currency,
-        rate: snapshot.rate,
-        usdToDisplayRate: currency === 'USD' ? 1 : rates.convertStrict('USD', localCurrencyCode) * snapshot.rate,
-      };
-    }
-    if (localCurrencyCode === 'USD') {
-      return { currency: 'USD', currencySymbol: '$', rate: 1, usdToDisplayRate: 1 };
-    }
-    return {
-      currency: 'USD', currencySymbol: '$',
-      rate: rates.convertStrict(localCurrencyCode, 'USD'),
-      usdToDisplayRate: 1,
-    };
+  ): DisplayCurrency {
+    return displayCurrencyOf(scenarioOverrides, localCurrencyCode, rates);
   }
 
   private normalizeCostSummaryToCurrency(

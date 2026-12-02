@@ -6,6 +6,7 @@ import { CostStudioChangesController, CostStudioCheckpointsController, CostStudi
 import { CostStudioService } from './cost-studio.service';
 import { PartAnalysisService } from './part-analysis.service';
 import { DatabaseModule } from '../../common/database/database.module';
+import { FxModule } from '../../common/fx/fx.module';
 import { QuoteRatesModule } from '../../common/quote-rates/quote-rates.module';
 import { BOMItemsModule } from '../bom-items/bom-items.module';
 import { CalculatorsModule } from '../calculators/calculators.module';
@@ -19,7 +20,7 @@ import { VendorsModule } from '../vendors/vendors.module';
  * the chat's own turns. AiBudgetService comes from the global AiModule; the Master Data modules are what the chat looks things up in.
  */
 @Module({
-  imports: [DatabaseModule, BOMItemsModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule, QuoteRatesModule],
+  imports: [DatabaseModule, BOMItemsModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule, QuoteRatesModule, FxModule],
   controllers: [CostStudioChangesController, CostStudioCheckpointsController, CostStudioFeaturesController, CostStudioTurnsController],
   providers: [CostChangeService, CheckpointStore, CostStudioService, PartAnalysisService],
   exports: [CostChangeService],

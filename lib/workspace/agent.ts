@@ -7,7 +7,7 @@ import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft, newEntryId as newId } from "@/lib/intake/draft";
 
 import { aboutOf, aboutWords } from "./features";
-import { money } from "./mini-mi";
+import { displayOf, money } from "./mini-mi";
 
 import type { WorkspacePart } from "./workspace";
 
@@ -102,6 +102,9 @@ export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemI
       words = null;
     } else if (event.type === "question") {
       push({ kind: "ask", id: newId(), text: event.text, options: event.options });
+    } else if (event.type === "display") {
+      // The cost is shown in another currency: the preview reads the part again. Nothing was costed, so there is no change to undo.
+      deps.changed(event.bomItemId);
     } else if (event.type === "show") {
       deps.show(part.itemId, { label: event.label, faces: event.faces, occurrence: event.occurrence, ids: event.ids });
     } else if (event.type === "error") {
@@ -139,7 +142,7 @@ export async function undoChange(entryId: number, deps: AgentDeps, force = false
     const undone = await deps.restore(entry.checkpointId, force);
     // The checkpoint's change and every later change of the same part are no longer in the part.
     intakeDraft.setThread(thread => thread.map(e => (e.kind === "change" && e.itemId === entry.itemId && e.id >= entry.id ? { ...e, undone: true } : e)));
-    push({ kind: "say", id: newId(), text: `Undone: "${entry.summary}". The cost per part is ${money(undone.after.total)} again.${undone.warnings.length > 0 ? ` ${undone.warnings.join(" ")}` : ""}` });
+    push({ kind: "say", id: newId(), text: `Undone: "${entry.summary}". The cost per part is ${money(undone.after.total, displayOf(undone.display?.after))} again.${undone.warnings.length > 0 ? ` ${undone.warnings.join(" ")}` : ""}` });
     deps.changed(entry.itemId);
     return null;
   } catch (error) {

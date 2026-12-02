@@ -55,9 +55,17 @@ export interface CostInputs {
 /** The key of the applied state inside the scenario settings: never kept, never written back. */
 const APPLIED = 'appliedScenario';
 
+/**
+ * The scenario settings that say how the cost is SHOWN: the currency, and the exchange rate taken for it. They are not inputs of the
+ * cost, so a checkpoint does not keep them and undoing a change never moves them: a person who asked for rupees keeps rupees.
+ * When a change or its undoing moves the part to a factory of another currency, the rate is taken again (CostChangeService).
+ */
+export const DISPLAY_SETTINGS = ['scenarioCurrency', 'fxSnapshot'] as const;
+const NOT_KEPT: ReadonlySet<string> = new Set([APPLIED, ...DISPLAY_SETTINGS]);
+
 /** A part's scenario settings as a checkpoint keeps them. */
 export function keptScenario(overrides: Record<string, unknown> | null | undefined): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(overrides ?? {}).filter(([key]) => key !== APPLIED));
+  return Object.fromEntries(Object.entries(overrides ?? {}).filter(([key]) => !NOT_KEPT.has(key)));
 }
 
 /** The revision of the applied cost: how many Applies succeeded. 0 before the first. */
@@ -98,8 +106,9 @@ export function restorePlan(kept: CostInputs, now: CostInputs): {
 } {
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   const scenarioPatch: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(kept.scenario)) if (!same(value, now.scenario[key])) scenarioPatch[key] = value;
-  for (const key of Object.keys(now.scenario)) if (!(key in kept.scenario)) scenarioPatch[key] = null;
+  // A checkpoint made before the display settings were left out may hold them: they are not put back either way.
+  for (const [key, value] of Object.entries(kept.scenario)) if (!NOT_KEPT.has(key) && !same(value, now.scenario[key])) scenarioPatch[key] = value;
+  for (const key of Object.keys(now.scenario)) if (!NOT_KEPT.has(key) && !(key in kept.scenario)) scenarioPatch[key] = null;
   const keyOf = (v: { calculator: string; field: string }): string => `${v.calculator}\u0000${v.field}`;
   const before = new Map(kept.calculatorValues.map(v => [keyOf(v), v])), current = new Map(now.calculatorValues.map(v => [keyOf(v), v]));
   const setValues = [...before.values()].filter(v => current.get(keyOf(v))?.value !== v.value);

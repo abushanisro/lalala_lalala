@@ -9,6 +9,8 @@
 
 import { exWorksQuote, type ExWorksQuote, type QuoteRates } from '../../../../common/quote-rates/ex-works-quote';
 
+import { USD_DISPLAY, type CostDisplay } from './core/display-currency';
+
 export type CostColumnKey =
   | 'annualVolume' | 'laborTimeSec'
   | 'operationNumber' | 'machineName' | 'partsPerCycle' | 'scrapPct' | 'setupTimeMin' | 'batchSize' | 'machineRate' | 'laborRate' | 'timingSource' | 'setupTimeSource'
@@ -127,11 +129,14 @@ export interface CostTableQuoteRates { location: string; source: 'organization' 
 export type CostTableQuote = CostTableQuoteRates & ExWorksQuote;
 
 export interface CostTable {
+  /** The currency every figure of the table is in. How it is shown is `display`. */
   currency: 'USD';
   columns: readonly CostColumn[];
   rows: CostRow[];
   /** Null when no cost is applied, or the factory the part is made in has no quote rates on file. */
   quote: CostTableQuote | null;
+  /** The currency the part's scenario shows its cost in, and what a dollar of the table is in it (core/display-currency.ts). */
+  display: CostDisplay;
 }
 
 // The stored rows, as the database names the columns (numeric columns arrive as numbers or numeric strings).
@@ -160,6 +165,8 @@ export interface CostTableInput {
   tooling: ToolingRecord[];
   /** The quote rates of the factory the part is made in; none when it has no factory yet or the factory has no rates on file. */
   quote?: CostTableQuoteRates | null;
+  /** How the part's scenario shows its cost; the dollar when none is given. */
+  display?: CostDisplay;
 }
 
 const num = (v: Num): number | null => {
@@ -326,5 +333,5 @@ export function buildCostTable(input: CostTableInput): CostTable {
     },
   };
 
-  return { currency: 'USD', columns: COST_COLUMNS, rows: [part, ...children], quote };
+  return { currency: 'USD', columns: COST_COLUMNS, rows: [part, ...children], quote, display: input.display ?? USD_DISPLAY };
 }
