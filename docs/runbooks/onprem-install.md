@@ -13,7 +13,8 @@ no Cloudflare tunnel, one TLS reverse proxy (Caddy) in front of the app and of t
 
 ## Install
 1. `git clone` the release tag (never a branch) and `cp env/prd.env.example env/onprem.env`, then append `env/onprem.env.example` and fill every `REPLACE_ME`.
-   Secrets: `openssl rand -hex 32` for `AUTH0_SECRET`, `BFF_FORWARD_SECRET`, `CAD_ENGINE_API_KEY`, `DB_JWT_SECRET`, `POSTGRES_PASSWORD`.
+   Secrets: `openssl rand -hex 32` for `AUTH0_SECRET`, `BFF_FORWARD_SECRET`, `CAD_ENGINE_API_KEY`, `DB_JWT_SECRET`, `POSTGRES_PASSWORD`,
+   the password inside `POSTGREST_DB_URI`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
    Keep `env/onprem.env` mode 600 and out of git (already ignored).
 2. Auth0 (the production tenant): an application with callback `https://<SITE_ADDRESS>/auth/callback` and logout `https://<SITE_ADDRESS>`;
    sign-ups off. Create the customer's user in the Auth0 dashboard and set the password there. Never write it in a file, ticket or chat;
@@ -73,6 +74,7 @@ The database comes first (steps 1 to 5), then the files its rows name (steps 6 a
    store (until then `/api/health/ready` reports the file store as down), refuses the whole folder if a file changed on the way,
    sends only listed files, deletes nothing, and can be repeated: a second run sends nothing.
    Run it even when `files.txt` is empty: it is what makes the bucket.
+   Files go through the proxy like every upload, so one file larger than its 60 MB limit is refused and counted as failed.
 
 ## Check it (before handing over)
 - `scripts/smoke.sh https://<SITE_ADDRESS>`: health, login redirect, home page, security headers, auth wall.

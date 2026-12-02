@@ -262,6 +262,22 @@ describe("a customer's starting database", () => {
     expect(runbook).toContain('-v <folder>:/pack:ro backend node dist/cli/organization-files.js import /pack --apply')
   })
 
+  // The runbook builds env/onprem.env from the two templates. A setting the stack refuses to start without, and that neither
+  // template names, is one the installer only meets as an error on the customer's server (POSTGRES_PASSWORD was one).
+  it('the two env templates together name every setting the stack requires, and the loader finds the two it reads', () => {
+    const names = (file: string, pattern: RegExp) => new Set([...read(file).matchAll(pattern)].map((match) => match[1]))
+    const requiredBy = (file: string) => names(file, /\$\{([A-Z0-9_]+):\?/g)
+    const offered = new Set([...names('env/prd.env.example', /^#?\s*([A-Z0-9_]+)=/gm), ...names('env/onprem.env.example', /^#?\s*([A-Z0-9_]+)=/gm)])
+    const required = [...requiredBy('docker-compose.prod.yml'), ...requiredBy('docker-compose.data.yml'), ...requiredBy('docker-compose.onprem.yml')]
+    expect(required.length).toBeGreaterThan(20)
+    expect(required.filter((name) => !offered.has(name))).toEqual([])
+    const template = read('env/onprem.env.example')
+    expect(template).toMatch(/^POSTGRES_PASSWORD=REPLACE_ME$/m)
+    expect(template).toMatch(/^POSTGREST_DB_URI=postgres:\/\/authenticator:REPLACE_ME@postgres:5432\/postgres$/m)
+    expect(loader).toContain('setting POSTGRES_PASSWORD')
+    expect(loader).toContain('setting POSTGREST_DB_URI')
+  })
+
   it('the scripts are executable, are run by CI on real databases, and the runbook uses them', () => {
     for (const script of ['customer-database.sh', 'load-database.sh', 'customer-database.test.sh']) {
       expect(fs.statSync(path.resolve(process.cwd(), 'infra/onprem', script)).mode & 0o111, script).not.toBe(0)
