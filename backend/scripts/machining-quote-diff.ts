@@ -73,6 +73,9 @@ async function summaries(userId: string, itemIds: string[], location: string): P
   try {
     const token = app.get(DatabaseService).mintDbUserToken(userId);
     const costing = app.get(BomItemCostingService);
+    // The cost summary does not carry the part's name: read once, for a list a person can follow.
+    const { data: named } = await app.get(DatabaseService).getClient(token).from('bom_items').select('id, name').in('id', itemIds);
+    const names = new Map(((named ?? []) as { id: string; name: string | null }[]).map((r) => [r.id, r.name]));
     const out: QuotePart[] = [];
     for (const itemId of itemIds) {
       try {
@@ -81,14 +84,14 @@ async function summaries(userId: string, itemIds: string[], location: string): P
         const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
         const text = (v: unknown) => (typeof v === 'string' ? v : null);
         out.push({
-          itemId, name: text(s['partName']) ?? text(s['itemName']), family: text(s['family']), currency: text(s['currency']), total: num(s['totalCost']),
+          itemId, name: names.get(itemId) ?? null, family: text(s['family']), currency: text(s['currency']), total: num(s['totalCost']),
           lines: lines.map((l) => ({
             process: String(l['process'] ?? ''), machine: text(l['machineName']), cycleTimeMin: num(l['cycleTimeMin']),
             otherCostPerPartUsd: num(l['otherCostPerPartUsd']), otherCostDetail: text(l['otherCostDetail']), totalCost: num(l['totalCost']),
           })),
         });
       } catch (error) {
-        out.push({ itemId, name: null, family: null, currency: null, total: null, lines: [], error: error instanceof Error ? error.message : String(error) });
+        out.push({ itemId, name: names.get(itemId) ?? null, family: null, currency: null, total: null, lines: [], error: error instanceof Error ? error.message : String(error) });
       }
     }
     return out;
