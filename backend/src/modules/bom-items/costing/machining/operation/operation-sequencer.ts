@@ -207,6 +207,21 @@ function floorSize(o: any): { lengthMm: number; widthMm: number; depthMm: number
   };
 }
 
+/**
+ * A slot cut through the wall of a turned part (a slit that splits a ring, a bayonet slot, a window; cad-engine wall_openings.py)
+ * states its own size: its length along the cut, the gap between its walls and the thickness of the wall it goes through. The box
+ * round its walls does not give them: a slit's walls are wider than the cut, so the box's two long sides are not its length and width.
+ */
+function wallSlotSize(o: any): { lengthMm: number; widthMm: number; depthMm: number; depthSource: string; confined: boolean } | null {
+  if (o.through_wall !== true) return null;
+  const lengthMm = Number(o.length_mm);
+  const widthMm = Number(o.width_mm);
+  const depthMm = Number(o.depth_mm);
+  return lengthMm > 0 && widthMm > 0 && depthMm > 0
+    ? { lengthMm, widthMm, depthMm, depthSource: 'CAD: the thickness of the wall the slot goes through', confined: true }
+    : null;
+}
+
 /** A flat's size: the CAD length along the turned diameter, its chord width and its depth below the diameter. Open: nothing confines the cutter. */
 function flatSize(o: any): { lengthMm: number; widthMm: number; depthMm: number; depthSource: string; confined: boolean } | null {
   const lengthMm = Number(o.length_mm);
@@ -865,7 +880,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
       case "Slot:radial": {
         // The whole slot is cut by its Slot Milling (or plunged, when that is quicker), one run per slot size: no separate roughing of
         // its volume. Walls on both sides confine the cutter to the slot's width.
-        const slots = cutGroups(occurrences, (o) => { const z = floorSize(o); return z && { ...z, confined: true }; }, standardToolMm);
+        const slots = cutGroups(occurrences, (o) => { const z = o.through_wall === true ? wallSlotSize(o) : floorSize(o); return z && { ...z, confined: true }; }, standardToolMm);
         if (!slots) ops.push({ name: "Slot Milling", timeSec: 0, missing: 'the CAD length, width and depth of every slot', source: "feature", cadFeatureType: ft });
         for (const g of slots ?? []) ops.push({ name: "Slot Milling", ...slotOp(g, refOf(`${g.cuts} slot${g.cuts === 1 ? '' : 's'}`, g.occ)), source: "feature", cadFeatureType: ft, count: g.cuts });
         break;
