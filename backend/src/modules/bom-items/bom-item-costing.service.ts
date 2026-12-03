@@ -233,7 +233,7 @@ import { MULTI_SPINDLE_ROUTES, type MultiSpindleRouteKey } from './costing/multi
 import { multiSpindleRouteFor, multiSpindleRouteId } from './costing/multi-spindle/multi-spindle-route-comparison';
 import { computeHpdc, type CastingGeometry } from './costing/casting/hpdc-engine';
 import { buildCastingCostSummary, castingProcessOfFamily } from './costing/casting/casting-cost-summary';
-import { FeatureToleranceService } from './services/feature-tolerance.service';
+import { FeatureToleranceService, type MachiningNeedView } from './services/feature-tolerance.service';
 import { priceSecondaryMachining } from './costing/shared/tolerance/secondary-machining-cost';
 import { selectCastingOperations, topLevelCatalogRows } from './costing/casting/casting-feature-operations';
 import { calculatorDefaultSource, calculatorFieldRef, forPart, runReferenceCalculator, type ReferenceCalculators } from './costing/shared/calculators/reference-calculator';
@@ -2651,6 +2651,8 @@ export class BomItemCostingService {
       // string literal in cost-machining-engine.ts to still match it.
       const realOperationCategories = await this.resolveMachiningOperationCategories(accessToken, cncMachineClassesForIdentity);
 
+      // What the tolerance engine decided of the part's features, read once: it prices their finer operations and, having judged the finish, stands in for the engine's own trigger.
+      const toleranceNeed = await this.featureToleranceService.getMachiningNeed(id, accessToken, undefined, family);
       const baseCncInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
         volume: (item.volume ?? 0) as number,
         surfaceArea: (item.surfaceArea ?? 0) as number,
@@ -2712,7 +2714,7 @@ export class BomItemCostingService {
         deepBoreMaterials,
         gunDrillRate: mhrRates.gunDrill,
         deepBoreRate: mhrRates.deepBoreMachine,
-        tightestRaMicron: this.resolveTightestRaMicron(item),
+        tightestRaMicron: this.engineFinishTrigger(item, toleranceNeed),
         cylindricalGrindingParams,
         cylindricalGrindingRate: mhrRates.cylindricalGrinder,
         jigBoreTable,
@@ -2813,7 +2815,7 @@ export class BomItemCostingService {
         ? milledMachines.priced.map((m) => ({ cls: m.cls, rate: primaryRateByClass.get(m.cls)!, compatibility: m.compatibility }))
         : discoveredPrimaryClasses.filter((cls) => primaryRateByClass.has(cls)).map((cls) => ({ cls: cls as MachineClassId, rate: primaryRateByClass.get(cls)! }));
 
-      const finer = await this.finerOperations({ id, accessToken, family, grade, mhrRates, batchSize, routeClasses: candidateClasses.map((c) => c.cls) });
+      const finer = await this.finerOperations({ id, accessToken, family, grade, mhrRates, batchSize, routeClasses: candidateClasses.map((c) => c.cls), need: toleranceNeed });
       // A mill whose axes cannot take every setup leaves those setups to the capable mill that makes them for the least (user decision
       // 2026-12-03), as the route comparison prices it. The pair is quoted here only once it is verified (composedMilledRoute): the Cost tab
       // quotes the route the comparison recommends.
@@ -8543,12 +8545,13 @@ export class BomItemCostingService {
     id: string, accessToken: string, grade: Parameters<typeof detectMaterialClass>[0], mhrRates: Awaited<ReturnType<RateResolutionService['resolveMHRRates']>>,
   ) {
     const matClass = detectMaterialClass(grade);
-    const [finishBoringTable, gunDrillTable, deepBoreMaterials, surfaceGrindingParams, internalGrindingParams, capabilityRuleSet, calculators, deburrParams, workbook] = await Promise.all([
+    const [finishBoringTable, gunDrillTable, deepBoreMaterials, surfaceGrindingParams, internalGrindingParams, grindingParams, capabilityRuleSet, calculators, deburrParams, workbook] = await Promise.all([
       this.machiningLookup.getFinishBoringTable(),
       this.machiningLookup.getGunDrillingTable(),
       this.machiningLookup.getDeepBoreMaterials(),
       this.machiningLookup.getSurfaceGrindingParams(matClass),
       this.machiningLookup.getInternalGrindingParams(matClass),
+      this.machiningLookup.getCylindricalGrindingParams(matClass),
       this.machiningLookup.getCapabilityRules(),
       this.resolveMachiningCalculators(accessToken, id),
       this.machiningLookup.getDeburrParams(matClass),
@@ -8557,7 +8560,7 @@ export class BomItemCostingService {
     return {
       calculators,
       lookupContext: {
-        matClass, workbook, finishBoringTable, gunDrillTable, deepBoreMaterials, surfaceGrindingParams, internalGrindingParams,
+        matClass, workbook, finishBoringTable, gunDrillTable, deepBoreMaterials, surfaceGrindingParams, internalGrindingParams, grindingParams,
         capabilityRules: capabilityRuleSet.rules, deburrParams,
       },
       machineFor: (mill: MHRRateInput) => (calculator: string): MHRRateInput | undefined => ({
@@ -8585,9 +8588,10 @@ export class BomItemCostingService {
   private async finerOperations(args: {
     id: string; accessToken: string; family: string; grade: Parameters<typeof detectMaterialClass>[0];
     mhrRates: Awaited<ReturnType<RateResolutionService['resolveMHRRates']>>; batchSize: number; routeClasses: readonly string[];
+    /** What the tolerance engine decided of the part's features (getMachiningNeed for `family`): read once by the caller, which also gives it to engineFinishTrigger. */
+    need: MachiningNeedView;
   }): Promise<{ price: ((route: MHRRateInput) => { lines: ProcessLineCost[]; warnings: string[] }) | null; unsettled: string[] }> {
-    const { id, accessToken, mhrRates } = args;
-    const need = await this.featureToleranceService.getMachiningNeed(id, accessToken, undefined, args.family);
+    const { id, accessToken, mhrRates, need } = args;
     if (!need.assessed) return { price: null, unsettled: [`the part's tolerances were not assessed (${need.reason ?? 'no reason given'})`] };
     const undecided = (need.result?.features ?? []).filter((f) => f.verdict === 'undecided' && f.requirements.length > 0).length;
     const unsettled = undecided > 0 ? [`${undecided} toleranced feature${undecided === 1 ? '' : 's'} could not be judged`] : [];
@@ -9325,6 +9329,17 @@ export class BomItemCostingService {
     return { capabilityRules: r.rules, capabilityRulesMissing: r.missing };
   }
 
+  /**
+   * The finish the machining engine's own whole-part trigger works from: with a drawing Ra finer than milling and turning hold, it grinds every
+   * flat face, every bore and the turned diameter (cost-machining-engine.ts). Null once the tolerance engine has judged the part: each feature's
+   * finish is then a requirement of that feature under the part's tolerance policy, and the operation that holds it is priced on its own line
+   * (finerOperations). Both at once charged one finish twice, and ground features a person had set otherwise. Where the tolerances could not be
+   * assessed (the tolerance reference is not staged) the trigger stands, as before.
+   */
+  private engineFinishTrigger(item: any, need: MachiningNeedView): number | null {
+    return need.assessed ? null : this.resolveTightestRaMicron(item);
+  }
+
   private resolveTightestRaMicron(item: any): number | null {
     const di = item?.drawingIntelligence as any;
     const raValue = di?.surfaceFinishRa?.value ?? di?.surface_finish_ra ?? null;
@@ -9510,6 +9525,8 @@ export class BomItemCostingService {
     const featurePlan = await this.machiningFeaturePlan(item, fg, grade, accessToken, stock.asSuppliedFaceIds, stock.input('saw').blankResult, stock.millOps);
     comparisonWarnings.push(...featurePlan.warnings);
 
+    // What the tolerance engine decided of the part's features, read once: it prices their finer operations and, having judged the finish, stands in for the engine's own trigger.
+    const toleranceNeed = await this.featureToleranceService.getMachiningNeed(item.id, accessToken, undefined, 'milled');
     const baseInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
       machinabilityRating:  featurePlan.machinabilityRating ?? undefined,
         millingRemovalRateMm3PerMin: await this.machiningLookup.getMillingRemovalRate(detectMaterialClass(grade)),
@@ -9564,7 +9581,7 @@ export class BomItemCostingService {
       jigGrindRate: mhrRates.jigGrind,
       // Same real Ra signal + real grinding physics getCostSummary resolves
       // — must match line for line.
-      tightestRaMicron: this.resolveTightestRaMicron(item),
+      tightestRaMicron: this.engineFinishTrigger(item, toleranceNeed),
       cylindricalGrindingParams: cylindricalGrindingParams ?? null,
       internalGrindingParams: internalGrindingParams ?? null,
       internalGrindingRate: mhrRates.internalGrinder,
@@ -9628,7 +9645,7 @@ export class BomItemCostingService {
       classes: machines.priced.map((m) => m.cls), canTransfer: transferClasses.length > 0,
     });
     const transferFrom = { base: { ...baseInput, ...stock.input('saw') }, classes: transferClasses, rateOf: (cls: MachineClassId) => primaryRateByClass.get(cls)!, tapping: mhrRates.tapping };
-    const finer = await this.finerOperations({ id: item.id, accessToken, family: 'milled', grade, mhrRates, batchSize, routeClasses: priceable.map((r) => r.cls) });
+    const finer = await this.finerOperations({ id: item.id, accessToken, family: 'milled', grade, mhrRates, batchSize, routeClasses: priceable.map((r) => r.cls), need: toleranceNeed });
     const routes: RouteResultDto[] = priceable.map(({ cls: mc, compatibility: verdict, ruledOut }) => {
       const routeRate = primaryRateByClass.get(mc)!;
       const makeable = ruledOut ? workTheMachineCanMake(ruledOut, operationCatalog, catalogProcess(mc), baseInput.featureOps, baseInput.threads) : null;
@@ -10111,6 +10128,8 @@ export class BomItemCostingService {
     const maxHeight = ((item as any).maxHeight ?? 0) as number;
     const finishedWeightKg = ((item as any).weight ?? 0) as number;
 
+    // What the tolerance engine decided of the part's features, read once: it prices their finer operations and, having judged the finish, stands in for the engine's own trigger.
+    const toleranceNeed = await this.featureToleranceService.getMachiningNeed(item.id, accessToken, undefined, family);
     const baseInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
       volume:               (item.volume ?? 0) as number,
       surfaceArea:          (item.surfaceArea ?? 0) as number,
@@ -10151,7 +10170,7 @@ export class BomItemCostingService {
       workholding: await this.machiningWorkholdingInput(grade, graphFeaturesOf(fg)),
       // Same real Ra signal + real grinding physics getCostSummary resolves
       // — must match line for line.
-      tightestRaMicron: this.resolveTightestRaMicron(item),
+      tightestRaMicron: this.engineFinishTrigger(item, toleranceNeed),
       cylindricalGrindingParams: cylindricalGrindingParams ?? null,
       cylindricalGrindingRate: mhrRates.cylindricalGrinder,
       jigBoreTable: jigBoreTable ?? null,
@@ -10197,7 +10216,7 @@ export class BomItemCostingService {
 
     const threadCount = baseInput.threads.reduce((s, t) => s + t.count, 0);
 
-    const finer = await this.finerOperations({ id: item.id, accessToken, family, grade, mhrRates, batchSize, routeClasses: machineClasses });
+    const finer = await this.finerOperations({ id: item.id, accessToken, family, grade, mhrRates, batchSize, routeClasses: machineClasses, need: toleranceNeed });
     const routes: RouteResultDto[] = machineClasses.map((mc) => {
       const routeRate = primaryRateByClass.get(mc)!;
       const cutOff = stockCutOffOf(mc);
