@@ -141,6 +141,16 @@ export function tappedHolesOfFeatures(features: readonly MachiningFeatureLike[],
 }
 
 /**
+ * The threaded holes the machining recognizer found, for the comparison with the drawing's thread count: how many, and the part's own
+ * features (feature_graph_v2) they are, each once. Those are the features the 3D view draws: a machining feature's own id ("bore_2")
+ * names nothing there, so a count that carried it could never be lit.
+ */
+export function threadedHolesToCompare(features: readonly MachiningFeatureLike[], occurrencesOf: OccurrencesOf): { count: number; featureIds: string[] } {
+  const threaded = features.filter((f) => f.type === 'SimpleHole' && f.variant === 'threaded');
+  return { count: threaded.length, featureIds: [...new Set(threaded.flatMap((f) => occurrencesOf(faceIdsOf(f)).map((o) => o.featureId)))] };
+}
+
+/**
  * The tapped holes of a part's own analysis (feature_graph_v2), for a part with no machining features: a casting, a forging, a sheet-metal
  * part... The CAD engine checks every family's plain holes against the tap-drill table (shared.machining_geometry.annotate_hole_threads)
  * and marks an occurrence tapped with its spec. One entry per feature and thread size, its count the occurrences (a pattern's hole_count

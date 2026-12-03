@@ -24,7 +24,7 @@ import { turnedRings, type TurnedRing } from './costing/machining/process/turned
 import { inspectedOccurrences } from './costing/machining/inspection-reference';
 import { calculationRef, inputStep, resultStep } from './costing/machining/calculators/machining-source-refs';
 import { featuresRef, occurrenceByFace, occurrencesOfFaces, type FeatureOccurrenceRef } from './costing/machining/feature-occurrences';
-import { drawingThreadsOf, holeGroupsOfFeatures, normalizeThreadSpecs, tappedHolesOfFeatures, tappedHolesOfGraph, mergeThreads, type ThreadEntry } from './costing/machining/feature-holes';
+import { drawingThreadsOf, holeGroupsOfFeatures, normalizeThreadSpecs, tappedHolesOfFeatures, tappedHolesOfGraph, threadedHolesToCompare, mergeThreads, type ThreadEntry } from './costing/machining/feature-holes';
 import { knurlsOnRings, splitExternalThreads, type ExternalThread, type KnurlOp } from './costing/machining/external-threads';
 import {
   ASSEMBLY_FAMILY, CASTING_PROCESS_GROUP, HYDROFORMING_PROCESS_GROUP, PART_ASSEMBLY_FAMILY, PCB_FAMILY, INSERT_MOLDING_PROCESS_GROUP, MULTI_SHOT_PROCESS_GROUP,
@@ -9153,9 +9153,8 @@ export class BomItemCostingService {
   // (catalog-operations.service.ts) — comparing those to themselves would be
   // circular, so sheet metal always passes { count: null } here.
   private cadTappedHoles(fg: any): { count: number; featureIds: string[] } {
-    const cncFeatures = (fg?.machining_features?.features ?? []) as Array<{ id: string; type: string; variant: string }>;
-    const tapped = cncFeatures.filter((f) => f.type === 'SimpleHole' && f.variant === 'threaded');
-    return { count: tapped.length, featureIds: tapped.map((f) => f.id) };
+    const byFace = occurrenceByFace(fg?.feature_graph_v2?.features);
+    return threadedHolesToCompare(fg?.machining_features?.features ?? [], (faceIds) => occurrencesOfFaces(faceIds, byFace));
   }
 
   private resolveThreads(

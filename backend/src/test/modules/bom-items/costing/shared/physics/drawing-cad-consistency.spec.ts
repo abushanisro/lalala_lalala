@@ -72,6 +72,11 @@ describe('detectDrawingCadMismatches', () => {
     expect(onlyDrawing.status).toBe('drawing_only');
     const onlyCad = find(detectDrawingCadMismatches(bothEmpty, { ...cadEmpty, bendCount: 2 }), 'bendCount');
     expect(onlyCad.status).toBe('cad_only');
+    // What only the model has still carries the model's features, so it can be pointed at; what only the drawing has carries none.
+    const threads = find(detectDrawingCadMismatches(bothEmpty, { ...cadEmpty, threadCount: 2, threadFeatureIds: ['t1', 't2'] }), 'threadCount');
+    expect(threads).toMatchObject({ status: 'cad_only', v2FeatureIds: ['t1', 't2'] });
+    expect(onlyCad.v2FeatureIds).toBeUndefined();
+    expect(find(detectDrawingCadMismatches({ ...bothEmpty, threadCount: 2 }, { ...cadEmpty, threadFeatureIds: [] }), 'threadCount')).not.toHaveProperty('v2FeatureIds');
   });
 
   it('a fact absent from both sources has no row: neither a fabricated mismatch nor an agreement on nothing', () => {
