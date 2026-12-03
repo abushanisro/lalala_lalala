@@ -42,7 +42,7 @@ import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_
 import { pastedNames, pasteIsOfFiles } from '@/lib/intake/paste';
 import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
 import {
-  carriesFiles, costable, fileFacts, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, refusedFiles, shapeSummary, type IntakePlan, type PlanPart,
+  carriesFiles, costable, fileFacts, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, refusedFiles, shapeSummary, tolerancesSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
 import { stopPlanner } from '@/lib/intake/planner';
 import { passedBy } from '@/lib/intake/process-review';
@@ -911,7 +911,13 @@ function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, on
         if (entry.kind === 'model') return null;
         if (entry.kind === 'report') return <ReportCard key={entry.id} report={entry.report} />;
         if (entry.kind === 'processes') return <ProcessReviewCard key={entry.id} review={entry.review} from={entry.from} approved={entry.approved} passed={passedBy(thread, entry.id)} busy={busy} onApprove={chosen => onApprove(entry.id, chosen)} />;
-        if (entry.kind === 'say') return <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
+        // What was read off a drawing is shown as its points, one to a line (the line breaks are kept), with the whole reading behind
+        // "more"; anything else said, as it is.
+        if (entry.kind === 'say') {
+          return entry.points
+            ? <DrawingPoints key={entry.id} points={entry.points} full={entry.text} />
+            : <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
+        }
         if (entry.kind === 'question') return <QuestionCard key={entry.id} entry={entry} onAnswer={given => onAnswer(entry.id, given)} />;
         if (entry.kind === 'plan') {
           return <WrittenPlanCard key={entry.id} written={entry.written} current={written.ready && entry.id === lastPlan} blocker={written.blocker} onCreate={written.onCreate} onStartOver={written.onStartOver} />;
@@ -1167,6 +1173,22 @@ function Line({ state, title, detail }: { state: 'running' | 'done' | 'failed'; 
   );
 }
 
+
+/**
+ * What was read off a drawing, in the chat: its two or three points, and behind "more" the whole reading (every tolerance it states
+ * and every point that was not clear), so the count of points to check is never all a person can see of them.
+ */
+function DrawingPoints({ points, full }: { points: string; full: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <p className="whitespace-pre-wrap text-sm text-foreground">
+      {open ? full : points}
+      <button type="button" className="ml-1 underline underline-offset-2 opacity-70 hover:opacity-100" onClick={() => { setOpen(!open); }}>
+        {open ? 'less' : 'more'}
+      </button>
+    </p>
+  );
+}
 /** One part of the plan: what was read, and the two choices a cost needs (the process and the material grade). */
 function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[]; onChange: (change: Partial<PlanPart>) => void }) {
   const { data: materials, isLoading } = useRawMaterials(
@@ -1186,6 +1208,8 @@ function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[];
       .catch(() => { if (matched.current === processGroup) onChange({ grade: null }); });
   }, [grades, part.processGroup, part.grade, part.materialRead, onChange]);
   const cost = costable(part);
+  // The chat shows a drawing's reading as its two or three points: every tolerance it states and every unclear point are here in full.
+  const tolerances = tolerancesSummary(part);
 
   return (
     <li className="space-y-3 p-4">
@@ -1212,6 +1236,13 @@ function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[];
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Material on the drawing</dt><dd className="text-foreground">{part.materialRead ?? 'Not stated'}</dd></div>
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Quantity</dt><dd className="tabular-nums text-foreground">{part.quantity}</dd></div>
         {part.processReason && <div className="flex gap-2 sm:col-span-2"><dt className="shrink-0 text-muted-foreground">Why this process</dt><dd className="text-foreground">{part.processReason}</dd></div>}
+        {tolerances && <div className="flex gap-2 sm:col-span-2"><dt className="shrink-0 text-muted-foreground">Tolerances on the drawing</dt><dd className="text-foreground">{tolerances}</dd></div>}
+        {part.unsure.length > 0 && (
+          <div className="flex gap-2 sm:col-span-2">
+            <dt className="shrink-0 text-muted-foreground">Not clear on the drawing</dt>
+            <dd className="text-foreground"><ul className="list-disc space-y-1 pl-5">{part.unsure.map(point => <li key={point}>{point}</li>)}</ul></dd>
+          </div>
+        )}
       </dl>
       <p className={`text-sm ${cost.ok ? 'text-success' : 'text-muted-foreground'}`}>
         {cost.ok ? `Will be costed from your 3D model (${part.model ?? ''}).` : cost.why}

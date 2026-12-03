@@ -429,7 +429,23 @@ describe("a build as a conversation", () => {
     const cat = deps({ read: () => Promise.resolve({ ...photo, isDrawing: false }) });
     await startBuild("", [file("cat.png")], cat.all);
     expect(thread().some(e => e.kind === "say" && e.text.includes("is not a drawing or a picture of a manufactured part"))).toBe(true);
+    expect(thread().find(e => e.kind === "say")).not.toHaveProperty("points");   // one sentence already: it is shown as it is
     expect(cat.created).toHaveLength(0);
+  });
+
+  it("shows a drawing's reading as its points, and keeps the whole reading as what was said: the chat's naming is given all of it", async () => {
+    const title = vi.fn((_said: string, _about: string) => Promise.resolve("Mounting Bracket"));
+    const { all } = deps({ read: () => Promise.resolve({ ...drawing, unsure: ["The drill depth is not stated."] }), title });
+    await startBuild("cost it", bracket(), all);
+    const WHOLE = "This is MOUNTING BRACKET (BRKT-100). Note 3 says MACHINE FROM PLATE. Material on the drawing: AL 6061-T6. Overall: Block 120 × 60 × 12 mm. Not clear to me: The drill depth is not stated.";
+    expect(thread()[2]).toEqual({
+      kind: "say", id: expect.any(Number) as number, text: WHOLE,
+      points: "MOUNTING BRACKET (BRKT-100)\n- Material: AL 6061-T6. Size: Block 120 × 60 × 12 mm.\n- 1 point to check: The drill depth is not stated.",
+    });
+    expect(title).toHaveBeenCalledWith("cost it", WHOLE);
+    // Anything else the build says has no points of its own: it is shown as it is said.
+    expect(thread()[3]).toMatchObject({ kind: "say", text: expect.stringContaining("a.step is the 3D model of MOUNTING BRACKET") as string });
+    expect(thread()[3]).not.toHaveProperty("points");
   });
 
   it("imports CAD files as they are, with no question", async () => {

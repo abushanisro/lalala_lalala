@@ -120,14 +120,16 @@ export interface PlanPart {
 
 const num = (v: number): string => String(Math.round(v * 100) / 100);
 
+/** "Ø4.46 ±0.01 (×2)": one tolerance as the drawing writes it, with how many features carry it. */
+export const toleranceAsWritten = (t: DrawingTolerance): string => (t.count > 1 ? `${t.stated} (×${t.count})` : t.stated);
+
 /**
  * "Ø4.46 ±0.01 (×2), flatness 0.05; general ISO 2768-mK. To check: position Ø0.05 A B": the tolerances a drawing states, each as written.
  * The ones the reader could not read clearly are named apart, for a person to check. Empty when the drawing states none.
  */
 export function tolerancesSummary(reading: Pick<DrawingReading, "tolerances" | "generalTolerance">): string {
-  const written = (t: DrawingTolerance) => (t.count > 1 ? `${t.stated} (×${t.count})` : t.stated);
   const all = reading.tolerances ?? [];
-  const clear = all.filter((t) => !t.unsure).map(written), unclear = all.filter((t) => t.unsure).map(written);
+  const clear = all.filter((t) => !t.unsure).map(toleranceAsWritten), unclear = all.filter((t) => t.unsure).map(toleranceAsWritten);
   const stated = [clear.join(", "), reading.generalTolerance ? `general ${reading.generalTolerance}` : ""].filter(Boolean).join("; ");
   return [stated, unclear.length > 0 ? `To check: ${unclear.join(", ")}` : ""].filter(Boolean).join(". ");
 }
