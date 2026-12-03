@@ -1833,6 +1833,34 @@ export class BomItemCostingService {
   // frontend's resolveFeatureOpHighlight matches directly against the same
   // real feature_type field on feature_graph_v2.features, since both sides
   // are reading the identical CAD-engine vocabulary.
+  /**
+   * Puts each operation of a milled route under the line that times it: the drilling on the mill's Drilling line, the rest on its milling
+   * line (cost-machining-engine.ts MILLING_DRILLING_OPERATIONS). The milling line is the mill's own (no host); Drilling runs on it. The
+   * operations are timed as that mill times them (its spindle limit), the times its line was costed at.
+   *
+   * Every milled route carries this, not only the one the Cost tab quotes: an applied route is read back from the route comparison, and
+   * a line with no breakdown cannot say which features it makes (its step showed "No feature data" and lit nothing on the model).
+   */
+  private attachMilledFeatureBreakdown(
+    lines: ProcessLineCost[],
+    cls: MachineClassId,
+    ops: readonly OperationLine[],
+    ctx: {
+      rate: MHRRateInput | undefined; location: string; calculators: MachiningCostInput['machiningCalculators'];
+      realOperationCategories: Record<string, string[]> | null | undefined; warnings: string[];
+    },
+  ): void {
+    if (ops.length === 0) return;
+    const isDrilling = (o: { name: string }) => MILLING_DRILLING_OPERATIONS.has(o.name);
+    const timedOps = timeOperations([...ops], ctx.calculators, ctx.rate ? spindleLimitSeed(ctx.rate, ctx.location) : {});
+    const millBreakdown = this.buildMachiningFeatureBreakdown(timedOps.filter((o) => !isDrilling(o)), cls, ctx.realOperationCategories, ctx.warnings);
+    const drillBreakdown = this.buildMachiningFeatureBreakdown(timedOps.filter(isDrilling), cls, ctx.realOperationCategories, ctx.warnings);
+    const millLine = lines.find((l) => l.machineClass === cls && !l.hostMachineClass);
+    const drillLine = lines.find((l) => l.hostMachineClass === cls && l.process === 'Drilling');
+    if (millLine && millBreakdown.length > 0) millLine.featureBreakdown = millBreakdown;
+    if (drillLine && drillBreakdown.length > 0) drillLine.featureBreakdown = drillBreakdown;
+  }
+
   private buildMachiningFeatureBreakdown(
     featureOps: OperationLine[],
     machineClass: string,
@@ -2993,19 +3021,11 @@ export class BomItemCostingService {
       // milling breakdown is never attached to a lathe line.
       const recommendedIsMilling = getEnginesForFamily('milling').some((e) => e.machineClass === recommended.cls);
       if (featureOps && featureOps.length > 0 && recommendedIsMilling) {
-        // Each operation under the line that times it: the drilling on the mill's Drilling line, the rest on its milling line
-        // (cost-machining-engine.ts MILLING_DRILLING_OPERATIONS). The milling line is the mill's own (no host); Drilling runs on it.
-        const isDrilling = (o: { name: string }) => MILLING_DRILLING_OPERATIONS.has(o.name);
+        // Each operation under the line that times it (attachMilledFeatureBreakdown), as every milled route of the comparison has it.
         const breakdownOn = (cls: MachineClassId, ops: OperationLine[]) => {
-          // The operations as that mill times them (its spindle limit), the times its line was costed at.
-          const rate = candidateClasses.find((c) => c.cls === cls)?.rate;
-          const timedOps = timeOperations(ops, machiningCalculators, rate ? spindleLimitSeed(rate, location) : {});
-          const millBreakdown = this.buildMachiningFeatureBreakdown(timedOps.filter((o) => !isDrilling(o)), cls, realOperationCategories, cncResult.warnings);
-          const drillBreakdown = this.buildMachiningFeatureBreakdown(timedOps.filter(isDrilling), cls, realOperationCategories, cncResult.warnings);
-          const millLine = cncResult.processLines.find((l) => l.machineClass === cls && !l.hostMachineClass);
-          const drillLine = cncResult.processLines.find((l) => l.hostMachineClass === cls && l.process === 'Drilling');
-          if (millLine && millBreakdown.length > 0) millLine.featureBreakdown = millBreakdown;
-          if (drillLine && drillBreakdown.length > 0) drillLine.featureBreakdown = drillBreakdown;
+          this.attachMilledFeatureBreakdown(cncResult.processLines, cls, ops, {
+            rate: candidateClasses.find((c) => c.cls === cls)?.rate, location, calculators: machiningCalculators, realOperationCategories, warnings: cncResult.warnings,
+          });
         };
         // A pair of mills: each mill's lines carry the operations it makes.
         breakdownOn(recommended.cls, recommended.pair ? recommended.pair.split.stay : featureOps);
@@ -9665,6 +9685,8 @@ export class BomItemCostingService {
     // the turning machines it rules out are listed with the operations they lack. The cost summary prices this same set
     // (milledRouteMachines), so the route recommended here is one the Cost tab quotes.
     const primaryRateByClass = this.primaryMachiningRates(mhrRates);
+    // The catalog's operation names by machine class: what each route's feature breakdown is named by, as the Cost tab's quote is.
+    const realOperationCategories = await this.resolveMachiningOperationCategories(accessToken, [...primaryRateByClass.values()].map((r) => r.machineClass));
     const machines = await this.milledRouteMachines(fg, location, accessToken, primaryRateByClass);
     if (machines.discoveredMills.length === 0) {
       throw new Error(
@@ -9740,6 +9762,11 @@ export class BomItemCostingService {
         ownHolds: envelope.overallCapable && hasMachineRate(routeRate), awayHolds: makesThePart(transfer.cls), finer,
       }) : null;
       const cost = composed ? composed.cost : withFinerOperations(ownCost, finer.price?.(routeRate), mc);
+      // Each operation under the line that times it, on this route's own machine: the operations this mill makes, and on the machine
+      // that makes the rest, the operations left to it. The names not in the catalog are said on the Cost tab's quote, not once a route.
+      const breakdownCtx = { location, calculators: baseInput.machiningCalculators, realOperationCategories, warnings: [] as string[] };
+      this.attachMilledFeatureBreakdown(cost.processLines, mc, split ? split.stay : makeable?.operations ?? baseInput.featureOps ?? [], { ...breakdownCtx, rate: routeRate });
+      if (transfer) this.attachMilledFeatureBreakdown(cost.processLines, transfer.cls, awayOps, { ...breakdownCtx, rate: primaryRateByClass.get(transfer.cls) });
       // A mill that leaves setups to another may be recommended once every check of the pair passes; until then it is the engineer's choice.
       const verified = composed !== null && split !== null && !ruledOut && composed.findings.length === 0;
       // With its work made elsewhere the route makes the whole part: the catalog's verdict on the machine alone no longer rules it out.

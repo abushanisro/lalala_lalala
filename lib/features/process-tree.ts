@@ -3,6 +3,7 @@ import { type SecondaryProcessLine } from '@/lib/api/hooks/useSecondaryProcesses
 import { MATERIAL_STOCK_STEP, allowanceLine, materialStockFeatures, pieceLine, quotedDropoff, yieldLine } from '@/lib/costing/stock-machining-view';
 import { AS_SUPPLIED_STEP, asSuppliedFaceIdsOf, asSuppliedOccurrences } from '@/lib/costing/two-model-view';
 import { fmt, fmtInt, formatEstCycleTime } from '@/lib/features/display-format';
+import { tappedHolesOfThread, threadInModelText } from '@/lib/features/drawing-thread-callouts';
 import { featureOperations, operationsLabel } from '@/lib/features/feature-operations';
 import { gdtCalloutNodes } from '@/lib/features/gdt-callout-nodes';
 import { groupFeaturesByType } from '@/lib/features/machining-feature-tree';
@@ -260,6 +261,14 @@ export function buildProcessTree(
     recs.flatMap((r, i) => (lineForRec(r, i)?.featureBreakdown ?? []).flatMap((b) => b.featureIds ?? [])),
   );
 
+  // An operation of a machining step that names no feature, instance or face (facing the stock, milling away the stock around the part,
+  // an inspection of the part): it works on the piece as a whole, so its row lights the whole model and says so. A click on it used to
+  // light nothing, which read as the operation being left out.
+  const wholePieceRow = {
+    mark: { wholePart: true as const },
+    attr: { name: 'Acts on', value: 'The whole part: this operation is tied to no single feature' },
+  };
+
   const featureLeaf = (idPrefix: string, f: FeatureNodeV2, machine: string, alone = false): ProcessTreeNode => {
     const occ = f.occurrences.length;
     const dia = f.diameter_mm != null ? ` Ø${f.diameter_mm.toFixed(1)}` : '';
@@ -407,15 +416,20 @@ export function buildProcessTree(
       if (breakdown.some((b) => (b.occurrenceRefs ?? []).length > 0 || (b.faceIds ?? []).length > 0)) {
         // One row per entry, highlighting exactly what it acts on: machined feature instances ("Reaming // SimpleHole (SimpleHole:3)"),
         // tapped holes, the inspected holes, or the faces meeting at the sharp edges deburred (no feature lists those).
+        // A row lights the most exact thing it states: its instances, else its faces, else its features, else the whole part
+        // (wholePieceRow: an operation tied to no feature works on the piece as a whole).
         breakdown.forEach((b, i) => {
           const refs = (b.occurrenceRefs ?? []).filter((r) => v2ById.get(r.featureId)?.occurrences[r.occurrenceIndex]);
+          const faces = b.faceIds ?? [];
+          const ids = refs.length > 0 || faces.length > 0 ? [] : (b.featureIds ?? []).filter((id) => v2ById.has(id));
+          const whole = refs.length === 0 && faces.length === 0 && ids.length === 0;
           featureNodes.push({
             id: `machining_occ_${opIdx}_${i}`,
             kind: 'feature',
             label: stepRowLabel(b.name, rec.process),
             factory, machine,
-            ...(refs.length > 0 ? { v2Occurrences: refs } : (b.faceIds ?? []).length > 0 ? { faceOccurrences: [b.faceIds!] } : {}),
-            attrs: [{ name: 'Time', value: formatEstCycleTime(b.timeSec) }],
+            ...(refs.length > 0 ? { v2Occurrences: refs } : faces.length > 0 ? { faceOccurrences: [faces] } : ids.length > 0 ? { v2FeatureIds: ids } : wholePieceRow.mark),
+            attrs: [{ name: 'Time', value: formatEstCycleTime(b.timeSec) }, ...(whole ? [wholePieceRow.attr] : [])],
           });
         });
       } else if (breakdown.some((b) => (b.featureIds ?? []).length > 0)) {
@@ -428,10 +442,11 @@ export function buildProcessTree(
             kind: 'feature',
             label: stepRowLabel(b.name, rec.process),
             factory, machine,
-            ...(feats.length > 0 ? { v2FeatureIds: feats.map((f) => f.id) } : {}),
+            ...(feats.length > 0 ? { v2FeatureIds: feats.map((f) => f.id) } : wholePieceRow.mark),
             attrs: [
               { name: 'Count', value: String(b.count) },
               { name: 'Time', value: formatEstCycleTime(b.timeSec) },
+              ...(feats.length > 0 ? [] : [wholePieceRow.attr]),
             ],
             ...(feats.length > 0 ? { children: typeGroupNodes(`machining_type_${opIdx}_${i}`, feats, machine) } : {}),
           });
@@ -579,26 +594,39 @@ export function buildProcessTree(
     ? ((item.drawingIntelligence as any)?.threads as { size: string; pitch: number; count: number }[] | undefined)
     : undefined;
   if (diThreadSpecs && diThreadSpecs.length > 0) {
-    const tappingOp = operations.find((op) => op.label === 'Tapping');
+    // The Tapping step, by its process: its label says how many instances it taps ("Tapping [2]"), so looking for the label "Tapping"
+    // never found a step that had any, and the callouts were shown a second time as a step of their own with no machine.
+    const tappingIdx = recs.findIndex((r) => r.process === 'Tapping');
+    const tappingOp = tappingIdx >= 0 ? operations[tappingIdx] : undefined;
     // '—' matches this tree's own convention elsewhere for "no machine
     // resolved yet" (see `machine` above) — never a fabricated name.
     const tappingMachine: string = tappingOp?.machine ?? '—';
-    const threadChildren: ProcessTreeNode[] = diThreadSpecs.map((t, i) => ({
-      id: `thread_di_${i}`,
-      kind: 'feature' as const,
-      label: `${t.size} ×${t.count}`,
-      factory,
-      machine: tappingMachine,
-      source: 'drawing_intelligence',
-      attrs: [
-        { name: 'Specification', value: `${t.size} × ${t.pitch}` },
-        { name: 'Count',         value: String(t.count) },
-      ],
-    }));
+    // Each callout lights the model's own tapped holes of its thread (drawing-thread-callouts.ts); one the model has no hole for says so.
+    const threadChildren: ProcessTreeNode[] = diThreadSpecs.map((t, i) => {
+      const holes = tappedHolesOfThread(v2All, t.size);
+      return {
+        id: `thread_di_${i}`,
+        kind: 'feature' as const,
+        label: `${t.size} ×${t.count}`,
+        factory,
+        machine: tappingMachine,
+        source: 'drawing_intelligence',
+        ...(holes.length > 0 ? { v2Occurrences: holes } : {}),
+        attrs: [
+          { name: 'Specification', value: `${t.size} × ${t.pitch}` },
+          { name: 'Count',         value: String(t.count) },
+          { name: 'In the 3D model', value: threadInModelText(holes.length) },
+        ],
+      };
+    });
+    const allCalloutHoles = threadChildren.flatMap((row) => row.v2Occurrences ?? []);
     const threadSubOp: ProcessTreeNode = {
       id: 'thread_features',
       kind: 'feature',
       label: 'Drawing thread callouts',
+      factory,
+      machine: tappingMachine,
+      ...(allCalloutHoles.length > 0 ? { v2Occurrences: allCalloutHoles } : {}),
       children: threadChildren,
     };
     if (tappingOp) {
@@ -718,9 +746,10 @@ export function buildProcessTree(
     const last = container[container.length - 1];
     if (last && last.kind === 'operation' && op.kind === 'operation' && last.id.startsWith('op_') && op.id.startsWith('op_')
       && last.label === op.label && last.machine === op.machine) {
-      // The whole part is listed once, however many of the merged lines act on it.
-      const hasWhole = (last.children ?? []).some((c) => c.wholePart);
-      last.children = [...(last.children ?? []), ...(op.children ?? []).filter((c) => !(hasWhole && c.wholePart))];
+      // The whole part is listed once, however many of the merged lines act on it. A whole-part row under another name is another
+      // operation (facing the stock, milling away the stock around the part) and is kept.
+      const wholeRows = new Set((last.children ?? []).filter((c) => c.wholePart).map((c) => c.label));
+      last.children = [...(last.children ?? []), ...(op.children ?? []).filter((c) => !(c.wholePart && wholeRows.has(c.label)))];
       return;
     }
     container.push(op);

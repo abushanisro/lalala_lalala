@@ -288,6 +288,8 @@ describe('RM Composition Analysis: the raw material lot\'s composition checked o
     expect(line.cycleTimeMin * 60).toBeCloseTo(1, 4); // a line keeps its cycle to the stored four decimals of a second
     expect(line.runCost).toBeCloseTo(15.2794 / 3600, 6);
     expect(line).toMatchObject({ setupCost: 0, machineClass: 'xrf_analyzer', machineName: 'Handheld XRF Alloy Analyzer' });
+    // The material checked is the whole part's: its row in the process tree lights the whole part.
+    expect(line.actsOnWholePart).toBe(true);
     expect(line.calculationTrace!.find((s) => s.fieldName === 'Time per Lot')!.value).toBe(60);
   });
 
@@ -2679,6 +2681,8 @@ describe('Part Setup: loading, clamping, unclamping, unloading and reorienting e
     expect(l.setupCost).toBe(0);
     expect(l.runCost).toBeCloseTo((34 / 3600) * 900, 2);
     expect(l.calculatorId).toBe('Machining - Part Setup');
+    // The part is loaded and clamped whole: the step is of no one feature, and its row in the process tree lights the whole part.
+    expect(l.actsOnWholePart).toBe(true);
   });
 
   it('each setup after the first adds a reorientation, and every setup its clamping (three setups: 20 s + 2 x 10 s + 3 x 14 s)', () => {
@@ -2899,6 +2903,8 @@ describe('install times follow the chosen workholder', () => {
     // the install-and-remove time, spread over the batch of 50
     expect(assumed?.cycleTimeMin).toBeCloseTo(15 / 50, 6);
     expect(chosen?.cycleTimeMin).toBeCloseTo(25 / 50, 6);
+    // The part is held again whole: the step is of no one feature, and its row in the process tree lights the whole part.
+    expect(chosen?.actsOnWholePart).toBe(true);
     expect(JSON.stringify(assumed?.calculationTrace)).toContain('Assumption: part re-held in a standard 3-jaw chuck');
     expect(JSON.stringify(chosen?.calculationTrace)).toContain('The workholder chosen for the second chucking (rule T4): tblInstallingTurningWorkholders \\"3 Jaw Chuck with Soft Jaw\\" row');
   });
