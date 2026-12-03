@@ -33,6 +33,22 @@ creates the items (`modules/cad-uploads/pack-drawings.service.ts`):
 - A held upload keeps its paired drawings under `cad-uploads/<org>/<upload>/drawings/` until it is approved or swept.
 - Nothing here can fail an import: every step catches its own failure and says it on the drawing's row or in the log.
 
+### A zip of drawings alone
+An assembly's models are often sent in one zip and its drawings in another. A zip that holds drawings and no model (no STEP, no
+Parasolid file), sent to a BOM that has parts, is not refused as `no_step_files`:
+
+- Each drawing is paired with a part the BOM already holds, by the same rules (`pair-drawings.ts` `linesOfBom`): a part goes by its
+  model file's name, and by its own name and its part number. Parts that share one stored model are one part, and each gets the drawing.
+- A paired drawing is attached and recorded as a pack's own is. A part that already has a drawing keeps it, and the new drawing's
+  row says so; the same file sent again counts as kept and is not stored twice (so a retried attempt changes nothing).
+- The upload ends `done` with no created item. Its `result` holds an empty `report`, `drawingsOnly: true`, `attachedDrawings`
+  (path, part, item ids) and `unattachedDrawings` (path, reason).
+- It is still refused as `no_step_files` when the zip holds no drawing either, when the upload is held (it has no BOM yet), and
+  when the BOM has no part: the message then says to import the models first.
+- With `CAD_CORE=rust` the Rust runner would claim the zip and refuse it. The upload service therefore reads the zip's directory
+  (names only, nothing is unpacked) and starts such a zip at `analysed` with `result: { drawingsOnly: true }`, which only the NestJS
+  materializer claims. The Rust core is unchanged. With `CAD_CORE=python` the NestJS runner finds it out while reading the zip.
+
 ## Isolation (two containers)
 The process that parses customer STEP holds no secret, has no network, a read-only root and its own UID; the process that holds the
 secrets never parses CAD. `core/Dockerfile` builds two images and `docker-compose.prod.yml` runs them under the `rust-core` profile:

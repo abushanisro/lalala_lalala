@@ -3,18 +3,18 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { CAD_BUCKET, type CadUploadRow } from './cad-upload.types';
-import { linesOf, pairDrawings, type DrawingPairing, type PairedBy } from './pair-drawings';
-import { type LeftWhy } from '../../common/archive/expand-archive';
+import { isParasolidName, isStepName } from './check-upload';
+import { IN_BOM, IN_PACK, linesOf, linesOfBom, pairDrawings, type BomPart, type DrawingPairing, type PairableItem, type PairedAmong, type PairedBy } from './pair-drawings';
+import { pickFromArchive, type LeftWhy } from '../../common/archive/expand-archive';
 import { DatabaseService } from '../../common/database/database.service';
+import { readAllRows } from '../../common/database/read-all-rows';
 import { pickFromArchiveInWorker } from '../../common/heavy-work/heavy-work';
 import { RESOURCE_LIMITS } from '../../common/resource-limits';
 import { OBJECT_STORE, type ObjectStore } from '../../common/storage/object-store';
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { AutoFillService } from '../bom-items/services/auto-fill.service';
-import { FileStorageService } from '../bom-items/services/file-storage.service';
-
-import type { PlannedItem } from './plan-items';
+import { FileStorageService, sentFileName } from '../bom-items/services/file-storage.service';
 
 /** What a drawing in a pack is: the kinds a part's 2D file may be and a drawing reader reads. */
 const DRAWING_TYPES: ReadonlyMap<string, string> = new Map([['.pdf', 'application/pdf'], ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg']]);
@@ -36,6 +36,20 @@ const WHY_LEFT: Readonly<Record<LeftWhy, string>> = {
 
 const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const suffixOf = (path: string): string => /\.[^./]+$/.exec(path)?.[0].toLowerCase() ?? '';
+/** Whether a file of a pack is a drawing, by its name. */
+export const isDrawingName = (path: string): boolean => DRAWING_TYPES.has(suffixOf(path));
+
+/**
+ * Whether a zip holds drawings and no model (STEP or Parasolid), told from the names in its directory. Nothing is unpacked: every
+ * file is asked for and none is taken (`maxFiles: 0`), so each is only named. A zip whose directory cannot be read is not one:
+ * the pack's own gate says what is wrong with it.
+ */
+export function isDrawingsOnlyPack(zip: Buffer): boolean {
+  const listed = pickFromArchive(zip, { suffixes: [''], maxEntries: MAX_PACK_ENTRIES, maxFiles: 0, maxFileBytes: 0, maxTotalBytes: 0 });
+  if (!listed.ok) return false;
+  const names = listed.left.map((entry) => entry.name);
+  return names.some(isDrawingName) && !names.some((name) => isStepName(name) || isParasolidName(name));
+}
 
 /** A drawing of a pack while an upload is in hand: what it is paired with, its bytes while they are needed, and where they are kept. */
 export interface PackDrawing {
@@ -52,8 +66,21 @@ export interface PackDrawing {
   bomItemId: string | null;
   /** What the drawing parser read of it, once asked: the same for every line the part is on. */
   parsed?: Record<string, unknown> | null;
-  /** Why a paired drawing is with no part after all: its copy could not be kept. */
+  /** Why a paired drawing is with no part after all: its copy could not be kept, or its part already has a drawing. */
   failed?: string;
+}
+
+/** A part the BOM already holds when a pack of drawings alone is sent to it, with the drawing it has, if any. */
+export interface BomPartWithDrawing extends BomPart {
+  /** Where its 2D file is stored; null when it has none. */
+  drawingPath: string | null;
+}
+
+/** What became of the drawings of a pack that held no model: each kept with a part the BOM already had, or with none and why. */
+export interface DrawingsToParts {
+  drawings: PackDrawing[];
+  attached: { path: string; part: string; itemIds: string[] }[];
+  unattached: { path: string; reason: string }[];
 }
 
 /** A row of cad_upload_drawings (migration 1176). */
@@ -91,6 +118,10 @@ export interface CadUploadDrawingRow {
  *
  * Nothing here can fail an import. A pack's models are what an import is for; a drawing that cannot be read, paired or kept is
  * said on its own row, and every method catches its own failures and logs them.
+ *
+ * A pack that holds drawings and no model is the second half of the same job: an assembly's models were sent in one zip and its
+ * drawings in another. Its drawings are kept with the parts the BOM already holds (`partsOf`, `attachToParts`), by the same
+ * pairing and the same attaching. There the drawings are the import, so the one read it rests on (`partsOf`) does throw.
  */
 @Injectable()
 export class PackDrawingsService {
@@ -117,11 +148,12 @@ export class PackDrawingsService {
   }
 
   /**
-   * The drawings in a pack, each paired with its part or not. `zip` are the pack's bytes; `items` the lines the import makes;
-   * `usedBytes` what the pack's models already unpacked to, so models and drawings together stay within what one pack may.
-   * Only the drawings are unpacked, in a worker; one that cannot be is listed with why.
+   * The drawings in a pack, each paired with its part or not. `zip` are the pack's bytes; `items` the lines the import makes (or
+   * the parts its BOM already holds, with `among` saying so); `usedBytes` what the pack's models already unpacked
+   * to, so models and drawings together stay within what one pack may. Only the drawings are unpacked, in a worker; one that
+   * cannot be is listed with why.
    */
-  async read(row: CadUploadRow, zip: Buffer, items: readonly PlannedItem[], usedBytes: number): Promise<PackDrawing[]> {
+  async read(row: CadUploadRow, zip: Buffer, items: readonly PairableItem[], usedBytes: number, among: PairedAmong = IN_PACK): Promise<PackDrawing[]> {
     try {
       const archive = await pickFromArchiveInWorker(zip, {
         suffixes: [...DRAWING_TYPES.keys()],
@@ -136,10 +168,10 @@ export class PackDrawingsService {
       }
       // A path is in a pack once; a pack written with the same path twice keeps the first.
       const picked = [...new Map(archive.picked.map((entry) => [entry.path, entry])).values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-      const pairingOf = new Map(pairDrawings(picked.map((entry) => entry.path), items).map((pairing) => [pairing.path, pairing]));
+      const pairingOf = new Map(pairDrawings(picked.map((entry) => entry.path), items, among).map((pairing) => [pairing.path, pairing]));
       const drawings = picked.map((entry): PackDrawing => ({
         path: entry.path, sha256: createHash('sha256').update(entry.bytes).digest('hex'), sizeBytes: entry.bytes.length, bytes: entry.bytes,
-        pairing: pairingOf.get(entry.path) ?? { path: entry.path, paired: false, reason: 'no part or model file of the pack shares its name' },
+        pairing: pairingOf.get(entry.path) ?? { path: entry.path, paired: false, reason: among.none },
         workPath: null, itemPath: null, bomItemId: null,
       }));
       const taken = new Set(drawings.map((drawing) => drawing.path));
@@ -206,7 +238,7 @@ export class PackDrawingsService {
    * Which drawing goes on which line: a line's key -> the drawing paired with it. A drawing paired with a part itself comes before
    * the drawing of the assembly file that part is the main part of: a part with a drawing of its own keeps that one.
    */
-  byLine(drawings: readonly PackDrawing[], items: readonly PlannedItem[]): Map<string, PackDrawing> {
+  byLine(drawings: readonly PackDrawing[], items: readonly Pick<PairableItem, 'key' | 'file' | 'definition'>[]): Map<string, PackDrawing> {
     const of = new Map<string, PackDrawing>();
     const ofPart = (drawing: PackDrawing): number => (drawing.pairing.paired && drawing.pairing.target.file === null ? 0 : 1);
     for (const drawing of [...drawings].sort((a, b) => ofPart(a) - ofPart(b))) {
@@ -219,10 +251,11 @@ export class PackDrawingsService {
   /**
    * Attaches a drawing to a part that was just created, as its 2D file. Stored once and shared by every line the part is on, as a
    * part's model is. A PDF is also given to the drawing parser, as one sent by hand is (the file upload route): what it reads is
-   * kept with the part. A failure leaves the part without its drawing and is said on the drawing's row.
+   * kept with the part. A failure leaves the part without its drawing and is said on the drawing's row. Answers whether the part
+   * now has the drawing.
    */
-  async attach(row: CadUploadRow, drawing: PackDrawing, item: { id: string; partNumber: string }): Promise<void> {
-    if (!drawing.bytes) return;
+  async attach(row: CadUploadRow, drawing: PackDrawing, item: { id: string; partNumber: string }): Promise<boolean> {
+    if (!drawing.bytes) return false;
     try {
       if (!drawing.itemPath) {
         const name = fileName(drawing.path);
@@ -246,10 +279,104 @@ export class PackDrawingsService {
         }
       }
       await this.bomItems.setFile2dPathForUpload(item.id, drawing.itemPath, drawing.parsed ?? undefined);
+      return true;
     } catch (error) {
       if (!drawing.bomItemId) drawing.failed = 'its copy could not be kept with the part';
       this.warn(`${drawing.path} was not attached`, row, error);
+      return false;
     }
+  }
+
+  /**
+   * The parts of a BOM, in the order they were made (an import makes an assembly before its parts), each with the name its 3D
+   * model was sent under and the drawing it already has. Unlike the rest of this service it throws when they cannot be read: with
+   * no model in the pack, these parts are all its drawings can go to, and the caller's attempt is tried again.
+   */
+  async partsOf(bomId: string): Promise<BomPartWithDrawing[]> {
+    interface Row { id: string; name: string; part_number: string | null; parent_item_id: string | null; quantity: number | null; file_3d_path: string | null; file_step_path: string | null; file_2d_path: string | null }
+    const { data, error } = await readAllRows<Row>((from, to) => this.admin.from('bom_items')
+      .select('id, name, part_number, parent_item_id, quantity, file_3d_path, file_step_path, file_2d_path')
+      .eq('bom_id', bomId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to));
+    if (error) throw new Error(`could not read the parts of the BOM: ${error.message}`);
+    return data.map((part) => {
+      // A model kept as a mesh has the STEP it was made from beside it: that file is the one the part was sent as.
+      const modelPath = part.file_step_path ?? part.file_3d_path;
+      return {
+        id: part.id, parentId: part.parent_item_id, name: part.name, partNumber: part.part_number, quantity: part.quantity ?? 1,
+        modelFile: modelPath ? sentFileName(modelPath) : null, modelPath, drawingPath: part.file_2d_path,
+      };
+    });
+  }
+
+  /** Whether the file stored at `path` is this drawing, byte for byte. A file that cannot be read is taken for another. */
+  private async isStoredAt(drawing: PackDrawing, path: string): Promise<boolean> {
+    try {
+      const stored = await this.files.download(path);
+      return stored !== null && drawing.sha256 !== null && createHash('sha256').update(stored).digest('hex') === drawing.sha256;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The drawings of a pack that holds no model, kept with the parts its BOM already holds: read and paired as a pack's own are
+   * (`read`, with the BOM's parts in place of the pack's lines), and attached as they are (`attach`), stored once for a part
+   * that is on several lines.
+   *
+   * A part that already has a drawing keeps it: nothing here replaces a file someone put with a part. The new drawing is then
+   * with no part, and says so. One exception is no replacement at all: when the drawing the part has is this very file (the same
+   * pack sent again, or an attempt that was cut short and is run again), the drawing counts as kept with the part and is not
+   * stored a second time.
+   */
+  async attachToParts(row: CadUploadRow, zip: Buffer, parts: readonly BomPartWithDrawing[]): Promise<DrawingsToParts> {
+    const lines = linesOfBom(parts);
+    const drawings = await this.read(row, zip, lines, 0, IN_BOM);
+    const partOf = new Map(parts.map((part) => [part.id, part]));
+    const itemsOf = new Map<PackDrawing, string[]>();
+    const keptBy = new Map<PackDrawing, string>();
+    for (const [itemId, drawing] of this.byLine(drawings, lines)) {
+      const part = partOf.get(itemId);
+      if (!part) continue;
+      let has = false;
+      if (part.drawingPath === null) {
+        has = await this.attach(row, drawing, { id: part.id, partNumber: part.partNumber ?? '' });
+      } else if (await this.isStoredAt(drawing, part.drawingPath)) {
+        has = true;
+        drawing.itemPath ??= part.drawingPath;
+        drawing.bomItemId ??= part.id;
+      } else {
+        keptBy.set(drawing, part.name);
+      }
+      if (has) itemsOf.set(drawing, [...(itemsOf.get(drawing) ?? []), part.id]);
+    }
+    const attached: DrawingsToParts['attached'] = [];
+    const unattached: DrawingsToParts['unattached'] = [];
+    for (const drawing of drawings) {
+      if (!drawing.pairing.paired) {
+        unattached.push({ path: drawing.path, reason: drawing.pairing.reason });
+        continue;
+      }
+      const itemIds = itemsOf.get(drawing);
+      if (itemIds) {
+        // Its row names a part that has it: the first, when the copy was stored for a line that did not take it after all.
+        if (drawing.bomItemId === null || !itemIds.includes(drawing.bomItemId)) drawing.bomItemId = itemIds[0];
+        delete drawing.failed;
+        attached.push({ path: drawing.path, part: drawing.pairing.target.name, itemIds });
+        continue;
+      }
+      // Paired, and with no part after all: its part keeps the drawing it has, or the copy could not be kept. A copy that was
+      // stored and then set on no part is no part's file: it is removed, and the row does not name it.
+      if (drawing.itemPath !== null) await this.files.removeUnreferencedFiles([drawing.itemPath]).catch((error: unknown) => { this.warn(`The unused copy of ${drawing.path} was not removed`, row, error); });
+      drawing.itemPath = null;
+      drawing.bomItemId = null;
+      const holder = keptBy.get(drawing);
+      drawing.failed = holder !== undefined ? `${holder} already has a drawing: a part keeps one drawing` : (drawing.failed ?? 'its copy could not be kept with the part');
+      unattached.push({ path: drawing.path, reason: drawing.failed });
+    }
+    return { drawings, attached, unattached };
   }
 
   /** The upload's drawings as its rows say them, replacing what an earlier attempt wrote. */

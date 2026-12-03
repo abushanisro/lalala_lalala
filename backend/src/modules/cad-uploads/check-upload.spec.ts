@@ -1,6 +1,6 @@
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 
-import { checkUpload, isParasolidName, looksLikeParasolid, noStepFilesMessage, skipReason } from './check-upload';
+import { checkUpload, drawingsBeforePartsMessage, isParasolidName, looksLikeParasolid, noStepFilesMessage, skipReason } from './check-upload';
 
 const STEP = Buffer.from('ISO-10303-21;\nHEADER;');
 const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(30)]);
@@ -79,6 +79,20 @@ describe('noStepFilesMessage', () => {
     );
     expect(noStepFilesMessage(['P/readme.pdf'], ['P/a.zip', 'P/b.7z', 'P/c.rar', 'P/d.rar'])).toBe(
       'The archive holds no STEP files. It holds 2 .rar, 1 .7z, 1 .pdf, 1 .zip. An archive inside a zip is not unpacked: unpack a.zip, b.7z, c.rar and 1 more and zip the STEP files they hold.',
+    );
+  });
+});
+
+describe('drawingsBeforePartsMessage', () => {
+  const advice = 'Drawings sent on their own are attached to the parts already in the BOM, and this BOM has no part yet, so there is nothing to attach them to. Import the 3D models first, then send this zip again.';
+
+  it('says what the zip holds, that its drawings have no part to go to, and which zip to send first', () => {
+    expect(drawingsBeforePartsMessage(['D/bracket.pdf', 'D/cover.PDF', 'D/photo.png'])).toBe(`The archive holds no STEP files. It holds 2 .pdf, 1 .png. ${advice}`);
+  });
+
+  it('still names an archive inside the zip, where the models may be', () => {
+    expect(drawingsBeforePartsMessage(['D/bracket.pdf'], ['D/models.zip'])).toBe(
+      `The archive holds no STEP files. It holds 1 .pdf, 1 .zip. ${advice} An archive inside a zip is not unpacked: unpack models.zip and zip the STEP files it holds.`,
     );
   });
 });

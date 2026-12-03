@@ -400,6 +400,116 @@ describe("a CAD file's parts", () => {
   });
 });
 
+describe("a zip of drawings alone, beside the zip of the models", () => {
+  type State = Awaited<ReturnType<NonNullable<IntakeApi["cadUpload"]>>>;
+  const refused = "The archive holds no STEP files. It holds 3 .pdf. Drawings sent on their own are attached to the parts already in the BOM, and this BOM has no part yet, so there is nothing to attach them to. Import the 3D models first, then send this zip again.";
+  const noModel: State = { status: "failed", createdItemIds: [], errorDetail: refused, errorCode: "no_step_files" };
+  const attached = (paths: string[], left: { path: string; reason: string }[] = []): State =>
+    ({ status: "done", createdItemIds: [], errorDetail: null, result: { drawingsOnly: true, attachedDrawings: paths.map(path => ({ path, part: path })), unattachedDrawings: left } });
+  /** The server above with several files: an import answers its file's name as its id, and each asking takes that file's next state (the last one repeats). */
+  function sending(states: Record<string, State[]>) {
+    const s = server();
+    s.api.importCad = (bomId, f) => { s.calls.push(`import ${bomId} ${f.name}`); return Promise.resolve({ id: f.name }); };
+    s.api.cadUpload = id => {
+      const left = states[id] ?? [];
+      const state = (left.length > 1 ? left.shift() : left[0]) ?? { status: "running", createdItemIds: [], errorDetail: null };
+      s.calls.push(`upload state ${id} ${state.status}`);
+      return Promise.resolve(state);
+    };
+    return s;
+  }
+  const lastOf = (events: IntakeEvent[], key: string) => events.filter(e => e.key === key).at(-1);
+  const both = (order: string[]) => plan({ parts: [], cadFiles: order });
+
+  it("says how many drawings were attached to their parts and which were not, by name and with why, and makes no part of them", async () => {
+    const s = sending({
+      "models.zip": [{ status: "done", createdItemIds: ["C1", "C2"], errorDetail: null }],
+      "drawings.zip": [attached(["Drawings/bracket.pdf", "Drawings/cover.pdf"], [
+        { path: "Drawings/bearing cap.pdf", reason: "no part of the BOM shares its name" }, { path: "Drawings/gear.pdf", reason: "Gear already has a drawing: a part keeps one drawing" },
+      ])],
+    });
+    const { result, events } = await run(both(["models.zip", "drawings.zip"]), s, ["models.zip", "drawings.zip"]);
+    expect(lastOf(events, "cad:drawings.zip")).toEqual({
+      key: "cad:drawings.zip", title: "drawings.zip", state: "done",
+      detail: "Attached 2 drawings to their parts. 2 were not attached: bearing cap.pdf (no part of the BOM shares its name); gear.pdf (Gear already has a drawing: a part keeps one drawing).",
+    });
+    // The parts are the models' own: the drawings added none, and none of them is analysed a second time.
+    expect(result.parts.map(p => p.itemId)).toEqual(["C1", "C2"]);
+    expect(s.calls.filter(call => call.startsWith("analyse"))).toEqual(["analyse C1", "analyse C2"]);
+    expect(s.calls.filter(call => call.startsWith("import"))).toEqual(["import B models.zip", "import B drawings.zip"]);
+    expect(result.cadImported).toBe(2);
+  });
+
+  it("says it in the singular, counts the drawings it does not name, and says plainly when none was attached", async () => {
+    const told = async (state: State) => lastOf((await run(both(["models.zip", "drawings.zip"]), sending({ "models.zip": [{ status: "done", createdItemIds: ["C1"], errorDetail: null }], "drawings.zip": [state] }), ["models.zip", "drawings.zip"])).events, "cad:drawings.zip");
+    expect(await told(attached(["a.pdf"]))).toMatchObject({ state: "done", detail: "Attached 1 drawing to its part." });
+    expect(await told(attached(["a.pdf", "b.pdf"], [{ path: "c.pdf", reason: "it is encrypted, so it was not read" }])))
+      .toMatchObject({ state: "done", detail: "Attached 2 drawings to their parts. 1 was not attached: c.pdf (it is encrypted, so it was not read)." });
+    const none = Array.from({ length: 8 }, (_, n) => ({ path: `d${n + 1}.pdf`, reason: "no part of the BOM shares its name" }));
+    expect(await told(attached([], none))).toMatchObject({
+      state: "failed",
+      detail: `None of the 8 drawings was attached to a part: ${none.slice(0, 6).map(d => `${d.path} (${d.reason})`).join("; ")} and 2 more.`,
+    });
+    expect(await told(attached([], none.slice(0, 1)))).toMatchObject({ state: "failed", detail: "The drawing was not attached to a part: d1.pdf (no part of the BOM shares its name)." });
+  });
+
+  it("sends the drawings again after the models when they were given first: the refusal of an empty BOM is not the last word", async () => {
+    const s = sending({
+      "drawings.zip": [noModel, attached(["bracket.pdf", "cover.pdf", "gear.pdf"])],
+      "models.zip": [{ status: "running", createdItemIds: [], errorDetail: null }, { status: "done", createdItemIds: ["C1"], errorDetail: null }],
+    });
+    const { result, events } = await run(both(["drawings.zip", "models.zip"]), s, ["drawings.zip", "models.zip"]);
+    expect(s.calls.slice(2)).toEqual([
+      "import B drawings.zip", "upload state drawings.zip failed",
+      "import B models.zip", "upload state models.zip running", "upload state models.zip done", "analyse C1",
+      "import B drawings.zip", "upload state drawings.zip done",
+    ]);
+    // Its line never said it failed: it waited, was sent again, and ends with what was attached.
+    expect(events.filter(e => e.key === "cad:drawings.zip").map(e => e.state)).not.toContain("failed");
+    expect(events.filter(e => e.key === "cad:drawings.zip").map(e => e.detail)).toContain("It holds no 3D model. It is sent again after the other files, in case it holds the drawings of their parts");
+    expect(lastOf(events, "cad:drawings.zip")).toMatchObject({ state: "done", detail: "Attached 3 drawings to their parts." });
+    expect(result.parts.map(p => p.itemId)).toEqual(["C1"]);
+    expect(result.cadImported).toBe(2);
+  });
+
+  it("lets the refusal stand when no other file brought a part, when the zip is alone, and when the person stopped", async () => {
+    // The models' import failed: the BOM is still empty, so the drawings are not sent a second time.
+    const empty = sending({ "drawings.zip": [noModel], "models.zip": [{ status: "failed", createdItemIds: [], errorDetail: "the STEP file has no solid in it" }] });
+    const unlucky = await run(both(["drawings.zip", "models.zip"]), empty, ["drawings.zip", "models.zip"]);
+    expect(lastOf(unlucky.events, "cad:drawings.zip")).toMatchObject({ state: "failed", detail: `The import failed: ${refused}` });
+    expect(empty.calls.filter(call => call === "import B drawings.zip")).toHaveLength(1);
+
+    // Nothing follows it: it is said at once, as any failed import is.
+    const alone = sending({ "drawings.zip": [noModel] });
+    const single = await run(both(["drawings.zip"]), alone, ["drawings.zip"]);
+    expect(single.events.filter(e => e.key === "cad:drawings.zip").map(e => e.state)).toEqual(["running", "running", "failed"]);
+    expect(lastOf(single.events, "cad:drawings.zip")?.detail).toBe(`The import failed: ${refused}`);
+
+    // Stopped while the models were imported: nothing more is sent, and the line does not stay running.
+    let stop = false;
+    const halted = sending({ "drawings.zip": [noModel], "models.zip": [{ status: "done", createdItemIds: ["C1"], errorDetail: null }] });
+    const analyse = halted.api.analyse.bind(halted.api);
+    halted.api.analyse = id => { stop = true; return analyse(id); };
+    const events: IntakeEvent[] = [];
+    await runIntake(both(["drawings.zip", "models.zip"]), new Map(["drawings.zip", "models.zip"].map(n => [n, file(n)])), halted.api, e => events.push(e), () => Promise.resolve(), () => stop);
+    expect(lastOf(events, "cad:drawings.zip")).toMatchObject({ state: "failed", detail: `The import failed: ${refused}` });
+    expect(halted.calls.filter(call => call === "import B drawings.zip")).toHaveLength(1);
+  });
+
+  it("does not wait with a zip refused while the BOM already has parts, nor with a failure of another kind", async () => {
+    // Parts made from drawings are in the BOM before any CAD file: a zip refused there holds no drawing either.
+    const s = sending({ "junk.zip": [{ status: "failed", createdItemIds: [], errorDetail: "The archive holds no STEP files. It holds 2 .txt.", errorCode: "no_step_files" }], "models.zip": [{ status: "done", createdItemIds: ["C1"], errorDetail: null }] });
+    const { events } = await run(plan({ cadFiles: ["junk.zip", "models.zip"] }), s, ["a.png", "a.step", "junk.zip", "models.zip"]);
+    expect(lastOf(events, "cad:junk.zip")).toMatchObject({ state: "failed", detail: "The import failed: The archive holds no STEP files. It holds 2 .txt." });
+    expect(s.calls.filter(call => call === "import B junk.zip")).toHaveLength(1);
+
+    const broken = sending({ "bad.zip": [{ status: "failed", createdItemIds: [], errorDetail: "The archive cannot be read.", errorCode: "archive_unreadable" }], "models.zip": [{ status: "done", createdItemIds: ["C1"], errorDetail: null }] });
+    const other = await run(both(["bad.zip", "models.zip"]), broken, ["bad.zip", "models.zip"]);
+    expect(lastOf(other.events, "cad:bad.zip")).toMatchObject({ state: "failed", detail: "The import failed: The archive cannot be read." });
+    expect(broken.calls.filter(call => call === "import B bad.zip")).toHaveLength(1);
+  });
+});
+
 describe("a zip planned before anything was created, on Create", () => {
   const assemblyPlan = {
     name: "Cylinder liner", location: "India", annualVolume: 5000, productionLifeYears: 5, fallback: { processGroup: "Machining", materialGrade: "Aluminum, ANSI 6061" },

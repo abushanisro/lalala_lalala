@@ -118,11 +118,15 @@ export function summarize(upload: CadUpload): UploadSummary {
   return { items: upload.createdItemIds.length, distinctParts: report?.parts.length ?? 0, drawings: (upload.drawings ?? []).filter((drawing) => drawing.attached).length, warnings };
 }
 
-/** What a done upload made, in one line: "5 BOM items created from 5 distinct parts · 2 drawings kept with their parts". */
+/**
+ * What a done upload made, in one line: "5 BOM items created from 5 distinct parts · 2 drawings kept with their parts". A zip of
+ * drawings alone creates no item: its drawings went to parts the BOM already had, and the line says only that.
+ */
 export function madeLine(summary: UploadSummary): string {
   const made = `${summary.items} BOM items created from ${summary.distinctParts} distinct parts`;
   if (summary.drawings === 0) return made;
-  return `${made} · ${summary.drawings === 1 ? '1 drawing kept with its part' : `${summary.drawings} drawings kept with their parts`}`;
+  const kept = summary.drawings === 1 ? '1 drawing kept with its part' : `${summary.drawings} drawings kept with their parts`;
+  return summary.items === 0 && summary.distinctParts === 0 ? kept : `${made} · ${kept}`;
 }
 
 export interface TreeRow {
