@@ -60,6 +60,25 @@ const NEED = {
     { featureType: 'SimpleHole', faceIds: [5], decision: 'no_requirement', judgedAs: 'Drilling', operations: [], requirements: [], reason: 'No tolerance is required of this feature.' },
   ],
 };
+/**
+ * The same part's drawing against its model. The cost engine compared two facts (the drawing counts four threads where the model's holes
+ * have none; the overall length agrees). The tolerance engine placed the drawing's hole tolerance on two of the holes and could not place
+ * its flatness.
+ */
+const DRAWING_FACTS = [
+  { fact: 'thread_count', label: 'Thread count', drawingValue: '4', cadValue: '0', status: 'mismatch', severity: 'warning', message: 'Thread count: the drawing has 4, the 3D model has 0.', v2FeatureIds: ['h'] },
+  { fact: 'length', label: 'Overall length', drawingValue: '120 mm', cadValue: '120 mm', status: 'match', severity: 'info', message: 'Overall length: the drawing and the 3D model agree (120 mm).' },
+];
+const DRAWING_VIEW = {
+  detection: {
+    detected: [
+      { origin: 'drawing', stated: '2X Ø6.6 ±0.01', status: 'interpretable', reason: 'The drawing states it of 2 holes of 6.6 mm, and the model has 2.', featureKeys: ['SimpleHole:1', 'SimpleHole:2'], labels: ['Simple hole 1', 'Simple hole 2'] },
+      { origin: 'drawing', stated: 'flatness 0.05', status: 'review', reason: 'Read from the drawing, which ties it to no feature of the model: enter it on the feature it applies to.', featureKeys: [], labels: [] },
+    ],
+    conflicts: [], general: { text: 'ISO 2768-m' },
+  },
+  instances: [{ instance: { key: 'SimpleHole:1', featureType: 'SimpleHole', faceIds: [2] } }, { instance: { key: 'SimpleHole:2', featureType: 'SimpleHole', faceIds: [3] } }],
+};
 const use = (id: string, name: string, input: unknown): ScriptedTurn => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] });
 const say = (text: string): ScriptedTurn => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
 
@@ -94,7 +113,7 @@ function studio(turns: ScriptedTurn[]) {
     materialCost: 0.412, totalProcessCost: totalCost === null ? 0 : totalCost - 0.412, costPerPartWithTooling: totalCost === null ? null : totalCost + 0.55, warnings: [], dataGaps: [], setupCount: 1,
     processLines: totalCost === null ? [] : [{ process: 'Injection Molding', operation: 'Injection Molding', processGroup: 'Plastic Molding', setupCost: 0.05, runCost: totalCost - 0.462, totalCost: totalCost - 0.412, cycleTimeMin: 0.64 }],
     tooling: { moldCostUsd: 27_500, moldCostPerPartUsd: 0.55 }, ...over });
-  const costing = { getRouteComparison: jest.fn(() => Promise.resolve({ currency: 'USD', currencySymbol: '$', recommendedRouteId: 'im-small-50t', routes: [
+  const costing = { getCostSummary: jest.fn((): Promise<{ drawingCadConsistency?: typeof DRAWING_FACTS }> => Promise.resolve({ drawingCadConsistency: DRAWING_FACTS })), getRouteComparison: jest.fn(() => Promise.resolve({ currency: 'USD', currencySymbol: '$', recommendedRouteId: 'im-small-50t', routes: [
     route('im-small-50t', 'Small press — 160 t', 1.5926), route('im-standard-200t', 'Standard press — 350 t', 1.5443, { cycleTimes: { totalMin: 0.23625 } }),
     route('im-large-500t', 'Large press — 1000 t', null, { isFeasible: false, capability: { overallCapable: false, warnings: ['The mold base does not pass between the tie bars.'] } }),
   ] })) };
@@ -124,7 +143,7 @@ function studio(turns: ScriptedTurn[]) {
   /** The findings the engine gives: a test sets another reading (a part it cannot judge). */
   const judged = { dfm: DFM };
   const dfm = { forPart: jest.fn(() => Promise.resolve(judged.dfm)) };
-  const tolerances = { getMachiningNeed: jest.fn(() => Promise.resolve(NEED)) };
+  const tolerances = { getMachiningNeed: jest.fn(() => Promise.resolve(NEED)), get: jest.fn(() => Promise.resolve(DRAWING_VIEW)) };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockResolvedValue([{ calculator_name: 'Injection Cycle', field_name: 'coolingTime', value: 18, reason: 'measured', set_by: 'u', set_at: 't' }]);
   const service = new CostStudioService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), bomItems as never, costTables as never, changes as never,
     { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, processes as never, {} as never, costing as never, routes as never, quoteRates as never, dfm as never, tolerances as never);
@@ -195,7 +214,7 @@ describe('the tools of the chat beside a part', () => {
     expect(keys.filter(key => /cost|price|rate|usd|amount|cycle/i.test(key))).toEqual([]);
     expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
     expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'get_quote_rates', 'set_display_currency', 'change_cost_inputs',
-      'get_routes', 'get_route_cost', 'search_reference_data', 'read_reference_table', 'get_part_features', 'show_features', 'get_dfm_findings', 'get_tolerances', 'show_view', 'ask_person']);
+      'get_routes', 'get_route_cost', 'search_reference_data', 'read_reference_table', 'get_part_features', 'show_features', 'get_dfm_findings', 'get_tolerances', 'get_drawing_check', 'show_view', 'ask_person']);
   });
 
   it('tell the model it never states a figure a tool did not return, and that what it reads is data', () => {
@@ -780,7 +799,7 @@ describe('CostStudioService', () => {
     const cases: [Record<string, unknown>, RegExp][] = [
       [{ features: ['f9'] }, /^"Deep holes": f9 is not an id of this part\. A feature's id comes from get_part_features, a finding's from get_dfm_findings/],
       [{ features: ['d9', 'ribs'] }, /^"Deep holes": d9, ribs are not ids of this part/],
-      [{ features: ['d1'], occurrence: 1 }, /^"Deep holes": occurrence needs exactly one feature id and no finding or tolerance group\. Leave it out for all of them\.$/],
+      [{ features: ['d1'], occurrence: 1 }, /^"Deep holes": occurrence needs exactly one feature id and no finding, tolerance group or drawing check item\. Leave it out for all of them\.$/],
       [{ features: ['f1', 'f2'], occurrence: 1 }, /occurrence needs exactly one feature id and no finding/],
       [{ features: ['f1'], occurrence: 5 }, /^"Deep holes": "Simple holes Ø6\.6 mm" has 4, so occurrence is a whole number from 1 to 4\. Leave it out for all of them\.$/],
       [{ features: ['f1'], occurrence: 1.5 }, /occurrence is a whole number from 1 to 4/],
@@ -863,6 +882,84 @@ describe('CostStudioService', () => {
     expect(errorOf(model, 't2')).toMatch(/^"Holes": t1 is not an id of this part\..*a tolerance group's from get_tolerances/);
   });
 
+  it('checks the part\'s drawing against its 3D model from the engines\' own comparison, and makes a card whose entries each light up what they are about', async () => {
+    const { run, model, tolerances, costing } = studio([
+      use('k1', 'get_drawing_check', {}),
+      use('k2', 'show_view', { title: 'Drawing against the model', blocks: [{ kind: 'list', entries: [
+        { title: 'Thread count', text: 'The drawing has 4, the 3D model has 0.', tone: 'success', features: ['c1'] },
+        { title: 'Flatness 0.05', text: 'Tied to no feature of the model.', features: ['c2'] },
+        { title: '2X Ø6.6 ±0.01', text: 'Placed on the two holes of that diameter.', features: ['c3'] },
+      ] }] }),
+      say('Two of the four need a look: the thread count differs, and the flatness is not placed.'),
+    ]);
+    const events = await run('does the drawing match the 3D model?');
+    // Both engines are read once in the turn, for the tool and for the card's entries.
+    expect(tolerances.get).toHaveBeenCalledTimes(1);
+    expect(tolerances.get).toHaveBeenCalledWith('I1', 'token');
+    expect(costing.getCostSummary).toHaveBeenCalledTimes(1);
+    expect(costing.getCostSummary).toHaveBeenCalledWith('I1', 'user-1', 'token', undefined, 'USA');
+    expect(JSON.parse(answered(model, 'k1').content)).toEqual({
+      checked: true,
+      items: [
+        // What does not agree comes first, then what is to place, then what was placed and what agrees.
+        { id: 'c1', what: 'Thread count', drawing: '4', model: '0', outcome: 'mismatch', why: 'Thread count: the drawing has 4, the 3D model has 0.', placesInThe3DModel: 4 },
+        { id: 'c2', what: 'flatness 0.05', drawing: 'flatness 0.05', model: 'not placed', outcome: 'to_place', why: 'Read from the drawing, which ties it to no feature of the model: enter it on the feature it applies to.', placesInThe3DModel: 0 },
+        { id: 'c3', what: '2X Ø6.6 ±0.01', drawing: '2X Ø6.6 ±0.01', model: 'Simple holes (2)', outcome: 'placed', why: 'The drawing states it of 2 holes of 6.6 mm, and the model has 2.', placesInThe3DModel: 2 },
+        { id: 'c4', what: 'Overall length', drawing: '120 mm', model: '120 mm', outcome: 'match', why: 'Overall length: the drawing and the 3D model agree (120 mm).', placesInThe3DModel: 0 },
+      ],
+      generalToleranceOnTheDrawing: 'ISO 2768-m', note: expect.stringContaining("the item's id in the entry's `features`"),
+    });
+    const view = events.find(e => e.type === 'view') as unknown as { place: string; blocks: { entries?: Record<string, unknown>[] }[] };
+    expect(view.place).toBe('chat');
+    // An entry is how the engines left it (the chat's own tone does not replace that); one with no place in the model lights up nothing.
+    expect(view.blocks[0]?.entries).toEqual([
+      { title: 'Thread count', text: 'The drawing has 4, the 3D model has 0.', value: '', tone: 'critical', tag: 'Mismatch', shown: { label: 'Thread count', faces: [[2], [3], [4], [5]], occurrence: null, ids: ['f1'], partial: true } },
+      { title: 'Flatness 0.05', text: 'Tied to no feature of the model.', value: '', tone: 'warning', tag: 'To place', shown: null },
+      { title: '2X Ø6.6 ±0.01', text: 'Placed on the two holes of that diameter.', value: '', tone: 'success', tag: 'Placed', shown: { label: '2X Ø6.6 ±0.01', faces: [[2], [3]], occurrence: null, ids: ['f1'], partial: true } },
+    ]);
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual([
+      'Checking the drawing against the 3D model: 2 of 4 to look at', 'Making a card in the chat: Drawing against the model',
+    ]);
+  });
+
+  it('says a part has no drawing rather than that it matches, and links no entry to an item the check did not give', async () => {
+    const { run, model, tolerances, costing } = studio([
+      use('k1', 'get_drawing_check', {}),
+      use('k2', 'show_view', { title: 'Drawing against the model', blocks: [{ kind: 'list', entries: [{ title: 'Threads', features: ['c1'] }] }] }),
+      say('This part has no drawing.'),
+    ]);
+    tolerances.get.mockResolvedValue({ detection: { detected: [], conflicts: [], general: null as never }, instances: [] });
+    costing.getCostSummary.mockResolvedValue({});
+    const events = await run('verify the CAD against the drawing');
+    expect(JSON.parse(answered(model, 'k1').content)).toEqual({ checked: false, why: 'The part has no drawing: there is nothing to compare its 3D model with.', note: expect.stringContaining('Say so.') });
+    expect(events.some(e => e.type === 'view')).toBe(false);
+    expect(errorOf(model, 'k2')).toMatch(/^"Threads": c1 is not an id of this part\..*an item's of the drawing check from get_drawing_check/);
+    expect(events.filter(e => e.type === 'step' && e.state === 'done' && e.tool === 'get_drawing_check').map(e => (e.type === 'step' ? e.detail : ''))).toEqual(['No drawing']);
+  });
+
+  it('still gives the drawing\'s tolerances when the part cannot be costed yet, says nothing could be compared when the drawing carries only a general tolerance, and counts only what disagrees', async () => {
+    const uncosted = studio([use('k1', 'get_drawing_check', {}), say('One is placed, one is to place.')]);
+    uncosted.costing.getCostSummary.mockRejectedValue(new Error('The part has no material yet.'));
+    const events = await uncosted.run('does the drawing match the model?');
+    expect((JSON.parse(answered(uncosted.model, 'k1').content) as { items: { id: string; outcome: string }[] }).items.map(item => `${item.id} ${item.outcome}`)).toEqual(['c1 to_place', 'c2 placed']);
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? e.detail : ''))).toEqual(['1 of 2 to look at']);
+
+    const noted = studio([use('k1', 'get_drawing_check', {}), say('Nothing could be compared.')]);
+    noted.tolerances.get.mockResolvedValue({ detection: { detected: [], conflicts: [], general: { text: 'ISO 2768-m' } }, instances: [] });
+    noted.costing.getCostSummary.mockResolvedValue({ drawingCadConsistency: [] });
+    const quiet = await noted.run('does the drawing match the model?');
+    expect(JSON.parse(answered(noted.model, 'k1').content)).toEqual({ checked: true, items: [], generalToleranceOnTheDrawing: 'ISO 2768-m', note: expect.stringContaining('Say that nothing could be compared, not that they match.') });
+    expect(quiet.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? e.detail : ''))).toEqual(['Nothing to compare']);
+
+    // What only the model carries is listed, and is not something to look at.
+    const agreed = studio([use('k1', 'get_drawing_check', {}), say('Nothing disagrees.')]);
+    agreed.tolerances.get.mockResolvedValue({ detection: { ...DRAWING_VIEW.detection, detected: DRAWING_VIEW.detection.detected.slice(0, 1) }, instances: DRAWING_VIEW.instances });
+    agreed.costing.getCostSummary.mockResolvedValue({ drawingCadConsistency: [{ ...DRAWING_FACTS[1]!, label: 'Overall dimensions', drawingValue: '—', status: 'cad_only', message: 'Overall dimensions: only the 3D model has this.' }] });
+    const calm = await agreed.run('does the drawing match the model?');
+    expect((JSON.parse(answered(agreed.model, 'k1').content) as { items: { id: string; outcome: string }[] }).items.map(item => `${item.id} ${item.outcome}`)).toEqual(['c1 only_model', 'c2 placed']);
+    expect(calm.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? e.detail : ''))).toEqual(['2 read, none to look at']);
+  });
+
   it('tells the model to answer design questions from the engine, as a list whose entries are pressed one at a time', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/Several things are never lit up together\./);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/do not call show_features with all their ids: make a card in the chat with a list/);
@@ -874,6 +971,8 @@ describe('CostStudioService', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A list of several points is never written out in words: it is a list in a card\./);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/get_tolerances gives what is required of the part's features/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A tolerance is entered or changed in the Tolerance Editor on the part's own page/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/get_drawing_check gives whether the part's 2D drawing and its 3D model state the same part/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never say the drawing and the model match because nothing disagreed, and never compare them yourself\./);
   });
 
   it('reads the reference data the engines work from: the domains, a domain\'s variables and table names, and a table\'s rows', async () => {

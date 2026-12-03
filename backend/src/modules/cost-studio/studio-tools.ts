@@ -20,6 +20,7 @@ import { QueryRawMaterialsDto } from '../raw-materials/dto/raw-materials.dto';
 import type { CostChangeResult, CostChangeService } from './cost-change.service';
 import type { DfmIssue, PartDfm } from './part-dfm';
 import type { PartDfmService } from './part-dfm.service';
+import { partDrawingCheck, type DrawingCheckOutcome, type PartDrawingCheck } from './part-drawing-check';
 import { partTolerances, type PartTolerances, type ToleranceVerdict } from './part-tolerances';
 import type { DatabaseService } from '../../common/database/database.service';
 import type { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
@@ -50,8 +51,9 @@ function machineCycle(row: CostRow): number | null {
  * a question for the person. show_view composes a view (studio-view.ts), a card in the conversation or what the panel beside the chat
  * shows: it changes nothing, every figure in it is the engines' or one a tool returned in the turn, and each entry of a list in it is
  * given the faces of exactly what it is about, so the person lights up one entry at a time. get_dfm_findings reads the part's
- * design-for-manufacturing findings from the engine of its process (part-dfm.service.ts), and get_tolerances what is required of
- * its features and what its process makes of that (part-tolerances.ts).
+ * design-for-manufacturing findings from the engine of its process (part-dfm.service.ts), get_tolerances what is required of
+ * its features and what its process makes of that (part-tolerances.ts), and get_drawing_check whether the part's drawing and its 3D
+ * model state the same part (part-drawing-check.ts).
  *
  * Money is written in the currency the part's scenario shows its cost in (the stored cost table's `display`), the way the panel beside
  * the chat writes it: the model quotes what the person sees and converts nothing.
@@ -170,6 +172,12 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
       "What is required of the part's features and what follows from it: the features grouped by kind, each group with an id (t1, t2, ...), what is required of it and where that was read (the drawing, the CAD model, a value a person entered), the operation or process it is judged against, whether that holds it (held), adds operations to the cost (operation) or leaves it for review (review), and the tolerance engine's reason; then what a finer tolerance does to this part's cost, and how many features have nothing required. Use it when asked about tolerances, surface finish, GD&T, what a tolerance costs, or why. A group's id goes in the `features` of a list entry in show_view: pressing that entry lights up that group's features alone.",
     input_schema: object({}),
   },
+  {
+    name: 'get_drawing_check',
+    description:
+      "Whether the part's 2D drawing and its 3D model state the same part, from the engines' own comparison: each item with an id (c1, c2, ...), what the drawing states, what the model has, and how they stand (mismatch, to_place, only_drawing, only_model, placed or match), with the engine's reason and how many places it has in the 3D model. It holds the facts both files carry (threads, overall size, sheet thickness, bends) and every tolerance the drawing states, with the features it was placed on or why it was not placed. Call it when the person asks whether the drawing and the model match, what of the drawing is missing from the model, or to verify the CAD against the drawing. It changes nothing and compares nothing itself.",
+    input_schema: object({}),
+  },
   SHOW_VIEW_TOOL,
   {
     name: 'ask_person',
@@ -187,7 +195,7 @@ export interface StudioToolServices {
   /** The part's design-for-manufacturing findings, from the engine of its process. */
   dfm: Pick<PartDfmService, 'forPart'>;
   /** What is required of the part's features, and what its process makes of it. */
-  tolerances: Pick<FeatureToleranceService, 'getMachiningNeed'>;
+  tolerances: Pick<FeatureToleranceService, 'getMachiningNeed' | 'get'>;
 }
 export interface StudioToolCaller { userId: string; organizationId: string; accessToken: string }
 
@@ -230,7 +238,7 @@ export const TOOL_TITLES: Record<string, string> = {
   get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', get_routes: "Reading the part's routes",
   get_quote_rates: 'Looking up the quote rates', set_display_currency: 'Changing the currency', search_vendors: 'Looking up Vendors',
   get_route_cost: 'Costing the route', search_reference_data: 'Looking up the reference data', read_reference_table: 'Reading a reference table',
-  get_dfm_findings: 'Checking the design for manufacturing', get_tolerances: 'Reading the tolerances', [SHOW_VIEW]: 'Composing the view',
+  get_dfm_findings: 'Checking the design for manufacturing', get_tolerances: 'Reading the tolerances', get_drawing_check: 'Checking the drawing against the 3D model', [SHOW_VIEW]: 'Composing the view',
 };
 
 /** A finding's severity as a card's entry shows it. */
@@ -241,8 +249,13 @@ const SEVERITY_TONE: Record<DfmIssue['severity'], { tone: EntryTone; tag: string
 const VERDICT_TONE: Record<ToleranceVerdict, { tone: EntryTone; tag: string }> = {
   held: { tone: 'success', tag: 'Held' }, operation: { tone: 'warning', tag: 'Adds an operation' }, review: { tone: 'warning', tag: 'Review' },
 };
-/** An id of something the engines found of the part, which an entry may be linked to: a finding (d1) or a tolerance group (t1). */
-const LINKED_ID = /^[dt]\d{1,3}$/;
+/** How the drawing and the model stand on one thing, as a card's entry shows it. */
+const OUTCOME_TONE: Record<DrawingCheckOutcome, { tone: EntryTone; tag: string }> = {
+  mismatch: { tone: 'critical', tag: 'Mismatch' }, to_place: { tone: 'warning', tag: 'To place' }, only_drawing: { tone: 'warning', tag: 'Only on the drawing' },
+  only_model: { tone: 'info', tag: 'Only in the model' }, placed: { tone: 'success', tag: 'Placed' }, match: { tone: 'success', tag: 'Match' },
+};
+/** An id of something the engines found of the part, which an entry may be linked to: a finding (d1), a tolerance group (t1) or an item of the drawing check (c1). */
+const LINKED_ID = /^[cdt]\d{1,3}$/;
 /** What an entry is linked to: its places in the 3D model, and the tone and badge the engines give it. */
 interface Linked { places: number[][]; badge: { tone: EntryTone; tag: string } }
 
@@ -255,6 +268,8 @@ export class StudioToolRunner {
   private changes = 0;
   /** The part's design-for-manufacturing findings, read once in the turn: a card's entries name them by the ids this reading gave. */
   private dfmRead: Promise<PartDfm> | null = null;
+  /** The comparison of the part's drawing with its 3D model, read once in the turn, for the same reason. */
+  private drawingCheckRead: Promise<PartDrawingCheck & { hasDrawing: boolean }> | null = null;
   /** The part's tolerances, read once in the turn, for the same reason. */
   private tolerancesRead: Promise<PartTolerances> | null = null;
 
@@ -350,6 +365,7 @@ export class StudioToolRunner {
     if (name === 'show_features') return this.show(input, title);
     if (name === 'get_dfm_findings') return this.dfmFindings(title);
     if (name === 'get_tolerances') return this.tolerancesOfPart(title);
+    if (name === 'get_drawing_check') return this.drawingCheckOfPart(title);
     if (name === 'get_routes') return this.routes(title);
     if (name === 'get_route_cost') return this.routeCost(input, title);
     if (name === 'search_reference_data') return this.referenceData(input, title);
@@ -577,12 +593,12 @@ export class StudioToolRunner {
       const found = own.map(id => features.find(feature => feature.id === id));
       const unknown = [...links.filter(id => !linked.has(id)), ...own.filter((_, index) => !found[index])];
       if (unknown.length > 0) {
-        return { error: `"${entry.title}": ${unknown.join(', ')} ${unknown.length === 1 ? 'is not an id' : 'are not ids'} of this part. A feature's id comes from get_part_features, a finding's from get_dfm_findings, a tolerance group's from get_tolerances: read them in this turn and use their ids.` };
+        return { error: `"${entry.title}": ${unknown.join(', ')} ${unknown.length === 1 ? 'is not an id' : 'are not ids'} of this part. A feature's id comes from get_part_features, a finding's from get_dfm_findings, a tolerance group's from get_tolerances, an item's of the drawing check from get_drawing_check: read them in this turn and use their ids.` };
       }
       const parts = found.filter((feature): feature is PartFeature => feature !== undefined), known = links.flatMap(id => linked.get(id) ?? []);
       const one = parts.length === 1 && known.length === 0 ? parts[0] : undefined;
       if (entry.occurrence !== null && (!one || !Number.isInteger(entry.occurrence) || entry.occurrence < 1 || entry.occurrence > one.occurrences.length)) {
-        return { error: `"${entry.title}": ${one ? `"${one.label}" has ${one.occurrences.length}, so occurrence is a whole number from 1 to ${one.occurrences.length}` : 'occurrence needs exactly one feature id and no finding or tolerance group'}. Leave it out for all of them.` };
+        return { error: `"${entry.title}": ${one ? `"${one.label}" has ${one.occurrences.length}, so occurrence is a whole number from 1 to ${one.occurrences.length}` : 'occurrence needs exactly one feature id and no finding, tolerance group or drawing check item'}. Leave it out for all of them.` };
       }
       const single = one && entry.occurrence !== null ? one.occurrences[entry.occurrence - 1] : undefined;
       const faces = single ? [single] : [...parts.flatMap(feature => feature.occurrences), ...known.flatMap(link => link.places)];
@@ -603,7 +619,50 @@ export class StudioToolRunner {
     const found = new Map<string, Linked>();
     if (ids.some(id => id.startsWith('d') && LINKED_ID.test(id))) for (const issue of (await this.dfm()).issues) found.set(issue.id, { places: issue.places, badge: SEVERITY_TONE[issue.severity] });
     if (ids.some(id => id.startsWith('t') && LINKED_ID.test(id))) for (const group of (await this.tolerances()).groups) found.set(group.id, { places: group.places, badge: VERDICT_TONE[group.verdict] });
+    if (ids.some(id => id.startsWith('c') && LINKED_ID.test(id))) for (const item of (await this.drawingCheck()).items) found.set(item.id, { places: item.places, badge: OUTCOME_TONE[item.outcome] });
     return found;
+  }
+
+  /**
+   * The part's drawing against its 3D model, read once in the turn: the facts both carry are the cost summary's own comparison, and the
+   * drawing's tolerances are the tolerance engine's reading of the part. A cost summary that cannot be made (no place, no material yet)
+   * leaves the facts out, and the tolerances are still read.
+   */
+  private drawingCheck(): Promise<PartDrawingCheck & { hasDrawing: boolean }> {
+    this.drawingCheckRead ??= (async () => {
+      const { userId, accessToken } = this.caller;
+      const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as { featureGraph?: unknown; scenarioOverrides?: Row | null; drawingIntelligence?: unknown; file2dPath?: unknown };
+      const location = words(item.scenarioOverrides?.['location']);
+      const [view, facts] = await Promise.all([
+        this.services.tolerances.get(this.bomItemId, accessToken),
+        location === '' ? Promise.resolve([]) : this.services.costing.getCostSummary(this.bomItemId, userId, accessToken, undefined, location).then(summary => summary.drawingCadConsistency ?? [], () => []),
+      ]);
+      const check = partDrawingCheck(facts, view.detection, view.instances, item.featureGraph);
+      const fromDrawing = view.detection.detected.some(d => d.origin === 'drawing') || view.detection.general !== null;
+      return { ...check, hasDrawing: fromDrawing || facts.length > 0 || item.drawingIntelligence != null || words(item.file2dPath) !== '' };
+    })();
+    return this.drawingCheckRead;
+  }
+
+  /** The comparison as the model reads it: each item with its id, what each file states, how they stand, and the engine's reason. */
+  private async drawingCheckOfPart(title: string): Promise<StudioToolOutcome> {
+    const read = await this.drawingCheck();
+    if (!read.hasDrawing) {
+      return { title, detail: 'No drawing', content: fitToBudget({ checked: false, why: 'The part has no drawing: there is nothing to compare its 3D model with.', note: 'Say so. Do not compare the model with anything else.' }) };
+    }
+    // What only the model carries is something the drawing does not state: listed, not something that disagrees.
+    const open = read.items.filter(item => item.outcome === 'mismatch' || item.outcome === 'to_place' || item.outcome === 'only_drawing').length;
+    return {
+      title, detail: read.items.length === 0 ? 'Nothing to compare' : open === 0 ? `${read.items.length} read, none to look at` : `${open} of ${read.items.length} to look at`,
+      content: fitToBudget({
+        checked: true,
+        items: read.items.map(item => ({ id: item.id, what: item.what, drawing: item.drawing, model: item.model, outcome: item.outcome, why: item.why, placesInThe3DModel: item.places.length })),
+        ...(read.generalTolerance ? { generalToleranceOnTheDrawing: read.generalTolerance } : {}),
+        note: read.items.length > 0
+          ? "To show them, make a list in show_view with one entry for each item and the item's id in the entry's `features`: the person then presses an entry to light up what it is about. Say first what does not agree (mismatch, to_place, only_drawing). An only_model item is something the drawing does not state: say that, it is not a disagreement. A match or a placed tolerance is the engines' statement, not a judgement of yours: do not add checks of your own."
+          : 'The drawing and the model carry no fact the engines compare (no thread, bend, thickness, overall size or tolerance was read off the drawing). Say that nothing could be compared, not that they match.',
+      }),
+    };
   }
 
   /** The part's tolerances, read once in the turn. */
