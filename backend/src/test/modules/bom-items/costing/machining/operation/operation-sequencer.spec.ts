@@ -902,8 +902,11 @@ describe('the removal rate is data (tblMillingRemovalRate), not a table in the c
 
   it('the rate it is given is the one it uses, and the trace names the table', () => {
     const bulk = buildWith(hole, { matClass: 'mild_steel', machinabilityFactor: 1.0, calculators: specAsCalculators(), removalRateMm3PerMin: 24000, stockAround }).find((o) => o.name === 'Bulk Milling')!;
-    // Roughing Share 0.9 (Otsuka et al. 1997, migration 1158), the rest at 0.4 of the rate: (0.45 + 0.125) min = 34.5 s.
-    expect(bulk.timeSec).toBeCloseTo((12000 * 0.9 / 24000 + 12000 * 0.1 / (24000 * 0.4)) * 60, 6);
+    // The rate reached on average is a fifth of the one given (migration 1206): 24 000 x 0.2 = 4800 mm^3/min. Roughing Share 0.9 (Otsuka
+    // et al. 1997, migration 1158), the rest at 0.4 of the rate: (2.25 + 0.625) min = 172.5 s.
+    expect(bulk.trace!.find((st) => st.fieldName === 'Average Removal Rate')!.value).toBe(4800);
+    expect(bulk.timeSec).toBeCloseTo((12000 * 0.9 / 4800 + 12000 * 0.1 / (4800 * 0.4)) * 60, 6);
+    expect(bulk.timeSec).toBeCloseTo(172.5, 6);
     expect(bulk.trace!.find((st) => st.fieldName === 'Material Removal Rate')!.source).toContain('tblMillingRemovalRate');
   });
 
