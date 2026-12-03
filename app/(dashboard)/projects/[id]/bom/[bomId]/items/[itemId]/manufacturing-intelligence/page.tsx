@@ -107,6 +107,7 @@ import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/
 import { isPlasticGraph } from '@/lib/plastic/recognised-features';
 import { PullDirectionControl } from '@/components/features/manufacturing-intelligence/PullDirectionControl';
 import { QuoteValidationNote } from '@/components/features/manufacturing-intelligence/QuoteValidationNote';
+import { TimeActualsSection } from '@/components/features/manufacturing-intelligence/TimeActualsSection';
 import { useBOMItem, useReanalyzeBOMItem, useDFMScores, useMaterialDensity, useUpdateBOMItem, usePatchScenarioOverrides, useCostSummary, useRouteComparison, useCostOverride, useApplyRoute, useMachineOverride, type BlankSpecDto, type DieToolingDto, type InjectionMoldingBreakdown, type ProcessLineCost, type CostSummaryDto, type RouteResultDto, type ResolvedCostingInputs , type BOMItem, type DriverImpact, usePlasticDfm, useMachiningDfm, useForgingDfm } from '@/lib/api/hooks/useBOMItems';
 import { usePmiRecords, useReviewPmiRecord } from '@/lib/api/hooks/usePmiReview';
 import { usePrefetchProcessDialogData } from '@/lib/api/hooks/usePrefetchProcessDialog';
@@ -4684,6 +4685,12 @@ function CostGuidePanel({
                 />
               </Section>
             )}
+
+            {/* Times measured on the shop floor beside the estimates of the part's applied lines: recorded here, compared here, and
+                summed up over every part the company has measured. Closed until asked for: it changes no cost. */}
+            <Section title="Estimated vs Measured Times" defaultOpen={false}>
+              <TimeActualsSection itemId={item.id} />
+            </Section>
 
             {(cgpCostSummary?.injectionMolding?.cavityLayouts?.length ?? 0) > 0 && (
               <Section title="Mold Cavities">

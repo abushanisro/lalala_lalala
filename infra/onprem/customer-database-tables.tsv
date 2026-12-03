@@ -131,6 +131,7 @@ process_taxonomy_backup_731	empty
 process_taxonomy_backup_736	empty
 process_taxonomy_lookup_tables	tenant
 process_taxonomy_operations	reference
+process_time_actuals	tenant
 processes	reference
 processing_properties	reference
 procured_parts_cost_records	tenant
