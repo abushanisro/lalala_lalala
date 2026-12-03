@@ -131,11 +131,23 @@ type StreamParams = Omit<Anthropic.MessageStreamParams, 'max_tokens' | 'stream'>
 /** What a person is told when a file would have gone to the AI service on a server that does not send files. */
 export const AI_FILES_NOT_SENT = 'This server does not send drawings or pictures to the AI service: its operator has not authorized it.';
 
+/** A content block as far as this check reads it: its kind, and what a tool's result holds. */
+interface AnyBlock { type: string; content?: unknown }
+
+/**
+ * A message's content as plain blocks. Each kind of message (user, assistant, system) types its content as its own list, so the
+ * lists are read here as one list of the little every block has in common: a method called on the union of them is resolved by the
+ * compiler from whichever list it meets first, which is not the same from one build to the next.
+ */
+function blocksOf(content: Anthropic.MessageParam['content']): readonly AnyBlock[] {
+  return typeof content === 'string' ? [] : content;
+}
+
 /** Whether any message carries a file: a picture or a document, at the top of a turn or inside a tool's result. */
 export function carriesFile(messages: readonly Anthropic.MessageParam[]): boolean {
-  const isFile = (block: { type: string }): boolean => block.type === 'image' || block.type === 'document';
-  return messages.some((message) => typeof message.content !== 'string' && message.content.some((block) =>
-    isFile(block) || (block.type === 'tool_result' && Array.isArray(block.content) && block.content.some(isFile))));
+  const isFile = (block: AnyBlock): boolean => block.type === 'image' || block.type === 'document';
+  const inToolResult = (block: AnyBlock): boolean => block.type === 'tool_result' && Array.isArray(block.content) && (block.content as readonly AnyBlock[]).some(isFile);
+  return messages.some((message) => blocksOf(message.content).some((block) => isFile(block) || inToolResult(block)));
 }
 
 /** One row of ai_budget_state(): today's tokens, and the deployment's dollars this month (all of them, and since a moment). */
