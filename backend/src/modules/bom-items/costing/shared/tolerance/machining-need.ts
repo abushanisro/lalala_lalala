@@ -86,6 +86,18 @@ const machiningOperationsFor = (featureType: string): readonly string[] =>
 
 const HOLE_TYPES = new Set(['SimpleHole', 'MultiStepHole']);
 
+/**
+ * The catalog operations that grind an inside diameter. The reference links them to its one capability for cylindrical grinding, outside
+ * and inside (operation_capability_process), so what tells them apart is their name.
+ */
+export const INSIDE_DIAMETER_GRINDING = new Set(['ID Finish Plunge Grinding', 'ID Finish Traverse Grinding', 'Internal Grinder']);
+/**
+ * What the catalog lists for a Ring that cannot finish one. It names a feature type's operations whatever the variant, and the part's
+ * analysis finds a Ring as an outside diameter or a groove only: neither is ground inside, and neither on a surface grinder, which
+ * grinds flats. An outside diameter is ground on a cylindrical grinder.
+ */
+const NOT_FOR_A_RING: ReadonlySet<string> = new Set([...INSIDE_DIAMETER_GRINDING, 'Reciprocating Surface Grinder', 'Rotary Surface Grinder']);
+
 /** The categories a feature's capability is reported in: a hole by its diameter and position, any other feature by its size; a flat face by its flatness too; all by finish. */
 function achievedCategories(featureType: string): GtolCategory[] {
   if (HOLE_TYPES.has(featureType)) return ['diamTolerance', 'positionTolerance', 'roughness'];
@@ -153,6 +165,10 @@ export function evaluateMachiningNeed(input: {
       if (unmet.length > 0) {
         for (const operation of machiningOperationsFor(instance.featureType)) {
           if (operation === forming?.operation) continue;
+          if (instance.featureType === 'Ring' && NOT_FOR_A_RING.has(operation)) {
+            rejected.push({ operation, reason: `${operation} does not grind an outside diameter or a groove` });
+            continue;
+          }
           const cap = linkOf.get(operation);
           // The operation that already makes the feature is not a finishing step for it.
           if (input.primaryProcessOf && cap && cap === after) continue;

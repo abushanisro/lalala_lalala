@@ -392,3 +392,75 @@ describe("a machined part under the company's rule (migration 1195): the mill ho
     expect(held.worst).toBeGreaterThan(held.best);
   });
 });
+
+describe('a turned diameter is judged by Turning, the link migration 1199 adds for Rough Turning', () => {
+  const TURNING_LINK = { Operation: 'Rough Turning', 'Capability Process': 'Turning', Basis: 'process family (migration 1199)' };
+  const withoutLink = links.filter((l) => l.operation !== 'Rough Turning');
+  const withLink = [...withoutLink, ...resolveOperationLinks([TURNING_LINK])];
+  // The capabilities as the application reads them: the reference under the company's rule (migrations 1195 and 1198).
+  const sql = (file: string) => readFileSync(join(__dirname, '../../../../../../migrations', file), 'utf8').replace(/''/g, "'");
+  const first = sql('1195_company_tolerance_capability.sql'), second = sql('1198_company_tolerance_rule_machine_operations.sql');
+  const ruled = resolveCapabilityTable(csv('machining/lookup/tblGtolProcessCapabilities.csv'), resolveCompanyCapability([
+    ...(JSON.parse(first.slice(first.indexOf('{"table_name"'), first.indexOf("}'::jsonb") + 1)) as { rows: Array<Record<string, unknown>> }).rows,
+    ...(JSON.parse(second.slice(second.indexOf("jsonb_array_elements('[") + "jsonb_array_elements('".length, second.indexOf("]'::jsonb") + 1)) as Array<Record<string, unknown>>),
+  ]));
+
+  // A turned part: one diameter of 20 mm, 30 mm long.
+  const instances = featureInstances({ features: [
+    { id: 'od', feature_type: 'Ring', variant: 'outer_diameter', diameter_mm: 20, occurrences: [{ face_ids: [0], source_face_stable_ids: ['a'], depth_mm: 30, extent_mm: 30 }] },
+  ] });
+  const judge = (value: number, linkRows = withLink) => {
+    const capabilityOf = new Map(linkRows.map((l) => [l.operation, l.capabilityProcess]));
+    return evaluateMachiningNeed({
+      primaryProcess: 'Machining',
+      features: resolveFeatureRequirements({
+        instances, policy: { mode: 'assume_achieved' }, callouts: [], manual: [{ featureKey: instances[0]!.key!, category: 'diamTolerance', value }],
+      }).instances,
+      capability: ruled, iso, links: linkRows,
+      primaryProcessOf: ({ instance }) => capabilityOf.get(resolveCanonicalOperation(instance.featureType, instance.variant, 'turning')?.split(' // ')[0] ?? '') ?? null,
+    }).features[0]!;
+  };
+
+  it('the row is the one the migration writes, and the operation is the one a turned diameter is made by', () => {
+    expect(sql('1199_rough_turning_tolerance_capability.sql')).toContain(JSON.stringify(TURNING_LINK));
+    expect(resolveCanonicalOperation('Ring', 'outer_diameter', 'turning')?.split(' // ')[0]).toBe('Rough Turning');
+  });
+
+  it('without the link a tolerance on a turned diameter was not judged at all', () => {
+    const od = judge(0.01, withoutLink);
+    expect(od).toMatchObject({ verdict: 'undecided', candidates: [] });
+    expect(od.reasons.join(' ')).toMatch(/no operation with a capability on file makes a Ring \(outer_diameter\): its tolerances are not judged/);
+  });
+
+  it('the lathe holds it down to 0.005 mm, by the company\'s rule, with no other operation', () => {
+    for (const value of [0.02, 0.01, 0.005]) {
+      const od = judge(value);
+      expect(od).toMatchObject({ verdict: 'as_primary', primaryProcess: 'Turning', candidates: [] });
+      expect(od.reasons.join(' ')).toMatch(/is no finer than the 0\.005 mm Turning holds by the company's rule/);
+    }
+  });
+
+  it('finer than 0.005 mm it goes to a cylindrical grinder, and to no grinder that grinds inside or grinds flats', () => {
+    const od = judge(0.004);
+    expect(od).toMatchObject({ verdict: 'needs_machining', primaryProcess: 'Turning', shortCategories: ['diamTolerance'] });
+    expect(od.candidates.map((c) => [c.operation, c.capabilityProcess])).toEqual([['Cylindrical Grinder', 'Cylindrical Grinding']]);
+    // The catalog lists these for a Ring whatever its variant: none of them grinds an outside diameter.
+    for (const operation of ['Internal Grinder', 'Reciprocating Surface Grinder', 'Rotary Surface Grinder']) {
+      expect(od.rejected.find((r) => r.operation === operation)?.reason).toBe(`${operation} does not grind an outside diameter or a groove`);
+    }
+    // The other operations of the lathe are held to the same 0.005 mm, and are not offered.
+    expect(od.rejected.find((r) => r.operation === 'Plunging')!.reason).toMatch(/is finer than the 0\.005 mm Plunging holds by the company's rule/);
+  });
+
+  it('a bore is still offered the grinders that grind inside', () => {
+    const hole = featureInstances({ features: [{ id: 'h', feature_type: 'SimpleHole', variant: 'through', occurrences: [{ face_ids: [1], source_face_stable_ids: ['b'], diameter_mm: 16, depth_mm: 20 }] }] });
+    const capabilityOf = new Map(withLink.map((l) => [l.operation, l.capabilityProcess]));
+    const judged = evaluateMachiningNeed({
+      primaryProcess: 'Machining',
+      features: resolveFeatureRequirements({ instances: hole, policy: { mode: 'assume_achieved' }, callouts: [], manual: [{ featureKey: hole[0]!.key!, category: 'diamTolerance', value: 0.004 }] }).instances,
+      capability: ruled, iso, links: withLink,
+      primaryProcessOf: ({ instance }) => capabilityOf.get(resolveCanonicalOperation(instance.featureType, instance.variant, 'turning')?.split(' // ')[0] ?? '') ?? null,
+    }).features[0]!;
+    expect(judged.candidates.map((c) => c.operation).sort()).toEqual(['ID Finish Plunge Grinding', 'ID Finish Traverse Grinding']);
+  });
+});
