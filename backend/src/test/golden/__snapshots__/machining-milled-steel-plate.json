@@ -8,12 +8,12 @@
     {
       "process": "3 Axis Mill",
       "setupCost": 0.14400000000000002,
-      "runCost": 23,
-      "totalCost": 23.144,
-      "machineCostPerPart": 23,
+      "runCost": 18.400000000000002,
+      "totalCost": 18.544,
+      "machineCostPerPart": 18.400000000000002,
       "laborCostPerPart": 0,
       "operators": null,
-      "cycleTimeMin": 28.75,
+      "cycleTimeMin": 23,
       "hourlyRate": 48,
       "rateSource": "mhr_database",
       "machineClass": "3_axis_mill",
@@ -111,9 +111,9 @@
               },
               {
                 "field": "Average Rate Share",
-                "value": 0.2,
+                "value": 0.25,
                 "unit": null,
-                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate. That rate is the rate of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
               }
             ]
           },
@@ -146,9 +146,9 @@
               },
               {
                 "field": "Average Rate Share",
-                "value": 0.2,
+                "value": 0.25,
                 "unit": null,
-                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate. That rate is the rate of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
               }
             ]
           },
@@ -159,9 +159,9 @@
           "fieldName": "Bulk Milling · Average Rate Share",
           "displayLabel": "Bulk Milling · Average Rate Share",
           "kind": "input",
-          "value": 0.2,
+          "value": 0.25,
           "unit": null,
-          "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate. That rate is the rate of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them.",
+          "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them.",
           "ref": {
             "kind": "calculatorField",
             "calculator": "Machining - Bulk Milling",
@@ -181,9 +181,9 @@
               },
               {
                 "field": "Average Rate Share",
-                "value": 0.2,
+                "value": 0.25,
                 "unit": null,
-                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate. That rate is the rate of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
               }
             ]
           },
@@ -194,7 +194,7 @@
           "fieldName": "Bulk Milling · Average Removal Rate",
           "displayLabel": "Bulk Milling · Average Removal Rate (mm^3/min)",
           "kind": "calculated",
-          "value": 2400,
+          "value": 3000,
           "unit": "mm^3/min",
           "formula": "{Material Removal Rate} * {Average Rate Share}",
           "stepType": "physics",
@@ -205,7 +205,7 @@
           "fieldName": "Bulk Milling · Cycle Time",
           "displayLabel": "Bulk Milling · Cycle Time (s)",
           "kind": "calculated",
-          "value": 1725,
+          "value": 1380,
           "unit": "s",
           "formula": "({Removed Volume} * {Roughing Share} / {Average Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Average Removal Rate} * {Finishing Rate Factor})) * 60",
           "stepType": "physics",
@@ -216,7 +216,7 @@
           "fieldName": "3 Axis Mill cycle time",
           "displayLabel": "3 Axis Mill cycle time",
           "kind": "calculated",
-          "value": 1725,
+          "value": 1380,
           "unit": "s",
           "formula": "Facing + Bulk Milling + Boring",
           "stepType": "physics"
@@ -1240,14 +1240,14 @@
       "otherCostDetail": "tool wear Rs 0.35 per part"
     }
   ],
-  "totalProcessCost": 25.949323640661937,
-  "totalCost": 30.105123640661937,
+  "totalProcessCost": 21.34932364066194,
+  "totalCost": 25.50512364066194,
   "cycleTimes": {
-    "laserMin": 28.75,
+    "laserMin": 23,
     "pressBrakeMin": 0.18,
     "tappingMin": 0.27,
     "deburrMin": 2.35,
-    "totalMin": 33.39
+    "totalMin": 27.64
   },
   "batchSize": 250,
   "family": "milled",
@@ -1269,8 +1269,8 @@
       {
         "process": "3 Axis Mill",
         "machineClass": "3_axis_mill",
-        "energyKwh": 3.594,
-        "co2Kg": 2.573,
+        "energyKwh": 2.875,
+        "co2Kg": 2.059,
         "energySource": "lookup"
       },
       {
@@ -1302,30 +1302,30 @@
         "energySource": "lookup"
       }
     ],
-    "totalProcessEnergyKwh": 3.88,
-    "totalProcessCo2Kg": 2.778,
-    "totalCo2Kg": 10.334,
-    "co2PerKgPart": 3.132,
+    "totalProcessEnergyKwh": 3.161,
+    "totalProcessCo2Kg": 2.264,
+    "totalCo2Kg": 9.82,
+    "co2PerKgPart": 2.976,
     "co2Contributors": [
       {
         "label": "Material Production",
         "co2Kg": 7.556,
-        "pct": 73.12
+        "pct": 76.95
       },
       {
         "label": "3 Axis Mill",
-        "co2Kg": 2.573,
-        "pct": 24.9
+        "co2Kg": 2.059,
+        "pct": 20.97
       },
       {
         "label": "Drilling",
         "co2Kg": 0.179,
-        "pct": 1.73
+        "pct": 1.82
       },
       {
         "label": "Deburring",
         "co2Kg": 0.021,
-        "pct": 0.2
+        "pct": 0.21
       },
       {
         "label": "Tapping",
@@ -1339,17 +1339,17 @@
       }
     ],
     "recyclabilityPct": 85,
-    "sustainabilityScore": 68,
+    "sustainabilityScore": 72,
     "scoreBreakdown": {
       "materialEfficiency": 26.2,
-      "carbonIntensity": 20.6,
+      "carbonIntensity": 21.1,
       "recyclability": 17,
-      "processEnergy": 4.5
+      "processEnergy": 7.4
     },
     "opportunities": [
       "Improve nesting layout — 13% scrap overhead currently",
-      "Material production is 73% of total CO₂ — consider recycled-content steel",
-      "High process energy (3.88 kWh) — review process sequence for consolidation"
+      "Material production is 77% of total CO₂ — consider recycled-content steel",
+      "High process energy (3.16 kWh) — review process sequence for consolidation"
     ],
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   },
