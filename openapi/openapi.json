@@ -14316,6 +14316,134 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/blank-model": {
+      "delete": {
+        "operationId": "BOMItemsController_removeBlankModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Take the blank's model away from the part, with its comparison and its file",
+        "tags": [
+          "BOM Items"
+        ]
+      },
+      "get": {
+        "operationId": "BOMItemsController_getBlankModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The model of the blank this part is machined from, and its comparison with the part's own model (null fields when the part has none)",
+        "tags": [
+          "BOM Items"
+        ]
+      },
+      "put": {
+        "operationId": "BOMItemsController_putBlankModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Keep a STEP file as the blank this part is machined from and compare it with the part's own model (multipart field `file`)",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/blank-model/cost-comparison": {
+      "get": {
+        "operationId": "BOMItemsController_getBlankCostComparison_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batchSize",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "productionLifeYears",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The same part machined from its near-net blank and from stock, side by side: the piece each starts from, the metal bought and removed, machining time, setups and cost",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/cad-analyses": {
       "post": {
         "operationId": "BOMItemsController_analyzeBOMItemCAD_v1",

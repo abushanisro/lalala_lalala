@@ -1,9 +1,12 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { buildHydroformingCostSummary } from './costing/hydroforming/hydroforming-cost-summary';
 import { HydroformingCostService } from './costing/hydroforming/hydroforming-cost.service';
 import { HYDROFORMING_KEYS, HYDROFORMING_ROUTES, type HydroformingRouteKey } from './costing/hydroforming/hydroforming-route';
 import { hydroformingRouteFor, hydroformingRouteId } from './costing/hydroforming/hydroforming-route-comparison';
 import { measuredWalls } from './costing/machining/dfm/machining-dfm';
 import { toolPriceRegion } from './costing/machining/tooling/tool-price';
+import { blankCostComparisonOf, nearNetBlankOf, nearNetBlankResult, withNearNetBlank, type BlankCostComparison, type NearNetBlank } from './costing/near-net/near-net-blank';
 import { buildRollFormingCostSummary } from './costing/roll-forming/roll-forming-cost-summary';
 import { RollFormingCostService, type RollFormingCostResult } from './costing/roll-forming/roll-forming-cost.service';
 import { ROLL_FORMING_ROUTES, type RollFormingRouteKey } from './costing/roll-forming/roll-forming-route';
@@ -2579,8 +2582,9 @@ export class BomItemCostingService {
 
     const mhrRates = await this.rates.resolveMHRRates(accessToken, location, physics, rates);
 
-    // Audit trail — non-blocking; costing must never wait on or fail with it
-    void this.writeSelectionSnapshots(id, accessToken, mhrRates, location);
+    // Audit trail — non-blocking; costing must never wait on or fail with it. A quote made only for comparison (the part as if it
+    // had no blank) is not the part's quote: it leaves no trail.
+    if (!this.quotedFromStock.getStore()) void this.writeSelectionSnapshots(id, accessToken, mhrRates, location);
 
     if (isMachiningFamily(family)) {
 
@@ -9886,6 +9890,28 @@ export class BomItemCostingService {
     millOps: OperationLine[];
   }> {
     const { choice, missing } = await this.stockMachiningChoice(item, fg, family, ctx.location);
+    // A part that arrives as a near-net blank (a forging or casting with its own model) is machined from that blank, not from stock:
+    // the piece is the blank, the faces it already made are left alone, and nothing is sawn (costing/near-net).
+    const nearNet = await this.nearNetBlankOfItem((item as { id: string }).id, ctx.accessToken);
+    if (nearNet.blank) {
+      const blank = nearNet.blank;
+      // A forging's own price per kg is not on file: its metal is priced at the stock form this part would otherwise be cut from.
+      const stockForm = choice?.selection.saw.chosen?.form ?? null;
+      const priceForm = stockForm ? stockPriceFormOf(stockForm) : null;
+      const perKg = priceForm ? ctx.material.pricesPerKg[priceForm] : undefined;
+      const priceBasis = perKg != null && priceForm
+        ? `The blank's metal is priced by its weight at the ${priceForm.replace(/_/g, ' ')} price of the material: a forging's own price is not on file, and its forging cost is not in this quote.`
+        : "The blank's metal is not priced: the material has no stock price on file. Its forging cost is not in this quote either.";
+      // The piece every machine starts from; a lathe is told the stock over each of the part's turned diameters.
+      const blankResult = nearNetBlankResult(blank, turnedRings((fg as { machining_features?: { features?: unknown } } | null)?.machining_features?.features));
+      return {
+        plan: { sawCosted: false, choice: null, priced: null, scrapCostPercent: null, missing: [], warnings: [] },
+        asSuppliedFaceIds: blank.asSuppliedFaceIds,
+        input: () => ({ blankResult, stockCutOff: 'saw', ...(perKg != null ? { materialCostPerKg: perKg } : {}) }),
+        apply: (cost) => withNearNetBlank(cost, blank, priceBasis),
+        millOps: [],
+      };
+    }
     const zeroCtx = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
     const name = ctx.material.name ?? ctx.material.grade ?? 'the material';
     // Sawing the stock to pieces is costed for a Stock Machining part only: the one switch between its quote and any other machined part's.
@@ -9911,7 +9937,7 @@ export class BomItemCostingService {
       : null;
     const plan: StockMachiningPlan = {
       sawCosted, choice, priced: priced?.stock ?? null, scrapCostPercent: priced?.material?.scrapCostPercent ?? null,
-      missing: [...missing, ...(priced?.missing ?? [])], warnings: priced?.warnings ?? [],
+      missing: [...missing, ...(priced?.missing ?? [])], warnings: [...(priced?.warnings ?? []), ...(nearNet.warning ? [nearNet.warning] : [])],
     };
     // The faces left as supplied follow the stock as the model chose it (its own allowance), whatever cuts the part out of it.
     const sawn = choice?.selection.saw.chosen;
@@ -9923,6 +9949,46 @@ export class BomItemCostingService {
       apply: (cost, cutOff) => withStockMachining(cost, plan, cutOff),
       millOps: plan.priced?.saw.roughing?.millOps ?? [],
     };
+  }
+
+  /** Set for the length of one quote that is to ignore the part's blank: the "from stock" side of blankCostComparison. */
+  private readonly quotedFromStock = new AsyncLocalStorage<boolean>();
+
+  /**
+   * The same part machined from its near-net blank and machined from stock, side by side: what each starts from, the metal bought and
+   * removed, the machining time, the setups and the cost. Both are the part's own cost summary, made by the one costing; the only
+   * difference between them is the piece the machine starts from. `fromBlank` is null when the part has no usable blank.
+   */
+  async blankCostComparison(
+    id: string, userId: string, accessToken: string, requestedBatchSize: number | undefined, requestedLocation: string, requestedProductionLifeYears?: number,
+  ): Promise<BlankCostComparison> {
+    const quote = () => this.getCostSummary(id, userId, accessToken, requestedBatchSize, requestedLocation, requestedProductionLifeYears);
+    // A part with no usable blank is quoted once: its quote is the from-stock side.
+    if (!(await this.nearNetBlankOfItem(id, accessToken)).blank) {
+      const only = await quote();
+      return blankCostComparisonOf(only, only);
+    }
+    const [withBlank, fromStock] = await Promise.all([quote(), this.quotedFromStock.run(true, quote)]);
+    return blankCostComparisonOf(withBlank, fromStock);
+  }
+
+  /**
+   * The near-net blank a part is machined from (services/blank-model.service.ts keeps it with the part), when its comparison with the
+   * part is usable. The comparison is read apart from the part's own record: it lists every face, and is not sent with every part.
+   * A blank that cannot be read is said on the quote, which is then made from stock: it is never taken for "no blank" in silence.
+   */
+  private async nearNetBlankOfItem(id: string, accessToken: string): Promise<{ blank: NearNetBlank | null; warning: string | null }> {
+    // The same part quoted as if it had no blank, for the comparison with machining from stock (blankCostComparison).
+    if (this.quotedFromStock.getStore()) return { blank: null, warning: null };
+    const { data, error } = await this.databaseService.getClient(accessToken).from('bom_items')
+      .select('blank_model_name, blank_comparison').eq('id', id).maybeSingle();
+    if (error) return { blank: null, warning: `The part's blank model could not be read (${error.message}): this quote is made from stock.` };
+    const row: { blank_model_name: string | null; blank_comparison: NearNetBlank['comparison'] | null } | null = data;
+    if (!row?.blank_comparison) return { blank: null, warning: null };
+    const blank = nearNetBlankOf({ blankComparison: row.blank_comparison, blankModelName: row.blank_model_name });
+    return blank
+      ? { blank, warning: null }
+      : { blank: null, warning: `The part's blank model (${row.blank_model_name ?? 'no name'}) is not in one coordinate frame with the part's own model, or could not be compared: this quote is made from stock.` };
   }
 
   /**

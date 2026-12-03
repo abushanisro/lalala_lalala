@@ -1062,13 +1062,30 @@ class ApiClient {
    * Upload files using FormData
    * This bypasses the JSON serialization and handles multipart/form-data
    */
-  async uploadFiles<T>(
+  uploadFiles<T>(
+    endpoint: string,
+    formData: FormData,
+    options: { timeout?: number; signal?: AbortSignal; priority?: RequestOptions['priority']; headers?: Record<string, string> } = {},
+  ): Promise<T> {
+    return this.sendFiles<T>('POST', endpoint, formData, options);
+  }
+
+  /** The same upload sent with PUT: for a route that sets or replaces the one file a resource keeps (a part's blank model). */
+  putFiles<T>(
+    endpoint: string,
+    formData: FormData,
+    options: { timeout?: number; signal?: AbortSignal; priority?: RequestOptions['priority']; headers?: Record<string, string> } = {},
+  ): Promise<T> {
+    return this.sendFiles<T>('PUT', endpoint, formData, options);
+  }
+
+  private async sendFiles<T>(
+    method: 'POST' | 'PUT',
     endpoint: string,
     formData: FormData,
     options: { timeout?: number; signal?: AbortSignal; priority?: RequestOptions['priority']; headers?: Record<string, string> } = {},
   ): Promise<T> {
     const { timeout: customTimeout, signal: customSignal, priority = 'normal' } = options;
-    const method = 'POST';
     const timeout = this.getTimeout(endpoint, method, customTimeout);
     const url = `${this.baseUrl}${endpoint}`;
 
@@ -1091,7 +1108,7 @@ class ApiClient {
     const executeUpload = async (attemptNumber = 1): Promise<T> => {
       try {
         const response = await fetch(url, {
-          method: 'POST',
+          method,
           headers,
           body: formData,
           signal: abortController.signal,
@@ -1099,7 +1116,7 @@ class ApiClient {
 
         clearTimeout(timeoutId);
 
-        logger.debug(`POST ${endpoint} (FormData)`, {
+        logger.debug(`${method} ${endpoint} (FormData)`, {
           status: response.status,
           attempt: attemptNumber,
           timeout: `${timeout}ms`,
