@@ -16,6 +16,14 @@
 --    Published figures agree with the order of it: precision CNC milling and turning about +/-0.005 mm, grinding +/-0.002 to 0.005 mm.
 --    The value is the owner's and is changed by a new migration, never in code.
 --
+--    The ultra-precision grinding tier is in the same table (the owner's decision of 2026-12-03: "add +/-0.002 mm as an ultra-precision
+--    capability tier, conditional on validated machine/process capability; do not assume every grinder can achieve it"). The reference
+--    grades surface grinding IT5 (+/-0.0055 mm at 32 mm), so a tolerance finer than the mill's 0.005 mm often found no process at all.
+--    A tier row names where the shop's grinding is validated to it ("Validated In", a list of scenario locations) and applies there
+--    only, on top of the reference and never in place of it. The lists are staged EMPTY: no grinder is assumed to hold 0.002 mm. Where
+--    the tier is not validated the reference stands, and a requirement the tier would hold says so, for review. A location is added by
+--    a new migration when its grinding has been validated. The figure is the published one for precision grinding (+/-0.002 mm).
+--
 -- 2. Three milling operations get their tolerance capability. operation_capability_process (migration 882; 1120 added Obround Slot
 --    Milling) has no row for the operations a slot, a groove and a cutout are milled by (canonical-operation.ts: Slot Milling, Groove
 --    Milling, Perimeter Milling), so a tolerance on one of them was not judged at all ("no operation with a capability on file").
@@ -26,19 +34,22 @@
 -- Idempotent: the table is inserted once and never overwritten; a link is added only while the staged table has no row for the
 -- operation. A database where migration 882 staged no link table is left as it is, with a notice. Listed in REFERENCE_DATA.json's
 -- exceptions.
--- Verify: SELECT raw->'rows' FROM machining_reference_data WHERE key = 'company_tolerance_capability';  -- five processes, 0.005 each.
+-- Verify: SELECT raw->'rows' FROM machining_reference_data WHERE key = 'company_tolerance_capability';  -- five rule rows at 0.005, two
+--         tier rows at 0.002 with "Validated In": [].
 -- ============================================================================
 
 INSERT INTO machining_reference_data (category, source_region, source_version, key, value, notes, raw)
 VALUES (
-  'lookup_table', 'USA', '2026-03', 'company_tolerance_capability', '5',
-  'The company''s own rule (project owner, 2026-12-03): the finest tolerance in mm the operations of a machining centre and a lathe hold; finer goes to grinding',
-  '{"table_name": "company_tolerance_capability", "columns": ["Process", "Held From (mm)", "Basis"], "rows": [
+  'lookup_table', 'USA', '2026-03', 'company_tolerance_capability', '7',
+  'The company''s own rule (project owner, 2026-12-03): the finest tolerance in mm the operations of a machining centre and a lathe hold; finer goes to grinding. And the ultra-precision grinding tier, which applies only where it is validated',
+  '{"table_name": "company_tolerance_capability", "columns": ["Process", "Held From (mm)", "Validated In", "Basis"], "rows": [
     {"Process": "Milling",      "Held From (mm)": 0.005, "Basis": "project owner''s rule 2026-12-03: 10 to 5 micron on a VMC (3, 4 and 5 axis mills)"},
     {"Process": "Milling Fine", "Held From (mm)": 0.005, "Basis": "project owner''s rule 2026-12-03: 10 to 5 micron on a VMC (3, 4 and 5 axis mills)"},
     {"Process": "Reaming",      "Held From (mm)": 0.005, "Basis": "project owner''s rule 2026-12-03: 10 to 5 micron on a VMC (3, 4 and 5 axis mills)"},
     {"Process": "Boring",       "Held From (mm)": 0.005, "Basis": "project owner''s rule 2026-12-03: 10 to 5 micron on a VMC (3, 4 and 5 axis mills)"},
-    {"Process": "Turning",      "Held From (mm)": 0.005, "Basis": "project owner''s rule 2026-12-03: 10 to 5 micron in turning"}
+    {"Process": "Turning",      "Held From (mm)": 0.005, "Basis": "project owner''s rule 2026-12-03: 10 to 5 micron in turning"},
+    {"Process": "Surface Grinding",     "Held From (mm)": 0.002, "Validated In": [], "Basis": "ultra-precision tier, project owner''s decision 2026-12-03: only where the shop''s grinding is validated to it; published precision grinding +/-0.002 mm"},
+    {"Process": "Cylindrical Grinding", "Held From (mm)": 0.002, "Validated In": [], "Basis": "ultra-precision tier, project owner''s decision 2026-12-03: only where the shop''s grinding is validated to it; published precision grinding +/-0.002 mm"}
   ]}'::jsonb
 )
 ON CONFLICT (category, source_region, source_version, key) DO NOTHING;
@@ -63,8 +74,8 @@ WHERE m.category = 'lookup_table' AND m.source_version = '2026-03' AND m.key = '
   AND jsonb_typeof(m.raw->'rows') = 'array'
   AND added.rows IS NOT NULL;
 
--- The check: the rule is staged with its five processes, and where the link table is staged each of the three operations is linked
--- to Milling, once.
+-- The check: the table is staged with its seven rows, and where the link table is staged each of the three operations is linked to
+-- Milling, once.
 DO $check$
 DECLARE
   ruled int;
@@ -73,8 +84,8 @@ DECLARE
 BEGIN
   SELECT jsonb_array_length(raw->'rows') INTO ruled FROM machining_reference_data
   WHERE category = 'lookup_table' AND source_version = '2026-03' AND key = 'company_tolerance_capability';
-  IF ruled IS DISTINCT FROM 5 THEN
-    RAISE EXCEPTION 'Migration 1195 failed: company_tolerance_capability holds % processes, expected 5', ruled;
+  IF ruled IS DISTINCT FROM 7 THEN
+    RAISE EXCEPTION 'Migration 1195 failed: company_tolerance_capability holds % rows, expected 7', ruled;
   END IF;
 
   SELECT count(*) INTO staged FROM machining_reference_data

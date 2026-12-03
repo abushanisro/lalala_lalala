@@ -331,7 +331,8 @@ describe("a machined part under the company's rule (migration 1195): the mill ho
   });
 
   it('sends a tolerance finer than 0.005 mm to grinding: no process the rule names is offered for it', () => {
-    const named = new Set(staged.rows.map((r) => r['Process']));
+    // The rule's own rows: a row that names where it is validated is the grinding tier, not the rule.
+    const named = new Set(staged.rows.filter((r) => !('Validated In' in r)).map((r) => r['Process']));
     const judged = judge(0.0045);
     for (const f of Object.values(judged)) {
       expect(f.verdict).toBe('needs_machining');
@@ -345,6 +346,19 @@ describe("a machined part under the company's rule (migration 1195): the mill ho
       expect(judged[label]!.candidates).toEqual([]);
       expect(judged[label]!.reasons.join(' ')).toMatch(/no (PocketV2|Slot|Cutout) finishing operation on file holds every requirement/);
     }
+  });
+
+  it('a face finer than grinding is graded to hold finds no operation, and says validating the ultra-precision tier is what is missing', () => {
+    // +/-0.004 mm at 20 mm is IT4; the reference grades surface grinding IT5. Staged, the tier is validated nowhere.
+    const face = judge(0.004)['PlanarFace:1']!;
+    expect(face).toMatchObject({ verdict: 'needs_machining', candidates: [] });
+    expect(face.rejected.find((r) => r.operation === 'Finish Plunge Grinding')!.reason)
+      .toMatch(/Surface Grinding best is IT5; within the 0\.002 mm ultra-precision tier of Surface Grinding, which is not validated for this location/);
+    // Validated for the part's location, surface grinding holds it and is offered.
+    const rows = staged.rows.map((r) => (r['Process'] === 'Surface Grinding' ? { ...r, 'Validated In': ['India'] } : r));
+    const validated = resolveCapabilityTable(csv('machining/lookup/tblGtolProcessCapabilities.csv'), resolveCompanyCapability(rows, 'India'));
+    expect(judge(0.004, validated)['PlanarFace:1']!.candidates.map((c) => c.capabilityProcess)).toEqual(['Surface Grinding', 'Surface Grinding']);
+    expect(judge(0.004, validated)['PlanarFace:1']!.candidates[0]!.detail.join(' ')).toMatch(/is validated to hold \(ultra-precision tier\)/);
   });
 
   it('without the links a slot, a groove and a cutout with a tolerance were not judged at all', () => {

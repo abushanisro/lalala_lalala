@@ -39,6 +39,12 @@ const isCategory = (c: string): c is GtolCategory => (GTOL_CATEGORIES as readonl
  * item Tolerance Policy (scenario_overrides.tolerancePolicy), resolved by
  * feature-tolerances.ts against the item current feature graph.
  */
+/** Where the part is made: its scenario's location, which a capability validated for one location only is judged by. */
+const locationOf = (item: { scenario_overrides: Record<string, unknown> | null }): string | null => {
+  const location = item.scenario_overrides?.['location'];
+  return typeof location === 'string' ? location : null;
+};
+
 @Injectable()
 export class FeatureToleranceService {
   constructor(
@@ -206,7 +212,7 @@ export class FeatureToleranceService {
     item: Awaited<ReturnType<FeatureToleranceService['loadItem']>>, tolerances: FeatureTolerancesView, accessToken: string,
     process: { primaryProcess: string; sourceVersion: string; rule: DirectionalHoleRule },
   ): Promise<Omit<MachiningNeedView, 'profile' | 'decisions'>> {
-    const { reference, missing } = await this.toleranceReference.get();
+    const { reference, missing } = await this.toleranceReference.get(locationOf(item));
     if (!reference) return { assessed: false, reason: 'Tolerance reference data not staged.', missing, result: null, instances: [] };
     // The reference table is public-read (its row-level policy lets every user read it): the user's own client reads it.
     const { data } = await this.database.getUserClient(accessToken)
@@ -232,7 +238,7 @@ export class FeatureToleranceService {
     if (isMachiningFamily(family)) {
       // A machined part has no forming process to fall short: each feature is made by its own operation, and a tolerance finer than that operation holds calls for
       // a finer one (reaming, boring, fine milling) or an abrasive one (grinding, honing).
-      const { reference, missing } = await this.toleranceReference.get();
+      const { reference, missing } = await this.toleranceReference.get(locationOf(item));
       if (!reference) return { assessed: false, reason: 'Tolerance reference data not staged.', missing, result: null, instances: [] };
       const capabilityOf = new Map(reference.links.map((l) => [l.operation, l.capabilityProcess]));
       const routeFamily = machiningRouteFamilyOf(family);
@@ -252,7 +258,7 @@ export class FeatureToleranceService {
     if (!casting) {
       return { assessed: false, reason: `No primary-process capability assessment for family ${family} yet.`, missing: [], result: null, instances: [] };
     }
-    const { reference, missing } = await this.toleranceReference.get();
+    const { reference, missing } = await this.toleranceReference.get(locationOf(item));
     if (!reference) return { assessed: false, reason: 'Tolerance reference data not staged.', missing, result: null, instances: [] };
     // The casting process the part is cast by: the caller's (the cost summary
     // prices HPDC and GDC each), else the Cost Guide die-casting process
