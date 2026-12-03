@@ -42,7 +42,7 @@ const context = (matClass: MaterialClass, over: Partial<ToolWearContext> = {}): 
 const ROUGH_TURNING = { 'Turned Diameter': 40, 'Turned Length': 100, 'Bar Diameter': 50, 'Rough Speed Min': 100, 'Rough Speed Max': 200, 'Rough Feed Min': 0.2, 'Rough Feed Max': 0.4, 'Max Spindle Speed': 4000 };
 // Today's timing calculators still carry the workbook's tool price over a life in parts (tblCuttingToolCost): the wiring retires those fields.
 const DRILLING = { 'Hole Diameter': 10, 'Hole Depth': 25, Holes: 4, 'Speed Min': 20, 'Speed Max': 30, Feed: 0.2, 'Max Spindle Speed': 6000, 'Tool Price': 624.8, 'Tool Life': 600 };
-const ROUGH_MILLING = { 'Cut Length': 80, 'Cut Width': 30, 'Cut Depth': 6, Cuts: 2, 'Cutter Diameter': 10, Teeth: 4, 'Speed Min': 80, 'Speed Max': 120, 'Feed per Tooth Min': 0.03, 'Feed per Tooth Max': 0.06, 'Max Spindle Speed': 8000, 'Tool Price': 1337.5, 'Tool Life': 1000 };
+const ROUGH_MILLING = { 'Cut Length': 80, 'Cut Width': 30, 'Cut Depth': 6, Cuts: 2, 'Cutter Diameter': 10, 'Standard Cutter Diameter': 10, Teeth: 4, 'Speed Min': 80, 'Speed Max': 120, 'Feed per Tooth Min': 0.03, 'Feed per Tooth Max': 0.06, 'Max Spindle Speed': 8000, 'Tool Price': 1337.5, 'Tool Life': 1000 };
 const FACING = { 'Face Length': 120, 'Face Width': 80, 'Stock Depth': 2, Faces: 1, 'Speed Min': 100, 'Speed Max': 150, 'Feed per Tooth Min': 0.1, 'Feed per Tooth Max': 0.2, 'Max Spindle Speed': 8000 };
 const TAPPING = { 'Thread Diameter': 6, 'Thread Depth': 12, Threads: 4, 'Thread Pitch': 1, 'Speed Min': 6, 'Speed Max': 10, 'Max Spindle Speed': 3000 };
 

@@ -287,36 +287,43 @@ describe('the sequencer mills a keyway as Obround Slot Milling', () => {
 describe('a Slot and a pocket are milled on the workbook\'s sheets, not by a keyway\'s passes', () => {
   it('a Slot is one Slot Milling operation (the workbook\'s Slot Milling sheet), with no separate roughing of its volume', () => {
     // 30 x 6 x 4 in mild steel: a 6 mm cutter (the slot's width), 4 teeth, 60 + 0.3 x (120 - 60) = 78 m/min and 0.08 + 0.3 x (0.15 - 0.08)
-    // = 0.101 mm/tooth (Range Position 0.3): n = 4138.03 rpm; a pass is as deep as the cutter is wide (6 mm, migration 1157), so 1 depth
-    // pass, 1 width pass; (30 + 10 + 6) / (0.101 x 4 x 4138.03) = 0.02752 min = 1.65 s -> 2 s. Plunging it would take ceil(30 / (0.75 x 6))
-    // = 7 plunges of 14 mm: 0.0586 min, slower, so it is slotted.
+    // = 0.101 mm/tooth (Range Position 0.3) at the material's 10 mm end mill, so 0.101 x 6 / 10 = 0.0606 mm/tooth for this cutter
+    // (migration 1209): n = 4138.03 rpm; a pass is as deep as the cutter is wide (6 mm, migration 1157), so 1 depth pass, 1 width pass;
+    // (30 + 10 + 6) / (0.0606 x 4 x 4138.03) = 0.04586 min = 2.75 s -> 3 s. Plunging it would take ceil(30 / (0.75 x 6)) = 7 plunges of
+    // 14 mm: 0.0977 min, slower, so it is slotted.
     const ops = onMachine([SLOT], 'mild_steel');
     expect(ops.map((o) => o.name)).toEqual(['Slot Milling', 'Deburr']);
     const [slot] = named(ops, 'Slot Milling');
-    expect(slot).toMatchObject({ cadFeatureType: 'Slot', featureIds: ['Slot-straight_c1'], timeSec: 2, count: 1 });
+    expect(slot).toMatchObject({ cadFeatureType: 'Slot', featureIds: ['Slot-straight_c1'], timeSec: 3, count: 1 });
     expect(slot!.calculator?.id).toBe('Machining - Slot Milling');
+    const trace = slot.trace ?? [];
+    expect(trace.find((st) => st.fieldName === 'Feed per Tooth')?.value).toBeCloseTo(0.0606, 9);
+    // The cutter it is measured against is the material's own end mill, with the table it is read from.
+    const standard = trace.find((st) => st.fieldName === 'Standard Cutter Diameter');
+    expect(standard?.value).toBe(10);
+    expect(standard?.source).toContain('tblMillingFinishing');
     expect(slot!.trace!.find((st) => st.fieldName === 'Cutter Diameter')!.source).toBe('CAD: slot width 6 mm, narrower than the material\'s end mill');
     expect(named(ops, 'Obround Slot Milling')).toEqual([]);
   });
 
   it('a short, deep slot is plunged: the workbook\'s Plunge Milling sheet, corrected, when it is the quicker', () => {
-    // 8 x 6 x 60 deep: slotting takes ceil(60 / 6) = 10 passes of 8 + 10 + 6 = 24 mm (240 mm, 8.61 s -> 9 s); plunging ceil(8 / 4.5) = 2
-    // plunges (0.75 x 6 mm apart) of 70 mm (140 mm), so it is plunged: 140 / (0.101 x 4 x 4138.03) = 0.08374 min = 5.02 s -> 6 s. The two
+    // 8 x 6 x 60 deep: slotting takes ceil(60 / 6) = 10 passes of 8 + 10 + 6 = 24 mm (240 mm, 14.36 s -> 15 s); plunging ceil(8 / 4.5) = 2
+    // plunges (0.75 x 6 mm apart) of 70 mm (140 mm), so it is plunged: 140 / (0.0606 x 4 x 4138.03) = 0.13957 min = 8.37 s -> 9 s. The two
     // are compared in the whole seconds each calculator states.
     const deep = { ...SLOT, occurrences: [{ ...SLOT.occurrences[0], extents_mm: [8, 6, 0], length_mm: 8, depth_mm: 60, material_removed_mm3: 2880 }] };
     const [slot] = named(onMachine([deep], 'mild_steel'), 'Slot Milling');
     expect(slot!.calculator?.id).toBe('Machining - Plunge Milling');
-    expect(slot!.timeSec).toBe(6);
+    expect(slot!.timeSec).toBe(9);
     expect(slot!.trace!.find((st) => st.fieldName === 'Plunges')!.value).toBe(2);
   });
 
   it('a long, deep slot is slotted a cutter diameter a pass: quicker than plunging its length', () => {
     // 30 x 6 x 30 deep: ceil(30 / 6) = 5 passes of 46 mm (230 mm) against ceil(30 / 4.5) = 7 plunges of 40 mm (280 mm):
-    // 230 / (0.101 x 4 x 4138.03) = 0.13758 min = 8.25 s -> 9 s. (Half the cutter a pass, before 1157, made it 10 passes and plunged it.)
+    // 230 / (0.0606 x 4 x 4138.03) = 0.2293 min = 13.76 s -> 14 s. (Half the cutter a pass, before 1157, made it 10 passes and plunged it.)
     const deep = { ...SLOT, occurrences: [{ ...SLOT.occurrences[0], extents_mm: [30, 6, 0], depth_mm: 30, material_removed_mm3: 5400 }] };
     const [slot] = named(onMachine([deep], 'mild_steel'), 'Slot Milling');
     expect(slot!.calculator?.id).toBe('Machining - Slot Milling');
-    expect(slot!.timeSec).toBe(9);
+    expect(slot!.timeSec).toBe(14);
     expect(slot!.trace!.find((st) => st.fieldName === 'Depth Passes')!.value).toBe(5);
   });
 
