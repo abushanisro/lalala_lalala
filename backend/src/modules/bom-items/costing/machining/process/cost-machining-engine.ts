@@ -721,14 +721,25 @@ export function computeBoreCycle(
   operation: 'ID Turning' | 'Boring', initialMm: number, finalMm: number, lengthMm: number | null | undefined, bores: number,
   matClass: MaterialClass, workbook: MachiningWorkbookInput | null | undefined, calculators: MachiningCalculators | null | undefined,
   occurrences?: readonly FeatureOccurrenceRef[], machine: Record<string, CalcSeed> = {},
+  /** Where the bore starts when it is not the largest drill's hole: the blank's own bore, with the stock it leaves on the wall. */
+  fromBlank?: { source: string; stockMm: number } | null,
 ): DrillCycle {
   const ref = featuresRef(`Ø${finalMm} holes`, occurrences);
   const withRef = (seed: CalcSeed): CalcSeed => (ref ? { ...seed, ref } : seed);
   const seeds: Record<string, CalcSeed> = {
-    'Initial Diameter': {
-      value: initialMm, source: `The largest drill of the workbook's drilling table for the material (Ø${initialMm} mm)`,
-      ...(largestDrillRef(workbook, matClass, initialMm) ? { lookup: true, ref: largestDrillRef(workbook, matClass, initialMm)! } : {}),
-    },
+    'Initial Diameter': fromBlank
+      ? {
+        value: initialMm, source: `${fromBlank.source}: the blank's own bore, ${r3(fromBlank.stockMm)} mm of stock on the radius of the Ø${finalMm} mm hole`,
+        ref: calculationRef('Initial Diameter', [
+          inputStep('Hole diameter', 'mm', finalMm, 'CAD: hole diameter', ref),
+          inputStep('Stock on the radius', 'mm', fromBlank.stockMm, `${fromBlank.source}: the greatest stock on the hole's wall`, ref),
+          resultStep('Initial Diameter', 'mm', initialMm, 'Hole diameter - 2 x Stock on the radius'),
+        ]),
+      }
+      : {
+        value: initialMm, source: `The largest drill of the workbook's drilling table for the material (Ø${initialMm} mm)`,
+        ...(largestDrillRef(workbook, matClass, initialMm) ? { lookup: true, ref: largestDrillRef(workbook, matClass, initialMm)! } : {}),
+      },
     'Final Diameter': withRef({ value: finalMm, source: 'CAD: hole diameter' }),
     'Bores': withRef({ value: bores, source: 'CAD: holes of this diameter' }),
     ...(lengthMm != null && lengthMm > 0 ? { 'Bore Length': withRef({ value: lengthMm, source: 'CAD: hole depth' }) } : {}),
@@ -762,6 +773,42 @@ export function toolJobsOf(
 function namedJobs(jobs: readonly ToolWearJob[] | undefined, label: string, occurrences?: readonly FeatureOccurrenceRef[]): ToolWearJob[] {
   const featureIds = [...new Set((occurrences ?? []).map((o) => o.featureId))];
   return (jobs ?? []).map((job) => ({ ...job, label, ...(featureIds.length > 0 ? { featureIds } : {}) }));
+}
+
+/**
+ * The part's holes by what the near-net blank leaves of them (BlankTurningStock.boreStockMm, by hole instance):
+ *   drilled  the holes the blank is solid at, and every hole when there is no blank: drilled as from any stock;
+ *   bored    the holes the blank carries with stock on their wall, one group per diameter and stock: bored from the blank's own bore;
+ *   carried  how many holes the blank carries in all (those bored, and those it made to size, which are not machined).
+ * A group's holes are told apart by their own instances; a group that names none is drilled.
+ */
+export function holesByBlank(
+  groups: readonly HoleGroup[], boreStockMm: Readonly<Record<string, number>> | null, source: string,
+): { drilled: HoleGroup[]; bored: (HoleGroup & { fromBlank: { source: string; stockMm: number } })[]; carried: number } {
+  if (!boreStockMm || Object.keys(boreStockMm).length === 0) return { drilled: [...groups], bored: [], carried: 0 };
+  const drilled: HoleGroup[] = [];
+  const bored = new Map<string, HoleGroup & { fromBlank: { source: string; stockMm: number } }>();
+  let carried = 0;
+  for (const g of groups) {
+    const refs = g.occurrences ?? [];
+    if (refs.length === 0) { drilled.push(g); continue; }
+    const solid: FeatureOccurrenceRef[] = [];
+    for (const ref of refs) {
+      const hole = `${ref.featureId}#${ref.occurrenceIndex}`;
+      if (!(hole in boreStockMm)) { solid.push(ref); continue; }
+      const stock = boreStockMm[hole] ?? 0;
+      carried += 1;
+      if (stock <= 0) continue;
+      const key = `${g.diameter_mm}|${stock}|${g.depth_mm ?? ''}`;
+      const group = bored.get(key) ?? { diameter_mm: g.diameter_mm, count: 0, ...(g.depth_mm != null ? { depth_mm: g.depth_mm } : {}), occurrences: [], fromBlank: { source, stockMm: stock } };
+      group.count += 1;
+      group.occurrences = [...(group.occurrences ?? []), ref];
+      bored.set(key, group);
+    }
+    // The holes of the group left to drill keep the group's size; a group with holes not named one by one keeps its count less those carried.
+    if (solid.length > 0) drilled.push({ ...g, count: solid.length, occurrences: solid });
+  }
+  return { drilled, bored: [...bored.values()], carried };
 }
 
 /**
@@ -820,10 +867,17 @@ function drillHoleGroups(
 
 /** The holes the drills do not reach, bored from the largest drill to size (Internal Boring on a lathe, Boring on a mill): one run per diameter. */
 function boreHoleGroups(
-  operation: 'ID Turning' | 'Boring', groups: readonly HoleGroup[], largestDrillMm: number, matClass: MaterialClass,
+  operation: 'ID Turning' | 'Boring', groups: readonly (HoleGroup & { fromBlank?: { source: string; stockMm: number } })[], largestDrillMm: number | null, matClass: MaterialClass,
   workbook: MachiningWorkbookInput | null | undefined, calculators: MachiningCalculators | null | undefined, machine: Record<string, CalcSeed>,
 ): { run: CalcRun; rows: FeatureOp[]; toolJobs: ToolWearJob[] } {
-  const runs = groups.map((g) => ({ g, cycle: computeBoreCycle(operation, largestDrillMm, g.diameter_mm, g.depth_mm, g.count, matClass, workbook, calculators, g.occurrences, machine) }));
+  // A hole the blank carries is bored from the blank's own bore; any other from the largest drill's hole.
+  const runs = groups.map((g) => ({
+    g,
+    cycle: computeBoreCycle(
+      operation, g.fromBlank ? Math.max(g.diameter_mm - 2 * g.fromBlank.stockMm, 0) : largestDrillMm ?? 0, g.diameter_mm, g.depth_mm, g.count,
+      matClass, workbook, calculators, g.occurrences, machine, g.fromBlank ?? null,
+    ),
+  }));
   const summed = sumRuns(runs.map(({ g, cycle }) => ({ label: `Ø${g.diameter_mm} mm`, run: cycle })), `${operation} cycle time`);
   const toolJobs = runs.flatMap(({ g, cycle }) => namedJobs(cycle.toolJobs, `Ø${g.diameter_mm} mm ×${g.count}`, g.occurrences));
   const rows: FeatureOp[] = runs.filter(({ cycle }) => cycle.sec != null && cycle.sec > 0).map(({ g, cycle }) => ({
@@ -3149,15 +3203,19 @@ export function computeTurningCostSummary(
   // string; this function only implements drill physics, not a distinct
   // boring model (real boring-tolerance work is handled by the separate
   // Jig Boring/Reaming tiers elsewhere in this function).
-  const drilling = drillHoleGroups(holeGroups, drilledHoleCount, materialGrade, input.workbook, input.machiningCalculators, spindleLimitSeed(mhrRate, input.location));
+  // A hole the near-net blank already carries is not drilled from solid (holesByBlank): it is bored from the blank's own bore on the
+  // ID Turning line below, and one the blank made to size is left alone.
+  const byBlank = holesByBlank(holeGroups, turningStock?.boreStockMm ?? null, turningStock?.source ?? '');
+  const drilling = drillHoleGroups(byBlank.drilled, byBlank.drilled.length > 0 || byBlank.carried === 0 ? drilledHoleCount : 0, materialGrade, input.workbook, input.machiningCalculators, spindleLimitSeed(mhrRate, input.location));
   const boringMin = drilling.min;
   if (boringMin > 0 || drilling.missing.length > 0) {
     if (drilling.missing.length > 0) warnings.push(`Drilling not priced for: ${drilling.missing.join('; ')}.`);
     processLines.push(withFeatureGroups(withToolCost(latheLine('Drilling', boringMin, drilling), drilling.toolJobs, input.workbook, mhrRate, warnings), drilling.rows));
   }
   // The holes the drills do not reach, bored on the lathe from the largest drill to size (catalog "ID Turning").
-  if (drilling.oversize.length > 0 && drilling.largestDrillMm != null) {
-    const bores = boreHoleGroups('ID Turning', drilling.oversize, drilling.largestDrillMm, matClass, input.workbook, input.machiningCalculators, spindleLimitSeed(mhrRate, input.location));
+  const boredOversize = drilling.largestDrillMm != null ? drilling.oversize : [];
+  if (boredOversize.length > 0 || byBlank.bored.length > 0) {
+    const bores = boreHoleGroups('ID Turning', [...boredOversize, ...byBlank.bored], drilling.largestDrillMm, matClass, input.workbook, input.machiningCalculators, spindleLimitSeed(mhrRate, input.location));
     if (bores.run.missing.length > 0) warnings.push(`ID Turning not priced — missing real input: ${bores.run.missing.join('; ')}.`);
     processLines.push(withFeatureGroups(withToolCost(latheLine('ID Turning', (bores.run.sec ?? 0) / 60, bores.run), bores.toolJobs, input.workbook, mhrRate, warnings), bores.rows));
   }

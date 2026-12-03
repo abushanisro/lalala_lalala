@@ -10021,7 +10021,10 @@ export class BomItemCostingService {
         ? `The blank's metal is priced by its weight at the ${priceForm.replace(/_/g, ' ')} price of the material: a forging's own price is not on file, and its forging cost is not in this quote.`
         : "The blank's metal is not priced: the material has no stock price on file. Its forging cost is not in this quote either.";
       // The piece every machine starts from; a lathe is told the stock over each of the part's turned diameters.
-      const blankResult = nearNetBlankResult(blank, turnedRings((fg as { machining_features?: { features?: unknown } } | null)?.machining_features?.features));
+      // The part's bores on its turning axis, each with its faces: the blank says which of them it already carries (a forged bore is
+      // bored, not drilled). A hole across the axis or off it is not asked: a forging is pierced about its axis, and a lathe bores about it.
+      const holes = BomItemCostingService.boresOnTheTurningAxis(fg);
+      const blankResult = nearNetBlankResult(blank, turnedRings((fg as { machining_features?: { features?: unknown } } | null)?.machining_features?.features), holes);
       return {
         plan: { sawCosted: false, choice: null, priced: null, scrapCostPercent: null, missing: [], warnings: [] },
         asSuppliedFaceIds: blank.asSuppliedFaceIds,
@@ -10067,6 +10070,36 @@ export class BomItemCostingService {
       apply: (cost, cutOff) => withStockMachining(cost, plan, cutOff),
       millOps: plan.priced?.saw.roughing?.millOps ?? [],
     };
+  }
+
+  /**
+   * The part's bores on its turning axis, each as the feature instance its faces light, with its diameter: what a near-net blank is asked
+   * about (blankBoreStock). Read from the machining analysis, which says of each hole how far it lies from the turning axis: a hole along
+   * the axis at no distance from it, never one drilled across it or one of a pattern. Its instance is the feature_graph_v2 occurrence it
+   * shares its faces with (the one the engine's hole groups name), so the lathe plan finds it under the same name.
+   */
+  static boresOnTheTurningAxis(fg: unknown): { key: string; diameterMm: number; faceIds: number[] }[] {
+    interface Recognised { type?: string; variant?: string | null; face_ids?: number[]; params?: { diameter_mm?: number | null; distance_from_axis_mm?: number | null } | null }
+    const graph = fg as { machining_features?: { features?: unknown }; feature_graph_v2?: { features?: Parameters<typeof occurrenceByFace>[0] } } | null;
+    const recognised = graph?.machining_features?.features;
+    if (!Array.isArray(recognised)) return [];
+    const byFace = occurrenceByFace(graph?.feature_graph_v2?.features);
+    const seen = new Set<string>();
+    const out: { key: string; diameterMm: number; faceIds: number[] }[] = [];
+    for (const f of recognised as Recognised[]) {
+      if ((f.type !== 'SimpleHole' && f.type !== 'MultiStepHole') || f.variant === 'cross' || f.variant === 'pcd_pattern') continue;
+      const diameterMm = Number(f.params?.diameter_mm);
+      const distance = f.params?.distance_from_axis_mm;
+      if (!(diameterMm > 0) || typeof distance !== 'number' || Math.abs(distance) > 0.05) continue;
+      const faceIds = (f.face_ids ?? []).filter((id) => Number.isInteger(id));
+      for (const ref of occurrencesOfFaces(faceIds, byFace)) {
+        const key = `${ref.featureId}#${ref.occurrenceIndex}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ key, diameterMm, faceIds });
+      }
+    }
+    return out;
   }
 
   /** Set for the length of one quote that is to ignore the part's blank: the "from stock" side of blankCostComparison. */

@@ -97,7 +97,38 @@ function turningAxisOf(box: Box, largestDiameterMm: number): Axis | null {
  *   - a Ring whose faces the blank already made is left out (it is not turned);
  *   - a Ring none of whose faces was read is named, never guessed.
  */
-export function blankTurningStock(blank: NearNetBlank, rings: readonly TurnedRing[]): BlankTurningStock {
+/**
+ * A bore of the part on its turning axis, with its diameter and the faces of its wall and bottom: what the blank is asked about (`key` is
+ * `featureId#occurrenceIndex`). Only such a bore is asked: a forging is pierced or rolled about its axis, and a lathe bores about it.
+ */
+export interface PartHole { key: string; diameterMm: number; faceIds: readonly number[] }
+
+/**
+ * The holes the blank already carries, each with the greatest stock it leaves on the hole's wall. A forging is pierced or forged with its
+ * bore undersize; drilling that bore from solid would cost metal that is not there. A hole is the blank's when every face of it that was
+ * read carries an allowance or was already made: one face that bounds a cut the blank does not have (the blank is solid there) makes it a
+ * hole to drill, and so does a hole none of whose faces was read.
+ *
+ * The stock on the wall of a bore the blank carries is less than the bore's radius: with as much or more, the blank has no opening there
+ * to bore from (what was read as stock is the blank's skin beyond a hole it does not have), and the hole is drilled.
+ */
+export function blankBoreStock(blank: NearNetBlank, holes: readonly PartHole[]): Record<string, number> {
+  const c = blank.comparison;
+  const faceOf = new Map(c.faces.map((f) => [f.face_id, f]));
+  const tolerance = c.face_tolerance_mm ?? 0;
+  const out: Record<string, number> = {};
+  for (const hole of holes) {
+    const faces = hole.faceIds.flatMap((id) => faceOf.get(id) ?? []);
+    const read = faces.filter((f) => f.state === 'allowance' || f.state === 'as_supplied');
+    if (read.length === 0 || faces.some((f) => f.state === 'cut_from_solid')) continue;
+    const stock = Math.max(0, ...read.map((f) => (f.state === 'allowance' ? f.allowance_mm?.max ?? 0 : 0)));
+    if (!(hole.diameterMm > 0) || 2 * stock >= hole.diameterMm - tolerance) continue;
+    out[hole.key] = stock > tolerance ? r3(stock) : 0;
+  }
+  return out;
+}
+
+export function blankTurningStock(blank: NearNetBlank, rings: readonly TurnedRing[], holes: readonly PartHole[] = []): BlankTurningStock {
   const c = blank.comparison;
   const faceOf = new Map(c.faces.map((f) => [f.face_id, f]));
   const tolerance = c.face_tolerance_mm ?? 0;
@@ -109,7 +140,11 @@ export function blankTurningStock(blank: NearNetBlank, rings: readonly TurnedRin
     if (stock > tolerance) radialStockMm[ring.id] = r3(stock);
     else if (!faces.some((f) => f.state === 'as_supplied')) notReadRingIds.push(ring.id);
   }
-  return { radialStockMm, notReadRingIds, endStockMm: endStock(boxOf(c.target_bbox), boxOf(c.source_bbox), rings, tolerance), source: NEAR_NET_SIZE_SOURCE };
+  const boreStockMm = blankBoreStock(blank, holes);
+  return {
+    radialStockMm, notReadRingIds, endStockMm: endStock(boxOf(c.target_bbox), boxOf(c.source_bbox), rings, tolerance), source: NEAR_NET_SIZE_SOURCE,
+    ...(Object.keys(boreStockMm).length > 0 ? { boreStockMm } : {}),
+  };
 }
 
 /** How far the blank runs past the part at each end of the turning axis (mm); an end within the reading tolerance carries none. */
@@ -125,7 +160,7 @@ function endStock(part: Box | null, piece: Box | null, rings: readonly TurnedRin
  * The piece the machine starts from: the blank itself. It is not a bar: a lathe turns the part's diameters (`rings`) down from the
  * blank's own surface, by the stock the blank leaves over each.
  */
-export function nearNetBlankResult(blank: NearNetBlank, rings: readonly TurnedRing[] = []): BlankResult {
+export function nearNetBlankResult(blank: NearNetBlank, rings: readonly TurnedRing[] = [], holes: readonly PartHole[] = []): BlankResult {
   const { source_volume_mm3: blankMm3, target_volume_mm3: partMm3 } = blank.comparison;
   return {
     form: 'near_net_blank',
@@ -133,7 +168,7 @@ export function nearNetBlankResult(blank: NearNetBlank, rings: readonly TurnedRi
     billetVolMm3: blankMm3,
     utilizationPct: Math.round((partMm3 / blankMm3) * 1000) / 10,
     sizeSource: NEAR_NET_SIZE_SOURCE,
-    turningStock: blankTurningStock(blank, rings),
+    turningStock: blankTurningStock(blank, rings, holes),
   };
 }
 

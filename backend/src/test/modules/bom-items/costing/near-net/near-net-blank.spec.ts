@@ -1,4 +1,5 @@
-import { blankCostComparisonOf, blankTurningStock, nearNetBlankOf, nearNetBlankResult, nearNetSummary, withNearNetBlank } from '../../../../../modules/bom-items/costing/near-net/near-net-blank';
+import { BomItemCostingService } from '../../../../../modules/bom-items/bom-item-costing.service';
+import { blankBoreStock, blankCostComparisonOf, blankTurningStock, nearNetBlankOf, nearNetBlankResult, nearNetSummary, withNearNetBlank } from '../../../../../modules/bom-items/costing/near-net/near-net-blank';
 
 import type { CostSummaryDto } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 import type { BlankComparison } from '../../../../../modules/bom-items/services/blank-model.service';
@@ -197,3 +198,81 @@ describe('the stock a near-net blank leaves for a lathe', () => {
   });
 });
 
+describe('the holes a near-net blank already carries', () => {
+  // Face 0 carries 2 mm, face 1 carries 6 mm, faces 2 and 3 are as the blank made them, face 4 bounds a cut the blank does not have,
+  // face 5 was not read.
+  const blank = usableBlank();
+  const stock = (faceIds: number[], diameterMm = 60) => blankBoreStock(blank, [{ key: 'bore#0', diameterMm, faceIds }])['bore#0'];
+
+  it('a forged bore carries the greatest stock on its wall: the boring starts where the stock is deepest', () => {
+    expect(stock([0, 1])).toBe(6);
+    expect(stock([0])).toBe(2);
+  });
+
+  it('a hole the blank made to size carries none, and is still the blank\'s', () => {
+    expect(stock([2, 3])).toBe(0);
+    // Its wall carries stock and its bottom is as forged: the wall is bored.
+    expect(stock([0, 2])).toBe(2);
+  });
+
+  it('a hole the blank is solid at is not the blank\'s: it is drilled as from any stock', () => {
+    expect(stock([4])).toBeUndefined();
+    // One face that bounds a cut the blank does not have is enough: the hole is not there in the blank.
+    expect(stock([0, 4])).toBeUndefined();
+  });
+
+  it('a hole none of whose faces was read, or whose faces are not in the comparison, is not called the blank\'s', () => {
+    expect(stock([5])).toBeUndefined();
+    expect(stock([99])).toBeUndefined();
+    expect(stock([])).toBeUndefined();
+  });
+
+  it('stock within the reading tolerance is none', () => {
+    expect(blankBoreStock(usableBlank({ face_tolerance_mm: 2.5 }), [{ key: 'bore#0', diameterMm: 60, faceIds: [0] }])).toEqual({ 'bore#0': 0 });
+  });
+
+  it('stock as deep as the bore\'s radius is no bore in the blank: the blank has no opening there, and the hole is drilled', () => {
+    // 6 mm read on the wall of a Ø12 hole (or of a smaller one) is the blank's skin beyond a hole it does not have.
+    expect(stock([1], 12)).toBeUndefined();
+    expect(stock([1], 8)).toBeUndefined();
+    expect(stock([1], 12.5)).toBe(6);
+    expect(stock([0], 0)).toBeUndefined();
+  });
+
+  it('the stock a lathe is given says which holes the blank carries, and nothing of them when it carries none', () => {
+    expect(blankTurningStock(blank, [], [{ key: 'a#0', diameterMm: 60, faceIds: [0] }, { key: 'b#0', diameterMm: 60, faceIds: [4] }]).boreStockMm).toEqual({ 'a#0': 2 });
+    expect(blankTurningStock(blank, [], [{ key: 'b#0', diameterMm: 60, faceIds: [4] }]).boreStockMm).toBeUndefined();
+    expect(nearNetBlankResult(blank, [], [{ key: 'a#0', diameterMm: 60, faceIds: [1] }]).turningStock?.boreStockMm).toEqual({ 'a#0': 6 });
+  });
+});
+
+describe('the bores of a part a near-net blank is asked about', () => {
+  // The machining analysis says of each hole how far it lies from the turning axis; the feature graph names the instance its faces light.
+  const fg = {
+    machining_features: { features: [
+      { id: 'bore_1', type: 'SimpleHole', variant: 'blind', face_ids: [5, 6], params: { diameter_mm: 62, distance_from_axis_mm: 0 } },
+      { id: 'cross_4', type: 'SimpleHole', variant: 'cross', face_ids: [7], params: { diameter_mm: 8, distance_from_axis_mm: 0 } },
+      { id: 'bore_0', type: 'SimpleHole', variant: 'through', face_ids: [8], params: { diameter_mm: 8, distance_from_axis_mm: 31 } },
+      { id: 'pcd_0', type: 'SimpleHole', variant: 'pcd_pattern', face_ids: [10], params: { diameter_mm: 5, distance_from_axis_mm: 0 } },
+      { id: 'bore_9', type: 'SimpleHole', variant: 'blind', face_ids: [11], params: { diameter_mm: 5 } },
+      { id: 'od_0', type: 'Ring', variant: 'outer_diameter', face_ids: [1], params: { diameter_mm: 74 } },
+    ] },
+    feature_graph_v2: { features: [
+      { id: 'SimpleHole-blind_d62.0_c1', occurrences: [{ face_ids: [5, 6] }] },
+      { id: 'SimpleHole-cross_d8.0_c1', occurrences: [{ face_ids: [7] }] },
+      { id: 'SimpleHole-through_d8.0_c1', occurrences: [{ face_ids: [8] }] },
+      { id: 'SimpleHole-pcd_pattern_d5.0_c1', occurrences: [{ face_ids: [10] }] },
+      { id: 'SimpleHole-blind_d5.0_c1', occurrences: [{ face_ids: [11] }] },
+    ] },
+  };
+
+  it('only a hole along the turning axis and on it: a lathe bores about its axis, and a forging is pierced about it', () => {
+    expect(BomItemCostingService.boresOnTheTurningAxis(fg)).toEqual([{ key: 'SimpleHole-blind_d62.0_c1#0', diameterMm: 62, faceIds: [5, 6] }]);
+  });
+
+  it('a hole whose distance from the axis is not on file is not asked, and a part with no machining analysis has none', () => {
+    expect(BomItemCostingService.boresOnTheTurningAxis({ ...fg, machining_features: { features: [fg.machining_features.features[4]] } })).toEqual([]);
+    expect(BomItemCostingService.boresOnTheTurningAxis({ feature_graph_v2: fg.feature_graph_v2 })).toEqual([]);
+    expect(BomItemCostingService.boresOnTheTurningAxis(null)).toEqual([]);
+  });
+});
