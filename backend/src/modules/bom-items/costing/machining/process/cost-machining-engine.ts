@@ -38,6 +38,7 @@ import {
   grindingLookupSeeds, gunDrillingLookupSeeds, surfaceGrindingLookupSeeds, hobbingLookupSeeds, shavingLookupSeeds, rotaryBroachingLookupSeeds, jigBoringLookupSeeds, partingLookupSeeds,
   groovingLookupSeeds, rechuckLookupSeeds, wireEdmLookupSeeds, type LookupSeeds, type KeywayBroachReference, type SurfaceGrindingParams, type HobbingReference, type RotaryBroachReference,
 } from '../calculators/machining-lookup-seeds';
+import { rememberedMaterialClass } from '../material-class';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -399,7 +400,17 @@ export interface MachiningCapabilityResult {
 
 // ── Material class detection ──────────────────────────────────────────────────
 
+/**
+ * The machining class of a grade. Inside a costing, the class its database record gives it, which the costing resolved once and
+ * remembered (material-class.ts): every reader of the class then agrees, wherever it sits. Otherwise the class is read off the grade's
+ * name, with mild steel for no grade and for a name no pattern knows: what a grade no database material matched is costed as.
+ */
 export function detectMaterialClass(grade: string | null): MaterialClass {
+  return rememberedMaterialClass(grade) ?? materialClassFromName(grade);
+}
+
+/** The class read off a grade's name alone. Kept for a grade the database does not hold; a database material's class is its record's. */
+export function materialClassFromName(grade: string | null): MaterialClass {
   if (!grade) return 'mild_steel';
   const g = grade.toUpperCase();
   if (/ALUMIN|\bAL\s?\d|\bAL\b|\bAA\s?\d|6061|6063|6082|7075|7050|5052|5083|5754|2024|2011|3003|1100/.test(g)) return 'aluminum';
