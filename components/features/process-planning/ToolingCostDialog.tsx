@@ -36,7 +36,10 @@ import {
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
 import { useToolingCatalog, useToolingCatalogDomains } from '@/lib/api/hooks/useToolingCatalogs';
 import type { ToolingCatalogItem } from '@/lib/api/tooling-catalogs';
-import { catalogItemFields, catalogSourceLine, defaultAmortization, domainForProcessGroup, processLabel } from '@/lib/costing/tooling-catalog';
+import {
+  CUSTOM_ITEM, ROUTE_ITEM, catalogItemFields, catalogSourceLine, defaultAmortization, domainForProcessGroup, processLabel, savedItemChoice, toolingTypeLabel,
+  toolingTypeOptions,
+} from '@/lib/costing/tooling-catalog';
 
 import { ReferenceTable } from './ReferenceTable';
 
@@ -57,8 +60,8 @@ interface SubProcessDefinition {
   label: string;
 }
 
-/** The item picker's value for an item not in the catalog: it needs a tooling type and a reason. */
-const CUSTOM_ITEM = '__custom__';
+/** What the dialog reads of the record it edits, beside the form's own fields. */
+interface SavedOrigin { isCustom?: boolean; catalogSource?: string | null; fromAppliedRoute?: boolean; manufacturingProcess?: string | null }
 
 export function ToolingCostDialog({
   open,
@@ -86,8 +89,10 @@ export function ToolingCostDialog({
     notes: '',
   });
 
-  // The catalog item picked ('' none yet, CUSTOM_ITEM for an item not in the catalog).
+  // The item picked: a catalog row's id, CUSTOM_ITEM for an item not in the catalog, ROUTE_ITEM for the tool the applied route's
+  // engine worked out (no catalog row holds a mold or a die), '' for none yet.
   const [catalogItemId, setCatalogItemId] = useState<string>('');
+  const saved = (initialData ?? null) as SavedOrigin | null;
   const amortizationDefault = defaultAmortization((bomItem as Partial<BOMItem> | undefined)?.resolvedCostingInputs);
 
   // Calculator state
@@ -116,7 +121,8 @@ export function ToolingCostDialog({
         leadTime: initialData.leadTime?.toString() || '',
         notes: initialData.notes || '',
       });
-      setCatalogItemId((initialData as { isCustom?: boolean }).isCustom ? CUSTOM_ITEM : '');
+      // A saved record opens on what it is: its catalog row, the route's own tool, or a custom item.
+      setCatalogItemId(savedItemChoice(initialData as SavedOrigin));
     } else {
       setCatalogItemId('');
       // Reset form for new tooling
@@ -196,12 +202,24 @@ export function ToolingCostDialog({
   const pickedItem = catalog?.items.find((i) => i.id === catalogItemId) ?? null;
 
   // A new item opens on the part's own process (its tooling catalog), once the catalogs are known; the user can still pick another.
+  // So does a tool the applied route wrote before its process was stored with it: it is the part's own process's tool.
   const partDomain = domainForProcessGroup(partProcessGroup, catalogDomains);
+  const routeToolWithoutProcess = saved?.fromAppliedRoute === true && !saved.manufacturingProcess;
   useEffect(() => {
-    if (!open || initialData || selectedProcess || !partDomain) return;
+    if (!open || selectedProcess || !partDomain) return;
+    if (initialData && !routeToolWithoutProcess) return;
     setFormData((prev) => (prev.manufacturingProcess ? prev : { ...prev, manufacturingProcess: partDomain }));
-  }, [open, initialData, selectedProcess, partDomain]);
+  }, [open, initialData, selectedProcess, partDomain, routeToolWithoutProcess]);
   const isCustom = catalogItemId === CUSTOM_ITEM;
+  const isRouteItem = catalogItemId === ROUTE_ITEM;
+  // A catalog row's and a route tool's facts come from the database: they are shown, not typed. A custom item's are typed.
+  const fromDatabase = !isCustom && catalogItemId !== '';
+  // A record saved before the catalog has nothing chosen: its fields stay typed, as they were.
+  const typed = isCustom || (catalogItemId === '' && !!initialData);
+  const showDetails = fromDatabase || typed;
+  // The saved record's catalog row, when the catalog (as loaded) no longer lists it: kept as a choice so the record still shows what it is.
+  const savedSourceGone = !!catalog && !!saved?.catalogSource && !catalog.items.some((i) => i.id === saved.catalogSource) ? saved.catalogSource : null;
+  const typeOptions = toolingTypeOptions(catalog?.items, formData.toolingType);
 
   const pickCatalogItem = (id: string) => {
     setCatalogItemId(id);
@@ -378,8 +396,8 @@ export function ToolingCostDialog({
       // Blank is "none" (the columns refuse blank text).
       manufacturingProcess: formData.manufacturingProcess || null,
       subProcess: formData.subProcess || null,
-      // The catalog row the price came from: the item picked now, else the one the record already had; a custom item has none.
-      catalogSource: isCustom ? null : (pickedItem?.id ?? (initialData as { catalogSource?: string | null } | undefined)?.catalogSource ?? null),
+      // The catalog row the price came from: the item picked; a custom item and a tool the route worked out itself have none.
+      catalogSource: fromDatabase && !isRouteItem ? catalogItemId : null,
       toolingType: formData.toolingType,
       description: formData.description,
       specifications: formData.specifications,
@@ -387,7 +405,8 @@ export function ToolingCostDialog({
       quantity: parseInt(formData.quantity) || 1,
       amortizationParts: parseInt(formData.amortizationParts) || 1,
       usagePercentage: parseFloat(formData.usagePercentage) || 100,
-      isCustom: isCustom || formData.isCustom,
+      // An item with a catalog row is never custom (the database refuses it); the route's own tool keeps the flag the apply gave it.
+      isCustom: fromDatabase && !isRouteItem ? false : isCustom || isRouteItem || formData.isCustom,
       supplier: formData.supplier,
       leadTime: parseInt(formData.leadTime) || 0,
       notes: formData.notes,
@@ -427,9 +446,9 @@ export function ToolingCostDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Process Selection */}
+          {/* Where the tool belongs: its process, its operation (Machining) and the item. All three are lists read from the database. */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-secondary/20 rounded-lg">
-            <div className="space-y-2">
+            <div className={availableSubProcesses.length > 0 || formData.subProcess ? 'space-y-2' : 'space-y-2 md:col-span-2'}>
               <Label htmlFor="manufacturingProcess">Manufacturing Process</Label>
               <Select
                 value={formData.manufacturingProcess}
@@ -438,7 +457,7 @@ export function ToolingCostDialog({
                   setFormData(prev => ({ ...prev, manufacturingProcess: value, subProcess: '' }));
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger id="manufacturingProcess">
                   <SelectValue placeholder="Select manufacturing process" />
                 </SelectTrigger>
                 <SelectContent>
@@ -451,211 +470,252 @@ export function ToolingCostDialog({
               </Select>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="subProcess">Sub-Process</Label>
-              <Select
-                value={formData.subProcess}
-                onValueChange={(value) => setFormData(prev => ({ ...prev, subProcess: value }))}
-                disabled={availableSubProcesses.length === 0}
-              >
-                <SelectTrigger>
+            {/* Only Machining has operations on file: a process with none shows no empty list. */}
+            {(availableSubProcesses.length > 0 || formData.subProcess) && (
+              <div className="space-y-2">
+                <Label htmlFor="subProcess">Sub-Process</Label>
+                <Select
+                  value={formData.subProcess}
+                  onValueChange={(value) => setFormData(prev => ({ ...prev, subProcess: value }))}
+                >
+                  <SelectTrigger id="subProcess">
+                    <SelectValue placeholder="Any operation" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {/* A saved operation the list no longer holds stays selectable, so editing keeps it. */}
+                    {formData.subProcess && !availableSubProcesses.some(([key]) => key === formData.subProcess) && (
+                      <SelectItem value={formData.subProcess}>{formData.subProcess}</SelectItem>
+                    )}
+                    {availableSubProcesses.map(([key, subProcess]) => (
+                      <SelectItem key={key} value={key}>
+                        {subProcess.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {/* The item: picking one fills its type, description, details and unit cost from the reference data. */}
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="catalogItem">Tooling Item *</Label>
+              <Select value={catalogItemId} onValueChange={pickCatalogItem} disabled={!formData.manufacturingProcess} required={!initialData}>
+                <SelectTrigger id="catalogItem">
                   <SelectValue placeholder={
                     !formData.manufacturingProcess
-                      ? "Select process first"
-                      : availableSubProcesses.length === 0 ? "None on file for this process" : "Select sub-process"
+                      ? 'Select process first'
+                      : catalogLoading ? 'Loading catalog…' : 'Select an item'
                   } />
                 </SelectTrigger>
                 <SelectContent>
-                  {availableSubProcesses.map(([key, subProcess]) => (
-                    <SelectItem key={key} value={key}>
-                      {subProcess.label}
-                    </SelectItem>
+                  {isRouteItem && (
+                    <SelectItem value={ROUTE_ITEM}>{formData.description || 'Tool of the applied route'} · costed by the applied route</SelectItem>
+                  )}
+                  {savedSourceGone && (
+                    <SelectItem value={savedSourceGone}>{formData.description || 'Saved item'} · no longer in the catalog</SelectItem>
+                  )}
+                  {catalogItemsByKind.map(([kind, items]) => (
+                    <div key={kind}>
+                      <div className="px-2 py-1 text-xs font-semibold text-muted-foreground uppercase">{kind}</div>
+                      {items.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.name}{item.details ? ` · ${item.details}` : ''}
+                        </SelectItem>
+                      ))}
+                    </div>
                   ))}
+                  {/* A tool the route wrote is the route's: a custom tool is added as an item of its own. */}
+                  {!saved?.fromAppliedRoute && (
+                    <>
+                      <div className="border-t" />
+                      <SelectItem value={CUSTOM_ITEM}>Custom item (not in the catalog)</SelectItem>
+                    </>
+                  )}
                 </SelectContent>
               </Select>
+              {pickedItem && (
+                <p className="text-xs text-muted-foreground">Why: {catalogSourceLine(pickedItem)}</p>
+              )}
+              {isRouteItem && (
+                <p className="text-xs text-muted-foreground">Costed by the applied route: its cost is worked out again at every Apply.</p>
+              )}
+              {catalog && catalog.unpriced.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Not offered, no price on file: {catalog.unpriced.map((u) => u.name).join(', ')}
+                </p>
+              )}
             </div>
           </div>
 
-          {/* Catalog item: picking one fills the type, description, unit cost and typical quantity from the reference data. */}
-          <div className="space-y-2">
-            <Label htmlFor="catalogItem">Tooling Item *</Label>
-            <Select value={catalogItemId} onValueChange={pickCatalogItem} disabled={!formData.manufacturingProcess} required={!initialData}>
-              <SelectTrigger id="catalogItem">
-                <SelectValue placeholder={
-                  !formData.manufacturingProcess
-                    ? 'Select process first'
-                    : catalogLoading ? 'Loading catalog…' : initialData && !isCustom ? (formData.description || 'Select item') : 'Select from the catalog, or a custom item'
-                } />
-              </SelectTrigger>
-              <SelectContent>
-                {catalogItemsByKind.map(([kind, items]) => (
-                  <div key={kind}>
-                    <div className="px-2 py-1 text-xs font-semibold text-muted-foreground uppercase">{kind}</div>
-                    {items.map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {item.name}{item.details ? ` · ${item.details}` : ''}
-                      </SelectItem>
-                    ))}
-                  </div>
-                ))}
-                <div className="border-t" />
-                <SelectItem value={CUSTOM_ITEM}>Custom item (not in the catalog)</SelectItem>
-              </SelectContent>
-            </Select>
-            {pickedItem && (
-              <p className="text-xs text-muted-foreground">Why: {catalogSourceLine(pickedItem)}</p>
-            )}
-            {catalog && catalog.unpriced.length > 0 && (
-              <p className="text-xs text-muted-foreground">
-                Not offered, no price on file: {catalog.unpriced.map((u) => u.name).join(', ')}
-              </p>
-            )}
-          </div>
+          {/* What the item is. From the database it is shown, not typed. */}
+          {fromDatabase && (
+            <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 rounded-lg border bg-muted/20 p-4 text-sm">
+              <dt className="text-muted-foreground">Tooling type</dt>
+              <dd className="font-medium">{toolingTypeLabel(formData.toolingType) || '—'}</dd>
+              <dt className="text-muted-foreground">Description</dt>
+              <dd className="font-medium">{formData.description || '—'}</dd>
+              {formData.specifications && (
+                <>
+                  <dt className="text-muted-foreground">Details</dt>
+                  <dd className="text-muted-foreground">{formData.specifications}</dd>
+                </>
+              )}
+              <dt className="text-muted-foreground">Unit cost</dt>
+              <dd className="font-medium tabular-nums">
+                ${(parseFloat(formData.unitCost) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
+              </dd>
+            </dl>
+          )}
 
-          {isCustom && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* A custom item (or a record saved before the catalog): its facts are typed. */}
+          {typed && (
+            <>
+              {isCustom && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="toolingType">Tooling Type *</Label>
+                    <Select value={formData.toolingType} onValueChange={(value) => { setFormData(prev => ({ ...prev, toolingType: value })); }} required>
+                      <SelectTrigger id="toolingType">
+                        <SelectValue placeholder="Select tooling type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {typeOptions.map((type) => (
+                          <SelectItem key={type} value={type}>{toolingTypeLabel(type)}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="customReason">Why it is not from the catalog *</Label>
+                    <Input
+                      id="customReason"
+                      value={formData.notes}
+                      onChange={(e) => { setFormData(prev => ({ ...prev, notes: e.target.value })); }}
+                      placeholder="e.g. Supplier quote Q-1042"
+                      minLength={3}
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="description">Description *</Label>
+                  <Input
+                    id="description"
+                    value={formData.description}
+                    onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
+                    placeholder="Tool description (e.g., 10mm End Mill)"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="specifications">Technical Specifications</Label>
+                  <Input
+                    id="specifications"
+                    value={formData.specifications}
+                    onChange={(e) => setFormData(prev => ({ ...prev, specifications: e.target.value }))}
+                    placeholder="HSS, TiN Coated, 4-Flute"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2 md:max-w-xs">
+                <Label htmlFor="unitCost">Unit Cost ($) *</Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="unitCost"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.unitCost}
+                    onChange={(e) => setFormData(prev => ({ ...prev, unitCost: e.target.value }))}
+                    placeholder="0.00"
+                    required
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="h-10 w-10"
+                    title="Work the unit cost out with a calculator"
+                    onClick={() => {
+                      setCalculatorTarget('unitCost');
+                      setCalculatorOpen(true);
+                    }}
+                  >
+                    <CalculatorIcon className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* How much of it this part carries: these are the part's own, whatever the item. */}
+          {showDetails && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="toolingType">Tooling Type *</Label>
+                <Label htmlFor="quantity">Quantity Required</Label>
                 <Input
-                  id="toolingType"
-                  value={formData.toolingType}
-                  onChange={(e) => { setFormData(prev => ({ ...prev, toolingType: e.target.value })); }}
-                  placeholder="e.g. Fixture"
-                  required
+                  id="quantity"
+                  type="number"
+                  min="1"
+                  value={formData.quantity}
+                  onChange={(e) => setFormData(prev => ({ ...prev, quantity: e.target.value }))}
+                  placeholder="1"
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="customReason">Why it is not from the catalog *</Label>
+                <Label htmlFor="usagePercentage">Usage % for this Part</Label>
                 <Input
-                  id="customReason"
-                  value={formData.notes}
-                  onChange={(e) => { setFormData(prev => ({ ...prev, notes: e.target.value })); }}
-                  placeholder="e.g. Supplier quote Q-1042"
-                  minLength={3}
+                  id="usagePercentage"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  value={formData.usagePercentage}
+                  onChange={(e) => setFormData(prev => ({ ...prev, usagePercentage: e.target.value }))}
+                  placeholder="100"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="amortizationParts">Spread Over (Parts) *</Label>
+                <Input
+                  id="amortizationParts"
+                  type="number"
+                  min="1"
+                  value={formData.amortizationParts}
+                  onChange={(e) => setFormData(prev => ({ ...prev, amortizationParts: e.target.value }))}
+                  placeholder="e.g. 10000"
                   required
                 />
               </div>
+              {amortizationDefault && formData.amortizationParts === String(amortizationDefault.parts) && (
+                <p className="text-xs text-muted-foreground md:col-span-3 -mt-2">
+                  Spread over the part&apos;s lifetime volume: {amortizationDefault.why}
+                </p>
+              )}
             </div>
           )}
 
-          {/* Description and Specifications */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="description">Description *</Label>
-              <Input
-                id="description"
-                value={formData.description}
-                onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
-                placeholder="Tool description (e.g., 10mm End Mill)"
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="specifications">Technical Specifications</Label>
-              <Input
-                id="specifications"
-                value={formData.specifications}
-                onChange={(e) => setFormData(prev => ({ ...prev, specifications: e.target.value }))}
-                placeholder="HSS, TiN Coated, 4-Flute"
-              />
-            </div>
-          </div>
-
-          {/* Cost and Quantity */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="unitCost">Unit Cost ($) *</Label>
-              <div className="flex gap-2">
-                <Input
-                  id="unitCost"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={formData.unitCost}
-                  onChange={(e) => setFormData(prev => ({ ...prev, unitCost: e.target.value }))}
-                  placeholder="0.00"
-                  required
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className="h-10 w-10"
-                  onClick={() => {
-                    setCalculatorTarget('unitCost');
-                    setCalculatorOpen(true);
-                  }}
-                >
-                  <CalculatorIcon className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="quantity">Quantity Required</Label>
-              <Input
-                id="quantity"
-                type="number"
-                min="1"
-                value={formData.quantity}
-                onChange={(e) => setFormData(prev => ({ ...prev, quantity: e.target.value }))}
-                placeholder="1"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="usagePercentage">Usage % for this Part</Label>
-              <Input
-                id="usagePercentage"
-                type="number"
-                min="0"
-                max="100"
-                step="0.1"
-                value={formData.usagePercentage}
-                onChange={(e) => setFormData(prev => ({ ...prev, usagePercentage: e.target.value }))}
-                placeholder="100"
-              />
-            </div>
-          </div>
-
-          {/* Amortization */}
-          <div className="space-y-2">
-            <Label htmlFor="amortizationParts">Amortization Over (Number of Parts) *</Label>
-            <Input
-              id="amortizationParts"
-              type="number"
-              min="1"
-              value={formData.amortizationParts}
-              onChange={(e) => setFormData(prev => ({ ...prev, amortizationParts: e.target.value }))}
-              placeholder="e.g., 10000 (tooling cost spread over 10,000 parts)"
-              required
-            />
-            <p className="text-xs text-muted-foreground">
-              {amortizationDefault && formData.amortizationParts === String(amortizationDefault.parts)
-                ? `Why: the part's lifetime volume, ${amortizationDefault.why}`
-                : 'Number of parts over which to amortize the tooling cost'}
-            </p>
-          </div>
-
           {/* Cost Calculation Summary */}
-          {formData.unitCost && formData.amortizationParts && (
+          {showDetails && formData.unitCost && formData.amortizationParts && (
             <div className="bg-muted/30 p-4 rounded-lg border">
-              <h4 className="font-semibold text-sm mb-2">Cost Calculation</h4>
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div>
-                  <span className="text-muted-foreground">Total Tooling Investment:</span>
-                  <div className="font-semibold">
-                    ${totalToolingCost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  <span className="text-muted-foreground">Total Tooling Investment</span>
+                  <div className="font-semibold tabular-nums">
+                    ${totalToolingCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                   </div>
                 </div>
                 <div>
-                  <span className="text-muted-foreground">Cost per Part:</span>
-                  <div className="font-bold text-success">
-                    ${costPerPart.toLocaleString('en-IN', { minimumFractionDigits: 4 })}
+                  <span className="text-muted-foreground">Cost per Part</span>
+                  <div className="font-bold text-success tabular-nums">
+                    ${costPerPart.toLocaleString('en-US', { minimumFractionDigits: 4 })}
                   </div>
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-2">
-                Based on {parseInt(formData.amortizationParts).toLocaleString()} parts with {formData.usagePercentage}% usage
-              </p>
             </div>
           )}
 

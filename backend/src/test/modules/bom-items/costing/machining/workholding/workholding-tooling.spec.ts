@@ -9,6 +9,7 @@ import {
   workholdingTooling, workholdingToolingPerPartUsd, type WorkholdingShop, type WorkholdingToolingInput,
 } from '../../../../../../modules/bom-items/costing/machining/workholding/workholding-tooling';
 import { routeToolingItems } from '../../../../../../modules/bom-items/costing/shared/route-tooling';
+import { TOOLING_CATALOGS, catalogItems } from '../../../../../../modules/tooling-costs/catalog/tooling-catalog';
 import { stockReference } from '../../../../../../modules/bom-items/costing/stock/stock-reference';
 import { realStockMachiningReference } from '../../stock/stock-test-data';
 import { TEST_INR_PER_USD, workbookFixture } from '../workbook-fixture';
@@ -151,10 +152,25 @@ describe('the items as tooling records', () => {
     const jaws = items(lathe());
     expect(routeToolingItems({ family: 'turned', machiningTooling: jaws })).toEqual([{
       key: 'machining-soft-jaws-setup-2', toolingType: 'fixture', description: 'Lathe soft jaws (setup 2)', specifications: jaws.at(0)?.detail, investmentUsd: 68, amortizationParts: 10000,
+      manufacturingProcess: 'machining', catalogSource: '2026-03:tblWorkholdingItemPrices:0',
     }]);
     expect(workholdingToolingPerPartUsd(jaws)).toBeCloseTo(0.0068, 10);
     expect(routeToolingItems({ family: 'turned', machiningTooling: items(lathe(), { amortizationParts: null }) })).toEqual([]);
     expect(routeToolingItems({ family: 'turned', machiningTooling: items(lathe({ stock: { form: 'round_bar', largestMm: 400, barDiameterMm: 320, tubeIdMm: null } })) })).toEqual([]);
+  });
+
+  it('soft jaws name the price row they were priced from as the machining tooling catalog names it; a mandrel, made in the toolroom, names none', () => {
+    const workholding = TOOLING_CATALOGS.machining.find((def) => def.table === 'tblWorkholdingItemPrices');
+    if (!workholding) throw new Error('the machining tooling catalog does not list the workholding prices');
+    const catalog = catalogItems(workholding, '2026-03', PRICES as unknown as Record<string, unknown>[], (amount) => amount * INR_TO_USD).items;
+    for (const [made, price, name] of [[items(lathe()).at(0), 68, 'Lathe soft jaws'], [items(mill()).at(0), 26, 'Vise soft jaws']] as const) {
+      const row = catalog.find((item) => item.id === made?.catalogSource);
+      // The catalog item of that id is the very set the engine priced: the same name and the same price.
+      expect(row).toMatchObject({ name, unitCostUsd: price, kind: 'Workholding' });
+    }
+    const mandrelItem = items(lathe({ stock: { form: 'tube', largestMm: 80, barDiameterMm: 50, tubeIdMm: 30 }, setups: 1 })).find((item) => item.item === 'mandrel');
+    expect(mandrelItem?.catalogSource ?? null).toBeNull();
+    for (const item of items(mill({ nearNet: 'casting', thinWall: false }))) expect(item.catalogSource).toBeNull();
   });
 
   it('a dedicated fixture is named and not costed yet', () => {

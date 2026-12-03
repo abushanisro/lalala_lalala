@@ -11,6 +11,8 @@ export interface ToolingCatalogItem {
   unit: "each" | "kg" | "cavity";
   typicalQuantity: number | null;
   source: { dataset: string; table: string; row: number };
+  /** The price as its table states it, when that is not in US dollars: unitCostUsd is this, converted with your budget rates. */
+  listPrice?: { amount: number; currency: string };
 }
 
 export interface ToolingCatalogDomain {

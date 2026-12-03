@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { catalogItemFields, catalogSourceLabel, catalogSourceLine, domainForProcessGroup, defaultAmortization, processLabel } from "@/lib/costing/tooling-catalog";
+import {
+  CUSTOM_ITEM, ROUTE_ITEM, catalogItemFields, catalogSourceLabel, catalogSourceLine, domainForProcessGroup, defaultAmortization, processLabel, savedItemChoice,
+  toolingTypeLabel, toolingTypeOptions,
+} from "@/lib/costing/tooling-catalog";
 import type { ToolingCatalogItem } from "@/lib/api/tooling-catalogs";
 
 const AIR_POPPET: ToolingCatalogItem = {
@@ -66,10 +69,35 @@ describe("tooling catalog in the Add Tooling dialog", () => {
     expect(processLabel(null, domains)).toBe("");
   });
 
-  it("labels a saved row by its catalog row, as custom, or not at all for a row saved before the catalog", () => {
-    expect(catalogSourceLabel({ isCustom: false, catalogSource: "2026-Plastic:cmStandardToolingComponents:0" })).toBe("from cmStandardToolingComponents row 1");
+  it("says in a few words where a saved row came from: the catalog, the applied route, a custom item, or nothing for a row saved before the catalog", () => {
+    expect(catalogSourceLabel({ isCustom: false, catalogSource: "2026-Plastic:cmStandardToolingComponents:0" })).toBe("from the catalog");
     expect(catalogSourceLabel({ isCustom: true, catalogSource: null })).toBe("custom item");
     expect(catalogSourceLabel({ isCustom: false, catalogSource: null })).toBeNull();
+    // A tool the applied route wrote is the engine's, never a "custom item", even while its record is flagged custom (it has no catalog row).
+    expect(catalogSourceLabel({ isCustom: true, catalogSource: null, fromAppliedRoute: true })).toBe("costed by the route");
+    expect(catalogSourceLabel({ isCustom: false, catalogSource: "2026-03:tblWorkholdingItemPrices:8", fromAppliedRoute: true })).toBe("from the catalog");
+  });
+
+  it("opens a saved record on what it is: its catalog row, the route's own tool, a custom item, or nothing chosen", () => {
+    expect(savedItemChoice({ catalogSource: "2026-03:tblWorkholdingItemPrices:8", fromAppliedRoute: true, isCustom: false })).toBe("2026-03:tblWorkholdingItemPrices:8");
+    expect(savedItemChoice({ catalogSource: null, fromAppliedRoute: true, isCustom: true })).toBe(ROUTE_ITEM);
+    expect(savedItemChoice({ catalogSource: null, isCustom: true })).toBe(CUSTOM_ITEM);
+    expect(savedItemChoice({ catalogSource: null, isCustom: false })).toBe("");
+    expect(savedItemChoice(null)).toBe("");
+  });
+
+  it("offers a custom item the tooling types its process's catalog holds, and keeps the record's own type when it is none of them", () => {
+    const items = [{ kind: "Workholding" }, { kind: "Cutting tool" }, { kind: "Workholding" }];
+    expect(toolingTypeOptions(items, "")).toEqual(["Cutting tool", "Workholding"]);
+    expect(toolingTypeOptions(items, "fixture")).toEqual(["Cutting tool", "Workholding", "fixture"]);
+    expect(toolingTypeOptions(items, "workholding")).toEqual(["Cutting tool", "Workholding"]);
+    expect(toolingTypeOptions(undefined, null)).toEqual([]);
+    expect(["fixture", "test_program", "Workholding", ""].map(toolingTypeLabel)).toEqual(["Fixture", "Test program", "Workholding", ""]);
+  });
+
+  it("gives a price its table states in another currency as stated, with what it is in US dollars", () => {
+    const jaws: ToolingCatalogItem = { ...AIR_POPPET, id: "2026-03:tblWorkholdingItemPrices:4", unitCostUsd: 7.123456, listPrice: { amount: 600, currency: "INR" }, source: { dataset: "2026-03", table: "tblWorkholdingItemPrices", row: 4 } };
+    expect(catalogSourceLine(jaws)).toBe("600 INR (7.1235 USD) each, from tblWorkholdingItemPrices row 5 (2026-03)");
   });
 
   it("opens on the part's own process: the catalog domain whose label is the part's process group", () => {
