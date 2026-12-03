@@ -363,6 +363,19 @@ class MachiningFeatureRecognizer:
         half_turns = [c for c in raw_cylinders if c["kind"] == "cross_hole" and c.get("u_range", 2.0 * math.pi) < HOLE_MIN_SWEEP_RAD]
         recess_ends = {i for c in half_turns for i in c.get("face_indices", [])} & recess_faces
 
+        # ── Openings cut through the wall: a slit, a bayonet slot, a window, a notch in the rim ─
+        # They have no floor (the bottom of the cut is the bore), so no recess above holds them (wall_openings.py). The rounded
+        # ends of such a slot are its walls, as a keyway's are: a cross "hole" made of them alone is not drilled.
+        try:
+            from .wall_openings import detect_wall_openings
+            wall_openings = detect_wall_openings(
+                shape, main_axis, on_axis, raw_cylinders, {i for p, _result in recesses for i in p["face_indices"]}, HOLE_MIN_SWEEP_RAD,
+            )
+        except Exception:
+            warnings.append(report_failure("Wall opening detection", logger))
+            wall_openings = []
+        recess_ends |= {i for o in wall_openings for i in o["arc_faces"]}
+
         # The countersinks at the bores' mouths, read before the bores: one wide enough to seat a screw head makes the hole it
         # opens into a clearance hole, whatever its diameter (classify_hole countersink_entry_mm).
         mouths = _countersink_mouths(cones, cylinders)
@@ -614,6 +627,18 @@ class MachiningFeatureRecognizer:
                 params=params,
                 confidence=0.70,
                 face_ids=p.get("face_indices", []),
+            ))
+
+        # A slot through the wall is a slot across the axis, as one milled into a diameter is: it states its own length, width and
+        # depth (the wall's thickness), because the box round its walls does not give them (a slit's walls are wider than the cut).
+        for o_idx, opening in enumerate(wall_openings):
+            features.append(MachiningFeature(
+                id=f"wall_slot_{o_idx}",
+                type="Slot",
+                variant="radial",
+                params=opening["params"],
+                confidence=0.75,
+                face_ids=opening["face_indices"],
             ))
 
         if not features:
@@ -1724,6 +1749,9 @@ _TOROID_FIELDS = (
 )
 _TOOTH_FIELDS = ("tooth_count", "tip_diameter_mm", "root_diameter_mm", "face_width_mm")
 _KEYWAY_DIM_FIELDS = ("length_mm", "width_mm", "depth_mm")
+# A slot through the wall of a turned part (wall_openings.py): its own size, and whether it splits the ring (slit), reaches one end
+# of the wall (open) or neither (closed).
+_WALL_SLOT_FIELDS = ("length_mm", "width_mm", "depth_mm", "through_wall", "opening")
 _FLAT_FIELDS = ("length_mm", "width_mm", "depth_mm", "diameter_mm", "area_mm2", "walled_fraction")
 
 
@@ -1844,6 +1872,10 @@ def build_machining_feature_graph_v2(
                 entry["depth_mm"] = dims[0]
                 entry["walled_fraction"] = p["walled_fraction"]
                 entry["width_confined"] = p.get("width_confined")
+            if p.get("through_wall"):
+                # A slot cut through the wall of a turned part (wall_openings.py) states its own size and how it opens.
+                for fld in _WALL_SLOT_FIELDS:
+                    entry[fld] = p.get(fld)
             if ftype == "Keyway":
                 for fld in _KEYWAY_DIM_FIELDS:
                     entry[fld] = p.get(fld)
@@ -1950,6 +1982,9 @@ def build_machining_feature_graph_v2(
                 occ_entry["depth_mm"] = round(depth, 3)
                 occ_entry["walled_fraction"] = occ["walled_fraction"]
                 occ_entry["width_confined"] = occ["width_confined"]
+            if shape == _VOLUMETRIC and occ.get("through_wall"):
+                for fld in _WALL_SLOT_FIELDS:
+                    occ_entry[fld] = occ.get(fld)
             if ftype == "Keyway":
                 for fld in _KEYWAY_DIM_FIELDS:
                     val = occ.get(fld)
