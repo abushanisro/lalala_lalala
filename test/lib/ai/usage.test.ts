@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  budgetNote, cacheReadShare, completeTo, featureRows, historyTotals, madeBeforeCount, modelName, resetDay, resetsIn, shareLabel, shareUsed, spendDetail, spendWords, tokenCount,
-  tokenShort, usageLevel, usd, usdLimit, wholePercent,
+  budgetNote, cacheReadShare, callDetail, callTime, callUsd, callWhat, completeTo, featureRows, historyTotals, madeBeforeCount, modelName, resetDay, resetsIn, shareLabel, shareUsed,
+  spendDetail, spendWords, tokenCount, tokenShort, usageLevel, usd, usdLimit, wholePercent,
 } from "@/lib/ai/usage";
 import type { AiSpend, AiUsage } from "@/lib/api/ai-usage";
 
@@ -163,5 +163,33 @@ describe("the month's budget", () => {
   it("is not said when there is none", () => {
     expect(budgetNote(null)).toBeNull();
     expect(budgetNote(0)).toBeNull();
+  });
+});
+
+describe("one model call, as the usage display lists it", () => {
+  it("says what the call was for: the app's own uses in words, any other by its name", () => {
+    expect(callWhat({ useCase: "drawing_extraction", feature: "drawing_reading" })).toBe("Reading a drawing");
+    expect(callWhat({ useCase: "copilot_studio", feature: "copilot" })).toBe("Chat beside a part");
+    expect(callWhat({ useCase: "vave_ideation", feature: "vave" })).toBe("Vave ideation");
+    expect(callWhat({ useCase: null, feature: "other" })).toBe("Other");
+  });
+
+  it("prices one call to a hundredth of a cent: a call is often a fraction of a cent, and \"<$0.01\" would say nothing", () => {
+    expect(callUsd(0.0045)).toBe("$0.0045");
+    expect(callUsd(0.0412)).toBe("$0.0412");
+    expect(callUsd(1.2345)).toBe("$1.23");
+    expect(callUsd(0)).toBe("$0");
+  });
+
+  it("gives every kind of token apart for the hover text", () => {
+    expect(callDetail({ uncachedInputTokens: 1200, cacheReadTokens: 4300, cacheWriteTokens: 0, outputTokens: 1621 }))
+      .toBe("1,200 new input · 4,300 read from the cache · 0 written to the cache · 1,621 output");
+  });
+
+  it("says when it finished: the time today, the day too on another day, nothing for a moment that is none", () => {
+    const now = new Date(2026, 11, 3, 13, 0, 0);
+    expect(callTime(new Date(2026, 11, 3, 12, 58, 7).toISOString(), now)).toBe("12:58:07");
+    expect(callTime(new Date(2026, 11, 2, 22, 39, 3).toISOString(), now)).toBe("Dec 2, 22:39");
+    expect(callTime("not a moment", now)).toBe("");
   });
 });

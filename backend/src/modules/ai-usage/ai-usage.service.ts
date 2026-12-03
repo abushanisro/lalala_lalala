@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 
-import { projectAiSpend, type AiSpendRow, type ProjectAiSpend } from './ai-spend';
+import { aiCalls, projectAiSpend, type AiCall, type AiCallRow, type AiSpendRow, type ProjectAiSpend } from './ai-spend';
 import { AI_USAGE_HISTORY_DAYS, summariseAiUsage, type AiUsageRow, type AiUsageSummary } from './ai-usage';
 import { AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
 import { DatabaseService } from '../../common/database/database.service';
@@ -46,6 +46,19 @@ export class AiUsageService {
     const error = spent.error ?? since.error;
     if (error) throw this.refused(error, caller, 'project_not_found', 'Project not found.');
     return projectAiSpend(projectId, (spent.data ?? []) as AiSpendRow[], typeof since.data === 'string' ? since.data : null);
+  }
+
+  /**
+   * The caller's own latest model calls in this organization, the newest first: what each one spent. A call is recorded before its
+   * answer is given back (AiBudgetService), so a call that has just finished is already here.
+   */
+  async calls(caller: AiCaller, limit: number): Promise<AiCall[]> {
+    const { data, error } = await this.database.getUserClient(caller.accessToken).from('ai_usage_calls')
+      .select('id, called_at, feature, use_case, model, uncached_input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, cost_usd')
+      .eq('organization_id', caller.organizationId).eq('user_id', caller.userId)
+      .order('called_at', { ascending: false }).limit(limit);
+    if (error) throw this.refused(error, caller, 'not_found', 'Not found.');
+    return aiCalls((data ?? []) as AiCallRow[]);
   }
 
   /**

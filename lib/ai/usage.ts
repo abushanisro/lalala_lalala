@@ -1,5 +1,5 @@
 // The AI usage figures as the app words them. Pure: only types come from the API module.
-import type { AiFeature, AiSpend, AiUsage } from "@/lib/api/ai-usage";
+import type { AiCall, AiFeature, AiSpend, AiUsage } from "@/lib/api/ai-usage";
 
 export const AI_FEATURE_LABEL: Record<AiFeature, string> = {
   copilot: "Manufacturing Copilot",
@@ -148,4 +148,41 @@ export function madeBeforeCount(madeAt: string, countedSince: string | null): bo
 /** Where the app stops calling the model this month, said beside the month's spend: "AI pauses at $18". Null with no budget. */
 export function budgetNote(budgetUsd: number | null): string | null {
   return budgetUsd !== null && budgetUsd > 0 ? `AI pauses at ${usdLimit(budgetUsd)}` : null;
+}
+
+// ── One model call (GET /ai-usage-calls) ─────────────────────────────────────────────────────────────────────────────────────────
+
+/** What the app's uses of AI are for, in words. A use that is not listed is said by its own name. */
+const USE_CASE_WORDS: Record<string, string> = {
+  copilot_studio: "Chat beside a part", drawing_extraction: "Reading a drawing", drawing_plan: "Planning in the chat", drawing_title: "Naming the chat",
+  drawing_pick: "Suggesting options", drawing_question: "Answering a question", drawing_brief: "Reading the prompt", drawing_processes: "Reasoning the processes",
+};
+
+/** What a call was for: "Reading a drawing"; a use with no wording of its own by its name ("vave_ideation" is "Vave ideation"). */
+export function callWhat(call: Pick<AiCall, "useCase" | "feature">): string {
+  const name = call.useCase ?? call.feature;
+  const said = name.replace(/_/g, " ").trim();
+  return USE_CASE_WORDS[name] ?? (said === "" ? "AI call" : `${said.charAt(0).toUpperCase()}${said.slice(1)}`);
+}
+
+/** A call's price: one call is often a fraction of a cent, so it is given to a hundredth of a cent ("$0.0045"); a dollar or more as usual. */
+export function callUsd(amount: number): string {
+  if (!(amount > 0)) return "$0";
+  return amount < 1 ? `$${amount.toFixed(4)}` : usd(amount);
+}
+
+/** A call's tokens of every kind, for the hover text: they are priced apart, and what is read from the cache is most of them. */
+export function callDetail(call: Pick<AiCall, "uncachedInputTokens" | "cacheReadTokens" | "cacheWriteTokens" | "outputTokens">): string {
+  return [
+    `${tokenCount(call.uncachedInputTokens)} new input`, `${tokenCount(call.cacheReadTokens)} read from the cache`,
+    `${tokenCount(call.cacheWriteTokens)} written to the cache`, `${tokenCount(call.outputTokens)} output`,
+  ].join(" · ");
+}
+
+/** When a call finished, in the person's own time: "12:58:07" today, "Dec 2, 22:39" on another day. */
+export function callTime(calledAt: string, now: Date): string {
+  const at = new Date(calledAt);
+  if (Number.isNaN(at.getTime())) return "";
+  const time = at.toLocaleTimeString("en-GB", { hour12: false });
+  return at.toDateString() === now.toDateString() ? time : `${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time.slice(0, 5)}`;
 }

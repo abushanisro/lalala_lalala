@@ -9,6 +9,9 @@ import { useAuthEnabled } from "./useAuthEnabled";
 const KEY = ["ai-usage"] as const;
 const ACCOUNT_KEY = ["ai-account"] as const;
 const PROJECT_KEY = ["ai-usage-project"] as const;
+const CALLS_KEY = ["ai-usage-calls"] as const;
+/** How many of the person's latest calls the usage display reads. */
+const CALLS_SHOWN = 8;
 /** Anthropic's reports change a few times an hour at most, and the server keeps one reading for five minutes. */
 const ACCOUNT_POLL_MS = 5 * 60_000;
 /** Other members spend AI too, and so do other tabs: the figures are read again this often while the page is in view. */
@@ -28,6 +31,24 @@ export function useAiUsage() {
     staleTime: 5_000,
     refetchInterval: POLL_MS,
     refetchOnWindowFocus: true,
+  });
+}
+
+/**
+ * The signed-in person's own latest AI calls, one by one, the newest first. Read again the moment a call finishes anywhere in this
+ * window (notifyAiUsage: every model call of a streamed answer tells it, not only the answer's end) and when the window comes back
+ * into view. Not on a timer: a person's own calls are made here.
+ */
+export function useAiCalls() {
+  const queryClient = useQueryClient();
+  useEffect(() => onAiUsage(() => { void queryClient.invalidateQueries({ queryKey: CALLS_KEY }); }), [queryClient]);
+  return useQuery({
+    queryKey: CALLS_KEY,
+    queryFn: () => aiUsageApi.calls(CALLS_SHOWN),
+    enabled: useAuthEnabled(),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    retry: false,
   });
 }
 
