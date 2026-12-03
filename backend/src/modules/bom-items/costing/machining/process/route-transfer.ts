@@ -18,3 +18,62 @@ export function ownMachineLines<L extends HostedLine>(lines: readonly L[], machi
 export function afterOwnMachine(lines: readonly HostedLine[], machineClass: string): number {
   return 1 + lines.reduce((last, line, index) => (hostedBy(line, machineClass) ? index : last), -1);
 }
+
+/**
+ * What a route that leaves work to another machine is checked for before it may be recommended (project owner's decision of
+ * 2026-12-03: "recommend the cheaper route automatically, but only after checking feature accessibility, machining feasibility,
+ * setups, tolerances, tooling and inspection; show unverified alternatives as requiring review").
+ */
+export type ComposedRouteCheck = 'accessibility' | 'feasibility' | 'setups' | 'tolerances' | 'tooling' | 'inspection';
+
+/** The facts of one such route. Each is what the engines computed; nothing here is judged by a threshold of this file's own. */
+export interface ComposedRouteFacts {
+  /** The names of the two machines, for the reasons. */
+  own: string;
+  away: string;
+  /** The part's flat faces and walls that none of its setups reaches by direction (setup-axis-rule.ts placeFaces): which machine makes them was not read. */
+  facesUnreached: number;
+  /** Each machine holds the part (its envelope and weight) and has a rate on file. */
+  ownHoldsThePart: boolean;
+  awayHoldsThePart: boolean;
+  /** The processes of the route's lines that could not be costed. */
+  unpricedLines: readonly string[];
+  /** The part's setups in all (null: not read), and how many each machine takes. */
+  setups: { all: number | null; own: number; away: number };
+  /** The other machine's work is costed with a part setup of its own. */
+  awaySetupCosted: boolean;
+  /** Why a tolerance of the part is not settled: not judged, or the finer operation it needs could not be priced. */
+  tolerancesUnsettled: readonly string[];
+  /** Why the workholding of a setup is not settled, on either machine: no holder chosen, or an item made for the part not costed. */
+  toolingUnsettled: readonly string[];
+  /** The route has an inspection line, and it is costed. */
+  inspectionCosted: boolean;
+}
+
+export interface ComposedRouteFinding { check: ComposedRouteCheck; reason: string }
+
+/** The checks the route does not pass, each with why, in the order they are named. None: the route is verified and may be recommended. */
+export function composedRouteReview(facts: ComposedRouteFacts): ComposedRouteFinding[] {
+  const findings: ComposedRouteFinding[] = [];
+  const fail = (check: ComposedRouteCheck, reason: string) => { findings.push({ check, reason }); };
+  if (facts.facesUnreached > 0) {
+    fail('accessibility', `${facts.facesUnreached} face${facts.facesUnreached === 1 ? ' is' : 's are'} reached by none of the part's setups, so which of the two machines makes ${facts.facesUnreached === 1 ? 'it' : 'them'} was not read`);
+  }
+  if (!facts.ownHoldsThePart) fail('feasibility', `the ${facts.own} does not hold the part, or has no rate on file`);
+  if (!facts.awayHoldsThePart) fail('feasibility', `the ${facts.away} does not hold the part, or has no rate on file`);
+  if (facts.unpricedLines.length > 0) fail('feasibility', `not costed: ${[...new Set(facts.unpricedLines)].join(', ')}`);
+  if (facts.setups.all === null) fail('setups', "the part's setups were not read");
+  else if (facts.setups.own + facts.setups.away !== facts.setups.all) {
+    fail('setups', `the part has ${facts.setups.all} setups, and the two machines take ${facts.setups.own} and ${facts.setups.away}`);
+  }
+  if (!facts.awaySetupCosted) fail('setups', `the work on the ${facts.away} is not costed with a part setup of its own`);
+  for (const reason of facts.tolerancesUnsettled) fail('tolerances', reason);
+  for (const reason of facts.toolingUnsettled) fail('tooling', reason);
+  if (!facts.inspectionCosted) fail('inspection', 'the route has no costed inspection');
+  return findings;
+}
+
+/** The findings as one sentence for the route's row: "Requires review before it is recommended: tooling (...); inspection (...)." */
+export function reviewSentence(findings: readonly ComposedRouteFinding[]): string {
+  return `Requires review before it is recommended: ${findings.map((f) => `${f.check} (${f.reason})`).join('; ')}.`;
+}

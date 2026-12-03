@@ -6,8 +6,10 @@
 import {
   featuresBySetups,
   partSetups,
+  placeFaces,
   resolveSetupAxisRule,
   requiredMilledClassFromToolAxes,
+  setupReachesFace,
   setupsBeyondClass,
 } from '../../../../../modules/bom-items/costing/machining/setup-axis-rule';
 
@@ -127,5 +129,83 @@ describe('the setups a mill cannot take, and the features reached in them', () =
     // Nothing beyond: the rest is the part, and nothing is split off.
     expect(featuresBySetups(part, [], 'rest')).toEqual(part);
     expect(featuresBySetups(part, [], 'only')).toEqual([]);
+  });
+});
+
+describe('the faces a setup reaches, by direction', () => {
+  const Z = [0, 0, 1], X = [1, 0, 0], TILTED = [0.6, 0, 0.8];
+  const plane = (normal: number[]) => ({ surface_type: 'plane', normal });
+  const cylinder = (axis: number[]) => ({ surface_type: 'cylinder', axis });
+
+  it('a flat face that looks at the spindle is face milled; one that stands along the approach is milled with the side of the cutter', () => {
+    expect(setupReachesFace(Z, plane([0, 0, 1]), rule!)).toBe(true);
+    expect(setupReachesFace(Z, plane([1, 0, 0]), rule!)).toBe(true);
+    expect(setupReachesFace(Z, plane([0, -1, 0]), rule!)).toBe(true);
+    // A face that looks away from the spindle, and one set at an angle, are not reached from here.
+    expect(setupReachesFace(Z, plane([0, 0, -1]), rule!)).toBe(false);
+    expect(setupReachesFace(Z, plane(TILTED), rule!)).toBe(false);
+    expect(setupReachesFace(TILTED, plane(TILTED), rule!)).toBe(true);
+  });
+
+  it('a wall round a line is milled round when that line is the approach, from either end', () => {
+    expect(setupReachesFace(Z, cylinder([0, 0, 1]), rule!)).toBe(true);
+    expect(setupReachesFace(Z, cylinder([0, 0, -1]), rule!)).toBe(true);
+    expect(setupReachesFace(Z, { surface_type: 'cone', axis: [0, 0, 1] }, rule!)).toBe(true);
+    expect(setupReachesFace(Z, cylinder(X), rule!)).toBe(false);
+  });
+
+  it('a face with no direction on file, or of a kind with none, is not said to be reached', () => {
+    for (const face of [undefined, null, {}, { surface_type: 'plane' }, { surface_type: 'bspline' }, { surface_type: 'cylinder', axis: [0, 0, 0] }]) {
+      expect(setupReachesFace(Z, face, rule!)).toBe(false);
+    }
+  });
+
+  it('allows for the rounding of a face\'s direction as the engine writes it, and no more', () => {
+    expect(setupReachesFace(Z, plane([0.001, 0, 1]), rule!)).toBe(true);     // rounded to three places
+    expect(setupReachesFace(Z, plane([0.02, 0, 1]), rule!)).toBe(false);     // over a degree off
+  });
+
+  // A block: pockets from the top and one set at an angle; the faces 0 to 4 are its top, a side, the tilted land, a bore wall, an edge blend.
+  const FACES = [plane([0, 0, 1]), plane([1, 0, 0]), plane(TILTED), cylinder([0, 0, 1]), cylinder([0, 1, 0]), { surface_type: 'bspline' }];
+  type Feature = { id: string; feature_type: string; occurrences: Array<{ tool_axis?: number[]; face_ids: number[] }> };
+  const part: Feature[] = [
+    { id: 'pockets', feature_type: 'PocketV2', occurrences: [{ tool_axis: Z, face_ids: [9] }, { tool_axis: TILTED, face_ids: [9] }] },
+    { id: 'flats', feature_type: 'PlanarFace', occurrences: [{ face_ids: [0] }, { face_ids: [1] }, { face_ids: [2] }] },
+    { id: 'walls', feature_type: 'CurvedWall', occurrences: [{ face_ids: [3] }, { face_ids: [5] }] },
+    { id: 'edges', feature_type: 'Edge', occurrences: [{ face_ids: [4] }] },
+  ];
+  const setups = partSetups(part, rule!);
+
+  it('places a flat face or a wall in the first setup that reaches it, and leaves edges and features with their own approach as they are', () => {
+    const placed = placeFaces(setups, part, FACES, rule!);
+    const top = placed.setups.find((s) => s.axis[2] === 1)!, tilted = placed.setups.find((s) => s.axis[0] === 0.6)!;
+    expect(top.members).toEqual([
+      { featureId: 'pockets', occurrenceIndex: 0 }, { featureId: 'flats', occurrenceIndex: 0 }, { featureId: 'flats', occurrenceIndex: 1 }, { featureId: 'walls', occurrenceIndex: 0 },
+    ]);
+    // The tilted land is reached only in the tilted setup: it goes where that setup goes.
+    expect(tilted.members).toEqual([{ featureId: 'pockets', occurrenceIndex: 1 }, { featureId: 'flats', occurrenceIndex: 2 }]);
+    // A wall of a kind with no direction is reached by no setup, and is said.
+    expect(placed.unreached).toEqual([{ featureId: 'walls', occurrenceIndex: 1 }]);
+    // The setups given are not changed.
+    expect(setups.map((s) => s.members.length)).toEqual([1, 1]);
+  });
+
+  it('prefers the setups it is told to: a face two setups reach goes to the preferred one', () => {
+    // The side face stands along both approaches' plane only for the top setup; a face square to both is reached by either.
+    const both: Feature[] = [{ id: 'flats', feature_type: 'PlanarFace', occurrences: [{ face_ids: [0] }] }];
+    const faces = [plane([0, 1, 0])];                                    // stands along the top approach and along the tilted one
+    const preferTilted = placeFaces(setups, both, faces, rule!, (s) => s.axis[0] === 0.6);
+    expect(preferTilted.setups.find((s) => s.axis[0] === 0.6)!.members).toContainEqual({ featureId: 'flats', occurrenceIndex: 0 });
+    const preferTop = placeFaces(setups, both, faces, rule!, (s) => s.axis[2] === 1);
+    expect(preferTop.setups.find((s) => s.axis[2] === 1)!.members).toContainEqual({ featureId: 'flats', occurrenceIndex: 0 });
+  });
+
+  it('moves a face with its setup when the setups are split between two machines', () => {
+    const placed = placeFaces(setups, part, FACES, rule!);
+    const beyond = setupsBeyondClass(placed.setups, '3_axis_mill', rule!);
+    expect(featuresBySetups(part, beyond, 'only')).toEqual([
+      { id: 'pockets', feature_type: 'PocketV2', occurrences: [{ tool_axis: TILTED, face_ids: [9] }] },
+      { id: 'flats', feature_type: 'PlanarFace', occurrences: [{ face_ids: [2] }] },
+    ]);
   });
 });
