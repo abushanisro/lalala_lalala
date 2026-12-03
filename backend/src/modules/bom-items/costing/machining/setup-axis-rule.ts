@@ -178,6 +178,68 @@ export function featuresBySetups<F extends { id?: string; occurrences?: readonly
   });
 }
 
+/** A face of the part as the CAD engine describes it (face_graph.face_attributes, by face id): a plane's outward normal, a cylinder's or a cone's axis. */
+export interface FaceDirection { surface_type?: string | null; normal?: readonly number[] | null; axis?: readonly number[] | null }
+
+/** The engine rounds a face's normal and axis to this step (face_attributes.py). */
+const ENGINE_FACE_ROUNDING = 1e-3;
+/** Feature types that are edges: an edge is broken wherever the part happens to be held, and is placed in no setup. */
+const EDGE_FEATURES: ReadonlySet<string> = new Set(['Edge', 'SharpEdge']);
+
+/**
+ * Whether a setup reaches a face, by direction alone. A plane that looks at the spindle (its outward normal along the setup's approach) is face
+ * milled; one that stands along the approach (its normal square to it) is milled with the cutter's side. A cylinder or a cone whose axis is the
+ * setup's line is milled round. A face of another kind, or one with no direction on file, is not said to be reached. Whether anything stands in
+ * the cutter's way is not read here.
+ */
+export function setupReachesFace(setupAxis: readonly number[], face: FaceDirection | null | undefined, rule: SetupAxisRule): boolean {
+  const approach = unit(setupAxis);
+  if (!approach || !face) return false;
+  const tol = rule.allowedAngleDeviationDeg + (Math.sqrt(3) * ENGINE_FACE_ROUNDING * 180) / Math.PI;
+  if (face.surface_type === 'plane') {
+    const normal = face.normal ? unit(face.normal) : null;
+    if (!normal) return false;
+    const angle = angleDeg(approach, normal);
+    return angle <= tol || Math.abs(angle - 90) <= tol;
+  }
+  if (face.surface_type === 'cylinder' || face.surface_type === 'cone') {
+    const line = face.axis ? unit(face.axis) : null;
+    return line !== null && (angleDeg(approach, line) <= tol || angleDeg(approach, neg(line)) <= tol);
+  }
+  return false;
+}
+
+interface FaceFeatureLike {
+  id?: string;
+  feature_type?: string;
+  occurrences?: ReadonlyArray<{ tool_axis?: readonly number[] | null; face_ids?: readonly number[] | null }>;
+}
+
+/**
+ * The part's setups with the faces that state no approach of their own placed in them (flat faces, walls), so featuresBySetups moves each
+ * with the setup that reaches it. A face goes to the first setup that reaches every face of it by direction (setupReachesFace), the `preferred`
+ * setups first; `unreached` are the faces no setup reaches. Edges, and features that carry their own approach, are left as they are.
+ */
+export function placeFaces(
+  setups: readonly PartSetup[], features: readonly FaceFeatureLike[], faces: ReadonlyArray<FaceDirection | null | undefined>, rule: SetupAxisRule,
+  preferred: (setup: PartSetup, index: number) => boolean = () => true,
+): { setups: PartSetup[]; unreached: PartSetup['members'] } {
+  const placed = setups.map((s) => ({ ...s, members: [...s.members] }));
+  const order = [...placed.keys()].sort((a, b) => Number(preferred(setups[b]!, b)) - Number(preferred(setups[a]!, a)) || a - b);
+  const unreached: PartSetup['members'] = [];
+  for (const feature of features) {
+    if (EDGE_FEATURES.has(feature.feature_type ?? '')) continue;
+    (feature.occurrences ?? []).forEach((occurrence, occurrenceIndex) => {
+      const ids = occurrence.face_ids ?? [];
+      if (occurrence.tool_axis || ids.length === 0) return;
+      const member = { featureId: feature.id ?? null, occurrenceIndex };
+      const at = order.find((index) => ids.every((id) => setupReachesFace(placed[index]!.axis, faces[id], rule)));
+      if (at === undefined) unreached.push(member); else placed[at]!.members.push(member);
+    });
+  }
+  return { setups: placed, unreached };
+}
+
 /**
  * Distinct setup directions the features need, then the least machine class
  * that can take them: any oblique setup beyond maxOblique4AMSetups needs a

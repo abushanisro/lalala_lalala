@@ -72,7 +72,7 @@ import { machineSpindleSeed, spindleColumn, spindleLimitSeed } from './costing/m
 import { timeOperations } from './costing/machining/operation/time-operations';
 import { WORKBOOK_TABLES } from './costing/machining/lookup/workbook-cutting-data';
 import { machiningFeatureCounts } from './costing/machining/operation/machining-feature-counts';
-import { featuresBySetups, partSetups, requiredMilledClassFromToolAxes, setupsBeyondClass } from './costing/machining/setup-axis-rule';
+import { featuresBySetups, partSetups, placeFaces, requiredMilledClassFromToolAxes, setupsBeyondClass, type FaceDirection } from './costing/machining/setup-axis-rule';
 import { PlasticReferenceService } from './costing/plastic-molding/lookup/plastic-reference.service';
 import { PlasticRouteComparisonService, assignMoldingRouteBadges } from './costing/plastic-molding/plastic-route-comparison.service';
 import { moldingRecommendation } from './costing/plastic-molding/molding-recommendation';
@@ -100,7 +100,7 @@ import { featureRemovedVolumeMm3, stockExcess } from './costing/machining/operat
 import { splitDeepHoleOccurrences, resolveDeepHoleRules } from './costing/machining/operation/deep-hole-routing';
 import { broachWidthRangeMm, splitKeywayOccurrences } from './costing/machining/operation/keyway-routing';
 import { catalogGapSummary, machiningCatalogCompatibility, workTheMachineCanMake } from './costing/machining/operation/catalog-compatibility';
-import { afterOwnMachine, ownMachineLines } from './costing/machining/process/route-transfer';
+import { afterOwnMachine, composedRouteReview, ownMachineLines, reviewSentence, type ComposedRouteFinding } from './costing/machining/process/route-transfer';
 import type { RouteCompatibility } from './costing/plastic-molding/operation/route-compatibility';
 import { splitWireEdmOccurrences } from './costing/machining/operation/wire-edm-routing';
 import { computeInjectionMoldedCostSummary, costMoldOnPresses, moldingInputOn, type MoldingPress } from './costing/plastic-molding/process/cost-injection-molding-engine';
@@ -387,6 +387,9 @@ function moldingMaterialOf(m: Awaited<ReturnType<BomItemCostingService['resolveM
     },
   };
 }
+
+/** A milled part's operations where a mill leaves setups to another machine: what stays on it, what the other makes, and in how many setups. */
+interface MilledSetupSplit { stay: OperationLine[]; away: OperationLine[]; awaySetups: number }
 
 /** What a feature's machining operation is costed with beyond its machine and its time: none of the part's material, scrap or inspection terms. */
 const FEATURE_MACHINING_COST_CONTEXT = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
@@ -2811,6 +2814,24 @@ export class BomItemCostingService {
         : discoveredPrimaryClasses.filter((cls) => primaryRateByClass.has(cls)).map((cls) => ({ cls: cls as MachineClassId, rate: primaryRateByClass.get(cls)! }));
 
       const finer = await this.finerOperations({ id, accessToken, family, grade, mhrRates, batchSize, routeClasses: candidateClasses.map((c) => c.cls) });
+      // A mill whose axes cannot take every setup leaves those setups to the capable mill that makes them for the least (user decision
+      // 2026-12-03), as the route comparison prices it. The pair is quoted here only once it is verified (composedMilledRoute): the Cost tab
+      // quotes the route the comparison recommends.
+      const holdsThePart = (cls: MachineClassId, rate: MHRRateInput) => {
+        const candidate = rate.selection?.balanced?.candidate;
+        return checkMachiningCapability(cls, baseCncInput.maxLength, baseCncInput.maxWidth, baseCncInput.maxHeight, baseCncInput.finishedWeightKg, candidate?.capability, candidate?.capabilitySource).overallCapable
+          && hasMachineRate(rate);
+      };
+      const transferClasses = family === 'milled'
+        ? candidateClasses.filter(({ cls, rate }) => holdsThePart(cls, rate) && meetsRequiredMilledClass(cls, requiredClass)).map((c) => c.cls)
+        : [];
+      const { splits: setupSplits, unreachedFaces } = family === 'milled'
+        ? await this.milledSetupSplits({
+            item, fg, grade, accessToken, asSuppliedFaceIds: stock?.asSuppliedFaceIds, featureOps,
+            classes: candidateClasses.map((c) => c.cls), canTransfer: transferClasses.length > 0,
+          })
+        : { splits: new Map<MachineClassId, MilledSetupSplit>(), unreachedFaces: 0 };
+      const rateOfClass = (cls: MachineClassId) => candidateClasses.find((c) => c.cls === cls)!.rate;
       const costedRoutes = candidateClasses.map(({ cls, rate, compatibility }) => {
         const tappingRate = this.rates.inheritCncTappingRate(mhrRates.tapping, rate);
         const input: MachiningCostInput = { ...baseCncInput, ...(stock ? stock.input(stockCutOffFor(cls)) : {}), mhrRate: rate, tappingRate };
@@ -2819,7 +2840,28 @@ export class BomItemCostingService {
             ? computeMillingCostSummary(input, cls)
             : computeTurningCostSummary(input, cls);
         // The route's quote with the stock on it: the Band Saw line before the machining, the stock bought per part as the material.
-        const cost = withFinerOperations(stock ? stock.apply(engineCost, stockCutOffFor(cls)) : engineCost, finer?.(rate), cls);
+        const alone = withFinerOperations(stock ? stock.apply(engineCost, stockCutOffFor(cls)) : engineCost, finer.price?.(rate), cls);
+        // The same route with the setups it cannot take made on another mill, when that pair is verified.
+        const split = setupSplits.get(cls) ?? null;
+        const allSetups = baseCncInput.partSetup?.setups ?? null;
+        const offer = split
+          ? this.transferOffer(
+              { base: { ...baseCncInput, ...(stock ? stock.input('saw') : {}) }, classes: transferClasses, rateOf: rateOfClass, tapping: mhrRates.tapping },
+              { ops: split.away, threads: [], setups: split.awaySetups }, cls,
+            )
+          : null;
+        const pair = split && offer ? (() => {
+          const stays = computeMillingCostSummary({
+            ...input, featureOps: split.stay,
+            ...(baseCncInput.partSetup && allSetups !== null ? { partSetup: { ...baseCncInput.partSetup, setups: Math.max(1, allSetups - split.awaySetups) } } : {}),
+          }, cls);
+          const made = this.composedMilledRoute({
+            cls, rate, ownCost: stock ? stock.apply(stays, stockCutOffFor(cls)) : stays, offer, awaySetups: split.awaySetups, allSetups, unreachedFaces,
+            ownHolds: holdsThePart(cls, rate), awayHolds: holdsThePart(offer.cls, rateOfClass(offer.cls)), finer,
+          });
+          return made.findings.length === 0 ? { cost: made.cost, split, offer } : null;
+        })() : null;
+        const cost = pair?.cost ?? alone;
         const selectedCandidate = rate.selection?.balanced?.candidate;
         // A mill is checked for its envelope (its class is gated below). A lathe is checked as the route comparison checks
         // it (checkLatheCapability): its envelope, and the live tool the part's cross holes, keyways and slots need.
@@ -2846,10 +2888,11 @@ export class BomItemCostingService {
         // it manually) but never auto-recommended over a candidate that has
         // a real rate (hasMachineRate: the comparison's routes are held to it too).
         const hasRealRate = hasMachineRate(rate);
+        // A verified pair makes the whole part: the class the features demand is met by the mill that takes the setups this one leaves.
         const capable =
           capability.overallCapable && hasRealRate &&
-          (family !== 'milled' || meetsRequiredMilledClass(cls, requiredClass));
-        return { ...machiningRouteStanding(cls, cost, capable, compatibility), compatibility, cls, cost, hasRealRate, liveToolWarnings: lathe?.liveToolWarnings ?? [] };
+          (family !== 'milled' || pair !== null || meetsRequiredMilledClass(cls, requiredClass));
+        return { ...machiningRouteStanding(cls, cost, capable, compatibility), compatibility, cls, cost, hasRealRate, liveToolWarnings: lathe?.liveToolWarnings ?? [], pair };
       });
 
       const recommended = quotedMachiningRoute(costedRoutes);
@@ -2884,6 +2927,10 @@ export class BomItemCostingService {
       cncResult.warnings.push(...recommended.liveToolWarnings);
       cncResult.warnings.push(...materialWarnings);
       if (family === 'milled' && !requiredClass) cncResult.warnings.push(axisRequirement.reason);
+      if (recommended.pair) {
+        const { split, offer } = recommended.pair;
+        cncResult.warnings.push(`${split.awaySetups} setup${split.awaySetups === 1 ? '' : 's'} the ${this.humanizeMachineClass(recommended.cls)} cannot take ${split.awaySetups === 1 ? 'is' : 'are'} made on the ${this.humanizeMachineClass(offer.cls)}, as its own operation with its own setup: this pair is the lowest-cost verified route.`);
+      }
       cncResult.drawingCadConsistency = drawingCadConsistency;
       this.attachMachineSelections(cncResult.processLines, mhrRates);
       // Attach eMithran-style feature-level breakdown to the primary milling
@@ -2899,18 +2946,23 @@ export class BomItemCostingService {
       // milling breakdown is never attached to a lathe line.
       const recommendedIsMilling = getEnginesForFamily('milling').some((e) => e.machineClass === recommended.cls);
       if (featureOps && featureOps.length > 0 && recommendedIsMilling) {
-        // The operations as the recommended mill times them (its spindle limit), the times its line was costed at.
-        const recommendedRate = candidateClasses.find((c) => c.cls === recommended.cls)?.rate;
-        const timedOps = timeOperations(featureOps, machiningCalculators, recommendedRate ? spindleLimitSeed(recommendedRate, location) : {});
         // Each operation under the line that times it: the drilling on the mill's Drilling line, the rest on its milling line
         // (cost-machining-engine.ts MILLING_DRILLING_OPERATIONS). The milling line is the mill's own (no host); Drilling runs on it.
         const isDrilling = (o: { name: string }) => MILLING_DRILLING_OPERATIONS.has(o.name);
-        const millBreakdown = this.buildMachiningFeatureBreakdown(timedOps.filter((o) => !isDrilling(o)), recommended.cls, realOperationCategories, cncResult.warnings);
-        const drillBreakdown = this.buildMachiningFeatureBreakdown(timedOps.filter(isDrilling), recommended.cls, realOperationCategories, cncResult.warnings);
-        const millLine = cncResult.processLines.find((l) => l.machineClass === recommended.cls && !l.hostMachineClass);
-        const drillLine = cncResult.processLines.find((l) => l.hostMachineClass === recommended.cls && l.process === 'Drilling');
-        if (millLine && millBreakdown.length > 0) millLine.featureBreakdown = millBreakdown;
-        if (drillLine && drillBreakdown.length > 0) drillLine.featureBreakdown = drillBreakdown;
+        const breakdownOn = (cls: MachineClassId, ops: OperationLine[]) => {
+          // The operations as that mill times them (its spindle limit), the times its line was costed at.
+          const rate = candidateClasses.find((c) => c.cls === cls)?.rate;
+          const timedOps = timeOperations(ops, machiningCalculators, rate ? spindleLimitSeed(rate, location) : {});
+          const millBreakdown = this.buildMachiningFeatureBreakdown(timedOps.filter((o) => !isDrilling(o)), cls, realOperationCategories, cncResult.warnings);
+          const drillBreakdown = this.buildMachiningFeatureBreakdown(timedOps.filter(isDrilling), cls, realOperationCategories, cncResult.warnings);
+          const millLine = cncResult.processLines.find((l) => l.machineClass === cls && !l.hostMachineClass);
+          const drillLine = cncResult.processLines.find((l) => l.hostMachineClass === cls && l.process === 'Drilling');
+          if (millLine && millBreakdown.length > 0) millLine.featureBreakdown = millBreakdown;
+          if (drillLine && drillBreakdown.length > 0) drillLine.featureBreakdown = drillBreakdown;
+        };
+        // A pair of mills: each mill's lines carry the operations it makes.
+        breakdownOn(recommended.cls, recommended.pair ? recommended.pair.split.stay : featureOps);
+        if (recommended.pair) breakdownOn(recommended.pair.offer.cls, recommended.pair.split.away);
       }
       // Inherited tapping runs on the recommended route's machine — surface
       // THAT machine on the Tapping line's selector, not the class default.
@@ -8376,6 +8428,114 @@ export class BomItemCostingService {
    * formulas the machining engine evaluates — migration 804).
    */
   /**
+   * How a milled part's work is divided where a mill's axes cannot take every setup (user decision 2026-12-03): for each of `classes` that leaves
+   * setups, the operations that stay on it and those of the setups it leaves, each planned by the one definition of the part's operations so it is
+   * timed on the machine that makes it. A flat face or a wall goes with the setup that reaches it by direction: one the mill takes where one does,
+   * one it leaves only when no other reaches it (setup-axis-rule.ts placeFaces). `unreachedFaces`: the faces none of the part's setups reaches.
+   * Nothing is split when no other machine could take the work (`canTransfer`).
+   */
+  private async milledSetupSplits(args: {
+    item: any; fg: any; grade: string | null; accessToken: string; asSuppliedFaceIds: readonly number[] | undefined;
+    featureOps: OperationLine[] | undefined; classes: readonly MachineClassId[]; canTransfer: boolean;
+  }): Promise<{ splits: Map<MachineClassId, MilledSetupSplit>; unreachedFaces: number }> {
+    const { item, fg, featureOps } = args;
+    const splits = new Map<MachineClassId, MilledSetupSplit>();
+    const rule = (await this.machiningLookup.getSetupAxisRule()).rule;
+    if (!rule) return { splits, unreachedFaces: 0 };
+    const graphFeatures = (fg?.feature_graph_v2?.features ?? []) as Array<{
+      id?: string; feature_type?: string;
+      occurrences?: Array<{ tool_axis?: readonly number[] | null; tool_axis_bidirectional?: boolean | null; face_ids?: readonly number[] | null }>;
+    }>;
+    const setups = partSetups(graphFeatures, rule);
+    const faces = (Array.isArray(fg?.face_graph?.face_attributes) ? fg.face_graph.face_attributes : []) as FaceDirection[];
+    const unreachedFaces = placeFaces(setups, graphFeatures, faces, rule).unreached.length;
+    if (!featureOps || !args.canTransfer) return { splits, unreachedFaces };
+    const featureWork = (ops: OperationLine[] | undefined) => (ops ?? []).filter((o) => o.source === 'feature');
+    for (const cls of args.classes) {
+      const left = setupsBeyondClass(setups, cls, rule);
+      if (left.length === 0) continue;
+      const placed = placeFaces(setups, graphFeatures, faces, rule, (setup) => !left.includes(setup)).setups;
+      const beyond = placed.filter((_, index) => left.includes(setups[index]!));
+      const planOf = (keep: 'only' | 'rest', of: any) => this.machiningFeaturePlan(
+        of, { ...fg, feature_graph_v2: { ...fg.feature_graph_v2, features: featuresBySetups(graphFeatures, beyond, keep) } }, args.grade, args.accessToken, args.asSuppliedFaceIds,
+      );
+      // The work on the stock and on the part as a whole stays with the route's own machine; what the drawing adds is on the whole plan, once.
+      const [rest, only] = await Promise.all([planOf('rest', item), planOf('only', { ...item, drawingIntelligence: null })]);
+      const away = featureWork(only.featureOps);
+      if (away.length > 0) splits.set(cls, { stay: [...featureOps.filter((o) => o.source !== 'feature'), ...featureWork(rest.featureOps)], away, awaySetups: left.length });
+    }
+    return { splits, unreachedFaces };
+  }
+
+  /**
+   * The work a route's machine leaves, on the capable machine that does it for the least: that machine's own lines (its cutting and its part
+   * setup, which lead its quote) and the workholding it chose for those setups. Null when none of `classes` prices it.
+   */
+  private transferOffer(
+    args: { base: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'>; classes: readonly MachineClassId[]; rateOf: (cls: MachineClassId) => MHRRateInput; tapping: MHRRateInput },
+    away: { ops: OperationLine[]; threads: MachiningCostInput['threads']; setups: number | null }, from: MachineClassId,
+  ) {
+    const offers = args.classes.filter((cls) => cls !== from).map((cls) => {
+      const rate = args.rateOf(cls);
+      // The piece it loads is the route's own (its stock, for the weight a setup handles): only these operations are cut on it here.
+      const quote = computeMillingCostSummary({
+        ...args.base, featureOps: away.ops, threads: away.threads,
+        ...(args.base.partSetup ? { partSetup: { ...args.base.partSetup, setups: away.setups } } : {}),
+        mhrRate: rate, tappingRate: this.rates.inheritCncTappingRate(args.tapping, rate),
+      }, cls);
+      const lines = ownMachineLines(quote.processLines, cls);
+      return {
+        cls, lines, cost: lines.reduce((t, l) => t + l.totalCost, 0), gaps: lines.filter((l) => l.physicsGap).length,
+        workholding: quote.machiningWorkholding ?? null, tooling: quote.machiningTooling ?? [],
+      };
+    }).filter((offer) => offer.lines.length > 0);
+    return offers.sort((a, b) => a.gaps - b.gaps || a.cost - b.cost)[0] ?? null;
+  }
+
+  /**
+   * A milled route whose machine leaves work to another, as one quote: its own work, the other machine's lines after it, the finer operations its
+   * tolerances need and both machines' workholding; with what of the pair is not verified (route-transfer.ts composedRouteReview). The route may be
+   * recommended only when nothing is left to review (project owner's decision of 2026-12-03).
+   */
+  private composedMilledRoute(args: {
+    cls: MachineClassId; rate: MHRRateInput; ownCost: CostSummaryDto; offer: NonNullable<ReturnType<BomItemCostingService['transferOffer']>>;
+    awaySetups: number; allSetups: number | null; unreachedFaces: number; ownHolds: boolean; awayHolds: boolean;
+    finer: Awaited<ReturnType<BomItemCostingService['finerOperations']>>;
+  }): { cost: CostSummaryDto; findings: ComposedRouteFinding[] } {
+    const { cls, ownCost, offer } = args;
+    const own = this.humanizeMachineClass(cls), away = this.humanizeMachineClass(offer.cls);
+    const priced = args.finer.price?.(args.rate);
+    const lines = withFinerOperations(appendLines(ownCost, offer.lines, afterOwnMachine(ownCost.processLines, cls)), priced, cls);
+    const ownHeld = ownCost.machiningWorkholding?.setups ?? [];
+    // The other machine's setups follow the route's own, and an item made for one of them keeps a key of its own.
+    const awayHeld = (offer.workholding?.setups ?? []).map((held, index) => ({ ...held, setup: ownHeld.length + index + 1 }));
+    const tooling = [...(ownCost.machiningTooling ?? []), ...offer.tooling.map((item) => ({ ...item, key: `${item.key}@${offer.cls}`, setup: ownHeld.length + item.setup }))];
+    const kind = ownCost.machiningWorkholding?.machineKind ?? offer.workholding?.machineKind;
+    const cost: CostSummaryDto = {
+      ...lines,
+      setupCount: (ownCost.setupCount ?? 1) + args.awaySetups,
+      ...(kind ? { machiningWorkholding: { machineKind: kind, setups: [...ownHeld, ...awayHeld] } } : {}),
+      ...(tooling.length > 0 ? { machiningTooling: tooling } : {}),
+    };
+    const findings = composedRouteReview({
+      own, away, facesUnreached: args.unreachedFaces, ownHoldsThePart: args.ownHolds, awayHoldsThePart: args.awayHolds,
+      unpricedLines: cost.processLines.filter((l) => l.physicsGap).map((l) => l.process),
+      setups: { all: args.allSetups, own: ownCost.setupCount ?? 1, away: args.awaySetups },
+      awaySetupCosted: offer.lines.some((l) => l.process === 'Part Setup' && !l.physicsGap && l.totalCost > 0),
+      tolerancesUnsettled: [...args.finer.unsettled, ...(priced?.warnings ?? [])],
+      toolingUnsettled: [
+        ...(ownCost.machiningWorkholding ? [] : [`the workholding on the ${own} was not chosen`]),
+        ...(offer.workholding ? [] : [`the workholding on the ${away} was not chosen`]),
+        ...[...ownHeld.map((held) => ({ held, on: own })), ...awayHeld.map((held) => ({ held, on: away }))]
+          .filter(({ held }) => held.workholder === null).map(({ held, on }) => `setup ${held.setup} on the ${on} has no workholder chosen`),
+        ...tooling.filter((item) => item.costUsd === null).map((item) => `${item.description} is not costed${item.notCosted ? ` (${item.notCosted})` : ''}`),
+      ],
+      inspectionCosted: cost.processLines.some((l) => /inspection/i.test(l.process) && !l.physicsGap && l.totalCost > 0),
+    });
+    return { cost, findings };
+  }
+
+  /**
    * What times and prices a feature's machining operation (secondary-machining-cost.ts): the machining calculators with their lookup tables for the part's
    * material, and the HR Rates machine each calculator runs on as the machining engine assigns it (drilling and reaming on the mill the part is on).
    */
@@ -8418,22 +8578,26 @@ export class BomItemCostingService {
    * A machined part's finer operations (user decision 2026-12-03): every feature whose required tolerance is finer than the operation that makes it holds
    * (feature-tolerance.service.ts) gets the cheapest capable finer operation, priced as the machining after a casting is (secondary-machining-cost.ts), with the
    * requirement and the reason on its line. Returns what prices them for a route's own machine: an operation that machine runs (reaming) is costed in the setup
-   * the part already has there, one on another machine (a grinder) with that machine's own setup. Null when no feature needs one, or the part's tolerances were
-   * not assessed (the Tolerances tab says why).
+   * the part already has there, one on another machine (a grinder) with that machine's own setup. `price` is null when no feature needs one, or the part's
+   * tolerances were not assessed (the Tolerances tab says why). `unsettled`: why a tolerance of the part is not settled whatever the route (not assessed,
+   * or a toleranced feature that could not be judged), which a route is not recommended over.
    */
   private async finerOperations(args: {
     id: string; accessToken: string; family: string; grade: Parameters<typeof detectMaterialClass>[0];
     mhrRates: Awaited<ReturnType<RateResolutionService['resolveMHRRates']>>; batchSize: number; routeClasses: readonly string[];
-  }): Promise<((route: MHRRateInput) => { lines: ProcessLineCost[]; warnings: string[] }) | null> {
+  }): Promise<{ price: ((route: MHRRateInput) => { lines: ProcessLineCost[]; warnings: string[] }) | null; unsettled: string[] }> {
     const { id, accessToken, mhrRates } = args;
     const need = await this.featureToleranceService.getMachiningNeed(id, accessToken, undefined, args.family);
-    if (!need.assessed || !need.result?.machiningRequired) return null;
+    if (!need.assessed) return { price: null, unsettled: [`the part's tolerances were not assessed (${need.reason ?? 'no reason given'})`] };
+    const undecided = (need.result?.features ?? []).filter((f) => f.verdict === 'undecided' && f.requirements.length > 0).length;
+    const unsettled = undecided > 0 ? [`${undecided} toleranced feature${undecided === 1 ? '' : 's'} could not be judged`] : [];
+    if (!need.result?.machiningRequired) return { price: null, unsettled };
     const others = [mhrRates.jigBore, mhrRates.gunDrill, mhrRates.deepBoreMachine, mhrRates.surfaceGrinder, mhrRates.internalGrinder, mhrRates.cylindricalGrinder, mhrRates.jigGrind];
     const [pricing, identities] = await Promise.all([
       this.featureMachiningPricing(id, accessToken, args.grade, mhrRates),
       this.rates.resolveProcessIdentities(accessToken, [...args.routeClasses, ...others.map((r) => r?.machineClass).filter((c): c is string => !!c)], args.family),
     ]);
-    return (route) => {
+    const price = (route: MHRRateInput) => {
       const { lines, warnings } = priceSecondaryMachining({
         need: need.result!,
         instances: need.instances,
@@ -8448,6 +8612,7 @@ export class BomItemCostingService {
       });
       return { lines, warnings };
     };
+    return { price, unsettled };
   }
 
   private async resolveMachiningCalculators(
@@ -9449,47 +9614,21 @@ export class BomItemCostingService {
     const operationCatalog = machines.cannotMake.length > 0 ? (await this.machiningLookup.getOperationCatalog()) ?? [] : [];
     const catalogProcess = (cls: string) => loadMachiningCalculatorSpec().stations[cls] ?? this.humanizeMachineClass(cls);
     // What a route's machine cannot make is made on the capable machine that makes it for the least, as that machine's own operation with
-    // its own setup (user decision 2026-12-03): the route is then makeable and its cost whole. Such a route is the engineer's choice only:
-    // the comparison recommends, and the Cost tab quotes, a machine that makes the whole part itself.
+    // its own setup (user decision 2026-12-03): the route is then makeable and its cost whole. A mill that leaves setups to another is
+    // recommended, and quoted on the Cost tab, once the pair is verified (composedMilledRoute); any other such route is the engineer's choice.
     const envelopeOf = (cls: MachineClassId) => {
       const candidate = primaryRateByClass.get(cls)!.selection?.balanced?.candidate;
       return checkMachiningCapability(cls, maxLength, maxWidth, maxHeight, finishedWeightKg, candidate?.capability, candidate?.capabilitySource);
     };
     const makesThePart = (cls: MachineClassId) => envelopeOf(cls).overallCapable && meetsRequiredMilledClass(cls, requiredClass) && hasMachineRate(primaryRateByClass.get(cls)!);
     const transferClasses = machines.priced.map((m) => m.cls).filter(makesThePart);
-    /** The lines of work on the capable machine that does it for the least: its cutting and its part setup, which lead its quote. */
-    const madeElsewhere = (away: { ops: OperationLine[]; threads: typeof baseInput.threads; setups: number | null }, from: MachineClassId) => {
-      const offers = transferClasses.filter((cls) => cls !== from).map((cls) => {
-        const rate = primaryRateByClass.get(cls)!;
-        // The piece it loads is the route's own (its stock, for the weight a setup handles): only these operations are cut on it here.
-        const quote = computeMillingCostSummary({
-          ...baseInput, ...stock.input('saw'), featureOps: away.ops, threads: away.threads,
-          ...(baseInput.partSetup ? { partSetup: { ...baseInput.partSetup, setups: away.setups } } : {}),
-          mhrRate: rate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, rate),
-        }, cls);
-        const lines = ownMachineLines(quote.processLines, cls);
-        return { cls, lines, cost: lines.reduce((t, l) => t + l.totalCost, 0), gaps: lines.filter((l) => l.physicsGap).length };
-      }).filter((offer) => offer.lines.length > 0);
-      return offers.sort((a, b) => a.gaps - b.gaps || a.cost - b.cost)[0] ?? null;
-    };
     // The setups a mill's axes cannot take (setup-axis-rule.ts): the features reached in them are planned apart from the rest, each
     // plan by the one definition of the part's operations, so each is timed on the machine that makes it.
-    const setupRule = (await this.machiningLookup.getSetupAxisRule()).rule;
-    const graphFeatures = (fg?.feature_graph_v2?.features ?? []) as Array<{ id?: string; occurrences?: Array<{ tool_axis?: readonly number[] | null; tool_axis_bidirectional?: boolean | null }> }>;
-    const setups = setupRule ? partSetups(graphFeatures, setupRule) : [];
-    const featureWork = (ops: OperationLine[] | undefined) => (ops ?? []).filter((o) => o.source === 'feature');
-    const setupSplits = new Map<MachineClassId, { stay: OperationLine[]; away: OperationLine[]; awaySetups: number }>();
-    for (const { cls } of machines.priced) {
-      const beyond = setupRule && featurePlan.featureOps && transferClasses.length > 0 ? setupsBeyondClass(setups, cls, setupRule) : [];
-      if (beyond.length === 0) continue;
-      const planOf = (keep: 'only' | 'rest', of: typeof item) => this.machiningFeaturePlan(
-        of, { ...fg, feature_graph_v2: { ...fg.feature_graph_v2, features: featuresBySetups(graphFeatures, beyond, keep) } }, grade, accessToken, stock.asSuppliedFaceIds,
-      );
-      // The work on the stock and on the part as a whole stays with the route's own machine; what the drawing adds is on the whole plan, once.
-      const [rest, only] = await Promise.all([planOf('rest', item), planOf('only', { ...item, drawingIntelligence: null })]);
-      const away = featureWork(only.featureOps);
-      if (away.length > 0) setupSplits.set(cls, { stay: [...featurePlan.featureOps!.filter((o) => o.source !== 'feature'), ...featureWork(rest.featureOps)], away, awaySetups: beyond.length });
-    }
+    const { splits: setupSplits, unreachedFaces } = await this.milledSetupSplits({
+      item, fg, grade, accessToken, asSuppliedFaceIds: stock.asSuppliedFaceIds, featureOps: featurePlan.featureOps,
+      classes: machines.priced.map((m) => m.cls), canTransfer: transferClasses.length > 0,
+    });
+    const transferFrom = { base: { ...baseInput, ...stock.input('saw') }, classes: transferClasses, rateOf: (cls: MachineClassId) => primaryRateByClass.get(cls)!, tapping: mhrRates.tapping };
     const finer = await this.finerOperations({ id: item.id, accessToken, family: 'milled', grade, mhrRates, batchSize, routeClasses: priceable.map((r) => r.cls) });
     const routes: RouteResultDto[] = priceable.map(({ cls: mc, compatibility: verdict, ruledOut }) => {
       const routeRate = primaryRateByClass.get(mc)!;
@@ -9510,12 +9649,18 @@ export class BomItemCostingService {
       // the threads, when it has no Tapping). Made on another machine where one that makes the whole part is priced.
       const awayOps = split ? split.away : makeable?.operations ? (baseInput.featureOps ?? []).filter((o) => !makeable.operations!.includes(o)) : [];
       const transfer = awayOps.length > 0
-        ? madeElsewhere({ ops: awayOps, threads: split || !makeable || makeable.threads.length > 0 ? [] : baseInput.threads, setups: split ? split.awaySetups : allSetups }, mc)
+        ? this.transferOffer(transferFrom, { ops: awayOps, threads: split || !makeable || makeable.threads.length > 0 ? [] : baseInput.threads, setups: split ? split.awaySetups : allSetups }, mc)
         : null;
-      const cost = withFinerOperations(transfer ? appendLines(ownCost, transfer.lines, afterOwnMachine(ownCost.processLines, mc)) : ownCost, finer?.(routeRate), mc);
+      const envelope = envelopeOf(mc);
+      const composed = transfer ? this.composedMilledRoute({
+        cls: mc, rate: routeRate, ownCost, offer: transfer, awaySetups: split ? split.awaySetups : allSetups ?? 1, allSetups, unreachedFaces,
+        ownHolds: envelope.overallCapable && hasMachineRate(routeRate), awayHolds: makesThePart(transfer.cls), finer,
+      }) : null;
+      const cost = composed ? composed.cost : withFinerOperations(ownCost, finer.price?.(routeRate), mc);
+      // A mill that leaves setups to another may be recommended once every check of the pair passes; until then it is the engineer's choice.
+      const verified = composed !== null && split !== null && !ruledOut && composed.findings.length === 0;
       // With its work made elsewhere the route makes the whole part: the catalog's verdict on the machine alone no longer rules it out.
       const compatibility = transfer && ruledOut ? null : verdict;
-      const envelope = envelopeOf(mc);
       const meetsClass = meetsRequiredMilledClass(mc, requiredClass);
       // The first warning is the reason shown on the route's row: for a machine the catalog rules out, each operation it lacks.
       const alsoLeftOut = makeable?.leftOut.length ? ` Also not costed, as the catalog gives it no such operation: ${makeable.leftOut.join(', ')}.` : '';
@@ -9534,6 +9679,9 @@ export class BomItemCostingService {
       if (!requiredClass) capabilityWarnings.push(axisRequirement.reason);
       // A class with no machine rate on file is priced at 0 per hour: never a route the part can be quoted on (hasMachineRate).
       if (!hasMachineRate(routeRate)) capabilityWarnings.push(`HR Rates has no ${this.humanizeMachineClass(mc)} machine with a rate for ${location}.`);
+      // What is left to review of a pair of machines leads the route's reasons: it is what keeps the route from being recommended.
+      // For a machine the catalog rules out, what it lacks is said first.
+      if (composed && !verified && composed.findings.length > 0) capabilityWarnings.splice(ruledOut ? 1 : 0, 0, reviewSentence(composed.findings));
       // A route whose machine leaves work to another is capable as that pair: the work its machine cannot make is in its lines, costed.
       const overallCapable = envelope.overallCapable && hasMachineRate(routeRate) && (transfer !== null || (meetsClass && !ruledOut));
       // Judged on the same facts as the Cost tab's candidate on this machine (machiningRouteStanding).
@@ -9550,7 +9698,7 @@ export class BomItemCostingService {
         routeLabel: this.humanizeMachineClass(mc),
         processFamily: 'cutting',
         toolingVolumeNote: null,
-        autoRoutable: !ruledOut && !transfer, // a machine the catalog rules out, or one that leaves work to another, is the engineer's choice only
+        autoRoutable: !ruledOut && (!transfer || verified), // a machine the catalog rules out, or a pair of machines not yet verified, is the engineer's choice only
         processLines: cost.processLines,
         materialCost: cost.materialCost,
         abrasiveCost: 0,
@@ -10058,7 +10206,7 @@ export class BomItemCostingService {
         { ...baseInput, ...stock.input(cutOff), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate) },
         mc,
       );
-      const cost = withFinerOperations(stock.apply(engineCost, cutOff), finer?.(routeRate), mc);
+      const cost = withFinerOperations(stock.apply(engineCost, cutOff), finer.price?.(routeRate), mc);
       const routeCandidate = routeRate.selection?.balanced?.candidate;
       // The lathe's envelope, and the live tool the part's cross and off-axis holes, keyways and slots need: the check the cost summary makes.
       const capability = checkLatheCapability(

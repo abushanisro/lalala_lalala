@@ -1,4 +1,4 @@
-import { afterOwnMachine, ownMachineLines } from '../../../../../../modules/bom-items/costing/machining/process/route-transfer';
+import { afterOwnMachine, composedRouteReview, ownMachineLines, reviewSentence, type ComposedRouteFacts } from '../../../../../../modules/bom-items/costing/machining/process/route-transfer';
 
 const line = (process: string, machineClass: string, hostMachineClass?: string) => ({ process, machineClass, ...(hostMachineClass ? { hostMachineClass } : {}) });
 
@@ -27,5 +27,48 @@ describe('where another machine\'s lines go in a route', () => {
     // A machine that runs no line of the route: its work is put first.
     expect(afterOwnMachine(route, '2_axis_lathe')).toBe(0);
     expect(afterOwnMachine([], '3_axis_mill')).toBe(0);
+  });
+});
+
+describe('a route that leaves work to another machine is recommended only when every check passes', () => {
+  /** A route with nothing left open: three setups, two on its own mill and one on the other, everything costed. */
+  const verified: ComposedRouteFacts = {
+    own: '3 Axis Mill', away: '5 Axis Mill', facesUnreached: 0, ownHoldsThePart: true, awayHoldsThePart: true, unpricedLines: [],
+    setups: { all: 3, own: 2, away: 1 }, awaySetupCosted: true, tolerancesUnsettled: [], toolingUnsettled: [], inspectionCosted: true,
+  };
+  const checksOf = (over: Partial<ComposedRouteFacts>) => composedRouteReview({ ...verified, ...over }).map((f) => f.check);
+
+  it('passes with nothing left open', () => {
+    expect(composedRouteReview(verified)).toEqual([]);
+  });
+
+  it('names each check that is not passed, with why', () => {
+    expect(composedRouteReview({ ...verified, facesUnreached: 2 })).toEqual([
+      { check: 'accessibility', reason: "2 faces are reached by none of the part's setups, so which of the two machines makes them was not read" },
+    ]);
+    expect(composedRouteReview({ ...verified, facesUnreached: 1 })[0]!.reason).toBe("1 face is reached by none of the part's setups, so which of the two machines makes it was not read");
+    expect(composedRouteReview({ ...verified, awayHoldsThePart: false })).toEqual([{ check: 'feasibility', reason: 'the 5 Axis Mill does not hold the part, or has no rate on file' }]);
+    expect(composedRouteReview({ ...verified, unpricedLines: ['Tapping', 'Tapping'] })).toEqual([{ check: 'feasibility', reason: 'not costed: Tapping' }]);
+    expect(composedRouteReview({ ...verified, setups: { all: 3, own: 2, away: 2 } })).toEqual([{ check: 'setups', reason: 'the part has 3 setups, and the two machines take 2 and 2' }]);
+    expect(composedRouteReview({ ...verified, setups: { all: null, own: 1, away: 1 } })).toEqual([{ check: 'setups', reason: "the part's setups were not read" }]);
+    expect(composedRouteReview({ ...verified, awaySetupCosted: false })).toEqual([{ check: 'setups', reason: 'the work on the 5 Axis Mill is not costed with a part setup of its own' }]);
+    expect(composedRouteReview({ ...verified, inspectionCosted: false })).toEqual([{ check: 'inspection', reason: 'the route has no costed inspection' }]);
+  });
+
+  it('takes a tolerance or a workholder that is not settled as it is told, one finding each', () => {
+    expect(composedRouteReview({ ...verified, tolerancesUnsettled: ['2 toleranced features could not be judged'], toolingUnsettled: ['setup 3 on the 5 Axis Mill has no workholder chosen'] })).toEqual([
+      { check: 'tolerances', reason: '2 toleranced features could not be judged' },
+      { check: 'tooling', reason: 'setup 3 on the 5 Axis Mill has no workholder chosen' },
+    ]);
+  });
+
+  it('reports every check that fails, in the order they are named', () => {
+    expect(checksOf({ facesUnreached: 1, ownHoldsThePart: false, awaySetupCosted: false, tolerancesUnsettled: ['x'], toolingUnsettled: ['y'], inspectionCosted: false }))
+      .toEqual(['accessibility', 'feasibility', 'setups', 'tolerances', 'tooling', 'inspection']);
+  });
+
+  it('is said in one sentence on the route\'s row', () => {
+    expect(reviewSentence(composedRouteReview({ ...verified, toolingUnsettled: ['setup 3 on the 5 Axis Mill has no workholder chosen'], inspectionCosted: false })))
+      .toBe('Requires review before it is recommended: tooling (setup 3 on the 5 Axis Mill has no workholder chosen); inspection (the route has no costed inspection).');
   });
 });
