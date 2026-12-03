@@ -1,4 +1,4 @@
-import { linesOf, pairDrawings, partWords, type DrawingPairing, type PairableItem } from './pair-drawings';
+import { IN_BOM, linesOf, linesOfBom, pairDrawings, partWords, type BomPart, type DrawingPairing, type PairableItem } from './pair-drawings';
 
 /** Lines as planItems writes them: parents first, a key by position. */
 const line = (key: string, name: string, file: string, definition: string | null = null, volume: number | null = null, quantity = 1): PairableItem => ({
@@ -153,5 +153,73 @@ describe('pairing a pack\'s drawings with its parts', () => {
     expect(told(pairDrawings([...drawings].reverse(), RFQ))).toEqual(told(forward));
     expect(pairDrawings([], RFQ)).toEqual([]);
     expect(told(pairDrawings(['a.pdf'], []))).toEqual({ 'a.pdf': 'no part or model file of the pack shares its name' });
+  });
+});
+
+describe('pairing drawings sent on their own with the parts a BOM already holds', () => {
+  const part = (id: string, name: string, over: Partial<BomPart> = {}): BomPart => ({ id, parentId: null, name, partNumber: null, quantity: 1, modelFile: null, modelPath: null, ...over });
+  const withModel = (id: string, name: string, file: string, over: Partial<BomPart> = {}): BomPart => part(id, name, { modelFile: file, modelPath: `stored/${id}/${file}`, ...over });
+  /** A gearbox as an import left it, and one part made by hand: the cover was renamed since, and the gasket has no model. */
+  const GEARBOX: BomPart[] = [
+    part('asm', 'Gearbox', { partNumber: 'GEARBOX-ab12cd-1' }),
+    withModel('p1', 'Input Shaft', 'input_shaft.step', { parentId: 'asm', partNumber: 'INPUT-SHAFT-ab12cd-2' }),
+    withModel('p2', 'Output Shaft', 'output_shaft.step', { parentId: 'asm', partNumber: 'OUTPUT-SHAFT-ab12cd-3' }),
+    withModel('p3', 'Top cover, machined', 'lid_v2.step', { parentId: 'asm', partNumber: 'TC-07' }),
+    part('p4', 'Gasket', { parentId: 'asm', partNumber: 'G-12' }),
+  ];
+  const pair = (drawings: string[], parts: BomPart[] = GEARBOX) => pairDrawings(drawings, linesOfBom(parts), IN_BOM);
+
+  it('reads a part as a line: its id, its model file, and its own name and part number as names a drawing may carry', () => {
+    expect(linesOfBom(GEARBOX).slice(0, 2)).toEqual([
+      { key: 'asm', parentKey: null, name: 'Gearbox', file: '', definition: 'asm', quantity: 1, measured: null, sameAs: ['Gearbox', 'GEARBOX-ab12cd-1'] },
+      { key: 'p1', parentKey: 'asm', name: 'Input Shaft', file: 'input_shaft.step', definition: 'p1', quantity: 1, measured: null, sameAs: ['Input Shaft', 'INPUT-SHAFT-ab12cd-2'] },
+    ]);
+    // A parent that is not among the parts is no parent here, and a part with no part number goes by its name alone.
+    expect(linesOfBom([part('x', 'Loose', { parentId: 'gone' })])[0]).toMatchObject({ parentKey: null, sameAs: ['Loose'] });
+  });
+
+  it('gives a drawing to the part of its name, of its part number, or of its model file, each as the same name', () => {
+    const pairings = pair(['Drawings/Input Shaft.pdf', 'Drawings/G-12.pdf', 'Drawings/TC-07 rev C sheet 1 of 2.pdf', 'Drawings/Lid_V2.pdf', 'Drawings/Gearbox.pdf']);
+    expect(told(pairings)).toEqual({
+      'Drawings/Input Shaft.pdf': 'Input Shaft (same_name)',
+      // Two characters and two digits are too little to go by as words in common, yet the whole part number is the part's.
+      'Drawings/G-12.pdf': 'Gasket (same_name)',
+      'Drawings/TC-07 rev C sheet 1 of 2.pdf': 'Lid_V2.pdf is the drawing kept with Top cover, machined: a part keeps one drawing',
+      'Drawings/Lid_V2.pdf': 'Top cover, machined (same_name)',
+      // An assembly's drawing goes to the assembly.
+      'Drawings/Gearbox.pdf': 'Gearbox (same_name)',
+    });
+    expect(pairings.flatMap((p) => (p.paired ? [linesOf(p.target, linesOfBom(GEARBOX))] : []))).toEqual([['p1'], ['p4'], ['p3'], ['asm']]);
+  });
+
+  it('goes by the words of a name where no name is the same, and does not choose between two parts that fit equally', () => {
+    expect(told(pair(['DRG-204 output shaft rev B.pdf', 'shaft.pdf', 'bearing cap.pdf']))).toEqual({
+      'DRG-204 output shaft rev B.pdf': 'Output Shaft (name_words)',
+      'shaft.pdf': 'its name fits 2 parts of the BOM equally (Input Shaft, Output Shaft), so it was not given to one of them',
+      'bearing cap.pdf': 'no part of the BOM shares its name',
+    });
+  });
+
+  it('does not choose between two parts of one name, and says they are parts of the BOM', () => {
+    const twins = [withModel('a', 'Cover', 'cover.step'), part('b', 'Cover')];
+    expect(told(pair(['cover.pdf'], twins))).toEqual({ 'cover.pdf': '2 parts of the BOM have its name (Cover, Cover), so it was not given to one of them' });
+    // One part named as its own model file is one part of that name.
+    expect(told(pair(['cover.pdf'], [withModel('a', 'Cover', 'cover.step')]))).toEqual({ 'cover.pdf': 'Cover (same_name)' });
+  });
+
+  it('keeps the drawing of a part that is on several lines with every one of them: they share one stored model', () => {
+    const shared = { modelFile: 'bolt_m8.step', modelPath: 'stored/b1/bolt_m8.step' };
+    const frame = [part('f', 'Frame'), part('b1', 'Bolt M8', { parentId: 'f', ...shared }), part('s', 'Sub frame', { parentId: 'f' }), part('b2', 'Bolt M8', { parentId: 's', quantity: 6, ...shared })];
+    const lines = linesOfBom(frame);
+    expect(lines.map((line) => line.definition)).toEqual(['f', 'b1', 's', 'b1']);
+    const [bolt] = pairDrawings(['Bolt M8.pdf'], lines, IN_BOM);
+    expect(bolt).toMatchObject({ paired: true, by: 'same_name', target: { name: 'Bolt M8', definition: 'b1' } });
+    expect(bolt.paired ? linesOf(bolt.target, lines) : []).toEqual(['b1', 'b2']);
+  });
+
+  it('gives a drawing whose name says nothing to the only part with a model, as in a pack', () => {
+    const one = [part('asm', 'Kit'), withModel('p', 'Flange', 'flange.step', { parentId: 'asm' })];
+    expect(told(pair(['scan0001.pdf'], one))).toEqual({ 'scan0001.pdf': 'Flange (only_model)' });
+    expect(told(pair(['scan0001.pdf']))).toEqual({ 'scan0001.pdf': 'no part of the BOM shares its name' });
   });
 });

@@ -80,6 +80,14 @@ export interface CadUpload {
     withoutModel?: { definition: string; name: string; reason: string }[];
     /** Files that were not STEP and were converted to it (a Parasolid file): each with what the engine says of the solid built. */
     converted?: ConvertedFile[];
+    /**
+     * A zip that held drawings and no model, sent to a BOM that had parts: it created no item (`report` is empty), and its drawings
+     * were attached to those parts. Each drawing that is now with a part (`itemIds`: every line of that part), and each that is
+     * with none, with why.
+     */
+    drawingsOnly?: boolean;
+    attachedDrawings?: { path: string; part: string; itemIds: string[] }[];
+    unattachedDrawings?: { path: string; reason: string }[];
   } | null;
   /** The drawings the pack held beside its models; absent from a server older than they are. */
   drawings?: CadUploadDrawing[];

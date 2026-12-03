@@ -70,24 +70,42 @@ function extensionOf(path: string): string {
   return dot > 0 ? name.slice(dot).toLowerCase() : '(no extension)';
 }
 
+/** What a zip holds, by kind, the most frequent first: "2 .pdf, 1 .zip". Empty for a zip that holds nothing to name. */
+function heldByKind(paths: readonly string[]): string {
+  const byType = new Map<string, number>();
+  for (const path of paths) {
+    const type = extensionOf(path);
+    byType.set(type, (byType.get(type) ?? 0) + 1);
+  }
+  return [...byType].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([type, n]) => `${n} ${type}`).join(', ');
+}
+
+/** What to do about the archives inside a zip, which are never unpacked: the parts are most likely inside them. */
+function nestedAdvice(nested: readonly string[]): string {
+  const names = nested.slice(0, 3).map(baseName).join(', ') + (nested.length > 3 ? ` and ${nested.length - 3} more` : '');
+  return `An archive inside a zip is not unpacked: unpack ${names} and zip the STEP files ${nested.length === 1 ? 'it holds' : 'they hold'}.`;
+}
+
+const NO_STEP_FILES = 'The archive holds no STEP files.';
+
 /**
  * What a zip with no STEP file says about itself: the kinds of file it does hold, so "no STEP files" is never a bare verdict. `nested` are
  * the archives inside it (a .rar zipped for e-mail, a zip of zips), which are never unpacked: when there are any, the advice names them,
  * because the parts are most likely inside. The Rust core says the same words (core/crates/runner/src/job.rs `no_step_files_message`).
  */
 export function noStepFilesMessage(others: readonly string[], nested: readonly string[] = []): string {
-  const base = 'The archive holds no STEP files.';
-  const byType = new Map<string, number>();
-  for (const path of [...others, ...nested]) {
-    const type = extensionOf(path);
-    byType.set(type, (byType.get(type) ?? 0) + 1);
-  }
-  let advice = 'Export your parts as STEP (AP242) and zip those.';
-  if (nested.length > 0) {
-    const names = nested.slice(0, 3).map(baseName).join(', ') + (nested.length > 3 ? ` and ${nested.length - 3} more` : '');
-    advice = `An archive inside a zip is not unpacked: unpack ${names} and zip the STEP files ${nested.length === 1 ? 'it holds' : 'they hold'}.`;
-  }
-  if (byType.size === 0) return `${base} ${advice}`;
-  const found = [...byType].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([type, n]) => `${n} ${type}`).join(', ');
-  return `${base} It holds ${found}. ${advice}`;
+  const advice = nested.length > 0 ? nestedAdvice(nested) : 'Export your parts as STEP (AP242) and zip those.';
+  const found = heldByKind([...others, ...nested]);
+  return found === '' ? `${NO_STEP_FILES} ${advice}` : `${NO_STEP_FILES} It holds ${found}. ${advice}`;
+}
+
+/**
+ * What a zip of drawings alone says when the BOM it was sent to has no part. Such a zip is kept with the parts its BOM already
+ * holds (cad-upload-runner.ts `attachToBom`): an assembly's models are sent in one zip and its drawings in another. With no part
+ * there, the drawings have nothing to go to, so the zip is refused as any zip with no STEP file is, and the person is told which
+ * of the two to send first.
+ */
+export function drawingsBeforePartsMessage(others: readonly string[], nested: readonly string[] = []): string {
+  const advice = 'Drawings sent on their own are attached to the parts already in the BOM, and this BOM has no part yet, so there is nothing to attach them to. Import the 3D models first, then send this zip again.';
+  return `${NO_STEP_FILES} It holds ${heldByKind([...others, ...nested])}. ${advice}${nested.length > 0 ? ` ${nestedAdvice(nested)}` : ''}`;
 }

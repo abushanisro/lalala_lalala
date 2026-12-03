@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
 
 import { CadUploadsService } from './cad-uploads.service';
+import { zip } from '../../common/archive/test-zip';
 
 import type { CadUploadRow } from './cad-upload.types';
 
@@ -160,6 +161,46 @@ describe('CadUploadsService.create', () => {
     bomItems.getProjectIdForBOM.mockRejectedValueOnce(new Error('not found'));
     await expect(service.create(input)).rejects.toThrow('not found');
     expect(calls).toEqual({ storage: [], inserts: 0, updates: [] });
+  });
+});
+
+describe('CadUploadsService.create with the Rust core (CAD_CORE=rust), which reads every queued upload and refuses a zip with no STEP file', () => {
+  const drawings = { ...input, fileName: 'drawings.zip', bytes: zip([{ name: 'Drawings/bracket.pdf', data: 'x' }, { name: 'Drawings/notes.txt', data: 'x' }]) };
+  const models = { ...input, fileName: 'models.zip', bytes: zip([{ name: 'bracket.step', data: 'ISO-10303-21;' }, { name: 'bracket.pdf', data: 'x' }]) };
+  const marked = { status: 'analysed', result: { drawingsOnly: true } };
+
+  afterEach(() => {
+    delete process.env.CAD_CORE;
+  });
+
+  it('starts a zip of drawings alone past the analyser\'s queue, marked, where this backend\'s own runner takes it', async () => {
+    process.env.CAD_CORE = 'rust';
+    const { service, runner } = setup(null);
+    const { upload, duplicate } = await service.create(drawings);
+    expect(duplicate).toBe(false);
+    expect(upload).toMatchObject(marked);
+    expect(runner.wake).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts it there again when the same zip is sent after it failed (its BOM had no part yet)', async () => {
+    process.env.CAD_CORE = 'rust';
+    const { service, calls } = setup(stored({ status: 'failed', error_code: 'no_step_files', file_name: 'drawings.zip' }));
+    await service.create(drawings);
+    expect(calls.updates).toEqual([expect.objectContaining({ ...marked, attempts: 0, materialize_attempts: 0, error_code: null })]);
+  });
+
+  it('queues every other upload for the analyser: a zip that holds a model, a zip that holds no drawing, a single file', async () => {
+    process.env.CAD_CORE = 'rust';
+    const neither = { ...input, fileName: 'notes.zip', bytes: zip([{ name: 'notes.txt', data: 'x' }, { name: 'cover.x_t', data: 'x' }, { name: 'cover.pdf', data: 'x' }]) };
+    for (const sent of [models, neither, input]) {
+      const { upload } = await setup(null).service.create(sent);
+      expect(upload).toMatchObject({ status: 'queued', result: null });
+    }
+  });
+
+  it('looks into no zip without the Rust core: the runner here reads every queued upload itself', async () => {
+    const { upload } = await setup(null).service.create(drawings);
+    expect(upload).toMatchObject({ status: 'queued', result: null });
   });
 });
 

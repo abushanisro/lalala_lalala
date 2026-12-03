@@ -34,6 +34,15 @@ interface UploadedFile {
 /** `blank`: the model of the blank a part is machined from (a forging or casting), kept beside the part's own model. */
 export type StoredFileType = '3d' | '2d' | 'dxf' | 'board' | 'blank';
 
+/**
+ * The name a stored file was sent under, as its storage path keeps it: the last segment without the time the store puts in front
+ * of it (generateStoragePath: "<time in ms>_<name>", the name in lower case with every character but letters, digits, '.', '_' and
+ * '-' written as '_'). A path this service did not make is answered with its last segment.
+ */
+export function sentFileName(storagePath: string): string {
+  return storagePath.slice(storagePath.lastIndexOf('/') + 1).replace(/^\d{13}_/, '');
+}
+
 @Injectable()
 export class FileStorageService {
   private readonly logger = new Logger(FileStorageService.name);
