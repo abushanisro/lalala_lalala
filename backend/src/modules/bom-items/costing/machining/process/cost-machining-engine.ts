@@ -1,5 +1,6 @@
 import { latheMillingLines, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
+import { clampingsOnMill, type MillClampings, type SetupApproach } from '../setup-axis-rule';
 import { cylindersToTurn, cylindersToTurnFromBlank, ringLabel, type BlankTurningStock, type TurnedCylinder, type TurnedRing } from './turned-diameters';
 import { selectWorkholding, type WorkholdingReference, type WorkholdingSelection } from '../workholding/workholding-selection';
 import {
@@ -213,6 +214,13 @@ export interface MachiningCostInput {
    */
   partSetup?: {
     loadTable: any[] | null; adjustmentFactor: number | null; repetitions: number | null; setups: number | null;
+    /**
+     * The approach directions this machine is given to cut along (setup-axis-rule.ts partSetups), with the angle within which two
+     * directions are one. A mill's clampings are read from them by its own axes (clampingsOnMill): a 3 axis mill clamps once per side,
+     * a 4 axis mill once for all the sides square to its rotary axis, a 5 axis mill once or twice. Absent, or on a machine the rule
+     * does not rank: `setups` is the number of clampings.
+     */
+    approaches?: readonly SetupApproach[] | null; angleToleranceDeg?: number | null;
     /**
      * The machining centre's own times for each setup of each part, seconds (variables clampingTime, unclampingTime,
      * workHolderBlowDownTime): clamping the part, unclamping it, and blowing the chips off the workholder. Null when not staged.
@@ -1166,8 +1174,11 @@ function computeWireEdmLine(
 }
 
 // ── Per-machine constants ─────────────────────────────────────────────────────
-// SETUP_COUNT: how many setups (rechucks) a class needs for a part — used for
-// route ranking (setupCount on the result), NOT for setup cost. Setup cost is
+// SETUP_COUNT: how many setups (rechucks) a class needs for a part when the
+// part's own sides were not read. A mill given the part's approach directions
+// counts its clampings from its own axes instead (millClampings): that count is
+// the route's setupCount, the Part Setup line's and the workholding's. A lathe's
+// figure here stands. Used for the result's setupCount, NOT for setup cost: that is
 // the selected machine's real mhr_records.setup_time_hr via
 // resolveSetupMinutes(); with none on file, setup is not costed.
 // Keyed by discovered machine-class string, not a compile-time union — see
@@ -1277,6 +1288,15 @@ export function resolveOperationName(
  * missing → the line reports the gap; nothing is estimated in its place.
  */
 /** The componentLoadTime row for a part: the lightest, then smallest, row that holds its weight and its longest dimension. */
+/**
+ * The clampings this mill needs for the part, read from the approach directions it is given and its own axes (setup-axis-rule.ts
+ * clampingsOnMill). Null when they are not given or the machine is not a mill the rule ranks: SETUP_COUNT and `partSetup.setups` stand.
+ */
+function millClampings(input: MachiningCostInput, machineClass: string): MillClampings | null {
+  const ps = input.partSetup;
+  return ps?.approaches?.length ? clampingsOnMill(ps.approaches, machineClass, ps.angleToleranceDeg ?? 0) : null;
+}
+
 export function componentLoadRow(rows: any[] | null | undefined, weightKg: number, maxDimMm: number): any | null {
   return [...(rows ?? [])]
     .filter((r) => Number(r.weight_kg) >= weightKg && Number(r.part_max_dimension_mm) >= maxDimMm)
@@ -1289,7 +1309,7 @@ export function componentLoadRow(rows: any[] | null | undefined, weightKg: numbe
  * The row is chosen by the stock weight, the heavier of what is loaded and unloaded.
  */
 function computePartSetupLine(
-  input: MachiningCostInput, rate: MHRRateInput, stockWeightKg: number, warnings: string[], hostSetup: TakeMachineSetup,
+  input: MachiningCostInput, rate: MHRRateInput, stockWeightKg: number, warnings: string[], hostSetup: TakeMachineSetup, clamp: MillClampings | null = null,
 ): ProcessLineCost | null {
   const ps = input.partSetup;
   if (!ps) return null;
@@ -1300,10 +1320,17 @@ function computePartSetupLine(
     inputStep('Feature tool axes', null, why, 'CAD: the tool axes of the part\'s machined features (setup-axis-rule.ts)'),
     resultStep('Setups', null, value, 'One setup per side the tool axes need, at least one'),
   ]);
+  // On a mill the rule ranks, the clampings its own axes need for those sides (clampingsOnMill): what the operator loads and turns over.
+  const clampingsRef = (found: MillClampings): SourceRef => calculationRef('Setups', [
+    inputStep('Sides to cut', null, ps.approaches?.length ?? found.clampings, 'CAD: the approach directions of the part\'s machined features given to this machine (setup-axis-rule.ts)'),
+    resultStep('Setups', null, found.clampings, found.basis),
+  ]);
   const seeds: Record<string, CalcSeed> = {
-    'Setups': ps.setups != null && ps.setups > 0
-      ? { value: ps.setups, source: 'CAD: setups the feature tool axes need', ref: setupsRef(ps.setups, `${ps.setups} side${ps.setups === 1 ? '' : 's'} to cut`) }
-      : { value: 1, source: 'Assumption: one setup (the CAD analysis carries no feature tool axes)', ref: setupsRef(1, 'none on the analysis (re-analyse the part for its tool axes)') },
+    'Setups': clamp
+      ? { value: clamp.clampings, source: `CAD and the machine's axes: ${clamp.basis}`, ref: clampingsRef(clamp) }
+      : ps.setups != null && ps.setups > 0
+        ? { value: ps.setups, source: 'CAD: setups the feature tool axes need', ref: setupsRef(ps.setups, `${ps.setups} side${ps.setups === 1 ? '' : 's'} to cut`) }
+        : { value: 1, source: 'Assumption: one setup (the CAD analysis carries no feature tool axes)', ref: setupsRef(1, 'none on the analysis (re-analyse the part for its tool axes)') },
   };
   if (row) {
     const src = `componentLoadTime: ${row.equipment === 'None' ? 'by hand' : row.equipment}, up to ${row.weight_kg} kg and ${row.part_max_dimension_mm} mm (stock ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm)`;
@@ -2286,9 +2313,12 @@ export function computeMillingCostSummary(
   // Real per-machine mhr_records.setup_time_hr, else not costed — see
   // resolveSetupMinutes() (no per-operation machining_reference_data table
   // analogous to Sheet Metal's sm_lookup_op_setup_time exists yet).
-  const setupCount = SETUP_COUNT[machineClass];
+  // The setups of the route: the clampings this mill's own axes need for the sides it is given, read from the part (millClampings).
+  // SETUP_COUNT's figure per class stands only when the part's sides were not read.
+  const clamp = millClampings(input, machineClass);
+  const setupCount = clamp?.clampings ?? SETUP_COUNT[machineClass];
   // The workholder of each setup, chosen first: the batch's setup is the larger of the machine's own and the first holder's install.
-  const held = workholdingOf(input, machineClass, mhrRate, input.partSetup?.setups ?? setupCount, null);
+  const held = workholdingOf(input, machineClass, mhrRate, clamp?.clampings ?? input.partSetup?.setups ?? setupCount, null);
   const setupResolution = setupWithWorkholder(resolveSetupMinutes({
     process: realProcessName(machineClass),
     machineSetupTimeHr: mhrRate.setupTimeHr,
@@ -2483,7 +2513,7 @@ export function computeMillingCostSummary(
   }
 
   // ── Part Setup (load, unload, reorient: on the machine, in its setup) ─────
-  const partSetupLine = computePartSetupLine(input, mhrRate, billetWeightKg, warnings, millSetup.take);
+  const partSetupLine = computePartSetupLine(input, mhrRate, billetWeightKg, warnings, millSetup.take, clamp);
   if (partSetupLine) processLines.push(partSetupLine);
 
   // ── Tapping ───────────────────────────────────────────────────────────────

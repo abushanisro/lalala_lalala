@@ -38,7 +38,10 @@ export interface ComposedRouteFacts {
   awayHoldsThePart: boolean;
   /** The processes of the route's lines that could not be costed. */
   unpricedLines: readonly string[];
-  /** The part's setups in all (null: not read), and how many each machine takes. */
+  /**
+   * The sides the part is cut from in all (its approach directions; null: not read), and how many of them each machine is given. Every
+   * side must be one machine's: the clampings each machine needs for its sides are its own count (setup-axis-rule.ts clampingsOnMill).
+   */
   setups: { all: number | null; own: number; away: number };
   /** The other machine's work is costed with a part setup of its own. */
   awaySetupCosted: boolean;
@@ -62,9 +65,9 @@ export function composedRouteReview(facts: ComposedRouteFacts): ComposedRouteFin
   if (!facts.ownHoldsThePart) fail('feasibility', `the ${facts.own} does not hold the part, or has no rate on file`);
   if (!facts.awayHoldsThePart) fail('feasibility', `the ${facts.away} does not hold the part, or has no rate on file`);
   if (facts.unpricedLines.length > 0) fail('feasibility', `not costed: ${[...new Set(facts.unpricedLines)].join(', ')}`);
-  if (facts.setups.all === null) fail('setups', "the part's setups were not read");
+  if (facts.setups.all === null) fail('setups', "the sides the part is cut from were not read");
   else if (facts.setups.own + facts.setups.away !== facts.setups.all) {
-    fail('setups', `the part has ${facts.setups.all} setups, and the two machines take ${facts.setups.own} and ${facts.setups.away}`);
+    fail('setups', `the part is cut from ${facts.setups.all} side${facts.setups.all === 1 ? '' : 's'}, and the two machines are given ${facts.setups.own} and ${facts.setups.away}`);
   }
   if (!facts.awaySetupCosted) fail('setups', `the work on the ${facts.away} is not costed with a part setup of its own`);
   for (const reason of facts.tolerancesUnsettled) fail('tolerances', reason);

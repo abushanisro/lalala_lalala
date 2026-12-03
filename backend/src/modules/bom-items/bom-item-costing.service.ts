@@ -75,7 +75,7 @@ import { machineSpindleSeed, spindleColumn, spindleLimitSeed } from './costing/m
 import { timeOperations } from './costing/machining/operation/time-operations';
 import { WORKBOOK_TABLES } from './costing/machining/lookup/workbook-cutting-data';
 import { machiningFeatureCounts } from './costing/machining/operation/machining-feature-counts';
-import { featuresBySetups, partSetups, placeFaces, requiredMilledClassFromToolAxes, setupsBeyondClass, type FaceDirection } from './costing/machining/setup-axis-rule';
+import { featuresBySetups, partSetups, placeFaces, requiredMilledClassFromToolAxes, setupAngleToleranceDeg, setupsBeyondClass, type FaceDirection, type PartSetup, type SetupApproach } from './costing/machining/setup-axis-rule';
 import { PlasticReferenceService } from './costing/plastic-molding/lookup/plastic-reference.service';
 import { PlasticRouteComparisonService, assignMoldingRouteBadges } from './costing/plastic-molding/plastic-route-comparison.service';
 import { moldingRecommendation } from './costing/plastic-molding/molding-recommendation';
@@ -393,7 +393,8 @@ function moldingMaterialOf(m: Awaited<ReturnType<BomItemCostingService['resolveM
 }
 
 /** A milled part's operations where a mill leaves setups to another machine: what stays on it, what the other makes, and in how many setups. */
-interface MilledSetupSplit { stay: OperationLine[]; away: OperationLine[]; awaySetups: number }
+/** A mill's work divided with another's: the operations and the approach directions (sides) each machine is given. */
+interface MilledSetupSplit { stay: OperationLine[]; away: OperationLine[]; awaySetups: number; stayApproaches: SetupApproach[]; awayApproaches: SetupApproach[] }
 
 /** What a feature's machining operation is costed with beyond its machine and its time: none of the part's material, scrap or inspection terms. */
 const FEATURE_MACHINING_COST_CONTEXT = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
@@ -1653,24 +1654,33 @@ export class BomItemCostingService {
 
   // ── eMithran-style feature-level breakdown helpers ─────────────────────────────
 
-  /** The setups the part's feature tool axes need (principal plus oblique, setup-axis-rule.ts), or null when they are not derived. */
-  private async partSetupsFromToolAxes(fg: any): Promise<number | null> {
-    const axes = requiredMilledClassFromToolAxes(fg?.feature_graph_v2?.features, (await this.machiningLookup.getSetupAxisRule()).rule);
+  /**
+   * The sides the part's feature tool axes need it cut from (principal plus oblique, setup-axis-rule.ts): their number, the approach
+   * directions themselves and the angle within which two are one. Null when they are not derived.
+   */
+  private async partSetupsFromToolAxes(fg: any): Promise<{ setups: number; approaches: SetupApproach[]; angleToleranceDeg: number } | null> {
+    const rule = (await this.machiningLookup.getSetupAxisRule()).rule;
+    const features = (fg as { feature_graph_v2?: { features?: Parameters<typeof partSetups>[0] } } | null)?.feature_graph_v2?.features;
+    const axes = requiredMilledClassFromToolAxes(features, rule);
     const setups = axes.principalSetups + axes.obliqueSetups;
-    return axes.required != null && setups > 0 ? setups : null;
+    if (!rule || axes.required == null || setups <= 0) return null;
+    const approaches = partSetups(features, rule).map(({ axis, principal }) => ({ axis, principal }));
+    return { setups, approaches, angleToleranceDeg: setupAngleToleranceDeg(rule) };
   }
 
   /**
    * The reference's individual part setup inputs (componentLoadTime, its two variables, and the machining centre's clamping, unclamping
    * and blow-down times), with the setups the part's tool axes need.
    */
-  private async partSetupInput(setups: number | null): Promise<NonNullable<MachiningCostInput['partSetup']>> {
+  private async partSetupInput(sides: Awaited<ReturnType<BomItemCostingService['partSetupsFromToolAxes']>>): Promise<NonNullable<MachiningCostInput['partSetup']>> {
     const [loadTable, variables] = await Promise.all([
       this.machiningLookup.getComponentLoadTime(),
       this.machiningLookup.getVariables(['partSetupTimeAdjustmentFactor', 'repetitionsOfIndividualPartSetup', 'clampingTime', 'unclampingTime', 'workHolderBlowDownTime']),
     ]);
     return {
-      loadTable, setups,
+      loadTable, setups: sides?.setups ?? null,
+      // A mill's clampings are read from these by its own axes (clampingsOnMill); a lathe takes the count.
+      ...(sides ? { approaches: sides.approaches, angleToleranceDeg: sides.angleToleranceDeg } : {}),
       adjustmentFactor: variables['partSetupTimeAdjustmentFactor'] ?? null,
       repetitions: variables['repetitionsOfIndividualPartSetup'] ?? null,
       clampingSec: variables.clampingTime ?? null,
@@ -2880,21 +2890,25 @@ export class BomItemCostingService {
         const offer = split
           ? this.transferOffer(
               { base: { ...baseCncInput, ...(stock ? stock.input('saw') : {}) }, classes: transferClasses, rateOf: rateOfClass, tapping: mhrRates.tapping },
-              { ops: split.away, threads: [], setups: split.awaySetups }, cls,
+              { ops: split.away, threads: [], setups: split.awaySetups, approaches: split.awayApproaches }, cls,
             )
           : null;
         const pair = split && offer ? (() => {
           const stays = computeMillingCostSummary({
             ...input, featureOps: split.stay,
-            ...(baseCncInput.partSetup && allSetups !== null ? { partSetup: { ...baseCncInput.partSetup, setups: Math.max(1, allSetups - split.awaySetups) } } : {}),
+            ...(baseCncInput.partSetup && allSetups !== null ? { partSetup: { ...baseCncInput.partSetup, setups: Math.max(1, allSetups - split.awaySetups), approaches: split.stayApproaches } } : {}),
           }, cls);
           const made = this.composedMilledRoute({
-            cls, rate, ownCost: stock ? stock.apply(stays, stockCutOffFor(cls)) : stays, offer, awaySetups: split.awaySetups, allSetups, unreachedFaces,
+            cls, rate, ownCost: stock ? stock.apply(stays, stockCutOffFor(cls)) : stays, offer, awaySetups: split.awaySetups,
+            ownSides: allSetups === null ? null : allSetups - split.awaySetups, allSetups, unreachedFaces,
             ownHolds: holdsThePart(cls, rate), awayHolds: holdsThePart(offer.cls, rateOfClass(offer.cls)), finer,
           });
           return made.findings.length === 0 ? { cost: made.cost, split, offer } : null;
         })() : null;
-        const cost = pair?.cost ?? alone;
+        // A milled route names its machines with the setups each takes: the pair's two, or its one.
+        const cost: CostSummaryDto = pair?.cost ?? (family === 'milled' && alone.setupCount != null
+          ? { ...alone, setupsByMachine: [{ machineClass: cls, label: this.humanizeMachineClass(cls), setups: alone.setupCount }] }
+          : alone);
         const selectedCandidate = rate.selection?.balanced?.candidate;
         // A mill is checked for its envelope (its class is gated below). A lathe is checked as the route comparison checks
         // it (checkLatheCapability): its envelope, and the live tool the part's cross holes, keyways and slots need.
@@ -8500,7 +8514,13 @@ export class BomItemCostingService {
       // The work on the stock and on the part as a whole stays with the route's own machine; what the drawing adds is on the whole plan, once.
       const [rest, only] = await Promise.all([planOf('rest', item), planOf('only', { ...item, drawingIntelligence: null })]);
       const away = featureWork(only.featureOps);
-      if (away.length > 0) splits.set(cls, { stay: [...featureOps.filter((o) => o.source !== 'feature'), ...featureWork(rest.featureOps)], away, awaySetups: left.length });
+      const sides = (of: readonly PartSetup[]): SetupApproach[] => of.map(({ axis, principal }) => ({ axis, principal }));
+      if (away.length > 0) {
+        splits.set(cls, {
+          stay: [...featureOps.filter((o) => o.source !== 'feature'), ...featureWork(rest.featureOps)], away, awaySetups: left.length,
+          stayApproaches: sides(setups.filter((setup) => !left.includes(setup))), awayApproaches: sides(left),
+        });
+      }
     }
     return { splits, unreachedFaces };
   }
@@ -8511,19 +8531,22 @@ export class BomItemCostingService {
    */
   private transferOffer(
     args: { base: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'>; classes: readonly MachineClassId[]; rateOf: (cls: MachineClassId) => MHRRateInput; tapping: MHRRateInput },
-    away: { ops: OperationLine[]; threads: MachiningCostInput['threads']; setups: number | null }, from: MachineClassId,
+    away: { ops: OperationLine[]; threads: MachiningCostInput['threads']; setups: number | null; approaches?: readonly SetupApproach[] | null }, from: MachineClassId,
   ) {
     const offers = args.classes.filter((cls) => cls !== from).map((cls) => {
       const rate = args.rateOf(cls);
       // The piece it loads is the route's own (its stock, for the weight a setup handles): only these operations are cut on it here.
       const quote = computeMillingCostSummary({
         ...args.base, featureOps: away.ops, threads: away.threads,
-        ...(args.base.partSetup ? { partSetup: { ...args.base.partSetup, setups: away.setups } } : {}),
+        // The sides it is given: those the route's own machine leaves, or with none named every side of the part.
+        ...(args.base.partSetup ? { partSetup: { ...args.base.partSetup, setups: away.setups, ...(away.approaches ? { approaches: away.approaches } : {}) } } : {}),
         mhrRate: rate, tappingRate: this.rates.inheritCncTappingRate(args.tapping, rate),
       }, cls);
       const lines = ownMachineLines(quote.processLines, cls);
       return {
         cls, lines, cost: lines.reduce((t, l) => t + l.totalCost, 0), gaps: lines.filter((l) => l.physicsGap).length,
+        // The clampings this machine needs for the sides it is given, by its own axes.
+        setupCount: quote.setupCount ?? 1,
         workholding: quote.machiningWorkholding ?? null, tooling: quote.machiningTooling ?? [],
       };
     }).filter((offer) => offer.lines.length > 0);
@@ -8537,7 +8560,8 @@ export class BomItemCostingService {
    */
   private composedMilledRoute(args: {
     cls: MachineClassId; rate: MHRRateInput; ownCost: CostSummaryDto; offer: NonNullable<ReturnType<BomItemCostingService['transferOffer']>>;
-    awaySetups: number; allSetups: number | null; unreachedFaces: number; ownHolds: boolean; awayHolds: boolean;
+    /** The part's sides in all (null: not read), and how many of them each machine is given. */
+    awaySetups: number; ownSides: number | null; allSetups: number | null; unreachedFaces: number; ownHolds: boolean; awayHolds: boolean;
     finer: Awaited<ReturnType<BomItemCostingService['finerOperations']>>;
   }): { cost: CostSummaryDto; findings: ComposedRouteFinding[] } {
     const { cls, ownCost, offer } = args;
@@ -8551,14 +8575,19 @@ export class BomItemCostingService {
     const kind = ownCost.machiningWorkholding?.machineKind ?? offer.workholding?.machineKind;
     const cost: CostSummaryDto = {
       ...lines,
-      setupCount: (ownCost.setupCount ?? 1) + args.awaySetups,
+      // The route's setups: each machine's own clampings for the sides it is given.
+      setupCount: (ownCost.setupCount ?? 1) + offer.setupCount,
+      setupsByMachine: [
+        { machineClass: cls, label: own, setups: ownCost.setupCount ?? 1 },
+        { machineClass: offer.cls, label: away, setups: offer.setupCount },
+      ],
       ...(kind ? { machiningWorkholding: { machineKind: kind, setups: [...ownHeld, ...awayHeld] } } : {}),
       ...(tooling.length > 0 ? { machiningTooling: tooling } : {}),
     };
     const findings = composedRouteReview({
       own, away, facesUnreached: args.unreachedFaces, ownHoldsThePart: args.ownHolds, awayHoldsThePart: args.awayHolds,
       unpricedLines: cost.processLines.filter((l) => l.physicsGap).map((l) => l.process),
-      setups: { all: args.allSetups, own: ownCost.setupCount ?? 1, away: args.awaySetups },
+      setups: { all: args.allSetups, own: args.ownSides ?? 0, away: args.awaySetups },
       awaySetupCosted: offer.lines.some((l) => l.process === 'Part Setup' && !l.physicsGap && l.totalCost > 0),
       tolerancesUnsettled: [...args.finer.unsettled, ...(priced?.warnings ?? [])],
       toolingUnsettled: [
@@ -9691,7 +9720,7 @@ export class BomItemCostingService {
         {
           ...baseInput,
           ...(makeable ? { threads: makeable.threads, ...(makeable.operations ? { featureOps: makeable.operations } : {}) } : {}),
-          ...(split ? { featureOps: split.stay, ...(baseInput.partSetup && allSetups !== null ? { partSetup: { ...baseInput.partSetup, setups: Math.max(1, allSetups - split.awaySetups) } } : {}) } : {}),
+          ...(split ? { featureOps: split.stay, ...(baseInput.partSetup && allSetups !== null ? { partSetup: { ...baseInput.partSetup, setups: Math.max(1, allSetups - split.awaySetups), approaches: split.stayApproaches } } : {}) } : {}),
           ...stock.input('saw'), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate),
         },
         mc,
@@ -9701,11 +9730,13 @@ export class BomItemCostingService {
       // the threads, when it has no Tapping). Made on another machine where one that makes the whole part is priced.
       const awayOps = split ? split.away : makeable?.operations ? (baseInput.featureOps ?? []).filter((o) => !makeable.operations!.includes(o)) : [];
       const transfer = awayOps.length > 0
-        ? this.transferOffer(transferFrom, { ops: awayOps, threads: split || !makeable || makeable.threads.length > 0 ? [] : baseInput.threads, setups: split ? split.awaySetups : allSetups }, mc)
+        ? this.transferOffer(transferFrom, { ops: awayOps, threads: split || !makeable || makeable.threads.length > 0 ? [] : baseInput.threads, setups: split ? split.awaySetups : allSetups, ...(split ? { approaches: split.awayApproaches } : {}) }, mc)
         : null;
       const envelope = envelopeOf(mc);
       const composed = transfer ? this.composedMilledRoute({
-        cls: mc, rate: routeRate, ownCost, offer: transfer, awaySetups: split ? split.awaySetups : allSetups ?? 1, allSetups, unreachedFaces,
+        cls: mc, rate: routeRate, ownCost, offer: transfer, awaySetups: split ? split.awaySetups : allSetups ?? 1,
+        // A mill that leaves setups is given the rest; one whose missing operations are made elsewhere is still given every side.
+        ownSides: allSetups === null ? null : split ? allSetups - split.awaySetups : allSetups, allSetups, unreachedFaces,
         ownHolds: envelope.overallCapable && hasMachineRate(routeRate), awayHolds: makesThePart(transfer.cls), finer,
       }) : null;
       const cost = composed ? composed.cost : withFinerOperations(ownCost, finer.price?.(routeRate), mc);
@@ -9744,7 +9775,8 @@ export class BomItemCostingService {
         ...(ruledOut?.incompatibilities ?? []).map((i) => `${i.count} x ${i.featureType} not costed: ${i.reason}`),
         ...(makeable?.leftOut ?? []).map((what) => `${what} not costed: ${this.humanizeMachineClass(mc)} has no such operation in the machining catalog`),
       ].map((reason) => ({ process: this.humanizeMachineClass(mc), machineClass: mc, reason }));
-      const routeSetups = (ownCost.setupCount ?? 1) + (transfer ? (split ? split.awaySetups : allSetups ?? 1) : 0);
+      // Each machine's own clampings for the sides it is given: the pair's when work is made on another machine.
+      const routeSetups = composed?.cost.setupCount ?? ownCost.setupCount ?? 1;
       return {
         routeId: mc as unknown as RouteId,
         routeLabel: this.humanizeMachineClass(mc),
@@ -9787,6 +9819,7 @@ export class BomItemCostingService {
             }
           : undefined,
         setupCount:                routeSetups,
+        setupsByMachine:           composed?.cost.setupsByMachine ?? [{ machineClass: mc, label: this.humanizeMachineClass(mc), setups: routeSetups }],
         machineCapabilityWarnings: capabilityWarnings,
         routeComplexityScore:      computeRouteComplexityScore(
           holeCount, pocketCount, threadCount, routeSetups, baseInput.gdtFeatureCount,

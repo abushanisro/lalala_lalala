@@ -4,6 +4,7 @@
  * are the real ones from memory/Machining/variables.csv (migration 639).
  */
 import {
+  clampingsOnMill,
   featuresBySetups,
   partSetups,
   placeFaces,
@@ -209,3 +210,74 @@ describe('the faces a setup reaches, by direction', () => {
     ]);
   });
 });
+
+// How many times a part is clamped on a mill, read from the machine's axes (clampingsOnMill) instead of a figure per class.
+describe('the clampings a mill needs for a part\'s sides', () => {
+  const side = (x: number, y: number, z: number, principal = true) => ({ axis: [x, y, z] as [number, number, number], principal });
+  const TOP = side(0, 0, 1), BOTTOM = side(0, 0, -1), FRONT = side(0, -1, 0), BACK = side(0, 1, 0), LEFT = side(-1, 0, 0), RIGHT = side(1, 0, 0);
+  const ALL_SIX = [TOP, BOTTOM, FRONT, BACK, LEFT, RIGHT];
+  const count = (sides: ReturnType<typeof side>[], cls: string) => clampingsOnMill(sides, cls, 0)?.clampings ?? null;
+
+  it('a 3 axis mill clamps the part once for every side', () => {
+    expect([[TOP], [TOP, BOTTOM], [TOP, FRONT, RIGHT], [TOP, BOTTOM, FRONT, BACK]].map((s) => count(s, '3_axis_mill'))).toEqual([1, 2, 3, 4]);
+  });
+
+  it('a 4 axis mill reaches the sides square to its rotary axis in one clamping', () => {
+    expect(count([FRONT, BACK, TOP, BOTTOM], '4_axis_mill')).toBe(1);
+    expect(count([TOP, BOTTOM], '4_axis_mill')).toBe(1);
+    expect(count([TOP], '4_axis_mill')).toBe(1);
+  });
+
+  it('a 4 axis mill clamps again for each side along its rotary axis', () => {
+    // Four sides round one line and the top: the top is square to the rotary axis only if a side is given up; either way two clampings.
+    expect(count([FRONT, BACK, LEFT, RIGHT, TOP], '4_axis_mill')).toBe(2);
+    expect(count(ALL_SIX, '4_axis_mill')).toBe(3);
+  });
+
+  it('the rotary axis is laid along the line that leaves the fewest clampings', () => {
+    // Top, bottom and one end: with the rotary axis through the end, top and bottom index and the end is one more clamping.
+    // Laid square to all three (through front and back), the three index together.
+    expect(clampingsOnMill([TOP, BOTTOM, RIGHT], '4_axis_mill', 0)).toEqual({
+      clampings: 1, basis: '3 sides to cut, all square to the rotary axis of a 4 axis mill: reached in one clamping by indexing',
+    });
+  });
+
+  it('a 5 axis mill reaches every side but the one it is held on', () => {
+    expect(count([TOP, FRONT, BACK, LEFT, RIGHT], '5_axis_mill')).toBe(1);
+    expect(count([TOP, BOTTOM, LEFT, RIGHT], '5_axis_mill')).toBe(1); // held on the front or the back
+    expect(count([TOP], '5_axis_mill')).toBe(1);
+  });
+
+  it('a 5 axis mill turns the part over once when every side carries work', () => {
+    expect(clampingsOnMill(ALL_SIX, '5_axis_mill', 0)).toEqual({
+      clampings: 2, basis: '6 sides to cut, on every side of the part: a 5 axis mill reaches all but the side it is held on, so the part is turned over once',
+    });
+  });
+
+  it('an oblique side is one more clamping on a 3 axis mill and none on a 5 axis mill', () => {
+    const TILTED = side(0.7071, 0, 0.7071, false);
+    expect(count([TOP, FRONT, TILTED], '3_axis_mill')).toBe(3);
+    expect(count([TOP, FRONT, TILTED], '5_axis_mill')).toBe(1);
+    // Square to the rotary axis through front and back: indexed with the top. The front is then along that axis: a clamping of its own.
+    expect(count([TOP, FRONT, TILTED], '4_axis_mill')).toBe(2);
+  });
+
+  it('directions a little off square are square within the rule\'s tolerance, and not beyond it', () => {
+    const NEARLY_RIGHT = side(Math.cos((1 * Math.PI) / 180), 0, Math.sin((1 * Math.PI) / 180));
+    expect(clampingsOnMill([TOP, BOTTOM, FRONT, BACK, NEARLY_RIGHT], '4_axis_mill', 2)?.clampings).toBe(2);
+    expect(clampingsOnMill([FRONT, BACK, TOP, side(0, Math.sin((1 * Math.PI) / 180), Math.cos((1 * Math.PI) / 180))], '4_axis_mill', 2)?.clampings).toBe(1);
+  });
+
+  it('says why, in words a machinist reads', () => {
+    expect(clampingsOnMill([TOP, BOTTOM, FRONT], '3_axis_mill', 0)?.basis).toBe('3 sides to cut, each a clamping of its own on a 3 axis mill');
+    expect(clampingsOnMill(ALL_SIX, '4_axis_mill', 0)?.basis).toBe('6 sides to cut: 4 square to the rotary axis of a 4 axis mill share one clamping, the other 2 are a clamping each');
+    expect(clampingsOnMill([FRONT, BACK, LEFT, RIGHT, TOP], '4_axis_mill', 0)?.basis).toBe('5 sides to cut: 4 square to the rotary axis of a 4 axis mill share one clamping, the other one is a clamping of its own');
+  });
+
+  it('is not read for a lathe, nor with no side to read', () => {
+    expect(clampingsOnMill([TOP, BOTTOM], '2_axis_lathe', 0)).toBeNull();
+    expect(clampingsOnMill([], '3_axis_mill', 0)).toBeNull();
+    expect(clampingsOnMill([side(0, 0, 0)], '5_axis_mill', 0)).toBeNull();
+  });
+});
+

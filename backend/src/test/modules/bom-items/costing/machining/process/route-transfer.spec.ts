@@ -49,8 +49,8 @@ describe('a route that leaves work to another machine is recommended only when e
     expect(composedRouteReview({ ...verified, facesUnreached: 1 })[0]!.reason).toBe("1 face is reached by none of the part's setups, so which of the two machines makes it was not read");
     expect(composedRouteReview({ ...verified, awayHoldsThePart: false })).toEqual([{ check: 'feasibility', reason: 'the 5 Axis Mill does not hold the part, or has no rate on file' }]);
     expect(composedRouteReview({ ...verified, unpricedLines: ['Tapping', 'Tapping'] })).toEqual([{ check: 'feasibility', reason: 'not costed: Tapping' }]);
-    expect(composedRouteReview({ ...verified, setups: { all: 3, own: 2, away: 2 } })).toEqual([{ check: 'setups', reason: 'the part has 3 setups, and the two machines take 2 and 2' }]);
-    expect(composedRouteReview({ ...verified, setups: { all: null, own: 1, away: 1 } })).toEqual([{ check: 'setups', reason: "the part's setups were not read" }]);
+    expect(composedRouteReview({ ...verified, setups: { all: 3, own: 2, away: 2 } })).toEqual([{ check: 'setups', reason: 'the part is cut from 3 sides, and the two machines are given 2 and 2' }]);
+    expect(composedRouteReview({ ...verified, setups: { all: null, own: 1, away: 1 } })).toEqual([{ check: 'setups', reason: "the sides the part is cut from were not read" }]);
     expect(composedRouteReview({ ...verified, awaySetupCosted: false })).toEqual([{ check: 'setups', reason: 'the work on the 5 Axis Mill is not costed with a part setup of its own' }]);
     expect(composedRouteReview({ ...verified, inspectionCosted: false })).toEqual([{ check: 'inspection', reason: 'the route has no costed inspection' }]);
   });
