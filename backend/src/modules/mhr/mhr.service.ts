@@ -636,7 +636,7 @@ export class MHRService {
   }
 
   @ClearsCallerCache('distinct')
-  async create(createMHRDto: CreateMHRDto, userId: string, accessToken: string): Promise<MHRResponseDto> {
+  async create(createMHRDto: CreateMHRDto, userId: string, accessToken: string, organizationId: string): Promise<MHRResponseDto> {
     this.logger.log(`Creating MHR record for user: ${userId}`, 'MHRService');
 
     // Handle manual entry mode
@@ -687,9 +687,8 @@ export class MHRService {
       );
     }
 
-    // A new MHR record is written without an organization (mhr_records rows are
-    // user-owned until they carry one), so the global default rates apply.
-    const rates = await this.exchangeRateService.getSnapshot(accessToken, null);
+    // A new machine belongs to the caller's organization (the row-level rule accepts no other row), so its own budget rates apply.
+    const rates = await this.exchangeRateService.getSnapshot(accessToken, organizationId);
 
     // Canonical MHR (2026-08-27 decision): Machine Hour Rate = Total Overhead
     // = Direct OH + Indirect OH, always. Direct/indirect are the sole
@@ -743,6 +742,7 @@ export class MHRService {
       .from('mhr_records')
       .insert({
         user_id: userId,
+        organization_id: organizationId,
         location: createMHRDto.location,
         commodity_code: createMHRDto.commodityCode,
         machine_description: createMHRDto.machineDescription,
@@ -1191,14 +1191,15 @@ export class MHRService {
     fileBuffer: Buffer,
     userId: string,
     accessToken: string,
+    organizationId: string,
   ): Promise<{ imported: number; skipped: number; errors: string[] }> {
     this.logger.log(`Importing MHR records from Excel for user ${userId}`, 'MHRService');
     const workbook = await readWorkbook(fileBuffer); // gated and parsed in a heavy-work worker
 
     // Loaded once for the whole import — every row's USD→local conversion below
     // reads from this live DB-backed rate map, never a hardcoded FX table.
-    // Imported rows are written without an organization, so the global default rates apply.
-    const importRates = await this.exchangeRateService.getSnapshot(accessToken, null);
+    // Imported machines belong to the caller's organization, so its own budget rates apply.
+    const importRates = await this.exchangeRateService.getSnapshot(accessToken, organizationId);
     const missingRateCurrencies = new Set<string>();
     // Populated per-sheet below (shiftsCol etc. are scoped inside the sheet
     // loop) — aggregated here so one disclosure covers every sheet processed.
@@ -1570,6 +1571,7 @@ export class MHRService {
 
         rows.push({
           user_id:                            userId,
+          organization_id:                    organizationId,
           machine_name:                       machineName,
           location:                           locationVal,
           commodity_code:                     commodityCodeCol ? toStr(row.getCell(commodityCodeCol).value, processGroupVal) || processGroupVal : processGroupVal,

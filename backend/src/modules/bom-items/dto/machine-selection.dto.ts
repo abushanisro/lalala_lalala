@@ -106,6 +106,11 @@ export interface MachineCandidate {
    */
   preferred: boolean | null;
   virtual: boolean | null;
+  /**
+   * The machine is one the caller's own organization keeps (mhr_records.organization_id is set), not a shared reference machine.
+   * A capable machine of the organization's own is chosen before any reference machine (selection-policy.ts).
+   */
+  own: boolean;
   /** mhr_records.specs spindle_power_kw (migration 1165): the main spindle's power, kW, which the machining variables' spindlePowerBias
    *  compares among real machines (selection-policy.ts). null when the machine file gives none. */
   spindlePowerKw: number | null;
@@ -141,6 +146,8 @@ export interface MachineRankEntry {
   /** The machine's own flags (MachineCandidate.preferred / virtual). */
   preferred: boolean | null;
   virtual: boolean | null;
+  /** One of the organization's own machines (MachineCandidate.own). */
+  own: boolean;
   /** Among the machines the choice was made from, after the virtual and preferred steps. A capable machine those steps set aside is false. */
   inPool: boolean;
   /** How tightly the part fills this machine's capability envelope (1 = sized for it): the tie-break between equal costs. */
@@ -151,7 +158,7 @@ export interface MachineRankEntry {
 
 /** One step of the choice, in the order taken (selection-policy.ts SelectionStep). */
 export interface MachineSelectionStep {
-  rule: 'capable' | 'virtual' | 'preferred' | 'spindle' | 'cheapest';
+  rule: 'capable' | 'own' | 'virtual' | 'preferred' | 'spindle' | 'cheapest';
   /** Machines left after the step. */
   count: number;
   text: string;
