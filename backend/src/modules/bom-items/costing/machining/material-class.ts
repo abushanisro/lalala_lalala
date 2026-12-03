@@ -19,13 +19,18 @@ import { requestScoped } from '../shared/core/request-cache';
 
 import type { MaterialClass } from './process/cost-machining-engine';
 
-export const MACHINING_CLASSES: readonly MaterialClass[] = ['aluminum', 'mild_steel', 'stainless', 'titanium', 'copper_alloy', 'tool_steel', 'plastic'];
+export const MACHINING_CLASSES: readonly MaterialClass[] = [
+  'aluminum', 'mild_steel', 'stainless', 'titanium', 'copper_alloy', 'tool_steel', 'plastic',
+  'gray_iron_ferritic', 'gray_iron_pearlitic', 'ductile_iron_ferritic', 'ductile_iron_martensitic', 'malleable_iron_ferritic', 'malleable_iron_martensitic', 'magnesium',
+];
 const isMachiningClass = (v: unknown): v is MaterialClass => (MACHINING_CLASSES as readonly unknown[]).includes(v);
 
-/** One row of material_machining_class: what it is about (a type, a type within a cut-code family, or a whole material class) and the class. */
+/** One row of material_machining_class: what it is about (a type, a type of one cut code or within a cut-code family, or a whole material class) and the class. */
 export interface MaterialClassRule {
   materialType: string | null;
   materialClass: string | null;
+  /** One cut code of the type (8.2: the pearlitic grey irons), where a family holds kinds the cutting data tells apart. */
+  cutCode: number | null;
   cutCodeFamily: number | null;
   /** The machining class of its own; null when its cutting data is not reached by a class yet. */
   machiningClass: MaterialClass | null;
@@ -40,11 +45,13 @@ export function resolveMaterialClassRules(rows: ReadonlyArray<Record<string, unk
   return (rows ?? []).flatMap((row): MaterialClassRule[] => {
     const materialType = text(row['Material Type']), materialClass = text(row['Material Class']);
     const family = row['Cut Code Family'] == null || row['Cut Code Family'] === '' ? null : Number(row['Cut Code Family']);
+    const cutCode = row['Cut Code'] == null || row['Cut Code'] === '' ? null : Number(row['Cut Code']);
+    if (cutCode !== null && !(Number.isFinite(cutCode) && cutCode > 0)) return [];
     const machiningClass = row['Machining Class'] == null || row['Machining Class'] === '' ? null : row['Machining Class'];
     if (materialType === null && materialClass === null) return [];
     if (family !== null && !Number.isInteger(family)) return [];
     if (machiningClass !== null && !isMachiningClass(machiningClass)) return [];
-    return [{ materialType, materialClass, cutCodeFamily: family, machiningClass, basis: text(row['Basis']) ?? '' }];
+    return [{ materialType, materialClass, cutCode, cutCodeFamily: family, machiningClass, basis: text(row['Basis']) ?? '' }];
   });
 }
 
@@ -59,14 +66,16 @@ export interface MachiningClassOfRecord {
 }
 
 /**
- * The machining class of a database material: the rule of its type within its cut-code family, else of its type, else of its
- * material class. Null when the table says nothing of it.
+ * The machining class of a database material: the rule of its type and its own cut code, else of its type within its cut-code
+ * family, else of its type, else of its material class. Null when the table says nothing of it.
  */
 export function machiningClassOfRecord(rules: readonly MaterialClassRule[], record: MaterialRecordFacts): MachiningClassOfRecord | null {
   const type = text(record.materialType), family = record.cutCode != null && Number.isFinite(record.cutCode) ? Math.trunc(record.cutCode) : null;
-  const rule = (family !== null ? rules.find((r) => same(r.materialType, type) && r.cutCodeFamily === family) : undefined)
-    ?? rules.find((r) => same(r.materialType, type) && r.cutCodeFamily === null)
-    ?? rules.find((r) => r.materialType === null && r.cutCodeFamily === null && same(r.materialClass, text(record.materialClass)));
+  const code = record.cutCode != null && Number.isFinite(record.cutCode) ? record.cutCode : null;
+  const rule = (code !== null ? rules.find((r) => same(r.materialType, type) && r.cutCode !== null && Math.abs(r.cutCode - code) < 1e-9) : undefined)
+    ?? (family !== null ? rules.find((r) => same(r.materialType, type) && r.cutCode === null && r.cutCodeFamily === family) : undefined)
+    ?? rules.find((r) => same(r.materialType, type) && r.cutCode === null && r.cutCodeFamily === null)
+    ?? rules.find((r) => r.materialType === null && r.cutCode === null && r.cutCodeFamily === null && same(r.materialClass, text(record.materialClass)));
   return rule ? { matClass: rule.machiningClass, basis: rule.machiningClass ? '' : rule.basis } : null;
 }
 
