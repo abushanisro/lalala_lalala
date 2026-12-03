@@ -162,6 +162,10 @@ interface ModelViewerProps {
   onScreenshotReady?: (dataUrl: string) => void;
   highlightOccurrences?: FeatureNodeV2HL | null;
   selectedOccurrenceIndex?: number | null;
+  /** Shown beside the last click on the model, in place of the highlight's name-and-count label (forwarded to EDrawingsViewer). */
+  selectionDetail?: ReactNode;
+  /** A plain click on a model with no face map (forwarded to EDrawingsViewer). */
+  onModelPickWithoutFaces?: () => void;
   onOccurrenceSelect?: (index: number | null) => void;
   /** A plain click on the empty space around the model (forwarded to EDrawingsViewer). */
   onEmptySpaceClick?: () => void;
@@ -230,6 +234,8 @@ export function ModelViewer({
   onScreenshotReady,
   highlightOccurrences,
   selectedOccurrenceIndex,
+  selectionDetail,
+  onModelPickWithoutFaces,
   onOccurrenceSelect,
   onEmptySpaceClick,
   faceMap,
@@ -393,6 +399,8 @@ export function ModelViewer({
               {...(onScreenshotReady ? { onScreenshotReady } : {})}
               {...(highlightOccurrences !== undefined ? { highlightOccurrences } : {})}
               {...(selectedOccurrenceIndex !== undefined ? { selectedOccurrenceIndex } : {})}
+              {...(selectionDetail !== undefined ? { selectionDetail } : {})}
+              {...(onModelPickWithoutFaces ? { onModelPickWithoutFaces } : {})}
               {...(onOccurrenceSelect ? { onOccurrenceSelect } : {})}
               {...(onEmptySpaceClick ? { onEmptySpaceClick } : {})}
               {...(faceMap !== undefined ? { faceMap } : {})}
@@ -571,6 +579,8 @@ export function ModelViewer({
               {...(onScreenshotReady ? { onScreenshotReady } : {})}
               {...(highlightOccurrences !== undefined ? { highlightOccurrences } : {})}
               {...(selectedOccurrenceIndex !== undefined ? { selectedOccurrenceIndex } : {})}
+              {...(selectionDetail !== undefined ? { selectionDetail } : {})}
+              {...(onModelPickWithoutFaces ? { onModelPickWithoutFaces } : {})}
               {...(onOccurrenceSelect ? { onOccurrenceSelect } : {})}
               {...(onEmptySpaceClick ? { onEmptySpaceClick } : {})}
               {...(faceMap !== undefined ? { faceMap } : {})}

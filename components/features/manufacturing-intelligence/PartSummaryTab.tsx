@@ -128,8 +128,8 @@ export function PartSummaryView({ summary, uncostedOperations = [] }: { summary:
               <tr className="border-b border-border text-left text-muted-foreground"><th className="py-1 font-normal">Process</th><th className="py-1 font-normal text-right w-12">%</th></tr>
             </thead>
             <tbody>
-              {summary.costByProcess.map((row) => (
-                <tr key={row.process} className="border-b border-border/40 last:border-b-0" title={`${number(row.usd, 4)} USD per part`}>
+              {summary.costByProcess.map((row, rowIndex) => (
+                <tr key={`${row.process}:${rowIndex}`} className="border-b border-border/40 last:border-b-0" title={`${number(row.usd, 4)} USD per part`}>
                   <td className="py-1 pr-2">
                     <span className="block [overflow-wrap:anywhere]">{row.process}</span>
                     <span className="mt-0.5 flex"><Bar pct={row.pct} color={PROCESS_COLOR} label={row.process} /></span>
