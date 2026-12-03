@@ -44,7 +44,11 @@ import { rememberedMaterialClass } from '../material-class';
 
 export type MaterialClass =
   | 'aluminum' | 'mild_steel' | 'stainless'
-  | 'titanium' | 'copper_alloy' | 'tool_steel' | 'plastic';
+  | 'titanium' | 'copper_alloy' | 'tool_steel' | 'plastic'
+  // The cast irons by the matrix the reference workbook tabulates them by, and magnesium (migration 1201). A material is one of these by
+  // its database record alone (material-class.ts): the name patterns below never give one.
+  | 'gray_iron_ferritic' | 'gray_iron_pearlitic' | 'ductile_iron_ferritic' | 'ductile_iron_martensitic'
+  | 'malleable_iron_ferritic' | 'malleable_iron_martensitic' | 'magnesium';
 
 /**
  * A machine class discovered from the database (MachineDiscoveryService),
@@ -1927,10 +1931,12 @@ export function computeTapCycle(
  * The thread engagement a tapped hole is cut for, as a multiple of the nominal diameter, by the material it is tapped in: the common
  * engineering rule of 1 x D in steel, 1.5 x D in cast iron and brass, 2 x D in aluminium (the softer the parent metal, the longer the
  * engagement that holds the screw). Titanium and the tool and stainless steels are at least as strong as steel; a plastic is softer than
- * aluminium and takes its 2 x D. Used only for a thread with no depth on file.
+ * aluminium and takes its 2 x D, and magnesium is no stronger than aluminium and takes it too. Used only for a thread with no depth on file.
  */
 export const THREAD_ENGAGEMENT: Readonly<Record<MaterialClass, number>> = {
   mild_steel: 1, stainless: 1, tool_steel: 1, titanium: 1, copper_alloy: 1.5, aluminum: 2, plastic: 2,
+  gray_iron_ferritic: 1.5, gray_iron_pearlitic: 1.5, ductile_iron_ferritic: 1.5, ductile_iron_martensitic: 1.5,
+  malleable_iron_ferritic: 1.5, malleable_iron_martensitic: 1.5, magnesium: 2,
 };
 export const THREAD_ENGAGEMENT_SOURCE = 'Project Materials, Thread engagement; Tameson, Thread engagement chart: 1 x D steel, 1.5 x D cast iron and brass, 2 x D aluminium';
 

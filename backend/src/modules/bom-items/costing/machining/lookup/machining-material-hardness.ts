@@ -17,6 +17,13 @@ import type { MaterialClass } from '../process/cost-machining-engine';
 // grades), stainless HB275 (median of 14 grades), copper alloy HB100 (median
 // of 7). Titanium, tool steel and plastic have no Brinell value in the
 // reference (NaN), so they resolve to null and the caller names the gap.
+//
+// The cast irons and magnesium (migration 1201) take the hardness the materials
+// of their type and cut code carry in raw_materials: grey iron 180 (cut code
+// 8.1) and 220 (8.2), ductile iron 160 (9.1) and 250 (9.2), malleable iron 230
+// (7.1 and 7.2, 49 rows of which 41 are 230 to 250) and 250 (7.3), magnesium
+// 70 (60 to 75). Their cut-code families are 8, 9, 7 and, for magnesium, the
+// 30 it shares with aluminium.
 export interface MachiningMaterial { hb: number; cutCodeFamilies: readonly number[] }
 
 export const MACHINING_MATERIAL: Record<MaterialClass, MachiningMaterial> = {
@@ -27,6 +34,13 @@ export const MACHINING_MATERIAL: Record<MaterialClass, MachiningMaterial> = {
   titanium: { hb: Number.NaN, cutCodeFamilies: [23] },
   tool_steel: { hb: Number.NaN, cutCodeFamilies: [3] },
   plastic: { hb: Number.NaN, cutCodeFamilies: [51, 52] },
+  gray_iron_ferritic: { hb: 180, cutCodeFamilies: [8] },
+  gray_iron_pearlitic: { hb: 220, cutCodeFamilies: [8] },
+  ductile_iron_ferritic: { hb: 160, cutCodeFamilies: [9] },
+  ductile_iron_martensitic: { hb: 250, cutCodeFamilies: [9] },
+  malleable_iron_ferritic: { hb: 230, cutCodeFamilies: [7] },
+  malleable_iron_martensitic: { hb: 250, cutCodeFamilies: [7] },
+  magnesium: { hb: 70, cutCodeFamilies: [30] },
 };
 
 /** A material to match rows for: a class entry, or a bare hardness (no family filter). */
