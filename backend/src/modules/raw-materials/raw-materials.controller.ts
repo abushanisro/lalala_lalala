@@ -96,6 +96,17 @@ export class RawMaterialsController {
     return this.rawMaterialsService.getFilterOptions(user.id, token);
   }
 
+  // Before @Get(':id'). The database material a material is stated to be (a drawing's "AL 6061-T6"), among a process's materials.
+  @OrgRole('viewer')
+  @Get('stated-match')
+  @ApiOperation({ summary: 'The database material a stated material is, among the materials of a process' })
+  async matchStated(@Query('stated') stated: string, @Query('processGroup') processGroup: string, @CurrentUser() user: User, @AccessToken() token: string) {
+    if (typeof stated !== 'string' || stated.trim() === '' || typeof processGroup !== 'string' || processGroup.trim() === '') {
+      throw new BadRequestException('Give the material as it is stated, and the process group.');
+    }
+    return this.rawMaterialsService.matchStated(stated, processGroup.trim(), user.id, token);
+  }
+
   // Before @Get(':id'). Which processes each material group belongs to (migration
   // 879): the Create BOM Item dialog derives the process from the chosen material.
   @OrgRole('viewer')

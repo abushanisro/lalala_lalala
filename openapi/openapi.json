@@ -25964,6 +25964,43 @@
         ]
       }
     },
+    "/api/v1/raw-materials/stated-match": {
+      "get": {
+        "operationId": "RawMaterialsController_matchStated_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "stated",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "processGroup",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The database material a stated material is, among the materials of a process",
+        "tags": [
+          "Raw Materials"
+        ]
+      }
+    },
     "/api/v1/raw-materials/stock-forms": {
       "get": {
         "operationId": "RawMaterialsController_stockForms_v1",

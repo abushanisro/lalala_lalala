@@ -166,6 +166,20 @@ export interface CreateRawMaterialData {
 // ============================================================================
 
 /** The raw materials list as a query: what useRawMaterials runs, for code that needs the list outside a component (queryClient.fetchQuery). */
+/**
+ * The database material a material is stated to be (a drawing's "AL 6061-T6"), among a process's materials (backend stated-material.ts).
+ * `material` is the grade it is, when the database names exactly one. `options` are offered instead of a decision: the grades it could
+ * be, or, when the database holds it for another process only, this process's grades closest to it by type and properties, the closest
+ * first. `reason` is the database's word on it, said to the person.
+ */
+export interface StatedMaterialMatch { found: 'in_process' | 'elsewhere' | 'nowhere'; material: string | null; reason: string; options: { material: string; why: string }[] }
+
+export async function statedMaterialMatch(stated: string, processGroup: string): Promise<StatedMaterialMatch> {
+  const got = await apiClient.get<{ found: StatedMaterialMatch['found']; reason: string; material: { material: string } | null; options: { material: { material: string }; why: string }[] }>(
+    '/raw-materials/stated-match', { params: { stated, processGroup } });
+  return { found: got.found, reason: got.reason, material: got.material?.material ?? null, options: got.options.map(o => ({ material: o.material.material, why: o.why })) };
+}
+
 export function rawMaterialsListQuery(params?: QueryRawMaterialsParams) {
   return {
     queryKey: ['raw-materials', 'list', params],

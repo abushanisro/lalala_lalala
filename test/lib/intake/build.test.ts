@@ -35,6 +35,10 @@ function deps(over: Partial<BuildDeps> = {}) {
     read: () => Promise.resolve(photo),
     groups: ["Die Casting", "Machining", "Plastic Molding", "Sand Casting", "Sheet Metal"], locations: ["India", "USA"],
     grades: group => Promise.resolve(group === "Machining" ? ["Aluminum, ANSI 6061", "Aluminum, ANSI 7050"] : ["ABS, General Purpose", "ABS, High Impact", "PC/ABS Blend"]),
+    // The database's word on a stated material: it holds 6061 for Machining, and nothing else, unless a test says otherwise.
+    matchMaterial: (stated, group) => Promise.resolve(group === "Machining" && stated.includes("6061")
+      ? { found: "in_process" as const, material: "Aluminum, ANSI 6061", reason: 'Found in the database: designation "6061" in material "Aluminum, ANSI 6061".', options: [] }
+      : { found: "nowhere" as const, material: null, reason: `"${stated}" is not in the database.`, options: [] }),
     madeIn: "",
     onePartStep: () => Promise.resolve(true),         // every STEP sent is one part, unless a test says otherwise
     create: (plan, _files, onEvent) => {
@@ -142,11 +146,46 @@ describe("a build as a conversation", () => {
     expect(questions().map(e => e.question.need.part)).toEqual([null, null, null]);        // nothing was asked about the two covers
   });
 
+  it("offers the database's closest grades when it holds the drawing's material for another process only, without asking the model", async () => {
+    const pick = vi.fn(() => Promise.resolve([]));
+    const reason = '"AL 6061-T6" is in the database as Aluminum, ANSI 6061 (Forging), which is not a material of this process. These are the process\'s materials closest to it.';
+    const { all } = deps({
+      read: () => Promise.resolve(drawing), pick,
+      matchMaterial: () => Promise.resolve({ found: "elsewhere", material: null, reason, options: [
+        { material: "Aluminum, ANSI 7050", why: "Same type (Aluminum): density 2830 against 2700 kg/m³." },
+        { material: "Not a grade of this process", why: "Dropped: only the process's own grades are offered." },
+      ] }),
+    });
+    await startBuild("", bracket(), all);
+    expect(openQuestion().question).toMatchObject({
+      need: { kind: "grade" }, pick: "Aluminum, ANSI 7050",
+      // The database's closest grade first, with its reason; after it, a grade that shares a word with the drawing's text, as before.
+      options: [{ value: "Aluminum, ANSI 7050", why: "Same type (Aluminum): density 2830 against 2700 kg/m³." }, { value: "Aluminum, ANSI 6061" }],
+      hint: `The drawing says "AL 6061-T6". ${reason}`,
+    });
+    expect(pick.mock.calls.filter(([request]) => (request as { purpose?: string }).purpose === "material")).toEqual([]);
+  });
+
+  it("asks for the grade, with the model's suggestions, when the database does not hold the drawing's material or cannot be asked", async () => {
+    const suggestions = [{ choice: "Aluminum, ANSI 7050", why: "A common plate alloy." }];
+    const absent = deps({ read: () => Promise.resolve({ ...drawing, material: "AL 6063-T5" }), pick: request => Promise.resolve(request.purpose === "material" ? suggestions : []) });
+    await startBuild("", bracket(), absent.all);
+    expect(openQuestion().question).toMatchObject({
+      need: { kind: "grade" }, pick: "Aluminum, ANSI 7050", options: [{ value: "Aluminum, ANSI 7050", why: "A common plate alloy." }],
+      hint: 'The drawing says "AL 6063-T5". "AL 6063-T5" is not in the database. These are suggested from what the part is: choose one, or type a grade to search.',
+    });
+
+    intakeDraft.clear();
+    const down = deps({ read: () => Promise.resolve(drawing), matchMaterial: () => Promise.reject(new Error("offline")) });
+    await startBuild("", bracket(), down.all);
+    expect(openQuestion().question).toMatchObject({ need: { kind: "grade" }, pick: null, hint: 'The drawing says "AL 6061-T6". Choose the grade it means, or type one to search.' });
+  });
+
   it("asks only about the job (where, how many, how long) when the drawing gives everything else, offering the place of the last parts first", async () => {
     const { all, created } = deps({ read: () => Promise.resolve(drawing), madeIn: "USA" });
     await startBuild("", bracket(), all);
     expect(kinds()).toEqual(["user", "step", "say", "say", "say", "question"]);
-    expect(thread()[4]).toMatchObject({ text: "Material for MOUNTING BRACKET: Aluminum, ANSI 6061, as the drawing says (AL 6061-T6)." });
+    expect(thread()[4]).toMatchObject({ text: 'Material for MOUNTING BRACKET: Aluminum, ANSI 6061, as the drawing says (AL 6061-T6). Found in the database: designation "6061" in material "Aluminum, ANSI 6061".' });
     expect(openQuestion().question).toMatchObject({ need: { kind: "location", part: null }, pick: "USA", options: [{ value: "USA", why: "Where your last parts were made." }, { value: "India" }] });
     expect(created).toHaveLength(0);                  // the place is confirmed, never taken silently
     await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);

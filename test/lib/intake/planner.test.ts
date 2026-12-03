@@ -44,6 +44,7 @@ function deps(turns: PlanEvent[][], over: Partial<BuildDeps> = {}) {
     read: () => Promise.resolve(photo),
     groups: ["Die Casting", "Machining", "Plastic Molding"], locations: ["India", "USA"],
     grades: () => Promise.resolve(["Aluminum, ANSI 6061"]),
+    matchMaterial: stated => Promise.resolve({ found: "nowhere" as const, material: null, reason: `"${stated}" is not in the database.`, options: [] }),
     madeIn: "",
     onePartStep: () => Promise.resolve(true),
     create: plan => { created.push(plan); return Promise.resolve(made); },
