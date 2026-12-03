@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { NO_BRIEF, type DrawingReading } from "@/lib/api/drawing-readings";
-import { answeredFromList, applyAnswer, matchChoice, matchesNone, narrative, NEED_KINDS, needKey, nextNeed, quantityFrom, questionFor, withBrief, type Lists, type Need } from "@/lib/intake/conversation";
+import { NO_BRIEF, type DrawingReading, type DrawingTolerance } from "@/lib/api/drawing-readings";
+import { answeredFromList, applyAnswer, matchChoice, matchesNone, narrative, narrativePoints, NEED_KINDS, needKey, nextNeed, quantityFrom, questionFor, withBrief, type Lists, type Need } from "@/lib/intake/conversation";
 import type { IntakePlan, PlanPart } from "@/lib/intake/plan";
 
 const LISTS: Lists = {
@@ -239,6 +239,111 @@ describe("narrative", () => {
     // A drawing that states none, and a reading made before tolerances were read, say nothing of them.
     expect(narrative(reading({ tolerances: [], generalTolerance: null }), "bracket.pdf")).not.toContain("Tolerances");
     expect(narrative(reading(), "bracket.pdf")).not.toContain("Tolerances");
+  });
+});
+
+describe("narrativePoints", () => {
+  /** A dimensioned drawing of a made-up part that names its material. */
+  const reading = (over: Partial<DrawingReading> = {}): DrawingReading => ({
+    isDrawing: true, partName: "Hinge bracket", partNumber: "HB-204", revision: null, material: "AL 6061-T6", units: "mm", quantity: null,
+    process: { family: "machining", reason: "Note 2 calls for all machined surfaces to Ra 1.6." }, shape: block,
+    holes: [{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure: [], ...over,
+  });
+  const tolerance = (over: Partial<DrawingTolerance> = {}): DrawingTolerance =>
+    ({ kind: "size", stated: "Ø4.46 ±0.01", characteristic: null, nominalMm: 4.46, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false, ...over });
+  const geometric = (stated: string, bandMm: number, over: Partial<DrawingTolerance> = {}): DrawingTolerance =>
+    tolerance({ kind: "geometric", stated, characteristic: "position", nominalMm: null, diameter: false, bandMm, count: 1, ...over });
+  const UNSURE = [
+    "The depth of the four counterbores is not dimensioned in any view, so they are read as through holes.",
+    "Datum C is called out in the feature control frame but is not marked on any view of the drawing.",
+    "The radius in detail B reads as either R3 or R8: the print is smudged there.",
+    "The revision block gives two dates and it is not clear which one applies to this sheet.",
+    "Note 5 refers to a finishing specification that is not attached to the drawing.",
+  ];
+  const everything = reading({
+    surfaceFinishRaUm: 1.6, generalTolerance: "UNLESS OTHERWISE SPECIFIED: X.X ±0.2 MM, X.XX ±0.1 MM, ANGLES ±1°, BREAK ALL SHARP EDGES",
+    tolerances: [geometric("⊥ 0.05 A", 0.05), tolerance(), geometric("⏥ 0.05", 0.05), geometric("All holes to ⌖ 0.05 A-B-C", 0.05, { count: 5, unsure: true })],
+    unsure: UNSURE,
+  });
+  /** The sentences of the points: none may run on. */
+  const sentences = (text: string): string[] => text.split("\n").flatMap(line => line.replace(/^- /, "").split(/(?<=[.…]) (?=[A-Z0-9])/));
+
+  it("names the part, then gives three points of a drawing that has everything: what it is made of and its size, its tightest tolerance, and what to check", () => {
+    expect(narrativePoints(everything, "hinge.pdf")).toBe([
+      "Hinge bracket (HB-204)",
+      "- Material: AL 6061-T6. Size: Block 250 × 120 × 90 mm, 4 holes.",
+      "- Tightest tolerance: Ø4.46 ±0.01 (×2). General: X.X ±0.2 MM, X.XX ±0.1 MM, ANGLES ±1°…",
+      "- 6 points to check, first: All holes to ⌖ 0.05 A-B-C (×5).",
+    ].join("\n"));
+    // One tolerance and one point to check are named, never the list: the rest is in the whole reading, which is unchanged.
+    expect(narrativePoints(everything, "hinge.pdf")).not.toContain("⊥ 0.05 A");
+    expect(narrativePoints(everything, "hinge.pdf")).not.toContain("Datum C");
+    const whole = narrative(everything, "hinge.pdf");
+    expect(whole).toContain(" Tolerances: ⊥ 0.05 A, Ø4.46 ±0.01 (×2), ⏥ 0.05; general UNLESS OTHERWISE SPECIFIED: X.X ±0.2 MM, X.XX ±0.1 MM, ANGLES ±1°, BREAK ALL SHARP EDGES. To check: All holes to ⌖ 0.05 A-B-C (×5).");
+    expect(whole.endsWith(` Not clear to me: ${UNSURE.join(" ")}`)).toBe(true);
+  });
+
+  it("gives no point to check when nothing was unclear, and the surface finish when the drawing states no tolerance", () => {
+    expect(narrativePoints(reading({ surfaceFinishRaUm: 1.6, generalTolerance: "ISO 2768-mK", holes: [] }), "hinge.pdf")).toBe([
+      "Hinge bracket (HB-204)",
+      "- Material: AL 6061-T6. Size: Block 250 × 120 × 90 mm.",
+      "- Surface finish: Ra 1.6 µm. General: ISO 2768-mK.",
+    ].join("\n"));
+    // With nothing called for at all, the part and what it is made of are all there is to say.
+    expect(narrativePoints(reading({ holes: [] }), "hinge.pdf")).toBe("Hinge bracket (HB-204)\n- Material: AL 6061-T6. Size: Block 250 × 120 × 90 mm.");
+  });
+
+  it("says that the drawing gives no material and no overall size, and names the only point to check", () => {
+    expect(narrativePoints(reading({ material: null, shape: null, holes: [], unsure: ["The drill depth is not stated."] }), "hinge.pdf")).toBe([
+      "Hinge bracket (HB-204)",
+      "- No material and no overall size given.",
+      "- 1 point to check: The drill depth is not stated.",
+    ].join("\n"));
+    expect(narrativePoints(reading({ shape: null, holes: [] }), "hinge.pdf")).toBe("Hinge bracket (HB-204)\n- Material: AL 6061-T6. No overall size given.");
+    expect(narrativePoints(reading({ material: null, holes: [] }), "hinge.pdf")).toBe("Hinge bracket (HB-204)\n- No material named. Size: Block 250 × 120 × 90 mm.");
+    // A picture with no title block has no name to give, and a form kept from an earlier version is no size.
+    expect(narrativePoints(reading({ partName: null, partNumber: null, material: null, shape: null, holes: [] }), "photo.png")).toBe("A picture of a part\n- No material and no overall size given.");
+    expect(narrativePoints(reading({ shape: { kind: "shell" } as never, holes: [] }), "hinge.pdf")).toBe("Hinge bracket (HB-204)\n- Material: AL 6061-T6. No overall size given.");
+  });
+
+  it("says in the same one sentence as before that a file is not a part at all", () => {
+    expect(narrativePoints(reading({ isDrawing: false }), "cat.png")).toBe("cat.png is not a drawing or a picture of a manufactured part, so it is left out.");
+    expect(narrativePoints(reading({ isDrawing: false }), "cat.png")).toBe(narrative(reading({ isDrawing: false }), "cat.png"));
+  });
+
+  it("names one thing the drawing calls for: the narrowest band read clearly, else what there is to go by", () => {
+    const called = (over: Partial<DrawingReading>): string | undefined => narrativePoints(reading({ holes: [], ...over }), "hinge.pdf").split("\n")[2];
+    // A tolerance that could not be read clearly is never the tightest: it is a point to check.
+    expect(narrativePoints(reading({ holes: [], tolerances: [geometric("⌖ 0.01 A", 0.01, { unsure: true }), geometric("⏥ 0.05", 0.05)] }), "hinge.pdf").split("\n").slice(2))
+      .toEqual(["- Tightest tolerance: ⏥ 0.05.", "- 1 point to check: ⌖ 0.01 A."]);
+    // With no band to compare (a fit), the first tolerance stated is named, and not called the tightest.
+    expect(called({ tolerances: [tolerance({ stated: "Ø20 H7", bandMm: null, fit: "H7", count: 1 })] })).toBe("- Tolerance: Ø20 H7.");
+    // A reading made before each tolerance was read has only the narrowest band, kept to the thousandth.
+    expect(called({ tightestToleranceMm: 0.005, surfaceFinishRaUm: 0.8 })).toBe("- Tightest tolerance band: 0.005 mm.");
+    expect(called({ finish: "VDI 27" })).toBe("- Finish: VDI 27.");
+    expect(called({ generalTolerance: "unless otherwise stated ±0.1" })).toBe("- General tolerance: ±0.1.");
+    expect(called({})).toBeUndefined();
+  });
+
+  it("keeps every point to one short line, however much the drawing writes: a long value is cut at a word", () => {
+    const wordy = reading({
+      partName: "Housing, gearbox, front, machined from the casting, with the bearing seats and the cover face finished", partNumber: "GH-7781-REV-C",
+      material: "ALUMINIUM ALLOY 6061-T6 TO BS EN 573-3, SOLUTION TREATED AND ARTIFICIALLY AGED, OR AN APPROVED EQUIVALENT",
+      generalTolerance: "UNLESS OTHERWISE STATED, LINEAR DIMENSIONS\n±0.25, ANGULAR DIMENSIONS ±0.5°, SURFACE ROUGHNESS Ra 3.2",
+      tolerances: [tolerance({ stated: "Ø62 +0.030/0 BEARING SEAT, CONCENTRIC TO DATUM A WITHIN 0.02, BOTH ENDS OF THE BORE", count: 1 })],
+      unsure: UNSURE,
+    });
+    const points = narrativePoints(wordy, "housing.pdf");
+    expect(points.split("\n")).toEqual([
+      "Housing, gearbox, front, machined from the casting, with the bearing seats and the cover…",
+      "- Material: ALUMINIUM ALLOY 6061-T6 TO BS EN 573-3, SOLUTION… Size: Block 250 × 120 × 90 mm, 4 holes.",
+      "- Tightest tolerance: Ø62 +0.030/0 BEARING SEAT, CONCENTRIC TO DATUM A… General: LINEAR DIMENSIONS ±0.25, ANGULAR…",
+      "- 5 points to check, first: The depth of the four counterbores is not dimensioned in any…",
+    ]);
+    for (const text of [points, narrativePoints(everything, "hinge.pdf")]) {
+      expect(text.split("\n").length).toBeLessThanOrEqual(4);
+      for (const sentence of sentences(text)) expect(sentence.length).toBeLessThanOrEqual(90);
+    }
   });
 });
 

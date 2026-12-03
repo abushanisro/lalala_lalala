@@ -6,7 +6,7 @@ import type { AskReport, DrawingReading, IntakeBrief, IntakePick, ProcessFamily,
 import type { AssemblyPartContext, PickedWork, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 import type { Place, ViewBlock } from "@/lib/workspace/view";
 
-import { modelled, processGroupFor, shapeSummary, tolerancesSummary, type IntakePlan, type PlanPart } from "./plan";
+import { modelled, processGroupFor, shapeSummary, toleranceAsWritten, tolerancesSummary, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeResult, StepState } from "./run";
 
@@ -71,7 +71,11 @@ export type Entry =
    * may still hold it, and the part it names stays beside that chat (lib/workspace/workspace.ts).
    */
   | { kind: "model"; id: number; itemId: string; projectId: string; bomId: string; file: string; name: string; state: string; failure?: string }
-  | { kind: "say"; id: number; text: string }
+  /**
+   * `points`: what the chat shows in place of `text`, when the text is everything read off a drawing (narrative): the part and its two
+   * or three points (narrativePoints). `text` stays the whole reading: the planner and the chat beside a part are told from it.
+   */
+  | { kind: "say"; id: number; text: string; points?: string }
   /** A report Ask wrote beside its answer: a card in the chat that opens in a panel, to read, copy and download. */
   | { kind: "report"; id: number; report: AskReport }
   /**
@@ -286,7 +290,11 @@ export function applyAnswer(plan: IntakePlan, question: Question, value: string)
   return { plan: { ...plan, location: matched.value }, said: matched.value };
 }
 
-/** What was seen on one drawing, in a sentence or two, from the reading's own findings. */
+/**
+ * Everything that was seen on one drawing, in words, from the reading's own findings: every tolerance it states and every point that
+ * was not clear. It is what the planner, the chat beside a part and the chat's naming are told. The chat itself shows the reading's
+ * points instead (narrativePoints): a paragraph of this length is hard to read there.
+ */
 export function narrative(reading: DrawingReading, file: string): string {
   if (!reading.isDrawing) return `${file} is not a drawing or a picture of a manufactured part, so it is left out.`;
   const what = reading.partName ? `This is ${reading.partName}${reading.partNumber ? ` (${reading.partNumber})` : ""}.` : "This is a picture of a part.";
@@ -297,4 +305,55 @@ export function narrative(reading: DrawingReading, file: string): string {
   const tolerances = stated ? ` Tolerances: ${stated}.` : "";
   const unsure = reading.unsure.length > 0 ? ` Not clear to me: ${reading.unsure.join(" ")}` : "";
   return `${what}${made}${material}${size}${tolerances}${unsure}`;
+}
+
+/** The longest a value written on a drawing may be inside a point before it is cut at a word: a point stays one short line. */
+const POINT_VALUE_MAX = 48;
+
+/** A value as the drawing writes it, on one line and without its closing mark, cut at a word when it is longer than `max`. */
+function inFewWords(text: string, max = POINT_VALUE_MAX): string {
+  const line = text.replace(/\s+/g, " ").trim().replace(/[.;:,]+$/, "");
+  if (line.length <= max) return line;
+  const cut = line.lastIndexOf(" ", max);
+  return `${line.slice(0, cut > max / 2 ? cut : max).replace(/[.;:,\s]+$/, "")}…`;
+}
+/** One sentence of a point: closed with a full stop, unless it was cut short. */
+const closed = (words: string): string => (words.endsWith("…") ? words : `${words}.`);
+/** A general tolerance note without the words every such note opens with, so that its few words are the tolerance itself. */
+const generalClass = (note: string): string => note.replace(/\s+/g, " ").trim().replace(/^unless otherwise (?:specified|stated|noted)[:,]? ?/i, "");
+/** A band or a roughness as it was read: a few thousandths of a millimetre must not be rounded away. */
+const exact = (value: number): string => String(Number(value.toFixed(4)));
+
+/**
+ * What the chat shows of one drawing: the part on a first line, then at most three points of one short line each, in the order a
+ * person needs them. The material and the overall size; the tightest tolerance the drawing calls for (with none, its surface finish)
+ * and its general tolerance in a few words; and how many points are to check, with the first of them named: a tolerance that could not
+ * be read clearly before what the reader was unsure of, as the whole reading has them. Every tolerance and every unclear point in
+ * full is in `narrative`.
+ */
+export function narrativePoints(reading: DrawingReading, file: string): string {
+  if (!reading.isDrawing) return narrative(reading, file);
+  const what = reading.partName ? inFewWords(`${reading.partName}${reading.partNumber ? ` (${reading.partNumber})` : ""}`, 90) : "A picture of a part";
+
+  const material = reading.material ? `Material: ${closed(inFewWords(reading.material))}` : "";
+  // A form that cannot be told as a size (one kept from an earlier version) is no size, as shapeSummary has it.
+  const sized = shapeSummary(reading.shape, reading.holes);
+  const size = sized === shapeSummary(null, []) ? "" : `Size: ${sized}.`;
+  const given = material && size ? `${material} ${size}` : material ? `${material} No overall size given.` : size ? `No material named. ${size}` : "No material and no overall size given.";
+
+  // One tolerance, not the list: the narrowest band among those read clearly, or the first of them when none has a band to compare.
+  const clear = (reading.tolerances ?? []).filter(t => !t.unsure);
+  const tightest = clear.filter(t => t.bandMm !== null).sort((a, b) => (a.bandMm ?? 0) - (b.bandMm ?? 0))[0];
+  const stated = tightest ?? clear[0];
+  const demand = stated ? `${tightest ? "Tightest tolerance" : "Tolerance"}: ${closed(inFewWords(toleranceAsWritten(stated)))}`
+    : reading.tightestToleranceMm != null ? `Tightest tolerance band: ${exact(reading.tightestToleranceMm)} mm.`
+      : reading.surfaceFinishRaUm != null ? `Surface finish: Ra ${exact(reading.surfaceFinishRaUm)} µm.`
+        : reading.finish ? `Finish: ${closed(inFewWords(reading.finish))}` : "";
+  const general = reading.generalTolerance ? inFewWords(generalClass(reading.generalTolerance), 40) : "";
+  const called = [demand, general ? `${demand ? "General" : "General tolerance"}: ${closed(general)}` : ""].filter(Boolean).join(" ");
+
+  const open = [...(reading.tolerances ?? []).filter(t => t.unsure).map(toleranceAsWritten), ...reading.unsure];
+  const check = open.length === 0 ? "" : `${open.length === 1 ? "1 point to check:" : `${open.length} points to check, first:`} ${closed(inFewWords(open[0] ?? "", 60))}`;
+
+  return [what, ...[given, called, check].filter(Boolean).map(point => `- ${point}`)].join("\n");
 }

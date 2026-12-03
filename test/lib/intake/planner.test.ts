@@ -147,7 +147,8 @@ describe("what the planner is sent and what comes of its plan", () => {
       plan: job([part({ name: "Flange Boss", unsure: ["No material is given."], shape: { kind: "block", lengthMm: 100, widthMm: 62, heightMm: 34 }, holes: [{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }] })]), files: [], reads: {}, closed: [],
       stated: { ...NO_BRIEF, process: "machining", annualVolume: 5000, location: "India" }, review: "asking", planner: { searchesUsed: 2, sources: written.sources },
     };
-    const said: Entry[] = [{ kind: "user", id: 1, text: "cost this", files: [], via: "plan" }, { kind: "say", id: 2, text: "This is a picture of a part. A plate with a bored boss." }];
+    // What the chat shows of the reading (its points) is not what the planner is told: it is told the whole reading, the entry's text.
+    const said: Entry[] = [{ kind: "user", id: 1, text: "cost this", files: [], via: "plan" }, { kind: "say", id: 2, text: "This is a picture of a part. A plate with a bored boss.", points: "A picture of a part\n- No material and no overall size given." }];
     expect(plannerState(said, build, { groups: ["Machining"], locations: ["India", "USA"], webResearch: false })).toEqual({
       messages: [{ role: "user", content: "cost this" }],
       part: {
@@ -215,6 +216,10 @@ describe("Plan mode with the planner", () => {
       part: { name: "Flange Boss", model: "flange.step", sizeRead: "", stated: ["made by Machining"], unsure: photo.unsure },
       searchesUsed: 0, webResearch: true, processGroups: ["Die Casting", "Machining", "Plastic Molding"],
     });
+    // The chat shows the reading as its points; the planner is told the whole reading, with every point that was not clear, as before.
+    const WHOLE = "This is a picture of a part. A plate with a bored boss. It names no material. It gives no overall size. Not clear to me: No material is given. The bore tolerance is not legible.";
+    expect(thread()[2]).toMatchObject({ kind: "say", text: WHOLE, points: "A picture of a part\n- No material and no overall size given.\n- 2 points to check, first: No material is given." });
+    expect(sent[0]?.state.part.seen).toBe(WHOLE);
   });
 
   it("sends what the planner looked up and searched back with the plan's next turn, and keeps it when the count of searches is told after it", async () => {
