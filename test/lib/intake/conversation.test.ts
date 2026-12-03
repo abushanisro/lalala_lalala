@@ -110,11 +110,10 @@ describe("questionFor", () => {
     expect(questionFor({ kind: "life", part: null }, job, LISTS).options.map(o => o.value)).toEqual(["1 year", "3 years", "5 years", "7 years", "10 years"]);
   });
 
-  it("offers the grades the drawing's material names, the exact one as the pick; with no material, it asks to search", () => {
+  it("lists the grades that share a word with the drawing's material, picking none by itself; with no material, it asks to search", () => {
     const named = questionFor({ kind: "grade", part: "mirror.png" }, plan([part({ materialRead: "AL 6061-T6", processGroup: "Machining" })]), LISTS);
-    expect(named.pick).toBe("Aluminum, ANSI 6061");
-    expect(named.options.map(o => o.value)).toEqual(["Aluminum, ANSI 6061", "Generic Aluminum, ANSI 6061 (LD30)"]);
-    expect(named.options[0]?.why).toBe('The drawing says "AL 6061-T6".');
+    expect(named.pick).toBeNull();
+    expect(named.options).toEqual([{ value: "Aluminum, ANSI 6061" }, { value: "Generic Aluminum, ANSI 6061 (LD30)" }]);
     const silent = questionFor({ kind: "grade", part: "mirror.png" }, plan([part({ processGroup: "Plastic Molding" })]), LISTS);
     expect(silent.options).toEqual([]);
     expect(silent.pick).toBeNull();
@@ -139,12 +138,24 @@ describe("questionFor", () => {
     expect(questionFor({ kind: "grade", part: "mirror.png" }, moulded, lists).hint).toBe("The drawing names no material. Type a grade to search the Plastic Molding materials.");
   });
 
-  it("keeps the grade the drawing names as the pick, ahead of what is suggested", () => {
+  it("offers what the database gives in place of a stated material it could not decide: its closest grades first, in its own words", () => {
+    const stated = plan([part({ processGroup: "Machining", materialRead: "AL 6063-T5" })]);
+    const lists = { ...LISTS, grades: ["Aluminum, ANSI 6061", "Aluminum, ANSI 7050"], stated: '"AL 6063-T5" is in the database as Aluminum, ANSI 6063 (Sheet Metal), which is not a material of this process. These are the process\'s materials closest to it.' };
+    const closest = [{ choice: "Aluminum, ANSI 6061", why: "Same type (Aluminum): density 2700 against 2700 kg/m³." }, { choice: "Aluminum, ANSI 7050", why: "Same type (Aluminum): density 2830 against 2700 kg/m³." }];
+    const asked = questionFor({ kind: "grade", part: "mirror.png" }, stated, lists, null, closest);
+    expect(asked.pick).toBe("Aluminum, ANSI 6061");
+    // The reasons are the database's: nothing here is a suggestion of the model's.
+    expect(asked.options).toEqual([{ value: "Aluminum, ANSI 6061", why: closest[0]!.why }, { value: "Aluminum, ANSI 7050", why: closest[1]!.why }]);
+    expect(asked.hint).toBe(`The drawing says "AL 6063-T5". ${lists.stated}`);
+  });
+
+  it("matches no grade to a stated material by itself: a grade is offered only as the database, or a suggestion, gave it", () => {
     const named = plan([part({ processGroup: "Machining", materialRead: "AL 6061-T6" })]);
     const lists = { ...LISTS, grades: ["Aluminum, ANSI 6061", "Aluminum, ANSI 7050"] };
     const asked = questionFor({ kind: "grade", part: "mirror.png" }, named, lists, null, [{ choice: "Aluminum, ANSI 7050", why: "Stronger." }]);
-    expect(asked.pick).toBe("Aluminum, ANSI 6061");
-    expect(asked.options.slice(0, 2)).toEqual([{ value: "Aluminum, ANSI 6061", why: 'The drawing says "AL 6061-T6".' }, { value: "Aluminum, ANSI 7050", why: "Suggested. Stronger." }]);
+    expect(asked.pick).toBe("Aluminum, ANSI 7050");
+    expect(asked.options[0]).toEqual({ value: "Aluminum, ANSI 7050", why: "Suggested. Stronger." });
+    expect(asked.hint).toBe('The drawing says "AL 6061-T6". Choose the grade it means, or type one to search.');
   });
 
   it("knows which typed words are worth asking the model about: no listed answer holds them, and the answers are a list", () => {

@@ -11,6 +11,7 @@ import {
   expandSearchTermSpellingVariants,
 } from './material-search-spelling';
 import { orderByRelevance, rankableFromDbRow } from './material-search-ranking';
+import { designationUnits, matchStatedMaterial, type StatedMaterialMatch } from './stated-material';
 import { MOLDING_PROCESS_GROUPS, moldingCostableFilter, moldingFeedstockFilter } from './material-moldability';
 import { ilikeContains } from '../../common/db/postgrest-filter';
 
@@ -195,6 +196,28 @@ export class RawMaterialsService {
       items: await this.withStockCoverage(items, accessToken), total: count || 0,
       ...(processMaterialGroups ? { processMaterialGroups } : {}),
     };
+  }
+
+  /**
+   * The database material a material is stated to be ("AL 6061-T6" on a drawing), among a process's materials (stated-material.ts): the
+   * one it is; or the ones it could be; or, when the database holds it for another process only, this process's materials closest to
+   * it by type and properties; or that the database does not hold it. The rest of the database is read only when the process has none of it.
+   */
+  async matchStated(stated: string, processGroup: string, userId?: string, accessToken?: string): Promise<StatedMaterialMatch<RawMaterialResponseDto>> {
+    const text = stated.trim().slice(0, 200);
+    const ofProcess = (await this.findAll({ processGroup, limit: 1000 } as QueryRawMaterialsDto, userId, accessToken)).items;
+    const aliases = await Promise.all([text, ...designationUnits(text)].map((term) => this.resolveAliasId(term, accessToken)));
+    const aliasRowIds = new Set(aliases.filter((id): id is string => !!id));
+    const here = matchStatedMaterial(text, ofProcess, [], aliasRowIds);
+    if (here.found === 'in_process') return here;
+    const all: RawMaterialResponseDto[] = [];
+    for (let page = 1; ; page++) {
+      const got = await this.findAll({ limit: 1000, page } as QueryRawMaterialsDto, userId, accessToken);
+      all.push(...got.items);
+      if (got.items.length === 0 || all.length >= got.total) break;
+    }
+    const mine = new Set(ofProcess.map((m) => m.id));
+    return matchStatedMaterial(text, ofProcess, all.filter((m) => !mine.has(m.id)), aliasRowIds);
   }
 
   /** Every process group <-> material group link (process_material_groups, migration 879). */

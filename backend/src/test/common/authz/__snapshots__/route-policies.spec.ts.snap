@@ -246,6 +246,7 @@ org:viewer      GET /api/v1/raw-materials/enhanced  RawMaterialsController.getEn
 org:viewer      GET /api/v1/raw-materials/filter-options  RawMaterialsController.getFilterOptions
 org:viewer      GET /api/v1/raw-materials/grouped  RawMaterialsController.getGrouped
 org:viewer      GET /api/v1/raw-materials/process-material-groups  RawMaterialsController.getProcessMaterialGroups
+org:viewer      GET /api/v1/raw-materials/stated-match  RawMaterialsController.matchStated
 org:viewer      GET /api/v1/raw-materials/stock-forms  RawMaterialsController.stockForms
 org:viewer      GET /api/v1/raw-materials/stock-prices  RawMaterialsController.getStockPrices
 org:viewer      GET /api/v1/remarks  RemarkController.getRemarks

@@ -26,7 +26,7 @@ import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-tu
 import { drawingReadingsApi } from '@/lib/api/drawing-readings';
 import { useFactories } from '@/lib/api/hooks/useFx';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
-import { rawMaterialsListQuery, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
+import { rawMaterialsListQuery, statedMaterialMatch, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
 import { intakePlansApi, type AssemblyPartContext, type PickedWork, type PlanDecisionFrom, type WrittenAssemblyPlan, type WrittenPlan } from '@/lib/api/intake-plans';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
 import { isCostedProcessGroup, processGroupOptionsFrom } from '@/lib/features/process-group';
@@ -42,7 +42,7 @@ import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_
 import { pastedNames, pasteIsOfFiles } from '@/lib/intake/paste';
 import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
 import {
-  carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, refusedFiles, shapeSummary, type IntakePlan, type PlanPart,
+  carriesFiles, costable, fileFacts, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, refusedFiles, shapeSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
 import { stopPlanner } from '@/lib/intake/planner';
 import { passedBy } from '@/lib/intake/process-review';
@@ -253,6 +253,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       const list = await queryClient.query(rawMaterialsListQuery(materialPickerQuery({ processGroup, group: PROCESS_MATERIALS })));
       return [...new Set(list.items.map(m => m.material))].sort((a, b) => a.localeCompare(b));
     },
+    matchMaterial: statedMaterialMatch,
     madeIn: madeInChoice.now(),
     brief: async (said, places) => (await drawingReadingsApi.brief({ said, places })).brief,
     // A pick the stated material rules out comes back empty with the reason: it is said in the chat, once.
@@ -1170,12 +1171,18 @@ function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[];
   const { data: materials, isLoading } = useRawMaterials(
     materialPickerQuery({ processGroup: part.processGroup, group: PROCESS_MATERIALS }), { enabled: !!part.processGroup });
   const grades = useMemo(() => [...new Set((materials?.items ?? []).map(m => m.material))].sort((a, b) => a.localeCompare(b)), [materials]);
-  // The grade the drawing's material names, once the grades of the chosen process are in: offered, not imposed.
+  // The grade the database names for the drawing's material, once the grades of the chosen process are in: offered, not imposed.
+  // Only a grade the database decides by itself is filled in; anything less is left for the person to choose.
   const matched = useRef<string | null>(null);
   useEffect(() => {
-    if (!part.processGroup || grades.length === 0 || matched.current === part.processGroup) return;
-    matched.current = part.processGroup;
-    if (!part.grade || !grades.includes(part.grade)) onChange({ grade: gradeFor(part.materialRead, grades) });
+    const processGroup = part.processGroup;
+    if (!processGroup || grades.length === 0 || matched.current === processGroup) return;
+    matched.current = processGroup;
+    if (part.grade && grades.includes(part.grade)) return;
+    if (!part.materialRead) { onChange({ grade: null }); return; }
+    void statedMaterialMatch(part.materialRead, processGroup)
+      .then(match => { if (matched.current === processGroup) onChange({ grade: match.material && grades.includes(match.material) ? match.material : null }); })
+      .catch(() => { if (matched.current === processGroup) onChange({ grade: null }); });
   }, [grades, part.processGroup, part.grade, part.materialRead, onChange]);
   const cost = costable(part);
 

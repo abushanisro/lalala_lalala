@@ -6,7 +6,7 @@ import type { AskReport, DrawingReading, IntakeBrief, IntakePick, ProcessFamily,
 import type { AssemblyPartContext, PickedWork, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 import type { Place, ViewBlock } from "@/lib/workspace/view";
 
-import { gradeFor, modelled, processGroupFor, shapeSummary, tolerancesSummary, type IntakePlan, type PlanPart } from "./plan";
+import { modelled, processGroupFor, shapeSummary, tolerancesSummary, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeResult, StepState } from "./run";
 
@@ -129,7 +129,8 @@ export const LIVES = ["1 year", "2 years", "3 years", "5 years", "7 years", "10 
 const USUAL = { volume: ["1,000", "10,000", "50,000", "100,000", "500,000"], life: ["1 year", "3 years", "5 years", "7 years", "10 years"] } as const;
 const NO_COST = "Skip, and the part is created without a cost.";
 
-export interface Lists { groups: readonly string[]; grades: readonly string[]; locations: readonly string[] }
+/** `stated`: what the database says of the material the part is stated to be made of, when it was looked up there and is not one grade of it. */
+export interface Lists { groups: readonly string[]; grades: readonly string[]; locations: readonly string[]; stated?: string }
 
 /**
  * The question for a need, with the answers to offer. `family` and `reason` are what the drawing itself indicated for the part;
@@ -159,21 +160,21 @@ export function questionFor(need: Need, plan: IntakePlan, lists: Lists, read?: {
     };
   }
   if (need.kind === "grade") {
-    const named = gradeFor(part?.materialRead ?? null, lists.grades);
+    // A grade the database itself names for the stated material is taken before this is asked (build.ts): what is offered here is what
+    // the database could not decide, the closest first. Each is a grade of the database, with why it is offered.
     const likely = suggested.filter(s => lists.grades.includes(s.choice));
-    const pick = named ?? likely[0]?.choice ?? null;
+    const pick = likely[0]?.choice ?? null;
     const words = (part?.materialRead ?? "").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2);
     const near = words.length > 0 ? lists.grades.filter(g => words.some(w => g.toLowerCase().includes(w))) : [];
-    const offered = [...new Set([...(named ? [named] : []), ...likely.map(s => s.choice), ...near])].slice(0, OFFERED);
+    const offered = [...new Set([...likely.map(s => s.choice), ...near])].slice(0, OFFERED);
     const whyOf = (value: string): string | undefined => {
-      if (value === named) return `The drawing says "${part?.materialRead ?? ""}".`;
       const why = likely.find(s => s.choice === value)?.why;
-      return why === undefined ? undefined : `Suggested. ${why}`.trim();
+      return why === undefined ? undefined : lists.stated ? why : `Suggested. ${why}`.trim();
     };
     const search = `type one to search the ${part?.processGroup ?? "process"} materials`;
     return {
       need, text: `Which material is ${name} made of?`,
-      hint: part?.materialRead ? `The drawing says "${part.materialRead}". Choose the grade it means, or type one to search.`
+      hint: part?.materialRead ? `The drawing says "${part.materialRead}". ${lists.stated ?? "Choose the grade it means, or type one to search."}`
         : likely.length > 0 ? `The drawing names no material. These are suggested from what the part is: choose one, or ${search}.`
           : `The drawing names no material. Type a grade to search the ${part?.processGroup ?? "process"} materials.`,
       options: offered.map(value => { const why = whyOf(value); return { value, ...(why ? { why } : {}) }; }),

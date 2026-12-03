@@ -150,19 +150,6 @@ export function processGroupFor(family: ProcessFamily | undefined, groups: reado
   return (pattern && groups.find(g => pattern.test(g))) ?? null;
 }
 
-/**
- * The material grade of the database that a drawing's material text names, when one clearly does: the grade must carry every
- * designation number of the text (6061, 304, 4140), and of several that do, the plainest (shortest) name wins. No number, no match:
- * a guess here would cost the part in the wrong metal.
- */
-export function gradeFor(materialRead: string | null, grades: readonly string[]): string | null {
-  const numbers = (materialRead ?? "").match(/\d{3,}/g);
-  if (!numbers) return null;
-  const tokens = (name: string) => name.toLowerCase().split(/[^a-z0-9]+/);
-  const matching = grades.filter(grade => numbers.every(n => tokens(grade).includes(n)));
-  return matching.sort((a, b) => a.length - b.length || a.localeCompare(b))[0] ?? null;
-}
-
 /** A reading as a part of the plan. Null when the file is not a drawing of a part. */
 /** A file's name without its ending: what a part or a project is called when nothing better is known. */
 export const stemOf = (file: string): string => file.replace(/\.[^.]+$/, "");

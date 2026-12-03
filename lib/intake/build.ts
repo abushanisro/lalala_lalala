@@ -6,12 +6,13 @@
 // be tested without a server.
 import type { AssemblyReport, CadUploadDrawing } from "@/lib/api/cad-uploads";
 import { NO_BRIEF, type AskReport, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest, type ProcessReview } from "@/lib/api/drawing-readings";
+import type { StatedMaterialMatch } from "@/lib/api/hooks/useRawMaterials";
 import type { PickedWork } from "@/lib/api/intake-plans";
 
 import { assemblyContext, assemblyWords, drawingWords } from "./assembly";
 import { answeredFromList, applyAnswer, LIVES, matchesNone, narrative, needKey, nextNeed, questionFor, VOLUMES, withBrief, type Answer, type Entry } from "./conversation";
 import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
-import { gradeFor, intakeFileKind, modelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { intakeFileKind, modelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
 import { answerPlanner, approvePlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
 import { approvedFrom, approvedInWords, withApproved } from "./process-review";
 
@@ -32,6 +33,8 @@ export interface BuildDeps {
   locations: readonly string[];
   /** The material grades of a process group. */
   grades(processGroup: string): Promise<string[]>;
+  /** The database grade a material is stated to be, among a process group's grades: the one it is, or what to offer in its place. */
+  matchMaterial(stated: string, processGroup: string): Promise<StatedMaterialMatch>;
   /** Where the person's last parts were made ("" when none yet): offered first when the build asks where these are made. */
   madeIn: string;
   /** Two words that name the chat, from what was sent and what the drawing shows. */
@@ -530,6 +533,8 @@ async function advance(deps: BuildDeps): Promise<void> {
     const read = need.part ? build.reads[need.part] : null;
     let grades: string[] = [];
     let suggested: IntakePick[] = [];
+    // What the database says of the material the part is stated to be made of, when it is not one grade of it: said on the question.
+    let stated: string | undefined;
     if (need.kind === "process" && part) {
       suggested = await suggest(deps, "process", `Looking for the process that makes ${part.name}`, [...deps.groups], part, read?.reason ?? "");
       if (stops !== mine) return;
@@ -548,18 +553,29 @@ async function advance(deps: BuildDeps): Promise<void> {
     if (need.kind === "grade" && part?.processGroup) {
       grades = await deps.grades(part.processGroup).catch((): string[] => []);
       if (stops !== mine) return;
-      const named = gradeFor(part.materialRead, grades);
-      if (named) {                                    // the drawing names the grade itself: taken as read, and said
+      // The stated material is looked up in the database first. A lookup that fails decides nothing: the grade is asked.
+      const match = part.materialRead ? await deps.matchMaterial(part.materialRead, part.processGroup).catch(() => null) : null;
+      if (stops !== mine) return;
+      const named = match?.material && grades.includes(match.material) ? match.material : null;
+      if (named) {                                    // the database names one grade for it: taken as read, and said
         intakeDraft.setBuild({ ...build, plan: { ...build.plan, parts: build.plan.parts.map(p => (p.file === part.file ? { ...p, grade: named } : p)) } });
-        say(`Material for ${part.name}: ${named}, as the drawing says (${part.materialRead ?? ""}).`);
+        say(`Material for ${part.name}: ${named}, as the drawing says (${part.materialRead ?? ""}). ${match?.reason ?? ""}`.trim());
         continue;
       }
-      suggested = await suggestGrades(deps, part, grades, read?.reason ?? "");
-      if (stops !== mine) return;
+      // What the database offers in its place (the grades it could be, or the process's grades closest to it) comes before any guess.
+      const offered = (match?.options ?? []).filter(o => grades.includes(o.material));
+      if (offered.length > 0) {
+        suggested = offered.map(o => ({ choice: o.material, why: o.why }));
+        stated = match?.reason;
+      } else {
+        suggested = await suggestGrades(deps, part, grades, read?.reason ?? "");
+        if (stops !== mine) return;
+        stated = match ? `${match.reason} ${suggested.length > 0 ? "These are suggested from what the part is: choose one, or type a grade to search." : "Type a grade to search."}` : undefined;
+      }
     }
     // Where the parts are made is asked each time (a cost depends on it): the place of the last parts is offered first.
     if (need.kind === "location" && deps.madeIn) suggested = [{ choice: deps.madeIn, why: "Where your last parts were made." }];
-    const question = questionFor(need, build.plan, { groups: deps.groups, grades, locations: deps.locations }, read, suggested);
+    const question = questionFor(need, build.plan, { groups: deps.groups, grades, locations: deps.locations, ...(stated ? { stated } : {}) }, read, suggested);
     push({ kind: "question", id: newId(), question, answer: null });
     intakeDraft.setWorking(false);                    // the person's turn
     return;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DrawingReading } from "@/lib/api/drawing-readings";
 import {
-  carriesFiles, costable, modelOnly, modelOnlyParts, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, modelled, namedAfter, namelessFile, pairWithModels, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, type IntakePlan,
+  carriesFiles, costable, modelOnly, modelOnlyParts, fileFacts, INTAKE_ACCEPT, intakeFileKind, isPicture, modelled, namedAfter, namelessFile, pairWithModels, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, type IntakePlan,
   NO_CAD_FILE, type PlanPart,
 } from "@/lib/intake/plan";
 
@@ -161,22 +161,6 @@ describe("processGroupFor", () => {
     expect(processGroupFor("other", GROUPS)).toBeNull();
     expect(processGroupFor(undefined, GROUPS)).toBeNull();
     expect(processGroupFor("forging", ["Machining"])).toBeNull();          // not in this catalog
-  });
-});
-
-describe("gradeFor", () => {
-  const grades = ["Generic Aluminum, ANSI 6061 (LD30)", "Aluminum, ANSI 6061", "Aluminum, ANSI 7050", "Generic Stainless Steel, 416", "Steel, AISI 4140"];
-  it("finds the grade that carries the drawing's designation number, the plainest name first", () => {
-    expect(gradeFor("AL 6061-T6", grades)).toBe("Aluminum, ANSI 6061");
-    expect(gradeFor("SS 416", grades)).toBe("Generic Stainless Steel, 416");
-    expect(gradeFor("4140 steel, hardened", grades)).toBe("Steel, AISI 4140");
-  });
-
-  it("does not guess: no designation number, or none in the database, is no grade", () => {
-    expect(gradeFor("Aluminium", grades)).toBeNull();
-    expect(gradeFor("AL 2024-T3", grades)).toBeNull();
-    expect(gradeFor("6061", ["Steel 16061"])).toBeNull();                   // a number inside another number is not it
-    expect(gradeFor(null, grades)).toBeNull();
   });
 });
 
