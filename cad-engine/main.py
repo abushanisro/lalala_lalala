@@ -894,6 +894,52 @@ def _stage_step_uploads(request: Request, files: List[UploadFile], paths: List[s
     return named
 
 
+@app.post("/analyze/near-net")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def analyze_near_net(
+    request: Request,
+    target: UploadFile = File(...),
+    source: UploadFile = File(...),
+    sensitivity: float = Form(82.0),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    Near-net machining: compares a finished part (`target`) with the blank it is machined from (`source`: the forging or casting as
+    it arrives), both STEP files in one coordinate frame. Returns whether they are aligned (the part inside the blank, within the
+    misalignment sensitivity, 0-100), the volume machined off, and every face of the part as left as supplied, carrying stock (with
+    the allowance on it) or cut from solid metal (near_net/compare.py). Two models that are not aligned are reported, never aligned
+    by guess.
+    """
+    from near_net.compare import compare_models  # type: ignore
+
+    file_validator: FileValidator = request.app.state.file_validator
+    paths: List[str] = []
+    try:
+        shapes = []
+        for upload in (target, source):
+            file_ext, content = read_checked_upload(upload, file_validator)
+            with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
+                paths.append(temp_step.name)
+                temp_step.write(content)
+            try:
+                file_validator.validate_file(paths[-1], upload.filename)
+            except FileValidationError as e:
+                raise HTTPException(status_code=400, detail=f"{upload.filename}: {e}")
+            if file_ext == '.sldprt':
+                raise HTTPException(status_code=422, detail=f"{upload.filename}: send the STEP file of each model")
+            try:
+                shapes.append(StepReader().read(paths[-1]))
+            except Exception:
+                raise _internal_error(f"Reading {upload.filename}", status_code=422)
+        try:
+            return compare_models(shapes[0], shapes[1], sensitivity)
+        except Exception:
+            raise _internal_error("Comparing the two models")
+    finally:
+        cleanup_files(*paths)
+
+
 @app.post("/analyze/assembly")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 def analyze_assembly(
