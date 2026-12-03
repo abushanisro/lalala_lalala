@@ -305,9 +305,12 @@ class MachiningFeatureRecognizer:
         hole_flats: List[Dict] = []
         # The faces of the turned diameters, each with its radius: what a flat is milled into.
         turned_radii = {i: c["radius"] for c in raw_cylinders if c["kind"] == "external_diameter" for i in c["face_indices"]}
+        bottom_walls: Dict[int, List[int]] = {}
         prismatic = self._collect_prismatic_pockets(
             shape, main_axis, bbox, radial=True, hole_flats=hole_flats, on_axis=on_axis, turned_radii=turned_radii,
+            hole_bottom_walls=bottom_walls,
         )
+        _give_holes_their_bottoms(cylinders, bottom_walls)
 
         # ── Teeth around the axis (gear / spline) → AxiGroove ────────────────
         # Off-axis convex faces with N-fold rotational symmetry (axigroove.py).
@@ -337,6 +340,20 @@ class MachiningFeatureRecognizer:
             f"cones={len(cones)} toroids={len(toroids)} prismatic={len(prismatic)}"
         )
 
+        # ── Cuts through a step inside a bore: the gaps between lugs, the slit that frees a finger, a lug cut back ─
+        # They have no floor (the cutter goes through the step), and their cylinders are not what they look like: the inside of a
+        # lug is not a hole of its diameter, the inner wall of a slit is not a turned diameter, the round that ends a slit or fills
+        # a corner is not drilled (internal_step_cuts.py). Read before the recess floors: the flat that ends a slit, standing
+        # between its two walls, would be taken for the floor of a keyway.
+        try:
+            from .internal_step_cuts import detect_internal_step_cuts
+            step_cuts = detect_internal_step_cuts(shape, main_axis, on_axis, raw_cylinders, set())
+        except Exception:
+            warnings.append(report_failure("Internal step cut detection", logger))
+            step_cuts = []
+        step_cut_faces = {i for cut in step_cuts for i in cut["face_indices"]}
+        step_cut_cylinders = {i for cut in step_cuts for i in cut["cylinder_faces"]}
+
         # ── Recess floors → keyway / radial slot / flat, classified before the cylinders ─
         # A keyway, a slot or a flat milled into a turned surface owns its faces (the floor and the walls standing on
         # it), so none of them is reported a second time as something else.
@@ -346,12 +363,22 @@ class MachiningFeatureRecognizer:
         recesses: List[Tuple[Dict, Tuple[MachiningFeatureType, str, Dict]]] = []
         for p in prismatic:
             result = _classify_prismatic_turned(p, main_axis)
-            if result is None:
+            if result is None or set(p["face_indices"]) & step_cut_faces:
                 continue
             if p["radial"] and p["wall_faces"] and any(set(p["wall_faces"]) <= set(c.get("face_indices", [])) for c in cross_cylinders):
                 continue
             recesses.append((p, result))
         recess_faces = {i for p, _result in recesses if p["radial"] for i in p["face_indices"]}
+
+        # ── The flat bottom of a round recess belongs to its hole ─────────────
+        # A spot face or a counterbore drilled across the axis has a flat bottom, square to its own axis. Where the recess breaks
+        # out of the turned surface sideways (the seat of a screw head on a clamp ring), two flats carry its round wall on,
+        # tangent to it. The hole is costed as the hole it is; its bottom and those flats were owned by no feature, so they showed
+        # as faces nothing accounts for. They are the hole's faces.
+        try:
+            _own_hole_bottoms(shape, prismatic, cross_cylinders, recess_faces)
+        except Exception:
+            warnings.append(report_failure("Hole bottom ownership", logger))
         # A flat wall of such a recess faces along the axis when the recess runs across it: it is the recess's
         # wall, not the floor of a slot of its own.
         recesses = [(p, result) for p, result in recesses if p["radial"] or p["face_indices"][0] not in recess_faces]
@@ -369,7 +396,8 @@ class MachiningFeatureRecognizer:
         try:
             from .wall_openings import detect_wall_openings
             wall_openings = detect_wall_openings(
-                shape, main_axis, on_axis, raw_cylinders, {i for p, _result in recesses for i in p["face_indices"]}, HOLE_MIN_SWEEP_RAD,
+                shape, main_axis, on_axis, raw_cylinders,
+                {i for p, _result in recesses for i in p["face_indices"]} | step_cut_faces, HOLE_MIN_SWEEP_RAD,
             )
         except Exception:
             warnings.append(report_failure("Wall opening detection", logger))
@@ -389,6 +417,8 @@ class MachiningFeatureRecognizer:
 
         for cyl in cylinders:
             if cyl["kind"] == "cross_hole" and set(cyl.get("face_indices", [])) <= recess_ends:
+                continue
+            if cyl.get("face_indices") and set(cyl["face_indices"]) <= step_cut_cylinders:
                 continue
             diameter_mm = round(cyl["radius"] * 2.0, 3)
             kind = cyl["kind"]
@@ -641,6 +671,18 @@ class MachiningFeatureRecognizer:
                 face_ids=opening["face_indices"],
             ))
 
+        # A cut through a step inside a bore is a slot along the axis that states its own size in the same way: its length round
+        # the turn, its width across the step and its depth, the length of the step it goes through.
+        for s_idx, cut in enumerate(step_cuts):
+            features.append(MachiningFeature(
+                id=f"step_slot_{s_idx}",
+                type="Slot",
+                variant="radial",
+                params=cut["params"],
+                confidence=0.70,
+                face_ids=cut["face_indices"],
+            ))
+
         if not features:
             warnings.append(
                 "No CNC features recognized. Family classification may be incorrect "
@@ -679,7 +721,9 @@ class MachiningFeatureRecognizer:
         cylinders = _deduplicate_cylinders(raw_cylinders)
         cones = self._collect_cones(shape)
         hole_bottoms: set = set()
-        prismatic = self._collect_prismatic_pockets(shape, datum_axis, bbox, hole_bottoms)
+        bottom_walls: Dict[int, List[int]] = {}
+        prismatic = self._collect_prismatic_pockets(shape, datum_axis, bbox, hole_bottoms, hole_bottom_walls=bottom_walls)
+        _give_holes_their_bottoms(cylinders, bottom_walls)
         # Reuse the same toroid detector the turned path already uses (Phase 0
         # coverage fix) — fillets/grooves are real, common features on milled
         # parts too (edge blends, corner radii); this detector is orientation-
@@ -1103,6 +1147,7 @@ class MachiningFeatureRecognizer:
         main_axis: Tuple[float, float, float],
         bbox: Optional[Dict] = None,
         hole_bottoms: Optional[set] = None,
+        hole_bottom_walls: Optional[Dict[int, List[int]]] = None,
         radial: bool = False,
         hole_flats: Optional[List[Dict]] = None,
         on_axis: Optional[Tuple[float, float, float]] = None,
@@ -1113,7 +1158,8 @@ class MachiningFeatureRecognizer:
         face along main_axis and have a wall rising from them (recessed_floor.py). The flat top of a rib or
         a boss is not a floor, and the flat bottom of a hole belongs to the hole. Each floor carries
         dims = [depth, width, length]: the height of its tallest wall and the two sides of the floor itself.
-        The face ordinals of hole bottoms are added to `hole_bottoms` when the caller passes a set.
+        The face ordinals of hole bottoms are added to `hole_bottoms` when the caller passes a set, and each with the faces
+        standing on it to `hole_bottom_walls` when the caller passes a dict.
 
         radial (turned and mill-turn parts, where main_axis is the turning axis): the floors that face
         across the axis are collected too. A keyway or a slot milled into a turned diameter or a bore has
@@ -1201,6 +1247,8 @@ class MachiningFeatureRecognizer:
                     floor = floors.measure(topods.Face(face))
                     if floor and floor["hole_bottom"] and hole_bottoms is not None:
                         hole_bottoms.add(face_idx)
+                    if floor and floor["hole_bottom"] and hole_bottom_walls is not None:
+                        hole_bottom_walls[face_idx] = list(floor["wall_faces"])
                     recessed = bool(floor and floor["recessed"] and not floor["hole_bottom"])
                     hole_side = False
                     turned_radius = None
@@ -1479,6 +1527,56 @@ def _classify_prismatic(pocket: Dict, main_axis: Tuple[float, float, float]) -> 
         "centroid": centroid,
         **measured,
     }
+
+
+def _give_holes_their_bottoms(cylinders: List[Dict], bottom_walls: Dict[int, List[int]]) -> None:
+    """
+    The flat bottom of a drilled or counterbored hole is made by the tool that makes the hole. It is a face of that hole: shown
+    with it, and not left as a face nothing accounts for. `bottom_walls` gives each such bottom with the faces standing on it
+    (recessed_floor.py hole_bottom); its hole is the cylinder that owns one of them. The face is added to the cylinder's own list,
+    in place: the hole feature made from it then names it.
+    """
+    for bottom, walls in sorted(bottom_walls.items()):
+        standing = set(walls)
+        for cyl in cylinders:
+            if cyl["kind"] in ("through_hole", "blind_hole", "cross_hole") and standing & set(cyl.get("face_indices", [])):
+                cyl["face_indices"] = sorted(set(cyl["face_indices"]) | {bottom})
+                break
+
+
+def _own_hole_bottoms(shape, prismatic: List[Dict], cross_cylinders: List[Dict], recess_faces: set) -> None:
+    """
+    Gives each cross hole the flat bottom of its recess, and the flats that carry its wall on where the recess breaks out sideways
+    (see where it is called). A floor is such a bottom when it is square to the hole's axis and every wall standing on it is the
+    hole's own cylinder or a flat next to that cylinder that runs along the hole's axis. The faces are added to the cylinder's own
+    list, in place: the hole feature made from it then names them. A floor a recess already owns is left alone.
+    """
+    from shared.face_topology import FaceTopology
+
+    topology: Optional[FaceTopology] = None
+    for p in prismatic:
+        walls = set(p.get("wall_faces") or [])
+        if not p.get("radial") or not walls or set(p["face_indices"]) & recess_faces:
+            continue
+        normal = p["normal"]
+        for cyl in cross_cylinders:
+            own = set(cyl.get("face_indices", []))
+            round_walls, other_walls = walls & own, walls - own
+            axis = cyl.get("axis")
+            if not round_walls or axis is None or abs(sum(a * n for a, n in zip(axis, normal))) < 0.98:
+                continue
+            if other_walls:
+                topology = topology or FaceTopology(shape)
+                tangent = True
+                for i in other_walls:
+                    flat = topology.flat_normal(i)
+                    if flat is None or abs(sum(a * n for a, n in zip(axis, flat))) > 0.02 or not (topology.neighbours(i) & round_walls):
+                        tangent = False
+                        break
+                if not tangent:
+                    continue
+            cyl["face_indices"] = sorted(own | set(p["face_indices"]))
+            break
 
 
 def _classify_prismatic_turned(
