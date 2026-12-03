@@ -70,6 +70,24 @@ export function cachedRead<T>(key: string, load: () => Promise<T>): Promise<T> {
   return pending;
 }
 
+/** What a request keeps beside its read cache: one value per key, alive exactly as long as the request's scope. */
+const scoped = new WeakMap<Map<string, Promise<unknown>>, Map<symbol, unknown>>();
+
+/**
+ * A value that belongs to ONE request: made by `init` the first time it is asked for inside a request scope, and the same value
+ * for the rest of that request. Null when no scope is active: a caller must then do without it, as a read does without the cache.
+ * Use it only for what the request itself established and must agree on from then on (which material class a grade was resolved
+ * to), never for anything that outlives or crosses a request.
+ */
+export function requestScoped<T>(key: symbol, init: () => T): T | null {
+  const cache = storage.getStore();
+  if (!cache) return null;
+  let values = scoped.get(cache);
+  if (!values) { values = new Map(); scoped.set(cache, values); }
+  if (!values.has(key)) values.set(key, init());
+  return values.get(key) as T;
+}
+
 /**
  * Per-id reads for ONE request: each id is loaded at most once, and a caller that asks for a different
  * set of ids (one route's machines, the next route's, overlapping) only pays for the ids not yet asked

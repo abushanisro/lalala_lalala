@@ -64,7 +64,7 @@ import {
   computeMillingCostSummary, computeTurningCostSummary, millingOperationsCost,
   checkMachiningCapability, checkLatheCapability, computeRouteComplexityScore,
   meetsRequiredMilledClass, hasMachineRate, machiningRouteStanding,
-  detectMaterialClass, MILLING_DOUBLE_BILLED_ELSEWHERE, MILLING_DRILLING_OPERATIONS, resolveOperationName,
+  detectMaterialClass, materialClassFromName, MILLING_DOUBLE_BILLED_ELSEWHERE, MILLING_DRILLING_OPERATIONS, resolveOperationName,
 } from './costing/machining/process/cost-machining-engine';
 import type { MachiningCostInput, MachineClassId, MachiningRouteStanding, MachiningToolingInput, MachiningWorkbookInput, MachiningWorkholdingInput, SpindleMachine } from './costing/machining/process/cost-machining-engine';
 import { machiningMaterialKey } from './costing/machining/tooling/material-key';
@@ -264,7 +264,8 @@ import {
   deburrTimeRef, inspectionSeedRefs, laserCutSeedRefs, manualDeburrRef, materialSeedRefs, pressBrakeSeedRefs, sheetThicknessRef, smVariableRef, turretSeedRefs, waterjetSeedRefs,
 } from './costing/sheet-metal/lookup/sheet-metal-source-refs';
 import { realBendLengthsMm } from './costing/shared/bend-lengths';
-import { cachedRead } from './costing/shared/core/request-cache';
+import { cachedRead, runWithRequestCache } from './costing/shared/core/request-cache';
+import { machiningClassOfRecord, rememberMaterialClass, standInNote } from './costing/machining/material-class';
 import { ReferenceMemo } from '../../common/cache/reference-memo';
 import { Traced } from '../../telemetry/traced';
 
@@ -1550,7 +1551,26 @@ export class BomItemCostingService {
     stockPriceForm?: StockPriceForm | null;
     warnings: string[];
   }) {
-    return this.materialResolutionService.resolveMaterialForFamily(input);
+    const resolved = await this.materialResolutionService.resolveMaterialForFamily(input);
+    await this.rememberMachiningClass(input.grade, resolved, isMachiningFamily(input.family) ? input.warnings : null);
+    return resolved;
+  }
+
+  /**
+   * The machining class of the grade a costing resolved, remembered for the rest of that costing (material-class.ts): what the grade's
+   * database record says it is (its type, its material class, its cut-code family), by the staged table material_machining_class. Every
+   * reader of the class then gets this one (detectMaterialClass). A record whose type has no class of its own yet is machined as before,
+   * by its name, and `warnings` says so. A grade no record matched, and a type the table does not name, are read by name as before.
+   */
+  private async rememberMachiningClass(
+    grade: string | null, record: { materialRecord: unknown; materialType: string | null; materialClass: string | null; cutCode: number | null }, warnings: string[] | null,
+  ): Promise<void> {
+    if (!grade || !record.materialRecord) return;
+    const said = machiningClassOfRecord(await this.machiningLookup.getMaterialClassRules(), record);
+    if (!said) return;
+    if (said.matClass) { rememberMaterialClass(grade, said.matClass); return; }
+    const note = standInNote(record.materialType, materialClassFromName(grade), said.basis);
+    if (warnings && !warnings.includes(note)) warnings.push(note);
   }
 
   // Reconcile cost-critical sheet-metal geometry across sources BEFORE costing.
@@ -2248,8 +2268,15 @@ export class BomItemCostingService {
     } as unknown as CostSummaryResponseDto;
   }
 
-  /** The family route's quote, before the shared secondary operations. */
-  private async computeCostSummary(
+  /**
+   * The family route's quote, before the shared secondary operations. One costing is one scope: what it resolves of its material holds
+   * for all of it, whoever called (a request has a scope already; a job outside a request gets its own).
+   */
+  private computeCostSummary(...args: Parameters<BomItemCostingService['computeCostSummaryInScope']>): Promise<CostSummaryResponseDto> {
+    return runWithRequestCache(() => this.computeCostSummaryInScope(...args));
+  }
+
+  private async computeCostSummaryInScope(
     id: string,
     userId: string,
     accessToken: string,
@@ -6198,7 +6225,12 @@ export class BomItemCostingService {
     return { lines, localLines, dto, firstArticle: all.firstArticle };
   }
 
-  private async computeRouteComparison(
+  /** Every candidate route of the part, in one scope, as computeCostSummary is. */
+  private computeRouteComparison(...args: Parameters<BomItemCostingService['computeRouteComparisonInScope']>): ReturnType<BomItemCostingService['computeRouteComparisonInScope']> {
+    return runWithRequestCache(() => this.computeRouteComparisonInScope(...args));
+  }
+
+  private async computeRouteComparisonInScope(
     id: string,
     userId: string,
     accessToken: string,

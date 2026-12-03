@@ -31,6 +31,7 @@ import {
   resolveMachiningCapabilityRules,
   type MachiningCapabilityRules,
 } from '../capability-rules';
+import { resolveMaterialClassRules, type MaterialClassRule } from '../material-class';
 
 // The real hardness-bridge constants/matchers this service uses live in
 // machining-material-hardness.ts — a plain, framework-free module (no
@@ -251,6 +252,11 @@ export class MachiningLookupService {
     if (error || !data.length) return null;
     this.operationCatalog = data.map((r) => r.key);
     return this.operationCatalog;
+  }
+
+  /** Which machining class a database material is, by its type, material class and cut-code family (material_machining_class, migration 1200). Empty when not staged. */
+  async getMaterialClassRules(): Promise<MaterialClassRule[]> {
+    return resolveMaterialClassRules(await this.loadTable('material_machining_class'));
   }
 
   /** The material class's milling removal rate (tblMillingRemovalRate, mm^3/min), or null when the table or the row is not staged. */

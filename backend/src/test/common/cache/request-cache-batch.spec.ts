@@ -1,4 +1,4 @@
-import { cachedBatch, runWithRequestCache } from '../../../modules/bom-items/costing/shared/core/request-cache';
+import { cachedBatch, requestScoped, runWithRequestCache } from '../../../modules/bom-items/costing/shared/core/request-cache';
 
 // The shape measured on the live database: route comparison attaches every route; each route's machine
 // set differs but shares the same two machines, which were re-read 14 times in one second.
@@ -57,5 +57,36 @@ describe('cachedBatch (one request, per id)', () => {
     await cachedBatch('t', ['a'], load);
     await cachedBatch('t', ['a'], load);
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe('requestScoped (one value per key for one request)', () => {
+  const KEY = Symbol('a value of the request');
+
+  it('is made once for a request and is the same value for the rest of it, across awaits', async () => {
+    let made = 0;
+    const init = () => { made += 1; return { n: made }; };
+    await runWithRequestCache(async () => {
+      const first = requestScoped(KEY, init);
+      await Promise.resolve();
+      expect(requestScoped(KEY, init)).toBe(first);
+      expect(first).toEqual({ n: 1 });
+      // Another key is another value.
+      expect(requestScoped(Symbol('another'), () => 'other')).toBe('other');
+    });
+    expect(made).toBe(1);
+  });
+
+  it('two requests do not share it, and a scope opened inside a request is that request', async () => {
+    const init = () => ({ values: [] as string[] });
+    const a = runWithRequestCache(async () => { requestScoped(KEY, init)!.values.push('a'); await Promise.resolve(); return runWithRequestCache(() => requestScoped(KEY, init)!.values); });
+    const b = runWithRequestCache(async () => { await Promise.resolve(); return requestScoped(KEY, init)!.values; });
+    await expect(Promise.all([a, b])).resolves.toEqual([['a'], []]);
+  });
+
+  it('is null outside a request: nothing is kept where nothing scopes it', () => {
+    let made = 0;
+    expect(requestScoped(KEY, () => { made += 1; return 1; })).toBeNull();
+    expect(made).toBe(0);
   });
 });
