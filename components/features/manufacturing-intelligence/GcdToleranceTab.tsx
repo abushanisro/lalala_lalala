@@ -49,7 +49,7 @@ const SOURCE_LABEL: Record<ResolvedRequirement['source'], string> = {
   auto_detected: 'Detected',
 };
 /** Where a requirement comes from, in a word: one the drawing states is named as the drawing's. */
-const sourceLabel = (r: ResolvedRequirement): string => (r.origin?.basis === 'drawing_note' ? 'Drawing' : SOURCE_LABEL[r.source]);
+const sourceLabel = (r: ResolvedRequirement): string => (r.origin?.basis === 'drawing_note' || r.origin?.basis === 'drawing_reading' ? 'Drawing' : SOURCE_LABEL[r.source]);
 /** A detection on more features than a line holds is said by their number. */
 const MAX_LABELS_SHOWN = 6;
 
@@ -263,7 +263,7 @@ function DetectedTolerances({ view, need, onShow }: { view: FeatureTolerancesVie
           <div className="text-[10px] font-semibold text-muted-foreground">{applies ? 'Applied as requirements' : 'Would apply under the Detect policy'} [{readable.length}]</div>
           {readable.map((d) => (
             <div key={d.recordId} className="pl-2 text-[11px]">
-              <span>{d.stated}</span> <span className="text-muted-foreground">on {labels(d)} · {d.basis === 'engineer_approved' ? 'engineer approved' : d.basis === 'drawing_note' ? 'drawing' : 'model PMI'} · {d.annotationRef}</span>
+              <span>{d.stated}</span> <span className="text-muted-foreground">on {labels(d)} · {d.basis === 'engineer_approved' ? 'engineer approved' : d.basis === 'drawing_note' || d.basis === 'drawing_reading' ? 'drawing' : 'model PMI'} · {d.annotationRef}</span>
             </div>
           ))}
         </div>

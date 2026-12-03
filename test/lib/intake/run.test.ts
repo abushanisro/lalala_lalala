@@ -28,6 +28,7 @@ function server(fail?: (call: string) => string | null, analysis: boolean[] = [t
     createBom: (projectId, name) => say(`bom ${projectId} ${name}`, { id: "B" }),
     createItem: dto => say(`item ${dto.partNumber} qty ${dto.quantity} vol ${dto.annualVolume ?? "-"} grade ${dto.materialGrade ?? "-"}`, { id: `I${++item}` }),
     uploadFiles: (id, files) => say(`upload ${id} ${[files.file2d?.name, files.file3d?.name].filter(Boolean).join(" + ")}`, null),
+    keepDrawingReading: (id, reading) => say(`reading ${id} ${reading.tolerances.map(t => t.stated).join(" | ")}${reading.generalTolerance ? ` general ${reading.generalTolerance}` : ""}`, null),
     setProcessGroup: (id, group) => say(`group ${id} ${group}`, null),
     analyse: id => say(`analyse ${id}`, { status: { ready: analysis[Math.min(checks++, analysis.length - 1)] ?? true, missing: ["cad_features"] } }),
     applyScenario: (id, request) => say(`apply ${id} ${request.location} ${request.route.mode} ${request.materialGrade} vol ${request.annualVolume ?? "-"} batch ${request.batchSize ?? "-"}${request.productionLifeYears != null ? ` life ${request.productionLifeYears}` : ""}`, null),
@@ -54,6 +55,29 @@ describe("runIntake", () => {
     expect(result).toEqual({ projectId: "P", bomId: "B", cadImported: 0, parts: [{ file: "a.png", itemId: "I1", costed: true, detail: COSTED_A }] });
     expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "done", detail: COSTED_A });
     expect(events.map(e => e.detail)).toContain("Analysing your 3D model for Machining");
+  });
+
+  it("keeps what the drawing states of the part's tolerances with the part, once the part exists and before its files; a part with none sends nothing", async () => {
+    const tolerance = { kind: "size" as const, stated: "2X Ø8 ±0.01", characteristic: null, nominalMm: 8, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false };
+    const stated = plan();
+    stated.parts[0] = { ...stated.parts[0]!, tolerances: [tolerance], generalTolerance: "ISO 2768-mK" };
+    const s = server();
+    await run(stated, s);
+    expect(s.calls.slice(2, 5)).toEqual(["item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "reading I1 2X Ø8 ±0.01 general ISO 2768-mK", "upload I1 a.png + a.step"]);
+    // The first test's part states none: nothing was sent for it.
+    const silent = server();
+    await run(plan(), silent);
+    expect(silent.calls.some(call => call.startsWith("reading"))).toBe(false);
+  });
+
+  it("goes on with the part when its drawing's tolerances cannot be kept, and says where to enter them", async () => {
+    const tolerance = { kind: "size" as const, stated: "2X Ø8 ±0.01", characteristic: null, nominalMm: 8, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false };
+    const stated = plan();
+    stated.parts[0] = { ...stated.parts[0]!, tolerances: [tolerance] };
+    const s = server(call => (call.startsWith("reading") ? "down" : null));
+    const { result, events } = await run(stated, s);
+    expect(result.parts[0]).toMatchObject({ itemId: "I1", costed: true });
+    expect(events.map(e => e.detail)).toContain("The drawing's tolerances could not be kept with the part: enter them in its Tolerance Editor");
   });
 
   it("creates a part that has only a drawing or a picture with that file kept, and makes no 3D model and no cost for it, whatever size it states", async () => {

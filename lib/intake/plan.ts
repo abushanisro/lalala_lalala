@@ -101,6 +101,12 @@ export interface PlanPart {
   /** The overall size the drawing states, as a fact about the part. Nothing is built from it. */
   shape: DrawingShape | null;
   /**
+   * The tolerances the drawing states, and its general tolerance note, as read. They are kept with the part once it is created, and are
+   * judged there against what makes each feature. Absent on a part with no drawing, or one read before tolerances were.
+   */
+  tolerances?: DrawingTolerance[];
+  generalTolerance?: string | null;
+  /**
    * The CAD file (STEP) that is this part's own 3D model, given beside its drawing (pairWithModels) or by itself (modelOnlyParts).
    * The part is analysed and costed from it, and the drawing is kept with it as its reference. Without one the part has no 3D model
    * and no cost.
@@ -195,6 +201,8 @@ export function planPart(file: string, reading: DrawingReading, groups: readonly
     quantity: reading.quantity ?? 1,
     materialRead: reading.material,
     grade: null,
+    ...((reading.tolerances?.length ?? 0) > 0 ? { tolerances: reading.tolerances } : {}),
+    ...(reading.generalTolerance ? { generalTolerance: reading.generalTolerance } : {}),
     processGroup: processGroupFor(reading.process?.family, groups),
     processReason: reading.process?.reason ?? null,
     shape: reading.shape,

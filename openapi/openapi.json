@@ -14958,6 +14958,35 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/drawing-reading": {
+      "put": {
+        "operationId": "BOMItemsController_keepDrawingReading_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Keep what the reading of the part's drawing states of its tolerances with the part: { tolerances: DrawingTolerance[], generalTolerance: string | null }",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/dxf-content": {
       "get": {
         "operationId": "BOMItemsController_getDxfContent_v1",

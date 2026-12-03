@@ -34,7 +34,8 @@ import type { GtolCategory } from './process-capability';
 
 export type ToleranceReviewCode =
   | 'drawing_only' | 'not_associated' | 'unsupported_feature' | 'unsupported_characteristic' | 'modifier_not_modelled'
-  | 'decoded_unapproved' | 'stale_or_rejected' | 'record_conflict' | 'unresolved' | 'duplicate_differs' | 'drawing_cad_conflict' | 'non_mm_unit';
+  | 'decoded_unapproved' | 'stale_or_rejected' | 'record_conflict' | 'unresolved' | 'duplicate_differs' | 'drawing_cad_conflict' | 'non_mm_unit'
+  | 'uncertain_reading';
 
 export interface DetectedTolerance {
   /** The PMI record id, or `callout:<n>` / `drawing:<n>` for a callout. */
@@ -49,8 +50,11 @@ export interface DetectedTolerance {
   value: number | null;
   /** What the file states, for display: "Ø5.5 5.35 to 5.65", "position 0.15". */
   stated: string;
-  /** Why it may drive a decision; null when it may not. `drawing_note`: the drawing states it of every machined surface. */
-  basis: 'native_pmi' | 'engineer_approved' | 'drawing_note' | null;
+  /**
+   * Why it may drive a decision; null when it may not. `drawing_note`: the drawing states it of every machined surface. `drawing_reading`:
+   * the drawing's reading states it of holes of one diameter, and the model has exactly that many of them.
+   */
+  basis: 'native_pmi' | 'engineer_approved' | 'drawing_note' | 'drawing_reading' | null;
   /** The detected features it applies to (stable keys and labels, same order). */
   featureKeys: string[];
   labels: string[];
@@ -95,6 +99,9 @@ const FEATURE_TYPES_OF: Partial<Record<GtolCategory, { types: ReadonlySet<string
   perpendicularity: { types: FACE_TYPES, noun: 'planar face' },
 };
 
+/** The categories a tolerance stated of a hole's diameter is about. */
+const HOLE_TYPES_OF_READING: ReadonlySet<GtolCategory> = new Set<GtolCategory>(['diamTolerance', 'positionTolerance', 'circularity', 'cylindricity']);
+
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
 
@@ -108,6 +115,58 @@ function generalTolerance(text: string | null | undefined): GeneralTolerance | n
       ? 'This general-tolerance note is not one of the standards read (ISO 2768, ISO 8062-3): not applied.'
       : `${standard} applies to every dimension with no tolerance of its own. Its table is not staged, so it is reported and not applied to features.`,
   };
+}
+
+/**
+ * One tolerance as the drawing's reading states it (drawing-readings/drawing-reading.ts DrawingTolerance): on a dimension (its band, or a
+ * fit class), or in a feature control frame (its zone). `unsure`: the reader could not read it clearly or place it.
+ */
+export interface ReadTolerance {
+  kind: 'size' | 'geometric';
+  stated: string;
+  characteristic: string | null;
+  nominalMm: number | null;
+  diameter: boolean;
+  bandMm: number | null;
+  fit: string | null;
+  count: number;
+  unsure: boolean;
+}
+
+/** A drawing writes a nominal to this many mm at the least: a model's diameter this close to it is that diameter. */
+const NOMINAL_STEP_MM = 0.005;
+
+/**
+ * A tolerance of the drawing's reading on the model. It is tied only to holes, and only by what the drawing itself states: a diameter and how
+ * many holes carry it. The model must have exactly that many holes of that diameter (within the tolerance's own band); anything else is left
+ * for a person to place, with why. A tolerance the reader was unsure of is never applied.
+ */
+function fromReading(t: ReadTolerance, n: number, instances: readonly FeatureInstance[], bandOfGrade?: (grade: number, sizeMm: number) => number | null): DetectedTolerance {
+  const characteristic = t.kind === 'size' ? (t.diameter ? 'diameter' : 'size') : t.characteristic ?? 'geometric';
+  const category: GtolCategory | null = t.kind === 'size' ? (t.diameter ? 'diamTolerance' : 'tolerance') : PMI_CATEGORY[t.characteristic ?? ''] ?? null;
+  // A size is +/- half its band; a fit class is the band of its ISO grade at the dimension. A geometric tolerance is its zone.
+  const grade = t.kind === 'size' && t.bandMm == null && t.fit ? Number(/\d+$/.exec(t.fit)?.[0]) : NaN;
+  const band = t.bandMm ?? (Number.isFinite(grade) && t.nominalMm != null ? bandOfGrade?.(grade, t.nominalMm) ?? null : null);
+  const value = band == null ? null : r4(t.kind === 'size' ? band / 2 : band);
+  const d: Draft = {
+    recordId: `reading:${n}`, annotationRef: 'drawing reading', origin: 'drawing', characteristic, category, value, stated: t.stated, basis: 'drawing_reading',
+    association: 'the diameter and the number of holes the drawing states', owners: [],
+  };
+  const unplaced = (reviewCode: ToleranceReviewCode, reason: string) => review({ ...d, basis: null }, reviewCode, reason);
+  if (t.unsure) return unplaced('uncertain_reading', 'The drawing reader was not sure of this tolerance: check it on the drawing, and enter it on the feature it applies to.');
+  if (!category) return unplaced('unsupported_characteristic', `No validated interpretation of a ${characteristic} tolerance yet: enter it on the feature if it matters.`);
+  if (value == null) return unplaced('unresolved', `The drawing gives the fit class ${t.fit ?? ''} and no deviation, and its ISO 286 grade could not be read at this size: enter the tolerance on the feature.`);
+  if (!t.diameter || t.nominalMm == null || !HOLE_TYPES_OF_READING.has(category)) {
+    return unplaced('drawing_only', 'The drawing ties it to no feature of the model that can be found by its size: enter it on the feature it applies to.');
+  }
+  const within = Math.max(band ?? 0, NOMINAL_STEP_MM);
+  const holes = instances.filter((i) => HOLE_TYPES.has(i.featureType) && i.key && i.sizeMm != null && Math.abs(i.sizeMm - t.nominalMm!) <= within + 1e-9);
+  if (holes.length !== t.count) {
+    return unplaced('not_associated', holes.length === 0
+      ? `The model has no hole of Ø${t.nominalMm} mm to put it on: enter it on the feature it applies to.`
+      : `The drawing states it of ${t.count} hole${t.count === 1 ? '' : 's'} of Ø${t.nominalMm} mm and the model has ${holes.length}: enter it on the ${t.count === 1 ? 'one' : 'ones'} it applies to.`);
+  }
+  return finish({ ...d, owners: holes }, 'interpretable', null, `${t.stated} on ${holes.map((o) => o.label).join(', ')}: the model's ${holes.length === 1 ? 'hole' : `${holes.length} holes`} of Ø${t.nominalMm} mm.`);
 }
 
 type Draft = Omit<DetectedTolerance, 'featureKeys' | 'labels' | 'status' | 'reviewCode' | 'reason'> & { owners: FeatureInstance[] };
@@ -175,6 +234,11 @@ export function detectTolerances(input: {
    * surface). `threaded`: the keys of its threaded holes, which are cut to their thread's form and are no surface the note speaks of.
    */
   drawingSurfaceFinish?: { raUm: number; machinedPart: boolean; threaded?: ReadonlySet<string> } | null;
+  /**
+   * What the drawing's reading states (the vision reader, kept with the part's drawing): its tolerances and its general tolerance note.
+   * `bandOfGrade`: the width of an ISO 286 grade at a size, for a dimension given as a fit class.
+   */
+  drawingReading?: { tolerances: readonly ReadTolerance[]; generalTolerance?: string | null; bandOfGrade?: (grade: number, sizeMm: number) => number | null } | null;
 }): ToleranceDetection {
   const detected: DetectedTolerance[] = [];
   for (const r of input.records) {
@@ -195,6 +259,10 @@ export function detectTolerances(input: {
     });
   }
 
+  // The drawing's reading, before values are compared: what it states of a feature counts beside what the model states of it.
+  const read = input.drawingReading?.tolerances ?? [];
+  read.forEach((t, n) => { detected.push(fromReading(t, n, input.instances, input.drawingReading?.bandOfGrade)); });
+
   // Two different values of one category on one feature: neither is chosen.
   const byFeatureCategory = new Map<string, DetectedTolerance[]>();
   for (const d of detected) if (d.status === 'interpretable') for (const k of d.featureKeys) {
@@ -212,6 +280,8 @@ export function detectTolerances(input: {
   const model = detected.filter((d) => d.origin === 'model_pmi' && d.category && d.value != null && d.status !== 'not_a_requirement');
   input.drawingCallouts.forEach((c, n) => {
     const category = PMI_CATEGORY[c.type] ?? null;
+    // The same callout as the drawing's reading states it is listed once, by the reading.
+    if (read.some((t) => t.kind === 'geometric' && (PMI_CATEGORY[t.characteristic ?? ''] ?? null) === category && t.bandMm != null && same(t.bandMm, c.toleranceMm))) return;
     const sameKind = model.filter((d) => d.category === category);
     if (category && sameKind.some((d) => same(d.value!, c.toleranceMm))) return; // the two sources agree
     if (category && sameKind.length > 0) {
@@ -245,5 +315,5 @@ export function detectTolerances(input: {
     }
   }
 
-  return { detected, general: generalTolerance(input.generalTolerances), conflicts };
+  return { detected, general: generalTolerance(input.generalTolerances?.trim() ? input.generalTolerances : input.drawingReading?.generalTolerance), conflicts };
 }

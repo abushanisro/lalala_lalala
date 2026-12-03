@@ -469,6 +469,12 @@ export class BOMItemsController {
     return this.featureToleranceService.get(id, token);
   }
 
+  @Put(':id/drawing-reading')
+  @ApiOperation({ summary: "Keep what the reading of the part's drawing states of its tolerances with the part: { tolerances: DrawingTolerance[], generalTolerance: string | null }" })
+  async keepDrawingReading(@Param('id') id: string, @Body() body: Record<string, unknown>, @AccessToken() token: string) {
+    return this.featureToleranceService.keepDrawingReading(id, body, token);
+  }
+
   @Put(':id/feature-tolerances/:featureKey')
   @ApiOperation({ summary: 'Set Manual tolerances of one feature instance: { values: { category: number | null } }, null returns the category to Auto' })
   async setFeatureTolerances(
