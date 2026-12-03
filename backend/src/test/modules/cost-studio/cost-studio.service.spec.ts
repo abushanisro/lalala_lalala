@@ -45,6 +45,21 @@ const DFM: PartDfm = {
     { id: 'd3', rule: 'SmallHole', severity: 'minor', issue: 'Small holes: 2 of 4 holes, smallest 6.6 mm', limit: 'not below 8 mm', advice: 'A thin core pin bends.', places: [[3], [5]] },
   ],
 };
+/**
+ * What the tolerance engine makes of the part: the two faces without draft must be flat within 0.05 (entered), which fine milling holds;
+ * two of the four holes carry Ra 1.6 from the drawing, finer than drilling holds; the other two holes have nothing required.
+ */
+const NEED = {
+  profile: { process: 'Machining', capability: 'feature_operation', operation: 'finer_operation_named', cost: 'reported', note: 'Each feature is judged by the operation that makes it. A finer operation is named, not added to the cost yet.' },
+  decisions: [
+    { featureType: 'im_undrafted', faceIds: [0], decision: 'held', judgedAs: 'Milling Fine', operations: [], requirements: [{ category: 'flatness', value: 0.05, source: 'manual' }], reason: 'flatness 0.05 ≥ Milling Fine best 0.02 [manual]' },
+    { featureType: 'im_undrafted', faceIds: [1], decision: 'held', judgedAs: 'Milling Fine', operations: [], requirements: [{ category: 'flatness', value: 0.05, source: 'manual' }], reason: 'flatness 0.05 ≥ Milling Fine best 0.02 [manual]' },
+    { featureType: 'SimpleHole', faceIds: [2], decision: 'needs_review', judgedAs: 'Drilling', operations: ['Reaming'], requirements: [{ category: 'roughness', value: 1.6, source: 'auto_detected', origin: { basis: 'drawing_note' } }], reason: 'roughness 1.6 finer than Drilling best 3.2; a finer operation holds it (Reaming) and is not added to the cost yet' },
+    { featureType: 'SimpleHole', faceIds: [3], decision: 'needs_review', judgedAs: 'Drilling', operations: ['Reaming'], requirements: [{ category: 'roughness', value: 1.6, source: 'auto_detected', origin: { basis: 'drawing_note' } }], reason: 'roughness 1.6 finer than Drilling best 3.2; a finer operation holds it (Reaming) and is not added to the cost yet' },
+    { featureType: 'SimpleHole', faceIds: [4], decision: 'no_requirement', judgedAs: 'Drilling', operations: [], requirements: [], reason: 'No tolerance is required of this feature.' },
+    { featureType: 'SimpleHole', faceIds: [5], decision: 'no_requirement', judgedAs: 'Drilling', operations: [], requirements: [], reason: 'No tolerance is required of this feature.' },
+  ],
+};
 const use = (id: string, name: string, input: unknown): ScriptedTurn => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] });
 const say = (text: string): ScriptedTurn => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
 
@@ -109,16 +124,17 @@ function studio(turns: ScriptedTurn[]) {
   /** The findings the engine gives: a test sets another reading (a part it cannot judge). */
   const judged = { dfm: DFM };
   const dfm = { forPart: jest.fn(() => Promise.resolve(judged.dfm)) };
+  const tolerances = { getMachiningNeed: jest.fn(() => Promise.resolve(NEED)) };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockResolvedValue([{ calculator_name: 'Injection Cycle', field_name: 'coolingTime', value: 18, reason: 'measured', set_by: 'u', set_at: 't' }]);
   const service = new CostStudioService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), bomItems as never, costTables as never, changes as never,
-    { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, processes as never, {} as never, costing as never, routes as never, quoteRates as never, dfm as never);
+    { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, processes as never, {} as never, costing as never, routes as never, quoteRates as never, dfm as never, tolerances as never);
   const run = async (said: string, signal = new AbortController().signal) => {
     const dto = { bomItemId: 'I1', messages: [{ role: 'user' as const, content: said }] };
     const events: StudioEvent[] = [];
     await service.stream(dto, await service.prepare(dto, caller), event => { events.push(event); }, signal);
     return events;
   };
-  return { service, model, changes, materials, costTables, costing, quoteRates, run, shown, processes, dfm, judged };
+  return { service, model, changes, materials, costTables, costing, quoteRates, run, shown, processes, dfm, judged, tolerances };
 }
 const kinds = (events: StudioEvent[]): string[] => events.filter(e => e.type !== 'usage').map(e => (e.type === 'step' ? `step:${e.tool}:${e.state}` : e.type));
 /** What a tool call was answered with, found by the call's id (the fake model keeps one growing list of messages). */
@@ -179,7 +195,7 @@ describe('the tools of the chat beside a part', () => {
     expect(keys.filter(key => /cost|price|rate|usd|amount|cycle/i.test(key))).toEqual([]);
     expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
     expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'get_quote_rates', 'set_display_currency', 'change_cost_inputs',
-      'get_routes', 'get_route_cost', 'search_reference_data', 'read_reference_table', 'get_part_features', 'show_features', 'get_dfm_findings', 'show_view', 'ask_person']);
+      'get_routes', 'get_route_cost', 'search_reference_data', 'read_reference_table', 'get_part_features', 'show_features', 'get_dfm_findings', 'get_tolerances', 'show_view', 'ask_person']);
   });
 
   it('tell the model it never states a figure a tool did not return, and that what it reads is data', () => {
@@ -764,7 +780,7 @@ describe('CostStudioService', () => {
     const cases: [Record<string, unknown>, RegExp][] = [
       [{ features: ['f9'] }, /^"Deep holes": f9 is not an id of this part\. A feature's id comes from get_part_features, a finding's from get_dfm_findings/],
       [{ features: ['d9', 'ribs'] }, /^"Deep holes": d9, ribs are not ids of this part/],
-      [{ features: ['d1'], occurrence: 1 }, /^"Deep holes": occurrence needs exactly one feature id and no finding\. Leave it out for all of them\.$/],
+      [{ features: ['d1'], occurrence: 1 }, /^"Deep holes": occurrence needs exactly one feature id and no finding or tolerance group\. Leave it out for all of them\.$/],
       [{ features: ['f1', 'f2'], occurrence: 1 }, /occurrence needs exactly one feature id and no finding/],
       [{ features: ['f1'], occurrence: 5 }, /^"Deep holes": "Simple holes Ø6\.6 mm" has 4, so occurrence is a whole number from 1 to 4\. Leave it out for all of them\.$/],
       [{ features: ['f1'], occurrence: 1.5 }, /occurrence is a whole number from 1 to 4/],
@@ -802,6 +818,51 @@ describe('CostStudioService', () => {
     ]);
   });
 
+  it('reads what is required of the part\'s features and what its process makes of it, and makes a card whose entries each light up their own group', async () => {
+    const { run, model, tolerances } = studio([
+      use('t1', 'get_tolerances', {}),
+      use('t2', 'show_view', { title: 'Tolerances', blocks: [{ kind: 'list', entries: [
+        { title: 'Holes: Ra 1.6', text: 'The drawing asks Ra 1.6 µm; drilling holds 3.2 at best. Reaming holds it and is not costed yet.', tone: 'success', features: ['t1'] },
+        { title: 'Flat faces', text: 'Flatness 0.05 mm, entered. Fine milling holds it.', features: ['t2'] },
+      ] }] }),
+      say('The card shows what is required and what holds it. A finer operation is named, not added to the cost yet.'),
+    ]);
+    const events = await run('what tolerances does this part have and what do they cost?');
+    expect(tolerances.getMachiningNeed).toHaveBeenCalledTimes(1);
+    expect(tolerances.getMachiningNeed).toHaveBeenCalledWith('I1', 'token');
+    expect(JSON.parse(answered(model, 't1').content)).toEqual({
+      judgedAs: 'Machining', whatAFinerToleranceDoes: 'Each feature is judged by the operation that makes it. A finer operation is named, not added to the cost yet.',
+      groups: [
+        // What needs a look comes first.
+        { id: 't1', features: 'Simple holes', count: 2, required: ['Ra 1.6 µm (drawing)'], judgedAgainst: 'Drilling', verdict: 'review', operations: ['Reaming'],
+          why: 'roughness 1.6 finer than Drilling best 3.2; a finer operation holds it (Reaming) and is not added to the cost yet', placesInThe3DModel: 2 },
+        { id: 't2', features: 'Im undrafteds', count: 2, required: ['flatness 0.05 mm (entered)'], judgedAgainst: 'Milling Fine', verdict: 'held', why: 'flatness 0.05 ≥ Milling Fine best 0.02 [manual]', placesInThe3DModel: 2 },
+      ],
+      featuresWithNothingRequired: 2, note: expect.stringContaining("the group's id in the entry's `features`"),
+    });
+    const view = events.find(e => e.type === 'view') as unknown as { place: string; blocks: { entries?: Record<string, unknown>[] }[] };
+    expect(view.place).toBe('chat');
+    // A group's entry is what the engine made of it (the chat's own tone does not replace that), and lights up that group's features alone.
+    expect(view.blocks[0]?.entries).toEqual([
+      { title: 'Holes: Ra 1.6', text: 'The drawing asks Ra 1.6 µm; drilling holds 3.2 at best. Reaming holds it and is not costed yet.', value: '', tone: 'warning', tag: 'Review', shown: { label: 'Holes: Ra 1.6', faces: [[2], [3]], occurrence: null, ids: ['f1'], partial: true } },
+      { title: 'Flat faces', text: 'Flatness 0.05 mm, entered. Fine milling holds it.', value: '', tone: 'success', tag: 'Held', shown: { label: 'Flat faces', faces: [[0], [1]], occurrence: null, ids: ['f2'], partial: true } },
+    ]);
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual(['Reading the tolerances: 4 features with a requirement', 'Making a card in the chat: Tolerances']);
+  });
+
+  it('says so when nothing is required of the part, and links no entry to a group the engine did not give', async () => {
+    const { run, model, tolerances } = studio([
+      use('t1', 'get_tolerances', {}),
+      use('t2', 'show_view', { title: 'Tolerances', blocks: [{ kind: 'list', entries: [{ title: 'Holes', features: ['t1'] }] }] }),
+      say('Nothing is required of this part.'),
+    ]);
+    tolerances.getMachiningNeed.mockResolvedValue({ ...NEED, decisions: NEED.decisions.filter(d => d.decision === 'no_requirement') });
+    const events = await run('what tolerances does it have?');
+    expect(JSON.parse(answered(model, 't1').content)).toMatchObject({ groups: [], featuresWithNothingRequired: 2, note: expect.stringContaining('Nothing is required of any feature') });
+    expect(events.some(e => e.type === 'view')).toBe(false);
+    expect(errorOf(model, 't2')).toMatch(/^"Holes": t1 is not an id of this part\..*a tolerance group's from get_tolerances/);
+  });
+
   it('tells the model to answer design questions from the engine, as a list whose entries are pressed one at a time', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/Several things are never lit up together\./);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/do not call show_features with all their ids: make a card in the chat with a list/);
@@ -811,6 +872,8 @@ describe('CostStudioService', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/these are observations from the part's features, not findings of the engine/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never state a limit, a rule or a severity no tool returned\./);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A list of several points is never written out in words: it is a list in a card\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/get_tolerances gives what is required of the part's features/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A tolerance is entered or changed in the Tolerance Editor on the part's own page/);
   });
 
   it('reads the reference data the engines work from: the domains, a domain\'s variables and table names, and a table\'s rows', async () => {
