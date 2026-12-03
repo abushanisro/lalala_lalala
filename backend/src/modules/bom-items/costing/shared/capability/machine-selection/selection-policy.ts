@@ -93,7 +93,7 @@ export function selectionPolicyOf(
 
 /** One step of the choice, as it is told: the rule applied and how many machines were left by it. */
 export interface SelectionStep {
-  rule: 'capable' | 'virtual' | 'preferred' | 'spindle' | 'cheapest';
+  rule: 'capable' | 'own' | 'virtual' | 'preferred' | 'spindle' | 'cheapest';
   /** Machines left after the step. */
   count: number;
   text: string;
@@ -102,6 +102,8 @@ export interface SelectionStep {
 interface Flagged {
   preferred: boolean | null;
   virtual: boolean | null;
+  /** One of the organization's own machines. Absent on a candidate built without it (a reference machine). */
+  own?: boolean;
   processGroup: string | null;
   /** The main spindle's power (kW) and top speed (rpm); null when not on file. Absent on a machine with no spindle. */
   spindlePowerKw?: number | null;
@@ -146,8 +148,10 @@ function spindleStep<T extends Flagged>(machines: readonly T[], policy: MachineS
 }
 
 /**
- * The machines the choice is made from: the capable ones, narrowed to the virtual and then the preferred machines as their family's
- * variables say, then by the family's spindle biases where the choice is among real machines. A step that would leave a family no machine
+ * The machines the choice is made from: the capable ones, narrowed first to the organization's own machines where it keeps a capable
+ * one (a plant is planned on the machines it has: a reference machine is only an answer where none of its own can make the part),
+ * then to the virtual and then the preferred machines as their family's variables say, then by the family's spindle biases where the
+ * choice is among real machines. A step that would leave a family no machine
  * is not taken (the model "first tries"). Each family narrows its own machines: a line that draws on two families (deburr: sheet metal's
  * deslag machines and machining's manual deburr) keeps the choice of each, so one family's rule never sets aside the machines of another.
  */
@@ -155,11 +159,17 @@ export function narrowByPolicy<T extends Flagged>(capable: readonly T[], policyO
   const families = new Map<string | null, T[]>();
   for (const c of capable) families.set(c.processGroup, [...(families.get(c.processGroup) ?? []), c]);
   const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
-  let virtualKept = 0, preferredKept = 0;
+  let ownKept = 0, virtualKept = 0, preferredKept = 0;
   const spindleTexts: string[] = [];
+  const afterOwn = new Map<string | null, T[]>();
   const afterVirtual = new Map<string | null, T[]>(), afterPreferred = new Map<string | null, T[]>(), afterSpindle = new Map<string | null, T[]>();
-  for (const [family, machines] of families) {
+  for (const [family, capableOfFamily] of families) {
     const policy = policyOf(family);
+    // The organization's own machines first: the reference machines of the family are set aside wherever one of its own fits the part.
+    const own = capableOfFamily.filter((c) => c.own === true);
+    if (own.length > 0 && own.length < capableOfFamily.length) ownKept += own.length;
+    const machines = own.length > 0 ? own : capableOfFamily;
+    afterOwn.set(family, machines);
     // The virtual machines first: chosen on size alone, so the spindle biases are not put to them.
     const virtual = policy.preferVirtualMachines ? machines.filter((c) => c.virtual === true) : [];
     const amongVirtual = virtual.length > 0;
@@ -177,6 +187,7 @@ export function narrowByPolicy<T extends Flagged>(capable: readonly T[], policyO
   }
   const count = (m: Map<string | null, T[]>) => [...m.values()].reduce((n, x) => n + x.length, 0);
   const steps: SelectionStep[] = [];
+  if (ownKept > 0) steps.push({ rule: 'own', count: count(afterOwn), text: `${many(ownKept, 'machine of your own', 'machines of your own')} the part fits come${ownKept === 1 ? 's' : ''} before the reference machines` });
   if (virtualKept > 0) steps.push({ rule: 'virtual', count: count(afterVirtual), text: `${many(virtualKept, 'virtual machine', 'virtual machines')} the part fits come${virtualKept === 1 ? 's' : ''} first (preferVirtualMachines)` });
   if (preferredKept > 0) steps.push({ rule: 'preferred', count: count(afterPreferred), text: `${many(preferredKept, 'preferred machine', 'preferred machines')} of them come${preferredKept === 1 ? 's' : ''} first (usePreferredMachines)` });
   if (spindleTexts.length > 0) steps.push({ rule: 'spindle', count: count(afterSpindle), text: spindleTexts.join('; ') });

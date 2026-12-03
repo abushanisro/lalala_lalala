@@ -420,26 +420,45 @@ function parseTonnageFromName(name: string | null | undefined): number | null {
 
 // ── Pool fetch ────────────────────────────────────────────────────────────────
 
+/**
+ * Every machine the caller may choose from at a location: the organization's own machines, then the shared reference machines.
+ *
+ * The two are read apart. The reference machines are the same for every caller and are cached by location. An organization's own
+ * machines are what row-level security shows this caller alone, so they are read on every call and never cached: a cache keyed by
+ * location would hand one organization's machines to the next caller, and hide a machine from its owner for as long as it lived.
+ */
 export async function fetchMachinePool(
   client: DbClient,
   location: string,
 ): Promise<MachineCandidate[]> {
+  const own = await readMachines(client, location, 'own');
   const cached = getCachedMachinePool(location);
-  if (cached) return cached;
+  if (cached) return [...own, ...cached];
+  const reference = await readMachines(client, location, 'reference');
+  if (reference === null) return own;
+  setCachedMachinePool(location, reference);
+  return [...own, ...reference];
+}
 
-  // Every machine at the location, read in pages: one request is capped at
-  // 1000 rows, which dropped every machine past the first 1000 (all USA
+/** The machines of one kind at a location as candidates; null when the read failed (a failed read is not cached as "no machines"). */
+async function readMachines(client: DbClient, location: string, kind: 'own'): Promise<MachineCandidate[]>;
+async function readMachines(client: DbClient, location: string, kind: 'reference'): Promise<MachineCandidate[] | null>;
+async function readMachines(client: DbClient, location: string, kind: 'own' | 'reference'): Promise<MachineCandidate[] | null> {
+  // Read in pages: one request is capped at 1000 rows, which dropped every machine past the first 1000 (all USA
   // injection presses) and left their processes with no machine to select.
   const query = (columns: string) =>
-    readAllRows<Record<string, unknown>>((from, to) =>
-      client.from('mhr_records').select(columns).eq('location', location).order('id').range(from, to) as unknown as PromiseLike<RowPage<Record<string, unknown>>>);
+    readAllRows<Record<string, unknown>>((from, to) => {
+      const rows = client.from('mhr_records').select(columns).eq('location', location);
+      const ofKind = kind === 'own' ? rows.not('organization_id', 'is', null) : rows.is('organization_id', null);
+      return ofKind.order('id').range(from, to) as unknown as PromiseLike<RowPage<Record<string, unknown>>>;
+    });
 
   let { data, error } = await query(`${BASE_COLUMNS}, ${CAPABILITY_COLUMNS}`);
   if (error && /column|schema cache/i.test(error.message)) {
     // Migration 324 not applied yet — base columns only; seed registry covers capability
     ({ data, error } = await query(BASE_COLUMNS));
   }
-  if (error || !data) return [];
+  if (error || !data) return kind === 'own' ? [] : null;
 
   const candidates: MachineCandidate[] = [];
   for (const raw of data as unknown as RawMachineRow[]) {
@@ -494,13 +513,13 @@ export async function fetchMachinePool(
       machinePowerKw: num(raw.machine_power_kw),
       preferred: flag(raw.is_preferred),
       virtual: flag(raw.is_virtual_machine),
+      own: kind === 'own',
       spindlePowerKw: num(raw.spindle_power_kw),
       directOverheadRate: num(raw.direct_overhead_rate),
       indirectOverheadRate: num(raw.indirect_overhead_rate),
     });
   }
 
-  setCachedMachinePool(location, candidates);
   return candidates;
 }
 
@@ -1146,6 +1165,7 @@ function makeNoMachineCandidate(cls: MachineClass): MachineCandidate {
     machinePowerKw: null,
     preferred: null,
     virtual: null,
+    own: false,
     spindlePowerKw: null,
     directOverheadRate: null,
     indirectOverheadRate: null,
@@ -1322,7 +1342,7 @@ export function selectMachine(input: SelectMachineInput): MachineSelectionResult
   // Every capable machine: the ones the choice was made from first, cheapest first; then the capable machines the narrowing set aside.
   const entry = (c: MachineCandidate, chosenFrom: boolean): MachineRankEntry => ({
     machineId: c.machineId, machineName: c.machineName, hourlyRate: c.hourlyRate,
-    preferred: c.preferred, virtual: c.virtual, inPool: chosenFrom, fit: r3(fitOf.get(c)!),
+    preferred: c.preferred, virtual: c.virtual, own: c.own, inPool: chosenFrom, fit: r3(fitOf.get(c)!),
     ...(perPart ? { costPerPart: costBasis(c) / 3600 } : {}),
   });
   const ranking: MachineRankEntry[] = [...ranked.map((c) => entry(c, true)), ...outside.map((c) => entry(c, false))];

@@ -199,7 +199,7 @@ describe('fetchMachinePool carries each machine\'s live-tool spindle', () => {
     row('c', 'Lathe with nothing on file', '2_axis_lathe', null),
   ];
   const client = {
-    from: () => ({ select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: rows, error: null }) }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ not: () => ({ order: () => ({ range: () => Promise.resolve({ data: [], error: null }) }) }), is: () => ({ order: () => ({ range: async () => ({ data: rows, error: null }) }) }) }) }) }),
   };
 
   it('reads 0 and 14.9 kW as they are, and null as not known', async () => {
@@ -212,7 +212,9 @@ describe('fetchMachinePool carries each machine\'s live-tool spindle', () => {
 
   it('does not make a lathe\'s limits "staged": its capability source is what it was without the column', async () => {
     const withColumn = await fetchMachinePool(client as never, `live-tooling-src-${Date.now()}`);
-    const without = { from: () => ({ select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: rows.map(({ live_tooling_power_kw: _, ...r }) => r), error: null }) }) }) }) }) };
+    const stripped = rows.map(({ live_tooling_power_kw: _, ...r }) => r);
+    const read = (data: unknown[]) => ({ order: () => ({ range: () => Promise.resolve({ data, error: null }) }) });
+    const without = { from: () => ({ select: () => ({ eq: () => ({ not: () => read([]), is: () => read(stripped) }) }) }) };
     const before = await fetchMachinePool(without as never, `live-tooling-src-before-${Date.now()}`);
     for (const c of withColumn) expect(c.capabilitySource).toBe(before.find((b) => b.machineName === c.machineName)!.capabilitySource);
   });

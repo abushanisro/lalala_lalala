@@ -43,6 +43,7 @@ function candidate(overrides: {
   processGroup?: string | null;
   preferred?: boolean | null;
   virtual?: boolean | null;
+  own?: boolean;
   spindlePowerKw?: number | null;
   maxSpindleRpm?: number | null;
 }): MachineCandidate {
@@ -84,6 +85,7 @@ function candidate(overrides: {
   indirectOverheadRate: null,
     preferred: overrides.preferred ?? null,
     virtual: overrides.virtual ?? null,
+    own: overrides.own ?? false,
     spindlePowerKw: overrides.spindlePowerKw ?? null,
   };
 }
@@ -405,6 +407,41 @@ describe('isCapable', () => {
     // 1400×2900 fits rotated (2900×1.1 ≤ 3000 fails… use smaller): 1200×2500 fits as 2500×1200
     const req = laserRequirement({ thicknessMm: 3, materialGrade: 'MS', bedLengthMm: 1200, bedWidthMm: 2500 });
     expect(isCapable(laser, req)).toBe(true);
+  });
+});
+
+// A plant is planned on the machines it has. Where one of the organization's own machines can make the part, the reference machines
+// of that family are set aside, whatever their price or flags; where none of its own can, the reference machines answer as before.
+describe('the organization\'s own machines come first', () => {
+  const requirement = { kind: 'generic' } as never;
+  const policyOf = (() => ({ preferVirtualMachines: true, usePreferredMachines: true, spindlePowerBias: null, spindleSpeedBias: null })) as never;
+  const choose = (pool: MachineCandidate[], machineClass: MachineCandidate['machineClass']) => selectMachine({ pool, location: 'India', machineClass, requirement, policyOf });
+
+  it('a capable own machine is chosen before a cheaper reference machine, and the reason says so', () => {
+    const own = candidate({ machineName: 'Our 5 axis', machineClass: '5_axis_mill', hourlyRate: 60, own: true, processGroup: 'Machining' });
+    const cheaper = candidate({ machineName: 'Reference 5 axis', machineClass: '5_axis_mill', hourlyRate: 20, virtual: true, preferred: true, processGroup: 'Machining' });
+    const result = choose([cheaper, own], '5_axis_mill');
+    expect(result.balanced.candidate.machineName).toBe('Our 5 axis');
+    expect(result.steps?.find((step) => step.rule === 'own')?.text).toBe('1 machine of your own the part fits comes before the reference machines');
+    expect(result.ranking?.find((r) => r.machineName === 'Our 5 axis')).toMatchObject({ own: true, inPool: true });
+    expect(result.ranking?.find((r) => r.machineName === 'Reference 5 axis')).toMatchObject({ own: false, inPool: false });
+    // the cheapest capable machine of all is still told, so the price of choosing one's own is visible
+    expect(result.cheapest.candidate.machineName).toBe('Reference 5 axis');
+  });
+
+  it('among several own machines the cheapest is taken', () => {
+    const a = candidate({ machineName: 'Our A', machineClass: '3_axis_mill', hourlyRate: 45, own: true, processGroup: 'Machining' });
+    const b = candidate({ machineName: 'Our B', machineClass: '3_axis_mill', hourlyRate: 30, own: true, processGroup: 'Machining' });
+    const reference = candidate({ machineName: 'Reference', machineClass: '3_axis_mill', hourlyRate: 10, processGroup: 'Machining' });
+    expect(choose([a, reference, b], '3_axis_mill').balanced.candidate.machineName).toBe('Our B');
+  });
+
+  it('with no own machine of the class, the reference machines are chosen from exactly as before', () => {
+    const virtual = candidate({ machineName: 'Virtual', machineClass: '3_axis_mill', hourlyRate: 40, virtual: true, processGroup: 'Machining' });
+    const real = candidate({ machineName: 'Real', machineClass: '3_axis_mill', hourlyRate: 10, processGroup: 'Machining' });
+    const result = choose([real, virtual], '3_axis_mill');
+    expect(result.balanced.candidate.machineName).toBe('Virtual');
+    expect(result.steps?.map((step) => step.rule)).not.toContain('own');
   });
 });
 

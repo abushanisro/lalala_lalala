@@ -27,6 +27,7 @@ import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { AuditService } from '../../common/audit/audit.service';
 import { requireBulkDeleteConfirmation } from '../../common/http/bulk-delete';
 import { OrgRole } from '../../common/authz/authz-policy';
+import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
 
 @ApiTags('MHR')
 @ApiBearerAuth()
@@ -150,10 +151,15 @@ export class MHRController {
   @Post()
   @ApiOperation({ summary: 'Create new MHR record' })
   @ApiResponse({ status: 201, description: 'MHR record created successfully', type: MHRResponseDto })
-  async create(@Body() createMHRDto: CreateMHRDto, @CurrentUser() user: User, @AccessToken() token: string): Promise<MHRResponseDto> {
+  async create(
+    @Body() createMHRDto: CreateMHRDto,
+    @CurrentUser() user: User,
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+  ): Promise<MHRResponseDto> {
     try {
       this.logger.log(`Creating MHR record '${createMHRDto.machineName}' for user ${user.id}`);
-      return await this.mhrService.create(createMHRDto, user.id, token);
+      return await this.mhrService.create(createMHRDto, user.id, token, organizationId);
     } catch (error) {
       this.logger.error(`Failed to create MHR record: ${error.message}`, error.stack);
       throw error;
@@ -210,9 +216,10 @@ export class MHRController {
     @UploadedFile() file: Express.Multer.File,
     @CurrentUser() user: User,
     @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
   ) {
     if (!file) throw new BadRequestException('No file uploaded');
     this.logger.log(`Importing MHR records from Excel for user ${user.id}`);
-    return this.mhrService.importFromExcel(file.buffer, user.id, token);
+    return this.mhrService.importFromExcel(file.buffer, user.id, token, organizationId);
   }
 }

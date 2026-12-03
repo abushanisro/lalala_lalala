@@ -83,11 +83,29 @@ describe('MHRService canonical MHR (Direct OH + Indirect OH)', () => {
       } as any,
       'user-1',
       'token',
+      'org-1',
     );
 
     const insertArg = chains[0].__insertArg;
     expect(insertArg.total_machine_hour_rate).toBeCloseTo(20.95, 2);
     expect(insertArg.manual_mhr_value).toBeCloseTo(20.95, 2);
+  });
+
+  // The row-level rule of mhr_records accepts an insert only when the row names one of the caller's organizations. A machine
+  // written with the user alone was refused by the database, so nobody could add a machine of their own.
+  it('create(): the new machine carries the caller\'s organization, and is priced at that organization\'s rates', async () => {
+    const { service: databaseService, chains } = makeDatabaseService({
+      onInsert: { data: { id: 'new-id', location: 'USA', currency: 'USD' }, error: null },
+    });
+    const exchange = makeExchangeRateService({ USD: 1 });
+    const service = new MHRService(databaseService, testLogger, exchange, makeLhrService());
+
+    const machine = { machineName: 'Our own 5 axis', location: 'USA', commodityCode: 'CNC', directOverheadRate: 30, indirectOverheadRate: 12, usdLhrTotal: 20, isManualEntry: true };
+    await service.create(machine as unknown as Parameters<MHRService['create']>[0], 'user-1', 'token', 'org-1');
+
+    const inserted = (chains[0] as { __insertArg: Record<string, unknown> }).__insertArg;
+    expect(inserted).toMatchObject({ user_id: 'user-1', organization_id: 'org-1' });
+    expect((exchange.getSnapshot as jest.Mock).mock.calls[0]).toEqual(['token', 'org-1']);
   });
 
   it('create(): FX-converts the USD Direct+Indirect sum into the record\'s local currency (India/INR)', async () => {
@@ -105,6 +123,7 @@ describe('MHRService canonical MHR (Direct OH + Indirect OH)', () => {
       } as any,
       'user-1',
       'token',
+      'org-1',
     );
 
     const insertArg = chains[0].__insertArg;
@@ -194,6 +213,7 @@ describe('MHRService labor rate resolution (LHR wiring completion)', () => {
       } as any,
       'user-1',
       'token',
+      'org-1',
     );
 
     expect(getEffectiveRate).toHaveBeenCalledWith('USA', 'Laser Cutting', 'token');
@@ -221,6 +241,7 @@ describe('MHRService labor rate resolution (LHR wiring completion)', () => {
       } as any,
       'user-1',
       'token',
+      'org-1',
     );
 
     expect(getEffectiveRate).toHaveBeenCalledWith('USA', 'Laser Cutting', 'token');
@@ -246,6 +267,7 @@ describe('MHRService labor rate resolution (LHR wiring completion)', () => {
       } as any,
       'user-1',
       'token',
+      'org-1',
     );
 
     const insertArg = chains[1].__insertArg;
@@ -270,6 +292,7 @@ describe('MHRService labor rate resolution (LHR wiring completion)', () => {
         } as any,
         'user-1',
         'token',
+        'org-1',
       ),
     ).rejects.toThrow(/No real value or industry benchmark data exists/);
   });
