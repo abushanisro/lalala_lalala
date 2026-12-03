@@ -101,6 +101,7 @@ import { PartSummaryTab } from '@/components/features/manufacturing-intelligence
 import { PictureViewer } from '@/components/features/manufacturing-intelligence/PictureViewer';
 import { DesignGuidanceTab as PartDesignGuidance } from '@/components/features/manufacturing-intelligence/DesignGuidanceTab';
 import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features/manufacturing-intelligence/ExWorksQuoteSection';
+import { InspectionPlanSection } from '@/components/features/manufacturing-intelligence/InspectionPlanSection';
 import { NearNetBlankSection } from '@/components/features/manufacturing-intelligence/NearNetBlankSection';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
 import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/plastic-superseded';
@@ -4962,7 +4963,14 @@ function CostGuidePanel({
         )}
 
         {tab === 'gdt' && (
-          <GcdToleranceTab itemId={item.id} fg={fg} {...(onSelectHighlight ? { onSelectHighlight } : {})} />
+          <>
+            <GcdToleranceTab itemId={item.id} fg={fg} {...(onSelectHighlight ? { onSelectHighlight } : {})} />
+            {/* Under the tolerances, how each is measured: the instrument for every tolerance of the part's features, chosen from the
+                instrument catalogue by the ten to one rule. Closed until asked for: it prices nothing. */}
+            <Section title="Inspection Plan (Gauges)" defaultOpen={false}>
+              <InspectionPlanSection itemId={item.id} onSelectHighlight={onSelectHighlight} />
+            </Section>
+          </>
         )}
 
         {tab === 'features' && (
