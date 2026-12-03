@@ -186,7 +186,9 @@ import { hasDfmRiskFactor } from '@/lib/dfm/hasRiskFactor';
 import { FACES_IN_NO_FEATURE_COLOR, facesInNoFeature, facesInNoFeatureHighlight } from '@/lib/features/faces-in-no-feature';
 import { featureOperations, operationsLabel } from '@/lib/features/feature-operations';
 import { isRightTabShown, rightTabsFor, type RightTabKey } from '@/lib/features/mi-right-tabs';
+import { stepSetups } from '@/lib/features/step-setups';
 import { completeRouteSelectability } from '@/lib/routing/complete-route-selectability';
+import { fmtSetups } from '@/lib/routing/route-format';
 import { splitNote } from '@/lib/text/concise-note';
 import type { FeatureGraph, FeatureGraphSummary, CostDriver, DFMWarning, HoleGroup, FeatureNodeV2, DFMScoresResponse } from '@/lib/types/manufacturing';
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -837,6 +839,10 @@ function CostSummaryTab({
       {appliedRoute && (
         <div className="pt-3 pb-1 text-xs text-muted-foreground">
           Route: <span className="font-semibold text-foreground">{appliedRoute.routeLabel}</span>
+          {/* How many times the part is held on the route's machines, as the route list writes it. */}
+          {fmtSetups(appliedRoute.setupCount, appliedRoute.setupsByMachine) && (
+            <span data-testid="route-setups"> · {fmtSetups(appliedRoute.setupCount, appliedRoute.setupsByMachine)}</span>
+          )}
           {routeMachineDrift(appliedRoute.processLines, (existingProcRecords?.records ?? []).filter((r) => r.isActive)).map((d) => (
             <div key={`${d.process}-${d.applied}-${d.now}`} className="mt-0.5 text-amber-600 dark:text-amber-500">
               {d.process} is costed on {d.applied}, as applied. This route now picks {d.now} (its inputs changed since); Apply again to cost it there.
@@ -1153,6 +1159,8 @@ function CostSummaryTab({
         // unconditionally can only ever match what's already displayed.
         const procCost     = (setupPerPart + cyclePerPart + otherPerPart) * (1 + scrap / 100) * fromUsd;
         const cycleMin     = cycleSec ? formatCycleMin(cycleSec / 60) : null;
+        // How many times the part is held for this line, as its engine line states it (step-setups.ts): the applied route's machines.
+        const held         = stepSetups(matchedEngineLine, appliedRoute?.setupsByMachine ?? cost?.setupsByMachine);
         const isExpanded   = expandedProcs.has(`stored:${proc.id}`);
         return (
           <div key={proc.id} className="group/storedrow">
@@ -1178,6 +1186,7 @@ function CostSummaryTab({
                   <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap pl-[26px]">
                     <span className="truncate">{liveMachineName ?? machineDisplayLabel(proc)}</span>
                     {cycleMin && <span>· {cycleMin}</span>}
+                    {held && <span data-testid="line-setups" title={held.why}>· {held.text}</span>}
                     {calculatorChanged && (
                       <span
                         className="rounded bg-amber-500/10 px-1.5 py-px text-[10px] font-medium text-amber-700 dark:text-amber-300"
@@ -2636,6 +2645,12 @@ function TreeRow({
               node.kind === 'group' ? 'font-medium' :
               node.kind === 'operation' ? 'text-foreground' : 'text-foreground/75'
             }`}>{node.label}</span>
+            {/* How many times the part is held for the step, as the cost engine states it (step-setups.ts); its reason on hover. */}
+            {node.setups && (
+              <span data-testid="step-setups" title={node.setupsWhy} className="shrink-0 rounded bg-muted px-1 text-[10px] leading-4 text-muted-foreground">
+                {node.setups}
+              </span>
+            )}
           </div>
         </td>
         <td className="px-2 py-1 text-muted-foreground text-[11px] truncate max-w-0 w-28">
@@ -8637,7 +8652,14 @@ export default function ManufacturingIntelligencePage() {
     if (!costForHeatmap || !persistedAppliedRouteIdForTree) return costForHeatmap;
     // An applied route the part can no longer take has no lines: the tree shows the current quote then (appliedRouteForTree).
     const appliedRoute = appliedRouteForTree(comparisonForTree?.routes, persistedAppliedRouteIdForTree);
-    return appliedRoute ? { ...costForHeatmap, processLines: appliedRoute.processLines } : costForHeatmap;
+    // The applied route's lines, and with them its own setups: the quote's are those of the route the engine would pick.
+    return appliedRoute
+      ? {
+        ...costForHeatmap, processLines: appliedRoute.processLines,
+        ...(appliedRoute.setupCount !== undefined ? { setupCount: appliedRoute.setupCount } : {}),
+        ...(appliedRoute.setupsByMachine ? { setupsByMachine: appliedRoute.setupsByMachine } : {}),
+      }
+      : costForHeatmap;
   }, [costForHeatmap, comparisonForTree, persistedAppliedRouteIdForTree]);
   // The substitution above only fixes MACHINE/rate lookups. The tree's actual
   // STEP NAMES (baseRecs inside buildProcessTree) come from fg.processRecommendations
