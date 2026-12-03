@@ -43,7 +43,7 @@ export interface ResolvedRequirement {
   source: 'manual' | 'policy_uniform' | 'cad_model' | 'cad_model_replaced' | 'auto_detected';
   note?: string;
   /** The annotation an auto-detected requirement was read from. */
-  origin?: { recordId: string; annotationRef: string; basis: 'native_pmi' | 'engineer_approved'; stated: string };
+  origin?: { recordId: string; annotationRef: string; basis: 'native_pmi' | 'engineer_approved' | 'drawing_note'; stated: string };
 }
 
 /** One tolerance the part's files state and how it reads (backend costing/shared/tolerance/auto-detect.ts). */
@@ -55,7 +55,8 @@ export interface DetectedTolerance {
   category: GtolCategory | null;
   value: number | null;
   stated: string;
-  basis: 'native_pmi' | 'engineer_approved' | null;
+  /** `drawing_note`: the drawing states it of every machined surface (its surface finish note). */
+  basis: 'native_pmi' | 'engineer_approved' | 'drawing_note' | null;
   featureKeys: string[];
   labels: string[];
   association: string;

@@ -96,12 +96,29 @@ export class FeatureToleranceService {
       callouts,
       drawingCallouts: drawingGdtCallouts(item.drawing_intelligence),
       generalTolerances: (item.drawing_intelligence as { general_tolerances?: string | null } | null)?.general_tolerances ?? null,
+      drawingSurfaceFinish: this.surfaceFinishOf(item, instances),
     });
     return {
       ...resolveFeatureRequirements({ instances, manual, policy, callouts, detection }),
       policy,
       policyErrors: parsed.errors,
     };
+  }
+
+  /** The drawing's surface finish note, when it states one: whether the part is machined all over, and which of its holes are threaded (made by Tapping). */
+  private surfaceFinishOf(
+    item: { drawing_intelligence: unknown; feature_graph: { classification?: { family?: string } } | null; family_classification: string | null },
+    instances: readonly FeatureInstance[],
+  ): { raUm: number; machinedPart: boolean; threaded: Set<string> } | null {
+    const raUm = Number((item.drawing_intelligence as { surface_finish_ra?: unknown } | null)?.surface_finish_ra);
+    if (!(raUm > 0)) return null;
+    const family = item.feature_graph?.classification?.family ?? item.family_classification ?? '';
+    const machinedPart = isMachiningFamily(family);
+    const routeFamily = machinedPart ? machiningRouteFamilyOf(family) : null;
+    const threaded = new Set(instances.flatMap((i) => (
+      i.key && routeFamily && resolveCanonicalOperation(i.featureType, i.variant, routeFamily)?.split(' // ')[0] === 'Tapping' ? [i.key] : []
+    )));
+    return { raUm, machinedPart, threaded };
   }
 
   /** Set (number) or clear back to Auto (null) categories of one feature instance. */

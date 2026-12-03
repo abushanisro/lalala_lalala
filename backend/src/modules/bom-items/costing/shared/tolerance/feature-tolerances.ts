@@ -9,17 +9,17 @@
 //   policy       scenario_overrides.tolerancePolicy, for every category with no
 //                manual value ("Auto"):
 //                  assume_achieved  no requirement: whatever the feature
-//                                   operation achieves is sufficient (default)
+//                                   operation achieves is sufficient
 //                  uniform          the same values for every feature
 //                  cad              tolerances carried in the STEP model (PMI),
 //                                   applied to the instance whose faces they
 //                                   name; values finer than replaceBelow.threshold
 //                                   are replaced by replaceBelow.with
-//                  auto_detect      the model's tolerances that auto-detect.ts reads
-//                                   as a requirement on one feature (native or
-//                                   engineer-approved PMI, a validated
-//                                   interpretation, no conflict); the rest is
-//                                   listed for review and applies nothing
+//                  auto_detect      the tolerances of the part's files that auto-detect.ts
+//                                   reads as a requirement (native or engineer-approved
+//                                   PMI on one feature, the drawing's surface finish on a
+//                                   machined part); the rest is listed for review and
+//                                   applies nothing (default)
 //
 // Every requirement carries its source; nothing is inferred from geometry.
 
@@ -144,7 +144,8 @@ export type TolerancePolicy =
   | { mode: 'auto_detect' };
 
 /** No policy stored = the first option of the policy dialog. */
-const DEFAULT_TOLERANCE_POLICY: TolerancePolicy = { mode: 'assume_achieved' };
+/** With no policy set, what the part's files state applies by itself (user decision 2026-12-03); with nothing stated it requires nothing, as assume_achieved does. */
+const DEFAULT_TOLERANCE_POLICY: TolerancePolicy = { mode: 'auto_detect' };
 
 const isCategory = (c: string): c is GtolCategory => (GTOL_CATEGORIES as readonly string[]).includes(c);
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -210,7 +211,7 @@ export interface ResolvedRequirement extends Requirement {
   source: RequirementSource;
   note?: string;
   /** The annotation an auto-detected requirement was read from, and why it may drive a decision. */
-  origin?: { recordId: string; annotationRef: string; basis: 'native_pmi' | 'engineer_approved'; stated: string };
+  origin?: { recordId: string; annotationRef: string; basis: 'native_pmi' | 'engineer_approved' | 'drawing_note'; stated: string };
 }
 
 export interface ManualTolerance { featureKey: string; category: GtolCategory; value: number }

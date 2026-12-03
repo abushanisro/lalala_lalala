@@ -61,9 +61,11 @@ function run(input: { records: any[]; family: string; primaryProcess?: string; p
   const graph = featureGraph(input.records);
   const instances = featureInstances(graph.feature_graph_v2);
   const callouts = resolveGdtCallouts(graph, input.drawing ?? null);
+  const finishRa = Number((input.drawing as any)?.surface_finish_ra);
   const detection = detectTolerances({
     instances, records: resolvePmiRecords(graph, input.reviews ?? []), callouts, drawingCallouts: drawingGdtCallouts(input.drawing ?? null),
     generalTolerances: (input.drawing as any)?.general_tolerances ?? null,
+    drawingSurfaceFinish: finishRa > 0 ? { raUm: finishRa, machinedPart: toleranceProfileOf(input.family).capability === 'feature_operation' } : null,
   });
   const resolved = resolveFeatureRequirements({ instances, manual: [], policy: input.policy ?? AUTO, callouts, detection });
   const profile = toleranceProfileOf(input.family);
@@ -161,12 +163,18 @@ describe('auto_detect: cases that must not add a machining cost', () => {
     nothingCosted(r);
   });
 
-  it('6. under the default policy the same PMI is detected and applies nothing', () => {
-    const r = sand([diameter('Diameter1@Hole1', 8, 0.01, [1])], { policy: parseTolerancePolicy(null).policy! });
-    expect(parseTolerancePolicy(null).policy).toEqual({ mode: 'assume_achieved' });
+  it('6. under the assume_achieved policy the same PMI is detected and applies nothing', () => {
+    const r = sand([diameter('Diameter1@Hole1', 8, 0.01, [1])], { policy: { mode: 'assume_achieved' } });
     expect(detected(r, 'Diameter1@Hole1').status).toBe('interpretable');
     expect(r.resolved.instances.every((i) => i.requirements.length === 0)).toBe(true);
     nothingCosted(r);
+  });
+
+  it('6b. with no policy set the detected tolerances apply by themselves, and a part whose files state none requires nothing', () => {
+    expect(parseTolerancePolicy(null).policy).toEqual(AUTO);
+    const none = sand([], { policy: parseTolerancePolicy(null).policy! });
+    expect(none.resolved.instances.every((i) => i.requirements.length === 0)).toBe(true);
+    nothingCosted(none);
   });
 
   it('7. the cad policy reads what it read before: face-linked callouts only, records ignored', () => {
@@ -326,5 +334,63 @@ describe('a real STEP file with PMI (RMP-00015)', () => {
     expect(by('Width2@Width1(15)').reviewCode).toBe('decoded_unapproved');
     expect(detection.detected.filter((d) => d.characteristic === 'radius').every((d) => d.reviewCode === 'unsupported_characteristic')).toBe(true);
     expect(detection.detected.every((d) => d.status === 'interpretable' || d.reason.length > 0)).toBe(true);
+  });
+});
+
+describe("the drawing's surface finish note", () => {
+  const finish = (r: ReturnType<typeof run>) => r.detection.detected.find((d) => d.recordId === 'drawing:finish')!;
+
+  it('is a requirement on every surface of a machined part, by itself, and says where it was read', () => {
+    const r = run({ records: [], family: 'milled', drawing: { surface_finish_ra: 1.6 }, policy: parseTolerancePolicy(null).policy! });
+    expect(finish(r)).toMatchObject({
+      origin: 'drawing', characteristic: 'roughness', category: 'roughness', value: 1.6, stated: 'Ra 1.6 µm', basis: 'drawing_note', status: 'interpretable',
+      labels: ['SimpleHole:1', 'SimpleHole:2', 'PlanarFace:1', 'Slot:1'], reason: "Ra 1.6 µm on every machined surface: the part's 4 surface features.",
+    });
+    for (const { requirements } of r.resolved.instances) {
+      expect(requirements).toEqual([{ category: 'roughness', value: 1.6, source: 'auto_detected', origin: { recordId: 'drawing:finish', annotationRef: 'surface finish note', basis: 'drawing_note', stated: 'Ra 1.6 µm' } }]);
+    }
+    // Each feature is then judged by the operation that makes it: nothing is decided here.
+    expect(r.decisions).toHaveLength(4);
+    expect(r.decisions.every((d) => d.requirements.length === 1)).toBe(true);
+  });
+
+  it('gives way to a value entered on the feature, category by category', () => {
+    const graph = featureGraph([]);
+    const instances = featureInstances(graph.feature_graph_v2);
+    const detection = detectTolerances({ instances, records: [], callouts: [], drawingCallouts: [], drawingSurfaceFinish: { raUm: 1.6, machinedPart: true } });
+    const face = instances.find((i) => i.label === 'PlanarFace:1')!;
+    const resolved = resolveFeatureRequirements({ instances, manual: [{ featureKey: face.key!, category: 'roughness', value: 0.8 }], policy: AUTO, callouts: [], detection });
+    expect(resolved.instances.find((i) => i.instance.label === 'PlanarFace:1')!.requirements).toEqual([{ category: 'roughness', value: 0.8, source: 'manual' }]);
+    expect(resolved.instances.find((i) => i.instance.label === 'Slot:1')!.requirements[0]).toMatchObject({ value: 1.6, source: 'auto_detected' });
+  });
+
+  it('is not stated of an edge: an edge is no surface', () => {
+    const instances = featureInstances({ features: [
+      { id: 'face', feature_type: 'PlanarFace', occurrences: [{ face_ids: [0], source_face_stable_ids: ['p'] }] },
+      { id: 'edge', feature_type: 'Edge', occurrences: [{ face_ids: [1], source_face_stable_ids: ['e'] }] },
+    ] });
+    const detection = detectTolerances({ instances, records: [], callouts: [], drawingCallouts: [], drawingSurfaceFinish: { raUm: 3.2, machinedPart: true } });
+    expect(detection.detected[0]).toMatchObject({ labels: ['PlanarFace:1'], reason: "Ra 3.2 µm on every machined surface: the part's 1 surface feature." });
+  });
+
+  it('is not stated of a threaded hole: a thread is cut to its form, not to a surface finish', () => {
+    const instances = featureInstances(featureGraph([]).feature_graph_v2);
+    const tapped = instances.find((i) => i.label === 'SimpleHole:2')!;
+    const detection = detectTolerances({ instances, records: [], callouts: [], drawingCallouts: [], drawingSurfaceFinish: { raUm: 1.6, machinedPart: true, threaded: new Set([tapped.key!]) } });
+    expect(detection.detected[0]?.labels).toEqual(['SimpleHole:1', 'PlanarFace:1', 'Slot:1']);
+  });
+
+  it('is listed for review on a part of another process: the note is about the surfaces machined after it, and adds no cost', () => {
+    const r = run({ records: [], family: 'sand_cast', primaryProcess: 'Sand Casting', drawing: { surface_finish_ra: 1.6 } });
+    expect(finish(r)).toMatchObject({ status: 'review', reviewCode: 'drawing_only', basis: null, featureKeys: [] });
+    expect(finish(r).reason).toMatch(/enter it on the features that are machined/);
+    expect(r.resolved.instances.every((i) => i.requirements.length === 0)).toBe(true);
+    expect(total(r)).toBe(0);
+  });
+
+  it('is nothing where the drawing states none', () => {
+    for (const drawing of [null, {}, { surface_finish_ra: 0 }, { surface_finish_ra: 'fine' }]) {
+      expect(run({ records: [], family: 'milled', drawing }).detection.detected).toEqual([]);
+    }
   });
 });
