@@ -4,8 +4,8 @@
 // refused as not fully costed. The lathe has charged its setup this way since each turned diameter is turned on its own.
 //
 // The fixture has no feature graph, so the mill's time is one Bulk Milling of the stock less the part (the stored calculator):
-//   Cycle Time = (V * 0.9 / R + V * 0.1 / (R * 0.4)) * 60, where R = MRR * 0.2 is the rate reached on average (1206); aluminium at
-//   60,000 mm^3/min, so R = 12,000 mm^3/min.
+//   Cycle Time = (V * 0.9 / R + V * 0.1 / (R * 0.4)) * 60, where R = MRR * 0.25 is the rate reached on average (1208); aluminium at
+//   60,000 mm^3/min, so R = 15,000 mm^3/min.
 // The mill: 900 per hour, a 30 min setup over a batch of 100 = 0.3 min per part = 4.50.
 import {
   computeMillingCostSummary,
@@ -73,12 +73,12 @@ describe('the mill has milling to do: its milling line carries the setup, as it 
   const milling = lineOf(result.processLines, '3 Axis Mill')!;
 
   it('the line is the bulk milling at the mill\'s rate plus the setup, and the route total is unchanged', () => {
-    // Roughing Share 0.9 (1158) at the average rate of 12,000 mm^3/min (1206): 12,000 * 0.9 / 12,000 = 0.9 min; 12,000 * 0.1 / 4,800 =
-    // 0.25 min; 1.15 min = 69 s; at 900 per hour = 17.25.
-    expect(milling.cycleTimeMin * 60).toBeCloseTo(69, 4);
+    // Roughing Share 0.9 (1158) at the average rate of 15,000 mm^3/min (1208): 12,000 * 0.9 / 15,000 = 0.72 min; 12,000 * 0.1 / 6,000 =
+    // 0.2 min; 0.92 min = 55.2 s; at 900 per hour = 13.80.
+    expect(milling.cycleTimeMin * 60).toBeCloseTo(55.2, 4);
     expect(milling).toMatchObject({ setupCost: SETUP_COST, setupTimeMin: 30, setupTimeSource: 'machine' });
-    expect(milling.runCost).toBeCloseTo(17.25, 10);
-    expect(milling.totalCost).toBeCloseTo(21.75, 10);
+    expect(milling.runCost).toBeCloseTo(13.8, 10);
+    expect(milling.totalCost).toBeCloseTo(18.3, 10);
     expect(setupCarriers(result.processLines)).toEqual(['3 Axis Mill']);
     // Part Setup: load 10 s + unload 10 s + one setup's clamp 2 s, unclamp 2 s and blow-down 10 s = 34 s at 900 per hour = 8.50, with no
     // setup of its own (closeTo: not rounded to cents).
@@ -86,8 +86,8 @@ describe('the mill has milling to do: its milling line carries the setup, as it 
     expect(partSetup).toMatchObject({ setupCost: 0, setupTimeMin: 0, setupTimeSource: 'none' });
     expect(partSetup?.runCost).toBeCloseTo(8.5, 10);
     expect(partSetup?.totalCost).toBeCloseTo(8.5, 10);
-    // The mill's share of the route: 21.75 + 8.50.
-    expect(onTheMill(result.processLines).reduce((s, l) => s + l.totalCost, 0)).toBeCloseTo(30.25, 10);
+    // The mill's share of the route: 18.30 + 8.50.
+    expect(onTheMill(result.processLines).reduce((s, l) => s + l.totalCost, 0)).toBeCloseTo(26.8, 10);
     expect(result.warnings.some((w) => w.includes('setup not charged'))).toBe(false);
   });
 });
