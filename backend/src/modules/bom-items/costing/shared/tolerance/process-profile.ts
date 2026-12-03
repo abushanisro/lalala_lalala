@@ -4,8 +4,8 @@
 // A profile states, for the part families one process covers:
 //   capability   where "what the process holds" comes from: its own row of tblGtolProcessCapabilities (a casting), the operation that makes each feature (machining),
 //                or nothing validated yet;
-//   operation    what is selected when a requirement is finer than that: machining after the primary process, a finer operation named, or nothing;
-//   cost         whether the selected operation is priced (secondary-machining-cost.ts), only reported, or not selected at all.
+//   operation    what is selected when a requirement is finer than that: machining after the primary process, a finer operation on a machined part, or nothing;
+//   cost         whether the selected operation is priced (secondary-machining-cost.ts), or none is selected at all.
 // A process with no validated capability or no validated operation selection never produces a cost: its toleranced features come back needs_review, with what is
 // missing. The same feature with the same tolerance therefore reads differently on a sand casting, a machined part and a moulded part, by design.
 //
@@ -20,8 +20,8 @@ export interface ToleranceProcessProfile {
   /** The process as the part page names it. */
   process: string;
   capability: 'primary_process' | 'feature_operation' | 'not_validated';
-  operation: 'machining_after_primary' | 'finer_operation_named' | 'none';
-  cost: 'priced' | 'reported' | 'none';
+  operation: 'machining_after_primary' | 'finer_operation' | 'none';
+  cost: 'priced' | 'none';
   /** One sentence for the engineer: what is assessed and what is not. */
   note: string;
 }
@@ -54,8 +54,8 @@ const PROFILES: Readonly<Record<string, ToleranceProcessProfile>> = {
 };
 
 const MACHINING: ToleranceProcessProfile = {
-  process: 'Machining', capability: 'feature_operation', operation: 'finer_operation_named', cost: 'reported',
-  note: 'Each feature is judged by the operation that makes it. A tolerance finer than that names the finer operation; that operation is not added to the machining cost yet.',
+  process: 'Machining', capability: 'feature_operation', operation: 'finer_operation', cost: 'priced',
+  note: 'Each feature is judged by the operation that makes it. A tolerance finer than that selects the cheapest finer operation that holds it (reaming, grinding), and its cost is added to the part.',
 };
 
 /** The profile of the process a part family is costed as. Any family with none gets a profile that assesses nothing and says so. */
@@ -79,7 +79,7 @@ export interface ToleranceDecision {
   decision: ToleranceDecisionKind;
   /** The process the feature was judged against; null when none was. */
   judgedAs: string | null;
-  /** The operations selected (add_operation) or named (needs_review on a machined part), in order. */
+  /** The operations that hold the requirements (add_operation), in order: the cheapest that can be priced is the one costed. */
   operations: string[];
   requirements: ResolvedRequirement[];
   reason: string;
@@ -121,8 +121,6 @@ export function evaluateToleranceDecisions(input: {
     }
     if (f.verdict === 'undecided') return { ...common, decision: 'needs_review', operations: [], reason: why };
     if (operations.length === 0) return { ...common, decision: 'needs_review', operations, reason: why };
-    return profile.cost === 'priced'
-      ? { ...common, decision: 'add_operation', operations, reason: why }
-      : { ...common, decision: 'needs_review', operations, reason: `${why}; a finer operation holds it (${operations.join(', ')}) and is not added to the cost yet` };
+    return { ...common, decision: profile.cost === 'priced' ? 'add_operation' : 'needs_review', operations, reason: why };
   });
 }

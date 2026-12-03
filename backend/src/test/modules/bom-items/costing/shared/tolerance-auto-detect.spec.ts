@@ -279,7 +279,7 @@ describe('the same feature and tolerance, process by process', () => {
   const records = [diameter('Diameter1@Hole1', 8, 0.01, [1])];
   const of = (family: string, primaryProcess?: string) => run({ records, family, primaryProcess });
 
-  it('14. castings and forgings price the operation; machining names it; sheet metal and moulding review it', () => {
+  it('14. castings, forgings and machining price the operation; sheet metal and moulding review it', () => {
     const sand = of('sand_cast', 'Sand Casting');
     const hpdc = of('die_cast', 'High Pressure Die Casting');
     const forged = of('forged', 'Forging');
@@ -292,11 +292,12 @@ describe('the same feature and tolerance, process by process', () => {
     expect(decision(hpdc, 'SimpleHole:1').judgedAs).toBe('High Pressure Die Casting');
     expect(decision(forged, 'SimpleHole:1').judgedAs).toBe('Forging');
 
-    // 16. A machined part: the finer operation is named, nothing is priced.
-    expect(decision(milled, 'SimpleHole:1')).toMatchObject({ decision: 'needs_review', judgedAs: 'Drilling' });
+    // 16. A machined part: the hole is judged by the drilling that makes it, and the finer operation that holds it is selected and priced.
+    expect(decision(milled, 'SimpleHole:1')).toMatchObject({ decision: 'add_operation', judgedAs: 'Drilling' });
     expect(decision(milled, 'SimpleHole:1').operations).toContain('Reaming');
-    expect(decision(milled, 'SimpleHole:1').reason).toMatch(/not added to the cost yet/);
-    expect(price(milled).lines).toEqual([]);
+    expect(milled.profile).toMatchObject({ process: 'Machining', operation: 'finer_operation', cost: 'priced' });
+    expect(price(milled).lines.map((l) => l.process)).toEqual(['Reaming']);
+    expect(total(milled)).toBeGreaterThan(0);
 
     for (const family of ['sheet_metal', 'plastic_molded']) {
       const r = of(family);

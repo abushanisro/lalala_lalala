@@ -331,7 +331,7 @@ function EditTolerancesDialog({ itemId, instance, current, policy, assumed, cost
   policy: TolerancePolicy;
   /** What a category left on Auto amounts to: the process that makes the feature and what it holds (machining-need). Null when not assessed. */
   assumed: FeatureMachiningNeed['assumed'] | null;
-  /** How the part's process treats a finer tolerance: an operation that is priced, one that is only named, or nothing yet. */
+  /** How the part's process treats a finer tolerance: an operation that is priced, or nothing yet. */
   costing: MachiningNeedView['profile']['cost'];
   onClose: () => void;
 }) {

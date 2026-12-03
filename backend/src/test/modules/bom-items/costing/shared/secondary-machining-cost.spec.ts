@@ -130,6 +130,44 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
     expect(handled.lines.find((l) => l.machineName === 'Grinder B')!.featureBreakdown!.map((r) => r.name)).not.toContain('Reorient 2 × 10 s');
   });
 
+  // A machined part's own machine (alreadySetUp): the part is set up on it already, so a finer operation it runs adds its time only.
+  it('a line on a machine the part is already set up on charges no setup and no handling again; another machine charges its own', () => {
+    const hosted = priceSecondaryMachining({
+      need, instances: inst, calculators, lookupContext, machineFor, batchSize: 100, costContext,
+      handling: { '3_axis_mill': { sec: 20, name: 'Reorient 2 × 10 s' } }, alreadySetUp: ['3_axis_mill'],
+    });
+    const plain = result.lines.find((l) => l.machineName === 'Mill A')!;
+    const line = hosted.lines.find((l) => l.machineName === 'Mill A')!;
+    expect(plain.setupCost).toBeGreaterThan(0);
+    expect(line).toMatchObject({ setupCost: 0, setupTimeMin: 0, runCost: plain.runCost, totalCost: plain.runCost, cycleTimeMin: plain.cycleTimeMin });
+    expect(line.featureBreakdown!.map((r) => r.name)).toEqual(['SimpleHole:1']);
+    expect(hosted.lines.find((l) => l.machineName === 'Grinder B')).toEqual(result.lines.find((l) => l.machineName === 'Grinder B'));
+  });
+
+  it('on a machined part an operation its own machine runs is chosen before a cheaper-running one on another machine', () => {
+    // Gun drilling the hole runs for less than reaming it (a far cheaper machine here), on a machine the part would have to be moved to and set up on.
+    const numeric = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v !== '' && Number.isFinite(Number(v)) ? Number(v) : v]));
+    const gunDrill = machine('gun_drill', 'Gun Drill C', 1);
+    const both = (alreadySetUp?: string[]) => priceSecondaryMachining({
+      need, instances: inst, calculators, lookupContext: { ...lookupContext, gunDrillTable: readMachiningMemoryCsv('lookup/tblGunDrilling.csv').map(numeric) },
+      machineFor: (calc) => (calc === 'Gun Drilling' ? gunDrill : machineFor(calc)), batchSize: 100, costContext, ...(alreadySetUp ? { alreadySetUp } : {}),
+    }).features.find((f) => f.label === 'SimpleHole:1')!;
+    const cheaper = both().priced.find((p) => p.operation === 'Gun Drilling')!, reaming = both().priced.find((p) => p.operation === 'Reaming')!;
+    expect(cheaper.runCost).toBeLessThan(reaming.runCost);
+    // After a casting every machine is a new setup: the cheapest run is chosen, as before.
+    expect(both().chosen.map((c) => c.operation)).toEqual(['Gun Drilling']);
+    expect(both(['3_axis_mill']).chosen.map((c) => c.operation)).toEqual(['Reaming']);
+    // Set up on neither: no preference.
+    expect(both(['5_axis_mill']).chosen.map((c) => c.operation)).toEqual(['Gun Drilling']);
+  });
+
+  it('a feature no operation can be priced for is a warning that says what it needs, in the caller\'s words', () => {
+    const unpriced = (needs?: string) => priceSecondaryMachining({ need, instances: inst, calculators, lookupContext, machineFor: () => undefined, batchSize: 100, costContext, ...(needs ? { needs } : {}) });
+    expect(unpriced().warnings.join(' ')).toMatch(/SimpleHole:1 needs machining but no operation could be priced/);
+    expect(unpriced('a finer operation').warnings.join(' ')).toMatch(/SimpleHole:1 needs a finer operation but no operation could be priced/);
+    expect(unpriced().lines).toEqual([]);
+  });
+
   it('the as-cast hole is not machined', () => {
     expect(result.features.map((f) => f.label)).not.toContain('SimpleHole:2');
   });

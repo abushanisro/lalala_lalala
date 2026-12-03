@@ -2,7 +2,9 @@
 // for every feature machining-need.ts marks needs_machining, time each capable
 // candidate operation with its database calculator (runMachiningCalculator,
 // the same calculators the machining engine runs) and keep the cheapest per
-// feature on its real HR Rates machine. Pure.
+// feature on its real HR Rates machine. On a machined part (alreadySetUp) an
+// operation the part's own machine runs comes before any on another machine:
+// it needs no second setup and no move of the part. Pure.
 //
 // Calculator for a candidate: the one named after the catalog operation, else
 // the one named after its capability process (Finish Traverse Grinding ->
@@ -161,6 +163,13 @@ export function priceSecondaryMachining(input: {
   };
   /** Per machine class: part handling added once to its first line (reorienting the part between setups). */
   handling?: Record<string, { sec: number; name: string }>;
+  /**
+   * Machine classes the part is already set up on (a machined part's own machine): a line on one charges no setup and no handling again, and an operation
+   * on one is chosen before a cheaper-running one on another machine.
+   */
+  alreadySetUp?: readonly string[];
+  /** What a feature that could not be priced is said to need, in its warning. Default: machining (after a casting or a forging). */
+  needs?: string;
 }): SecondaryMachiningResult {
   const byKey = new Map(input.instances.filter((i) => i.key).map((i) => [i.key!, i]));
   const byLabel = new Map(input.instances.map((i) => [i.label, i]));
@@ -208,11 +217,12 @@ export function priceSecondaryMachining(input: {
       if (p) chosen.push(p); else complete = false;
     }
     if (f.candidates.length > 0) {
-      const finishing = f.candidates.map(price).filter((p): p is PricedCandidate => p != null).sort((a, b) => a.runCost - b.runCost);
+      const elsewhere = (p: PricedCandidate) => (input.alreadySetUp?.includes(p.machine.machineClass) ? 0 : 1);
+      const finishing = f.candidates.map(price).filter((p): p is PricedCandidate => p != null).sort((a, b) => elsewhere(a) - elsewhere(b) || a.runCost - b.runCost);
       if (finishing[0]) chosen.push(finishing[0]); else complete = false;
     }
     if (!complete || chosen.length === 0) {
-      warnings.push(`${f.label} needs machining but ${chosen.length ? 'not every operation' : 'no operation'} could be priced: ${unpriced.map((u) => `${u.operation} (${u.reason})`).join('; ') || 'no operation on file'}.`);
+      warnings.push(`${f.label} needs ${input.needs ?? 'machining'} but ${chosen.length ? 'not every operation' : 'no operation'} could be priced: ${unpriced.map((u) => `${u.operation} (${u.reason})`).join('; ') || 'no operation on file'}.`);
     }
     features.push({
       label: f.label, featureType: f.featureType, chosen: complete ? chosen : [],
@@ -237,7 +247,7 @@ export function priceSecondaryMachining(input: {
   // Why each feature is machined: its requirements with where each was read, and the assessment's own reasons.
   const basisOf = new Map(input.need.features.filter((x) => x.verdict === 'needs_machining').map((x) => [x.label, machiningBasis(x)]));
   const lines: ProcessLineCost[] = [];
-  const setupCharged = new Set<string>();
+  const setupCharged = new Set<string>(input.alreadySetUp);
   // runs: the calculator runs the line's time is (one per feature it machines): their calculation goes on the line, so the saved line can
   // reopen its calculator with the inputs it was costed from. None for a step timed from a reference time (a bench step).
   const lineFor = (machine: MHRRateInput, operation: string, sec: number, breakdown: FeatureOp[], referenceSetupTimeHr?: number | null, runs: readonly { label: string; run: CalcRun }[] = []): ProcessLineCost => {
