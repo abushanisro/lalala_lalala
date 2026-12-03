@@ -445,6 +445,7 @@ function anodize(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, 
   if (r.costPerPartUsd != null && minBatch != null && r.costPerPartUsd * batch < minBatch) {
     r.trace.push({ label: 'Minimum batch cost', value: minBatch, unit: 'USD', source: `line ${fit.m.name}: batch below the minimum, charged at it` });
     r.costPerPartUsd = Number((minBatch / batch).toFixed(4));
+    r.chargedAtLeast = `the minimum batch cost of ${fit.m.name}, ${minBatch} USD a batch, over a batch of ${batch}`;
   }
   // Nor below the market price per area, where the line's row carries one (marketFloor).
   const floor = marketFloor(fit.m, part);
@@ -454,6 +455,7 @@ function anodize(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, 
     r.trace.push({ label: 'Market price per area (floor)', value: floor.perM2, unit: `${floor.currency}/m²`, source: `PROVISIONAL (not in memory/): ${floor.source}` });
     r.trace.push({ label: 'Rate the floor is converted at', value: floor.perUsd, unit: `${floor.currency}/USD`, source: 'the exchange rate the result is shown with' });
     r.costPerPartUsd = Number(floor.usdPerPart.toFixed(4));
+    r.chargedAtLeast = `the researched market price of ${floor.perM2} ${floor.currency} per m² (provisional)`;
     r.provisional = true;
     r.warnings.push(warning);
     r.reason = `Provisional estimate, not reference data: ${r.warnings.filter((w) => w.startsWith('Provisional')).join(' ')}`;

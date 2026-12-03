@@ -6227,8 +6227,8 @@ export class BomItemCostingService {
     const dtoGroup = (g: SecondaryGroup): SecondaryOptionDto[] => byGroup[g].map((r) => {
       const selected = selection[g].includes(r.process);
       if (selected) {
-        lines.push(secondaryProcessLine(r, g, conv));
-        localLines.push(secondaryProcessLine(r, g, 1));
+        lines.push(secondaryProcessLine(r, g, conv, batchSize));
+        localLines.push(secondaryProcessLine(r, g, 1, batchSize));
       }
       return {
         process: r.process, status: r.status, reason: r.reason,
