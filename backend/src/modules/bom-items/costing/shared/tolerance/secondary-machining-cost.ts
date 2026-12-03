@@ -8,7 +8,10 @@
 //
 // Calculator for a candidate: the one named after the catalog operation, else
 // the one named after its capability process (Finish Traverse Grinding ->
-// Surface Grinding). Inputs come from the feature's own CAD measurements:
+// Surface Grinding). An operation that grinds an inside diameter takes Internal
+// Grinding: the reference has one capability, Cylindrical Grinding, for outside
+// and inside, and the calculator of that name grinds an outside diameter.
+// Inputs come from the feature's own CAD measurements:
 //   hole calculators (Drilling, Reaming, Jig Boring, Gun Drilling, Deep Bore
 //   Machine)   Hole Diameter, Hole Depth, Holes = 1, plus the operation's
 //              lookup-table speed/feed (machiningLookupSeeds)
@@ -38,6 +41,8 @@ import type { FeatureInstance } from './feature-tolerances';
 import type { MachiningNeedResult } from './machining-need';
 
 const HOLE_CALCULATORS = new Set(['Drilling', 'Reaming', 'Step Drilling', 'Jig Boring', 'Gun Drilling', 'Deep Bore Machine']);
+/** The catalog operations that grind an inside diameter (operation_capability_process links them to Cylindrical Grinding): timed with Internal Grinding, on the internal grinder. */
+const INTERNAL_GRINDING_OPERATIONS = new Set(['ID Finish Plunge Grinding', 'ID Finish Traverse Grinding', 'Internal Grinder']);
 /** The hole calculators timed on the machining workbook (migration 1139). */
 const WORKBOOK_HOLE_CALCULATORS = new Set(['Drilling', 'Reaming', 'Step Drilling']);
 
@@ -184,8 +189,9 @@ export function priceSecondaryMachining(input: {
     const priced: PricedCandidate[] = [];
     const unpriced: FeatureMachiningChoice['unpriced'] = [];
     const price = (c: { operation: string; capabilityProcess: string }): PricedCandidate | null => {
-      const calculator = input.calculators?.[c.operation] ? c.operation : input.calculators?.[c.capabilityProcess] ? c.capabilityProcess : null;
-      if (!calculator) { unpriced.push({ operation: c.operation, reason: `no calculator for ${c.operation} or ${c.capabilityProcess}` }); return null; }
+      const ofProcess = INTERNAL_GRINDING_OPERATIONS.has(c.operation) ? 'Internal Grinding' : c.capabilityProcess;
+      const calculator = input.calculators?.[c.operation] ? c.operation : input.calculators?.[ofProcess] ? ofProcess : null;
+      if (!calculator) { unpriced.push({ operation: c.operation, reason: `no calculator for ${c.operation} or ${ofProcess}` }); return null; }
       const machine = input.machineFor(calculator);
       if (!machine || machine.source !== 'mhr_database') { unpriced.push({ operation: c.operation, reason: `no HR Rates machine for ${calculator}` }); return null; }
       // A stepped hole is drilled step by step: one hole-calculator run per

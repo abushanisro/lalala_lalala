@@ -150,6 +150,54 @@ describe("the company's rule in place of the grade: what a machining centre and 
   });
 });
 
+describe("the company's rule names the other operations of a machining centre and a lathe (migration 1198)", () => {
+  const read = (file: string): Array<Record<string, unknown>> => {
+    const sql = readFileSync(join(__dirname, '../../../../../../migrations', file), 'utf8');
+    return sql.includes('{"table_name"')
+      ? (JSON.parse(sql.slice(sql.indexOf('{"table_name"'), sql.indexOf("}'::jsonb") + 1).replace(/''/g, "'")) as { rows: Array<Record<string, unknown>> }).rows
+      : JSON.parse(sql.slice(sql.indexOf("jsonb_array_elements('[") + "jsonb_array_elements('".length, sql.indexOf("]'::jsonb") + 1).replace(/''/g, "'")) as Array<Record<string, unknown>>;
+  };
+  const first = read('1195_company_tolerance_capability.sql'), added = read('1198_company_tolerance_rule_machine_operations.sql');
+  const before = resolveCapabilityTable(capRows, resolveCompanyCapability(first));
+  const ruled = resolveCapabilityTable(capRows, resolveCompanyCapability([...first, ...added]));
+  const req = (category: string, value: number) => ({ category, value }) as never;
+  const ADDED = ['Gun Drilling', 'Tapping', 'Rotary Broaching', 'Plunging'];
+
+  it('adds gun drilling, tapping, rotary broaching and plunging at the 0.005 mm of the rule, and nothing else', () => {
+    expect(added.map((row) => [row['Process'], row['Held From (mm)'], 'Validated In' in row])).toEqual(ADDED.map((process) => [process, 0.005, false]));
+    expect([...resolveCompanyCapability([...first, ...added])].filter(([, rule]) => rule.heldFromMm != null).map(([process]) => process))
+      .toEqual(['Milling', 'Milling Fine', 'Reaming', 'Boring', 'Turning', ...ADDED]);
+  });
+
+  it('a bore finer than 0.005 mm is no longer held by gun drilling, which the reference alone grades IT5', () => {
+    // +/-0.004 mm on a 16 mm hole is IT5: held by gun drilling by the grade, and so it was before this migration.
+    expect(processHolds('Gun Drilling', req('diamTolerance', 0.004), 16, before, iso).held).toBe(true);
+    expect(processHolds('Gun Drilling', req('diamTolerance', 0.004), 16, ruled, iso))
+      .toEqual({ held: false, detail: "diamTolerance 0.004 mm is finer than the 0.005 mm Gun Drilling holds by the company's rule" });
+    for (const process of ADDED) {
+      expect(processHolds(process, req('diamTolerance', 0.003), 3, ruled, iso).held).toBe(false);
+      expect(processHolds(process, req('diamTolerance', 0.005), 16, ruled, iso).held).toBe(true);
+    }
+  });
+
+  it('leaves grinding, honing and lapping, and every process it does not name, as the reference grades them', () => {
+    for (const process of ['Cylindrical Grinding', 'Surface Grinding', 'Honing', 'Lapping', 'Jig Grind', 'Wire EDM', 'Drilling', 'Jig Boring']) {
+      expect(ruled.filter((r) => r.process === process)).toEqual(before.filter((r) => r.process === process));
+    }
+    // The bore of 16 mm at +/-0.004 mm is held by internal grinding (IT4 by the reference), with no tier.
+    expect(processHolds('Cylindrical Grinding', req('diamTolerance', 0.004), 16, ruled, iso).held).toBe(true);
+  });
+
+  it('names every cutting capability an operation is linked to that the reference grades finer than 0.005 mm at some size', () => {
+    // The capabilities operations of a machining centre or a lathe are linked to (operation_capability_process), without the abrasive
+    // and spark processes. One the reference grades IT7 or finer falls under 0.005 mm on a small feature (IT7 to 3 mm is +/-0.005 mm).
+    const cutting = ['Boring', 'Drilling', 'Gun Drilling', 'Jig Boring', 'Milling', 'Milling Fine', 'Plunging', 'Polygon Turning', 'Reaming', 'Rotary Broaching', 'Shaping', 'Tapping'];
+    const finer = cutting.filter((process) => capability.some((r) => r.process === process && r.system === 'IT' && r.best < 7 && !['roughness', 'roughnessRz', 'bendAngleTolerance'].includes(r.category)));
+    const named = new Set([...resolveCompanyCapability([...first, ...added])].filter(([, rule]) => rule.heldFromMm != null).map(([process]) => process));
+    expect(finer.filter((process) => !named.has(process))).toEqual([]);
+  });
+});
+
 describe('the ultra-precision grinding tier: 0.002 mm, only where the shop is validated to it (migration 1195)', () => {
   const migration = readFileSync(join(__dirname, '../../../../../../migrations/1195_company_tolerance_capability.sql'), 'utf8');
   const staged = JSON.parse(migration.slice(migration.indexOf('{"table_name"'), migration.indexOf("}'::jsonb") + 1).replace(/''/g, "'")) as { rows: Array<Record<string, unknown>> };
