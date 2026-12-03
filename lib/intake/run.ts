@@ -3,6 +3,7 @@
 // so a part with no CAD file is created with its drawing and has no cost. Every step goes through an existing endpoint, given here
 // as `api` so the order can be tested without a server. One part failing does not stop the others; the project or the BOM failing
 // stops everything.
+import type { DrawingTolerance } from "@/lib/api/drawing-readings";
 import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
 import { moldingRoutePatch } from "@/lib/routing/molding-route-of-process";
 
@@ -14,6 +15,8 @@ export interface IntakeApi {
   createBom(projectId: string, name: string): Promise<{ id: string }>;
   createItem(item: { bomId: string; name: string; partNumber: string; quantity: number; annualVolume?: number; material?: string; materialGrade?: string }): Promise<{ id: string }>;
   uploadFiles(itemId: string, files: { file2d?: File; file3d?: File }): Promise<unknown>;
+  /** Keeps what the drawing's reading states of the part's tolerances with the part. Absent: nothing is kept (an older server). */
+  keepDrawingReading?(itemId: string, reading: { tolerances: DrawingTolerance[]; generalTolerance: string | null }): Promise<unknown>;
   setProcessGroup(itemId: string, processGroup: string): Promise<unknown>;
   /** Makes the part's analysis current; ready is false while something is still missing. */
   analyse(itemId: string): Promise<{ status: { ready: boolean; missing: string[] } }>;
@@ -116,6 +119,13 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       ...(part.materialRead ? { material: part.materialRead } : {}),
       ...(part.grade ? { materialGrade: part.grade } : {}),
     })).id;
+    // What the drawing states of the part's tolerances goes with the part: they are judged there, against what makes each feature. A part
+    // is not held up for it: a reading that could not be kept is said, and the part goes on.
+    if ((part.tolerances?.length ?? 0) > 0 || part.generalTolerance) {
+      const made = itemId;
+      await api.keepDrawingReading?.(made, { tolerances: part.tolerances ?? [], generalTolerance: part.generalTolerance ?? null })
+        .catch(() => { say("running", "The drawing's tolerances could not be kept with the part: enter them in its Tolerance Editor"); });
+    }
     if (drawing || own) {
       goOn();
       doing = "attaching the files";

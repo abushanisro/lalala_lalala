@@ -27,6 +27,7 @@ export const intakeApi: IntakeApi = {
     if (files.file3d) form.append("file3d", files.file3d);
     return apiClient.uploadFiles(`/bom-items/${itemId}/files`, form);
   },
+  keepDrawingReading: (itemId, reading) => apiClient.put(`/bom-items/${itemId}/drawing-reading`, reading, { retry: false }),
   setProcessGroup: (itemId, processGroup) => apiClient.patch(`/bom-items/${itemId}/scenario-overrides`, { processGroup }),
   analyse: itemId => apiClient.post(`/bom-items/${itemId}/analysis-runs`, {}, { timeout: 150_000, retry: false }),
   applyScenario: (itemId, request) => apiClient.post(`/bom-items/${itemId}/scenario-applications`, request, { timeout: 240_000, retry: false }),

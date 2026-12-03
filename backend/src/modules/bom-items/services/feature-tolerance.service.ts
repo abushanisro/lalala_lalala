@@ -16,7 +16,7 @@ import { evaluateMachiningNeed, type MachiningNeedResult } from '../costing/shar
 import { evaluateToleranceDecisions, toleranceProfileOf, type ToleranceDecision, type ToleranceProcessProfile } from '../costing/shared/tolerance/process-profile';
 import { ToleranceReferenceService } from '../costing/shared/tolerance/tolerance-reference.service';
 import { GTOL_CATEGORIES, itBandMm, type GtolCategory } from '../costing/shared/tolerance/process-capability';
-import { DrawingReadingError, readingFromAi } from '../../drawing-readings/drawing-reading';
+import { DRAWING_READER_VERSION, DrawingReadingError, readingFromAi, tolerancesFrom } from '../../drawing-readings/drawing-reading';
 import {
   featureInstances,
   parseTolerancePolicy,
@@ -57,14 +57,14 @@ export class FeatureToleranceService {
   private async loadItem(id: string, accessToken: string) {
     const { data, error } = await this.database.getUserClient(accessToken)
       .from('bom_items')
-      .select('id, organization_id, feature_graph, drawing_intelligence, scenario_overrides, family_classification, material_grade, material')
+      .select('id, organization_id, feature_graph, drawing_intelligence, drawing_reading, scenario_overrides, family_classification, material_grade, material')
       .eq('id', id)
       .maybeSingle();
     if (error) throw new InternalServerErrorException(`Failed to read BOM item: ${error.message}`);
     if (!data) throw new NotFoundException(`BOM item with ID ${id} not found`);
     return data as {
       id: string; organization_id: string | null; feature_graph: any;
-      drawing_intelligence: unknown; scenario_overrides: Record<string, unknown> | null;
+      drawing_intelligence: unknown; drawing_reading: unknown; scenario_overrides: Record<string, unknown> | null;
       family_classification: string | null; material_grade: string | null; material: string | null;
     };
   }
@@ -97,7 +97,7 @@ export class FeatureToleranceService {
     const policy = parsed.policy ?? parseTolerancePolicy(null).policy!;
     const instances = this.instancesOf(item);
     const callouts = resolveGdtCallouts(item.feature_graph, item.drawing_intelligence);
-    const reading = await this.drawingReadingOf(id, accessToken);
+    const reading = await this.drawingReadingOf(item, accessToken);
     // A fit class is the band of its ISO 286 grade at the dimension: the table is read only when the reading holds one.
     const iso = reading?.tolerances.some((t) => t.fit) ? (await this.toleranceReference.get(locationOf(item))).reference?.iso ?? null : null;
     const detection = detectTolerances({
@@ -117,12 +117,33 @@ export class FeatureToleranceService {
   }
 
   /**
-   * What the reading of the part's drawing states of its tolerances: the latest reading kept with a drawing of the part (cad_upload_drawings,
-   * a pack's drawing paired with the part). Null when the part has no read drawing. A reading made before tolerances were read states none.
+   * Keeps what the reading of the part's drawing states of its tolerances with the part (migration 1197): what the New page read off a drawing
+   * sent beside the part's 3D model. Each tolerance is checked as a reading's own are (tolerancesFrom): one that cannot be a tolerance is left
+   * out and counted. Nothing is costed here: the tolerances are judged when the part's are read.
    */
-  private async drawingReadingOf(id: string, accessToken: string): Promise<{ tolerances: ReadTolerance[]; generalTolerance: string | null } | null> {
+  async keepDrawingReading(id: string, raw: unknown, accessToken: string): Promise<{ kept: number; leftOut: number }> {
+    await this.loadItem(id, accessToken);
+    const given = (typeof raw === 'object' && raw !== null ? raw : {}) as { tolerances?: unknown; generalTolerance?: unknown };
+    const { tolerances, dropped } = tolerancesFrom(given.tolerances);
+    const generalTolerance = typeof given.generalTolerance === 'string' && given.generalTolerance.trim() !== '' ? given.generalTolerance.trim().slice(0, 120) : null;
+    const { error } = await this.database.getUserClient(accessToken).from('bom_items')
+      .update({ drawing_reading: { reader: DRAWING_READER_VERSION, tolerances, generalTolerance, keptAt: new Date().toISOString() } }).eq('id', id);
+    if (error) throw new InternalServerErrorException(`Failed to keep the drawing's reading: ${error.message}`);
+    return { kept: tolerances.length, leftOut: dropped };
+  }
+
+  /**
+   * What the reading of the part's drawing states of its tolerances: what was kept with the part itself (a part made from loose files), else
+   * the latest reading kept with a drawing of the part (cad_upload_drawings, a pack's drawing paired with it). Null when the part has no read
+   * drawing. A reading made before tolerances were read states none.
+   */
+  private async drawingReadingOf(item: { id: string; drawing_reading: unknown }, accessToken: string): Promise<{ tolerances: ReadTolerance[]; generalTolerance: string | null } | null> {
+    const own = item.drawing_reading as { tolerances?: unknown; generalTolerance?: unknown } | null;
+    if (own && typeof own === 'object') {
+      return { tolerances: tolerancesFrom(own.tolerances).tolerances, generalTolerance: typeof own.generalTolerance === 'string' ? own.generalTolerance : null };
+    }
     const { data, error } = await this.database.getUserClient(accessToken).from('cad_upload_drawings')
-      .select('reading').eq('bom_item_id', id).not('reading', 'is', null).order('read_at', { ascending: false }).limit(1);
+      .select('reading').eq('bom_item_id', item.id).not('reading', 'is', null).order('read_at', { ascending: false }).limit(1);
     if (error) throw new InternalServerErrorException(`Failed to read the drawing's reading: ${error.message}`);
     const kept = (data as Array<{ reading: unknown }> | null)?.[0]?.reading;
     if (kept == null) return null;

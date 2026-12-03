@@ -195,6 +195,15 @@ describe("planPart", () => {
     expect(planPart("cat.jpg", { ...bracket, isDrawing: false }, GROUPS)).toBeNull();
   });
 
+  it("carries the tolerances the drawing states and its general tolerance, and neither when the drawing states none", () => {
+    const tolerance = { kind: "size" as const, stated: "2X Ø8 ±0.01", characteristic: null, nominalMm: 8, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false };
+    expect(planPart("bracket.png", { ...bracket, tolerances: [tolerance], generalTolerance: "ISO 2768-mK" }, GROUPS)).toMatchObject({ tolerances: [tolerance], generalTolerance: "ISO 2768-mK" });
+    const none = planPart("bracket.png", { ...bracket, tolerances: [], generalTolerance: null }, GROUPS);
+    expect(none).not.toHaveProperty("tolerances");
+    expect(none).not.toHaveProperty("generalTolerance");
+    expect(planPart("bracket.png", bracket, GROUPS)).not.toHaveProperty("tolerances");      // a reading made before tolerances were read
+  });
+
   it("keeps what the drawing states as facts, and nothing a 3D model would be made from", () => {
     // A reading kept from an earlier version may still say what kind of image it is, how the outside looks and how the part is put
     // together: none of it goes with the part, as no model is built from a reading.
