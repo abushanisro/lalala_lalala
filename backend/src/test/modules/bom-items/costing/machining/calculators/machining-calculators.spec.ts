@@ -426,8 +426,9 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
   it('Rough Milling reproduces the workbook\'s End Milling sheet, in whole passes: 32.99 min (the sheet: 29.87 min on 3.62 width passes)', () => {
     // D 60, 4 teeth, 40 m/min, 0.1 mm/tooth, 240 x 100 x 10 at 2 mm a pass: the sheet's stepover D - 2 = 58; 4 x 5 passes;
     // (100 + 10 + 30) / (0.1 x 4 x 212.21) x 20 = 32.9867 min -> 1980 s.
+    // The sheet's feed is its own cutter's: the standard cutter is that cutter, so nothing is scaled (1209).
     const run = sheet('Rough Milling', {
-      'Cut Length': 100, 'Cut Width': 240, 'Cut Depth': 10, 'Cuts': 1, 'Cutter Diameter': 60, 'Teeth': 4,
+      'Cut Length': 100, 'Cut Width': 240, 'Cut Depth': 10, 'Cuts': 1, 'Cutter Diameter': 60, 'Standard Cutter Diameter': 60, 'Teeth': 4,
       'Speed Min': 40, 'Speed Max': 40, 'Feed per Tooth Min': 0.1, 'Feed per Tooth Max': 0.1, 'Depth of Cut': 2, 'Tool Price': 1337.5, 'Tool Life': 1000,
     });
     expect([run.value('Stepover'), run.value('Width Passes'), run.value('Depth Passes')]).toEqual([58, 4, 5]);
@@ -438,7 +439,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
 
   it('the End Milling stepover is never less than half the cutter: a 3 mm cutter steps 1.5 mm, not D - 2 = 1 mm', () => {
     const run = sheet('Rough Milling', {
-      'Cut Length': 20, 'Cut Width': 10, 'Cut Depth': 2, 'Cuts': 1, 'Cutter Diameter': 3, 'Teeth': 2,
+      'Cut Length': 20, 'Cut Width': 10, 'Cut Depth': 2, 'Cuts': 1, 'Cutter Diameter': 3, 'Standard Cutter Diameter': 3, 'Teeth': 2,
       'Speed Min': 100, 'Speed Max': 100, 'Feed per Tooth Min': 0.05, 'Feed per Tooth Max': 0.05, 'Depth of Cut': 2, 'Tool Price': 1337.5, 'Tool Life': 1000,
     });
     // ceil((10 - 1.5) / 1.5) = 6 width passes.
@@ -450,7 +451,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     // pasted on the sheet: slot milling, axial depth of cut 1 x D), so the sheet's 6.5 mm is its one pass; n = 1326.29 rpm;
     // (16 + 10 + 12) / (0.02 x 4 x 1326.29) = 0.35814 min = 21.49 s -> 22 s. No depth is typed here: the calculator's own default.
     const run = sheet('Slot Milling', {
-      'Slot Length': 16, 'Slot Width': 12, 'Slot Depth': 6.5, 'Slots': 1, 'Cutter Diameter': 12, 'Teeth': 4,
+      'Slot Length': 16, 'Slot Width': 12, 'Slot Depth': 6.5, 'Slots': 1, 'Cutter Diameter': 12, 'Standard Cutter Diameter': 12, 'Teeth': 4,
       'Speed Min': 50, 'Speed Max': 50, 'Feed per Tooth Min': 0.02, 'Feed per Tooth Max': 0.02, 'Tool Price': 1337.5, 'Tool Life': 1000,
     });
     expect([run.value('Slotting Depth Ratio'), run.value('Depth of Cut'), run.value('Depth Passes'), run.value('Width Passes')]).toEqual([1, 12, 1, 1]);
@@ -458,7 +459,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(run.sec).toBe(22);
     // A slot deeper than its cutter takes a pass for each cutter diameter of depth: 30 mm with the 12 mm cutter, 3 passes, 65 s.
     const deep = sheet('Slot Milling', {
-      'Slot Length': 16, 'Slot Width': 12, 'Slot Depth': 30, 'Slots': 1, 'Cutter Diameter': 12, 'Teeth': 4,
+      'Slot Length': 16, 'Slot Width': 12, 'Slot Depth': 30, 'Slots': 1, 'Cutter Diameter': 12, 'Standard Cutter Diameter': 12, 'Teeth': 4,
       'Speed Min': 50, 'Speed Max': 50, 'Feed per Tooth Min': 0.02, 'Feed per Tooth Max': 0.02, 'Tool Price': 1337.5, 'Tool Life': 1000,
     });
     expect([deep.value('Depth Passes'), deep.sec]).toEqual([3, 65]);
@@ -468,7 +469,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(readFileSync(join(ROOT, 'migrations/1157_machining_slot_depth_and_tap_cost.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1157, spec));
     const all = loadMachiningCalculatorSpec({ includeSuperseded: true }).calculators;
     const versions = (name: string) => all.filter((c) => c.name === name).map((c) => [c.migration ?? 804, c.supersededBy ?? null]);
-    expect(versions('Machining - Slot Milling')).toEqual([[1031, 1140], [1140, 1157], [1157, 1158], [1158, 1187], [1187, null]]);
+    expect(versions('Machining - Slot Milling')).toEqual([[1031, 1140], [1140, 1157], [1157, 1158], [1158, 1187], [1187, 1209], [1209, null]]);
     expect(versions('Machining - Rigid Tapping')).toEqual([[804, 1139], [1139, 1157], [1157, 1158], [1158, 1187], [1187, null]]);
     // Half the cutter a pass until 1157: the sheet's own example (6.5 mm, a 12 mm cutter) took two passes.
     const ratioOf = (migration: number) => all.find((c) => c.name === 'Machining - Slot Milling' && c.migration === migration)!.fields.find((f) => f.name === 'Slotting Depth Ratio')!.default;
@@ -489,12 +490,50 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     // step, 1158), ceil(116.254 / 7.5) = 16 plunges, each (5 + 10) / (0.05 x 4 x 1591.55) = 0.047124 min; 0.75398 min = 45.24 s -> 46 s.
     // (The sheet: 129 s, the slot formula over 5 passes.)
     const run = sheet('Plunge Milling', {
-      'Slot Length': 116.254, 'Slot Width': 10, 'Slot Depth': 5, 'Slots': 1, 'Cutter Diameter': 10, 'Teeth': 4,
+      'Slot Length': 116.254, 'Slot Width': 10, 'Slot Depth': 5, 'Slots': 1, 'Cutter Diameter': 10, 'Standard Cutter Diameter': 10, 'Teeth': 4,
       'Speed Min': 50, 'Speed Max': 50, 'Feed per Tooth Min': 0.05, 'Feed per Tooth Max': 0.05, 'Tool Price': 1337.5, 'Tool Life': 1000,
     });
     expect([run.value('Plunges'), run.value('Width Passes')]).toEqual([16, 1]);
     expect(run.value('Machining Time')).toBeCloseTo(0.754, 3);
     expect(run.sec).toBe(46);
+  });
+
+  it('a cutter narrower than the standard end mill is fed in proportion to its diameter (1209); at the standard cutter and above, the workbook\'s feed', () => {
+    expect(readFileSync(join(ROOT, 'migrations/1209_machining_milling_feed_follows_cutter_diameter.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1209, spec));
+    for (const name of ['Machining - Rough Milling', 'Machining - Slot Milling', 'Machining - Plunge Milling']) {
+      const current = spec.calculators.find((c) => c.name === name);
+      expect(current?.migration).toBe(1209);
+      expect(current?.fields.filter((f) => /Feed per Tooth$|Standard Cutter/.test(f.name)).map((f) => [f.name, f.source ?? null, f.formula ?? null])).toEqual([
+        ['Standard Cutter Diameter', 'engine', null],
+        ['Workbook Feed per Tooth', null, '{Feed per Tooth Min} + {Range Position} * ({Feed per Tooth Max} - {Feed per Tooth Min})'],
+        ['Feed per Tooth', null, '{Workbook Feed per Tooth} * min(1, {Cutter Diameter} / {Standard Cutter Diameter})'],
+      ]);
+      // Where the rule comes from is stated with the field: the workbook's own end milling table, by cutter diameter.
+      expect(current?.fields.find((f) => f.name === 'Feed per Tooth')?.note).toMatch(/tblCorraxCutData.*0\.006 to 0\.01 mm\/tooth for a 3 to 5 mm cutter/);
+    }
+    // A slit 26 x 0.8 x 5 with a 0.8 mm 3-tooth cutter, 300 m/min, 0.1 mm/tooth at the 10 mm standard cutter, a 10 000 rpm spindle:
+    // feed per tooth 0.1 x 0.8 / 10 = 0.008 mm; n = min(10 000, 119 366) = 10 000 rpm; 5 / 0.8 -> 7 passes;
+    // (26 + 10 + 0.8) / (0.008 x 3 x 10 000) x 7 = 1.07333 min = 64.4 s -> 65 s. (Fed as a 10 mm cutter is: 5.15 s -> 6 s.)
+    const slit = { 'Slot Length': 26, 'Slot Width': 0.8, 'Slot Depth': 5, 'Slots': 1, 'Cutter Diameter': 0.8, 'Teeth': 3,
+      'Speed Min': 300, 'Speed Max': 300, 'Feed per Tooth Min': 0.1, 'Feed per Tooth Max': 0.1, 'Max Spindle Speed': 10_000 };
+    const narrow = sheet('Slot Milling', { ...slit, 'Standard Cutter Diameter': 10 });
+    expect([narrow.value('Workbook Feed per Tooth'), narrow.value('Spindle Speed'), narrow.value('Depth Passes')]).toEqual([0.1, 10_000, 7]);
+    expect(narrow.value('Feed per Tooth')).toBeCloseTo(0.008, 9);
+    expect(narrow.value('Machining Time')).toBeCloseTo(1.07333, 4);
+    expect(narrow.sec).toBe(65);
+    expect(sheet('Slot Milling', { ...slit, 'Standard Cutter Diameter': 0.8 }).sec).toBe(6);
+    // A cutter wider than the standard one is not fed more than the workbook says.
+    const wide = sheet('Slot Milling', { ...slit, 'Slot Width': 16, 'Cutter Diameter': 16, 'Standard Cutter Diameter': 10 });
+    expect(wide.value('Feed per Tooth')).toBeCloseTo(0.1, 9);
+    // Plunging and roughing follow the same rule: half the standard cutter, half the feed per tooth.
+    const plunged = sheet('Plunge Milling', { 'Slot Length': 20, 'Slot Width': 5, 'Slot Depth': 5, 'Slots': 1, 'Cutter Diameter': 5, 'Standard Cutter Diameter': 10,
+      'Teeth': 4, 'Speed Min': 50, 'Speed Max': 50, 'Feed per Tooth Min': 0.05, 'Feed per Tooth Max': 0.05 });
+    expect(plunged.value('Feed per Tooth')).toBeCloseTo(0.025, 9);
+    const roughed = sheet('Rough Milling', { 'Cut Length': 20, 'Cut Width': 5, 'Cut Depth': 2, 'Cuts': 1, 'Cutter Diameter': 5, 'Standard Cutter Diameter': 10,
+      'Teeth': 4, 'Speed Min': 50, 'Speed Max': 50, 'Feed per Tooth Min': 0.05, 'Feed per Tooth Max': 0.05, 'Depth of Cut': 2 });
+    expect(roughed.value('Feed per Tooth')).toBeCloseTo(0.025, 9);
+    // Without the standard cutter the run names it as a gap: it does not fall back to the unscaled feed.
+    expect(sheet('Slot Milling', slit).missing.join(' ')).toContain('Standard Cutter Diameter');
   });
 
   it('hole making follows the workbook (1139); Drill Press copies the 1139 Drilling, and what 804 and 1030 shipped is kept', () => {

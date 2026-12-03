@@ -627,6 +627,11 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
     'Cutter Diameter': toolMm === finishing.toolDiameterMm ? finishingTableSeed(matClass, toolMm, 'ToolDiameterMm') : withSourceRef({ value: toolMm, source: narrower }, ref),
     'Teeth': finishingTableSeed(matClass, finishing.teeth, 'Teeth'),
   } : null;
+  // The end mill a narrower cutter is measured against: below it the feed per tooth falls with the cutter's diameter (the Rough, Slot and
+  // Plunge Milling calculators, migration 1209). The workbook's milling conditions give one feed per tooth whatever the cutter.
+  const standardCutterSeed = (): Record<string, CalcSeed> => (finishing
+    ? { 'Standard Cutter Diameter': finishingTableSeed(matClass, finishing.toolDiameterMm, 'ToolDiameterMm') }
+    : {});
   // A pocket or a flat roughed with an end mill (the workbook's End Milling sheet), one run per size.
   const roughOp = (g: CutGroup, what: string, ref: SourceRef | undefined): Pick<OperationLine, 'timeSec' | 'missing' | 'trace' | 'calculator' | 'plan'> => {
     const cutter = endMillSeeds(g.toolMm, `CAD: ${what} width ${g.toolMm} mm, narrower than the material's end mill`, ref);
@@ -637,6 +642,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
       'Cut Depth': withSourceRef({ value: g.depthMm, source: g.depthSource }, ref),
       'Cuts': withSourceRef({ value: g.cuts, source: `CAD: ${what}s of this size` }, ref),
       ...cutter,
+      ...standardCutterSeed(),
     });
   };
   // A slot (the catalog's Slot Milling) cut by the workbook's Slot Milling sheet or by plunging (its Plunge Milling sheet, corrected),
@@ -651,6 +657,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
       'Slot Depth': withSourceRef({ value: g.depthMm, source: g.depthSource }, ref),
       'Slots': withSourceRef({ value: g.cuts, source: 'CAD: slots of this size' }, ref),
       ...cutter,
+      ...standardCutterSeed(),
     };
     // Compared before any machine is chosen, with no spindle limit: the limit would slow both alike.
     const uncapped = { 'Max Spindle Speed': { value: 1e12, source: 'No machine yet: Slot and Plunge Milling compared with no spindle limit' } };
