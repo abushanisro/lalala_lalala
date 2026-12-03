@@ -48,8 +48,9 @@ describe('featureInstances', () => {
 });
 
 describe('parseTolerancePolicy', () => {
-  it('absent is assume_achieved; valid shapes pass; bad ones name the problem', () => {
-    expect(parseTolerancePolicy(undefined).policy).toEqual({ mode: 'assume_achieved' });
+  it('absent is auto_detect (what the part\'s files state applies by itself); valid shapes pass; bad ones name the problem', () => {
+    expect(parseTolerancePolicy(undefined).policy).toEqual({ mode: 'auto_detect' });
+    expect(parseTolerancePolicy({ mode: 'assume_achieved' }).policy).toEqual({ mode: 'assume_achieved' });
     expect(parseTolerancePolicy({ mode: 'uniform', values: { flatness: 0.05 } }).policy).toEqual({ mode: 'uniform', values: { flatness: 0.05 } });
     expect(parseTolerancePolicy({ mode: 'cad', replaceBelow: { thresholdMm: 0.254, withMm: 0.254 } }).policy?.mode).toBe('cad');
     expect(parseTolerancePolicy({ mode: 'uniform', values: { wobble: 1 } }).errors[0]).toMatch(/wobble/);

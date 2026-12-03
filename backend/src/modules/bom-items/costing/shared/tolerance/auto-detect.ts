@@ -7,6 +7,11 @@
 //   model callouts      feature graph pmi.gdt_callouts with a STEP face link (gdt-callouts.ts), on an analysis that predates the records
 //   drawing callouts    drawing_intelligence.gdt_callouts: a type and a value with no tie to the 3D model
 //   general tolerance   drawing_intelligence.general_tolerances (ISO 2768-m, ISO 8062-3 DCTG ...): a note about every untoleranced dimension
+//   surface finish      drawing_intelligence.surface_finish_ra: the drawing's finish note ("all machined surfaces Ra 1.6")
+//
+// The drawing's surface finish is a requirement on every surface of a machined part, by itself (user decision 2026-12-03: what the drawing states
+// applies automatically, and a value entered on a feature always governs). On a part of another process the note is about the surfaces machined
+// after the primary process, which nothing here knows: it is listed for review.
 //
 // A record becomes a requirement ('interpretable') only when all of this holds:
 //   - it may drive a decision: native verified PMI, or a decoded value an engineer approved for this content and this file;
@@ -44,8 +49,8 @@ export interface DetectedTolerance {
   value: number | null;
   /** What the file states, for display: "Ø5.5 5.35 to 5.65", "position 0.15". */
   stated: string;
-  /** Why it may drive a decision; null when it may not. */
-  basis: 'native_pmi' | 'engineer_approved' | null;
+  /** Why it may drive a decision; null when it may not. `drawing_note`: the drawing states it of every machined surface. */
+  basis: 'native_pmi' | 'engineer_approved' | 'drawing_note' | null;
   /** The detected features it applies to (stable keys and labels, same order). */
   featureKeys: string[];
   labels: string[];
@@ -75,6 +80,8 @@ export interface ToleranceDetection {
 export const EMPTY_DETECTION: ToleranceDetection = { detected: [], general: null, conflicts: [] };
 
 const HOLE_TYPES: ReadonlySet<string> = new Set(['SimpleHole', 'MultiStepHole']);
+/** Features that are edges, not surfaces: a surface finish is not stated of them. */
+const EDGE_TYPES: ReadonlySet<string> = new Set(['Edge', 'SharpEdge']);
 const FACE_TYPES: ReadonlySet<string> = new Set(['PlanarFace']);
 
 /** The feature types each interpretable category is about. */
@@ -163,6 +170,11 @@ export function detectTolerances(input: {
   /** drawingGdtCallouts(drawing). */
   drawingCallouts: readonly GdtCallout[];
   generalTolerances?: string | null;
+  /**
+   * The drawing's surface finish note (Ra, micrometres), and whether the part is machined all over (every surface of it is a machined
+   * surface). `threaded`: the keys of its threaded holes, which are cut to their thread's form and are no surface the note speaks of.
+   */
+  drawingSurfaceFinish?: { raUm: number; machinedPart: boolean; threaded?: ReadonlySet<string> } | null;
 }): ToleranceDetection {
   const detected: DetectedTolerance[] = [];
   for (const r of input.records) {
@@ -216,6 +228,22 @@ export function detectTolerances(input: {
       reason: 'Read from the drawing, which ties it to no feature of the model: enter it on the feature it applies to.',
     });
   });
+
+  const note = input.drawingSurfaceFinish;
+  if (note && note.raUm > 0) {
+    const surfaces = input.instances.filter((i) => i.key && !EDGE_TYPES.has(i.featureType) && !note.threaded?.has(i.key));
+    const d: Draft = {
+      recordId: 'drawing:finish', annotationRef: 'surface finish note', origin: 'drawing', characteristic: 'roughness', category: 'roughness', value: note.raUm,
+      stated: `Ra ${note.raUm} µm`, basis: 'drawing_note', association: "the drawing's surface finish note, which is about every machined surface", owners: [],
+    };
+    if (!note.machinedPart) {
+      detected.push(review({ ...d, basis: null }, 'drawing_only', 'The note is about the surfaces machined after the primary process: enter it on the features that are machined.'));
+    } else if (surfaces.length === 0) {
+      detected.push(review(d, 'not_associated', 'The part has no detected surface to state it of.'));
+    } else {
+      detected.push(finish({ ...d, owners: surfaces }, 'interpretable', null, `${d.stated} on every machined surface: the part's ${surfaces.length} surface feature${surfaces.length === 1 ? '' : 's'}.`));
+    }
+  }
 
   return { detected, general: generalTolerance(input.generalTolerances), conflicts };
 }
