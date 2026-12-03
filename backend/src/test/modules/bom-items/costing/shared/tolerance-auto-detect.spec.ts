@@ -11,11 +11,11 @@ import { specAsCalculators } from '../../../../../modules/bom-items/costing/mach
 import type { ProcessLineCost } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 import type { MHRRateInput } from '../../../../../modules/bom-items/costing/shared/core/cost-engine';
 import { drawingGdtCallouts, resolveGdtCallouts } from '../../../../../modules/bom-items/costing/shared/physics/gdt-callouts';
-import { detectTolerances } from '../../../../../modules/bom-items/costing/shared/tolerance/auto-detect';
+import { detectTolerances, type ReadTolerance } from '../../../../../modules/bom-items/costing/shared/tolerance/auto-detect';
 import { featureInstances, parseTolerancePolicy, resolveFeatureRequirements, type TolerancePolicy } from '../../../../../modules/bom-items/costing/shared/tolerance/feature-tolerances';
 import { evaluateMachiningNeed, resolveOperationLinks } from '../../../../../modules/bom-items/costing/shared/tolerance/machining-need';
 import { resolvePmiRecords, type PmiReviewRow } from '../../../../../modules/bom-items/costing/shared/tolerance/pmi-records';
-import { resolveCapabilityTable, resolveIsoTable } from '../../../../../modules/bom-items/costing/shared/tolerance/process-capability';
+import { itBandMm, resolveCapabilityTable, resolveIsoTable } from '../../../../../modules/bom-items/costing/shared/tolerance/process-capability';
 import { evaluateToleranceDecisions, toleranceProfileOf } from '../../../../../modules/bom-items/costing/shared/tolerance/process-profile';
 import { priceSecondaryMachining } from '../../../../../modules/bom-items/costing/shared/tolerance/secondary-machining-cost';
 import { readMachiningMemoryCsv, realCapabilityRules, realSurfaceGrindingParams } from '../machining/real-reference-tables';
@@ -57,7 +57,7 @@ const frame = (ref: string, characteristic: string, zone: number, faces: number[
 });
 
 const AUTO: TolerancePolicy = { mode: 'auto_detect' };
-function run(input: { records: any[]; family: string; primaryProcess?: string; policy?: TolerancePolicy; drawing?: unknown; reviews?: PmiReviewRow[] }) {
+function run(input: { records: any[]; family: string; primaryProcess?: string; policy?: TolerancePolicy; drawing?: unknown; reviews?: PmiReviewRow[]; reading?: ReadTolerance[]; generalTolerance?: string }) {
   const graph = featureGraph(input.records);
   const instances = featureInstances(graph.feature_graph_v2);
   const callouts = resolveGdtCallouts(graph, input.drawing ?? null);
@@ -66,6 +66,8 @@ function run(input: { records: any[]; family: string; primaryProcess?: string; p
     instances, records: resolvePmiRecords(graph, input.reviews ?? []), callouts, drawingCallouts: drawingGdtCallouts(input.drawing ?? null),
     generalTolerances: (input.drawing as any)?.general_tolerances ?? null,
     drawingSurfaceFinish: finishRa > 0 ? { raUm: finishRa, machinedPart: toleranceProfileOf(input.family).capability === 'feature_operation' } : null,
+    drawingReading: input.reading || input.generalTolerance
+      ? { tolerances: input.reading ?? [], generalTolerance: input.generalTolerance ?? null, bandOfGrade: (grade, sizeMm) => itBandMm(grade, sizeMm, iso) } : null,
   });
   const resolved = resolveFeatureRequirements({ instances, manual: [], policy: input.policy ?? AUTO, callouts, detection });
   const profile = toleranceProfileOf(input.family);
@@ -393,5 +395,96 @@ describe("the drawing's surface finish note", () => {
     for (const drawing of [null, {}, { surface_finish_ra: 0 }, { surface_finish_ra: 'fine' }]) {
       expect(run({ records: [], family: 'milled', drawing }).detection.detected).toEqual([]);
     }
+  });
+});
+
+describe("the tolerances the drawing's reading states, on the model's features", () => {
+  /** A tolerance as the reader gives it: the model's fixture has two through holes of 8 mm, a flat face and a slot. */
+  const read = (over: Partial<ReadTolerance> = {}): ReadTolerance => ({ kind: 'size', stated: '2X Ø8 ±0.01', characteristic: null, nominalMm: 8, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false, ...over });
+  const milled = (reading: ReadTolerance[], over: Partial<Parameters<typeof run>[0]> = {}) => run({ records: [], family: 'milled', reading, ...over });
+  const stated = (r: ReturnType<typeof run>, text: string) => r.detection.detected.find((d) => d.stated === text)!;
+
+  it('a diameter tolerance goes on the holes of that diameter, when the model has as many as the drawing says', () => {
+    const r = milled([read()]);
+    expect(stated(r, '2X Ø8 ±0.01')).toMatchObject({
+      origin: 'drawing', status: 'interpretable', basis: 'drawing_reading', category: 'diamTolerance', value: 0.01, labels: ['SimpleHole:1', 'SimpleHole:2'], reviewCode: null,
+      reason: "2X Ø8 ±0.01 on SimpleHole:1, SimpleHole:2: the model's 2 holes of Ø8 mm.",
+    });
+    // It is a requirement of both holes, said to be the drawing's, and the drilling that makes them does not hold it: a finer operation is selected.
+    for (const label of ['SimpleHole:1', 'SimpleHole:2']) {
+      const hole = r.resolved.instances.find((i) => i.instance.label === label)!;
+      expect(hole.requirements).toEqual([expect.objectContaining({ category: 'diamTolerance', value: 0.01, source: 'auto_detected', origin: expect.objectContaining({ basis: 'drawing_reading', stated: '2X Ø8 ±0.01' }) })]);
+      expect(decision(r, label)).toMatchObject({ decision: 'add_operation', judgedAs: 'Drilling' });
+    }
+    expect(price(r).lines.map((l) => l.process)).toEqual(['Reaming']);
+    expect(price(r).lines[0]!.featureBreakdown![0]!.basis).toMatchObject({ source: 'the drawing' });
+  });
+
+  it('a fit class is the band of its ISO grade at the diameter: H7 on 8 mm is 15 um, +/-0.0075 mm', () => {
+    const r = milled([read({ stated: '2X Ø8 H7', bandMm: null, fit: 'H7' })]);
+    expect(stated(r, '2X Ø8 H7')).toMatchObject({ status: 'interpretable', category: 'diamTolerance', value: 0.0075 });
+    // With no table to read the grade from, it is not guessed.
+    const tableless = detectTolerances({ instances: r.instances, records: [], callouts: [], drawingCallouts: [], drawingReading: { tolerances: [read({ stated: '2X Ø8 H7', bandMm: null, fit: 'H7' })] } });
+    expect(tableless.detected[0]).toMatchObject({ status: 'review', reviewCode: 'unresolved', basis: null, featureKeys: [] });
+  });
+
+  it('a position tolerance stated of holes of one diameter goes on those holes, as the zone it is', () => {
+    const r = milled([read({ kind: 'geometric', stated: 'position Ø0.05 A B', characteristic: 'position', bandMm: 0.05 })]);
+    expect(stated(r, 'position Ø0.05 A B')).toMatchObject({ status: 'interpretable', category: 'positionTolerance', value: 0.05, labels: ['SimpleHole:1', 'SimpleHole:2'] });
+  });
+
+  it('is not placed when the model has another number of such holes, or none: it says both numbers, and nothing is applied', () => {
+    const three = milled([read({ stated: '3X Ø8 ±0.01', count: 3 })]);
+    expect(stated(three, '3X Ø8 ±0.01')).toMatchObject({ status: 'review', reviewCode: 'not_associated', basis: null, featureKeys: [], reason: 'The drawing states it of 3 holes of Ø8 mm and the model has 2: enter it on the ones it applies to.' });
+    const one = milled([read({ stated: 'Ø8 ±0.01', count: 1 })]);
+    expect(stated(one, 'Ø8 ±0.01').reason).toBe('The drawing states it of 1 hole of Ø8 mm and the model has 2: enter it on the one it applies to.');
+    const none = milled([read({ stated: '2X Ø10 ±0.01', nominalMm: 10 })]);
+    expect(stated(none, '2X Ø10 ±0.01').reason).toBe('The model has no hole of Ø10 mm to put it on: enter it on the feature it applies to.');
+    for (const r of [three, one, none]) expect(r.resolved.instances.every((i) => i.requirements.length === 0)).toBe(true);
+  });
+
+  it('a hole is that diameter within the tolerance\'s own band, not beyond it', () => {
+    // The model's holes are 8 mm: a drawing nominal of 8.01 with a band of 0.02 is those holes; one of 8.05 is not.
+    expect(stated(milled([read({ stated: '2X Ø8.01 ±0.01', nominalMm: 8.01 })]), '2X Ø8.01 ±0.01').status).toBe('interpretable');
+    expect(stated(milled([read({ stated: '2X Ø8.05 ±0.01', nominalMm: 8.05 })]), '2X Ø8.05 ±0.01').reviewCode).toBe('not_associated');
+  });
+
+  it('a tolerance the drawing ties to no hole is listed to place: a flat face\'s control, a length', () => {
+    const r = milled([
+      read({ kind: 'geometric', stated: 'flatness 0.05', characteristic: 'flatness', nominalMm: null, diameter: false, bandMm: 0.05, count: 1 }),
+      read({ stated: '40 ±0.005', nominalMm: 40, diameter: false, bandMm: 0.01, count: 1 }),
+    ]);
+    for (const text of ['flatness 0.05', '40 ±0.005']) expect(stated(r, text)).toMatchObject({ status: 'review', reviewCode: 'drawing_only', basis: null, featureKeys: [] });
+    expect(stated(r, 'flatness 0.05')).toMatchObject({ category: 'flatness', value: 0.05 });
+    expect(stated(r, '40 ±0.005')).toMatchObject({ category: 'tolerance', value: 0.005 });
+    expect(r.resolved.instances.every((i) => i.requirements.length === 0)).toBe(true);
+  });
+
+  it('a tolerance the reader was unsure of is never applied, however well it would fit', () => {
+    const r = milled([read({ unsure: true })]);
+    expect(stated(r, '2X Ø8 ±0.01')).toMatchObject({ status: 'review', reviewCode: 'uncertain_reading', basis: null, featureKeys: [] });
+    expect(r.resolved.instances.every((i) => i.requirements.length === 0)).toBe(true);
+    expect(price(r).lines).toEqual([]);
+  });
+
+  it('the drawing and the model stating different values of one hole decide nothing: both are left for review', () => {
+    const r = milled([read()], { records: [diameter('Diameter1@Hole1', 8, 0.05, [1])] });
+    expect(stated(r, '2X Ø8 ±0.01')).toMatchObject({ status: 'review', reviewCode: 'duplicate_differs' });
+    expect(detected(r, 'Diameter1@Hole1')).toMatchObject({ status: 'review', reviewCode: 'duplicate_differs' });
+    expect(r.resolved.instances.every((i) => i.requirements.length === 0)).toBe(true);
+  });
+
+  it('a control frame both drawing readers report is listed once, and the reading\'s general tolerance is reported where the other has none', () => {
+    const drawing = { gdt_callouts: [{ type: 'flatness', tolerance: 0.05 }, { type: 'parallelism', tolerance: 0.1 }], general_tolerances: '' };
+    const r = milled([read({ kind: 'geometric', stated: 'flatness 0.05', characteristic: 'flatness', nominalMm: null, diameter: false, bandMm: 0.05, count: 1 })], { drawing, generalTolerance: 'ISO 2768-mK' });
+    expect(r.detection.detected.filter((d) => d.category === 'flatness')).toHaveLength(1);
+    expect(r.detection.detected.filter((d) => d.category === 'parallelism')).toHaveLength(1);
+    expect(r.detection.general).toMatchObject({ text: 'ISO 2768-mK', standard: 'ISO 2768', applied: false });
+  });
+
+  it('on a casting the same reading is a requirement the casting does not hold: the holes are machined after it', () => {
+    const cast = run({ records: [], family: 'sand_cast', primaryProcess: 'Sand Casting', reading: [read()] });
+    expect(decision(cast, 'SimpleHole:1')).toMatchObject({ decision: 'add_operation', judgedAs: 'Sand Casting' });
+    expect(total(cast)).toBeGreaterThan(0);
   });
 });

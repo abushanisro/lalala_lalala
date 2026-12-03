@@ -124,6 +124,9 @@ const SOURCE_LABEL: Record<string, string> = {
   cad_model_replaced: 'model PMI, replaced by the policy value', auto_detected: 'model PMI (detected)',
 };
 
+/** A requirement the drawing states is said to be the drawing's, whatever policy applied it. */
+const BASIS_WORDS: Partial<Record<string, string>> = { drawing_note: "the drawing's surface finish note", drawing_reading: 'the drawing' };
+
 /** The requirement, its source and the reason a feature is machined after the primary process, for its cost entry. */
 export function machiningBasis(f: MachiningNeedResult['features'][number]): NonNullable<FeatureOp['basis']> {
   if (f.requirements.length === 0) {
@@ -131,7 +134,7 @@ export function machiningBasis(f: MachiningNeedResult['features'][number]): NonN
   }
   return {
     requirement: f.requirements.map((r) => `${r.category} ${r.value}${r.origin ? ` (${r.origin.stated}, ${r.origin.annotationRef})` : ''}`).join('; '),
-    source: [...new Set(f.requirements.map((r) => `${SOURCE_LABEL[r.source] ?? r.source}${r.origin ? `, ${r.origin.basis === 'native_pmi' ? 'native' : 'engineer approved'}` : ''}`))].join('; '),
+    source: [...new Set(f.requirements.map((r) => (r.origin && BASIS_WORDS[r.origin.basis]) ?? `${SOURCE_LABEL[r.source] ?? r.source}${r.origin ? `, ${r.origin.basis === 'native_pmi' ? 'native' : 'engineer approved'}` : ''}`))].join('; '),
     reason: f.reasons.join('; '),
   };
 }

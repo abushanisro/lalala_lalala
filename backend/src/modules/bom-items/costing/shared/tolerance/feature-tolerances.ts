@@ -211,7 +211,7 @@ export interface ResolvedRequirement extends Requirement {
   source: RequirementSource;
   note?: string;
   /** The annotation an auto-detected requirement was read from, and why it may drive a decision. */
-  origin?: { recordId: string; annotationRef: string; basis: 'native_pmi' | 'engineer_approved' | 'drawing_note'; stated: string };
+  origin?: { recordId: string; annotationRef: string; basis: 'native_pmi' | 'engineer_approved' | 'drawing_note' | 'drawing_reading'; stated: string };
 }
 
 export interface ManualTolerance { featureKey: string; category: GtolCategory; value: number }

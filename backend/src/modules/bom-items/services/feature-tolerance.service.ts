@@ -3,7 +3,7 @@ import { DatabaseService } from '../../../common/database/database.service';
 import { isMachiningFamily } from '../../../domain/part-family';
 import { machiningRouteFamilyOf, resolveCanonicalOperation } from '../costing/machining/process/canonical-operation';
 import { drawingGdtCallouts, resolveGdtCallouts } from '../costing/shared/physics/gdt-callouts';
-import { detectTolerances } from '../costing/shared/tolerance/auto-detect';
+import { detectTolerances, type ReadTolerance } from '../costing/shared/tolerance/auto-detect';
 import { pmiReviewRowOf, resolvePmiRecords, type PmiReviewRow } from '../costing/shared/tolerance/pmi-records';
 import { CastingReferenceService, type CastabilityProcess } from '../costing/casting/casting-reference.service';
 import { holeCastability, holeProximityCastability, type HoleCastability } from '../costing/casting/casting-reference';
@@ -15,7 +15,8 @@ import { directionalHoleFormability, FORGED_HOLES, PRESSED_HOLES, type Direction
 import { evaluateMachiningNeed, type MachiningNeedResult } from '../costing/shared/tolerance/machining-need';
 import { evaluateToleranceDecisions, toleranceProfileOf, type ToleranceDecision, type ToleranceProcessProfile } from '../costing/shared/tolerance/process-profile';
 import { ToleranceReferenceService } from '../costing/shared/tolerance/tolerance-reference.service';
-import { GTOL_CATEGORIES, type GtolCategory } from '../costing/shared/tolerance/process-capability';
+import { GTOL_CATEGORIES, itBandMm, type GtolCategory } from '../costing/shared/tolerance/process-capability';
+import { DrawingReadingError, readingFromAi } from '../../drawing-readings/drawing-reading';
 import {
   featureInstances,
   parseTolerancePolicy,
@@ -96,6 +97,9 @@ export class FeatureToleranceService {
     const policy = parsed.policy ?? parseTolerancePolicy(null).policy!;
     const instances = this.instancesOf(item);
     const callouts = resolveGdtCallouts(item.feature_graph, item.drawing_intelligence);
+    const reading = await this.drawingReadingOf(id, accessToken);
+    // A fit class is the band of its ISO 286 grade at the dimension: the table is read only when the reading holds one.
+    const iso = reading?.tolerances.some((t) => t.fit) ? (await this.toleranceReference.get(locationOf(item))).reference?.iso ?? null : null;
     const detection = detectTolerances({
       instances,
       records: resolvePmiRecords(item.feature_graph, await this.pmiReviews(id, item.feature_graph, accessToken)),
@@ -103,12 +107,32 @@ export class FeatureToleranceService {
       drawingCallouts: drawingGdtCallouts(item.drawing_intelligence),
       generalTolerances: (item.drawing_intelligence as { general_tolerances?: string | null } | null)?.general_tolerances ?? null,
       drawingSurfaceFinish: this.surfaceFinishOf(item, instances),
+      drawingReading: reading ? { ...reading, ...(iso ? { bandOfGrade: (grade: number, sizeMm: number) => itBandMm(grade, sizeMm, iso) } : {}) } : null,
     });
     return {
       ...resolveFeatureRequirements({ instances, manual, policy, callouts, detection }),
       policy,
       policyErrors: parsed.errors,
     };
+  }
+
+  /**
+   * What the reading of the part's drawing states of its tolerances: the latest reading kept with a drawing of the part (cad_upload_drawings,
+   * a pack's drawing paired with the part). Null when the part has no read drawing. A reading made before tolerances were read states none.
+   */
+  private async drawingReadingOf(id: string, accessToken: string): Promise<{ tolerances: ReadTolerance[]; generalTolerance: string | null } | null> {
+    const { data, error } = await this.database.getUserClient(accessToken).from('cad_upload_drawings')
+      .select('reading').eq('bom_item_id', id).not('reading', 'is', null).order('read_at', { ascending: false }).limit(1);
+    if (error) throw new InternalServerErrorException(`Failed to read the drawing's reading: ${error.message}`);
+    const kept = (data as Array<{ reading: unknown }> | null)?.[0]?.reading;
+    if (kept == null) return null;
+    try {
+      const reading = readingFromAi(kept);
+      return { tolerances: reading.tolerances, generalTolerance: reading.generalTolerance };
+    } catch (failure) {
+      if (failure instanceof DrawingReadingError) return null;                    // what was kept is not a reading: it states nothing
+      throw failure;
+    }
   }
 
   /** The drawing's surface finish note, when it states one: whether the part is machined all over, and which of its holes are threaded (made by Tapping). */

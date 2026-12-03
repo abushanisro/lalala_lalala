@@ -125,6 +125,12 @@ export function requiredItGrade(bandMm: number, sizeMm: number, iso: readonly Is
   return grade;
 }
 
+/** The width of an ISO 286-1 grade at a size, in mm (IT7 at 10 mm is 0.015); null when the table has no such size or grade. */
+export function itBandMm(grade: number, sizeMm: number, iso: readonly IsoToleranceRow[]): number | null {
+  const um = iso.find((r) => sizeMm > r.aboveMm && sizeMm <= r.upToMm)?.umByGrade.get(grade);
+  return um == null ? null : um / 1000;
+}
+
 export interface Requirement { category: GtolCategory; value: number }
 
 type HoldResult =

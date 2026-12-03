@@ -66,7 +66,7 @@ function sourceOf(requirement: Requirement): string {
   if (requirement.source === 'manual') return 'entered';
   if (requirement.source === 'policy_uniform') return 'policy';
   if (requirement.source === 'cad_model' || requirement.source === 'cad_model_replaced') return 'CAD model';
-  if (requirement.origin?.basis === 'drawing_note') return 'drawing';
+  if (requirement.origin?.basis === 'drawing_note' || requirement.origin?.basis === 'drawing_reading') return 'drawing';
   return requirement.origin?.basis === 'engineer_approved' ? 'model, engineer approved' : 'model';
 }
 
