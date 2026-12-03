@@ -3,8 +3,9 @@
 // circle of two M2 tapped Ø1.6 holes, and the Ø6 through bore. The bolt circle was neither drilled nor tapped: read like a single hole,
 // its diameter (hole_diameter_mm) and its thread (tap_spec) were not found.
 import { liveToolHoles } from '../../../../../modules/bom-items/costing/machining/capability/live-tooling';
+import { occurrenceByFace, occurrencesOfFaces } from '../../../../../modules/bom-items/costing/machining/feature-occurrences';
 import {
-  drawingThreadsOf, holeGroupsOfFeatures, mergeThreads, normalizeThreadSpecs, tappedHolesOfFeatures, tappedHolesOfGraph, type MachiningFeatureLike,
+  drawingThreadsOf, holeGroupsOfFeatures, mergeThreads, normalizeThreadSpecs, tappedHolesOfFeatures, tappedHolesOfGraph, threadedHolesToCompare, type MachiningFeatureLike,
 } from '../../../../../modules/bom-items/costing/machining/feature-holes';
 import { timeHoleGroups, timeThreadGroups } from '../../../../../modules/bom-items/costing/multi-spindle/multi-spindle-cost.service';
 import { multiSpindleWork } from '../../../../../modules/bom-items/costing/multi-spindle/multi-spindle-work';
@@ -32,6 +33,24 @@ describe('holeGroupsOfFeatures', () => {
   it('a bolt circle of radial holes the recognizer gives no depth stays without one (drilling names it, nothing is assumed)', () => {
     expect(holeGroupsOfFeatures([{ type: 'SimpleHole', variant: 'pcd_pattern', params: { pcd_mm: 20, hole_count: 4, hole_diameter_mm: 3 } }], noOccurrences))
       .toEqual([{ diameter_mm: 3, count: 4 }]);
+  });
+});
+
+describe('threadedHolesToCompare', () => {
+  it('counts the threaded holes and names the part\'s own features they are, each once, by the faces they share', () => {
+    // Two small threaded holes that are one feature of the part's analysis, one larger threaded hole, and a plain hole.
+    const byFace = occurrenceByFace([
+      { id: 'SimpleHole-threaded_d2.5_c2', occurrences: [{ face_ids: [1, 11] }, { face_ids: [2, 12] }] },
+      { id: 'SimpleHole-threaded_d6.8_c1', occurrences: [{ face_ids: [5, 15] }] },
+      { id: 'SimpleHole-blind_d12.0_c1', occurrences: [{ face_ids: [7, 17] }] },
+    ]);
+    const hole = (id: string, variant: string, face_ids: number[]): MachiningFeatureLike => ({ id, type: 'SimpleHole', variant, face_ids } as MachiningFeatureLike);
+    const features = [hole('bore_0', 'threaded', [1, 11]), hole('bore_1', 'threaded', [2, 12]), hole('bore_2', 'threaded', [5, 15]), hole('bore_3', 'blind', [7, 17])];
+    expect(threadedHolesToCompare(features, (faceIds) => occurrencesOfFaces(faceIds, byFace))).toEqual({ count: 3, featureIds: ['SimpleHole-threaded_d2.5_c2', 'SimpleHole-threaded_d6.8_c1'] });
+  });
+
+  it('still counts a threaded hole whose faces are in no feature of the part\'s analysis, and names nothing for it', () => {
+    expect(threadedHolesToCompare([{ type: 'SimpleHole', variant: 'threaded', face_ids: [9] }, { type: 'Pocket', variant: 'threaded' }], noOccurrences)).toEqual({ count: 1, featureIds: [] });
   });
 });
 
