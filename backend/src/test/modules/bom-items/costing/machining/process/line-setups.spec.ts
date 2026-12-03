@@ -3,7 +3,7 @@
  * line makes are reached. Read from the features' approach directions (partSetups), the mill's axes (clampingsOnMill) and, on a lathe, the
  * two ends of the part. A line whose features state no approach has no count of its own.
  */
-import { BomItemCostingService } from '../../../../../../modules/bom-items/bom-item-costing.service';
+import { BomItemCostingService, DEBURR_SETUPS_BASIS } from '../../../../../../modules/bom-items/bom-item-costing.service';
 import { lineMembers, lineSetups, setupsText } from '../../../../../../modules/bom-items/costing/machining/process/line-setups';
 import { partSetups, type SetupAxisRule } from '../../../../../../modules/bom-items/costing/machining/setup-axis-rule';
 
@@ -119,7 +119,7 @@ describe('each line of a route says its own setups (BomItemCostingService.attach
   const service = Object.create(BomItemCostingService.prototype) as {
     attachLineSetups(lines: Line[], ctx: unknown, machines: { machineClass: string; label: string; setups: number }[] | undefined, approachesOf?: Map<string, unknown>): void;
   };
-  const ctx = { setups: SETUPS, toleranceDeg: TOL, turningAxis: [0, 0, 1], occurrencesOf };
+  const ctx = { setups: SETUPS, toleranceDeg: TOL, turningAxis: [0, 0, 1], occurrencesOf, deburrSetups: null as number | null };
   const lines = (): Line[] => [
     { process: 'Rough Turning', machineClass: '3_axis_lathe' },
     { process: 'Drilling', machineClass: '3_axis_lathe', featureBreakdown: [{ name: 'Hole', featureIds: ['top-holes', 'bottom-hole'] }] },
@@ -140,5 +140,18 @@ describe('each line of a route says its own setups (BomItemCostingService.attach
     const noMachines = lines();
     service.attachLineSetups(noMachines, ctx, undefined);
     expect([...noRule, ...noMachines].every((l) => l.setups === undefined)).toBe(true);
+  });
+
+  it('deburring, at its own station, states the reference\'s default number of deburring setups, and says it is not counted from the part', () => {
+    const route = lines();
+    service.attachLineSetups(route, { ...ctx, deburrSetups: 1 }, [{ machineClass: '3_axis_lathe', label: '3 Axis Lathe', setups: 2 }]);
+    expect(route[3]?.setups).toEqual({ count: 1, basis: DEBURR_SETUPS_BASIS });
+    expect(DEBURR_SETUPS_BASIS).toContain('defaultNumberDeburrSetups');
+    // The lines on the route's own machine are counted from their features, as before.
+    expect(route.slice(0, 3).map((l) => l.setups?.count ?? null)).toEqual([null, 2, 1]);
+    // With the variable not staged the deburring line says nothing: no figure is made up.
+    const unstaged = lines();
+    service.attachLineSetups(unstaged, ctx, [{ machineClass: '3_axis_lathe', label: '3 Axis Lathe', setups: 2 }]);
+    expect(unstaged[3]?.setups).toBeUndefined();
   });
 });
