@@ -6,7 +6,7 @@ import type { AskReport, DrawingReading, IntakeBrief, IntakePick, ProcessFamily,
 import type { AssemblyPartContext, PickedWork, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 import type { Place, ViewBlock } from "@/lib/workspace/view";
 
-import { gradeFor, modelled, processGroupFor, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { gradeFor, modelled, processGroupFor, shapeSummary, tolerancesSummary, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeResult, StepState } from "./run";
 
@@ -292,6 +292,8 @@ export function narrative(reading: DrawingReading, file: string): string {
   const made = reading.process ? ` ${reading.process.reason}` : "";
   const material = reading.material ? ` Material on the drawing: ${reading.material}.` : " It names no material.";
   const size = reading.shape ? ` Overall: ${shapeSummary(reading.shape, reading.holes)}.` : " It gives no overall size.";
+  const stated = tolerancesSummary(reading);
+  const tolerances = stated ? ` Tolerances: ${stated}.` : "";
   const unsure = reading.unsure.length > 0 ? ` Not clear to me: ${reading.unsure.join(" ")}` : "";
-  return `${what}${made}${material}${size}${unsure}`;
+  return `${what}${made}${material}${size}${tolerances}${unsure}`;
 }

@@ -1,7 +1,7 @@
 import { BadGatewayException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 
 import {
-  DRAWING_READER_VERSION, DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, drawingStates, readingFromAi, shapeFrom,
+  DRAWING_READER_VERSION, DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, drawingStates, readingFromAi, shapeFrom, tolerancesFrom,
 } from '../../../modules/drawing-readings/drawing-reading';
 import { DRAWING_READING_MODEL, DrawingReadingsService } from '../../../modules/drawing-readings/drawing-readings.service';
 
@@ -36,7 +36,7 @@ describe('the schema the model answers in', () => {
       Object.values(schema).forEach(walk);
     };
     walk(DRAWING_READING_SCHEMA);
-    expect(objects).toBe(7);          // the reading, the process, three shapes, a turned segment, a hole
+    expect(objects).toBe(8);          // the reading, the process, three shapes, a turned segment, a hole, a tolerance
   });
 
   it('keeps to the number of fields that may be absent an answer form takes (16): more is refused by the model\'s API', () => {
@@ -49,7 +49,7 @@ describe('the schema the model answers in', () => {
       Object.values(schema).forEach(walk);
     };
     walk(DRAWING_READING_SCHEMA);
-    expect(unions).toBe(15);          // 13, and the weight and the finish the drawing states
+    expect(unions).toBe(15);          // 13, and the weight and the finish the drawing states. A tolerance adds none: its "not stated" is 0, "" or "none".
     expect(unions).toBeLessThanOrEqual(16);
   });
 });
@@ -106,7 +106,7 @@ describe('readingFromAi', () => {
   it('reads nothing off a file that is not a drawing', () => {
     expect(readingFromAi(bracket({ isDrawing: false, unsure: ['A photograph of a cat.'] }))).toEqual({
       isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null,
-      holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [], unsure: ['A photograph of a cat.'],
+      holes: [], tightestToleranceMm: null, tolerances: [], generalTolerance: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [], unsure: ['A photograph of a cat.'],
     });
   });
 
@@ -137,7 +137,68 @@ describe("the weight and the finish a drawing states (reader version 2)", () => 
     expect(readingFromAi(bracket({ finish: '   ' })).finish).toBeNull();
     expect(readingFromAi(bracket({ finish: 'x'.repeat(500) })).finish).toHaveLength(120);
     expect(DRAWING_READING_SYSTEM).toContain('Never work a weight out from the size.');
-    expect(DRAWING_READER_VERSION).toBe('2');
+  });
+});
+
+describe('the tolerances a drawing states (reader version 3)', () => {
+  /** A tolerance as the model answers it: no field absent, "not stated" written 0, "" or "none". */
+  const said = (over: Record<string, unknown> = {}) => ({ kind: 'size', stated: 'Ø4.46 ±0.01', characteristic: 'none', nominalMm: 4.46, diameter: true, bandMm: 0.02, fit: '', count: 2, unsure: false, ...over });
+
+  it('are kept as read: a size with its band or its fit class, a geometric tolerance with what it controls and its zone', () => {
+    const reading = readingFromAi(bracket({
+      generalTolerance: ' ISO 2768-mK ',
+      tolerances: [
+        said(),
+        said({ stated: 'Ø10 H7', nominalMm: 10, bandMm: 0, fit: ' H7 ', count: 1 }),
+        said({ kind: 'geometric', stated: 'flatness 0.05', characteristic: 'flatness', nominalMm: 0, diameter: false, bandMm: 0.05, count: 1 }),
+        said({ kind: 'geometric', stated: 'position Ø0.05 A B', characteristic: 'position', nominalMm: 4.46, bandMm: 0.05, unsure: true }),
+      ],
+    }));
+    expect(reading.generalTolerance).toBe('ISO 2768-mK');
+    expect(reading.tolerances).toEqual([
+      { kind: 'size', stated: 'Ø4.46 ±0.01', characteristic: null, nominalMm: 4.46, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false },
+      { kind: 'size', stated: 'Ø10 H7', characteristic: null, nominalMm: 10, diameter: true, bandMm: null, fit: 'H7', count: 1, unsure: false },
+      { kind: 'geometric', stated: 'flatness 0.05', characteristic: 'flatness', nominalMm: null, diameter: false, bandMm: 0.05, fit: null, count: 1, unsure: false },
+      { kind: 'geometric', stated: 'position Ø0.05 A B', characteristic: 'position', nominalMm: 4.46, diameter: true, bandMm: 0.05, fit: null, count: 2, unsure: true },
+    ]);
+    expect(reading.unsure).toEqual([]);
+  });
+
+  it('a reading with none, and one kept by an earlier reader, has an empty list and no general tolerance', () => {
+    expect(readingFromAi(bracket({ tolerances: [], generalTolerance: '' }))).toMatchObject({ tolerances: [], generalTolerance: null });
+    expect(readingFromAi(bracket())).toMatchObject({ tolerances: [], generalTolerance: null });
+  });
+
+  it('what the reader was unsure of stays marked, so a person checks it and nothing is decided by it', () => {
+    expect(tolerancesFrom([said({ unsure: true })]).tolerances[0]!.unsure).toBe(true);
+    expect(tolerancesFrom([said({ unsure: 'yes' })]).tolerances[0]!.unsure).toBe(false);
+    expect(DRAWING_READING_SYSTEM).toContain('unsure is true when you could not read its value clearly, or cannot tell which feature it is on.');
+  });
+
+  it('leaves out a callout that cannot be a tolerance, and counts it, so no number nobody read reaches the part', () => {
+    const unusable = [
+      said({ kind: 'other' }),                                   // neither a size nor a geometric tolerance
+      said({ stated: '   ' }),                                   // nothing written
+      said({ nominalMm: 0 }),                                    // a size on no dimension
+      said({ bandMm: 0 }),                                       // a size with neither a band nor a fit class
+      said({ bandMm: 0, fit: 'tight' }),                         // not a fit class
+      said({ bandMm: 5, nominalMm: 4.46 }),                      // a band as wide as its dimension: a dimension misread as a tolerance
+      said({ bandMm: 25, nominalMm: 400 }),                      // wider than any tolerance
+      said({ count: 0 }), said({ count: 2.5 }),                  // not a number of features
+      said({ kind: 'geometric', characteristic: 'none', bandMm: 0.05 }),      // a control frame that controls nothing
+      said({ kind: 'geometric', characteristic: 'flatness', bandMm: 0 }),     // a control frame with no zone
+      'Ø4.46 ±0.01', null,
+    ];
+    expect(tolerancesFrom(unusable)).toEqual({ tolerances: [], dropped: unusable.length });
+    const reading = readingFromAi(bracket({ tolerances: [said(), ...unusable] }));
+    expect(reading.tolerances).toHaveLength(1);
+    expect(reading.unsure).toEqual([`${unusable.length} tolerance callouts were not usable, so they are left out.`]);
+    expect(tolerancesFrom(undefined)).toEqual({ tolerances: [], dropped: 0 });
+  });
+
+  it('is what makes this reader version 3: a drawing read by an earlier reader is read again, once', () => {
+    expect(DRAWING_READER_VERSION).toBe('3');
+    expect(DRAWING_READING_SYSTEM).toContain('Do not list a dimension that has no tolerance of its own, and do not list the general tolerance here.');
   });
 });
 
