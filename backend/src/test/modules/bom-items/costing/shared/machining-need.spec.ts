@@ -348,6 +348,22 @@ describe("a machined part under the company's rule (migration 1195): the mill ho
     }
   });
 
+  it('a hole finer than 0.005 mm was offered gun drilling, which the rule did not name: with the rows of migration 1198 it goes to grinding alone', () => {
+    // +/-0.0045 mm on the 4 mm hole. By migration 1195 alone, gun drilling (IT5 by the reference) is among what holds it.
+    expect(judge(0.0045)['SimpleHole:1']!.candidates.map((c) => c.capabilityProcess)).toContain('Gun Drilling');
+    const sql = readFileSync(join(__dirname, '../../../../../../migrations/1198_company_tolerance_rule_machine_operations.sql'), 'utf8');
+    const added = JSON.parse(sql.slice(sql.indexOf("jsonb_array_elements('[") + "jsonb_array_elements('".length, sql.indexOf("]'::jsonb") + 1).replace(/''/g, "'")) as Array<Record<string, unknown>>;
+    const all = resolveCapabilityTable(csv('machining/lookup/tblGtolProcessCapabilities.csv'), resolveCompanyCapability([...staged.rows, ...added]));
+    const hole = judge(0.0045, all)['SimpleHole:1']!;
+    expect(hole.verdict).toBe('needs_machining');
+    expect([...new Set(hole.candidates.map((c) => c.capabilityProcess))]).toEqual(['Cylindrical Grinding']);
+    expect(hole.rejected.find((r) => r.operation === 'Gun Drilling')!.reason).toMatch(/is finer than the 0\.005 mm Gun Drilling holds by the company's rule/);
+    // At 0.005 mm and coarser nothing moves: the hole is reamed or bored as before, and gun drilling is still one way to hold it.
+    for (const value of [0.005, 0.01]) {
+      expect(judge(value, all)['SimpleHole:1']!.candidates.map((c) => c.operation).sort()).toEqual(judge(value)['SimpleHole:1']!.candidates.map((c) => c.operation).sort());
+    }
+  });
+
   it('a face finer than grinding is graded to hold finds no operation, and says validating the ultra-precision tier is what is missing', () => {
     // +/-0.004 mm at 20 mm is IT4; the reference grades surface grinding IT5. Staged, the tier is validated nowhere.
     const face = judge(0.004)['PlanarFace:1']!;

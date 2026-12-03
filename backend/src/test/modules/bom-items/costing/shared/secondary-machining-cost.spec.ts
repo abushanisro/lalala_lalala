@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import { join } from 'path';
 import { runMachiningCalculator } from '../../../../../modules/bom-items/costing/machining/calculators/machining-calculator';
 import { machiningLookupSeeds } from '../../../../../modules/bom-items/costing/machining/calculators/machining-lookup-seeds';
@@ -5,11 +6,12 @@ import { specAsCalculators } from '../../../../../modules/bom-items/costing/mach
 import type { MHRRateInput } from '../../../../../modules/bom-items/costing/shared/core/cost-engine';
 import { featureInstances, resolveFeatureRequirements, type ManualTolerance } from '../../../../../modules/bom-items/costing/shared/tolerance/feature-tolerances';
 import { evaluateMachiningNeed, resolveOperationLinks } from '../../../../../modules/bom-items/costing/shared/tolerance/machining-need';
-import { resolveCapabilityTable, resolveIsoTable } from '../../../../../modules/bom-items/costing/shared/tolerance/process-capability';
+import { resolveCapabilityTable, resolveCompanyCapability, resolveIsoTable } from '../../../../../modules/bom-items/costing/shared/tolerance/process-capability';
 import { priceSecondaryMachining } from '../../../../../modules/bom-items/costing/shared/tolerance/secondary-machining-cost';
 import {
   readMachiningMemoryCsv,
   realCapabilityRules,
+  realGrindingParams,
   realSurfaceGrindingParams,
 } from '../machining/real-reference-tables';
 import { workbookFixture } from '../machining/workbook-fixture';
@@ -159,6 +161,51 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
     expect(both(['3_axis_mill']).chosen.map((c) => c.operation)).toEqual(['Reaming']);
     // Set up on neither: no preference.
     expect(both(['5_axis_mill']).chosen.map((c) => c.operation)).toEqual(['Gun Drilling']);
+  });
+
+  it('a bore finer than reaming holds is ground inside: timed with Internal Grinding at its own diameter and depth, on the internal grinder', () => {
+    // The capabilities as the application reads them: the reference under the company's rule (migrations 1195 and 1198), which holds
+    // no operation of a machining centre finer than 0.005 mm.
+    const migration = (file: string) => readFileSync(join(__dirname, '../../../../../../migrations', file), 'utf8').replace(/''/g, "'");
+    const first = migration('1195_company_tolerance_capability.sql'), second = migration('1198_company_tolerance_rule_machine_operations.sql');
+    const rule = [
+      ...(JSON.parse(first.slice(first.indexOf('{"table_name"'), first.indexOf("}'::jsonb") + 1)) as { rows: Array<Record<string, unknown>> }).rows,
+      ...(JSON.parse(second.slice(second.indexOf("jsonb_array_elements('[") + "jsonb_array_elements('".length, second.indexOf("]'::jsonb") + 1)) as Array<Record<string, unknown>>),
+    ];
+    const ruled = resolveCapabilityTable(csv('machining/lookup/tblGtolProcessCapabilities.csv'), resolveCompanyCapability(rule));
+    // +/-0.002 mm on the 10 mm hole is IT4: of the hole's finishing operations only cylindrical grinding is graded to hold it.
+    const fine = evaluateMachiningNeed({
+      primaryProcess: 'High Pressure Die Casting',
+      features: resolveFeatureRequirements({ instances: inst, manual: [{ featureKey: key('SimpleHole:1'), category: 'diamTolerance', value: 0.002 }], policy: { mode: 'assume_achieved' }, callouts: [] }).instances,
+      capability: ruled, iso, links,
+    });
+    const candidates = fine.features.find((f) => f.label === 'SimpleHole:1')!.candidates;
+    expect([...new Set(candidates.map((c) => c.capabilityProcess))]).toEqual(['Cylindrical Grinding']);
+    expect(candidates.map((c) => c.operation).sort()).toEqual(['ID Finish Plunge Grinding', 'ID Finish Traverse Grinding']);
+
+    const internal = machine('internal_grinder', 'Internal Grinder D', 50), outside = machine('cylindrical_grinder', 'Cylindrical Grinder E', 50);
+    const ground = (context: typeof lookupContext & { internalGrindingParams?: unknown }) => priceSecondaryMachining({
+      need: fine, instances: inst, calculators, lookupContext: context as never, batchSize: 100, costContext, needs: 'a finer operation',
+      machineFor: (calc) => (calc === 'Internal Grinding' ? internal : calc === 'Cylindrical Grinding' ? outside : machineFor(calc)),
+    });
+    const priced = ground({ ...lookupContext, internalGrindingParams: realGrindingParams('tblInternalGrinding', '30.11') });
+    const hole = priced.features.find((f) => f.label === 'SimpleHole:1')!;
+    expect(hole.unpriced).toEqual([]);
+    expect(hole.chosen.map((c) => [c.calculator, c.machine.machineName])).toEqual([['Internal Grinding', 'Internal Grinder D']]);
+    // The time is the Internal Grinding calculator's own, run on the bore as measured: never the outside-diameter calculator's.
+    const expected = runMachiningCalculator(calculators, 'Internal Grinding', {
+      'Grind Diameter': { value: 10, source: 'x' }, 'Grind Length': { value: 20, source: 'x' }, Surfaces: { value: 1, source: 'x' },
+      ...machiningLookupSeeds('Internal Grinding', { ...lookupContext, internalGrindingParams: realGrindingParams('tblInternalGrinding', '30.11') } as never, {})!.seeds,
+    });
+    expect(expected.sec).toBeGreaterThan(0);
+    expect(hole.chosen[0]!.sec).toBeCloseTo(expected.sec!, 6);
+    expect(priced.lines.map((l) => l.machineName)).toEqual(['Internal Grinder D']);
+    expect(priced.warnings).toEqual([]);
+
+    // Where the internal grinding data of the material is not staged, it is not priced, and says so: never on a stand-in.
+    const without = ground(lookupContext);
+    expect(without.features.find((f) => f.label === 'SimpleHole:1')!.chosen).toEqual([]);
+    expect(without.warnings.join(' ')).toMatch(/SimpleHole:1 needs a finer operation but no operation could be priced: ID Finish Plunge Grinding \(.*tblInternalGrinding data for aluminum/);
   });
 
   it('a feature no operation can be priced for is a warning that says what it needs, in the caller\'s words', () => {
