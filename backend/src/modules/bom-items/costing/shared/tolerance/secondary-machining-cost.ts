@@ -17,9 +17,11 @@
 //              lookup-table speed/feed (machiningLookupSeeds)
 //   Surface Grinding   Grind Length / Width = the face's oriented-box sides
 //   Internal Grinding  Grind Diameter = bore diameter, Grind Length = depth
-// A calculator whose inputs the feature does not have (Cylindrical Grinding
-// needs an outside diameter; no calculator exists for Boring or Milling) leaves
-// that candidate unpriced, with the reason; it never prices on a stand-in.
+//   Cylindrical Grinding  Grind Diameter = a turned diameter (a Ring), Grind
+//              Length = its length along the axis
+// A calculator whose inputs the feature does not have (a diameter is measured
+// on a hole and on a Ring only; no calculator exists for Boring or Milling)
+// leaves that candidate unpriced, with the reason; it never prices on a stand-in.
 //
 // Machine per calculator follows the machining engine (cost-machining-engine.ts):
 // Drilling and Reaming on the part's milling machine; Jig Boring, Gun Drilling,
@@ -37,12 +39,11 @@ import { spindleLimitSeed, workbookSeeds } from '../../machining/process/cost-ma
 import { sumRuns } from '../../machining/process/machining-trace';
 import { runOnLine } from '../calculators/reference-calculator';
 
+import { INSIDE_DIAMETER_GRINDING, type MachiningNeedResult } from './machining-need';
+
 import type { FeatureInstance } from './feature-tolerances';
-import type { MachiningNeedResult } from './machining-need';
 
 const HOLE_CALCULATORS = new Set(['Drilling', 'Reaming', 'Step Drilling', 'Jig Boring', 'Gun Drilling', 'Deep Bore Machine']);
-/** The catalog operations that grind an inside diameter (operation_capability_process links them to Cylindrical Grinding): timed with Internal Grinding, on the internal grinder. */
-const INTERNAL_GRINDING_OPERATIONS = new Set(['ID Finish Plunge Grinding', 'ID Finish Traverse Grinding', 'Internal Grinder']);
 /** The hole calculators timed on the machining workbook (migration 1139). */
 const WORKBOOK_HOLE_CALCULATORS = new Set(['Drilling', 'Reaming', 'Step Drilling']);
 
@@ -109,9 +110,18 @@ function seedsFor(calculator: string, inst: FeatureInstance, ctx: MachiningLooku
     seeds['Grind Width'] = cad(wid!, `CAD: ${inst.label} oriented-box width`);
     seeds['Faces'] = cad(1, `CAD: ${inst.label}`);
   } else if (calculator === 'Internal Grinding') {
-    if (inst.sizeMm == null || inst.depthMm == null) return { seeds, missing: ['the bore has no measured diameter and depth'] };
+    // A size that is a measured diameter: any other feature's size is the longest side of its faces.
+    if (inst.sizeMm == null || inst.sizeSource !== 'diameter_mm' || inst.depthMm == null) return { seeds, missing: ['the bore has no measured diameter and depth'] };
     seeds['Grind Diameter'] = cad(inst.sizeMm, `CAD: ${inst.label} diameter`);
     seeds['Grind Length'] = cad(inst.depthMm, `CAD: ${inst.label} depth`);
+    seeds['Surfaces'] = cad(1, `CAD: ${inst.label}`);
+  } else if (calculator === 'Cylindrical Grinding') {
+    // A turned diameter: the analysis measures a Ring's diameter and, as its depth, its length along the turning axis.
+    if (inst.featureType !== 'Ring' || inst.sizeMm == null || inst.sizeSource !== 'diameter_mm' || inst.depthMm == null) {
+      return { seeds, missing: ['the feature is not a turned diameter with a measured diameter and length'] };
+    }
+    seeds['Grind Diameter'] = cad(inst.sizeMm, `CAD: ${inst.label} diameter`);
+    seeds['Grind Length'] = cad(inst.depthMm, `CAD: ${inst.label} length`);
     seeds['Surfaces'] = cad(1, `CAD: ${inst.label}`);
   } else {
     return { seeds, missing: [`the ${calculator} calculator's inputs are not measured for a ${inst.featureType}`] };
@@ -189,7 +199,8 @@ export function priceSecondaryMachining(input: {
     const priced: PricedCandidate[] = [];
     const unpriced: FeatureMachiningChoice['unpriced'] = [];
     const price = (c: { operation: string; capabilityProcess: string }): PricedCandidate | null => {
-      const ofProcess = INTERNAL_GRINDING_OPERATIONS.has(c.operation) ? 'Internal Grinding' : c.capabilityProcess;
+      // An inside diameter is ground on the internal grinder, which has its own calculator.
+      const ofProcess = INSIDE_DIAMETER_GRINDING.has(c.operation) ? 'Internal Grinding' : c.capabilityProcess;
       const calculator = input.calculators?.[c.operation] ? c.operation : input.calculators?.[ofProcess] ? ofProcess : null;
       if (!calculator) { unpriced.push({ operation: c.operation, reason: `no calculator for ${c.operation} or ${ofProcess}` }); return null; }
       const machine = input.machineFor(calculator);

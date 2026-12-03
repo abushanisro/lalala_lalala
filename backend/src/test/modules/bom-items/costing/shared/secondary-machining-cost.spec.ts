@@ -208,6 +208,67 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
     expect(without.warnings.join(' ')).toMatch(/SimpleHole:1 needs a finer operation but no operation could be priced: ID Finish Plunge Grinding \(.*tblInternalGrinding data for aluminum/);
   });
 
+  it('a turned diameter finer than the lathe holds is ground outside: timed with Cylindrical Grinding at its own diameter and length, on the cylindrical grinder', () => {
+    // A turned part: one diameter of 20 mm, 30 mm long (the analysis gives a Ring's length as its depth), asked to +/-0.004 mm.
+    const turned = featureInstances({ features: [
+      { id: 'od', feature_type: 'Ring', variant: 'outer_diameter', diameter_mm: 20, occurrences: [{ face_ids: [0], source_face_stable_ids: ['r'], depth_mm: 30, extent_mm: 30 }] },
+    ] });
+    // Judged as the application judges a turned part: the diameter against Turning (migration 1199), under the company's rule.
+    const migration = (file: string) => readFileSync(join(__dirname, '../../../../../../migrations', file), 'utf8').replace(/''/g, "'");
+    const first = migration('1195_company_tolerance_capability.sql'), second = migration('1198_company_tolerance_rule_machine_operations.sql');
+    const ruled = resolveCapabilityTable(csv('machining/lookup/tblGtolProcessCapabilities.csv'), resolveCompanyCapability([
+      ...(JSON.parse(first.slice(first.indexOf('{"table_name"'), first.indexOf("}'::jsonb") + 1)) as { rows: Array<Record<string, unknown>> }).rows,
+      ...(JSON.parse(second.slice(second.indexOf("jsonb_array_elements('[") + "jsonb_array_elements('".length, second.indexOf("]'::jsonb") + 1)) as Array<Record<string, unknown>>),
+    ]));
+    const fine = evaluateMachiningNeed({
+      primaryProcess: 'Machining',
+      features: resolveFeatureRequirements({ instances: turned, manual: [{ featureKey: turned[0]!.key!, category: 'diamTolerance', value: 0.004 }], policy: { mode: 'assume_achieved' }, callouts: [] }).instances,
+      capability: ruled, iso, links, primaryProcessOf: () => 'Turning',
+    });
+    expect(fine.features[0]!.candidates.map((c) => c.operation)).toEqual(['Cylindrical Grinder']);
+
+    const lathe = machine('2_axis_lathe', 'Lathe F', 55), outside = machine('cylindrical_grinder', 'Cylindrical Grinder E', 50);
+    const ground = (context: typeof lookupContext & { grindingParams?: unknown }) => priceSecondaryMachining({
+      need: fine, instances: turned, calculators, lookupContext: context as never, batchSize: 100, costContext, needs: 'a finer operation', alreadySetUp: [lathe.machineClass],
+      machineFor: (calc) => (calc === 'Cylindrical Grinding' ? outside : undefined),
+    });
+    const withData = { ...lookupContext, grindingParams: realGrindingParams('tblCylindricalGrinding', '30.11') };
+    const priced = ground(withData);
+    const od = priced.features[0]!;
+    expect(od.unpriced).toEqual([]);
+    expect(od.chosen.map((c) => [c.operation, c.calculator, c.machine.machineName])).toEqual([['Cylindrical Grinder', 'Cylindrical Grinding', 'Cylindrical Grinder E']]);
+    const expected = runMachiningCalculator(calculators, 'Cylindrical Grinding', {
+      'Grind Diameter': { value: 20, source: 'x' }, 'Grind Length': { value: 30, source: 'x' }, Surfaces: { value: 1, source: 'x' },
+      ...machiningLookupSeeds('Cylindrical Grinding', withData as never, {})!.seeds,
+    });
+    expect(expected.sec).toBeGreaterThan(0);
+    expect(od.chosen[0]!.sec).toBeCloseTo(expected.sec!, 6);
+    // The grinder is another machine than the lathe the part is on: it charges its own setup.
+    expect(priced.lines.map((l) => [l.machineName, l.setupCost > 0])).toEqual([['Cylindrical Grinder E', true]]);
+    expect(priced.warnings).toEqual([]);
+
+    // Without the material's cylindrical grinding data it is not priced, and says which table is missing.
+    expect(ground(lookupContext).warnings.join(' ')).toMatch(/Ring:1 needs a finer operation but no operation could be priced: Cylindrical Grinder \(.*tblCylindricalGrinding data for aluminum/);
+  });
+
+  it('a grinding diameter is a measured diameter: a wall, whose size is the longest side of its faces, is not ground as a bore or a shaft', () => {
+    const wall = featureInstances({ features: [{ id: 'w', feature_type: 'CurvedWall', variant: 'default', occurrences: [{ face_ids: [0], source_face_stable_ids: ['w'], extent_mm: 40, depth_mm: 12 }] }] });
+    const need = (operation: string) => ({ primaryProcess: 'Machining', machiningRequired: true, features: [{
+      label: wall[0]!.label, featureKey: wall[0]!.key, featureType: 'CurvedWall', verdict: 'needs_machining' as const, primaryProcess: 'Milling', requirements: [], reasons: [], shortCategories: [],
+      forming: null, rejected: [], candidates: [{ operation, capabilityProcess: 'Cylindrical Grinding', detail: [] }],
+    }] });
+    const grinder = machine('grinder', 'Grinder G', 50);
+    const context = { ...lookupContext, grindingParams: realGrindingParams('tblCylindricalGrinding', '30.11'), internalGrindingParams: realGrindingParams('tblInternalGrinding', '30.11') };
+    for (const [operation, why] of [
+      ['ID Finish Plunge Grinding', /the bore has no measured diameter and depth/],
+      ['OD Finish Plunge Grinding', /the feature is not a turned diameter with a measured diameter and length/],
+    ] as const) {
+      const out = priceSecondaryMachining({ need: need(operation) as never, instances: wall, calculators, lookupContext: context as never, machineFor: () => grinder, batchSize: 100, costContext });
+      expect(out.lines).toEqual([]);
+      expect(out.warnings.join(' ')).toMatch(why);
+    }
+  });
+
   it('a feature no operation can be priced for is a warning that says what it needs, in the caller\'s words', () => {
     const unpriced = (needs?: string) => priceSecondaryMachining({ need, instances: inst, calculators, lookupContext, machineFor: () => undefined, batchSize: 100, costContext, ...(needs ? { needs } : {}) });
     expect(unpriced().warnings.join(' ')).toMatch(/SimpleHole:1 needs machining but no operation could be priced/);
