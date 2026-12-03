@@ -73,6 +73,10 @@ class _Faces:
     def __len__(self) -> int:
         return len(self._faces)
 
+    def face(self, ordinal: int):
+        """The face itself, for a reading this class does not make."""
+        return self._faces[ordinal]
+
     def measure(self, ordinal: int) -> Dict:
         if ordinal in self._measured:
             return self._measured[ordinal]
