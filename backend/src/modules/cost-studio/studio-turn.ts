@@ -52,6 +52,8 @@ const TIMES: Record<string, number> = { k: 1e3, thousand: 1e3, lakh: 1e5, lakhs:
 
 /** The words that scale a number, in the order they are tried ("lakhs" before "lakh", as a greedy `s?` would). */
 const SCALES = ['k', 'thousand', 'lakhs', 'lakh', 'lacs', 'lac', 'million', 'mn', 'crores', 'crore'];
+/** The units of length written against a number without a space ("0.01mm", "10um"): the number is whole, and its unit is not part of a name. */
+const LENGTH_UNITS = ['mm', 'um', 'microns', 'micron'];
 const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
 /** A-Z, a-z or 0-9: what `[a-z0-9]` matches with the `i` flag (no other letter). */
 const isWordChar = (c: string | undefined): boolean => c !== undefined && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'));
@@ -67,7 +69,8 @@ const isSpace = (c: string | undefined): boolean => c !== undefined && (ASCII_SP
  * so it is never matched with a pattern that can backtrack (a run of digits followed by a letter made the regular expression this
  * replaced take time in the square of its length). A number is digits and commas, then a decimal part, then a scale word, and it ends
  * where no letter or digit follows; where a letter does follow, the number is cut back to before its decimal point, or to before its
- * last comma, and is none when it has neither ("12.5x" is 12, "50,000x" is 50, "50x" is nothing).
+ * last comma, and is none when it has neither ("12.5x" is 12, "50,000x" is 50, "50x" is nothing). A unit of length is no such letter:
+ * "0.01mm" is 0.01, as a tolerance is written.
  */
 export function numbersIn(text: string): number[] {
   // The text comes from a request body and a tool's answer: only a string's length is what it says, so anything else holds no number.
@@ -86,6 +89,8 @@ export function numbersIn(text: string): number[] {
     return SCALES.find(w => text.slice(at, at + w.length).toLowerCase() === w && !isWordChar(text[at + w.length])) ?? null;
   };
 
+  const unitAt = (at: number): boolean => LENGTH_UNITS.some(unit => text.slice(at, at + unit.length).toLowerCase() === unit && !isWordChar(text[at + unit.length]));
+
   let i = 0;
   while (i < text.length) {
     if (!isDigit(text[i])) { i++; continue; }
@@ -97,7 +102,7 @@ export function numbersIn(text: string): number[] {
     while (isSpace(text[after])) after++;
     const scale = scaleAt(after);
     if (scale !== null) { push(text.slice(i, end), scale); i = after + scale.length; continue; }
-    if (after > end || !isWordChar(text[end])) { push(text.slice(i, end), null); i = end; continue; }
+    if (after > end || !isWordChar(text[end]) || unitAt(end)) { push(text.slice(i, end), null); i = end; continue; }
     // A letter follows: the number stops before its decimal point, or before its last comma, or it is none.
     if (end > whole) { push(text.slice(i, whole), null); i = whole; continue; }
     let comma = whole - 1;                                               // within this number only
@@ -122,5 +127,6 @@ export function ungrounded(change: CostChange, given: readonly number[]): { what
   if (typeof batchSize === 'number') asked.push({ what: 'the batch size', value: batchSize });
   for (const setting of change.settings ?? []) if (typeof setting.value === 'number') asked.push({ what: setting.key, value: setting.value });
   for (const input of change.calculatorInputs ?? []) if (input.value !== null) asked.push({ what: `${input.calculator}: ${input.field}`, value: input.value });
+  for (const value of new Set((change.tolerances ?? []).flatMap(t => (t.value === null ? [] : [t.value])))) asked.push({ what: 'a tolerance', value });
   return asked.filter(a => !given.some(g => same(g, a.value)));
 }

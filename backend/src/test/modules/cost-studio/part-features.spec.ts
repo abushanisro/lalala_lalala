@@ -1,4 +1,4 @@
-import { MAX_PART_FEATURES, drawnFaces, entriesHolding, featureTypeWords, partFeatures, selectionWords } from '../../../modules/cost-studio/part-features';
+import { MAX_PART_FEATURES, drawnFaces, entriesHolding, featureSources, featureTypeWords, partFeatures, selectionWords } from '../../../modules/cost-studio/part-features';
 
 const faces = (count: number) => Array.from({ length: count }, (_, face_id) => ({ face_id, tri_start: face_id * 2, tri_count: 2 }));
 const surface = (surface_type: string) => ({ surface_type, area_mm2: 10 });
@@ -16,6 +16,26 @@ const GRAPH = {
   },
   face_graph: { face_attributes: [surface('plane'), surface('plane'), surface('cylinder'), surface('cylinder'), surface('cylinder'), surface('torus'), surface('bspline'), surface('revolution'), surface('plane')] },
 };
+
+describe('featureSources', () => {
+  it('names, for each occurrence of a recognised feature, the analysis\'s own feature and occurrence it is: surfaces are not features', () => {
+    expect([...featureSources(GRAPH)]).toEqual([
+      ['f1', [{ featureId: 'fillet', occurrenceIndex: 0 }]],
+      ['f2', [{ featureId: 'h2', occurrenceIndex: 0 }]],
+      ['f3', [{ featureId: 'h1', occurrenceIndex: 0 }, { featureId: 'h1', occurrenceIndex: 1 }]],
+      ['f4', [{ featureId: 'im_undrafted', occurrenceIndex: 0 }, { featureId: 'im_undrafted', occurrenceIndex: 1 }]],
+    ]);
+  });
+
+  it('keeps an occurrence\'s own place in its feature when an earlier one has no face the model draws, and has none for a feature without an id', () => {
+    const graph = { ...GRAPH, feature_graph_v2: { ...GRAPH.feature_graph_v2, features: [
+      { id: 'h1', feature_type: 'SimpleHole', diameter_mm: 5, occurrences: [{ face_ids: [99] }, { face_ids: [2] }] },
+      { feature_type: 'SimpleHole', diameter_mm: 5, occurrences: [{ face_ids: [3] }] },
+    ] } };
+    expect(partFeatures(graph)[0]).toMatchObject({ id: 'f1', occurrences: [[2], [3]] });
+    expect(featureSources(graph).get('f1')).toEqual([{ featureId: 'h1', occurrenceIndex: 1 }, null]);
+  });
+});
 
 describe('partFeatures', () => {
   it('lists the recognised features by name with the faces of each occurrence, then the faces by kind of surface', () => {

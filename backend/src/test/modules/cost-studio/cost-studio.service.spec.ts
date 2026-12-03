@@ -52,12 +52,13 @@ const DFM: PartDfm = {
 const NEED = {
   profile: { process: 'Machining', capability: 'feature_operation', operation: 'finer_operation_named', cost: 'reported', note: 'Each feature is judged by the operation that makes it. A finer operation is named, not added to the cost yet.' },
   decisions: [
-    { featureType: 'im_undrafted', faceIds: [0], decision: 'held', judgedAs: 'Milling Fine', operations: [], requirements: [{ category: 'flatness', value: 0.05, source: 'manual' }], reason: 'flatness 0.05 ≥ Milling Fine best 0.02 [manual]' },
-    { featureType: 'im_undrafted', faceIds: [1], decision: 'held', judgedAs: 'Milling Fine', operations: [], requirements: [{ category: 'flatness', value: 0.05, source: 'manual' }], reason: 'flatness 0.05 ≥ Milling Fine best 0.02 [manual]' },
-    { featureType: 'SimpleHole', faceIds: [2], decision: 'needs_review', judgedAs: 'Drilling', operations: ['Reaming'], requirements: [{ category: 'roughness', value: 1.6, source: 'auto_detected', origin: { basis: 'drawing_note' } }], reason: 'roughness 1.6 finer than Drilling best 3.2; a finer operation holds it (Reaming) and is not added to the cost yet' },
-    { featureType: 'SimpleHole', faceIds: [3], decision: 'needs_review', judgedAs: 'Drilling', operations: ['Reaming'], requirements: [{ category: 'roughness', value: 1.6, source: 'auto_detected', origin: { basis: 'drawing_note' } }], reason: 'roughness 1.6 finer than Drilling best 3.2; a finer operation holds it (Reaming) and is not added to the cost yet' },
-    { featureType: 'SimpleHole', faceIds: [4], decision: 'no_requirement', judgedAs: 'Drilling', operations: [], requirements: [], reason: 'No tolerance is required of this feature.' },
-    { featureType: 'SimpleHole', faceIds: [5], decision: 'no_requirement', judgedAs: 'Drilling', operations: [], requirements: [], reason: 'No tolerance is required of this feature.' },
+    { featureKey: 'im_undrafted:a', featureId: 'im_undrafted', occurrenceIndex: 0, featureType: 'im_undrafted', faceIds: [0], decision: 'held', judgedAs: 'Milling Fine', operations: [], requirements: [{ category: 'flatness', value: 0.05, source: 'manual' }], reason: 'flatness 0.05 ≥ Milling Fine best 0.02 [manual]' },
+    { featureKey: 'im_undrafted:b', featureId: 'im_undrafted', occurrenceIndex: 1, featureType: 'im_undrafted', faceIds: [1], decision: 'held', judgedAs: 'Milling Fine', operations: [], requirements: [{ category: 'flatness', value: 0.05, source: 'manual' }], reason: 'flatness 0.05 ≥ Milling Fine best 0.02 [manual]' },
+    { featureKey: 'SimpleHole:a', featureId: 'h', occurrenceIndex: 0, featureType: 'SimpleHole', faceIds: [2], decision: 'needs_review', judgedAs: 'Drilling', operations: ['Reaming'], requirements: [{ category: 'roughness', value: 1.6, source: 'auto_detected', origin: { basis: 'drawing_note' } }], reason: 'roughness 1.6 finer than Drilling best 3.2; a finer operation holds it (Reaming) and is not added to the cost yet' },
+    { featureKey: 'SimpleHole:b', featureId: 'h', occurrenceIndex: 1, featureType: 'SimpleHole', faceIds: [3], decision: 'needs_review', judgedAs: 'Drilling', operations: ['Reaming'], requirements: [{ category: 'roughness', value: 1.6, source: 'auto_detected', origin: { basis: 'drawing_note' } }], reason: 'roughness 1.6 finer than Drilling best 3.2; a finer operation holds it (Reaming) and is not added to the cost yet' },
+    { featureKey: 'SimpleHole:c', featureId: 'h', occurrenceIndex: 2, featureType: 'SimpleHole', faceIds: [4], decision: 'no_requirement', judgedAs: 'Drilling', operations: [], requirements: [], reason: 'No tolerance is required of this feature.' },
+    // The last hole has no lasting id in the part's analysis: a tolerance cannot be entered on it.
+    { featureKey: null, featureId: 'h', occurrenceIndex: 3, featureType: 'SimpleHole', faceIds: [5], decision: 'no_requirement', judgedAs: 'Drilling', operations: [], requirements: [], reason: 'No tolerance is required of this feature.' },
   ],
 };
 const use = (id: string, name: string, input: unknown): ScriptedTurn => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] });
@@ -160,6 +161,9 @@ describe('the numbers of a change come from the person or a record', () => {
     expect(numbersIn('50,000x')).toEqual([50]);
     expect(numbersIn('50x or 7')).toEqual([7]);
     expect(numbersIn('50kg')).toEqual([]);
+    // A unit of length written against the number is not part of a name: a tolerance is written this way.
+    expect(numbersIn('bore ±0.01mm, face 10um, 5 microns, Ra 3µm')).toEqual([0.01, 10, 5, 3]);
+    expect(numbersIn('12.5mmx')).toEqual([12]);
     expect(numbersIn('3 lakhs, 2 Crore\t and 5\nk')).toEqual([3, 300_000, 2, 20_000_000, 5, 5_000]);
     expect(numbersIn('{"cycleTimeS":28.35,"cavities":2}')).toEqual([28.35, 2]);
   });
@@ -816,6 +820,77 @@ describe('CostStudioService', () => {
     expect(events.filter(e => e.type === 'step' && e.tool === 'show_view').map(e => (e.type === 'step' ? `${e.state}: ${e.title}` : ''))).toEqual([
       'running: Composing the view', 'done: Making a card in the chat', 'running: Composing the view', 'done: Putting it in the panel', 'running: Composing the view', 'done: Putting it in the panel',
     ]);
+  });
+
+  it('enters a tolerance on the features the person names, by what each is in the part\'s analysis, and says what the engine makes of them now', async () => {
+    const { run, model, changes, tolerances } = studio([
+      use('k1', 'change_cost_inputs', { reason: 'the holes are bearing seats', tolerances: [{ features: ['f1'], category: 'diamTolerance', value: 0.01, unit: 'mm' }] }),
+      say('Reaming is added for three holes.'),
+    ]);
+    // After the change the engine judges the three holes it was entered on against drilling, and adds reaming.
+    const reamed = { decision: 'add_operation', operations: ['Reaming'], requirements: [{ category: 'diamTolerance', value: 0.01, source: 'manual' }], reason: 'diameter 0.01 finer than Drilling best 0.05; Reaming holds it' };
+    tolerances.getMachiningNeed.mockResolvedValueOnce(NEED).mockResolvedValue({ ...NEED, decisions: NEED.decisions.map(d => (d.featureType === 'SimpleHole' && d.featureKey ? { ...d, ...reamed } : d)) } as never);
+    const events = await run('make the holes ±0.01mm, they are bearing seats');
+    expect(changes.change).toHaveBeenCalledWith('I1', {
+      reason: 'the holes are bearing seats',
+      tolerances: ['SimpleHole:a', 'SimpleHole:b', 'SimpleHole:c'].map(featureKey => ({ featureKey, category: 'diamTolerance', value: 0.01 })),
+    }, { userId: 'user-1', organizationId: 'org-1', token: 'token' });
+    expect(JSON.parse(answered(model, 'k1').content)).toMatchObject({
+      applied: true, tolerancesEntered: 3,
+      warnings: ["1 of the features named has no lasting id in the part's analysis: nothing was entered on it."],
+      // Read again after the change, in the engine's words, with the ids of that reading.
+      tolerancesNow: [{ id: 't1', features: 'Simple holes', count: 3, required: ['diameter ±0.01 mm (entered)'], judgedAgainst: 'Drilling', verdict: 'operation', operations: ['Reaming'], why: 'diameter 0.01 finer than Drilling best 0.05; Reaming holds it' }],
+    });
+    expect(tolerances.getMachiningNeed).toHaveBeenCalledTimes(2);
+    expect(kinds(events)).toEqual(['step:change_cost_inputs:running', 'step:change_cost_inputs:done', 'change', 'text', 'done']);
+  });
+
+  it('enters it on one of a feature\'s, takes microns as the person wrote them, and returns a tolerance group to what the drawing states', async () => {
+    const one = studio([use('k1', 'change_cost_inputs', { reason: 'second hole 10 microns', tolerances: [{ features: ['f1'], occurrence: 2, category: 'diamTolerance', value: 10, unit: 'um' }] }), say('Done.')]);
+    await one.run('make the second hole ±10um');
+    // 10 µm is 0.01 mm: put in the category's own unit by the server, on that hole alone.
+    expect(one.changes.change).toHaveBeenCalledWith('I1', { reason: 'second hole 10 microns', tolerances: [{ featureKey: 'SimpleHole:b', category: 'diamTolerance', value: 0.01 }] }, expect.anything());
+
+    // A roughness is kept in microns, as it is written.
+    const rough = studio([use('k1', 'change_cost_inputs', { reason: 'faces to Ra 0.8', tolerances: [{ features: ['f2'], category: 'roughness', value: 0.8 }] }), say('Done.')]);
+    await rough.run('the undrafted faces need Ra 0.8');
+    expect(rough.changes.change).toHaveBeenCalledWith('I1', { reason: 'faces to Ra 0.8', tolerances: ['im_undrafted:a', 'im_undrafted:b'].map(featureKey => ({ featureKey, category: 'roughness', value: 0.8 })) }, expect.anything());
+
+    const group = studio([use('k1', 'get_tolerances', {}), use('k2', 'change_cost_inputs', { reason: 'the finish note does not apply to the holes', tolerances: [{ features: ['t1'], category: 'roughness', value: null }] }), say('Done.')]);
+    await group.run('drop the Ra requirement on the holes');
+    expect(group.changes.change).toHaveBeenCalledWith('I1', { reason: 'the finish note does not apply to the holes', tolerances: ['SimpleHole:a', 'SimpleHole:b'].map(featureKey => ({ featureKey, category: 'roughness', value: null })) }, expect.anything());
+  });
+
+  it('enters no tolerance on a guess: a number nobody gave, a feature the part does not have, a kind of surface, or a feature with no lasting id', async () => {
+    const tolerance = (over: Record<string, unknown>) => ({ features: ['f1'], category: 'diamTolerance', value: 0.01, ...over });
+    for (const [said, input, why] of [
+      ['tighten the holes', { tolerances: [tolerance({})] }, /^0\.01 for diamTolerance: not a number the person wrote or a record states\. Ask the person/],
+      // The model may not convert: 10 was written, 0.01 was not.
+      ['make the holes ±10 microns', { tolerances: [tolerance({})] }, /^0\.01 for diamTolerance: not a number the person wrote/],
+      ['make them ±0.01mm', { tolerances: [tolerance({ features: ['f9'] })] }, /^f9 is not a feature of this part/],
+      ['make them ±0.01mm', { tolerances: [tolerance({ features: ['s:plane'] })] }, /^s:plane is not a feature of this part: .*not on a kind of surface\.$/],
+      ['make them ±0.01mm', { tolerances: [tolerance({ features: ['t9'] })] }, /^t9 is not a tolerance group of this part/],
+      ['make them ±0.01mm', { tolerances: [tolerance({ occurrence: 5 })] }, /^f1 has 4, so occurrence is a whole number from 1 to 4\./],
+      ['make them ±0.01mm', { tolerances: [tolerance({ features: ['f1', 'f2'], occurrence: 1 })] }, /^occurrence needs exactly one feature id\./],
+      ['make the fourth hole ±0.01mm', { tolerances: [tolerance({ occurrence: 4 })] }, /^f1: the part's analysis gives this feature no lasting id, so a tolerance cannot be entered on it\.$/],
+      ['make them ±0.01mm', { tolerances: [tolerance({ category: 'colour' })] }, /^"colour" is not a kind of tolerance\./],
+      ['make them ±0.01mm', { tolerances: [tolerance({ features: [] })] }, /^Each tolerance names the features it is of/],
+      ['make them ±0.01mm and machine it', { processGroup: 'Machining', tolerances: [tolerance({})] }, /^A tolerance and the process are changed in separate calls/],
+    ] as const) {
+      const { run, model, changes } = studio([use('k1', 'change_cost_inputs', { reason: said, ...input }), say('It was not entered.')]);
+      await run(said);
+      expect(errorOf(model, 'k1')).toMatch(why);
+      expect(changes.change).not.toHaveBeenCalled();
+    }
+  });
+
+  it('tells the model how a tolerance is set: on features read in the turn, with the number and the unit the person wrote', () => {
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A tolerance is entered, changed or returned to what the drawing states with change_cost_inputs "tolerances"/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/never work one out or convert one/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/say both, in the engine's words/);
+    const schema = JSON.stringify(STUDIO_TOOLS.find(t => t.name === 'change_cost_inputs')?.input_schema);
+    expect(schema).toMatch(/"tolerances"/);
+    expect(schema).toMatch(/"unit":\{"type":"string","enum":\["mm","um"\]\}/);
   });
 
   it('reads what is required of the part\'s features and what its process makes of it, and makes a card whose entries each light up their own group', async () => {

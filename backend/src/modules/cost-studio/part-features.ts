@@ -19,8 +19,13 @@ export interface PartFeature {
 
 /** What the analysis measured of one occurrence, as it stored it: sizes, angles, a kind. Never a position or a face number. */
 type Facts = Record<string, number | string | boolean>;
-/** An entry with what the analysis says of it: its own words for the feature, and the facts of each occurrence. */
-interface Entry extends PartFeature { detail: string | null; facts: Facts[] }
+/** Which of the analysis's own features an occurrence of an entry is (feature_graph_v2): its id there and its place among that feature's occurrences. */
+export interface OccurrenceSource { featureId: string; occurrenceIndex: number }
+/**
+ * An entry with what the analysis says of it: its own words for the feature, the facts of each occurrence, and which of the analysis's
+ * features each occurrence is (null for a surface, which is no feature).
+ */
+interface Entry extends PartFeature { detail: string | null; facts: Facts[]; sources: (OccurrenceSource | null)[] }
 
 /** A longer list is one nobody reads: the features with the most occurrences stay. */
 export const MAX_PART_FEATURES = 60;
@@ -87,16 +92,21 @@ function entriesOf(featureGraph: unknown): Entry[] {
   const drawn = drawnFaces(featureGraph);
   if (drawn.size === 0) return [];
 
-  const byLabel = new Map<string, { occurrences: number[][]; facts: Facts[]; detail: string | null }>();
+  const byLabel = new Map<string, { occurrences: number[][]; facts: Facts[]; sources: (OccurrenceSource | null)[]; detail: string | null }>();
   for (const feature of list(v2['features']).map(row)) {
+    const featureId = typeof feature['id'] === 'string' ? feature['id'] : null;
     const found = list(feature['occurrences']).map(row)
-      .map(occurrence => ({ faces: list(occurrence['face_ids']).filter((id): id is number => typeof id === 'number' && drawn.has(id)), facts: factsOf(occurrence) }))
+      .map((occurrence, occurrenceIndex) => ({
+        faces: list(occurrence['face_ids']).filter((id): id is number => typeof id === 'number' && drawn.has(id)), facts: factsOf(occurrence),
+        source: featureId === null ? null : { featureId, occurrenceIndex },
+      }))
       .filter(occurrence => occurrence.faces.length > 0);
     if (found.length === 0) continue;
     const label = labelOf(feature), was = byLabel.get(label);
     const detail = typeof feature['description'] === 'string' && feature['description'].trim() !== '' ? feature['description'].trim().slice(0, 300) : null;
     byLabel.set(label, {
-      occurrences: [...(was?.occurrences ?? []), ...found.map(o => o.faces)], facts: [...(was?.facts ?? []), ...found.map(o => o.facts)], detail: was?.detail ?? detail,
+      occurrences: [...(was?.occurrences ?? []), ...found.map(o => o.faces)], facts: [...(was?.facts ?? []), ...found.map(o => o.facts)],
+      sources: [...(was?.sources ?? []), ...found.map(o => o.source)], detail: was?.detail ?? detail,
     });
   }
   const features = [...byLabel].sort((a, b) => b[1].occurrences.length - a[1].occurrences.length).slice(0, MAX_PART_FEATURES).sort((a, b) => a[0].localeCompare(b[0]))
@@ -114,7 +124,7 @@ function entriesOf(featureGraph: unknown): Entry[] {
   });
   const surfaces = [...SURFACES, FREE_FORM].flatMap(([kind, label]): Entry[] => {
     const entry = byKind.get(kind);
-    return entry ? [{ id: `s:${kind}`, kind: 'surface', label, detail: null, ...entry }] : [];
+    return entry ? [{ id: `s:${kind}`, kind: 'surface', label, detail: null, sources: entry.occurrences.map(() => null), ...entry }] : [];
   });
   return [...features, ...surfaces];
 }
@@ -126,6 +136,14 @@ function entriesOf(featureGraph: unknown): Entry[] {
  */
 export function partFeatures(featureGraph: unknown): PartFeature[] {
   return entriesOf(featureGraph).map(({ id, kind, label, occurrences }) => ({ id, kind, label, occurrences }));
+}
+
+/**
+ * Which of the analysis's own features each occurrence of a recognised feature is, by the entry's id: how an engine's record of a
+ * feature (its tolerances) is found for an entry, exactly, and never by a face two features share. A surface is no feature and is not here.
+ */
+export function featureSources(featureGraph: unknown): Map<string, (OccurrenceSource | null)[]> {
+  return new Map(entriesOf(featureGraph).filter(entry => entry.kind === 'feature').map(entry => [entry.id, entry.sources]));
 }
 
 /**

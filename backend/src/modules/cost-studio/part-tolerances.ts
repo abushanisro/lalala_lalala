@@ -26,6 +26,8 @@ export interface ToleranceGroup {
   why: string;
   /** The faces of each feature of the group. */
   places: number[][];
+  /** The group's features by their key in the part's tolerances, where they have one: what a tolerance is entered on. */
+  featureKeys: string[];
 }
 
 export interface PartTolerances {
@@ -45,7 +47,7 @@ const ORDER: readonly ToleranceVerdict[] = ['operation', 'review', 'held'];
 
 interface Requirement { category: string; value: number; source: string; origin?: { basis?: string } }
 interface Decision {
-  featureType: string; faceIds: readonly number[]; decision: 'no_requirement' | 'held' | 'add_operation' | 'needs_review';
+  featureKey?: string | null; featureType: string; faceIds: readonly number[]; decision: 'no_requirement' | 'held' | 'add_operation' | 'needs_review';
   judgedAs: string | null; operations: readonly string[]; requirements: readonly Requirement[]; reason: string;
 }
 interface Profile { process: string; cost: 'priced' | 'reported' | 'none'; note: string }
@@ -85,9 +87,11 @@ export function partTolerances(profile: Profile, decisions: readonly Decision[],
     const key = [d.featureType, d.decision, d.judgedAs ?? '', d.operations.join('+'), required.join('+')].join('|');
     const group = groups.get(key) ?? {
       what: featureTypeWords(d.featureType), count: 0, required, madeBy: d.judgedAs, verdict: verdictOf(d.decision), operations: [...d.operations], why: d.reason, places: [],
+      featureKeys: [],
     };
     const faces = d.faceIds.filter((face) => drawn.has(face));
     group.count += 1;
+    if (d.featureKey) group.featureKeys.push(d.featureKey);
     if (faces.length > 0 && group.places.length < MAX_PLACES) group.places.push(faces);
     groups.set(key, group);
   }

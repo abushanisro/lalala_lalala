@@ -65,6 +65,10 @@ describe('a change holds inputs only', () => {
     for (const bad of [{ processGroup: 'Alchemy' }, { processGroup: '' }, { processGroup: 12 }, { routeId: 'a route; drop table' }, { routeId: '' }, { routeId: 'x'.repeat(81) }]) expect(await errorsOf(bad)).toBeGreaterThan(0);
     expect(isEmpty({ reason: 'x', processGroup: 'Machining' })).toBe(false);
     expect(isEmpty({ reason: 'x', routeId: 'cnc-3axis' })).toBe(false);
+    expect(isEmpty({ reason: 'x', tolerances: [] })).toBe(true);
+    expect(isEmpty({ reason: 'x', tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: null }] })).toBe(false);
+    // The audit event names what kind of tolerance was changed, once, and never a value.
+    expect(changedFields({ reason: 'x', tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }, { featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.01 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: null }] })).toEqual(['tolerance.diamTolerance', 'tolerance.flatness']);
     expect(changedFields({ reason: 'x', processGroup: 'Machining', routeId: 'cnc-3axis' })).toEqual(['processGroup', 'route']);
   });
 
@@ -89,7 +93,7 @@ describe('what a checkpoint keeps', () => {
 
 describe('restorePlan', () => {
   it('writes nothing when the inputs are as they were kept', () => {
-    expect(restorePlan(inputs(), inputs())).toEqual({ scenarioPatch: {}, setValues: [], clearValues: [], changed: false });
+    expect(restorePlan(inputs(), inputs())).toEqual({ scenarioPatch: {}, setValues: [], clearValues: [], tolerances: [], changed: false });
   });
 
   it('sets back a setting that changed, removes one that was added since, and leaves the rest', () => {
@@ -104,6 +108,21 @@ describe('restorePlan', () => {
     expect(plan.setValues).toEqual(kept.calculatorValues);
     expect(plan.clearValues).toEqual([{ calculator: 'Injection Cycle', field: 'packTime' }]);
     expect(plan.changed).toBe(true);
+  });
+
+  it('enters again a tolerance that changed or was returned to Auto, and returns to Auto one entered since', () => {
+    const kept = inputs({ tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.05 }, { featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: 0.1 }] });
+    const now = inputs({ tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: 0.1 }, { featureKey: 'SimpleHole:1', category: 'positionTolerance', value: 0.1 }] });
+    const plan = restorePlan(kept, now);
+    expect(plan.tolerances).toEqual([
+      { featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.05 }, { featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 },
+      { featureKey: 'SimpleHole:1', category: 'positionTolerance', value: null },
+    ]);
+    expect(plan.changed).toBe(true);
+  });
+
+  it('leaves the tolerances as they are for a checkpoint that kept none (made before one could be changed)', () => {
+    expect(restorePlan(inputs(), inputs({ tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }] }))).toMatchObject({ tolerances: [], changed: false });
   });
 
   it('counts a change of quantity, grade or where the grade came from as a change', () => {

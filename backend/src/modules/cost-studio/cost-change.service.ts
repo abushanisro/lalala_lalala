@@ -7,6 +7,7 @@ import { BOMItemsService } from '../bom-items/bom-items.service';
 import { resolveScenarioCurrency, resolveScenarioFxSnapshot } from '../bom-items/costing/shared/physics/scenario-overrides';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
 import { CostTableService } from '../bom-items/services/cost-table.service';
+import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
 import { ScenarioApplicationService } from '../bom-items/services/scenario-application.service';
 
 import { CheckpointStore, type Checkpoint } from './checkpoint.store';
@@ -71,6 +72,7 @@ export class CostChangeService {
     private readonly audit: AuditService,
     private readonly analysis: PartAnalysisService,
     private readonly currency: ScenarioFxService,
+    private readonly tolerances: FeatureToleranceService,
   ) {}
 
   async change(bomItemId: string, change: CostChange, caller: Caller, expectedRevision?: number): Promise<CostChangeResult> {
@@ -101,6 +103,8 @@ export class CostChangeService {
         if (input.value === null) await this.fields.clear(request, input.calculator, input.field);
         else await this.fields.set(request, input.calculator, input.field, input.value, change.reason);
       }
+      // What is required of the part's features, as the Tolerance Editor enters it: the Apply judges and prices them.
+      if ((change.tolerances ?? []).length > 0) await this.tolerances.setEntered(bomItemId, change.tolerances ?? [], caller.token);
       const { annualVolume, productionLifeYears, batchSize } = change.scenario ?? {};
       // A grade is sent only when the person set one: the Apply writes the material record for the grade the part is costed as either way.
       const materialGrade = change.scenario?.materialGrade;
@@ -216,6 +220,7 @@ export class CostChangeService {
       scenario: keptScenario(item.scenarioOverrides),
       calculatorValues: rows.map(r => ({ calculator: r.calculator_name, field: r.field_name, value: Number(r.value), reason: r.reason })),
       routeId,
+      tolerances: await this.tolerances.entered(item.id, token),
     };
   }
 
@@ -240,6 +245,7 @@ export class CostChangeService {
     const request = { bomItemId, userId: caller.userId, organizationId: caller.organizationId, token: caller.token };
     for (const value of plan.clearValues) await this.fields.clear(request, value.calculator, value.field);
     for (const value of plan.setValues) await this.fields.set(request, value.calculator, value.field, value.value, value.reason);
+    if (plan.tolerances.length > 0) await this.tolerances.setEntered(bomItemId, plan.tolerances, caller.token);
     const itemPatch: Record<string, unknown> = {};
     if (kept.annualVolume === null && now.annualVolume !== null) itemPatch['annualVolume'] = null;
     const location = text(kept.scenario['location']);

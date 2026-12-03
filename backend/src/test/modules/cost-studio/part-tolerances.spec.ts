@@ -11,8 +11,8 @@ const decision = (over: Record<string, unknown>) => ({
 describe('a part\'s tolerances for the chat', () => {
   it('groups features of one kind with the same requirements and outcome, what needs a look first, each with its features\' faces', () => {
     const read = partTolerances(PROFILE, [
-      decision({ faceIds: [0] }), decision({ faceIds: [1, 9] }),
-      decision({ faceIds: [2], decision: 'add_operation', operations: ['Drilling', 'Reaming'], reason: 'diameter 0.01 finer than sand casting holds',
+      decision({ faceIds: [0], featureKey: 'SimpleHole:a' }), decision({ faceIds: [1, 9], featureKey: null }),
+      decision({ faceIds: [2], featureKey: 'SimpleHole:c', decision: 'add_operation', operations: ['Drilling', 'Reaming'], reason: 'diameter 0.01 finer than sand casting holds',
         requirements: [{ category: 'diamTolerance', value: 0.01, source: 'auto_detected', origin: { basis: 'native_pmi' } }, { category: 'positionTolerance', value: 0.1, source: 'auto_detected', origin: { basis: 'engineer_approved' } }] }),
       decision({ featureType: 'PlanarFace', faceIds: [3], decision: 'needs_review', judgedAs: null, reason: 'No capability row for this feature.',
         requirements: [{ category: 'roughness', value: 1.6, source: 'auto_detected', origin: { basis: 'drawing_note' } }, { category: 'tolerance', value: 0.1, source: 'policy_uniform' }] }),
@@ -23,10 +23,10 @@ describe('a part\'s tolerances for the chat', () => {
       judgedAs: 'Sand Casting', cost: 'priced', note: 'A feature it leaves short is machined after casting and priced.', unrequired: 2,
       groups: [
         { id: 't1', what: 'Simple holes', count: 1, required: ['diameter ±0.01 mm (model)', 'position 0.1 mm (model, engineer approved)'], madeBy: 'Sand Casting', verdict: 'operation',
-          operations: ['Drilling', 'Reaming'], why: 'diameter 0.01 finer than sand casting holds', places: [[2]] },
-        { id: 't2', what: 'Planar faces', count: 1, required: ['Ra 1.6 µm (drawing)', 'tolerance ±0.1 mm (policy)'], madeBy: null, verdict: 'review', operations: [], why: 'No capability row for this feature.', places: [[3]] },
-        // Face 9 is not one the model draws: it is left out of the second hole.
-        { id: 't3', what: 'Simple holes', count: 2, required: ['diameter ±0.5 mm (CAD model)'], madeBy: 'Sand Casting', verdict: 'held', operations: [], why: 'diameter 0.5 within what sand casting holds', places: [[0], [1]] },
+          operations: ['Drilling', 'Reaming'], why: 'diameter 0.01 finer than sand casting holds', places: [[2]], featureKeys: ['SimpleHole:c'] },
+        { id: 't2', what: 'Planar faces', count: 1, required: ['Ra 1.6 µm (drawing)', 'tolerance ±0.1 mm (policy)'], madeBy: null, verdict: 'review', operations: [], why: 'No capability row for this feature.', places: [[3]], featureKeys: [] },
+        // Face 9 is not one the model draws: it is left out of the second hole. That hole has no key: a tolerance cannot be entered on it.
+        { id: 't3', what: 'Simple holes', count: 2, required: ['diameter ±0.5 mm (CAD model)'], madeBy: 'Sand Casting', verdict: 'held', operations: [], why: 'diameter 0.5 within what sand casting holds', places: [[0], [1]], featureKeys: ['SimpleHole:a'] },
       ],
     });
   });
