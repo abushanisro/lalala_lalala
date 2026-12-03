@@ -29,9 +29,16 @@ import { Mark } from '@/components/ui/status-mark';
 
 import { useCostSummary, type CalculationTraceStep, type ConfidenceLevel } from '@/lib/api/hooks/useBOMItems';
 import { useCalculators, useCalculator, useExecuteCalculator } from '@/lib/api/hooks/useCalculators';
-import { useExchangeRates } from '@/lib/api/hooks/useExchangeRates';
 import { useMaterialUsage, type MaterialUsageExplanation } from '@/lib/api/hooks/useMaterialUsage';
 import { useRawMaterials, useRawMaterialFilterOptions, useMaterialAliases, type RawMaterial } from '@/lib/api/hooks/useRawMaterials';
+import {
+  MATERIAL_PRICE_CURRENCY,
+  listedLocationPrices,
+  materialUnitCostUsd,
+  priceInDisplayCurrency,
+  shownUnitPrice,
+  storedPriceText,
+} from '@/lib/costing/material-location-price';
 import { isStockDrivenBlank } from '@/lib/costing/material-usage';
 
 import { CalculationTracePanel } from './CalculationTracePanel';
@@ -83,86 +90,13 @@ const CALCULATOR_PROPERTY_MAPPINGS: Record<string, string> = {
   jisStandard: 'jisStandard',
 };
 
-// Resolves a material's price for the given pricing location to USD, mirroring
-// getRegionalRate's own per-country column selection (India->costIndia,
-// USA->costUsa, ...) then pivoting through INR to USD via live exchange
-// rates. This used to be copy-pasted separately into the live preview memo
-// and the "new material" submit handler -- and was MISSING entirely from the
-// "edit material" submit handler, which instead checked selectedMaterial?.
-// unitCost / ?.cost (neither of which exists for a material priced only via
-// a regional column, e.g. AL6101's cost_usa/cost_india/cost_china with no
-// generic cost/unitCost column) and silently fell back to 0. Confirmed live:
-// editing an already-saved AL6101 line kept re-persisting $0 forever even
-// though the dialog's own preview showed a real nonzero cost. One shared
-// resolver now backs the preview AND both submit paths, so this can't
-// silently drift out of sync a second time.
-//
-// `costSummaryFx` is this item's own live cost-summary toUsdRate/
-// usdToDisplayRate (same object autoAddMaterialCost in page.tsx reads to
-// compute nativeToUsd = toUsdRate/usdToDisplayRate for the record it
-// persists) -- ONLY valid when the price being resolved is for the SAME
-// country as the active Digital Factory, since it's native-factory-currency
-// ->USD, not a generic cross-currency rate. When it's on file for that case,
-// it MUST be preferred over the Budget exchange_rates table below: this
-// item's scenario can have a pinned FX snapshot (Currency & Ask Price
-// widget, rateType 'reference'/'custom') that intentionally overrides the
-// live Budget rate for reproducibility -- see resolveDisplayCurrency's own
-// doc comment. Confirmed live: editing SECC (India, scenario pinned to a
-// 'reference' snapshot) recomputed $0.014/kg from the live Budget table here
-// while the persisted record (created via autoAddMaterialCost, which DOES
-// go through the scenario's pinned rate) held $0.012/kg -- same material,
-// same country, two different numbers depending on which code path priced
-// it. Falling back to the Budget table only when costSummaryFx isn't
-// available yet (still loading) or the priced country differs from the
-// active factory (cost-summary's rate doesn't apply cross-currency) keeps
-// this resolver from ever guessing while staying consistent with whatever
-// this item is actually priced against everywhere else.
-function resolveRegionalUnitCostUsd(
-  material: RawMaterial | null | undefined,
-  countryStr: string,
-  rates: Record<string, number>,
-  costSummaryFx?: { toUsdRate?: number | undefined; usdToDisplayRate?: number | undefined; factoryCountry?: string | undefined } | null,
-): number {
-  if (!material) return 0;
-  const cl = (countryStr || '').toLowerCase();
-  let localAmount = 0;
-  let localCurrency = 'USD';
-
-  if (cl.includes('india')) { localAmount = material.costIndia ?? 0; localCurrency = 'INR'; }
-  else if (cl.includes('usa') || cl.includes('united states')) { localAmount = material.costUsa ?? 0; localCurrency = 'USD'; }
-  else if (cl.includes('germany')) { localAmount = material.costGermany ?? 0; localCurrency = 'EUR'; }
-  else if (cl.includes('france')) { localAmount = material.costFrance ?? 0; localCurrency = 'EUR'; }
-  else if (cl.includes('w. europe') || cl.includes('western europe')) { localAmount = material.costWEurope ?? 0; localCurrency = 'EUR'; }
-  else if (cl.includes('e. europe') || cl.includes('eastern europe')) { localAmount = material.costEEurope ?? 0; localCurrency = 'EUR'; }
-  else if (cl.includes('china')) { localAmount = material.costChina ?? 0; localCurrency = 'CNY'; }
-  else {
-    // A price with no recorded currency cannot be converted; assuming USD
-    // would misprice it, so it counts as no price on file.
-    const currency = (material as any).currency;
-    if (!currency) return 0;
-    localAmount = (material as any).unitCost ?? (material as any).cost ?? (material as any).costPerUnit ?? (material as any).price ?? 0;
-    localCurrency = currency;
-  }
-
-  // No price for the selected country is "not available" (0, which callers
-  // treat as no price on file) — never another country's price, such as India's.
-  if (!localAmount) return 0;
-
-  const pricedActiveFactory = !costSummaryFx?.factoryCountry
-    || costSummaryFx.factoryCountry.toLowerCase() === cl;
-  if (pricedActiveFactory && costSummaryFx?.toUsdRate && costSummaryFx?.usdToDisplayRate) {
-    return localAmount * (costSummaryFx.toUsdRate / costSummaryFx.usdToDisplayRate);
-  }
-
-  // Never guess a missing FX leg (localCurrency->INR or USD->INR) as 1 —
-  // that silently mispriced any material whose regional currency wasn't yet
-  // loaded from the live exchange_rates table. 0 here reads the same as "no
-  // price on file", which callers already handle honestly.
-  const toInr = rates[localCurrency];
-  const usdToInr = rates['USD'];
-  if (!toInr || !usdToInr) return 0;
-  return (localAmount * toInr) / usdToInr;
-}
+// The unit cost a material gives at a pricing location is worked out in one place,
+// materialUnitCostUsd (lib/costing/material-location-price.ts), for the live
+// preview and both submit paths. They were once three copies that drifted apart:
+// the edit path kept saving $0 for a material priced only by location while the
+// preview showed its real cost. Every price on a material record is USD per kg,
+// so the figure is used and saved as it is; it is converted only to be shown,
+// by the cost summary's usdToDisplayRate.
 
 // Substitutes every {Field Name} token in a calculator_fields.default_value
 // formula string with the actual value that produced this result -- the
@@ -270,7 +204,7 @@ export function RawMaterialDialog({
   // Digital Factory's own live scenario currency + FX — reuses nestingCostSummary
   // (already fetched above for the same location/batchSize), never a hardcoded
   // '$'/USD table. manualUnitCost itself is always stored in USD internally
-  // (matches resolveRegionalUnitCostUsd's convention, which every downstream
+  // (matches materialUnitCostUsd's convention, which every downstream
   // consumer — submit payload, preview calc — already assumes); only the
   // FIELD the engineer types into is shown/edited in the real display
   // currency, converted both ways through usdToDisplay.
@@ -391,9 +325,6 @@ export function RawMaterialDialog({
       }));
     }
   };
-
-  // Exchange rates for currency conversion (USD/EUR/GBP → INR)
-  const { data: exchangeRates } = useExchangeRates();
 
   // Auto-populate calculator inputs from BOM data
   const autoPopulateFromBOM = () => {
@@ -901,16 +832,10 @@ export function RawMaterialDialog({
   const { previewCost, previewBreakdown } = useMemo(() => {
     const zero = { previewCost: 0, previewBreakdown: null as null | Record<string, number> };
     if (!((selectedMaterial || editData) && (Number(grossUsage) > 0 || (netUsage as number) > 0))) return zero;
-    // No fabricated FX table while the real exchange_rates fetch is in
-    // flight — an empty map makes resolveRegionalUnitCostUsd honestly return
-    // 0 (falls through to manualUnitCost below) instead of pricing against a
-    // guessed rate.
-    const rates = exchangeRates ?? {};
-    const unitCostUsd = resolveRegionalUnitCostUsd(selectedMaterial, country, rates, {
-      toUsdRate: nestingCostSummary?.toUsdRate,
-      usdToDisplayRate: nestingCostSummary?.usdToDisplayRate,
-      factoryCountry: location,
-    });
+    // The record's price is USD per kg already, so no exchange rate is
+    // needed here. 0 means no price on file for this location and falls
+    // through to manualUnitCost below.
+    const unitCostUsd = materialUnitCostUsd(selectedMaterial, country);
 
     const finalUnitCost = unitCostUsd || manualUnitCost || 0;
     if (!finalUnitCost) return zero;
@@ -955,7 +880,7 @@ export function RawMaterialDialog({
       previewCost: totalCostVal,
       previewBreakdown: { gross, grossMaterialCost, scrapAmount, reclaimValue, netMaterialCost, scrapAdjustment: 0, subtotal: netMaterialCost, overheadCost, totalCostVal, utilRate, effPerUnit, reclaimRateInvalid: reclaimRateInvalid ? 1 : 0 },
     };
-  }, [selectedMaterial, manualUnitCost, grossUsage, netUsage, scrap, overhead, reclaimRate, editData, country, exchangeRates, grossIsDerived, grossUsageOverridden, derivedGrossKg, isSheetMetalItem, nestingCostSummary, location]);
+  }, [selectedMaterial, manualUnitCost, grossUsage, netUsage, scrap, overhead, reclaimRate, editData, country, grossIsDerived, grossUsageOverridden, derivedGrossKg, isSheetMetalItem]);
 
   const totalCost = previewCost;
 
@@ -1083,12 +1008,11 @@ export function RawMaterialDialog({
         // to which Digital Factory the part is actually being costed under.
         // Checking it first silently re-priced an India-scenario edit against
         // China (or whatever the catalog tag was) even though the dialog's
-        // own price matrix was showing India, ₹1.14/kg, selected the whole time.
-        unitCost: resolveRegionalUnitCostUsd(selectedMaterial, country || materialInfo.country, exchangeRates ?? {}, {
-          toUsdRate: nestingCostSummary?.toUsdRate,
-          usdToDisplayRate: nestingCostSummary?.usdToDisplayRate,
-          factoryCountry: location,
-        })
+        // own price matrix was showing India selected the whole time.
+        //
+        // The figure is the record's USD per kg, saved as it is: unit_cost on
+        // a raw material cost record is USD, whatever currency it is shown in.
+        unitCost: materialUnitCostUsd(selectedMaterial, country || materialInfo.country)
           || manualUnitCost
           || editData.unitCost
           || 0,
@@ -1113,20 +1037,11 @@ export function RawMaterialDialog({
         return;
       }
       
-      // Get unit cost in USD for the selected country (mirrors getRegionalRate + INR pivot)
-      const rates = exchangeRates ?? {};
-      const materialUnitCost = resolveRegionalUnitCostUsd(selectedMaterial, country, rates, {
-        toUsdRate: nestingCostSummary?.toUsdRate,
-        usdToDisplayRate: nestingCostSummary?.usdToDisplayRate,
-        factoryCountry: location,
-      });
+      // The unit cost in USD for the selected country, as the record states it.
+      const materialUnitCost = materialUnitCostUsd(selectedMaterial, country);
 
       if (!materialUnitCost && !manualUnitCost) {
-        alert(
-          exchangeRates
-            ? 'Please enter a unit cost. The selected material has no cost data available.'
-            : 'Exchange rates are still loading — please wait a moment and try again.',
-        );
+        alert('Please enter a unit cost. The selected material has no cost data available.');
         return;
       }
       
@@ -1293,59 +1208,15 @@ export function RawMaterialDialog({
             {/* Material Details + Location Price Matrix + Unit Cost (single guard) */}
             {selectedMaterial && (() => {
               // ── Rate calculations ──────────────────────────────────────────────
-              // No fabricated FX table while the real exchange_rates fetch is
-              // in flight (matches the other exchangeRates ?? {} sites in this
-              // file) — usdPrice/toUsdPrice below fall back to 0 rather than a
-              // guessed rate when a specific currency isn't loaded yet.
-              const rates = exchangeRates ?? {};
-              const countryLower = (country || '').toLowerCase();
-
-              const getRegionalRate = (): [number, string, string] => {
-                if (countryLower.includes('india'))
-                  return [selectedMaterial.costIndia ?? 0, 'INR', '₹'];
-                if (countryLower.includes('usa') || countryLower.includes('united states'))
-                  return [selectedMaterial.costUsa ?? 0, 'USD', '$'];
-                if (countryLower.includes('germany'))
-                  return [selectedMaterial.costGermany ?? 0, 'EUR', '€'];
-                if (countryLower.includes('france'))
-                  return [selectedMaterial.costFrance ?? 0, 'EUR', '€'];
-                if (countryLower.includes('w. europe') || countryLower.includes('western europe'))
-                  return [selectedMaterial.costWEurope ?? 0, 'EUR', '€'];
-                if (countryLower.includes('e. europe') || countryLower.includes('eastern europe'))
-                  return [selectedMaterial.costEEurope ?? 0, 'EUR', '€'];
-                if (countryLower.includes('china'))
-                  return [selectedMaterial.costChina ?? 0, 'CNY', '¥'];
-                const base = selectedMaterial.unitCost || selectedMaterial.cost || 0;
-                const sym =
-                  selectedMaterial.currency === 'EUR' ? '€' :
-                  selectedMaterial.currency === 'GBP' ? '£' :
-                  selectedMaterial.currency === 'INR' ? '₹' : '$';
-                return [base, selectedMaterial.currency || 'USD', sym];
-              };
-
-              const [localCost, localCurrency, localSymbol] = getRegionalRate();
-              const hasRegionalCost = !!country && localCost > 0;
-              const rawLocalCost = hasRegionalCost ? localCost
-                : (selectedMaterial.unitCost || selectedMaterial.cost || 0);
-              const effectiveCurrency = hasRegionalCost ? localCurrency : (selectedMaterial.currency || 'USD');
-              const inrAmount  = rawLocalCost * (rates[effectiveCurrency] ?? 1);
-              const usdPrice   = rates['USD'] ? inrAmount / rates['USD'] : 0;
-              const showLocalLine = effectiveCurrency !== 'USD' && rawLocalCost > 0;
+              // Every price on the record is USD per kg, whichever location it
+              // is for (lib/costing/material-location-price.ts). It is converted
+              // once, to the Digital Factory display currency, to be shown; the
+              // stored dollar figure is written beside it wherever the two differ.
+              const { usdPerKg: usdPrice, isLocationPrice: hasRegionalCost } = shownUnitPrice(selectedMaterial, country);
+              const showStoredPrice = nestingCostSummary?.currency !== MATERIAL_PRICE_CURRENCY;
 
               // ── Price matrix ───────────────────────────────────────────────────
-              const locationPrices: Array<{ flag: string; label: string; cost: number | undefined; currency: string; symbol: string }> = [
-                { flag: 'IN', label: 'India',     cost: selectedMaterial.costIndia,   currency: 'INR', symbol: '₹'   },
-                { flag: 'US', label: 'USA',       cost: selectedMaterial.costUsa,     currency: 'USD', symbol: '$'   },
-                { flag: 'CN', label: 'China',     cost: selectedMaterial.costChina,   currency: 'CNY', symbol: '¥'   },
-                { flag: 'DE', label: 'Germany',   cost: selectedMaterial.costGermany, currency: 'EUR', symbol: '€'   },
-                { flag: 'FR', label: 'France',    cost: selectedMaterial.costFrance,  currency: 'EUR', symbol: '€'   },
-                { flag: 'EU', label: 'W. Europe', cost: selectedMaterial.costWEurope, currency: 'EUR', symbol: '€'   },
-                { flag: 'EU', label: 'E. Europe', cost: selectedMaterial.costEEurope, currency: 'EUR', symbol: '€'   },
-                { flag: 'MX', label: 'Mexico',    cost: selectedMaterial.costMexico,  currency: 'MXN', symbol: 'MX$' },
-              ].filter(p => p.cost && p.cost > 0);
-
-              const toUsdPrice = (lc: number, curr: string) =>
-                rates['USD'] ? (lc * (rates[curr] ?? 1)) / rates['USD'] : 0;
+              const locationPrices = listedLocationPrices(selectedMaterial);
 
               return (
                 <div className="space-y-3">
@@ -1384,12 +1255,10 @@ export function RawMaterialDialog({
                         <div className="grid grid-cols-2 gap-1">
                           {locationPrices.map(p => {
                             const isSelected = country === p.label;
-                            const locUsd = toUsdPrice(p.cost!, p.currency);
-                            // Also gate on exchangeRates itself (not just
-                            // hasDisplayCurrency) — locUsd honestly falls back
-                            // to 0 while the live rates are still loading, and
-                            // that must read as "—", never as a real ₹0.00.
-                            const locDisplay = hasDisplayCurrency && exchangeRates ? locUsd * usdToDisplay! : null;
+                            // Null until the Digital Factory rate has loaded:
+                            // that must read as "—", never as a price at a
+                            // guessed rate.
+                            const locDisplay = hasDisplayCurrency ? priceInDisplayCurrency(p.usdPerKg, usdToDisplay) : null;
                             return (
                               <button
                                 key={p.label}
@@ -1406,9 +1275,9 @@ export function RawMaterialDialog({
                                   <div className="font-mono tabular-nums">
                                     {locDisplay != null ? `${displaySymbol}${locDisplay.toFixed(2)}` : '—'}
                                   </div>
-                                  {p.currency !== nestingCostSummary?.currency && (
+                                  {showStoredPrice && (
                                     <div className={`text-[9px] tabular-nums ${isSelected ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
-                                      {p.symbol}{p.cost!.toFixed(2)} {p.currency}
+                                      {storedPriceText(p.usdPerKg)}
                                     </div>
                                   )}
                                 </div>
@@ -1417,8 +1286,8 @@ export function RawMaterialDialog({
                           })}
                         </div>
                         <p className="text-[10px] text-muted-foreground mt-1.5">
-                          Click a location to use that price
-                          {nestingCostSummary?.currency ? ` · Converted to ${nestingCostSummary.currency} at the live Digital Factory rate` : ''}
+                          Click a location to use that price · Stored in {MATERIAL_PRICE_CURRENCY} per kg
+                          {nestingCostSummary?.currency && showStoredPrice ? `, shown in ${nestingCostSummary.currency} at the Digital Factory rate` : ''}
                         </p>
                       </div>
                     )}
@@ -1433,13 +1302,13 @@ export function RawMaterialDialog({
                           Price{nestingCostSummary?.currency ? ` (${nestingCostSummary.currency})` : ''}{country ? ` · ${country}` : ''}:
                         </span>
                         <span className="text-lg font-bold text-primary">
-                          {hasDisplayCurrency && exchangeRates ? `${displaySymbol}${(usdPrice * usdToDisplay!).toFixed(2)} / kg` : 'Loading Digital Factory rate…'}
+                          {hasDisplayCurrency ? `${displaySymbol}${priceInDisplayCurrency(usdPrice, usdToDisplay).toFixed(2)} / kg` : 'Loading Digital Factory rate…'}
                         </span>
                       </div>
-                      {showLocalLine && (
+                      {showStoredPrice && usdPrice > 0 && (
                         <div className="flex items-center justify-between text-xs text-muted-foreground border-t border-primary/10 pt-1">
-                          <span>Local rate ({effectiveCurrency}):</span>
-                          <span>{localSymbol}{rawLocalCost.toFixed(2)} / kg</span>
+                          <span>Stored price:</span>
+                          <span>{storedPriceText(usdPrice)}</span>
                         </div>
                       )}
                       {country && !hasRegionalCost && (
@@ -1469,7 +1338,7 @@ export function RawMaterialDialog({
                       disabled={!hasDisplayCurrency}
                       // Typed and shown in the live Digital Factory currency;
                       // stored internally as USD (manualUnitCost's own
-                      // convention — matches resolveRegionalUnitCostUsd and
+                      // convention — matches materialUnitCostUsd and
                       // every other cost this dialog computes) via the same
                       // real FX rate used everywhere else on this page, never
                       // a second hardcoded table.
