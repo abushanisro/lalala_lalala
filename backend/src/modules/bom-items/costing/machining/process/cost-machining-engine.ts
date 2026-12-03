@@ -1,6 +1,6 @@
 import { latheMillingLines, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
-import { cylindersToTurn, ringLabel, type TurnedCylinder, type TurnedRing } from './turned-diameters';
+import { cylindersToTurn, cylindersToTurnFromBlank, ringLabel, type BlankTurningStock, type TurnedCylinder, type TurnedRing } from './turned-diameters';
 import { selectWorkholding, type WorkholdingReference, type WorkholdingSelection } from '../workholding/workholding-selection';
 import {
   workholdingTooling, type MachiningWorkholdingItem, type WorkholdingCutTimer, type WorkholdingItemPrice, type WorkholdingShop,
@@ -191,6 +191,11 @@ export interface MachiningCostInput {
     /** How the stock model arrived at the bar's diameter and its end allowance (calculations over its tables and variables), for the eye. */
     barDiameterRef?: SourceRef;
     endAllowanceRef?: SourceRef;
+    /**
+     * A near-net blank (a forging or a casting with its own model, costing/near-net): the stock it leaves over each turned diameter and
+     * on the part's ends. A lathe turns each diameter down from the blank's surface over it, and no bar is asked for.
+     */
+    turningStock?: BlankTurningStock;
   };
   /**
    * What cut the piece off its stock before this machine (costing/stock-machining stockCutOffOf): 'saw' = it is loaded as a piece cut to
@@ -2759,24 +2764,37 @@ export function computeTurningCostSummary(
   const partLengthSource = turned?.lengthSource ?? 'CAD: bounding-box length';
   // The diameter the lathe turns down from: the circle round the chosen bar's corners. A plate or a billet has none, and a part with no
   // stock has no bar at all: turning and parting report that gap rather than inventing a diameter.
-  const barDiameterMm = input.blankResult?.barDiameterMm ?? 0;
+  // A near-net blank is not a bar: each diameter is turned down from the blank's own surface over it (turningStock), and the largest of
+  // those is the diameter the ends are faced across. It needs the part's turned diameters recognised, to know the stock over each.
+  const turningStock = input.blankResult?.turningStock ?? null;
+  const turnedRingsOfPart = turned?.rings ?? [];
+  const turnedPart = { diameterMm: partDiameterMm, lengthMm: partLengthMm, diameterSource: partDiameterSource, lengthSource: partLengthSource, rings: turned?.rings };
+  const blankDiameterMm = turningStock && turnedRingsOfPart.length > 0
+    ? Math.max(...turnedRingsOfPart.map((ring) => ring.diameterMm + 2 * (turningStock.radialStockMm[ring.id] ?? 0)))
+    : 0;
+  const barDiameterMm = turningStock ? blankDiameterMm : input.blankResult?.barDiameterMm ?? 0;
   // What chose the stock (sizeSource), for the source text of a calculation that reads its size.
   const barDiameterSource = `${input.blankResult?.sizeSource ?? 'The stock chosen for the part'}: ${input.blankResult?.sizeLabel ?? 'none'}`;
   const barMissing = barDiameterMm > 0 ? null
-    : input.blankResult
-      ? `bar stock for this part (the stock chosen is ${input.blankResult.sizeLabel}, which a lathe does not turn from)`
-      : 'bar stock for this part (no stock is chosen)';
+    : turningStock
+      ? `the part's turned diameters (none is recognised in its analysis, so the stock ${input.blankResult?.sizeLabel ?? 'the blank'} leaves over them is not known)`
+      : input.blankResult
+        ? `bar stock for this part (the stock chosen is ${input.blankResult.sizeLabel}, which a lathe does not turn from)`
+        : 'bar stock for this part (no stock is chosen)';
   // What the bar leaves to turn: every Ring smaller than the bar, or the one
   // fallback cylinder of a part analysed without Rings. A Ring at the bar's
-  // own diameter is left as supplied (turned-diameters.ts).
-  const cylinders = barMissing ? [] : cylindersToTurn(
-    { diameterMm: partDiameterMm, lengthMm: partLengthMm, diameterSource: partDiameterSource, lengthSource: partLengthSource, rings: turned?.rings },
-    barDiameterMm,
-  );
+  // own diameter is left as supplied (turned-diameters.ts). What a near-net blank
+  // leaves: every Ring it carries stock over.
+  const cylinders = barMissing ? [] : turningStock ? cylindersToTurnFromBlank(turnedPart, turningStock) : cylindersToTurn(turnedPart, barDiameterMm);
 
   const roughExtraTrace: CalculationTraceStep[] = [];
   const turningMissing: string[] = [];
   if (barMissing) turningMissing.push(barMissing);
+  // A diameter whose stock the blank's model did not give is not guessed: it is named, and turning is not priced until it is read.
+  if (turningStock && !barMissing) {
+    const notRead = turnedRingsOfPart.filter((ring) => turningStock.notReadRingIds.includes(ring.id));
+    if (notRead.length > 0) turningMissing.push(`the stock the blank leaves over ${notRead.map(ringLabel).join(', ')} (not read from the blank's model)`);
+  }
   // Each turning calculator in the workbook's form: its speed and feed from the workbook's Turning cutting conditions (the band holding
   // its depth of cut), its spindle capped at this machine's. A material the workbook has no row for is the run's named gap.
   const lathe = { ...spindleLimitSeed(mhrRate, input.location) };
@@ -2785,8 +2803,35 @@ export function computeTurningCostSummary(
     inputStep('Stock', null, input.blankResult?.sizeLabel ?? 'none', input.blankResult?.sizeSource ?? 'The stock chosen for the part'),
     resultStep(field, 'mm', value, field === 'Bar Diameter' ? 'The bar\'s diameter (the circle round its corners)' : 'The stock left on each end of the piece'),
   ]);
+  // The largest diameter of a near-net blank, as the calculation the eye opens: its turned diameters with the stock over each.
+  const blankDiameterRef = (): SourceRef => calculationRef('Blank diameter: the largest the blank carries over the part\'s turned diameters', [
+    ...turnedRingsOfPart.flatMap((ring) => {
+      const stock = turningStock?.radialStockMm[ring.id] ?? 0;
+      return [inputStep(`${ringLabel(ring)}: stock on the radius`, 'mm', stock, turningStock?.source ?? '', ring.faceIds.length > 0 ? { kind: 'faces', label: ringLabel(ring), faceIds: [...ring.faceIds] } : undefined)];
+    }),
+    resultStep('Blank Diameter', 'mm', barDiameterMm, 'The largest of: turned diameter + 2 x the stock on its radius'),
+  ]);
   const bar: Record<string, CalcSeed> = {
-    'Bar Diameter': { value: barDiameterMm, source: barDiameterSource, ref: input.blankResult?.barDiameterRef ?? stockRef('Bar Diameter', barDiameterMm) },
+    'Bar Diameter': turningStock
+      ? { value: barDiameterMm, source: `${turningStock.source}: the blank's largest diameter over the part's turned diameters`, ref: blankDiameterRef() }
+      : { value: barDiameterMm, source: barDiameterSource, ref: input.blankResult?.barDiameterRef ?? stockRef('Bar Diameter', barDiameterMm) },
+  };
+  // The diameter a cylinder is turned down from: the bar's, or for a near-net blank the blank's own surface over that cylinder.
+  const turnedFrom = (cylinder: TurnedCylinder): Record<string, CalcSeed> => {
+    const from = cylinder.fromBlank;
+    if (!from || !turningStock) return bar;
+    const faces: SourceRef | undefined = cylinder.ring && cylinder.ring.faceIds.length > 0 ? { kind: 'faces', label: cylinder.label, faceIds: [...cylinder.ring.faceIds] } : undefined;
+    return {
+      'Bar Diameter': {
+        value: from.diameterMm,
+        source: `${turningStock.source}: the blank's surface over ${cylinder.label}, ${r3(from.radialStockMm)} mm of stock on the radius`,
+        ref: calculationRef(`Diameter ${cylinder.label} is turned down from`, [
+          inputStep('Turned Diameter', 'mm', cylinder.diameterMm, cylinder.diameterSource, faces),
+          inputStep('Stock on the radius', 'mm', from.radialStockMm, `${turningStock.source}: the greatest stock in front of this diameter's faces`, faces),
+          resultStep('Diameter turned down from', 'mm', from.diameterMm, 'Turned Diameter + 2 x Stock on the radius'),
+        ]),
+      },
+    };
   };
   const workbookRun = (operation: string, seeds: Record<string, CalcSeed>) => {
     const all = { ...seeds, ...lathe, ...approachSeed(input.machiningCalculators, operation) };
@@ -2798,8 +2843,8 @@ export function computeTurningCostSummary(
     const geometry = turnedCylinderSeeds(cylinder);
     return {
       cylinder,
-      rough: workbookRun('Rough Turning', { ...geometry, ...bar }),
-      finish: workbookRun('Finish Turning', { ...geometry, ...bar }),
+      rough: workbookRun('Rough Turning', { ...geometry, ...turnedFrom(cylinder) }),
+      finish: workbookRun('Finish Turning', { ...geometry, ...turnedFrom(cylinder) }),
     };
   });
   const rough = turningWork('Rough Turning', turnedRuns.map((r) => ({ cylinder: r.cylinder, run: r.rough })));
@@ -2896,17 +2941,47 @@ export function computeTurningCostSummary(
   // ── End facing ────────────────────────────────────────────────────────────
   // Both ends of the part faced square (catalog "End Machining//End"), as the workbook's Facing sheet times it: across the bar's radius,
   // in passes over the end allowance the stock model left on each end of the piece. With no bar, the turning gap above says why.
-  if (!barMissing) {
+  // A near-net blank's ends are faced over the stock the blank leaves on each (turningStock.endStockMm): an end the blank already made
+  // is not faced, and a blank that made both leaves no facing at all. Ends whose stock was not read are named, not guessed.
+  const blankEnds = turningStock && !barMissing ? (turningStock.endStockMm ?? null) : null;
+  const endsWithStock = blankEnds ? blankEnds.filter((mm) => mm > 0) : [];
+  if (turningStock && !barMissing && blankEnds && endsWithStock.length === 0) {
+    warnings.push("The blank leaves no stock on the part's ends: they are left as the blank made them, and no end is faced.");
+  } else if (!barMissing) {
     const endAllowance = input.blankResult?.endAllowanceMm;
-    const facing = workbookRun('End Machining', {
-      ...bar,
-      ...(endAllowance != null ? { 'Facing Stock': {
-        value: endAllowance, source: `${input.blankResult?.sizeSource ?? 'The stock chosen for the part'}: the end allowance left on each end of the piece`,
-        ref: input.blankResult?.endAllowanceRef ?? stockRef('Facing Stock', endAllowance),
-      } } : {}),
-      // Both ends: the calculator's own value for the field (the workbook's Facing sheet), with its table of defaults.
-      'Faces': calculatorDefaultSeed(input.machiningCalculators, 'End Machining', 'Faces') ?? { value: 2, source: 'Both ends of the part (Machining calculator workbook, Facing sheet: No of uses 2)' },
-    });
+    const facingStock: Record<string, CalcSeed> = turningStock
+      ? (blankEnds ? {
+        'Facing Stock': {
+          value: Math.max(...endsWithStock),
+          source: `${turningStock.source}: the stock the blank leaves on the part's ends (${blankEnds.map((mm) => `${r3(mm)} mm`).join(' and ')}); the greater is faced off`,
+          ref: calculationRef('Facing Stock: the stock the blank leaves on the part\'s ends', [
+            inputStep('Stock on one end', 'mm', blankEnds[0], `${turningStock.source}: the blank's extent past the part's along the turning axis`),
+            inputStep('Stock on the other end', 'mm', blankEnds[1], `${turningStock.source}: the blank's extent past the part's along the turning axis`),
+            resultStep('Facing Stock', 'mm', Math.max(...endsWithStock), 'The greater of the two ends'),
+          ]),
+        },
+        'Faces': {
+          value: endsWithStock.length, source: `${turningStock.source}: the ends of the part the blank leaves stock on`,
+          ref: calculationRef('Faces: the ends of the part the blank leaves stock on', [
+            inputStep('Stock on one end', 'mm', blankEnds[0], `${turningStock.source}: the blank's extent past the part's along the turning axis`),
+            inputStep('Stock on the other end', 'mm', blankEnds[1], `${turningStock.source}: the blank's extent past the part's along the turning axis`),
+            resultStep('Faces', null, endsWithStock.length, 'The ends that carry stock'),
+          ]),
+        },
+      } : {})
+      : {
+        ...(endAllowance != null ? { 'Facing Stock': {
+          value: endAllowance, source: `${input.blankResult?.sizeSource ?? 'The stock chosen for the part'}: the end allowance left on each end of the piece`,
+          ref: input.blankResult?.endAllowanceRef ?? stockRef('Facing Stock', endAllowance),
+        } } : {}),
+        // Both ends: the calculator's own value for the field (the workbook's Facing sheet), with its table of defaults.
+        'Faces': calculatorDefaultSeed(input.machiningCalculators, 'End Machining', 'Faces') ?? { value: 2, source: 'Both ends of the part (Machining calculator workbook, Facing sheet: No of uses 2)' },
+      };
+    const facingRun = workbookRun('End Machining', { ...bar, ...facingStock });
+    // The ends of a blank whose turning axis is not one of the model's own axes: the stock on them was not read.
+    const facing = turningStock && !blankEnds
+      ? { ...facingRun, sec: null, missing: ["the stock the blank leaves on the part's ends (not read: the part's turning axis is not one of the model's own axes, or the blank was compared before the two models' exact extents were kept)"] }
+      : facingRun;
     const facingMin = (facing.sec ?? 0) / 60;
     if (facing.missing.length > 0) warnings.push(`End facing not priced — missing real input: ${facing.missing.join('; ')}.`);
     processLines.push(withToolCost(latheLine('End Machining', facingMin, facing), toolJobsOf(input.machiningCalculators, 'End Machining', facing), input.workbook, mhrRate, warnings));

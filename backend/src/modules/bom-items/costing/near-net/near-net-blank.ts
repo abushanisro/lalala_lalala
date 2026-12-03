@@ -8,13 +8,16 @@
  *   - a face the blank already made (`as_supplied`) is not machined: the features lying on such faces are left out of the plan, by
  *     the same rule that leaves out a face lying on a bar's own surface;
  *   - what is cut from solid metal (a hole or pocket the blank does not have) and what carries stock is planned by the part's own
- *     features, as for any machined part.
+ *     features, as for any machined part;
+ *   - a lathe turns each of the part's diameters down from the blank's own surface over it, and faces the ends the blank leaves
+ *     stock on (blankTurningStock): no bar is asked for.
  * A comparison that is not aligned (the two models are not in one frame) gives no blank: the part is then costed from stock, and the
  * comparison itself tells the person why.
  */
 import type { CostSummaryDto } from '../../dto/cost-breakdown.dto';
 import type { BlankComparison } from '../../services/blank-model.service';
 import type { MachiningCostInput } from '../machining/process/cost-machining-engine';
+import type { BlankTurningStock, TurnedRing } from '../machining/process/turned-diameters';
 
 type BlankResult = NonNullable<MachiningCostInput['blankResult']>;
 
@@ -55,8 +58,74 @@ export function nearNetBlankOf(item: { blankComparison?: BlankComparison | null;
 /** Where a figure of the blank comes from, as the quote says it. */
 export const NEAR_NET_SIZE_SOURCE = "The part's blank model, compared with the part's own model";
 
-/** The piece the machine starts from: the blank itself. No bar to turn down from and no end to face off: the blank is not a bar. */
-export function nearNetBlankResult(blank: NearNetBlank): BlankResult {
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+
+type Axis = 0 | 1 | 2;
+/** A model's box as its low and high corner. */
+interface Box { lo: [number, number, number]; hi: [number, number, number] }
+
+/** The comparison's box ([xmin, ymin, zmin, xmax, ymax, zmax]) as two corners; null when it is not six numbers. */
+function boxOf(values: readonly number[] | undefined): Box | null {
+  if (values?.length !== 6 || !values.every((v) => Number.isFinite(v))) return null;
+  const [x0 = 0, y0 = 0, z0 = 0, x1 = 0, y1 = 0, z1 = 0] = values;
+  return { lo: [x0, y0, z0], hi: [x1, y1, z1] };
+}
+
+const CROSS: Record<Axis, [Axis, Axis]> = { 0: [1, 2], 1: [0, 2], 2: [0, 1] };
+
+/**
+ * The part's turning axis as one of the model's own axes, from the part's box: the one axis whose two cross extents are equal, and
+ * equal to the largest turned diameter. Null when no axis or more than one fits (a part turned about a skew line, or one as long as it
+ * is wide): nothing is then said about its ends.
+ */
+function turningAxisOf(box: Box, largestDiameterMm: number): Axis | null {
+  const extent = (axis: Axis) => box.hi[axis] - box.lo[axis];
+  const near = (a: number, b: number) => Math.abs(a - b) <= 0.01 * Math.max(a, b);
+  let found: Axis | null = null;
+  let fits = 0;
+  for (const axis of [0, 1, 2] as const) {
+    const [a, b] = CROSS[axis];
+    if (near(extent(a), extent(b)) && near(extent(a), largestDiameterMm)) { found = axis; fits += 1; }
+  }
+  return fits === 1 ? found : null;
+}
+
+/**
+ * What the blank leaves for a lathe, from the comparison: over each of the part's turned diameters (Rings) the greatest stock in front
+ * of that diameter's faces, and on the part's two ends the blank's extent past the part's along the turning axis.
+ *   - the greatest, not the mean: a forging's draft leaves more at one end of a diameter, and the cut starts where the stock is deepest;
+ *   - a Ring whose faces the blank already made is left out (it is not turned);
+ *   - a Ring none of whose faces was read is named, never guessed.
+ */
+export function blankTurningStock(blank: NearNetBlank, rings: readonly TurnedRing[]): BlankTurningStock {
+  const c = blank.comparison;
+  const faceOf = new Map(c.faces.map((f) => [f.face_id, f]));
+  const tolerance = c.face_tolerance_mm ?? 0;
+  const radialStockMm: Record<string, number> = {};
+  const notReadRingIds: string[] = [];
+  for (const ring of rings) {
+    const faces = ring.faceIds.flatMap((id) => faceOf.get(id) ?? []);
+    const stock = Math.max(0, ...faces.map((f) => (f.state === 'allowance' ? f.allowance_mm?.max ?? 0 : f.state === 'cut_from_solid' ? f.stock_mm ?? 0 : 0)));
+    if (stock > tolerance) radialStockMm[ring.id] = r3(stock);
+    else if (!faces.some((f) => f.state === 'as_supplied')) notReadRingIds.push(ring.id);
+  }
+  return { radialStockMm, notReadRingIds, endStockMm: endStock(boxOf(c.target_bbox), boxOf(c.source_bbox), rings, tolerance), source: NEAR_NET_SIZE_SOURCE };
+}
+
+/** How far the blank runs past the part at each end of the turning axis (mm); an end within the reading tolerance carries none. */
+function endStock(part: Box | null, piece: Box | null, rings: readonly TurnedRing[], tolerance: number): [number, number] | null {
+  if (!part || !piece || rings.length === 0) return null;
+  const axis = turningAxisOf(part, Math.max(...rings.map((ring) => ring.diameterMm)));
+  if (axis == null) return null;
+  const past = (mm: number) => (mm > tolerance ? r3(mm) : 0);
+  return [past(part.lo[axis] - piece.lo[axis]), past(piece.hi[axis] - part.hi[axis])];
+}
+
+/**
+ * The piece the machine starts from: the blank itself. It is not a bar: a lathe turns the part's diameters (`rings`) down from the
+ * blank's own surface, by the stock the blank leaves over each.
+ */
+export function nearNetBlankResult(blank: NearNetBlank, rings: readonly TurnedRing[] = []): BlankResult {
   const { source_volume_mm3: blankMm3, target_volume_mm3: partMm3 } = blank.comparison;
   return {
     form: 'near_net_blank',
@@ -64,6 +133,7 @@ export function nearNetBlankResult(blank: NearNetBlank): BlankResult {
     billetVolMm3: blankMm3,
     utilizationPct: Math.round((partMm3 / blankMm3) * 1000) / 10,
     sizeSource: NEAR_NET_SIZE_SOURCE,
+    turningStock: blankTurningStock(blank, rings),
   };
 }
 

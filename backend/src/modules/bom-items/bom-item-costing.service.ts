@@ -9902,10 +9902,12 @@ export class BomItemCostingService {
       const priceBasis = perKg != null && priceForm
         ? `The blank's metal is priced by its weight at the ${priceForm.replace(/_/g, ' ')} price of the material: a forging's own price is not on file, and its forging cost is not in this quote.`
         : "The blank's metal is not priced: the material has no stock price on file. Its forging cost is not in this quote either.";
+      // The piece every machine starts from; a lathe is told the stock over each of the part's turned diameters.
+      const blankResult = nearNetBlankResult(blank, turnedRings((fg as { machining_features?: { features?: unknown } } | null)?.machining_features?.features));
       return {
         plan: { sawCosted: false, choice: null, priced: null, scrapCostPercent: null, missing: [], warnings: [] },
         asSuppliedFaceIds: blank.asSuppliedFaceIds,
-        input: () => ({ blankResult: nearNetBlankResult(blank), stockCutOff: 'saw', ...(perKg != null ? { materialCostPerKg: perKg } : {}) }),
+        input: () => ({ blankResult, stockCutOff: 'saw', ...(perKg != null ? { materialCostPerKg: perKg } : {}) }),
         apply: (cost) => withNearNetBlank(cost, blank, priceBasis),
         millOps: [],
       };

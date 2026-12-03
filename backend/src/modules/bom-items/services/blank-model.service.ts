@@ -28,6 +28,11 @@ export interface BlankComparison {
   misalignment: string | null;
   target_volume_mm3: number;
   source_volume_mm3: number;
+  /** Each model's box in the one frame they share: [xmin, ymin, zmin, xmax, ymax, zmax] (mm). */
+  target_bbox?: number[];
+  source_bbox?: number[];
+  /** The stock a face must carry before it counts as machined (mm). */
+  face_tolerance_mm?: number;
   removed_volume_mm3?: number;
   faces?: BlankFace[];
   as_supplied_area_mm2?: number;

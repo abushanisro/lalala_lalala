@@ -1,0 +1,129 @@
+{
+  "engine": "machining",
+  "description": "The 120 mm steel shaft of machining-turned-steel-shaft, arriving as a near-net forging instead of a bar: a 40 mm diameter with 2.5 mm of stock on the radius, a 30 mm diameter with 3 mm, 2 and 2.5 mm on the ends. Each diameter is turned down from the forging's own surface, both ends are faced over the greater stock, and nothing is parted off.",
+  "input": {
+    "operation": "turning",
+    "machineClass": "2_axis_lathe",
+    "part": {
+      "volume": 118000,
+      "surfaceArea": 17600,
+      "maxLength": 120,
+      "maxWidth": 40,
+      "maxHeight": 40,
+      "holeCount": 1,
+      "holeGroups": [
+        {
+          "diameter_mm": 8,
+          "count": 1,
+          "depth_mm": 30
+        }
+      ],
+      "pocketCount": 0,
+      "materialGrade": "AISI 4140",
+      "materialCostPerKg": 95,
+      "materialDensityKgM3": 7850,
+      "materialSource": "db",
+      "threads": [
+        {
+          "size": "M8",
+          "count": 1
+        }
+      ],
+      "tightestToleranceMm": 0.03,
+      "gdtFeatureCount": 3,
+      "batchSize": 500,
+      "family": "turned",
+      "finishedWeightKg": 0.93,
+      "mhrRate": {
+        "rate": 900,
+        "source": "mhr_database",
+        "machineClass": "2_axis_lathe",
+        "machineName": "Reference lathe",
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 4000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.75
+      },
+      "tappingRate": {
+        "rate": 900,
+        "source": "mhr_database",
+        "machineClass": "tapping",
+        "machineName": "Reference VMC",
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.25
+      },
+      "deburrRate": {
+        "rate": 300,
+        "source": "mhr_database",
+        "machineClass": "deburring",
+        "machineName": null,
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.1
+      },
+      "inspectionRate": {
+        "rate": 450,
+        "source": "mhr_database",
+        "machineClass": "cmm",
+        "machineName": null,
+        "commodityCode": null,
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.4
+      },
+      "surfaceTreatment": null,
+      "location": "India",
+      "millingRemovalRateMm3PerMin": 12000,
+      "rapidTransferDistanceFactor": 0.5,
+      "blankResult": {
+        "form": "near_net_blank",
+        "sizeLabel": "near-net blank (forging.step)",
+        "billetVolMm3": 173676,
+        "utilizationPct": 68,
+        "sizeSource": "The part's blank model, compared with the part's own model",
+        "turningStock": {
+          "radialStockMm": {
+            "od_0": 2.5,
+            "od_1": 3
+          },
+          "notReadRingIds": [],
+          "endStockMm": [
+            2,
+            2.5
+          ],
+          "source": "The part's blank model, compared with the part's own model"
+        }
+      },
+      "sharpEdgeLengthMm": 1292.0,
+      "deburrLinearSpeedMmPerSec": 18.8,
+      "turnedGeometry": {
+        "diameterMm": 40,
+        "lengthMm": 120,
+        "diameterSource": "cad",
+        "lengthSource": "cad",
+        "rings": [
+          {
+            "id": "od_0",
+            "diameterMm": 40,
+            "lengthMm": 80,
+            "faceIds": [
+              0
+            ]
+          },
+          {
+            "id": "od_1",
+            "diameterMm": 30,
+            "lengthMm": 40,
+            "faceIds": [
+              1
+            ]
+          }
+        ]
+      },
+      "stockCutOff": "saw"
+    }
+  }
+}

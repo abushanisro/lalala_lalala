@@ -33,7 +33,8 @@ from shared.stable_face_id import build_stable_face_id_map
 
 logger = logging.getLogger(__name__)
 
-VERSION = "near-net-1"
+# near-net-2: the two boxes are the solids' exact extents (near-net-1 gave OpenCascade's loose box, wider than a round part).
+VERSION = "near-net-2"
 
 # How strict the alignment check is, 0 (lenient) to 100 (nothing of the part may lie outside the blank).
 DEFAULT_SENSITIVITY = 82.0
@@ -72,11 +73,16 @@ def outside_volume(target: Any, source: Any) -> float:
 
 
 def _bbox(shape: Any) -> List[float]:
+    """
+    The solid's own extents, [xmin, ymin, zmin, xmax, ymax, zmax]. Exact, with no gap added: the difference between the blank's box
+    and the part's is read as stock (how far a forging runs past the part's end), so a loose box would be read as metal.
+    """
     from OCC.Core.Bnd import Bnd_Box  # type: ignore
     from OCC.Core.BRepBndLib import brepbndlib  # type: ignore
 
     box = Bnd_Box()
-    brepbndlib.Add(shape, box)
+    box.SetGap(0.0)
+    brepbndlib.AddOptimal(shape, box, False, False)
     return [round(v, 3) for v in box.Get()]
 
 
