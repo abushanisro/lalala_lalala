@@ -5,10 +5,11 @@ import { useState } from 'react';
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
-  budgetNote, cacheReadShare, featureRows, historyTotals, resetDay, resetsIn, shareLabel, shareUsed, tokenCount, tokenShort, usageLevel, usd, usdLimit, wholePercent,
+  budgetNote, cacheReadShare, callDetail, callTime, callUsd, callWhat, featureRows, historyTotals, modelName, resetDay, resetsIn, shareLabel, shareUsed, tokenCount, tokenShort,
+  usageLevel, usd, usdLimit, wholePercent,
   type UsageLevel,
 } from '@/lib/ai/usage';
-import { useAiAccount, useAiUsage } from '@/lib/api/hooks/useAiUsage';
+import { useAiAccount, useAiCalls, useAiUsage } from '@/lib/api/hooks/useAiUsage';
 import { useCostAnalytics } from '@/lib/api/hooks/useCostAnalytics';
 import { useProjects } from '@/lib/api/hooks/useProjects';
 import { money, percent } from '@/lib/dashboard/cost-analytics';
@@ -87,6 +88,9 @@ export function MithranAICreditsBar() {
   // ── Real data ────────────────────────────────────────────────────────────────
   const { data: usage, isError } = useAiUsage();
   const { data: account, isError: accountError } = useAiAccount();
+  // The person's own calls, one by one: read again the moment a call finishes, so what a prompt spent is on show with its answer.
+  const { data: latestCalls, isError: callsError } = useAiCalls();
+  const lastCall = latestCalls?.[0] ?? null;
   /** The Claude account's figures, once the server has an Admin API key to read them with. */
   const claude = account?.configured ? account : null;
   const spendShare = claude?.month.limitUsd ? shareUsed(claude.month.spendUsd, claude.month.limitUsd) : null;
@@ -159,6 +163,17 @@ export function MithranAICreditsBar() {
           </div>
         )}
 
+        {/* The call that finished last: what it spent, on show the moment its answer came back (the key restarts the fade for each new call) */}
+        {lastCall && (
+          <span
+            key={lastCall.id}
+            title={`${callWhat(lastCall)} · ${callDetail(lastCall)}`}
+            className="hidden xl:inline text-[10px] tabular-nums text-muted-foreground whitespace-nowrap animate-in fade-in duration-700"
+          >
+            Last call <span className="font-medium text-foreground">{tokenCount(lastCall.tokens)}</span> tokens · {callUsd(lastCall.costUsd)}
+          </span>
+        )}
+
         {/* Right side */}
         <div className="flex items-center gap-3 shrink-0">
           <span className="text-[10px] text-muted-foreground/50 select-none">
@@ -213,6 +228,34 @@ export function MithranAICreditsBar() {
               note={usage ? `${shareLabel(ownShare)} of ${tokenShort(usage.user.dailyLimit)}` : 'tokens'} />
             <AccountTile label="Last 30 days" value={month ? tokenCount(month.tokens) : '—'} note={month ? calls(month.calls) : 'tokens'} />
           </div>
+        </section>
+
+        {/* The person's own latest calls, one line each, the newest first */}
+        <section aria-label="Your latest AI calls">
+          <p className={HEADING}>Your latest calls · each is listed the moment it finishes</p>
+          {latestCalls && latestCalls.length > 0 ? (
+            <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
+              {latestCalls.map((call) => (
+                <li key={call.id} title={`${call.model ? `${modelName(call.model)} · ` : ''}${callDetail(call)}`} className="flex items-center gap-2 px-3 py-1.5 text-[11px]">
+                  <span className="w-[4.5rem] shrink-0 tabular-nums text-muted-foreground">{callTime(call.calledAt, new Date())}</span>
+                  <span className="min-w-0 flex-1 truncate text-foreground">
+                    {callWhat(call)}
+                    {/* The model without its maker's name: the line is short, and every model here is Claude. The full name is in the hover text. */}
+                    {call.model ? <span className="text-muted-foreground"> · {modelName(call.model).replace(/^Claude /, '')}</span> : null}
+                  </span>
+                  <span className="hidden w-28 shrink-0 text-right tabular-nums text-muted-foreground sm:inline">
+                    {tokenCount(call.tokens - call.outputTokens)} in · {tokenCount(call.outputTokens)} out
+                  </span>
+                  <span className="w-14 shrink-0 text-right tabular-nums text-foreground">{tokenCount(call.tokens)}</span>
+                  <span className="w-14 shrink-0 text-right tabular-nums text-muted-foreground">{callUsd(call.costUsd)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="rounded-md border border-border px-3 py-2 text-[11px] text-muted-foreground">
+              {callsError ? 'Your calls could not be read.' : latestCalls ? 'No AI call yet. Each one is listed here the moment it finishes.' : 'Reading your calls…'}
+            </p>
+          )}
         </section>
 
         {/* Today's tokens by feature, one line each */}

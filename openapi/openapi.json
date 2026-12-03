@@ -12898,6 +12898,35 @@
         ]
       }
     },
+    "/api/v1/ai-usage-calls": {
+      "get": {
+        "operationId": "AiUsageCallsController_calls_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's own latest AI calls in this organization, the newest first: tokens of each kind and dollars, per call.",
+        "tags": [
+          "AI usage"
+        ]
+      }
+    },
     "/api/v1/ai-usage-chats/{chatId}": {
       "put": {
         "operationId": "AiUsageChatsController_link_v1",

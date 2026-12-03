@@ -69,6 +69,7 @@ platform_admin  GET /api/health/db  HealthController.checkDatabase
 public          GET /api/health/live  HealthController.live
 public          GET /api/health/ready  HealthController.ready
 authenticated   GET /api/v1/ai-account-totals  AiAccountController.totals
+org:viewer      GET /api/v1/ai-usage-calls  AiUsageCallsController.calls
 org:viewer      GET /api/v1/ai-usage-projects/:projectId  AiUsageProjectsController.project
 org:viewer      GET /api/v1/ai-usage-totals  AiUsageController.summary
 org:admin       GET /api/v1/audit-events  AuditController.list

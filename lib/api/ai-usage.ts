@@ -73,8 +73,28 @@ export interface ProjectAiSpend {
   boms: (AiSpend & { bomId: string })[];
 }
 
+/**
+ * GET /ai-usage-calls: one model call the signed-in person made, as it was recorded when it finished: what it was for, its model, its
+ * tokens of each kind and its price. A prompt in a chat is often several calls (naming the chat, reading the drawing, the answer).
+ */
+export interface AiCall {
+  id: string;
+  calledAt: string;
+  feature: string;
+  useCase: string | null;
+  model: string | null;
+  tokens: number;
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
 export const aiUsageApi = {
   get: () => apiClient.get<AiUsage>("/ai-usage-totals"),
+  /** The signed-in person's own latest calls in this organization, the newest first. */
+  calls: (limit: number) => apiClient.get<AiCall[]>(`/ai-usage-calls?limit=${limit}`, { retry: false }),
   account: () => apiClient.get<AiAccount>("/ai-account-totals", { retry: false }),
   project: (projectId: string) => apiClient.get<ProjectAiSpend>(`/ai-usage-projects/${projectId}`, { retry: false }),
   /** PUT /ai-usage-chats/:id: the New page's chat has made this BOM, so the chat's AI calls so far were spent on it. */
