@@ -3,7 +3,7 @@ import { DatabaseService } from '../../../../../common/database/database.service
 import MANIFEST from '../../../../processes/memory-reference-domains.json';
 import { MACHINING_REFERENCE_SOURCE_VERSION } from '../../machining/lookup/machining-lookup-tables';
 import { resolveOperationLinks, type OperationLink } from './machining-need';
-import { resolveCapabilityTable, resolveIsoTable, type CapabilityRow, type IsoToleranceRow } from './process-capability';
+import { resolveCapabilityTable, resolveCompanyCapability, resolveIsoTable, type CapabilityRow, type IsoToleranceRow } from './process-capability';
 
 const STANDARDS_SOURCE_VERSION: string = MANIFEST.domains.find((d) => d.key === 'standards')!.sourceVersion;
 
@@ -18,6 +18,8 @@ interface ToleranceReference {
  *   tblGtolProcessCapabilities     memory/Machining/lookup (migration 747)
  *   operation_capability_process   memory/Machining/lookup (migration 882; 1120 adds Obround Slot Milling)
  *   iso286_standard_tolerances     memory/Standards/lookup (migration 880)
+ * and the company's own rule on top of the first (company_tolerance_capability, migration 1195): what the finishing operations of a
+ * machining centre and a lathe hold in mm. It is not one of the three: without it the reference stands as it is.
  * Cached per process; a read error or a missing table is not cached.
  */
 @Injectable()
@@ -40,10 +42,11 @@ export class ToleranceReferenceService {
       const why = error?.message ?? (data ? 'staged, but not in a row-table shape' : null);
       return { rows: rows as Array<Record<string, unknown>> | null, error: why };
     };
-    const [cap, links, iso] = await Promise.all([
+    const [cap, links, iso, company] = await Promise.all([
       table(MACHINING_REFERENCE_SOURCE_VERSION, 'tblGtolProcessCapabilities'),
       table(MACHINING_REFERENCE_SOURCE_VERSION, 'operation_capability_process'),
       table(STANDARDS_SOURCE_VERSION, 'iso286_standard_tolerances'),
+      table(MACHINING_REFERENCE_SOURCE_VERSION, 'company_tolerance_capability'),
     ]);
     const missing = [
       ...(cap.rows ? [] : [`tblGtolProcessCapabilities (${cap.error ?? 'not staged, migration 747'})`]),
@@ -54,7 +57,7 @@ export class ToleranceReferenceService {
       ? { reference: null, missing }
       : {
           reference: {
-            capability: resolveCapabilityTable(cap.rows!),
+            capability: resolveCapabilityTable(cap.rows!, resolveCompanyCapability(company.rows)),
             iso: resolveIsoTable(iso.rows!),
             links: resolveOperationLinks(links.rows!),
           },

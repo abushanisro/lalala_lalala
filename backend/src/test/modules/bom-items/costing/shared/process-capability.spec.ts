@@ -1,8 +1,11 @@
+import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  processAchieves,
   processHolds,
   requiredItGrade,
   resolveCapabilityTable,
+  resolveCompanyCapability,
   resolveIsoTable,
 } from '../../../../../modules/bom-items/costing/shared/tolerance/process-capability';
 
@@ -82,5 +85,64 @@ describe('what a process holds on a feature (processAchieves)', () => {
   it('says nothing without a row, or without a size to grade by', () => {
     expect(processAchieves('No Such Process', 'diamTolerance', 4, capability, iso)).toBeNull();
     expect(processAchieves('Drilling', 'diamTolerance', null, capability, iso)).toBeNull();
+  });
+});
+
+describe("the company's rule in place of the grade: what a machining centre and a lathe hold in mm (migration 1195)", () => {
+  // The rule's rows as the migration stages them: milling, fine milling, reaming, boring and turning hold from 0.005 mm.
+  const migration = readFileSync(join(__dirname, '../../../../../../migrations/1195_company_tolerance_capability.sql'), 'utf8');
+  const staged = JSON.parse(migration.slice(migration.indexOf('{"table_name"'), migration.indexOf("}'::jsonb") + 1).replace(/''/g, "'")) as { rows: Array<Record<string, unknown>> };
+  const company = resolveCompanyCapability(staged.rows);
+  const ruled = resolveCapabilityTable(capRows, company);
+  const req = (category: string, value: number) => ({ category, value }) as never;
+
+  it('is read per process, and a row with no process or no value is none', () => {
+    expect([...company]).toEqual([['Milling', 0.005], ['Milling Fine', 0.005], ['Reaming', 0.005], ['Boring', 0.005], ['Turning', 0.005]]);
+    expect([...resolveCompanyCapability([{ Process: 'Reaming', 'Held From (mm)': '0.01' }, { Process: '', 'Held From (mm)': 0.005 }, { Process: 'Boring', 'Held From (mm)': 0 }, { Process: 'Turning' }])])
+      .toEqual([['Reaming', 0.01]]);
+    expect(resolveCompanyCapability(null).size).toBe(0);
+  });
+
+  it("holds a tolerance of 0.005 mm or coarser whatever its grade is at the feature's size", () => {
+    // +/-0.01 mm on a 50 mm face is IT6: beyond fine milling by the reference (IT7 at best), held by the company's rule.
+    expect(processHolds('Milling Fine', req('tolerance', 0.01), 50, capability, iso).held).toBe(false);
+    expect(processHolds('Milling Fine', req('tolerance', 0.01), 50, ruled, iso))
+      .toEqual({ held: true, detail: "tolerance 0.01 mm is no finer than the 0.005 mm Milling Fine holds by the company's rule" });
+    for (const process of ['Milling', 'Milling Fine', 'Reaming', 'Boring', 'Turning']) {
+      expect(processHolds(process, req('tolerance', 0.005), 400, ruled, iso).held).toBe(true);
+      // A geometric tolerance is a requirement in mm too: its zone is compared the same way.
+      expect(processHolds(process, req('positionTolerance', 0.008), 120, ruled, iso).held).toBe(true);
+      expect(processHolds(process, req('flatness', 0.006), 200, ruled, iso).held).toBe(true);
+    }
+  });
+
+  it('does not hold a finer one, even where the grade would: finer than 0.005 mm goes to a process the rule does not name', () => {
+    // Reaming a 4 mm hole to +/-0.003 mm: IT5 by the reference (held), finer than the rule's 0.005 mm (not held).
+    expect(processHolds('Reaming', req('diamTolerance', 0.003), 4, capability, iso).held).toBe(true);
+    expect(processHolds('Reaming', req('diamTolerance', 0.003), 4, ruled, iso))
+      .toEqual({ held: false, detail: "diamTolerance 0.003 mm is finer than the 0.005 mm Reaming holds by the company's rule" });
+    expect(processHolds('Milling Fine', req('tolerance', 0.0045), 20, ruled, iso).held).toBe(false);
+    // Grinding is graded by the reference as before: +/-0.0045 mm at 20 mm is IT5, which surface grinding holds.
+    expect(processHolds('Surface Grinding', req('tolerance', 0.0045), 20, ruled, iso)).toEqual(processHolds('Surface Grinding', req('tolerance', 0.0045), 20, capability, iso));
+    expect(processHolds('Surface Grinding', req('tolerance', 0.0045), 20, ruled, iso).held).toBe(true);
+  });
+
+  it('says nothing of a process it does not name, or of a requirement that is not in mm', () => {
+    for (const process of ['Drilling', 'Surface Grinding', 'Cylindrical Grinding', 'Honing']) {
+      expect(ruled.filter((r) => r.process === process)).toEqual(capability.filter((r) => r.process === process));
+    }
+    expect(processHolds('Milling Fine', req('roughness', 0.2), 50, ruled, iso)).toEqual(processHolds('Milling Fine', req('roughness', 0.2), 50, capability, iso));
+    expect(ruled.filter((r) => r.heldFromMm != null).some((r) => ['roughness', 'roughnessRz', 'bendAngleTolerance'].includes(r.category))).toBe(false);
+  });
+
+  it('is the finest the process is said to hold, at every size', () => {
+    for (const sizeMm of [4, 50, 400]) {
+      const reference = processAchieves('Milling Fine', 'tolerance', sizeMm, capability, iso)!;
+      expect(processAchieves('Milling Fine', 'tolerance', sizeMm, ruled, iso)).toEqual({ ...reference, best: 0.005 });
+    }
+    // A 4 mm reamed hole: +/-0.0025 mm by the grade, 0.005 mm by the rule.
+    expect(processAchieves('Reaming', 'diamTolerance', 4, capability, iso)!.best).toBe(0.0025);
+    expect(processAchieves('Reaming', 'diamTolerance', 4, ruled, iso)!.best).toBe(0.005);
+    expect(processAchieves('Milling Fine', 'roughness', 50, ruled, iso)).toEqual(processAchieves('Milling Fine', 'roughness', 50, capability, iso));
   });
 });

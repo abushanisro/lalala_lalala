@@ -16,6 +16,11 @@
 //   roughness (Ra), roughnessRz       um.
 //   bendAngleTolerance                degrees (compared only with literal rows).
 // A requirement is held when it is no finer than the process's Best Achievable.
+//
+// The company's own rule sits on top of the reference (company_tolerance_capability, migration 1195; the project owner's rule of 2026-12-03:
+// "up to 10 to 5 micron is possible on a VMC and in turning; finer than 5 goes to grinding"). For the processes it names (the operations of
+// a machining centre and a lathe) it is the answer for a requirement in mm, in place of the grade: held from that many mm, not held finer,
+// whatever the feature's size. It says nothing of a roughness or a bend angle, and nothing of a process it does not name.
 
 export const GTOL_CATEGORIES = [
   'tolerance', 'diamTolerance', 'positionTolerance', 'roughness', 'roughnessRz', 'bendAngleTolerance',
@@ -35,7 +40,12 @@ export interface CapabilityRow {
   system: 'IT' | 'literal';
   best: number;
   worst: number;
+  /** The company's rule for the process, where it has one: it holds a requirement of at least this many mm, and none finer. Only on categories stated in mm. */
+  heldFromMm?: number;
 }
+
+/** The categories a requirement is stated in mm for: every one but the two roughnesses (um) and the bend angle (degrees). */
+const inMm = (category: string): boolean => category !== 'roughness' && category !== 'roughnessRz' && category !== 'bendAngleTolerance';
 
 const num = (v: unknown): number | null => {
   if (v === null || v === undefined || v === '') return null;
@@ -55,8 +65,21 @@ export function resolveIsoTable(rows: ReadonlyArray<Record<string, unknown>>): I
   }).sort((a, b) => a.aboveMm - b.aboveMm);
 }
 
-/** Staged tblGtolProcessCapabilities rows to the typed table (rows with no usable values dropped). */
-export function resolveCapabilityTable(rows: ReadonlyArray<Record<string, unknown>>): CapabilityRow[] {
+/** Staged company_tolerance_capability rows: per process, the finest tolerance in mm it holds by the company's rule (rows with no usable value dropped). */
+export function resolveCompanyCapability(rows: ReadonlyArray<Record<string, unknown>> | null | undefined): Map<string, number> {
+  const held = new Map<string, number>();
+  for (const r of rows ?? []) {
+    const process = String(r['Process'] ?? '').trim(), mm = num(r['Held From (mm)']);
+    if (process && mm != null && mm > 0) held.set(process, mm);
+  }
+  return held;
+}
+
+/**
+ * Staged tblGtolProcessCapabilities rows to the typed table (rows with no usable values dropped). `company`: the company's rule per process
+ * (resolveCompanyCapability), put on that process's rows of the categories stated in mm.
+ */
+export function resolveCapabilityTable(rows: ReadonlyArray<Record<string, unknown>>, company: ReadonlyMap<string, number> = new Map()): CapabilityRow[] {
   const out: CapabilityRow[] = [];
   for (const r of rows) {
     const system = String(r['Capability System'] ?? '').trim();
@@ -64,7 +87,8 @@ export function resolveCapabilityTable(rows: ReadonlyArray<Record<string, unknow
     const worst = num(r['Worst Achievable']);
     const category = String(r['GtolCategory'] ?? r['Gtol Category'] ?? '').trim();
     if ((system !== 'IT' && system !== 'literal') || best == null || worst == null || !category) continue;
-    out.push({ process: String(r['Process']).trim(), category, system, best, worst });
+    const process = String(r['Process']).trim(), heldFromMm = inMm(category) ? company.get(process) : undefined;
+    out.push({ process, category, system, best, worst, ...(heldFromMm != null ? { heldFromMm } : {}) });
   }
   return out;
 }
@@ -105,6 +129,11 @@ export function processHolds(
 ): HoldResult {
   const row = capability.find((c) => c.process === process && c.category === req.category);
   if (!row) return { held: null, detail: `tblGtolProcessCapabilities has no ${process} ${req.category} row` };
+  // The company's rule, where the process has one, in place of the grade: the same at every size.
+  if (row.heldFromMm != null) {
+    const held = req.value >= row.heldFromMm;
+    return { held, detail: `${req.category} ${req.value} mm is ${held ? 'no finer' : 'finer'} than the ${row.heldFromMm} mm ${process} holds by the company's rule` };
+  }
   if (row.system === 'literal') {
     return req.value >= row.best
       ? { held: true, detail: `${req.category} ${req.value} ≥ ${process} best ${row.best}` }
@@ -142,7 +171,9 @@ export function processAchieves(
 ): Achieved | null {
   const row = capability.find((c) => c.process === process && c.category === category);
   if (!row) return null;
-  if (row.system === 'literal') return { category, best: row.best, worst: row.worst, unit: unitOf(category), grade: null };
+  // The finest the process holds: the company's rule where it has one, else what the reference gives.
+  const finest = (best: number) => row.heldFromMm ?? best;
+  if (row.system === 'literal') return { category, best: finest(row.best), worst: row.worst, unit: unitOf(category), grade: null };
   if (sizeMm == null) return null;
   const sizes = iso.find((r) => sizeMm > r.aboveMm && sizeMm <= r.upToMm) ?? (sizeMm === 0 ? iso[0] : undefined);
   const bestUm = sizes?.umByGrade.get(Math.round(row.best));
@@ -150,5 +181,5 @@ export function processAchieves(
   if (bestUm == null || worstUm == null) return null;
   // A size tolerance is written +/- half its band; a geometric tolerance is the zone width itself.
   const value = (um: number) => (SYMMETRIC.has(category) ? um / 2000 : um / 1000);
-  return { category, best: value(bestUm), worst: value(worstUm), unit: 'mm', grade: { best: row.best, worst: row.worst } };
+  return { category, best: finest(value(bestUm)), worst: value(worstUm), unit: 'mm', grade: { best: row.best, worst: row.worst } };
 }

@@ -4,7 +4,7 @@ import { CASTING_LOOKUP_KEYS, holeCastability, holeProximityCastability, resolve
 import { resolveCanonicalOperation } from '../../../../../modules/bom-items/costing/machining/process/canonical-operation';
 import { featureInstances, resolveFeatureRequirements, type ManualTolerance } from '../../../../../modules/bom-items/costing/shared/tolerance/feature-tolerances';
 import { evaluateMachiningNeed, resolveOperationLinks } from '../../../../../modules/bom-items/costing/shared/tolerance/machining-need';
-import { resolveCapabilityTable, resolveIsoTable } from '../../../../../modules/bom-items/costing/shared/tolerance/process-capability';
+import { resolveCapabilityTable, resolveCompanyCapability, resolveIsoTable } from '../../../../../modules/bom-items/costing/shared/tolerance/process-capability';
 
 // Real data only, read from memory/ with the staging CSV reader.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -268,5 +268,97 @@ describe('a milled keyway is judged by the Milling capability, the link migratio
       expect(f).toMatchObject({ verdict: 'undecided', primaryProcess: null, achieved: [] });
       expect(f.reasons.join(' ')).toMatch(/no operation with a capability on file makes a Keyway/);
     }
+  });
+});
+
+describe("a machined part under the company's rule (migration 1195): the mill holds down to 0.005 mm, finer goes to grinding", () => {
+  const migration = readFileSync(join(__dirname, '../../../../../../migrations/1195_company_tolerance_capability.sql'), 'utf8');
+  // The rule's rows as the migration stages them, on the reference table.
+  const staged = JSON.parse(migration.slice(migration.indexOf('{"table_name"'), migration.indexOf("}'::jsonb") + 1).replace(/''/g, "'")) as { rows: Array<Record<string, unknown>> };
+  const ruled = resolveCapabilityTable(csv('machining/lookup/tblGtolProcessCapabilities.csv'), resolveCompanyCapability(staged.rows));
+  // The three links it adds, built here beside the links of the reference CSV: the CSV may not hold them.
+  const ADDED = ['Slot Milling', 'Groove Milling', 'Perimeter Milling'].map((Operation) => ({ Operation, 'Capability Process': 'Milling', Basis: 'process family (migration 1195)' }));
+  const withoutLinks = links.filter((l) => !ADDED.some((a) => a.Operation === l.operation));
+  const withLinks = [...withoutLinks, ...resolveOperationLinks(ADDED)];
+
+  // A milled part: a face, a pocket, a drilled hole, a slot, a groove and a cutout, each 20 mm (the hole 4 mm).
+  const instances = featureInstances({ features: [
+    { feature_type: 'PlanarFace', variant: 'default', occurrences: [{ face_ids: [0], source_face_stable_ids: ['a'], extent_mm: 20 }] },
+    { feature_type: 'PocketV2', variant: 'default', occurrences: [{ face_ids: [1], source_face_stable_ids: ['b'], extent_mm: 20 }] },
+    { feature_type: 'SimpleHole', variant: 'through', occurrences: [{ face_ids: [2], source_face_stable_ids: ['c'], diameter_mm: 4, depth_mm: 10 }] },
+    { feature_type: 'Slot', variant: 'straight', occurrences: [{ face_ids: [3], source_face_stable_ids: ['d'], extent_mm: 20 }] },
+    { feature_type: 'Slot', variant: 'groove', occurrences: [{ face_ids: [4], source_face_stable_ids: ['e'], extent_mm: 20 }] },
+    { feature_type: 'Cutout', variant: 'default', occurrences: [{ face_ids: [5], source_face_stable_ids: ['f'], extent_mm: 20 }] },
+  ] });
+  // As feature-tolerance.service.ts judges a machined part: each feature by the capability its own operation links to.
+  const judge = (value: number, table = ruled, linkRows = withLinks) => {
+    const capabilityOf = new Map(linkRows.map((l) => [l.operation, l.capabilityProcess]));
+    const judged = evaluateMachiningNeed({
+      primaryProcess: 'Machining',
+      features: resolveFeatureRequirements({
+        instances, policy: { mode: 'assume_achieved' }, callouts: [],
+        manual: instances.map((i) => ({ featureKey: i.key!, category: i.featureType === 'SimpleHole' ? 'diamTolerance' : 'tolerance', value })),
+      }).instances,
+      capability: table, iso, links: linkRows,
+      primaryProcessOf: ({ instance }) => capabilityOf.get(resolveCanonicalOperation(instance.featureType, instance.variant, 'milling')?.split(' // ')[0] ?? '') ?? null,
+    }).features;
+    return Object.fromEntries(judged.map((f) => [f.label, f]));
+  };
+
+  it('the links are the ones the migration writes', () => {
+    for (const link of ADDED) expect(migration).toContain(JSON.stringify(link));
+  });
+
+  it('holds +/-0.01 mm and +/-0.005 mm on every milled feature, with no other operation', () => {
+    for (const value of [0.01, 0.005]) {
+      const { 'SimpleHole:1': _hole, ...milled } = judge(value);
+      expect(Object.values(milled).map((f) => [f.label, f.verdict, f.primaryProcess, f.candidates.length])).toEqual([
+        ['PlanarFace:1', 'as_primary', 'Milling Fine', 0], ['PocketV2:1', 'as_primary', 'Milling', 0],
+        ['Slot:1', 'as_primary', 'Milling', 0], ['Slot:2', 'as_primary', 'Milling', 0], ['Cutout:1', 'as_primary', 'Milling', 0],
+      ]);
+      for (const f of Object.values(milled)) expect(f.reasons.join(' ')).toMatch(/is no finer than the 0\.005 mm Milling( Fine)? holds by the company's rule/);
+    }
+    // By the reference alone the same +/-0.01 mm at 20 mm (IT6) is beyond milling and fine milling.
+    const reference = judge(0.01, capability);
+    for (const label of ['PlanarFace:1', 'PocketV2:1', 'Slot:1', 'Slot:2', 'Cutout:1']) expect(reference[label]!.verdict).toBe('needs_machining');
+  });
+
+  it('a drilled hole with such a tolerance is reamed or bored on the same machine: the drill is not in the rule', () => {
+    const hole = judge(0.01)['SimpleHole:1']!;
+    expect(hole).toMatchObject({ verdict: 'needs_machining', primaryProcess: 'Drilling' });
+    expect(hole.candidates.map((c) => c.capabilityProcess)).toEqual(expect.arrayContaining(['Reaming', 'Boring']));
+    expect(hole.candidates.find((c) => c.capabilityProcess === 'Reaming')!.detail.join(' ')).toMatch(/no finer than the 0\.005 mm Reaming holds by the company's rule/);
+  });
+
+  it('sends a tolerance finer than 0.005 mm to grinding: no process the rule names is offered for it', () => {
+    const named = new Set(staged.rows.map((r) => r['Process']));
+    const judged = judge(0.0045);
+    for (const f of Object.values(judged)) {
+      expect(f.verdict).toBe('needs_machining');
+      expect(f.candidates.filter((c) => named.has(c.capabilityProcess))).toEqual([]);
+    }
+    // A face is surface ground, a hole is ground inside; a pocket, a slot and a cutout have no grinding operation on file, and say so.
+    expect(judged['PlanarFace:1']!.candidates.map((c) => c.capabilityProcess)).toContain('Surface Grinding');
+    expect(judged['SimpleHole:1']!.candidates.map((c) => c.capabilityProcess)).toContain('Cylindrical Grinding');
+    expect(judged['SimpleHole:1']!.rejected.find((r) => r.operation === 'Reaming')!.reason).toMatch(/is finer than the 0\.005 mm Reaming holds by the company's rule/);
+    for (const label of ['PocketV2:1', 'Slot:1', 'Slot:2', 'Cutout:1']) {
+      expect(judged[label]!.candidates).toEqual([]);
+      expect(judged[label]!.reasons.join(' ')).toMatch(/no (PocketV2|Slot|Cutout) finishing operation on file holds every requirement/);
+    }
+  });
+
+  it('without the links a slot, a groove and a cutout with a tolerance were not judged at all', () => {
+    const judged = judge(0.01, ruled, withoutLinks);
+    for (const label of ['Slot:1', 'Slot:2', 'Cutout:1']) {
+      expect(judged[label]).toMatchObject({ verdict: 'undecided', primaryProcess: null });
+      expect(judged[label]!.reasons.join(' ')).toMatch(/no operation with a capability on file makes a (Slot|Cutout)/);
+    }
+    expect(judged['PocketV2:1']!.verdict).toBe('as_primary');
+  });
+
+  it('says what a face left on Auto is held to: 0.005 mm at its finest', () => {
+    const held = judge(0.01)['PlanarFace:1']!.assumed.holds.find((a) => a.category === 'tolerance')!;
+    expect(held.best).toBe(0.005);
+    expect(held.worst).toBeGreaterThan(held.best);
   });
 });
