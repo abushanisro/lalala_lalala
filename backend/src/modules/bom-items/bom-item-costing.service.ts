@@ -397,6 +397,11 @@ function moldingMaterialOf(m: Awaited<ReturnType<BomItemCostingService['resolveM
 /** A mill's work divided with another's: the operations and the approach directions (sides) each machine is given. */
 interface MilledSetupSplit { stay: OperationLine[]; away: OperationLine[]; awaySetups: number; stayApproaches: SetupApproach[]; awayApproaches: SetupApproach[] }
 
+/** The stations a machined part is deburred at (the machining engine's deburring line runs on one of them). */
+const DEBURR_STATION_CLASSES: ReadonlySet<string> = new Set(['manual_deburr', 'deburring']);
+/** Where a deburring line's setups come from: said with the figure, so it is not read as counted from the part. */
+export const DEBURR_SETUPS_BASIS = "The reference's default number of deburring setups (the machining variable defaultNumberDeburrSetups): not counted from this part";
+
 /** What a feature's machining operation is costed with beyond its machine and its time: none of the part's material, scrap or inspection terms. */
 const FEATURE_MACHINING_COST_CONTEXT = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
 
@@ -1841,9 +1846,12 @@ export class BomItemCostingService {
    */
   private async lineSetupsContext(fg: any): Promise<{
     setups: PartSetup[]; toleranceDeg: number; turningAxis: readonly number[] | null; occurrencesOf: (featureId: string) => number;
+    /** The reference's default number of deburring setups (its variable defaultNumberDeburrSetups); null when it is not staged. */
+    deburrSetups: number | null;
   } | null> {
     const rule = (await this.machiningLookup.getSetupAxisRule()).rule;
     if (!rule) return null;
+    const deburrSetups = (await this.machiningLookup.getVariables(['defaultNumberDeburrSetups'])).defaultNumberDeburrSetups ?? null;
     const features = ((fg as { feature_graph_v2?: { features?: { id?: string; occurrences?: unknown[] }[] } } | null)?.feature_graph_v2?.features ?? []);
     const count = new Map(features.map((f) => [String(f.id ?? ''), f.occurrences?.length ?? 0]));
     // The line a lathe turns the part about: the axis of the part's stock measurement (stock_envelope.py), which the lathe routes' own
@@ -1854,6 +1862,7 @@ export class BomItemCostingService {
     return {
       setups: partSetups(features as Parameters<typeof partSetups>[0], rule), toleranceDeg: setupAngleToleranceDeg(rule), turningAxis,
       occurrencesOf: (featureId) => count.get(featureId) ?? 0,
+      deburrSetups: deburrSetups !== null && Number.isInteger(deburrSetups) && deburrSetups > 0 ? deburrSetups : null,
     };
   }
 
@@ -1869,6 +1878,12 @@ export class BomItemCostingService {
     if (!ctx || !machines?.length) return;
     for (const line of lines) {
       const machineClass = line.hostMachineClass ?? line.machineClass;
+      // Deburring is done at its own station, not on a machine of the route: the part is held there as often as the reference says
+      // parts are held for deburring by default. It is the reference's figure, not one worked out from this part.
+      if (ctx.deburrSetups !== null && machineClass && DEBURR_STATION_CLASSES.has(machineClass)) {
+        line.setups = { count: ctx.deburrSetups, basis: DEBURR_SETUPS_BASIS };
+        continue;
+      }
       const machine = machines.find((m) => m.machineClass === machineClass);
       if (!machine || !machineClass) continue;
       const said = lineSetups({
