@@ -1,6 +1,6 @@
 // The intake box's plan: what each dropped file is, what a drawing reading becomes as a part to create, and what is still missing
 // before the project can be created. Pure: the box renders this and lib/intake/run.ts carries it out.
-import type { DrawingHole, DrawingReading, DrawingShape, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { DrawingHole, DrawingReading, DrawingShape, DrawingTolerance, ProcessFamily } from "@/lib/api/drawing-readings";
 import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
 import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, extensionOf, isPackedArchive, nativeCadFormat } from "@/lib/cad-uploads/upload-view";
 
@@ -113,6 +113,18 @@ export interface PlanPart {
 }
 
 const num = (v: number): string => String(Math.round(v * 100) / 100);
+
+/**
+ * "Ø4.46 ±0.01 (×2), flatness 0.05; general ISO 2768-mK. To check: position Ø0.05 A B": the tolerances a drawing states, each as written.
+ * The ones the reader could not read clearly are named apart, for a person to check. Empty when the drawing states none.
+ */
+export function tolerancesSummary(reading: Pick<DrawingReading, "tolerances" | "generalTolerance">): string {
+  const written = (t: DrawingTolerance) => (t.count > 1 ? `${t.stated} (×${t.count})` : t.stated);
+  const all = reading.tolerances ?? [];
+  const clear = all.filter((t) => !t.unsure).map(written), unclear = all.filter((t) => t.unsure).map(written);
+  const stated = [clear.join(", "), reading.generalTolerance ? `general ${reading.generalTolerance}` : ""].filter(Boolean).join("; ");
+  return [stated, unclear.length > 0 ? `To check: ${unclear.join(", ")}` : ""].filter(Boolean).join(". ");
+}
 
 /** "Block 120 × 60 × 12 mm, 6 holes": the overall size and the holes a drawing states, in words. */
 export function shapeSummary(shape: DrawingShape | null, holes: readonly DrawingHole[]): string {

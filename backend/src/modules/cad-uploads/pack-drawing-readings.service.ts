@@ -31,7 +31,8 @@ const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
  *
  * A reading spends AI, so it is made for a person (their budget pays, as for a drawing sent by hand) and never by the import,
  * which has no one to charge. It is made once: a drawing already read by this reader is not read again, nor is the same file
- * read before by the same organization in another pack. Only drawings kept with a part are read, at most MAX_PACK_DRAWINGS_READ
+ * read before by the same organization in another pack. A drawing read by an earlier reader is read again by this one, once, and
+ * what the earlier reader read stays on its row beside the new reading. Only drawings kept with a part are read, at most MAX_PACK_DRAWINGS_READ
  * a pack. A drawing that cannot be read has the reason kept on its row; a budget that is used up stops the reading and is said,
  * with nothing kept, so the next ask tries again. Nothing here changes a pack's parts.
  */

@@ -213,6 +213,22 @@ describe("narrative", () => {
   it("says when a file is not a part at all", () => {
     expect(narrative(reading({ isDrawing: false }), "cat.png")).toBe("cat.png is not a drawing or a picture of a manufactured part, so it is left out.");
   });
+
+  it("says the tolerances the drawing states, as written, and names apart the ones it could not read clearly", () => {
+    const tolerance = (over: object) => ({ kind: "size" as const, stated: "Ø4.46 ±0.01", characteristic: null, nominalMm: 4.46, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false, ...over });
+    const text = narrative(reading({
+      generalTolerance: "ISO 2768-mK",
+      tolerances: [
+        tolerance({}),
+        tolerance({ kind: "geometric", stated: "flatness 0.05", characteristic: "flatness", nominalMm: null, diameter: false, bandMm: 0.05, count: 1 }),
+        tolerance({ kind: "geometric", stated: "position Ø0.05 A B", characteristic: "position", bandMm: 0.05, count: 1, unsure: true }),
+      ],
+    }), "bracket.pdf");
+    expect(text).toContain(" Tolerances: Ø4.46 ±0.01 (×2), flatness 0.05; general ISO 2768-mK. To check: position Ø0.05 A B.");
+    // A drawing that states none, and a reading made before tolerances were read, say nothing of them.
+    expect(narrative(reading({ tolerances: [], generalTolerance: null }), "bracket.pdf")).not.toContain("Tolerances");
+    expect(narrative(reading(), "bracket.pdf")).not.toContain("Tolerances");
+  });
 });
 
 describe("the yearly quantity and the production life", () => {

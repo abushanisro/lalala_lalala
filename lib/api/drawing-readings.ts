@@ -14,6 +14,23 @@ export type DrawingShape =
 export interface DrawingHole { diameterMm: number; depthMm: number | null; count: number; thread: string | null }
 
 /**
+ * One tolerance a drawing states, on a dimension (size) or in a feature control frame (geometric), as the reader read it (backend
+ * drawing-reading.ts). `bandMm` is a size's tolerance width (±0.01 is 0.02) or a geometric tolerance's zone. `unsure`: the reader could
+ * not read it clearly, so a person checks it and nothing is decided by it.
+ */
+export interface DrawingTolerance {
+  kind: "size" | "geometric";
+  stated: string;
+  characteristic: string | null;
+  nominalMm: number | null;
+  diameter: boolean;
+  bandMm: number | null;
+  fit: string | null;
+  count: number;
+  unsure: boolean;
+}
+
+/**
  * What the vision model read off a drawing or a picture (backend drawing-reading.ts). A value the drawing does not state is null.
  * A reading is facts about the part, kept with it: a part is shown and costed from its own CAD file only.
  */
@@ -29,6 +46,9 @@ export interface DrawingReading {
   shape: DrawingShape | null;
   holes: DrawingHole[];
   tightestToleranceMm: number | null;
+  /** Every tolerance the drawing states, and its general tolerance note as written. Absent from a reading made before they were read. */
+  tolerances?: DrawingTolerance[];
+  generalTolerance?: string | null;
   surfaceFinishRaUm: number | null;
   /** The weight (grams) and the finish the drawing states, as written. Absent from a server older than they are. */
   weightG?: number | null;

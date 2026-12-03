@@ -78,6 +78,8 @@ export interface CadUploadDrawingRow {
   read_at: string | null;
   read_by: string | null;
   read_error: string | null;
+  /** The readings the row held before its current one, oldest first, each as it was kept (migration 1196). */
+  earlier_readings: Pick<CadUploadDrawingRow, 'reading' | 'reader' | 'read_at' | 'read_by'>[];
 }
 
 /**
@@ -317,10 +319,21 @@ export class PackDrawingsService {
     return (data as { reading: unknown }[])[0]?.reading ?? null;
   }
 
-  /** Keeps what a drawing's reading came to on its row: the reading with its reader, or why it has none. */
+  /**
+   * Keeps what a drawing's reading came to on its row: the reading with its reader, or why it has none. A reading the row already holds is never lost
+   * (migration 1196): one of another reader goes to earlier_readings when a new reading takes its place, and a reading that failed leaves it in use.
+   */
   async keepReading(rowId: string, kept: { reading: unknown; reader: string; readBy: string } | { error: string }): Promise<void> {
+    const found = await this.admin.from('cad_upload_drawings').select('reading, reader, read_at, read_by, earlier_readings').eq('id', rowId).maybeSingle();
+    if (found.error) throw new Error(`Could not keep the reading: ${found.error.message}`);
+    const held = found.data as Pick<CadUploadDrawingRow, 'reading' | 'reader' | 'read_at' | 'read_by' | 'earlier_readings'> | null;
+    const before = held && held.reading != null ? { reading: held.reading, reader: held.reader, read_at: held.read_at, read_by: held.read_by } : null;
+    if (!('reading' in kept) && before) return;
     const patch = 'reading' in kept
-      ? { reading: kept.reading, reader: kept.reader, read_at: new Date().toISOString(), read_by: kept.readBy, read_error: null }
+      ? {
+          reading: kept.reading, reader: kept.reader, read_at: new Date().toISOString(), read_by: kept.readBy, read_error: null,
+          ...(before && before.reader !== kept.reader ? { earlier_readings: [...(held?.earlier_readings ?? []), before] } : {}),
+        }
       : { reading: null, reader: null, read_at: null, read_by: null, read_error: kept.error.slice(0, 500) };
     const { error } = await this.admin.from('cad_upload_drawings').update(patch).eq('id', rowId);
     if (error) throw new Error(`Could not keep the reading: ${error.message}`);

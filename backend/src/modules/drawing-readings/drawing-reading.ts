@@ -12,8 +12,9 @@
  * Which reading this reader makes. It changes when the schema or the instructions change what a reading holds, so a reading kept
  * from an earlier reader is not taken for one of this reader (cad-uploads keeps a pack's readings, and reuses one only of this version).
  * 2: the weight and the finish the drawing states.
+ * 3: every tolerance the drawing states (on a dimension, in a feature control frame), and its general tolerance note.
  */
-export const DRAWING_READER_VERSION = '2';
+export const DRAWING_READER_VERSION = '3';
 
 export const PROCESS_FAMILIES = ['machining', 'sheet_metal', 'casting', 'forging', 'plastic_molding', 'other'] as const;
 export type ProcessFamily = (typeof PROCESS_FAMILIES)[number];
@@ -26,6 +27,34 @@ export type DrawingShape =
 
 /** One hole specification and how many holes have it. depthMm null is a through hole. */
 export interface DrawingHole { diameterMm: number; depthMm: number | null; count: number; thread: string | null }
+
+/** What a feature control frame controls, as its symbol reads. */
+export const GEOMETRIC_CHARACTERISTICS = [
+  'flatness', 'straightness', 'circularity', 'cylindricity', 'perpendicularity', 'parallelism', 'angularity', 'position', 'concentricity',
+  'symmetry', 'profile_of_a_line', 'profile_of_a_surface', 'circular_runout', 'total_runout',
+] as const;
+export type GeometricCharacteristic = (typeof GEOMETRIC_CHARACTERISTICS)[number];
+
+/** One tolerance the drawing states: on a dimension (size), or in a feature control frame (geometric). */
+export interface DrawingTolerance {
+  kind: 'size' | 'geometric';
+  /** The callout as written: "Ø4.46 ±0.01", "Ø10 H7", "flatness 0.05", "position Ø0.05 A B". Shown to the person. */
+  stated: string;
+  /** What a geometric tolerance controls; null for a size. */
+  characteristic: GeometricCharacteristic | null;
+  /** The dimension it is on, in mm (a hole's diameter, a length); null where a geometric tolerance is on a surface that carries no dimension. */
+  nominalMm: number | null;
+  /** Whether that dimension is a diameter. */
+  diameter: boolean;
+  /** A size: the width of its tolerance in mm (±0.01 is 0.02, +0.02/0 is 0.02), null when only a fit class is given. A geometric tolerance: its zone in mm. */
+  bandMm: number | null;
+  /** The ISO fit class of a size, as written (H7, g6); null when it has none. */
+  fit: string | null;
+  /** How many features carry it (2X is 2). */
+  count: number;
+  /** The reader could not read it clearly, or what it is on: it is shown for a person to check, and nothing is decided by it. */
+  unsure: boolean;
+}
 
 export interface DrawingReading {
   /** False when the file is not an engineering drawing or a picture of a manufactured part: nothing else is read then. */
@@ -44,6 +73,10 @@ export interface DrawingReading {
   holes: DrawingHole[];
   /** The narrowest tolerance band on any dimension (a dimension of ±0.05 has a band of 0.1). */
   tightestToleranceMm: number | null;
+  /** Every tolerance the drawing states on a dimension or in a feature control frame. */
+  tolerances: DrawingTolerance[];
+  /** The general tolerance note, as written: "ISO 2768-mK", "unless otherwise stated ±0.1". */
+  generalTolerance: string | null;
   surfaceFinishRaUm: number | null;
   /** The part's weight as the drawing states it, in grams. Never worked out from its size. */
   weightG: number | null;
@@ -109,6 +142,12 @@ export const DRAWING_READING_SCHEMA = object({
   },
   holes: list(object({ diameterMm: number, depthMm: orNull(number), count: number, thread: orNull(text) })),
   tightestToleranceMm: orNull(number),
+  // No field of a tolerance may be absent: an answer form takes few such fields (16), and they are used. "Not stated" is written 0, "" or "none".
+  tolerances: list(object({
+    kind: { type: 'string', enum: ['size', 'geometric'] }, stated: text, characteristic: { type: 'string', enum: [...GEOMETRIC_CHARACTERISTICS, 'none'] },
+    nominalMm: number, diameter: { type: 'boolean' }, bandMm: number, fit: text, count: number, unsure: { type: 'boolean' },
+  })),
+  generalTolerance: text,
   surfaceFinishRaUm: orNull(number),
   weightG: orNull(number),
   finish: orNull(text),
@@ -129,6 +168,16 @@ Rules:
 - holes: one entry per distinct hole specification, with how many holes have it. depthMm null means a through hole. thread is the callout as written (M6x1, 1/4-20 UNC) or null. Do not list the axial bore of a turned part again.
 - process.family is what the drawing itself indicates (a note, the title block, the form of the part), and reason is one short sentence naming that evidence. process is null when nothing indicates it.
 - tightestToleranceMm is the narrowest tolerance band on any dimension (a dimension of ±0.05 has a band of 0.1). null when no dimension carries its own tolerance.
+- tolerances: one entry for each tolerance the drawing states on a dimension or in a feature control frame. The same callout on several features is one entry with their count.
+  - kind is "size" for a dimension with its own tolerance (limits, plus and minus deviations, or a fit class), "geometric" for a feature control frame.
+  - stated is the callout as written.
+  - nominalMm is the dimension it is on (a hole's diameter, a length), and diameter is true when that dimension is a diameter. For a geometric tolerance on a surface that carries no dimension, nominalMm is 0 and diameter is false.
+  - bandMm is the width of the tolerance: for a size, the upper deviation minus the lower (±0.01 is 0.02; +0.02/0 is 0.02), or 0 when only a fit class is given; for a geometric tolerance, the width or diameter of its zone.
+  - fit is the ISO fit class of a size as written (H7, g6), otherwise "". characteristic is what a geometric tolerance controls, and "none" for a size.
+  - count is how many features carry it (2X is 2; 1 when the drawing does not say).
+  - unsure is true when you could not read its value clearly, or cannot tell which feature it is on.
+  These fields are never null: 0, "" and "none" say "not stated" here. Do not list a dimension that has no tolerance of its own, and do not list the general tolerance here.
+- generalTolerance is the general tolerance note as written (ISO 2768-mK, "unless otherwise stated ±0.1"), and "" when the drawing has none.
 - weightG is the part's weight as the drawing states it (a title block field, a note), in grams: convert from kilograms or pounds. null when the drawing gives none. Never work a weight out from the size.
 - finish is the surface finish, texture or coating class the drawing calls for, as written (VDI 27, SPI B-1, powder coat RAL 9005). null when none is stated. A roughness in Ra goes in surfaceFinishRaUm, not here.
 - notes are the notes that bear on cost (heat treatment, coating, inspection), each as written.
@@ -181,6 +230,27 @@ export function holesFrom(raw: unknown): { holes: DrawingHole[]; dropped: number
   return { holes, dropped: given.length - holes.length };
 }
 
+const FIT_CLASS = /^[A-Za-z]{1,2}\d{1,2}$/;
+/** The widest a tolerance may be to be kept: wider is a dimension misread as a tolerance. */
+const MAX_BAND_MM = 20;
+
+/** The tolerance callouts that can be tolerances, and how many of those given could not. */
+export function tolerancesFrom(raw: unknown): { tolerances: DrawingTolerance[]; dropped: number } {
+  const given = Array.isArray(raw) ? raw : [];
+  const tolerances = given.flatMap((t): DrawingTolerance[] => {
+    if (!isRecord(t) || (t.kind !== 'size' && t.kind !== 'geometric')) return [];
+    const stated = word(t.stated, 120), nominalMm = size(t.nominalMm), bandMm = size(t.bandMm, MAX_BAND_MM);
+    const count = typeof t.count === 'number' && Number.isInteger(t.count) && t.count >= 1 && t.count <= 500 ? t.count : null;
+    const fit = t.kind === 'size' && typeof t.fit === 'string' && FIT_CLASS.test(t.fit.trim()) ? t.fit.trim() : null;
+    const characteristic = t.kind === 'geometric' && (GEOMETRIC_CHARACTERISTICS as readonly unknown[]).includes(t.characteristic) ? t.characteristic as GeometricCharacteristic : null;
+    // A size is a dimension with a band or a fit class; a geometric tolerance is a characteristic with a zone. A band as wide as its dimension is no tolerance.
+    const whole = t.kind === 'size' ? nominalMm != null && (bandMm != null || fit != null) : characteristic != null && bandMm != null;
+    if (stated == null || count == null || !whole || (bandMm != null && nominalMm != null && bandMm >= nominalMm)) return [];
+    return [{ kind: t.kind, stated, characteristic, nominalMm, diameter: t.diameter === true && nominalMm != null, bandMm, fit, count, unsure: t.unsure === true }];
+  }).slice(0, 80);
+  return { tolerances, dropped: given.length - tolerances.length };
+}
+
 /**
  * What a drawing states that the plan of its part rests on: its material, finish and weight as written, the process it indicates,
  * and its notes. Not its sizes: a part's sizes are its CAD file's.
@@ -225,12 +295,14 @@ export function readingFromAi(raw: unknown): DrawingReading {
   const unsure = words(raw.unsure);
   if (!raw.isDrawing) {
     return { isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null,
-      holes: [], tightestToleranceMm: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [], unsure };
+      holes: [], tightestToleranceMm: null, tolerances: [], generalTolerance: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [], unsure };
   }
   const shape = shapeFrom(raw.shape);
   if (raw.shape != null && shape == null) unsure.push('The overall size read from the drawing was not usable, so it is left out.');
   const { holes, dropped } = holesFrom(raw.holes);
   if (dropped > 0) unsure.push(`${dropped} hole callouts were not usable, so they are left out.`);
+  const read = tolerancesFrom(raw.tolerances);
+  if (read.dropped > 0) unsure.push(`${read.dropped} tolerance callouts were not usable, so they are left out.`);
   const process = isRecord(raw.process) && (PROCESS_FAMILIES as readonly unknown[]).includes(raw.process.family)
     ? { family: raw.process.family as ProcessFamily, reason: word(raw.process.reason, 300) ?? '' } : null;
   const quantity = typeof raw.quantity === 'number' && Number.isInteger(raw.quantity) && raw.quantity >= 1 && raw.quantity <= 1_000_000 ? raw.quantity : null;
@@ -239,7 +311,8 @@ export function readingFromAi(raw: unknown): DrawingReading {
     partName: word(raw.partName), partNumber: word(raw.partNumber, 80), revision: word(raw.revision, 20), material: word(raw.material),
     units: raw.units === 'mm' || raw.units === 'inch' ? raw.units : null,
     quantity, process, shape, holes,
-    tightestToleranceMm: size(raw.tightestToleranceMm, 100), surfaceFinishRaUm: size(raw.surfaceFinishRaUm, 1000),
+    tightestToleranceMm: size(raw.tightestToleranceMm, 100), tolerances: read.tolerances, generalTolerance: word(raw.generalTolerance, 120),
+    surfaceFinishRaUm: size(raw.surfaceFinishRaUm, 1000),
     weightG: size(raw.weightG, MAX_WEIGHT_G), finish: word(raw.finish, 120),
     notes: words(raw.notes), unsure,
   };

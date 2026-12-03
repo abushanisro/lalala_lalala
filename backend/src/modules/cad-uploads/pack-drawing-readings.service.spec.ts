@@ -11,7 +11,7 @@ const caller = { userId: 'user-1', organizationId: 'org-1', accessToken: 'their-
 const reading = (material: string) => ({ isDrawing: true, material, weightG: 39, finish: 'VDI 27', notes: [], unsure: [] });
 const row = (over: Partial<CadUploadDrawingRow>): CadUploadDrawingRow => ({
   id: 'd1', upload_id: 'up-1', organization_id: 'org-1', path: 'Pack/cover.pdf', sha256: 'a'.repeat(64), size_bytes: 100, storage_path: 'u/p/2d/cover.pdf',
-  paired_by: 'same_name', paired_file: 'Pack/cover.step', paired_definition: '0:1', paired_name: 'cover', reason: null, bom_item_id: 'item-1', created_at: '',
+  paired_by: 'same_name', paired_file: 'Pack/cover.step', paired_definition: '0:1', paired_name: 'cover', reason: null, bom_item_id: 'item-1', created_at: '', earlier_readings: [],
   reading: null, reader: null, read_at: null, read_by: null, read_error: null, ...over,
 });
 
