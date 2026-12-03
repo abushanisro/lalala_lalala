@@ -164,6 +164,61 @@ export function setupsBeyondClass(setups: readonly PartSetup[], machineClass: st
   ];
 }
 
+/** An approach direction a machine is given to cut along (a PartSetup without its members). */
+export type SetupApproach = Pick<PartSetup, 'axis' | 'principal'>;
+
+/** The angle within which two directions are one, for the rule: its own allowance plus what the engine's rounding can add. */
+export const setupAngleToleranceDeg = (rule: SetupAxisRule): number => rule.allowedAngleDeviationDeg + ENGINE_ROUNDING_NOISE_DEG;
+
+/** How many times a part is clamped on a mill to be cut along its approach directions, and why, in words. */
+export interface MillClampings { clampings: number; basis: string }
+
+const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sides = (n: number) => `${n} side${n === 1 ? '' : 's'}`;
+
+/**
+ * How many times the part is clamped on a mill of this class to be cut along `approaches`, read from the machine's axes and not from a
+ * figure per class:
+ *   - 3 axis: its spindle has one line, so each side is a clamping of its own;
+ *   - 4 axis: the sides square to its rotary axis are reached in one clamping, by indexing; each other side is a clamping of its own.
+ *     The part is laid with the rotary axis along the line that leaves the fewest clampings;
+ *   - 5 axis: every side is reached in one clamping except one that looks into the fixture. One clamping when the part can be held on
+ *     a side with no work (all its approaches lie in one half of space), two otherwise.
+ * Null for a class the setup rule does not rank (a lathe), and with no approach to read: the count is then not taken from tool axes.
+ * Whether a fixture exists that holds the part so is not read here.
+ */
+export function clampingsOnMill(approaches: readonly SetupApproach[], machineClass: string, toleranceDeg: number): MillClampings | null {
+  const axes = approaches.map((a) => unit(a.axis)).filter((v): v is Vec => v !== null);
+  // The line square to two sides, once per pair that is not on one line.
+  const squareLines = axes.flatMap((a, i) => axes.slice(i + 1).flatMap((b) => { const line = unit(cross(a, b)); return line ? [line] : []; }));
+  const n = axes.length;
+  if (n === 0) return null;
+  // Two directions are square when the angle between them is within the tolerance of 90 degrees.
+  const slack = Math.sin((toleranceDeg * Math.PI) / 180) + 1e-9;
+  if (machineClass === '3_axis_mill') return { clampings: n, basis: `${sides(n)} to cut, each a clamping of its own on a 3 axis mill` };
+  if (machineClass === '4_axis_mill') {
+    // Rotary lines worth trying: the line square to each pair of sides (squareLines); sides all on one line index round any line square to it.
+    const squareTo = (line: Vec) => axes.filter((a) => Math.abs(dot(a, line)) <= slack).length;
+    const indexed = squareLines.length > 0 ? Math.max(...squareLines.map(squareTo)) : n;
+    const alone = n - indexed;
+    return {
+      clampings: 1 + alone,
+      basis: alone === 0
+        ? `${sides(n)} to cut, all square to the rotary axis of a 4 axis mill: reached in one clamping by indexing`
+        : `${sides(n)} to cut: ${indexed} square to the rotary axis of a 4 axis mill share one clamping, the other ${alone === 1 ? 'one is a clamping of its own' : `${alone} are a clamping each`}`,
+    };
+  }
+  if (machineClass === '5_axis_mill') {
+    // The part is held on a side with outward normal `hold`; a side is reached unless its approach looks into the fixture.
+    const holds = [...axes.map(neg), ...squareLines.flatMap((line) => [line, neg(line)])];
+    const oneClamping = holds.some((hold) => axes.every((a) => dot(a, hold) <= slack));
+    return oneClamping
+      ? { clampings: 1, basis: `${sides(n)} to cut, all reached in one clamping on a 5 axis mill: the part is held on a side with no work` }
+      : { clampings: 2, basis: `${sides(n)} to cut, on every side of the part: a 5 axis mill reaches all but the side it is held on, so the part is turned over once` };
+  }
+  return null;
+}
+
 /**
  * The features with only the occurrences reached in these setups ('only'), or with every other occurrence ('rest'). A feature left with
  * no occurrence is dropped. One that lists no occurrences, or is reached in no setup (an edge, a surface region), is of the rest.

@@ -1,4 +1,4 @@
-import type { ProcessLineCost, ResolvedCostingInputsDto, RouteResultSustainability, ToolingCostDto, VacuumCastingBreakdown } from "./cost-breakdown.dto";
+import type { ProcessLineCost, ResolvedCostingInputsDto, RouteMachineSetups, RouteResultSustainability, ToolingCostDto, VacuumCastingBreakdown } from "./cost-breakdown.dto";
 import type { CapabilityReasonCode } from '../costing/shared/capability/machine-capability';
 import type { RouteDataGap } from '../costing/shared/core/engine-kernel';
 import type { FactMismatch } from '../costing/shared/physics/drawing-cad-consistency';
@@ -145,6 +145,8 @@ export interface RouteResultDto {
   /** The mold of the route, when its engine prices one (injection tiers and structural foam run on the injection engine); absent when the process has no staged mold-cost model (compression, reaction injection). */
   tooling?: ToolingCostDto;
   setupCount?: number;
+  /** A milled route's machines in the order they work, each with the setups it takes (CostSummaryDto.setupsByMachine). */
+  setupsByMachine?: RouteMachineSetups[];
   machineCapabilityWarnings?: string[];
   routeComplexityScore?: number;  // 0–100: holes + pockets + threads + setups + GD&T
   /** Real clamp-tonnage/shot-capacity sizing detail — set only on IM tonnage-tier routes. See RouteInjectionMoldingDetail. */
