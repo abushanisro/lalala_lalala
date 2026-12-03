@@ -293,6 +293,37 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
     expect(rows.filter((r) => r.name.startsWith('Rough Milling')).map((r) => [r.timeSec, r.featureIds])).toEqual([[9, ['PocketV2-default_c2']]]);
   });
 
+  it('is on the lines of every milled route, each operation under the line that times it: a route read back from the comparison says what it makes', () => {
+    // The route comparison's lines had no breakdown (only the Cost tab's quoted route did), so the steps of an applied route showed
+    // "No feature data" and lit nothing on the model. The mill's own line takes the milling, its Drilling line the hole making.
+    interface Line { process: string; machineClass: string; hostMachineClass?: string; featureBreakdown?: FeatureOp[] }
+    const service = Object.create(BomItemCostingService.prototype) as {
+      attachMilledFeatureBreakdown(lines: Line[], cls: string, ops: readonly OperationLine[], ctx: {
+        rate: undefined; location: string; calculators: typeof CALCS; realOperationCategories: Record<string, string[]> | null; warnings: string[];
+      }): void;
+    };
+    const mill: Line = { process: '5 Axis Mill', machineClass: '5_axis_mill' };
+    const drilling: Line = { process: 'Drilling', machineClass: '5_axis_mill', hostMachineClass: '5_axis_mill' };
+    const tapping: Line = { process: 'Tapping', machineClass: 'tapping' };
+    const lines = [mill, drilling, tapping];
+    const ctx = {
+      rate: undefined, location: 'India', calculators: CALCS, warnings: [] as string[],
+      realOperationCategories: { '5_axis_mill': ['Facing', 'Bulk Milling', 'Rough Milling', 'Fine Finish Milling', 'Center Drilling', 'Drilling'] },
+    };
+    service.attachMilledFeatureBreakdown(lines, '5_axis_mill', sequence(FEATURES, AROUND), ctx);
+    const firstWord = (rows: FeatureOp[] | undefined) => [...new Set((rows ?? []).map((r) => r.name.replace(/ (Ø|×).*$/, '')))];
+    expect(firstWord(mill.featureBreakdown)).toEqual(expect.arrayContaining(['Bulk Milling', 'Rough Milling', 'Fine Finish Milling']));
+    expect(firstWord(mill.featureBreakdown)).not.toEqual(expect.arrayContaining(['Drilling']));
+    expect(firstWord(drilling.featureBreakdown)).toEqual(['Center Drilling', 'Drilling']);
+    // Each drilling row names the holes it drills: the row lights them on the model.
+    expect((drilling.featureBreakdown ?? []).every((r) => (r.featureIds ?? []).length > 0)).toBe(true);
+    // A line of another station is left as it is, and a route with no planned operations changes nothing.
+    expect(tapping.featureBreakdown).toBeUndefined();
+    const bare: Line[] = [{ process: '3 Axis Mill', machineClass: '3_axis_mill' }];
+    service.attachMilledFeatureBreakdown(bare, '3_axis_mill', [], ctx);
+    expect(bare[0]).toEqual({ process: '3 Axis Mill', machineClass: '3_axis_mill' });
+  });
+
   it('that could not be timed makes the mill line a named gap: the route is not fully costed', () => {
     const gap = millLineOf(milled(sequence([HOLES, FACE], stockExcess({ pieceMm3: PIECE_MM3, partMm3: PART_MM3, featureRemovedMm3: 1130.96 }), null)));
     expect((gap.physicsGap as { reason?: string } | undefined)?.reason).toContain('Bulk Milling: Material Removal Rate');

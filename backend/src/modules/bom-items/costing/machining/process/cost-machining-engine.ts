@@ -1350,7 +1350,11 @@ function computePartSetupLine(
   const run = runMachiningCalculator(input.machiningCalculators, 'Part Setup', seeds);
   const extraMissing = row ? [] : [`a componentLoadTime row for a ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm part`];
   // On the part's own machine: no second setup, and the line is named for the operation, not the station.
-  return secondaryLine('Part Setup', run, { ...rate, hostMachineClass: rate.hostMachineClass ?? rate.machineClass }, input.batchSize, warnings, input.processIdentityByMachineClass, extraMissing, false, hostSetup);
+  // The part is loaded and clamped whole: the step is of no one feature, and its row in the process tree lights the whole part.
+  return {
+    ...secondaryLine('Part Setup', run, { ...rate, hostMachineClass: rate.hostMachineClass ?? rate.machineClass }, input.batchSize, warnings, input.processIdentityByMachineClass, extraMissing, false, hostSetup),
+    actsOnWholePart: true,
+  };
 }
 
 function computeDeburringLine(
@@ -2088,7 +2092,8 @@ function computeRmCompositionLine(
   const line = makeLine('RM Composition Analysis', 0, (cycleMin / 60) * xrfRate.rate, cycleMin, xrfRate, processIdentityByMachineClass, {
     setupTimeMin: 0, setupTimeSource: 'none',
   });
-  return withRun(line, run, []);
+  // The material checked is the whole part's: the step is of no one feature, and its row in the process tree lights the whole part.
+  return { ...withRun(line, run, []), actsOnWholePart: true };
 }
 
 // Surface treatment is now in its own module to avoid circular dep with cost-engine.ts.
@@ -3217,10 +3222,14 @@ export function computeTurningCostSummary(
     };
     const run = runMachiningCalculator(input.machiningCalculators, 'Secondary Setup (Rechuck)', seeds);
     const rechuckMin = (run.sec ?? 0) / 60;
-    processLines.push(withRun(
-      makeLine('Secondary Setup (Rechuck)', 0, (rechuckMin / 60) * mhrRate.rate, rechuckMin, mhrRate, input.processIdentityByMachineClass),
-      run,
-    ));
+    // The part is turned round and held again, whole: the step is of no one feature, and its row in the process tree lights the whole part.
+    processLines.push({
+      ...withRun(
+        makeLine('Secondary Setup (Rechuck)', 0, (rechuckMin / 60) * mhrRate.rate, rechuckMin, mhrRate, input.processIdentityByMachineClass),
+        run,
+      ),
+      actsOnWholePart: true,
+    });
   }
 
   // ── Parting ────────────────────────────────────────────────────────────

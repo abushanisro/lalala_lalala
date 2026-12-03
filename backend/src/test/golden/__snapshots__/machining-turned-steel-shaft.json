@@ -1996,7 +1996,8 @@
         "reason": "Not priced — missing real input: Secondary Setup (Rechuck): Workholder Install and Remove Time."
       },
       "calculatorId": "Machining - Secondary Setup",
-      "calculatorVersion": 1
+      "calculatorVersion": 1,
+      "actsOnWholePart": true
     },
     {
       "process": "Parting",
