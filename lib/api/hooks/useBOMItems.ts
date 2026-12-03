@@ -1358,6 +1358,19 @@ export interface CostSummaryDto {
     options: Array<{ route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }>;
   };
   /**
+   * Set when the part is machined from its own near-net blank (a forging or casting with its CAD model) instead of stock: what the
+   * blank leaves on the part, and how its metal is priced (backend costing/near-net NearNetBlankSummary). Volumes in mm³, stock in mm.
+   */
+  nearNetBlank?: {
+    fileName: string | null;
+    blankVolumeMm3: number;
+    partVolumeMm3: number;
+    removedVolumeMm3: number;
+    faces: { asSupplied: number; allowance: number; cutFromSolid: number; notRead: number };
+    allowanceMm: { min: number; mean: number | null; max: number } | null;
+    priceBasis: string;
+  };
+  /**
    * A machined part's stock (Machining and Stock Machining alike): the stock bought for the part and, for a Stock Machining part, the band
    * saw that cuts it to pieces, before the Machining route cuts the part (backend StockMachiningBreakdown). Lengths in mm, masses in kg,
    * times in s, money in the summary's currency.

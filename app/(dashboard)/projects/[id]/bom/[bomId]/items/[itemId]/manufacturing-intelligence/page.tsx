@@ -101,6 +101,7 @@ import { PartSummaryTab } from '@/components/features/manufacturing-intelligence
 import { PictureViewer } from '@/components/features/manufacturing-intelligence/PictureViewer';
 import { DesignGuidanceTab as PartDesignGuidance } from '@/components/features/manufacturing-intelligence/DesignGuidanceTab';
 import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features/manufacturing-intelligence/ExWorksQuoteSection';
+import { NearNetBlankSection } from '@/components/features/manufacturing-intelligence/NearNetBlankSection';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
 import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/plastic-superseded';
 import { isPlasticGraph } from '@/lib/plastic/recognised-features';
@@ -4670,6 +4671,20 @@ function CostGuidePanel({
               </Section>
             )}
 
+            {/* The forging or casting a machined part arrives as, with its own model: uploaded here, compared with the part, and the
+                part costed from it beside the same part from bar. Follows the cost summary, as the stock section above does. */}
+            {(isStockMachiningItem(item) || (cgpCostSummary?.stockMachining ?? cgpCostSummary?.nearNetBlank)) && (
+              <Section title="Near-Net Blank (Forging or Casting)">
+                <NearNetBlankSection
+                  itemId={item.id}
+                  hasStepModel={!!item.fileStepPath}
+                  batchSize={batchSize}
+                  factory={factory}
+                  onSelectHighlight={onSelectHighlight}
+                />
+              </Section>
+            )}
+
             {(cgpCostSummary?.injectionMolding?.cavityLayouts?.length ?? 0) > 0 && (
               <Section title="Mold Cavities">
                 <MoldCavitiesSection
@@ -7047,7 +7062,7 @@ const MACHINING_STOCK_FORM_OPTIONS: readonly { value: string; label: string }[] 
 const BLANK_STOCK_FORM_LABELS: Record<string, string> = {
   sheet: 'Sheet', round_bar: 'Round Bar', hex_bar: 'Hex Bar',
   rectangular_bar: 'Rect Bar', square_bar: 'Square Bar', plate: 'Plate', round_tube: 'Round Tube', billet: 'Billet',
-  extrusion: 'Extrusion', casting: 'Casting', granules: 'Granules',
+  extrusion: 'Extrusion', casting: 'Casting', granules: 'Granules', near_net_blank: 'Near-Net Blank',
 };
 
 // Cavities per mold or die (injection molding, die casting): the reference
