@@ -13,6 +13,8 @@ import {
 import { firstStepHoldsUnclaimedFeatures, isMachiningTreeFamily, isStockStep, showsCatalogOperations, showsStepTextRows, wholePartLabel } from '@/lib/features/process-tree-family';
 import { moldedOperationRows } from '@/lib/features/molded-operation-rows';
 import { sheetMetalOperationNodes, type OperationTreeNode } from '@/lib/features/sheet-metal-operation-nodes';
+import { stepSetups } from '@/lib/features/step-setups';
+import { fmtSetups } from '@/lib/routing/route-format';
 import type { FeatureGraph, FeatureGraphSummary, FeatureNodeV2 } from '@/lib/types/manufacturing';
 
 export interface ProcessTreeNode {
@@ -45,6 +47,10 @@ export interface ProcessTreeNode {
   // Exact occurrences (feature_graph_v2 entry id + occurrence index) — one
   // machined instance of an entry, not every occurrence of it.
   v2Occurrences?: { featureId: string; occurrenceIndex: number }[];
+  // Machining: how many times the part is held for this step ("2 setups", "up to 2 setups") and why (step-setups.ts): shown beside
+  // the step's name.
+  setups?: string;
+  setupsWhy?: string;
   // A process that acts on the whole part surface (cleaning, NDT, packaging).
   wholePart?: boolean;
   // An assembly's component rows: the BOM items (parts or sub-assemblies) the row loads, which the assembly view highlights.
@@ -571,7 +577,15 @@ export function buildProcessTree(
     // A step that machines individual instances shows how many: "3 Axis Mill [5]".
     const instanceCount = breakdown.filter((b) => (b.occurrenceRefs ?? []).length > 0).length;
     const label = instanceCount > 0 ? `${rec.process} [${instanceCount}]` : rec.process;
-    return { id: `op_${opIdx}`, kind: 'operation', label, factory, machine, ...(stepAttrs ? { attrs: stepAttrs } : {}), children: featureNodes };
+    // How many times the part is held for the step, where the engine says it (a machined route's own machines).
+    const held = isMachiningFamily ? stepSetups(matchedCostLine, cost?.setupsByMachine) : null;
+    const attrs = [...(stepAttrs ?? []), ...(held ? [{ name: 'Setups', value: held.text }, { name: 'Why', value: held.why }] : [])];
+    return {
+      id: `op_${opIdx}`, kind: 'operation', label, factory, machine,
+      ...(held ? { setups: held.text, setupsWhy: held.why } : {}),
+      ...(attrs.length > 0 ? { attrs } : {}),
+      children: featureNodes,
+    };
   });
   // The process group of each step: its cost line's own processGroup (the
   // machining after a casting is "Machining"), else the part's group.
@@ -783,5 +797,11 @@ export function buildProcessTree(
   });
   // A molded part made in one process group: its steps sit directly under the part; the panel header already names the group ("Primary").
   const flat = family === 'plastic_molded' && groups.length === 1 && groups[0]?.label === groupLabel;
-  return { id: 'root', kind: 'part', label: item.name, factory, children: flat ? groups[0]?.children ?? [] : groups };
+  // The route's setups stand beside the part: every machine's, as the route list writes them ("4 setups: 3 Axis Mill 3 + 5 Axis Mill 1").
+  const routeSetups = isMachiningFamily ? fmtSetups(cost?.setupCount, cost?.setupsByMachine) : null;
+  return {
+    id: 'root', kind: 'part', label: item.name, factory,
+    ...(routeSetups ? { setups: routeSetups, setupsWhy: 'How many times the part is held on the route\'s machines: a mill\'s clampings, a lathe\'s chuckings.' } : {}),
+    children: flat ? groups[0]?.children ?? [] : groups,
+  };
 }

@@ -75,6 +75,7 @@ import { machineSpindleSeed, spindleColumn, spindleLimitSeed } from './costing/m
 import { timeOperations } from './costing/machining/operation/time-operations';
 import { WORKBOOK_TABLES } from './costing/machining/lookup/workbook-cutting-data';
 import { machiningFeatureCounts } from './costing/machining/operation/machining-feature-counts';
+import { lineMembers, lineSetups } from './costing/machining/process/line-setups';
 import { featuresBySetups, partSetups, placeFaces, requiredMilledClassFromToolAxes, setupAngleToleranceDeg, setupsBeyondClass, type FaceDirection, type PartSetup, type SetupApproach } from './costing/machining/setup-axis-rule';
 import { PlasticReferenceService } from './costing/plastic-molding/lookup/plastic-reference.service';
 import { PlasticRouteComparisonService, assignMoldingRouteBadges } from './costing/plastic-molding/plastic-route-comparison.service';
@@ -131,7 +132,7 @@ import { getProcessLabelForClass, getEnginesForFamily, getRouteCoreProcessClasse
 import { computePressBrakeCost } from './costing/sheet-metal/process/press-brake-engine';
 import { resolveEffectiveSheetThicknessMm, resolveScenarioStockForm, resolveScenarioCavityCount, resolveScenarioMoldingRoute } from './costing/shared/physics/scenario-overrides';
 import { resolveCostingInputs } from './costing/shared/physics/costing-inputs';
-import type { CostSummaryDto, CostSummaryResponseDto, ProcessLineCost, FeatureOp, CostStatus, SustainabilitySummaryDto } from './dto/cost-breakdown.dto';
+import type { CostSummaryDto, CostSummaryResponseDto, ProcessLineCost, FeatureOp, CostStatus, RouteMachineSetups, SustainabilitySummaryDto } from './dto/cost-breakdown.dto';
 import type { BlankSpecDto } from './dto/blank-spec.dto';
 import type { CandidateRouteComparisonDto, CandidateRouteDto } from './dto/candidate-route.dto';
 import type { RouteComparisonDto, RouteComparisonResponseDto, RouteResultDto, RouteId, RouteCapability } from './dto/route-comparison.dto';
@@ -1834,6 +1835,52 @@ export class BomItemCostingService {
   // real feature_type field on feature_graph_v2.features, since both sides
   // are reading the identical CAD-engine vocabulary.
   /**
+   * What says of a line how many of its machine's setups its features are reached in (line-setups.ts): the part's setups with the feature
+   * instances reached in each, the rule's angle, the turning axis of a turned part and how many instances each feature has. Null when the
+   * reference's setup rule is not staged: nothing is then said of any line.
+   */
+  private async lineSetupsContext(fg: any): Promise<{
+    setups: PartSetup[]; toleranceDeg: number; turningAxis: readonly number[] | null; occurrencesOf: (featureId: string) => number;
+  } | null> {
+    const rule = (await this.machiningLookup.getSetupAxisRule()).rule;
+    if (!rule) return null;
+    const features = ((fg as { feature_graph_v2?: { features?: { id?: string; occurrences?: unknown[] }[] } } | null)?.feature_graph_v2?.features ?? []);
+    const count = new Map(features.map((f) => [String(f.id ?? ''), f.occurrences?.length ?? 0]));
+    // The line a lathe turns the part about: the axis of the part's stock measurement (stock_envelope.py), which the lathe routes' own
+    // round stock lies along, whether it was read from the turned diameters or from the part's box.
+    const stock = (fg as { machining_features?: { stock?: { axis?: unknown } } } | null)?.machining_features?.stock;
+    const turningAxis = Array.isArray(stock?.axis) && stock.axis.length === 3 && stock.axis.every((x) => typeof x === 'number' && Number.isFinite(x))
+      ? (stock.axis as number[]) : null;
+    return {
+      setups: partSetups(features as Parameters<typeof partSetups>[0], rule), toleranceDeg: setupAngleToleranceDeg(rule), turningAxis,
+      occurrencesOf: (featureId) => count.get(featureId) ?? 0,
+    };
+  }
+
+  /**
+   * Each line of a route made on one of its machines says how many of that machine's setups its own features are reached in, and why
+   * (ProcessLineCost.setups). A line on another station (deburring, inspection), and one whose features state no approach, says nothing.
+   */
+  private attachLineSetups(
+    lines: ProcessLineCost[], ctx: Awaited<ReturnType<BomItemCostingService['lineSetupsContext']>>, machines: readonly RouteMachineSetups[] | undefined,
+    /** On a route made on two machines, the directions each cuts along (the split's): absent, a machine cuts along all of the part's. */
+    approachesOf?: ReadonlyMap<string, readonly SetupApproach[]>,
+  ): void {
+    if (!ctx || !machines?.length) return;
+    for (const line of lines) {
+      const machineClass = line.hostMachineClass ?? line.machineClass;
+      const machine = machines.find((m) => m.machineClass === machineClass);
+      if (!machine || !machineClass) continue;
+      const said = lineSetups({
+        members: lineMembers(line.featureBreakdown, ctx.occurrencesOf), partSetups: ctx.setups, machineClass,
+        machineSetups: machine.setups, machineApproaches: approachesOf?.get(machineClass) ?? null,
+        turningAxis: ctx.turningAxis, toleranceDeg: ctx.toleranceDeg,
+      });
+      if (said) line.setups = said;
+    }
+  }
+
+  /**
    * Puts each operation of a milled route under the line that times it: the drilling on the mill's Drilling line, the rest on its milling
    * line (cost-machining-engine.ts MILLING_DRILLING_OPERATIONS). The milling line is the mill's own (no host); Drilling runs on it. The
    * operations are timed as that mill times them (its spindle limit), the times its line was costed at.
@@ -2934,7 +2981,8 @@ export class BomItemCostingService {
           return made.findings.length === 0 ? { cost: made.cost, split, offer } : null;
         })() : null;
         // A milled route names its machines with the setups each takes: the pair's two, or its one.
-        const cost: CostSummaryDto = pair?.cost ?? (family === 'milled' && alone.setupCount != null
+        // The machine's setups for the part: a mill's clampings, a lathe's chuckings.
+        const cost: CostSummaryDto = pair?.cost ?? (alone.setupCount != null
           ? { ...alone, setupsByMachine: [{ machineClass: cls, label: this.humanizeMachineClass(cls), setups: alone.setupCount }] }
           : alone);
         const selectedCandidate = rate.selection?.balanced?.candidate;
@@ -3031,6 +3079,10 @@ export class BomItemCostingService {
         breakdownOn(recommended.cls, recommended.pair ? recommended.pair.split.stay : featureOps);
         if (recommended.pair) breakdownOn(recommended.pair.offer.cls, recommended.pair.split.away);
       }
+      // Each line of the quoted route says how many of its machine's setups its own features are reached in.
+      this.attachLineSetups(cncResult.processLines, await this.lineSetupsContext(fg), cncResult.setupsByMachine, recommended.pair
+        ? new Map([[recommended.cls as string, recommended.pair.split.stayApproaches], [recommended.pair.offer.cls as string, recommended.pair.split.awayApproaches]])
+        : undefined);
       // Inherited tapping runs on the recommended route's machine — surface
       // THAT machine on the Tapping line's selector, not the class default.
       if (mhrRates.tapping.source !== 'mhr_database') {
@@ -9733,6 +9785,8 @@ export class BomItemCostingService {
     });
     const transferFrom = { base: { ...baseInput, ...stock.input('saw') }, classes: transferClasses, rateOf: (cls: MachineClassId) => primaryRateByClass.get(cls)!, tapping: mhrRates.tapping };
     const finer = await this.finerOperations({ id: item.id, accessToken, family: 'milled', grade, mhrRates, batchSize, routeClasses: priceable.map((r) => r.cls), need: toleranceNeed });
+    // What says of each route's lines how many of their machine's setups their features are reached in (attachLineSetups).
+    const lineSetupsCtx = await this.lineSetupsContext(fg);
     const routes: RouteResultDto[] = priceable.map(({ cls: mc, compatibility: verdict, ruledOut }) => {
       const routeRate = primaryRateByClass.get(mc)!;
       const makeable = ruledOut ? workTheMachineCanMake(ruledOut, operationCatalog, catalogProcess(mc), baseInput.featureOps, baseInput.threads) : null;
@@ -9804,6 +9858,10 @@ export class BomItemCostingService {
       ].map((reason) => ({ process: this.humanizeMachineClass(mc), machineClass: mc, reason }));
       // Each machine's own clampings for the sides it is given: the pair's when work is made on another machine.
       const routeSetups = composed?.cost.setupCount ?? ownCost.setupCount ?? 1;
+      const setupsByMachine = composed?.cost.setupsByMachine ?? [{ machineClass: mc, label: this.humanizeMachineClass(mc), setups: routeSetups }];
+      this.attachLineSetups(cost.processLines, lineSetupsCtx, setupsByMachine, split && transfer
+        ? new Map([[mc as string, split.stayApproaches], [transfer.cls as string, split.awayApproaches]])
+        : undefined);
       return {
         routeId: mc as unknown as RouteId,
         routeLabel: this.humanizeMachineClass(mc),
@@ -9846,7 +9904,7 @@ export class BomItemCostingService {
             }
           : undefined,
         setupCount:                routeSetups,
-        setupsByMachine:           composed?.cost.setupsByMachine ?? [{ machineClass: mc, label: this.humanizeMachineClass(mc), setups: routeSetups }],
+        setupsByMachine,
         machineCapabilityWarnings: capabilityWarnings,
         routeComplexityScore:      computeRouteComplexityScore(
           holeCount, pocketCount, threadCount, routeSetups, baseInput.gdtFeatureCount,
@@ -10375,6 +10433,8 @@ export class BomItemCostingService {
     const threadCount = baseInput.threads.reduce((s, t) => s + t.count, 0);
 
     const finer = await this.finerOperations({ id: item.id, accessToken, family, grade, mhrRates, batchSize, routeClasses: machineClasses, need: toleranceNeed });
+    // What says of each route's lines how many of their machine's setups their features are reached in (attachLineSetups).
+    const lineSetupsCtx = await this.lineSetupsContext(fg);
     const routes: RouteResultDto[] = machineClasses.map((mc) => {
       const routeRate = primaryRateByClass.get(mc)!;
       const cutOff = stockCutOffOf(mc);
@@ -10396,6 +10456,9 @@ export class BomItemCostingService {
       // Judged on the same facts as the Cost tab's candidate on this machine (machiningRouteStanding).
       const standing = machiningRouteStanding(mc, cost, capability.overallCapable && hasMachineRate(routeRate));
       const routeSetups = cost.setupCount ?? 1;
+      // The lathe's chuckings for the part, and of each line how many of them its own features are reached in.
+      const setupsByMachine = [{ machineClass: mc as string, label: this.humanizeMachineClass(mc), setups: routeSetups }];
+      this.attachLineSetups(cost.processLines, lineSetupsCtx, setupsByMachine);
       return {
         routeId: mc as unknown as RouteId,
         routeLabel: this.humanizeMachineClass(mc),
@@ -10438,6 +10501,7 @@ export class BomItemCostingService {
             }
           : undefined,
         setupCount:                routeSetups,
+        setupsByMachine,
         machineCapabilityWarnings: capabilityWarnings,
         routeComplexityScore:      computeRouteComplexityScore(
           holeCount, 0, threadCount, routeSetups, baseInput.gdtFeatureCount,

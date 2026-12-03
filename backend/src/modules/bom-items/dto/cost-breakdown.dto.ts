@@ -429,6 +429,9 @@ export interface ProcessLineCost {
   // The step acts on the whole part (a sand casting's melting, pouring, cooling, shakeout, cleaning, finishing and inspection): the process
   // tree shows the part as the step's feature and highlights all of it. Display only.
   actsOnWholePart?: boolean;
+  // Machining: how many of its machine's setups the features this line makes are reached in, and why (line-setups.ts). Absent when the line's
+  // features state no approach of their own (a turned diameter, an edge), or it runs on no machine of the route: nothing is guessed.
+  setups?: { count: number; basis: string };
   // The step forms the part's shape (a forging's press or hammer, a powder metal part's compaction): the process tree lists every feature of the
   // part's analysis under it, each highlighting its faces. Display only.
   formsPartFeatures?: boolean;
@@ -724,7 +727,7 @@ export interface CostSummaryDto {
    * machines adds both (setupsByMachine).
    */
   setupCount?: number;
-  /** A milled route's machines in the order they work, each with the setups it takes. One entry for a route made on one machine. */
+  /** The route's machines in the order they work, each with the setups it takes: a mill's clampings, a lathe's chuckings. One entry for a route made on one machine. */
   setupsByMachine?: RouteMachineSetups[];
   /**
    * Machining: the workholder each setup of the part is held in on the route's machine, the rule that chose it and that rule's source
