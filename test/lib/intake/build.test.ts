@@ -155,6 +155,31 @@ describe("a build as a conversation", () => {
     expect(created[0]).toMatchObject({ projectName: "Mirror Cover", location: "USA", annualVolume: null, productionLifeYears: null, parts: [{ grade: "Aluminum, ANSI 6061", processGroup: "Machining", model: "a.step" }] });
   });
 
+  it("takes the material the part's 3D model states when its drawing states none, and says where it is from", async () => {
+    const { all } = deps({ read: () => Promise.resolve({ ...drawing, material: null }), stepMaterial: () => Promise.resolve("Aluminum 6061 T6") });
+    await startBuild("", bracket(), all);
+    expect(thread().map(e => ("text" in e ? e.text : ""))).toContain("The 3D model of MOUNTING BRACKET states its material: Aluminum 6061 T6.");
+    expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ materialRead: "Aluminum 6061 T6", grade: "Aluminum, ANSI 6061" });
+  });
+
+  it("says both when the drawing and the 3D model state different materials, and keeps the drawing's; says nothing when they agree", async () => {
+    const differ = deps({ read: () => Promise.resolve(drawing), stepMaterial: () => Promise.resolve("Steel") });
+    await startBuild("", bracket(), differ.all);
+    expect(thread().map(e => ("text" in e ? e.text : ""))).toContain('The drawing of MOUNTING BRACKET says "AL 6061-T6" and its 3D model says "Steel". The drawing\'s is used: say so if the model\'s is the right one.');
+    expect(intakeDraft.get().build?.plan.parts[0]?.materialRead).toBe("AL 6061-T6");
+
+    intakeDraft.clear();
+    const agree = deps({ read: () => Promise.resolve(drawing), stepMaterial: () => Promise.resolve("Aluminum 6061 T6 0 Cold Formed") });
+    await startBuild("", bracket(), agree.all);
+    expect(thread().map(e => ("text" in e ? e.text : "")).filter(text => /3D model (says|of .* states)/.test(text))).toEqual([]);
+
+    // A model that states none, or cannot be read, changes nothing.
+    intakeDraft.clear();
+    const silent = deps({ read: () => Promise.resolve(drawing), stepMaterial: () => Promise.reject(new Error("gone")) });
+    await startBuild("", bracket(), silent.all);
+    expect(intakeDraft.get().build?.plan.parts[0]?.materialRead).toBe("AL 6061-T6");
+  });
+
   it("offers the places as they come when no part was made before", async () => {
     const { all } = deps({ read: () => Promise.resolve(drawing) });
     await startBuild("", bracket(), all);
