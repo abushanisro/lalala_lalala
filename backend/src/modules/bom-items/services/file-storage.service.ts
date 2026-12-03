@@ -31,7 +31,8 @@ interface UploadedFile {
  * - Ensure data integrity
  */
 /** The kinds of file a BOM item stores: its 3D model, its 2D drawing, its DXF/DWG drawing, and its board set (one zip). */
-export type StoredFileType = '3d' | '2d' | 'dxf' | 'board';
+/** `blank`: the model of the blank a part is machined from (a forging or casting), kept beside the part's own model. */
+export type StoredFileType = '3d' | '2d' | 'dxf' | 'board' | 'blank';
 
 @Injectable()
 export class FileStorageService {
@@ -56,6 +57,8 @@ export class FileStorageService {
   ];
 
   private readonly ALLOWED_3D_EXTENSIONS = ['.stp', '.step', '.stl', '.obj', '.iges', '.igs'];
+  // A blank is compared with the part solid against solid: only a STEP file carries that.
+  private readonly ALLOWED_BLANK_EXTENSIONS = ['.stp', '.step'];
   private readonly ALLOWED_2D_EXTENSIONS = ['.pdf', '.dwg', '.dxf', '.png', '.jpg', '.jpeg'];
 
   constructor(
@@ -91,6 +94,8 @@ export class FileStorageService {
     const extension = '.' + file.originalname.split('.').pop()?.toLowerCase();
     const allowedExtensions = fileType === '3d'
       ? this.ALLOWED_3D_EXTENSIONS
+      : fileType === 'blank'
+        ? this.ALLOWED_BLANK_EXTENSIONS
       : fileType === 'dxf'
         ? this.ALLOWED_DXF_EXTENSIONS
         : fileType === 'board'
@@ -106,7 +111,7 @@ export class FileStorageService {
     // DXF/DWG have no standard MIME type — skip MIME check for these formats. A board set's zip was checked by the archive gate.
     if (fileType === 'dxf' || fileType === 'board') return;
 
-    const allowedMimeTypes = fileType === '3d'
+    const allowedMimeTypes = fileType === '3d' || fileType === 'blank'
       ? this.ALLOWED_3D_TYPES
       : this.ALLOWED_2D_TYPES;
 

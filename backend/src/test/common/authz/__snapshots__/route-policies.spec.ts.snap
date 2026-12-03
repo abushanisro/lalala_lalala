@@ -7,6 +7,7 @@ org:member      DELETE /api/v1/benchmark-sessions/:id  BenchmarkSessionsControll
 org:viewer      DELETE /api/v1/bom-item-stars/:bomItemId  BomItemStarsController.unstar
 org:member      DELETE /api/v1/bom-items/:bomItemId/process-specifications  ProcessPlanningController.deleteSpecifications
 org:member      DELETE /api/v1/bom-items/:id  BOMItemsController.remove
+org:member      DELETE /api/v1/bom-items/:id/blank-model  BOMItemsController.removeBlankModel
 org:member      DELETE /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.clear
 org:member      DELETE /api/v1/bom-items/:id/draw-direction  BomItemDrawDirectionController.clear
 org:admin       DELETE /api/v1/bom-items/:id/force  BOMItemsController.forceRemove
@@ -83,6 +84,7 @@ org:viewer      GET /api/v1/bom-items  BOMItemsController.findAll
 org:viewer      GET /api/v1/bom-items/:bomItemId/process-specifications  ProcessPlanningController.getSpecificationsByBomItem
 org:viewer      GET /api/v1/bom-items/:id  BOMItemsController.findOne
 org:viewer      GET /api/v1/bom-items/:id/analysis-status  BOMItemsController.getAnalysisStatus
+org:viewer      GET /api/v1/bom-items/:id/blank-model  BOMItemsController.getBlankModel
 org:viewer      GET /api/v1/bom-items/:id/cad-analysis  BOMItemsController.getBOMItemCADAnalysis
 org:viewer      GET /api/v1/bom-items/:id/cad-analysis/history  BOMItemsController.getBOMItemAnalysisHistory
 org:viewer      GET /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.list
@@ -454,6 +456,7 @@ org:member      PUT /api/v1/benchmark-sessions/:id  BenchmarkSessionsController.
 org:viewer      PUT /api/v1/bom-item-stars/:bomItemId  BomItemStarsController.star
 org:member      PUT /api/v1/bom-items/:bomItemId/process-specifications  ProcessPlanningController.updateSpecifications
 org:member      PUT /api/v1/bom-items/:id  BOMItemsController.update
+org:member      PUT /api/v1/bom-items/:id/blank-model  BOMItemsController.putBlankModel
 org:member      PUT /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.set
 org:member      PUT /api/v1/bom-items/:id/draw-direction  BomItemDrawDirectionController.set
 org:member      PUT /api/v1/bom-items/:id/drawing-reading  BOMItemsController.keepDrawingReading
