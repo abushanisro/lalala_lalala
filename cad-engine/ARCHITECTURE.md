@@ -18,7 +18,8 @@ STEP upload (backend runner, or the browser through the backend)
         -> POST /measure/geometry : volume, area, bounding box only
         -> POST /analyze/near-net : near_net/compare.py compares a finished part with the blank it is machined from (a forging
               or casting, its own STEP, same coordinate frame): the volume machined off, and every face of the part as left as
-              supplied, carrying stock (with the allowance on it) or cut from solid metal. Measurements only
+              supplied, carrying stock (with the allowance on it) or cut from solid metal, with each model's exact box (how far
+              the blank runs past the part's ends reads off the two). Measurements only
         -> POST /simulate/fill    : injection fill simulation of one part (injection_molding/FILL_SIMULATION.md); numpy only,
               stops itself after 150 s, off unless FILL_SIMULATION_ENABLED (a 404, never a 5xx, when off)
 ```

@@ -145,3 +145,20 @@ def test_every_face_carries_its_id_area_and_kind_of_surface():
     assert [f["face_id"] for f in r["faces"]] == list(range(6))
     assert sum(f["area_mm2"] for f in r["faces"]) == pytest.approx(2 * (8000 + 4000 + 3200))
     assert {f["surface"] for f in r["faces"]} == {"plane"}
+
+
+def test_the_boxes_are_the_solids_own_extents_so_the_stock_past_each_end_of_a_shaft_reads_off_them():
+    # A 40 mm shaft, 120 long, along x. Its forging is 46 mm across and runs 2 mm past one end and 3.5 mm past the other.
+    shaft = cylinder((0, 0, 0), (1, 0, 0), 20, 120)
+    forging = cylinder((-2, 0, 0), (1, 0, 0), 23, 125.5)
+    r = compare_models(shaft, forging)
+    assert r["aligned"] is True and r["comparison_version"] == "near-net-2"
+    # A round part's box is its diameter, not a looser box round it.
+    assert r["target_bbox"] == pytest.approx([0, -20, -20, 120, 20, 20], abs=1e-3)
+    assert r["source_bbox"] == pytest.approx([-2, -23, -23, 123.5, 23, 23], abs=1e-3)
+    assert r["target_bbox"][0] - r["source_bbox"][0] == pytest.approx(2.0, abs=1e-3)
+    assert r["source_bbox"][3] - r["target_bbox"][3] == pytest.approx(3.5, abs=1e-3)
+    # The turned diameter carries 3 mm on the radius all round.
+    round_face = [f for f in r["faces"] if f["surface"] == "cylinder"]
+    assert len(round_face) == 1 and round_face[0]["allowance_mm"]["max"] == pytest.approx(3.0, abs=0.02)
+

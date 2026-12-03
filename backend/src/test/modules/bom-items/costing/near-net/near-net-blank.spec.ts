@@ -1,4 +1,4 @@
-import { blankCostComparisonOf, nearNetBlankOf, nearNetBlankResult, nearNetSummary, withNearNetBlank } from '../../../../../modules/bom-items/costing/near-net/near-net-blank';
+import { blankCostComparisonOf, blankTurningStock, nearNetBlankOf, nearNetBlankResult, nearNetSummary, withNearNetBlank } from '../../../../../modules/bom-items/costing/near-net/near-net-blank';
 
 import type { CostSummaryDto } from '../../../../../modules/bom-items/dto/cost-breakdown.dto';
 import type { BlankComparison } from '../../../../../modules/bom-items/services/blank-model.service';
@@ -45,6 +45,8 @@ describe('the near-net blank a part is machined from', () => {
     expect(piece).toEqual({
       form: 'near_net_blank', sizeLabel: 'near-net blank (forging.step)', billetVolMm3: 357_120, utilizationPct: 89.6,
       sizeSource: "The part's blank model, compared with the part's own model",
+      // A part with no turned diameter: nothing for a lathe to turn down from the blank.
+      turningStock: { radialStockMm: {}, notReadRingIds: [], endStockMm: null, source: "The part's blank model, compared with the part's own model" },
     });
     // nothing of a bar: no diameter to turn down from, no end allowance, no facing of the stock
     expect(Object.keys(piece)).not.toEqual(expect.arrayContaining(['barDiameterMm', 'endAllowanceMm', 'facing', 'purchasedVolMm3']));
@@ -132,6 +134,66 @@ describe('a part machined from its blank compared with the same part machined fr
     expect(blankCostComparisonOf({ ...noDensity, nearNetBlank: blank }, noDensity)).toMatchObject({
       fromStock: { boughtKg: null, removedKg: null }, fromBlank: { boughtKg: null, removedKg: null }, saving: { removedKg: null },
     });
+  });
+});
+
+// What a lathe is told of the blank: the stock over each turned diameter and on the part's two ends.
+describe('the stock a near-net blank leaves for a lathe', () => {
+  const round = (id: number, state: 'as_supplied' | 'allowance' | 'cut_from_solid' | 'not_read', stock: { min: number; mean: number; max: number } | null = null, solid: number | null = null) => ({
+    face_id: id, stable_face_id: `s${id}`, surface: 'cylinder', area_mm2: 1000, state, allowance_mm: stock, stock_mm: solid,
+  });
+  const ring = (id: string, diameterMm: number, faceIds: number[]) => ({ id, diameterMm, lengthMm: 40, faceIds });
+  // A shaft along X: 120 long, 40 across. The blank runs 2 mm past one end and 3.5 mm past the other.
+  const shaft = (over: Partial<BlankComparison> = {}) => usableBlank({
+    face_tolerance_mm: 0.05, target_bbox: [0, -20, -20, 120, 20, 20], source_bbox: [-2, -23, -23, 123.5, 23, 23],
+    faces: [round(0, 'allowance', { min: 1.8, mean: 2.4, max: 3 }), round(1, 'allowance', { min: 2, mean: 2, max: 2 }), round(2, 'as_supplied'), round(3, 'not_read'), round(4, 'cut_from_solid', null, 6)],
+    ...over,
+  });
+
+  it('over a diameter it is the greatest stock in front of that diameter\'s faces: the cut starts where the stock is deepest', () => {
+    expect(blankTurningStock(shaft(), [ring('od_0', 40, [0, 1])]).radialStockMm).toEqual({ od_0: 3 });
+  });
+
+  it('a diameter the blank already made carries none, and is not called unread', () => {
+    const stock = blankTurningStock(shaft(), [ring('od_0', 40, [0]), ring('od_1', 30, [2])]);
+    expect(stock.radialStockMm).toEqual({ od_0: 3 });
+    expect(stock.notReadRingIds).toEqual([]);
+  });
+
+  it('a diameter none of whose faces was read, or whose faces are not in the comparison, is named', () => {
+    expect(blankTurningStock(shaft(), [ring('od_0', 40, [3]), ring('od_1', 30, [99]), ring('od_2', 30, [])]).notReadRingIds).toEqual(['od_0', 'od_1', 'od_2']);
+  });
+
+  it('a diameter buried in solid metal takes the depth of that metal', () => {
+    expect(blankTurningStock(shaft(), [ring('od_0', 40, [4])]).radialStockMm).toEqual({ od_0: 6 });
+  });
+
+  it('on the ends it is how far the blank runs past the part along the turning axis', () => {
+    expect(blankTurningStock(shaft(), [ring('od_0', 40, [0])]).endStockMm).toEqual([2, 3.5]);
+  });
+
+  it('the turning axis is the model axis whose cross-section is the largest turned diameter, whichever it is', () => {
+    const alongZ = shaft({ target_bbox: [-20, -20, 0, 20, 20, 120], source_bbox: [-23, -23, -1, 23, 23, 124] });
+    expect(blankTurningStock(alongZ, [ring('od_0', 40, [0])]).endStockMm).toEqual([1, 4]);
+  });
+
+  it('an end the blank already made, or leaves within the reading tolerance, carries none', () => {
+    const flush = shaft({ source_bbox: [0, -23, -23, 120.03, 23, 23] });
+    expect(blankTurningStock(flush, [ring('od_0', 40, [0])]).endStockMm).toEqual([0, 0]);
+  });
+
+  it('nothing is said of the ends when the turning axis cannot be told from the part\'s box', () => {
+    // As long as it is wide: every axis fits. Turned about no model axis: none fits. No box: nothing to read.
+    expect(blankTurningStock(shaft({ target_bbox: [0, -20, -20, 40, 20, 20] }), [ring('od_0', 40, [0])]).endStockMm).toBeNull();
+    expect(blankTurningStock(shaft({ target_bbox: [0, -30, -20, 120, 30, 20] }), [ring('od_0', 40, [0])]).endStockMm).toBeNull();
+    expect(blankTurningStock(shaft({ target_bbox: undefined }), [ring('od_0', 40, [0])]).endStockMm).toBeNull();
+    expect(blankTurningStock(shaft(), []).endStockMm).toBeNull();
+  });
+
+  it('the piece the machine starts from carries it, so a lathe asks for no bar', () => {
+    const piece = nearNetBlankResult(shaft(), [ring('od_0', 40, [0, 1])]);
+    expect(piece.barDiameterMm).toBeUndefined();
+    expect(piece.turningStock).toMatchObject({ radialStockMm: { od_0: 3 }, endStockMm: [2, 3.5] });
   });
 });
 

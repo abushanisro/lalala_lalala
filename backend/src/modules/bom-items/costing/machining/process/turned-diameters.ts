@@ -35,6 +35,26 @@ export interface TurnedCylinder {
   diameterSource: string;
   lengthSource: string;
   ring: TurnedRing | null;
+  /**
+   * The diameter it is turned down from when that is not a bar's: the blank's own surface over it (a near-net blank), with the stock
+   * on the radius that makes it. Absent: turned from the bar.
+   */
+  fromBlank?: { diameterMm: number; radialStockMm: number };
+}
+
+/**
+ * What a near-net blank leaves for a lathe (costing/near-net), read from the comparison of the blank's model with the part's own: the
+ * stock over each turned diameter and on the part's two ends. A lathe turns each diameter down from the blank's surface over it.
+ */
+export interface BlankTurningStock {
+  /** The greatest stock on the radius (mm) the blank leaves over each turned diameter, by Ring id. A Ring the blank already made is absent. */
+  radialStockMm: Readonly<Record<string, number>>;
+  /** The Rings whose stock could not be read from the blank's model. */
+  notReadRingIds: readonly string[];
+  /** The stock on the part's two ends along the turning axis (mm); null when the turning axis is not one of the model's own axes. */
+  endStockMm: readonly [number, number] | null;
+  /** Where these come from, for a calculation's source text. */
+  source: string;
 }
 
 const RING_DIAMETER_SOURCE = 'CAD: turned outer diameter (Ring feature)';
@@ -73,12 +93,29 @@ export function cylindersToTurn(part: TurnedPart, barDiameterMm: number): Turned
       ? [{ label: cylinderLabel('Turned diameter', part.diameterMm, part.lengthMm), diameterMm: part.diameterMm, lengthMm: part.lengthMm, diameterSource: part.diameterSource, lengthSource: part.lengthSource, ring: null }]
       : [];
   }
-  // Two Rings of one size (a journal at each end) are told apart by a number, so each keeps its own steps in the line's calculation.
+  return ringCylinders(part.rings.filter((ring) => hasRadialStock(ring.diameterMm)));
+}
+
+/** Rings as the cylinders a lathe turns. Two of one size (a journal at each end) are told apart by a number, so each keeps its own steps in the line's calculation. */
+function ringCylinders(rings: readonly TurnedRing[]): TurnedCylinder[] {
   const seen = new Map<string, number>();
-  return part.rings.filter((ring) => hasRadialStock(ring.diameterMm)).map((ring) => {
+  return rings.map((ring) => {
     const size = cylinderLabel('Ring', ring.diameterMm, ring.lengthMm);
     const nth = (seen.get(size) ?? 0) + 1;
     seen.set(size, nth);
     return { label: nth > 1 ? `${size} (${nth})` : size, diameterMm: ring.diameterMm, lengthMm: ring.lengthMm, diameterSource: RING_DIAMETER_SOURCE, lengthSource: RING_LENGTH_SOURCE, ring };
+  });
+}
+
+/**
+ * The cylinders a lathe turns on a part that arrives as a near-net blank: every Ring the blank leaves stock over, each turned down from
+ * the blank's own surface over it (its diameter plus that stock on each side). A Ring the blank already made is left as it came. A Ring
+ * whose stock was not read is not among them: the caller names that gap.
+ */
+export function cylindersToTurnFromBlank(part: TurnedPart, stock: BlankTurningStock): TurnedCylinder[] {
+  const stockOver = (ring: TurnedRing) => stock.radialStockMm[ring.id] ?? 0;
+  return ringCylinders((part.rings ?? []).filter((ring) => stockOver(ring) > 0)).map((cylinder) => {
+    const radialStockMm = cylinder.ring ? stockOver(cylinder.ring) : 0;
+    return { ...cylinder, fromBlank: { diameterMm: r2(cylinder.diameterMm + 2 * radialStockMm), radialStockMm } };
   });
 }

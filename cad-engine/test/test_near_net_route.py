@@ -40,7 +40,7 @@ def test_two_models_come_back_compared_surface_by_surface(client, tmp_path):
     r = post(client, step_of(tmp_path, "part.step", 100, 80, 40), step_of(tmp_path, "forging.step", 106, 80, 42))
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["aligned"] is True and body["comparison_version"] == "near-net-1"
+    assert body["aligned"] is True and body["comparison_version"] == "near-net-2"
     assert body["removed_volume_mm3"] == pytest.approx(106 * 80 * 42 - 100 * 80 * 40, rel=1e-6)
     assert sorted(round(f["allowance_mm"]["mean"], 2) for f in body["faces"] if f["state"] == "allowance") == [2.0, 6.0]
     assert len(body["as_supplied_face_ids"]) == 4
