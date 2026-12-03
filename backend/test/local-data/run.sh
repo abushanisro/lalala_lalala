@@ -248,6 +248,19 @@ ALTER TABLE public.mhr_records ADD COLUMN IF NOT EXISTS machine_description text
   ADD COLUMN IF NOT EXISTS benchmark_direct_overhead_rate_usd_hr numeric, ADD COLUMN IF NOT EXISTS benchmark_indirect_overhead_rate_usd_hr numeric,
   ADD COLUMN IF NOT EXISTS total_machine_hour_rate numeric, ADD COLUMN IF NOT EXISTS mhr_usd_per_hour numeric, ADD COLUMN IF NOT EXISTS machine_length_mm numeric,
   ADD COLUMN IF NOT EXISTS max_x_mm numeric, ADD COLUMN IF NOT EXISTS max_workpiece_weight_kg numeric;
+-- the Machining machines migration 862 seeds for the USA that India lacked: migration 1205 twins them in India three ways. The 14 its own
+-- list names (read from that list, as an applied migration never changes), a stock prep mill with India's 3 axis mill of the same name,
+-- and a 4 axis mill with the USA figures its India rates are worked from. The two India rows also give each wage grade its labour rate.
+-- Each carries a spindle speed and a rapid traverse rate, as the real rows do: migrations 1136 and 1141 fail on a cutting machine without them.
+INSERT INTO public.mhr_records (process_group, machine_class, machine_name, location, specs)
+SELECT DISTINCT 'Machining', m[1], m[2], 'USA', '{"spindle_speed_rpm": 8000, "rapid_traverse_mm_per_min": 30000}'::jsonb FROM regexp_matches(pg_read_file('/migrations/1205_machining_india_missing_machines.sql'),
+  '\(''([a-z_]+)'', +''([^'']+)'', +[0-9.]+, +[0-9.]+, +[0-9.]+\)', 'g') AS m;
+INSERT INTO public.mhr_records (process_group, machine_class, machine_name, location, wage_grade, direct_overhead_rate, indirect_overhead_rate,
+  usd_labor_rate_per_hr, machine_price_usd, machine_power_kw, specs) VALUES
+  ('Machining', 'stock_prep_mill', 'Stand-in Mill', 'USA', '3 - Metal', 30, 15, 40, 80000, 8, '{"spindle_speed_rpm": 8000, "rapid_traverse_mm_per_min": 30000}'),
+  ('Machining', '3_axis_mill', 'Stand-in Mill', 'India', '3 - Metal', 9.5, 1.25, 1.73, 80000, 8, '{"spindle_speed_rpm": 8000, "rapid_traverse_mm_per_min": 30000}'),
+  ('Machining', '4_axis_mill', 'Stand-in 4 Axis Mill', 'USA', '5 - Metal', 40, 20, 45, 100000, 10, '{"spindle_speed_rpm": 8000, "rapid_traverse_mm_per_min": 30000}'),
+  ('Machining', '5_axis_mill', 'Stand-in 5 Axis Mill', 'India', '5 - Metal', 20, 3, 2.75, 300000, 15, '{"spindle_speed_rpm": 8000, "rapid_traverse_mm_per_min": 30000}');
 -- and the taxonomy's tool shop column (migration 609): migration 1133 adds the PCB assembly processes with it
 ALTER TABLE public.process_taxonomy ADD COLUMN IF NOT EXISTS default_tool_shop_name varchar(200);
 -- a part's picture and the file its analysis reads, as the real database has them: migration 1171 (model previews) indexes and writes both
