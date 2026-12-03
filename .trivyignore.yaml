@@ -49,6 +49,26 @@ vulnerabilities:
       used in the build stages; both runtime images (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship.
       Re-check when node:24-alpine ships an npm with the fixed undici (Dependabot will propose it).
     expired_at: 2026-12-15
+  - id: CVE-2026-140230
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: >-
+      tar 7.5.22 bundled inside npm in node:24-alpine (node 24.23.0, npm 11.21.3; the pinned digest sha256:da569d43... is still the
+      latest tag, checked 2026-12-03). The fix is tar 8.0.0, and no npm release bundles it yet: npm 12.2.3, the newest, still depends
+      on tar ^7.5.22, so no newer base image can carry it. npm is only used in the build stages; both runtime images
+      (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship. Temporary: re-check when node:24-alpine ships an npm with
+      tar >= 8.0.0 (Dependabot will propose the digest), and remove this entry with that bump.
+    expired_at: 2026-12-17
+  - id: CVE-2026-140231
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: >-
+      tar 7.5.22 bundled inside npm in node:24-alpine (node 24.23.0, npm 11.21.3; the pinned digest sha256:da569d43... is still the
+      latest tag, checked 2026-12-03). The fix is tar 8.0.0, and no npm release bundles it yet: npm 12.2.3, the newest, still depends
+      on tar ^7.5.22, so no newer base image can carry it. npm is only used in the build stages; both runtime images
+      (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship. Temporary: re-check when node:24-alpine ships an npm with
+      tar >= 8.0.0 (Dependabot will propose the digest), and remove this entry with that bump.
+    expired_at: 2026-12-17
   - id: CVE-2026-76844
     purls:
       - "pkg:deb/debian/zlib1g@1.3.dfsg%2Breally1.3.1-1%2Bb1?arch=amd64&distro=debian-13.7&epoch=1"
