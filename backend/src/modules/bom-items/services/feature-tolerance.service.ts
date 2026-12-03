@@ -83,16 +83,21 @@ export class FeatureToleranceService {
     return (data ?? []).map(pmiReviewRowOf);
   }
 
-  async get(id: string, accessToken: string): Promise<FeatureTolerancesView> {
-    const item = await this.loadItem(id, accessToken);
+  /** The tolerances entered on the part's features (feature_tolerances), by a person in the Tolerance Editor or through the chat. */
+  async entered(id: string, accessToken: string): Promise<ManualTolerance[]> {
     const { data: rows, error } = await this.database.getUserClient(accessToken)
       .from('feature_tolerances')
       .select('feature_key, category, value')
       .eq('bom_item_id', id);
     if (error) throw new InternalServerErrorException(`Failed to read feature tolerances: ${error.message}`);
-    const manual: ManualTolerance[] = (rows ?? [])
+    return (rows ?? [])
       .filter((r: any) => isCategory(r.category))
       .map((r: any) => ({ featureKey: r.feature_key, category: r.category, value: Number(r.value) }));
+  }
+
+  async get(id: string, accessToken: string): Promise<FeatureTolerancesView> {
+    const item = await this.loadItem(id, accessToken);
+    const manual = await this.entered(id, accessToken);
     const parsed = parseTolerancePolicy(item.scenario_overrides?.['tolerancePolicy']);
     const policy = parsed.policy ?? parseTolerancePolicy(null).policy!;
     const instances = this.instancesOf(item);
@@ -179,16 +184,32 @@ export class FeatureToleranceService {
     values: Record<string, unknown>,
     accessToken: string,
   ): Promise<FeatureTolerancesView> {
+    await this.setEntered(id, Object.entries(values ?? {}).map(([category, value]) => ({ featureKey, category, value })), accessToken, [featureKey]);
+    return this.get(id, accessToken);
+  }
+
+  /**
+   * Set (number) or clear back to Auto (null) tolerances of several feature instances in one write. All of them are checked first: when
+   * one names no feature of the part, or is no tolerance, nothing is written. `features`: the instances that must be the part's even
+   * when nothing is set on them.
+   */
+  async setEntered(
+    id: string,
+    entries: ReadonlyArray<{ featureKey: string; category: string; value: unknown }>,
+    accessToken: string,
+    features: readonly string[] = [],
+  ): Promise<void> {
     const item = await this.loadItem(id, accessToken);
-    const instance = this.instancesOf(item).find((i) => i.key === featureKey);
-    if (!instance) throw new BadRequestException(`No feature ${featureKey} on this item (re-analysed since?)`);
-    const upserts: Array<{ category: GtolCategory; value: number }> = [];
-    const clears: GtolCategory[] = [];
+    const typeOf = new Map(this.instancesOf(item).flatMap((i) => (i.key ? [[i.key, i.featureType] as const] : [])));
+    const unknown = [...features, ...entries.map((e) => e.featureKey)].find((key) => !typeOf.has(key));
+    if (unknown !== undefined) throw new BadRequestException(`No feature ${unknown} on this item (re-analysed since?)`);
+    const upserts: Array<{ featureKey: string; category: GtolCategory; value: number }> = [];
+    const clears = new Map<string, GtolCategory[]>();
     const errors: string[] = [];
-    for (const [category, v] of Object.entries(values ?? {})) {
+    for (const { featureKey, category, value: v } of entries) {
       if (!isCategory(category)) errors.push(`unknown tolerance category "${category}"`);
-      else if (v === null) clears.push(category);
-      else if (typeof v === 'number' && Number.isFinite(v) && v > 0) upserts.push({ category, value: v });
+      else if (v === null) clears.set(featureKey, [...(clears.get(featureKey) ?? []), category]);
+      else if (typeof v === 'number' && Number.isFinite(v) && v > 0) upserts.push({ featureKey, category, value: v });
       else errors.push(`${category} must be a positive number or null (Auto)`);
     }
     if (errors.length) throw new BadRequestException(errors.join('; '));
@@ -197,19 +218,18 @@ export class FeatureToleranceService {
     if (upserts.length) {
       const { error } = await client.from('feature_tolerances').upsert(
         upserts.map((u) => ({
-          bom_item_id: id, organization_id: item.organization_id, feature_key: featureKey,
-          feature_type: instance.featureType, category: u.category, value: u.value, updated_at: new Date().toISOString(),
+          bom_item_id: id, organization_id: item.organization_id, feature_key: u.featureKey,
+          feature_type: typeOf.get(u.featureKey), category: u.category, value: u.value, updated_at: new Date().toISOString(),
         })),
         { onConflict: 'bom_item_id,feature_key,category' },
       );
       if (error) throw new InternalServerErrorException(`Failed to save feature tolerances: ${error.message}`);
     }
-    if (clears.length) {
+    for (const [featureKey, categories] of clears) {
       const { error } = await client.from('feature_tolerances').delete()
-        .eq('bom_item_id', id).eq('feature_key', featureKey).in('category', clears);
+        .eq('bom_item_id', id).eq('feature_key', featureKey).in('category', categories);
       if (error) throw new InternalServerErrorException(`Failed to clear feature tolerances: ${error.message}`);
     }
-    return this.get(id, accessToken);
   }
 
   /** Validate and store the item Tolerance Policy. */

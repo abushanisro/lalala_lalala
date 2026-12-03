@@ -3,13 +3,14 @@ import { plainToInstance } from 'class-transformer';
 import { validate, type ValidationError } from 'class-validator';
 
 import { CHANGE_SETTINGS, appliedRevision, type CostChange } from './cost-change';
-import { CostChangeBodyDto } from './dto/cost-change.dto';
-import { MAX_SELECTED, entriesHolding, partFeatures, type PartFeature } from './part-features';
+import { CostChangeBodyDto, MAX_TOLERANCE_CHANGES } from './dto/cost-change.dto';
+import { MAX_SELECTED, entriesHolding, featureSources, partFeatures, type PartFeature } from './part-features';
 import { findRoute, pricedRoutes, type PricedRoutes, type RouteCost } from './route-cost';
 import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
 import { SHOW_VIEW, SHOW_VIEW_TOOL, barsFrom, ungroundedInView, viewFrom, type AskedEntry, type EntryTone, type ListEntry, type StudioView, type ViewBlock } from './studio-view';
 import { USD_DISPLAY, moneyIn, type CostDisplay } from '../bom-items/costing/shared/core/display-currency';
 import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
+import { GTOL_CATEGORIES } from '../bom-items/costing/shared/tolerance/process-capability';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
 import { fitToBudget } from '../copilot/copilot.tools';
 import { quoteForModel } from '../../common/quote-rates/ex-works-quote';
@@ -25,7 +26,7 @@ import type { DatabaseService } from '../../common/database/database.service';
 import type { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 import type { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import type { BOMItemsService } from '../bom-items/bom-items.service';
-import type { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
+import type { FeatureToleranceService, MachiningNeedView } from '../bom-items/services/feature-tolerance.service';
 import type { CostRow } from '../bom-items/costing/shared/cost-table';
 import type { CostTableService } from '../bom-items/services/cost-table.service';
 import type { ProcessesService } from '../processes/processes.service';
@@ -121,6 +122,14 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
         description: 'The process the part is made by. The part is analysed again for it and costed on the route its engine recommends. Its material may not be one of the new process: the result says what it was priced as.',
       },
       routeId: { type: 'string', description: "The id of one of the part's routes, from get_routes: the part is costed on it." },
+      tolerances: {
+        type: 'array',
+        description: "Enter what is required of features of the part, as its Tolerance Editor does: the cost engines then judge each against the operation that makes it, and price a finer operation where one is needed. `features`: ids of features from get_part_features (f3) or of tolerance groups from get_tolerances (t1). `occurrence`: one of a single feature's, counted from 1; leave it out for all of them. `value`: the number as the person wrote it, with `unit` mm or um (microns) as they wrote it; for tolerance and diamTolerance it is the ± value (±0.01 mm is 0.01). The server puts it in the category's own unit. null returns it to what the drawing or the model states. Not in the same call as processGroup.",
+        items: object({
+          features: { type: 'array', items: { type: 'string' } }, occurrence: { type: ['integer', 'null'] },
+          category: { type: 'string', enum: [...GTOL_CATEGORIES] }, value: { type: ['number', 'null'] }, unit: { type: 'string', enum: ['mm', 'um'] },
+        }, ['features', 'category', 'value']),
+      },
     }, ['reason']),
   },
   {
@@ -257,6 +266,8 @@ export class StudioToolRunner {
   private dfmRead: Promise<PartDfm> | null = null;
   /** The part's tolerances, read once in the turn, for the same reason. */
   private tolerancesRead: Promise<PartTolerances> | null = null;
+  /** What the tolerance engine decided of every feature, which the tolerances are made from. Both are read again after a change, which may move any of them. */
+  private needRead: Promise<{ need: MachiningNeedView; featureGraph: unknown }> | null = null;
 
   constructor(private readonly bomItemId: string, private readonly services: StudioToolServices, private readonly caller: StudioToolCaller, personSaid: string) {
     this.given = numbersIn(personSaid);
@@ -608,13 +619,7 @@ export class StudioToolRunner {
 
   /** The part's tolerances, read once in the turn. */
   private tolerances(): Promise<PartTolerances> {
-    this.tolerancesRead ??= (async () => {
-      const [need, item] = await Promise.all([
-        this.services.tolerances.getMachiningNeed(this.bomItemId, this.caller.accessToken),
-        this.services.bomItems.findOne(this.bomItemId, this.caller.userId, this.caller.accessToken) as unknown as Promise<{ featureGraph?: unknown }>,
-      ]);
-      return partTolerances(need.profile, need.decisions, item.featureGraph);
-    })();
+    this.tolerancesRead ??= this.need().then(({ need, featureGraph }) => partTolerances(need.profile, need.decisions, featureGraph));
     return this.tolerancesRead;
   }
 
@@ -636,6 +641,78 @@ export class StudioToolRunner {
           : "Nothing is required of any feature: the part's drawing and model state no tolerance the engine reads, and none was entered. Each feature comes out as the operation that makes it holds.",
       }),
     };
+  }
+
+  /** What the tolerance engine decided of every feature of the part, with the part's analysis: read once in the turn. */
+  private need(): Promise<{ need: MachiningNeedView; featureGraph: unknown }> {
+    this.needRead ??= (async () => {
+      const [need, item] = await Promise.all([
+        this.services.tolerances.getMachiningNeed(this.bomItemId, this.caller.accessToken),
+        this.services.bomItems.findOne(this.bomItemId, this.caller.userId, this.caller.accessToken) as unknown as Promise<{ featureGraph?: unknown }>,
+      ]);
+      return { need, featureGraph: item.featureGraph };
+    })();
+    return this.needRead;
+  }
+
+  /**
+   * The tolerances a change enters, each on the features it names, by their keys in the part's tolerances. A feature is one of the
+   * part's list (f3; `occurrence` picks one of them) or the features of a tolerance group (t1): found by which feature of the part's
+   * analysis it is, never by a face it shares with another. A value is the number the person wrote in the unit they wrote it in, put
+   * in the category's own unit here, never by the model.
+   */
+  private async toleranceInputs(raw: unknown): Promise<{ entries: NonNullable<CostChange['tolerances']>; unkeyed: number } | { error: string }> {
+    if (raw === undefined || raw === null) return { entries: [], unkeyed: 0 };
+    if (!Array.isArray(raw) || raw.length > 20) return { error: 'tolerances is a list of at most 20 entries, each with features, a category and a value.' };
+    if (raw.length === 0) return { entries: [], unkeyed: 0 };
+    const { need, featureGraph } = await this.need();
+    const sources = featureSources(featureGraph);
+    const keyOf = new Map(need.decisions.map(d => [`${d.featureId}#${d.occurrenceIndex}`, d.featureKey]));
+    const entries = new Map<string, { featureKey: string; category: string; value: number | null }>();
+    let unkeyed = 0;
+    for (const asked of raw as Row[]) {
+      const ids = Array.isArray(asked?.['features']) ? [...new Set(asked['features'].map(id => words(id, 40)).filter(id => id !== ''))] : [];
+      const category = words(asked?.['category'], 40), stated = asked?.['value'] ?? null, occurrence = asked?.['occurrence'] ?? null;
+      if (ids.length === 0) return { error: 'Each tolerance names the features it is of: ids from get_part_features or get_tolerances.' };
+      if (!(GTOL_CATEGORIES as readonly string[]).includes(category)) return { error: `"${category}" is not a kind of tolerance. It is one of: ${GTOL_CATEGORIES.join(', ')}.` };
+      if (stated !== null && !(typeof stated === 'number' && Number.isFinite(stated) && stated > 0)) return { error: `${category}: the value is a number above zero, or null to return it to what the drawing or the model states.` };
+      if (stated !== null && !this.given.some(g => Math.abs(g - stated) <= 1e-9 * Math.max(1, stated))) {
+        return { error: `${stated} for ${category}: not a number the person wrote or a record states. Ask the person for it with ask_person.` };
+      }
+      // The category's own unit: microns for a roughness, degrees for a bend angle, millimetres for the rest.
+      const own = category === 'roughness' || category === 'roughnessRz' ? 'um' : category === 'bendAngleTolerance' ? null : 'mm';
+      const unit = asked?.['unit'] === 'um' || asked?.['unit'] === 'mm' ? asked['unit'] : own;
+      const value = stated === null || own === null || unit === own ? stated : Number((unit === 'um' ? stated / 1000 : stated * 1000).toPrecision(12));
+      if (value !== null) this.given.push(value);              // the same value in the category's own unit: given, as the number written was
+
+      const keys: (string | null)[] = [];
+      for (const id of ids) {
+        if (/^t\d{1,3}$/.test(id)) {
+          const group = (await this.tolerances()).groups.find(g => g.id === id);
+          if (!group) return { error: `${id} is not a tolerance group of this part: read get_tolerances in this turn and use its ids.` };
+          keys.push(...group.featureKeys, ...Array.from({ length: group.count - group.featureKeys.length }, () => null));
+          continue;
+        }
+        const found = sources.get(id);
+        if (!found) return { error: `${id} is not a feature of this part: a tolerance is entered on a feature from get_part_features (f1, f2, ...) or a tolerance group from get_tolerances (t1, ...), not on a kind of surface.` };
+        if (occurrence !== null && (ids.length !== 1 || !Number.isInteger(occurrence) || (occurrence as number) < 1 || (occurrence as number) > found.length)) {
+          return { error: ids.length !== 1 ? 'occurrence needs exactly one feature id. Leave it out for all of them.' : `${id} has ${found.length}, so occurrence is a whole number from 1 to ${found.length}. Leave it out for all of them.` };
+        }
+        const picked = occurrence !== null ? [found[(occurrence as number) - 1]] : found;
+        keys.push(...picked.map(source => (source ? keyOf.get(`${source.featureId}#${source.occurrenceIndex}`) ?? null : null)));
+      }
+      const keyed = keys.filter((key): key is string => typeof key === 'string');
+      unkeyed += keys.length - keyed.length;
+      if (keyed.length === 0) return { error: `${ids.join(', ')}: the part's analysis gives ${keys.length === 1 ? 'this feature' : 'these features'} no lasting id, so a tolerance cannot be entered on ${keys.length === 1 ? 'it' : 'them'}.` };
+      for (const featureKey of keyed) entries.set(`${featureKey}\u0000${category}`, { featureKey, category, value });
+    }
+    if (entries.size > MAX_TOLERANCE_CHANGES) return { error: `That is ${entries.size} tolerances in one change; at most ${MAX_TOLERANCE_CHANGES} are entered at once. Name fewer features.` };
+    return { entries: [...entries.values()], unkeyed };
+  }
+
+  /** The tolerance groups that hold any of these features, as the engine judges them now: what a change of tolerances came to. */
+  private async groupsOf(featureKeys: ReadonlySet<string>): Promise<PartTolerances['groups']> {
+    return featureKeys.size === 0 ? [] : (await this.tolerances()).groups.filter(group => group.featureKeys.some(key => featureKeys.has(key)));
   }
 
   /** What of the part its 3D model can show, read from the part's stored analysis. */
@@ -694,10 +771,18 @@ export class StudioToolRunner {
   private async change(input: Row, title: string): Promise<StudioToolOutcome> {
     if (this.changes >= MAX_CHANGES_PER_TURN) return refusal(title, `At most ${MAX_CHANGES_PER_TURN} changes are made in one turn. Tell the person what was done and ask before going on.`);
     // A cycle or phase time is one field of the calculator that computed the operation: found in the stored cost table, never guessed.
-    const { times, ...rest } = input;
+    const { times, tolerances, ...rest } = input;
     const timed = await this.timeInputs(times);
     if ('error' in timed) return refusal(title, timed.error);
-    const merged = timed.inputs.length > 0 ? { ...rest, calculatorInputs: [...(Array.isArray(rest['calculatorInputs']) ? rest['calculatorInputs'] as unknown[] : []), ...timed.inputs] } : rest;
+    // A feature's key is of the part's analysis: a new process analyses the part again, so the two are separate changes.
+    if (Array.isArray(tolerances) && tolerances.length > 0 && rest['processGroup'] !== undefined) return refusal(title, 'A tolerance and the process are changed in separate calls: change the process first, then read the features again.');
+    const toleranced = await this.toleranceInputs(tolerances);
+    if ('error' in toleranced) return refusal(title, toleranced.error);
+    const merged = {
+      ...rest,
+      ...(timed.inputs.length > 0 ? { calculatorInputs: [...(Array.isArray(rest['calculatorInputs']) ? rest['calculatorInputs'] as unknown[] : []), ...timed.inputs] } : {}),
+      ...(toleranced.entries.length > 0 ? { tolerances: toleranced.entries } : {}),
+    };
     // The same checks as the route: only the fields a change has, each a value of its kind. A cost field does not exist.
     const change = plainToInstance(CostChangeBodyDto, merged);
     const problems = await validate(change, { whitelist: true, forbidNonWhitelisted: true });
@@ -716,11 +801,24 @@ export class StudioToolRunner {
     const result = await this.services.changes.change(this.bomItemId, change as CostChange, { userId: this.caller.userId, organizationId: this.caller.organizationId, token: this.caller.accessToken });
     // Each side as it was shown: the rate is taken again when the change moved the part to a factory of another currency.
     const before = moneyIn(result.display.before), after = moneyIn(result.display.after);
+    // A change may move what the tolerance engine decides of any feature: it is read again, and its groups are numbered anew.
+    this.needRead = null;
+    this.tolerancesRead = null;
+    const judged = await this.groupsOf(new Set(toleranced.entries.map(entry => entry.featureKey)));
+    const warnings = [...result.warnings, ...(toleranced.unkeyed > 0 ? [`${toleranced.unkeyed} of the features named ${toleranced.unkeyed === 1 ? 'has' : 'have'} no lasting id in the part's analysis: nothing was entered on ${toleranced.unkeyed === 1 ? 'it' : 'them'}.`] : [])];
     return {
       title, detail: `Applied (revision ${result.revision})`,
       content: JSON.stringify({
         applied: true, ...currencyOf(result.display.after), costPerPartBefore: moneyOf(result.before, before), costPerPartAfter: moneyOf(result.after, after),
-        changedRows: result.rows.map(r => ({ kind: r.kind, name: r.name, before: before(r.before), after: after(r.after) })), warnings: result.warnings,
+        changedRows: result.rows.map(r => ({ kind: r.kind, name: r.name, before: before(r.before), after: after(r.after) })), warnings,
+        ...(toleranced.entries.length > 0 ? {
+          tolerancesEntered: toleranced.entries.length,
+          // What the engine makes of the features now, in its own words. The ids are of this reading: one read before the change no longer holds.
+          tolerancesNow: judged.map(group => ({
+            id: group.id, features: group.what, count: group.count, required: group.required, ...(group.madeBy ? { judgedAgainst: group.madeBy } : {}),
+            verdict: group.verdict, ...(group.operations.length > 0 ? { operations: group.operations } : {}), why: group.why,
+          })),
+        } : {}),
         cyclesAfter: await this.cycles(),
       }),
       change: { ...result, summary: change.reason },

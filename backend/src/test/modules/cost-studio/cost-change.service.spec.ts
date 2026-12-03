@@ -5,7 +5,7 @@ import { CalculatorFieldOverridesService, type CalculatorFieldOverrideRow } from
 import { CostChangeService } from '../../../modules/cost-studio/cost-change.service';
 
 import type { Checkpoint } from '../../../modules/cost-studio/checkpoint.store';
-import type { CostInputs } from '../../../modules/cost-studio/cost-change';
+import type { CostInputs, KeptTolerance } from '../../../modules/cost-studio/cost-change';
 import type { CostRow, CostTable } from '../../../modules/bom-items/costing/shared/cost-table';
 
 const caller = { userId: 'user-1', organizationId: 'org-1', token: 'token' };
@@ -21,6 +21,8 @@ function world() {
       file3dPath: 'u/p/bom-items/I1/3d/1_cover.stl' as string | null, fileStepPath: 'u/p/bom-items/I1/3d/1_cover.step' as string | null,
       scenarioOverrides: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, appliedScenario: { revision: 3, status: 'applied' } } as Record<string, unknown> },
     rows: [] as CalculatorFieldOverrideRow[],
+    /** The tolerances entered on the part's features. */
+    entered: [] as KeptTolerance[],
     applies: [] as Record<string, unknown>[],
     audits: [] as { action: string; meta?: Record<string, unknown> }[],
     checkpoints: [] as (Checkpoint & { organizationId: string })[],
@@ -37,11 +39,14 @@ function world() {
   const table = (): CostTable => {
     const life = Number(state.item.scenarioOverrides['productionLifeYears'] ?? 5), tooling = 27_500 / ((state.item.annualVolume ?? 1) * life);
     const cooling = Number(state.rows.find(r => r.field_name === 'coolingTime')?.value ?? 20), process = 0.6 + cooling * 0.015;
+    // A hole required finer than the process holds is finished by a finer operation, as the engines price it.
+    const reamed = state.entered.filter(t => t.category === 'diamTolerance' && t.value < 0.02).length;
     return { currency: 'USD', columns: [], quote: null, display: costDisplayOf(state.item.scenarioOverrides, budget), rows: [
-      row('part:I1', null, 'part', 'Cover', { pieceCost: 0.412 + process + tooling, materialCost: 0.412, processCost: process, tooling }),
+      row('part:I1', null, 'part', 'Cover', { pieceCost: 0.412 + process + reamed * 0.08 + tooling, materialCost: 0.412, processCost: process + reamed * 0.08, tooling }),
       row('material:M1', 'part:I1', 'material', state.item.materialGrade, { materialCost: 0.412, pieceCost: 0.412 }),
       row(`process:R${state.applies.length}`, 'part:I1', 'process', 'Injection Molding', { processCost: process, pieceCost: process }),
       row('tooling:T1', 'part:I1', 'tooling', 'Injection mold', { tooling, pieceCost: tooling }),
+      ...(reamed > 0 ? [row(`process:F${state.applies.length}`, 'part:I1', 'process', 'Reaming', { processCost: reamed * 0.08, pieceCost: reamed * 0.08 })] : []),
     ] };
   };
   const bomItems = {
@@ -94,6 +99,19 @@ function world() {
     markRestoredFrom: jest.fn((_item: string, createdAt: string) => { for (const c of state.checkpoints) if (c.createdAt >= createdAt && c.restoredAt === null) c.restoredAt = 'restored'; return Promise.resolve(); }),
   };
   const costTables = { forItem: jest.fn(() => Promise.resolve(table())) };
+  // The part's entered tolerances as their own service keeps them: all of a write or none, and only on a feature the part has.
+  const tolerances = {
+    entered: jest.fn(() => Promise.resolve(structuredClone(state.entered))),
+    setEntered: jest.fn((_id: string, entries: { featureKey: string; category: string; value: number | null }[]) => {
+      if (entries.some(e => e.featureKey === 'Gone:1')) return Promise.reject(new BadRequestException('No feature Gone:1 on this item (re-analysed since?)'));
+      state.order.push('tolerances');
+      for (const e of entries) {
+        state.entered = state.entered.filter(t => !(t.featureKey === e.featureKey && t.category === e.category));
+        if (e.value !== null) state.entered.push({ featureKey: e.featureKey, category: e.category, value: e.value });
+      }
+      return Promise.resolve();
+    }),
+  };
   const audit = { recordBestEffort: jest.fn((event: { action: string; meta?: Record<string, unknown> }) => { state.audits.push(event); return Promise.resolve(); }) };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockImplementation(() => Promise.resolve(state.rows));
   // The part's analysis as the change sees it: made current for the process the part is made by.
@@ -109,8 +127,8 @@ function world() {
       return Promise.resolve({ scenarioCurrency: code, fxSnapshot: { factoryCurrency: from, scenarioCurrency: code, provider: 'frankfurter', source: 'ECB', rate, rateDate: '2026-12-02', rateType: prefer, retrievedAt: 'now' } });
     }),
   };
-  const service = new CostChangeService(bomItems as never, scenarios as never, fields as never, costTables as never, store as never, { getUserClient: () => ({}) } as never, audit as never, analysis as never, currency as never);
-  return { service, state, bomItems, scenarios, fields, store, analysis, currency };
+  const service = new CostChangeService(bomItems as never, scenarios as never, fields as never, costTables as never, store as never, { getUserClient: () => ({}) } as never, audit as never, analysis as never, currency as never, tolerances as never);
+  return { service, state, bomItems, scenarios, fields, store, analysis, currency, tolerances };
 }
 
 describe('CostChangeService.change', () => {
@@ -194,6 +212,29 @@ describe('CostChangeService.change', () => {
     expect(result.before.process).toBeCloseTo(0.6 + 20 * 0.015, 9);
   });
 
+  it('enters and returns to Auto what is required of the part\'s features, before the Apply, keeping what was entered', async () => {
+    const { service, state, tolerances, scenarios } = world();
+    state.entered = [{ featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: 0.1 }];
+    const result = await service.change('I1', { reason: 'the bore is a bearing seat', tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: null }] }, caller);
+    expect(tolerances.setEntered).toHaveBeenCalledWith('I1', [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: null }], 'token');
+    expect(tolerances.setEntered.mock.invocationCallOrder[0]).toBeLessThan(scenarios.apply.mock.invocationCallOrder[0] ?? 0);
+    expect(state.checkpoints[0]?.snapshot.tolerances).toEqual([{ featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: 0.1 }]);
+    expect(state.entered).toEqual([{ featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 }, { featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }]);
+    // The route is kept, and the cost is what the engines make of the tolerance: the operation that holds it is a row that was not there.
+    expect(state.applies[0]).toMatchObject({ route: { mode: 'keep' } });
+    expect(result.rows).toEqual([expect.objectContaining({ kind: 'process', name: 'Reaming', before: null, after: 0.08 })]);
+    expect(state.audits[0]).toMatchObject({ action: 'cost_studio.change_applied', meta: { fields: 'tolerance.diamTolerance, tolerance.flatness' } });
+  });
+
+  it('writes nothing and keeps no checkpoint when a tolerance names a feature the part does not have', async () => {
+    const { service, state, scenarios } = world();
+    state.entered = [{ featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 }];
+    await expect(service.change('I1', { reason: 'tighter bore', tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }, { featureKey: 'Gone:1', category: 'flatness', value: 0.02 }] }, caller)).rejects.toBeInstanceOf(BadRequestException);
+    expect(scenarios.apply).not.toHaveBeenCalled();
+    expect(state.entered).toEqual([{ featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 }]);
+    expect(state.checkpoints).toEqual([]);
+  });
+
   it('refuses a change that sets nothing, a stale revision, a part with no place, and a part that is not the caller\'s, writing nothing', async () => {
     const { service, state, scenarios, store, fields } = world();
     await expect(service.change('I1', { reason: 'nothing' }, caller)).rejects.toBeInstanceOf(BadRequestException);
@@ -245,6 +286,22 @@ describe('CostChangeService.restore', () => {
     expect(undone.after.total).toBeCloseTo(undone.after.tooling! + 0.412 + 0.9, 9);
     expect(state.checkpoints[0]?.restoredAt).not.toBeNull();
     expect(state.audits.at(-1)).toMatchObject({ action: 'cost_studio.checkpoint_restored', meta: { checkpointId: 'C1', revision: 5, forced: false } });
+  });
+
+  it('undoing a change of tolerances enters what was entered before and returns the rest to Auto, then applies once', async () => {
+    const { service, state } = world();
+    state.entered = [{ featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: 0.1 }];
+    const kept = structuredClone(state.entered);
+    const changed = await service.change('I1', { reason: 'tighter bores', tolerances: [
+      { featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }, { featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.01 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: null },
+    ] }, caller);
+    expect(changed.after.total).toBeCloseTo(changed.before.total! + 0.16, 9);
+
+    const undone = await service.restore('C1', caller);
+    expect([...state.entered].sort((a, b) => a.featureKey.localeCompare(b.featureKey))).toEqual([...kept].sort((a, b) => a.featureKey.localeCompare(b.featureKey)));
+    expect(state.order.slice(-2)).toEqual(['tolerances', 'apply']);
+    expect(undone.after.total).toBeCloseTo(changed.before.total!, 9);
+    expect(undone.rows).toEqual([expect.objectContaining({ name: 'Reaming', before: 0.16, after: null })]);
   });
 
   it('undoing a change of process sets the earlier process, analyses the part for it, and costs it on the route it had', async () => {

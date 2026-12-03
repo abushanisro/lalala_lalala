@@ -1162,6 +1162,13 @@
               "$ref": "#/components/schemas/SettingChangeDto"
             },
             "type": "array"
+          },
+          "tolerances": {
+            "description": "What is required of features of the part, as the Tolerance Editor enters it.",
+            "items": {
+              "$ref": "#/components/schemas/ToleranceChangeDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -9136,6 +9143,48 @@
           "members",
           "total",
           "message"
+        ],
+        "type": "object"
+      },
+      "ToleranceChangeDto": {
+        "properties": {
+          "category": {
+            "enum": [
+              "tolerance",
+              "diamTolerance",
+              "positionTolerance",
+              "roughness",
+              "roughnessRz",
+              "bendAngleTolerance",
+              "circularity",
+              "concentricity",
+              "cylindricity",
+              "flatness",
+              "parallelism",
+              "perpendicularity",
+              "profileOfSurface",
+              "runout",
+              "totalRunout",
+              "straightness",
+              "symmetry",
+              "angularity"
+            ],
+            "type": "string"
+          },
+          "featureKey": {
+            "description": "The feature, by its key in the part's tolerances (GET /bom-items/:id/feature-tolerances).",
+            "type": "string"
+          },
+          "value": {
+            "description": "The required value (mm; µm for a roughness; degrees for a bend angle); null returns it to what the drawing or the model states.",
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "featureKey",
+          "category",
+          "value"
         ],
         "type": "object"
       },
