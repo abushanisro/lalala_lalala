@@ -36,6 +36,8 @@ describe('the designations a stated material carries', () => {
     expect(designationUnits('Ti-6Al-4V')).toEqual(['Ti-6Al-4V']);
     expect(designationUnits('X5CrNi18-10 (1.4301)')).toEqual(['X5CrNi18-10', '1.4301']);
     expect(designationUnits('5052-H32, sheet')).toEqual(['5052']);
+    // As a CAD system writes a material with its condition: the lone digit names nothing.
+    expect(designationUnits('Aluminum 6061 T6 0 Cold Formed')).toEqual(['6061']);
   });
 
   it('a letter or two before a short number is part of its name: "C 45" is C45, never 45', () => {
@@ -54,6 +56,7 @@ describe('the designations a stated material carries', () => {
 describe('a stated material among the materials of its process', () => {
   it('is the material that carries its designation, whatever is written around it', () => {
     expect(taken('AL 6061-T6')).toBe('Generic Aluminum, ANSI 6061');
+    expect(taken('Aluminum 6061 T6 0 Cold Formed')).toBe('Generic Aluminum, ANSI 6061');
     expect(taken('6061')).toBe('Generic Aluminum, ANSI 6061');
     expect(taken('AA7075-T651')).toBe('Generic Aluminum, ANSI 7075');
     expect(taken('Ti-6Al-4V')).toBe('Generic Titanium, Ti-6Al-4V');

@@ -53,7 +53,8 @@ const tokens = (text: string): string[] => text.toLowerCase().replace(/(\d)\.(?=
 
 /**
  * The designations a stated material carries: its words that bear a digit, without a temper. "AL 6061-T6" carries 6061; "EN AW-6082 T6"
- * carries AW-6082; "C 45" carries C45 (a letter or two before a short number is part of the name).
+ * carries AW-6082; "C 45" carries C45 (a letter or two before a short number is part of the name). A single digit standing alone names
+ * nothing ("6061 T6 0 Cold Formed", as a CAD system writes a condition).
  */
 export function designationUnits(stated: string): string[] {
   const words = stated.split(/[\s,;/()]+/).filter(Boolean);
@@ -63,7 +64,8 @@ export function designationUnits(stated: string): string[] {
     if (!/\d/.test(unit) || TEMPER.test(unit)) return;
     const before = words[i - 1] ?? '';
     const short = /^\d{1,2}$/.test(unit) && /^[a-z]{1,2}$/i.test(before);
-    units.push(short ? `${before}${unit}` : unit);
+    if (short) units.push(`${before}${unit}`);
+    else if (!/^\d$/.test(unit)) units.push(unit);
   });
   return [...new Set(units)];
 }
