@@ -130,6 +130,24 @@ describe('one organization and a capped AI spend on a customer server', () => {
     expect(prod.backend?.environment?.AI_MONTHLY_BUDGET_USD).toBe('${AI_MONTHLY_BUDGET_USD:-}')
   })
 
+  it('a customer server sends no drawing or picture to the AI service, and does not search the web, unless its env file says so', () => {
+    expect(onprem.backend?.environment?.AI_SEND_FILES).toBe('${AI_SEND_FILES:-false}')
+    expect(onprem.backend?.environment?.INTAKE_WEB_RESEARCH).toBe('${INTAKE_WEB_RESEARCH:-off}')
+    expect(value('AI_SEND_FILES')).toBe('false')
+    expect(value('INTAKE_WEB_RESEARCH')).toBe('off')
+  })
+
+  it('the hosted stack hands both settings to the backend with today\'s behaviour as the default', () => {
+    expect(prod.backend?.environment?.AI_SEND_FILES).toBe('${AI_SEND_FILES:-true}')
+    expect(prod.backend?.environment?.INTAKE_WEB_RESEARCH).toBe('${INTAKE_WEB_RESEARCH:-on}')
+  })
+
+  it('the runbook says what leaves the server in each setting', () => {
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('## What leaves the server')
+    for (const setting of ['AI_SEND_FILES', 'INTAKE_WEB_RESEARCH', 'AI_DISABLED']) expect(runbook).toContain(setting)
+  })
+
   it('the template leaves the organization to be filled in and starts with a budget above zero', () => {
     expect(value('SINGLE_ORGANIZATION_ID')).toBe('')
     expect(Number(value('AI_MONTHLY_BUDGET_USD'))).toBeGreaterThan(0)

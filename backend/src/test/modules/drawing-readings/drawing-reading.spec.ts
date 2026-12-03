@@ -243,8 +243,17 @@ describe('DrawingReadingsService', () => {
     const create = jest.fn((_params: Sent) => Promise.resolve({ stop_reason: answer.stop_reason ?? 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: answer.text ?? JSON.stringify(bracket()) }] }));
     const close = jest.fn();
     const open = jest.fn().mockResolvedValue({ create, close });
-    return { readings: new DrawingReadingsService({ open } as unknown as AiBudgetService), open, create, close };
+    return { readings: new DrawingReadingsService({ open, filesMaySend: () => true } as unknown as AiBudgetService), open, create, close };
   }
+
+  it('on a server that sends no files to the AI service the drawing is not read: refused before anything is opened, with what to do instead', async () => {
+    const open = jest.fn();
+    const readings = new DrawingReadingsService({ open, filesMaySend: () => false } as unknown as AiBudgetService);
+    const refused = readings.read({ buffer: PNG, originalname: 'bracket.png' }, caller);
+    await expect(refused).rejects.toMatchObject({ status: 403, response: { code: 'AI_FILES_NOT_AUTHORIZED' } });
+    await expect(refused).rejects.toThrow(/does not send drawings or pictures to the AI service.*by hand.*STEP file is measured here/);
+    expect(open).not.toHaveBeenCalled();
+  });
 
   it('sends the drawing to the strongest reader with the reading schema, and gives back the checked reading', async () => {
     const { readings, open, create, close } = service({});

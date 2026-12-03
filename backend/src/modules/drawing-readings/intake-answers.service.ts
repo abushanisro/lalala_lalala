@@ -61,7 +61,7 @@ export class IntakeAnswersService {
     const files = attachedFiles(rawFiles);
     // Everything attached is read before any AI is spent: a lone drawing or picture is shown to the model as it is (and refused here when
     // it is not one it can take); zips and STEP files are unpacked and measured, and their drawings shown, with a card of what was found.
-    const shown = await shownToModel(files);
+    const shown = await shownToModel(files, undefined, this.ai.filesMaySend());
     // What a suggestion of processes may name. Only parts that were attached are suggested for: a question with no file needs no list.
     const choices = files.length > 0 ? await processChoices(this.processes, caller.accessToken) : null;
 

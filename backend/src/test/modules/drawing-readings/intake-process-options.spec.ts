@@ -38,7 +38,7 @@ function service(replies: unknown[], processes: object = { processesByGroup: () 
   const create = jest.fn((params: Sent) => { sent.push(JSON.parse(JSON.stringify(params)) as Sent); return Promise.resolve(replies[Math.min(n++, replies.length - 1)]); });
   const close = jest.fn();
   const open = jest.fn().mockResolvedValue({ create, close });
-  return { options: new IntakeProcessOptionsService({ open } as unknown as AiBudgetService, processes as ProcessesService), open, create, close, sent };
+  return { options: new IntakeProcessOptionsService({ open, filesMaySend: () => true } as unknown as AiBudgetService, processes as ProcessesService), open, create, close, sent };
 }
 
 describe('IntakeProcessOptionsService', () => {

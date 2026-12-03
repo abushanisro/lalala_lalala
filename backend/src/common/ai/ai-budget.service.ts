@@ -78,6 +78,8 @@ const idOrNull = (value: string | null | undefined): string | null => (typeof va
 
 export interface AiLimits {
   disabled: boolean;
+  /** Whether a file (a drawing, a picture) may be sent to the AI service at all (AI_SEND_FILES). */
+  sendFiles: boolean;
   userDailyTokens: number;
   orgDailyTokens: number;
   globalDailyTokens: number;
@@ -88,6 +90,7 @@ export function aiLimitsFrom(config: ConfigService): AiLimits {
   // Defaults and documentation live in config/env.validation.ts; ConfigService returns the validated values.
   return {
     disabled: config.get<string>('AI_DISABLED') === 'true',
+    sendFiles: config.get<string>('AI_SEND_FILES') !== 'false',
     userDailyTokens: Number(config.get('AI_USER_DAILY_TOKENS')),
     orgDailyTokens: Number(config.get('AI_ORG_DAILY_TOKENS')),
     globalDailyTokens: Number(config.get('AI_GLOBAL_DAILY_TOKENS')),
@@ -125,6 +128,16 @@ export class AiBudgetExceededException extends HttpException {
 type CreateParams = Omit<Anthropic.MessageCreateParamsNonStreaming, 'max_tokens' | 'stream'>;
 type StreamParams = Omit<Anthropic.MessageStreamParams, 'max_tokens' | 'stream'>;
 
+/** What a person is told when a file would have gone to the AI service on a server that does not send files. */
+export const AI_FILES_NOT_SENT = 'This server does not send drawings or pictures to the AI service: its operator has not authorized it.';
+
+/** Whether any message carries a file: a picture or a document, at the top of a turn or inside a tool's result. */
+export function carriesFile(messages: readonly Anthropic.MessageParam[]): boolean {
+  const isFile = (block: { type: string }): boolean => block.type === 'image' || block.type === 'document';
+  return messages.some((message) => typeof message.content !== 'string' && message.content.some((block) =>
+    isFile(block) || (block.type === 'tool_result' && Array.isArray(block.content) && block.content.some(isFile))));
+}
+
 /** One row of ai_budget_state(): today's tokens, and the deployment's dollars this month (all of them, and since a moment). */
 interface BudgetState {
   user_tokens: number | string;
@@ -138,6 +151,8 @@ interface BudgetState {
  * The single choke point for the Anthropic API. It holds the only API key the backend uses, so a feature cannot call the model
  * without going through it, and it enforces decision D6:
  *   - AI_DISABLED kill switch (503);
+ *   - AI_SEND_FILES=false: no call that carries a file (a drawing as a PDF, a picture) is sent, whatever feature makes it (403).
+ *     The files are a customer's drawings: they leave the server only where its operator has said they may;
  *   - daily token budgets per user, per organization and for the deployment, counted in Postgres from each response's usage, so
  *     every backend instance shares them (429);
  *   - a monthly budget in US dollars for the deployment, under the Anthropic account's own monthly limit (429; ai-month-budget.ts):
@@ -165,6 +180,21 @@ export class AiBudgetService {
     // The SDK retries 429/5xx/connection errors itself (honouring retry-after).
     this.client = apiKey ? new Anthropic({ apiKey, timeout: 60_000, maxRetries: 2 }) : null;
     if (this.limits.disabled) this.logger.warn('AI_DISABLED=true: every AI call is refused');
+    if (!this.limits.sendFiles) this.logger.log('AI_SEND_FILES=false: no drawing or picture is sent to the AI service');
+  }
+
+  /**
+   * Whether a file may be sent to the AI service on this server. A feature asks before it attaches one, so it can go on with what it
+   * has in text and say what was not shown; a call that carries a file anyway is refused (assertFilesMaySend).
+   */
+  filesMaySend(): boolean {
+    return this.limits.sendFiles;
+  }
+
+  /** @internal AiSession: refuses a call that carries a file when this server does not send files to the AI service. */
+  assertFilesMaySend(messages: readonly Anthropic.MessageParam[]): void {
+    if (this.limits.sendFiles || !carriesFile(messages)) return;
+    throw new ForbiddenException({ message: AI_FILES_NOT_SENT, code: 'AI_FILES_NOT_AUTHORIZED' });
   }
 
   /**
@@ -310,6 +340,7 @@ export class AiSession {
   }
 
   async create(params: CreateParams, options?: Anthropic.RequestOptions): Promise<Anthropic.Message> {
+    this.budget.assertFilesMaySend(params.messages);
     await this.beforeCall();
     const message = await this.client.messages.create({ ...params, max_tokens: this.maxTokens }, options);
     await this.budget.record(this.caller, this.useCase, params.model, message.usage, this.subject);
@@ -318,6 +349,7 @@ export class AiSession {
 
   /** Streams one call, handing each text delta to onText. Usage is recorded even when the stream fails or is aborted midway. */
   async stream(params: StreamParams, onText: (delta: string) => void, options?: Anthropic.RequestOptions): Promise<Anthropic.Message> {
+    this.budget.assertFilesMaySend(params.messages);
     await this.beforeCall();
     const stream = this.client.messages.stream({ ...params, max_tokens: this.maxTokens }, options);
     stream.on('text', onText);
