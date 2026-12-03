@@ -53,6 +53,12 @@ export interface BlankTurningStock {
   notReadRingIds: readonly string[];
   /** The stock on the part's two ends along the turning axis (mm); null when the turning axis is not one of the model's own axes. */
   endStockMm: readonly [number, number] | null;
+  /**
+   * The holes the blank already carries, by hole instance (`featureId#occurrenceIndex`): the greatest stock on the radius (mm) the blank
+   * leaves on the hole's wall. Such a hole is not drilled from solid: it is bored from the blank's own bore, and one the blank made to
+   * size (0) is not machined. A hole the blank is solid at is absent: it is drilled as from any stock.
+   */
+  boreStockMm?: Readonly<Record<string, number>>;
   /** Where these come from, for a calculation's source text. */
   source: string;
 }
