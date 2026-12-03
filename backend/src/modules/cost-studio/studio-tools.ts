@@ -13,6 +13,10 @@ import { costedProcessGroups } from '../bom-items/costing/shared/core/part-famil
 import { GTOL_CATEGORIES } from '../bom-items/costing/shared/tolerance/process-capability';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
 import { fitToBudget } from '../copilot/copilot.tools';
+import {
+  GET_BLANK_COMPARISON, GET_INSPECTION_PLAN, GET_MEASURED_TIMES, PART_READ_DESCRIPTIONS, blankComparisonForModel, blankFaceGroups, inspectionGroups, inspectionPlanForModel,
+  measuredTimesForModel, setupsOf, type BlankFaceGroup, type InspectionGroup,
+} from '../copilot/part-reads';
 import { quoteForModel } from '../../common/quote-rates/ex-works-quote';
 import { INTAKE_TOOLS, type IntakeToolRunner } from '../drawing-readings/intake-tools';
 import { isReferenceDomain, referenceDomainList } from '../processes/reference-domains';
@@ -27,9 +31,13 @@ import type { DatabaseService } from '../../common/database/database.service';
 import type { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 import type { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import type { BOMItemsService } from '../bom-items/bom-items.service';
+import type { GaugeVerdict } from '../bom-items/costing/shared/inspection/gauge-selection';
+import type { BlankModelService } from '../bom-items/services/blank-model.service';
 import type { FeatureToleranceService, MachiningNeedView } from '../bom-items/services/feature-tolerance.service';
 import type { CostRow } from '../bom-items/costing/shared/cost-table';
 import type { CostTableService } from '../bom-items/services/cost-table.service';
+import type { TimeActualsService } from '../bom-items/services/time-actuals.service';
+import type { InspectionPlanService } from '../inspection-plan/inspection-plan.service';
 import type { ProcessesService } from '../processes/processes.service';
 import type { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -54,7 +62,9 @@ function machineCycle(row: CostRow): number | null {
  * given the faces of exactly what it is about, so the person lights up one entry at a time. get_dfm_findings reads the part's
  * design-for-manufacturing findings from the engine of its process (part-dfm.service.ts), get_tolerances what is required of
  * its features and what its process makes of that (part-tolerances.ts), and get_drawing_check whether the part's drawing and its 3D
- * model state the same part (part-drawing-check.ts).
+ * model state the same part (part-drawing-check.ts). get_blank_comparison, get_measured_times and get_inspection_plan read the part
+ * machined from its near-net blank against stock, its measured cycle times against their estimates, and the instrument that checks each of
+ * its tolerances, each from the service the part's own page asks (copilot/part-reads.ts words them).
  *
  * Money is written in the currency the part's scenario shows its cost in (the stored cost table's `display`), the way the panel beside
  * the chat writes it: the model quotes what the person sees and converts nothing.
@@ -137,7 +147,7 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_routes',
     description:
-      "The routes the part's process offers, as the cost engines price them now: each with its id, its name (the process and the machine), its cost per part without tooling, its cycle, whether it can make the part, and which one is applied and which one the engine recommends. Use it before changing the route, and when asked what other ways there are to make the part.",
+      "The routes the part's process offers, as the cost engines price them now: each with its id, its name (the process and the machine), its cost per part without tooling, its cycle, its setups (a route over two machines gives each machine with the setups it takes, in setupsByMachine), whether it can make the part, and which one is applied and which one the engine recommends. Use it before changing the route, and when asked what other ways there are to make the part, how many setups a route takes, or how one machine compares with another (a 5 axis mill against a 3 axis mill with a 4 axis mill).",
     input_schema: object({}),
   },
   {
@@ -187,6 +197,21 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
       "Whether the part's 2D drawing and its 3D model state the same part, from the engines' own comparison: each item with an id (c1, c2, ...), what the drawing states, what the model has, and how they stand (mismatch, to_place, only_drawing, only_model, placed or match), with the engine's reason and how many places it has in the 3D model. It holds the facts both files carry (threads, overall size, sheet thickness, bends) and every tolerance the drawing states, with the features it was placed on or why it was not placed. Call it when the person asks whether the drawing and the model match, what of the drawing is missing from the model, or to verify the CAD against the drawing. It changes nothing and compares nothing itself.",
     input_schema: object({}),
   },
+  {
+    name: GET_BLANK_COMPARISON,
+    description: `${PART_READ_DESCRIPTIONS[GET_BLANK_COMPARISON]} An id of \`blank.faces\` goes in the \`features\` of a list entry in show_view: pressing that entry lights up those faces alone.`,
+    input_schema: object({}),
+  },
+  {
+    name: GET_MEASURED_TIMES,
+    description: PART_READ_DESCRIPTIONS[GET_MEASURED_TIMES],
+    input_schema: object({}),
+  },
+  {
+    name: GET_INSPECTION_PLAN,
+    description: `${PART_READ_DESCRIPTIONS[GET_INSPECTION_PLAN]} A group's id goes in the \`features\` of a list entry in show_view: pressing that entry lights up that group's features alone.`,
+    input_schema: object({}),
+  },
   SHOW_VIEW_TOOL,
   {
     name: 'ask_person',
@@ -205,6 +230,12 @@ export interface StudioToolServices {
   dfm: Pick<PartDfmService, 'forPart'>;
   /** What is required of the part's features, and what its process makes of it. */
   tolerances: Pick<FeatureToleranceService, 'getMachiningNeed' | 'get'>;
+  /** The part's near-net blank as it is kept: its file, and the comparison with the part face by face. */
+  blankModels: Pick<BlankModelService, 'get'>;
+  /** The part's measured cycle times against their estimates, and the study over the organization's measured parts. */
+  timeActuals: Pick<TimeActualsService, 'forItem' | 'study'>;
+  /** The measuring instrument for every tolerance of the part. */
+  inspection: Pick<InspectionPlanService, 'plan'>;
 }
 export interface StudioToolCaller { userId: string; organizationId: string; accessToken: string }
 
@@ -248,6 +279,7 @@ export const TOOL_TITLES: Record<string, string> = {
   get_quote_rates: 'Looking up the quote rates', set_display_currency: 'Changing the currency', search_vendors: 'Looking up Vendors',
   get_route_cost: 'Costing the route', search_reference_data: 'Looking up the reference data', read_reference_table: 'Reading a reference table',
   get_dfm_findings: 'Checking the design for manufacturing', get_tolerances: 'Reading the tolerances', get_drawing_check: 'Checking the drawing against the 3D model', [SHOW_VIEW]: 'Composing the view',
+  [GET_BLANK_COMPARISON]: 'Comparing the blank with stock', [GET_MEASURED_TIMES]: 'Reading the measured times', [GET_INSPECTION_PLAN]: 'Reading the inspection plan',
 };
 
 /** A finding's severity as a card's entry shows it. */
@@ -263,8 +295,21 @@ const OUTCOME_TONE: Record<DrawingCheckOutcome, { tone: EntryTone; tag: string }
   mismatch: { tone: 'critical', tag: 'Mismatch' }, to_place: { tone: 'warning', tag: 'To place' }, only_drawing: { tone: 'warning', tag: 'Only on the drawing' },
   only_model: { tone: 'info', tag: 'Only in the model' }, placed: { tone: 'success', tag: 'Placed' }, match: { tone: 'success', tag: 'Match' },
 };
-/** An id of something the engines found of the part, which an entry may be linked to: a finding (d1), a tolerance group (t1) or an item of the drawing check (c1). */
-const LINKED_ID = /^[cdt]\d{1,3}$/;
+/** What the blank leaves on a kind of the part's faces, as a card's entry shows it. */
+const BLANK_TONE: Record<BlankFaceGroup['state'], { tone: EntryTone; tag: string }> = {
+  as_supplied: { tone: 'success', tag: 'Not machined' }, allowance: { tone: 'info', tag: 'Stock to machine' }, cut_from_solid: { tone: 'warning', tag: 'Cut from solid' },
+  not_read: { tone: 'warning', tag: 'Not read' },
+};
+/** What the inspection plan makes of a group of checks, as a card's entry shows it. */
+const GAUGE_TONE: Record<GaugeVerdict, { tone: EntryTone; tag: string }> = {
+  recommended: { tone: 'success', tag: 'Recommended' }, review: { tone: 'warning', tag: 'Gauge study' }, none: { tone: 'critical', tag: 'No instrument' },
+  not_covered: { tone: 'info', tag: 'Not covered' },
+};
+/**
+ * An id of something the engines found of the part, which an entry may be linked to: a finding (d1), a tolerance group (t1), an item of
+ * the drawing check (c1), a kind of face of the near-net blank (b1) or a group of the inspection plan (i1).
+ */
+const LINKED_ID = /^[bcdit]\d{1,3}$/;
 /** What an entry is linked to: its places in the 3D model, and the tone and badge the engines give it. */
 interface Linked { places: number[][]; badge: { tone: EntryTone; tag: string } }
 
@@ -283,6 +328,10 @@ export class StudioToolRunner {
   private tolerancesRead: Promise<PartTolerances> | null = null;
   /** What the tolerance engine decided of every feature, which the tolerances are made from. Both are read again after a change, which may move any of them. */
   private needRead: Promise<{ need: MachiningNeedView; featureGraph: unknown }> | null = null;
+  /** The part's faces by what its near-net blank leaves there, read once in the turn: a card's entries name them by these ids. */
+  private blankFacesRead: Promise<{ attached: Awaited<ReturnType<BlankModelService['get']>>; groups: BlankFaceGroup[] }> | null = null;
+  /** The part's inspection plan in groups, read once in the turn for the same reason, and again after a change (a tolerance moves it). */
+  private inspectionRead: Promise<{ plan: Awaited<ReturnType<InspectionPlanService['plan']>>; groups: InspectionGroup[] }> | null = null;
 
   constructor(private readonly bomItemId: string, private readonly services: StudioToolServices, private readonly caller: StudioToolCaller, personSaid: string) {
     this.given = numbersIn(personSaid);
@@ -377,6 +426,9 @@ export class StudioToolRunner {
     if (name === 'get_dfm_findings') return this.dfmFindings(title);
     if (name === 'get_tolerances') return this.tolerancesOfPart(title);
     if (name === 'get_drawing_check') return this.drawingCheckOfPart(title);
+    if (name === GET_BLANK_COMPARISON) return this.blankComparison(title);
+    if (name === GET_MEASURED_TIMES) return this.measuredTimes(title);
+    if (name === GET_INSPECTION_PLAN) return this.inspectionPlanOfPart(title);
     if (name === 'get_routes') return this.routes(title);
     if (name === 'get_route_cost') return this.routeCost(input, title);
     if (name === 'search_reference_data') return this.referenceData(input, title);
@@ -402,7 +454,7 @@ export class StudioToolRunner {
     const { currency, currencySymbol } = comparison as unknown as { currency?: string; currencySymbol?: string };
     const money = moneyIn({ currency: currency ?? 'USD', symbol: currencySymbol ?? '', fromUsd: 1, note: null });
     const routes = comparison.routes.map(route => ({
-      id: route.routeId, name: route.routeLabel, costPerPartWithoutTooling: money(route.totalCost), cycleMinutes: Math.round(route.cycleTimes.totalMin * 1000) / 1000,
+      id: route.routeId, name: route.routeLabel, costPerPartWithoutTooling: money(route.totalCost), cycleMinutes: Math.round(route.cycleTimes.totalMin * 1000) / 1000, ...setupsOf(route),
       canMakeThePart: route.isFeasible && route.capability.overallCapable && route.compatibility?.status !== 'incompatible', fullyCosted: route.dataComplete,
       ...(route.routeId === applied.routeId ? { applied: true } : {}), ...(route.routeId === comparison.recommendedRouteId ? { recommended: true } : {}),
       ...(route.capability.warnings[0] ? { note: route.capability.warnings[0] } : {}),
@@ -436,7 +488,7 @@ export class StudioToolRunner {
       canMakeThePart: route.canMake, fullyCosted: route.fullyCosted,
       costPerPartWithoutTooling: money(route.costPerPart), costPerPartWithTooling: money(route.costPerPartWithTooling),
       material: money(route.material), process: money(route.process),
-      cycleMinutes: route.cycleMinutes === null ? null : Math.round(route.cycleMinutes * 1000) / 1000, ...(route.setups !== null ? { setups: route.setups } : {}),
+      cycleMinutes: route.cycleMinutes === null ? null : Math.round(route.cycleMinutes * 1000) / 1000, ...(route.setups !== null ? { setups: route.setups } : {}), ...(route.machines.length > 0 ? { setupsByMachine: route.machines } : {}),
       operations: route.operations.map(op => ({
         name: op.name, ...(op.group ? { group: op.group } : {}), cycleMinutes: op.cycleMinutes === null ? null : Math.round(op.cycleMinutes * 1000) / 1000,
         setup: money(op.setup), run: money(op.run), costPerPart: money(op.cost),
@@ -604,12 +656,12 @@ export class StudioToolRunner {
       const found = own.map(id => features.find(feature => feature.id === id));
       const unknown = [...links.filter(id => !linked.has(id)), ...own.filter((_, index) => !found[index])];
       if (unknown.length > 0) {
-        return { error: `"${entry.title}": ${unknown.join(', ')} ${unknown.length === 1 ? 'is not an id' : 'are not ids'} of this part. A feature's id comes from get_part_features, a finding's from get_dfm_findings, a tolerance group's from get_tolerances, an item's of the drawing check from get_drawing_check: read them in this turn and use their ids.` };
+        return { error: `"${entry.title}": ${unknown.join(', ')} ${unknown.length === 1 ? 'is not an id' : 'are not ids'} of this part. A feature's id comes from get_part_features, a finding's from get_dfm_findings, a tolerance group's from get_tolerances, an item's of the drawing check from get_drawing_check, a kind of the blank's faces from get_blank_comparison, a group's of the inspection plan from get_inspection_plan: read them in this turn and use their ids.` };
       }
       const parts = found.filter((feature): feature is PartFeature => feature !== undefined), known = links.flatMap(id => linked.get(id) ?? []);
       const one = parts.length === 1 && known.length === 0 ? parts[0] : undefined;
       if (entry.occurrence !== null && (!one || !Number.isInteger(entry.occurrence) || entry.occurrence < 1 || entry.occurrence > one.occurrences.length)) {
-        return { error: `"${entry.title}": ${one ? `"${one.label}" has ${one.occurrences.length}, so occurrence is a whole number from 1 to ${one.occurrences.length}` : 'occurrence needs exactly one feature id and no finding, tolerance group or drawing check item'}. Leave it out for all of them.` };
+        return { error: `"${entry.title}": ${one ? `"${one.label}" has ${one.occurrences.length}, so occurrence is a whole number from 1 to ${one.occurrences.length}` : 'occurrence needs exactly one feature id and no finding, tolerance group, drawing check item, kind of blank face or inspection group'}. Leave it out for all of them.` };
       }
       const single = one && entry.occurrence !== null ? one.occurrences[entry.occurrence - 1] : undefined;
       const faces = single ? [single] : [...parts.flatMap(feature => feature.occurrences), ...known.flatMap(link => link.places)];
@@ -631,6 +683,8 @@ export class StudioToolRunner {
     if (ids.some(id => id.startsWith('d') && LINKED_ID.test(id))) for (const issue of (await this.dfm()).issues) found.set(issue.id, { places: issue.places, badge: SEVERITY_TONE[issue.severity] });
     if (ids.some(id => id.startsWith('t') && LINKED_ID.test(id))) for (const group of (await this.tolerances()).groups) found.set(group.id, { places: group.places, badge: VERDICT_TONE[group.verdict] });
     if (ids.some(id => id.startsWith('c') && LINKED_ID.test(id))) for (const item of (await this.drawingCheck()).items) found.set(item.id, { places: item.places, badge: OUTCOME_TONE[item.outcome] });
+    if (ids.some(id => id.startsWith('b') && LINKED_ID.test(id))) for (const group of (await this.blankFaces()).groups) found.set(group.id, { places: [group.faces], badge: BLANK_TONE[group.state] });
+    if (ids.some(id => id.startsWith('i') && LINKED_ID.test(id))) for (const group of (await this.inspection()).groups) found.set(group.id, { places: group.places, badge: GAUGE_TONE[group.verdict] });
     return found;
   }
 
@@ -672,6 +726,69 @@ export class StudioToolRunner {
         note: read.items.length > 0
           ? "To show them, make a list in show_view with one entry for each item and the item's id in the entry's `features`: the person then presses an entry to light up what it is about. Say first what does not agree (mismatch, to_place, only_drawing). An only_model item is something the drawing does not state: say that, it is not a disagreement. A match or a placed tolerance is the engines' statement, not a judgement of yours: do not add checks of your own."
           : 'The drawing and the model carry no fact the engines compare (no thread, bend, thickness, overall size or tolerance was read off the drawing). Say that nothing could be compared, not that they match.',
+      }),
+    };
+  }
+
+  /** The part's near-net blank as it is kept, with the part's faces by what the blank leaves there: read once in the turn. */
+  private blankFaces(): Promise<{ attached: Awaited<ReturnType<BlankModelService['get']>>; groups: BlankFaceGroup[] }> {
+    this.blankFacesRead ??= this.services.blankModels.get(this.bomItemId, this.caller.userId, this.caller.accessToken).then(attached => ({ attached, groups: blankFaceGroups(attached) }));
+    return this.blankFacesRead;
+  }
+
+  /**
+   * The part machined from its near-net blank against the same part from stock, both priced by the cost engines as the part stands now.
+   * Money is written in the comparison's own currency, as a route's is. A part with no usable blank gives its cost from stock and why.
+   */
+  private async blankComparison(title: string): Promise<StudioToolOutcome> {
+    const { userId, accessToken } = this.caller;
+    const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as { scenarioOverrides?: { location?: unknown } | null };
+    const location = words(item.scenarioOverrides?.location);
+    if (location === '') return refusal(title, 'The part has no place it is made in yet, so it is not priced from its blank or from stock. Ask where it is made.');
+    const [comparison, { attached, groups }] = await Promise.all([
+      this.services.costing.blankCostComparison(this.bomItemId, userId, accessToken, undefined, location),
+      this.blankFaces(),
+    ]);
+    const money = moneyIn({ currency: comparison.currency ?? 'USD', symbol: comparison.currencySymbol ?? '', fromUsd: 1, note: null });
+    const read = blankComparisonForModel(comparison, attached, value => money(value));
+    const costed = comparison.fromBlank !== null && comparison.blank !== null;
+    return {
+      title, detail: costed ? `From the blank and from stock${comparison.blank?.fileName ? ` (${words(comparison.blank.fileName, 80)})` : ''}` : attached.fileName ? 'The blank could not be used' : 'No blank attached',
+      content: fitToBudget({
+        ...read,
+        ...(costed && groups.length > 0 ? { toShowIt: "Make a list in show_view with one entry for each kind of face and its id (b1, b2, ...) in the entry's `features`: the person then presses an entry to light up those faces alone." } : {}),
+      }),
+    };
+  }
+
+  /** The part's measured cycle times against their estimates, with the accuracy over every measured part of the organization. */
+  private async measuredTimes(title: string): Promise<StudioToolOutcome> {
+    const { accessToken } = this.caller;
+    // The study is of every measured part: when it cannot be read, the part's own times are still told.
+    const [part, study] = await Promise.all([this.services.timeActuals.forItem(this.bomItemId, accessToken), this.services.timeActuals.study(accessToken).catch(() => null)]);
+    const measured = part.lines.filter(line => line.measured !== null).length;
+    return {
+      title, detail: part.measurements.length === 0 ? 'Nothing measured yet' : `${measured} of ${part.lines.length} ${part.lines.length === 1 ? 'operation' : 'operations'} measured`,
+      content: fitToBudget(measuredTimesForModel(part, study)),
+    };
+  }
+
+  /** The part's inspection plan in groups, read once in the turn. */
+  private inspection(): Promise<{ plan: Awaited<ReturnType<InspectionPlanService['plan']>>; groups: InspectionGroup[] }> {
+    this.inspectionRead ??= this.services.inspection.plan(this.bomItemId, this.caller.accessToken).then(plan => ({ plan, groups: inspectionGroups(plan) }));
+    return this.inspectionRead;
+  }
+
+  /** The inspection plan as the model reads it: each group with its id, what is required, the instrument and the plan's verdict. */
+  private async inspectionPlanOfPart(title: string): Promise<StudioToolOutcome> {
+    const { plan, groups } = await this.inspection();
+    const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+    return {
+      title, detail: plan.missing ? 'Not planned' : plan.checks.length === 0 ? 'Nothing to check' : `${count(plan.checks.length, 'tolerance', 'tolerances')}, ${count(plan.instruments.length, 'instrument', 'instruments')}`,
+      content: fitToBudget({
+        ...inspectionPlanForModel(plan, groups),
+        ...(groups.length > 0 ? { toShowIt: "Make a list in show_view with one entry for each group and the group's id (i1, i2, ...) in the entry's `features`: the person then presses an entry to light up that group's features alone." } : {}),
+        ...(!plan.missing && plan.checks.length === 0 ? { toEnterOne: 'Here a tolerance is entered with change_cost_inputs "tolerances", on the features the person names.' } : {}),
       }),
     };
   }
@@ -863,6 +980,7 @@ export class StudioToolRunner {
     // A change may move what the tolerance engine decides of any feature: it is read again, and its groups are numbered anew.
     this.needRead = null;
     this.tolerancesRead = null;
+    this.inspectionRead = null;
     const judged = await this.groupsOf(new Set(toleranced.entries.map(entry => entry.featureKey)));
     const warnings = [...result.warnings, ...(toleranced.unkeyed > 0 ? [`${toleranced.unkeyed} of the features named ${toleranced.unkeyed === 1 ? 'has' : 'have'} no lasting id in the part's analysis: nothing was entered on ${toleranced.unkeyed === 1 ? 'it' : 'them'}.`] : [])];
     return {

@@ -35,13 +35,21 @@ describe('the routes of a part as the engines price them', () => {
     expect(priced).toMatchObject({ currency: 'USD', symbol: '$', note: null });
     expect(priced.routes[1]).toEqual({
       id: 'five-axis', name: '5 Axis Mill', applied: true, recommended: true, canMake: true, notes: [], fullyCosted: true,
-      costPerPart: 4, costPerPartWithTooling: 4.5, material: 1, process: 3, cycleMinutes: 12.3456, setups: 2,
+      costPerPart: 4, costPerPartWithTooling: 4.5, material: 1, process: 3, cycleMinutes: 12.3456, setups: 2, machines: [],
       operations: [
         { name: 'Face Mill', group: 'Machining', cycleMinutes: 9.5, setup: 0.25, run: 2, cost: 2.25 },
         { name: 'Deburring', group: '', cycleMinutes: 2.8456, setup: 0, run: 0.75, cost: 0.75 },
       ],
       toolingInvestment: null, toolingPerPart: null,
     });
+  });
+
+  it('gives a route over two machines each machine with the setups it takes, in the order they work', () => {
+    const pair = route('three-and-four', '3 Axis Mill + 4 Axis Mill', { setupCount: 5, setupsByMachine: [{ machineClass: '3_axis_mill', label: '3 Axis Mill', setups: 4 }, { machineClass: '4_axis_mill', label: '4 Axis Mill', setups: 1 }] });
+    const [both, alone] = pricedRoutes(comparison([pair, five]), null).routes;
+    expect(both).toMatchObject({ setups: 5, machines: [{ machine: '3 Axis Mill', setups: 4 }, { machine: '4 Axis Mill', setups: 1 }] });
+    // A route on one machine has its setups and no list of machines.
+    expect(alone).toMatchObject({ setups: 2, machines: [] });
   });
 
   it('says a route cannot make the part in the engines\' own words, each said once, and that its cost is not whole', () => {

@@ -12,5 +12,7 @@ import { BOMItemsModule } from '../bom-items/bom-items.module';
   imports: [BOMItemsModule],
   controllers: [InspectionPlanController],
   providers: [InspectionPlanService],
+  // The chats (modules/cost-studio, modules/copilot) read a part's plan from the service its own page asks.
+  exports: [InspectionPlanService],
 })
 export class InspectionPlanModule {}
