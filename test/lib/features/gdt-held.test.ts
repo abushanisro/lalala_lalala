@@ -34,10 +34,8 @@ describe("what Auto amounts to in the Tolerance Editor", () => {
     for (const none of ["", "  ", "abc", "0", "-1"]) expect(typedAgainstHeld(none, diameter)).toBeNull();
   });
 
-  it("says what a finer value leads to as the part's process treats it: priced, only named, or listed for review", () => {
+  it("says what a finer value leads to as the part's process treats it: priced, or listed for review", () => {
     expect(finerEffect("priced")).toEqual({ rule: "selects a finishing operation, and the cost follows.", typed: "a finishing operation is selected for this feature." });
-    expect(finerEffect("reported").rule).toMatch(/names the finer operation it needs\. That operation is not added to the cost yet\./);
-    expect(finerEffect("reported").typed).toMatch(/not added to the cost yet/);
     expect(finerEffect("none").rule).toMatch(/listed for review/);
   });
 });

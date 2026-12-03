@@ -388,6 +388,16 @@ function moldingMaterialOf(m: Awaited<ReturnType<BomItemCostingService['resolveM
   };
 }
 
+/** What a feature's machining operation is costed with beyond its machine and its time: none of the part's material, scrap or inspection terms. */
+const FEATURE_MACHINING_COST_CONTEXT = { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 };
+
+/** A machined route's quote with its finer operations (finerOperations) after the lines its own machine runs, and what could not be priced as warnings. */
+function withFinerOperations<T extends CostSummaryDto>(dto: T, finer: { lines: ProcessLineCost[]; warnings: string[] } | undefined, machineClass: string): T {
+  if (!finer) return dto;
+  const out = appendLines(dto, finer.lines, afterOwnMachine(dto.processLines, machineClass));
+  return finer.warnings.length > 0 ? { ...out, warnings: [...out.warnings, ...finer.warnings] } : out;
+}
+
 /** A quote with extra lines, appended or put in at `at`: process total, total, cycle time and completeness follow. */
 function appendLines<T extends CostSummaryDto>(dto: T, lines: ProcessLineCost[], at: number = dto.processLines.length): T {
   if (lines.length === 0) return dto;
@@ -2800,6 +2810,7 @@ export class BomItemCostingService {
         ? milledMachines.priced.map((m) => ({ cls: m.cls, rate: primaryRateByClass.get(m.cls)!, compatibility: m.compatibility }))
         : discoveredPrimaryClasses.filter((cls) => primaryRateByClass.has(cls)).map((cls) => ({ cls: cls as MachineClassId, rate: primaryRateByClass.get(cls)! }));
 
+      const finer = await this.finerOperations({ id, accessToken, family, grade, mhrRates, batchSize, routeClasses: candidateClasses.map((c) => c.cls) });
       const costedRoutes = candidateClasses.map(({ cls, rate, compatibility }) => {
         const tappingRate = this.rates.inheritCncTappingRate(mhrRates.tapping, rate);
         const input: MachiningCostInput = { ...baseCncInput, ...(stock ? stock.input(stockCutOffFor(cls)) : {}), mhrRate: rate, tappingRate };
@@ -2808,7 +2819,7 @@ export class BomItemCostingService {
             ? computeMillingCostSummary(input, cls)
             : computeTurningCostSummary(input, cls);
         // The route's quote with the stock on it: the Band Saw line before the machining, the stock bought per part as the material.
-        const cost = stock ? stock.apply(engineCost, stockCutOffFor(cls)) : engineCost;
+        const cost = withFinerOperations(stock ? stock.apply(engineCost, stockCutOffFor(cls)) : engineCost, finer?.(rate), cls);
         const selectedCandidate = rate.selection?.balanced?.candidate;
         // A mill is checked for its envelope (its class is gated below). A lathe is checked as the route comparison checks
         // it (checkLatheCapability): its envelope, and the live tool the part's cross holes, keyways and slots need.
@@ -3267,7 +3278,6 @@ export class BomItemCostingService {
           if (machiningChoice === true) warnings.push('Machining required is set to Yes, but no feature needs machining: enter the required tolerances in the GD&T tab.');
           return { need, warnings, secondaryMachining: null };
         }
-        const matClass = detectMaterialClass(grade);
         const deburrMachine = preferRealRate(mhrRates.manualDeburr, mhrRates.deburring);
         // Tool access (setup-axis-rule.ts): the machined features' tool axes
         // (cad-engine tool_axis) give the distinct setups and the least mill
@@ -3306,44 +3316,21 @@ export class BomItemCostingService {
         const benchSteps = bench.steps;
         const machiningClasses = [mill, mhrRates.jigBore, mhrRates.gunDrill, mhrRates.deepBoreMachine, mhrRates.surfaceGrinder,
           mhrRates.internalGrinder, mhrRates.cylindricalGrinder, mhrRates.jigGrind, deburrMachine, mhrRates.manualBenchCell].map((r) => r?.machineClass).filter((c): c is string => !!c);
-        const [finishBoringTable, gunDrillTable, deepBoreMaterials, surfaceGrindingParams, internalGrindingParams, capabilityRuleSet, machiningCalculators, deburrParams, machiningIdentities] = await Promise.all([
-          this.machiningLookup.getFinishBoringTable(),
-          this.machiningLookup.getGunDrillingTable(),
-          this.machiningLookup.getDeepBoreMaterials(),
-          this.machiningLookup.getSurfaceGrindingParams(matClass),
-          this.machiningLookup.getInternalGrindingParams(matClass),
-          this.machiningLookup.getCapabilityRules(),
-          this.resolveMachiningCalculators(accessToken, id),
-          this.machiningLookup.getDeburrParams(matClass),
+        const [pricing, machiningIdentities] = await Promise.all([
+          this.featureMachiningPricing(id, accessToken, grade, mhrRates),
           this.rates.resolveProcessIdentities(accessToken, machiningClasses, 'milled'),
         ]);
-        // The machine each calculator runs on, as the machining engine assigns it.
-        const machineByCalculator: Record<string, MHRRateInput | undefined> = {
-          Drilling: mill,
-          Reaming: mill,
-          'Jig Boring': mhrRates.jigBore,
-          'Gun Drilling': mhrRates.gunDrill,
-          'Deep Bore Machine': mhrRates.deepBoreMachine,
-          'Surface Grinding': mhrRates.surfaceGrinder,
-          'Internal Grinding': mhrRates.internalGrinder,
-          'Cylindrical Grinding': mhrRates.cylindricalGrinder,
-          'Jig Grind': mhrRates.jigGrind,
-        };
         return { need, warnings, secondaryMachining: priceSecondaryMachining({
           need: need.result,
           instances: need.instances,
-          calculators: machiningCalculators,
-          lookupContext: {
-            matClass, workbook: await this.machiningWorkbookTables(), finishBoringTable, gunDrillTable, deepBoreMaterials,
-            surfaceGrindingParams, internalGrindingParams, capabilityRules: capabilityRuleSet.rules,
-            deburrParams,
-          },
+          calculators: pricing.calculators,
+          lookupContext: pricing.lookupContext,
           identityFor: (machineClass) => (machiningIdentities as Record<string, { processGroup: string; processRoute: string; operation: string }>)[machineClass],
           deburr: { machine: deburrMachine },
           bench: { machine: mhrRates.manualBenchCell, steps: benchSteps, referenceSetupTimeHr: await this.rates.machiningReferenceSetupHr(mhrRates.manualBenchCell, accessToken) },
-          machineFor: (calc) => machineByCalculator[calc],
+          machineFor: pricing.machineFor(mill),
           batchSize,
-          costContext: { qairPerHr: 0, inspTimeMin: 0, samplingRate: 0, yieldPct: 1, netMatCost: 0, netWeightKg: 0, scrapPricePerKg: 0 },
+          costContext: FEATURE_MACHINING_COST_CONTEXT,
           handling,
           disclosures: [
             ...(axisReq.required != null ? [`Machining after ${nearNet}: ${setups} setup${setups === 1 ? '' : 's'} from the machined features' tool axes (${axisReq.reason}) on the ${axisReq.required.replace(/_/g, ' ')}; access is checked by feature direction, not for obstruction by other part geometry.`] : []),
@@ -8388,6 +8375,81 @@ export class BomItemCostingService {
    * that carries a calculator, with that calculator's fields (the stored
    * formulas the machining engine evaluates — migration 804).
    */
+  /**
+   * What times and prices a feature's machining operation (secondary-machining-cost.ts): the machining calculators with their lookup tables for the part's
+   * material, and the HR Rates machine each calculator runs on as the machining engine assigns it (drilling and reaming on the mill the part is on).
+   */
+  private async featureMachiningPricing(
+    id: string, accessToken: string, grade: Parameters<typeof detectMaterialClass>[0], mhrRates: Awaited<ReturnType<RateResolutionService['resolveMHRRates']>>,
+  ) {
+    const matClass = detectMaterialClass(grade);
+    const [finishBoringTable, gunDrillTable, deepBoreMaterials, surfaceGrindingParams, internalGrindingParams, capabilityRuleSet, calculators, deburrParams, workbook] = await Promise.all([
+      this.machiningLookup.getFinishBoringTable(),
+      this.machiningLookup.getGunDrillingTable(),
+      this.machiningLookup.getDeepBoreMaterials(),
+      this.machiningLookup.getSurfaceGrindingParams(matClass),
+      this.machiningLookup.getInternalGrindingParams(matClass),
+      this.machiningLookup.getCapabilityRules(),
+      this.resolveMachiningCalculators(accessToken, id),
+      this.machiningLookup.getDeburrParams(matClass),
+      this.machiningWorkbookTables(),
+    ]);
+    return {
+      calculators,
+      lookupContext: {
+        matClass, workbook, finishBoringTable, gunDrillTable, deepBoreMaterials, surfaceGrindingParams, internalGrindingParams,
+        capabilityRules: capabilityRuleSet.rules, deburrParams,
+      },
+      machineFor: (mill: MHRRateInput) => (calculator: string): MHRRateInput | undefined => ({
+        Drilling: mill,
+        Reaming: mill,
+        'Jig Boring': mhrRates.jigBore,
+        'Gun Drilling': mhrRates.gunDrill,
+        'Deep Bore Machine': mhrRates.deepBoreMachine,
+        'Surface Grinding': mhrRates.surfaceGrinder,
+        'Internal Grinding': mhrRates.internalGrinder,
+        'Cylindrical Grinding': mhrRates.cylindricalGrinder,
+        'Jig Grind': mhrRates.jigGrind,
+      } as Record<string, MHRRateInput | undefined>)[calculator],
+    };
+  }
+
+  /**
+   * A machined part's finer operations (user decision 2026-12-03): every feature whose required tolerance is finer than the operation that makes it holds
+   * (feature-tolerance.service.ts) gets the cheapest capable finer operation, priced as the machining after a casting is (secondary-machining-cost.ts), with the
+   * requirement and the reason on its line. Returns what prices them for a route's own machine: an operation that machine runs (reaming) is costed in the setup
+   * the part already has there, one on another machine (a grinder) with that machine's own setup. Null when no feature needs one, or the part's tolerances were
+   * not assessed (the Tolerances tab says why).
+   */
+  private async finerOperations(args: {
+    id: string; accessToken: string; family: string; grade: Parameters<typeof detectMaterialClass>[0];
+    mhrRates: Awaited<ReturnType<RateResolutionService['resolveMHRRates']>>; batchSize: number; routeClasses: readonly string[];
+  }): Promise<((route: MHRRateInput) => { lines: ProcessLineCost[]; warnings: string[] }) | null> {
+    const { id, accessToken, mhrRates } = args;
+    const need = await this.featureToleranceService.getMachiningNeed(id, accessToken, undefined, args.family);
+    if (!need.assessed || !need.result?.machiningRequired) return null;
+    const others = [mhrRates.jigBore, mhrRates.gunDrill, mhrRates.deepBoreMachine, mhrRates.surfaceGrinder, mhrRates.internalGrinder, mhrRates.cylindricalGrinder, mhrRates.jigGrind];
+    const [pricing, identities] = await Promise.all([
+      this.featureMachiningPricing(id, accessToken, args.grade, mhrRates),
+      this.rates.resolveProcessIdentities(accessToken, [...args.routeClasses, ...others.map((r) => r?.machineClass).filter((c): c is string => !!c)], args.family),
+    ]);
+    return (route) => {
+      const { lines, warnings } = priceSecondaryMachining({
+        need: need.result!,
+        instances: need.instances,
+        calculators: pricing.calculators,
+        lookupContext: pricing.lookupContext,
+        identityFor: (machineClass) => (identities as Record<string, { processGroup: string; processRoute: string; operation: string }>)[machineClass],
+        machineFor: pricing.machineFor(route),
+        alreadySetUp: [route.machineClass],
+        needs: 'a finer operation',
+        batchSize: args.batchSize,
+        costContext: FEATURE_MACHINING_COST_CONTEXT,
+      });
+      return { lines, warnings };
+    };
+  }
+
   private async resolveMachiningCalculators(
     accessToken: string,
     /** The part being costed: its own field values (calculator_field_overrides) are laid over the calculators, which then say which of their steps the part can set. */
@@ -9428,6 +9490,7 @@ export class BomItemCostingService {
       const away = featureWork(only.featureOps);
       if (away.length > 0) setupSplits.set(cls, { stay: [...featurePlan.featureOps!.filter((o) => o.source !== 'feature'), ...featureWork(rest.featureOps)], away, awaySetups: beyond.length });
     }
+    const finer = await this.finerOperations({ id: item.id, accessToken, family: 'milled', grade, mhrRates, batchSize, routeClasses: priceable.map((r) => r.cls) });
     const routes: RouteResultDto[] = priceable.map(({ cls: mc, compatibility: verdict, ruledOut }) => {
       const routeRate = primaryRateByClass.get(mc)!;
       const makeable = ruledOut ? workTheMachineCanMake(ruledOut, operationCatalog, catalogProcess(mc), baseInput.featureOps, baseInput.threads) : null;
@@ -9449,7 +9512,7 @@ export class BomItemCostingService {
       const transfer = awayOps.length > 0
         ? madeElsewhere({ ops: awayOps, threads: split || !makeable || makeable.threads.length > 0 ? [] : baseInput.threads, setups: split ? split.awaySetups : allSetups }, mc)
         : null;
-      const cost = transfer ? appendLines(ownCost, transfer.lines, afterOwnMachine(ownCost.processLines, mc)) : ownCost;
+      const cost = withFinerOperations(transfer ? appendLines(ownCost, transfer.lines, afterOwnMachine(ownCost.processLines, mc)) : ownCost, finer?.(routeRate), mc);
       // With its work made elsewhere the route makes the whole part: the catalog's verdict on the machine alone no longer rules it out.
       const compatibility = transfer && ruledOut ? null : verdict;
       const envelope = envelopeOf(mc);
@@ -9987,6 +10050,7 @@ export class BomItemCostingService {
 
     const threadCount = baseInput.threads.reduce((s, t) => s + t.count, 0);
 
+    const finer = await this.finerOperations({ id: item.id, accessToken, family, grade, mhrRates, batchSize, routeClasses: machineClasses });
     const routes: RouteResultDto[] = machineClasses.map((mc) => {
       const routeRate = primaryRateByClass.get(mc)!;
       const cutOff = stockCutOffOf(mc);
@@ -9994,7 +10058,7 @@ export class BomItemCostingService {
         { ...baseInput, ...stock.input(cutOff), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate) },
         mc,
       );
-      const cost = stock.apply(engineCost, cutOff);
+      const cost = withFinerOperations(stock.apply(engineCost, cutOff), finer?.(routeRate), mc);
       const routeCandidate = routeRate.selection?.balanced?.candidate;
       // The lathe's envelope, and the live tool the part's cross and off-axis holes, keyways and slots need: the check the cost summary makes.
       const capability = checkLatheCapability(

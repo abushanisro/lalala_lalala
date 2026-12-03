@@ -162,7 +162,7 @@ export interface MachiningNeedView {
   missing: string[];
   result: { primaryProcess: string; features: FeatureMachiningNeed[]; machiningRequired: boolean } | null;
   /** How the part's process treats tolerances, and its decision on every feature (backend process-profile.ts). */
-  profile: { process: string; capability: 'primary_process' | 'feature_operation' | 'not_validated'; operation: string; cost: 'priced' | 'reported' | 'none'; note: string };
+  profile: { process: string; capability: 'primary_process' | 'feature_operation' | 'not_validated'; operation: string; cost: 'priced' | 'none'; note: string };
   decisions: ToleranceDecision[];
 }
 

@@ -82,11 +82,10 @@ export function typedAgainstHeld(typed: string, held: HeldTolerance): 'held' | '
 
 /**
  * What a requirement finer than the process holds leads to, by how the part's process treats tolerances (backend process-profile.ts
- * `cost`): a finishing operation that is priced, a finer operation that is only named, or a listing for review. `rule` completes
+ * `cost`): a finishing operation that is priced, or a listing for review. `rule` completes
  * "Choose Manual to require a value: one finer than it holds ..."; `typed` follows "Finer than <process> holds: ".
  */
-export function finerEffect(cost: 'priced' | 'reported' | 'none'): { rule: string; typed: string } {
+export function finerEffect(cost: 'priced' | 'none'): { rule: string; typed: string } {
   if (cost === 'priced') return { rule: 'selects a finishing operation, and the cost follows.', typed: 'a finishing operation is selected for this feature.' };
-  if (cost === 'reported') return { rule: 'names the finer operation it needs. That operation is not added to the cost yet.', typed: 'the finer operation it needs is named; it is not added to the cost yet.' };
   return { rule: 'is listed for review. It adds no cost for this process yet.', typed: 'it is listed for review, and adds no cost yet.' };
 }
