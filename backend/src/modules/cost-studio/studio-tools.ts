@@ -20,10 +20,12 @@ import { QueryRawMaterialsDto } from '../raw-materials/dto/raw-materials.dto';
 import type { CostChangeResult, CostChangeService } from './cost-change.service';
 import type { DfmIssue, PartDfm } from './part-dfm';
 import type { PartDfmService } from './part-dfm.service';
+import { partTolerances, type PartTolerances, type ToleranceVerdict } from './part-tolerances';
 import type { DatabaseService } from '../../common/database/database.service';
 import type { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 import type { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import type { BOMItemsService } from '../bom-items/bom-items.service';
+import type { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
 import type { CostRow } from '../bom-items/costing/shared/cost-table';
 import type { CostTableService } from '../bom-items/services/cost-table.service';
 import type { ProcessesService } from '../processes/processes.service';
@@ -48,7 +50,8 @@ function machineCycle(row: CostRow): number | null {
  * a question for the person. show_view composes a view (studio-view.ts), a card in the conversation or what the panel beside the chat
  * shows: it changes nothing, every figure in it is the engines' or one a tool returned in the turn, and each entry of a list in it is
  * given the faces of exactly what it is about, so the person lights up one entry at a time. get_dfm_findings reads the part's
- * design-for-manufacturing findings from the engine of its process (part-dfm.service.ts).
+ * design-for-manufacturing findings from the engine of its process (part-dfm.service.ts), and get_tolerances what is required of
+ * its features and what its process makes of that (part-tolerances.ts).
  *
  * Money is written in the currency the part's scenario shows its cost in (the stored cost table's `display`), the way the panel beside
  * the chat writes it: the model quotes what the person sees and converts nothing.
@@ -161,6 +164,12 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
       "The part's design-for-manufacturing findings, from the engine of its own process (machining, forging, plastic molding or sand casting) judging its CAD analysis against the reference limits: each finding with an id (d1, d2, ...), its severity (critical, major or minor), what is wrong with the count and the worst measurement, the limit it crossed, what the reference advises, and how many places of the part it concerns; then how many checks are met and which could not be judged, with why. Use it when asked about DFM, manufacturability, design issues, risks, or what to take care of in the design. A finding's id goes in the `features` of a list entry in show_view: pressing that entry lights up that finding's places alone.",
     input_schema: object({}),
   },
+  {
+    name: 'get_tolerances',
+    description:
+      "What is required of the part's features and what follows from it: the features grouped by kind, each group with an id (t1, t2, ...), what is required of it and where that was read (the drawing, the CAD model, a value a person entered), the operation or process it is judged against, whether that holds it (held), adds operations to the cost (operation) or leaves it for review (review), and the tolerance engine's reason; then what a finer tolerance does to this part's cost, and how many features have nothing required. Use it when asked about tolerances, surface finish, GD&T, what a tolerance costs, or why. A group's id goes in the `features` of a list entry in show_view: pressing that entry lights up that group's features alone.",
+    input_schema: object({}),
+  },
   SHOW_VIEW_TOOL,
   {
     name: 'ask_person',
@@ -177,6 +186,8 @@ export interface StudioToolServices {
   processes: Pick<ProcessesService, 'getDomainVariables' | 'getReferenceLookup'>;
   /** The part's design-for-manufacturing findings, from the engine of its process. */
   dfm: Pick<PartDfmService, 'forPart'>;
+  /** What is required of the part's features, and what its process makes of it. */
+  tolerances: Pick<FeatureToleranceService, 'getMachiningNeed'>;
 }
 export interface StudioToolCaller { userId: string; organizationId: string; accessToken: string }
 
@@ -219,14 +230,21 @@ export const TOOL_TITLES: Record<string, string> = {
   get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', get_routes: "Reading the part's routes",
   get_quote_rates: 'Looking up the quote rates', set_display_currency: 'Changing the currency', search_vendors: 'Looking up Vendors',
   get_route_cost: 'Costing the route', search_reference_data: 'Looking up the reference data', read_reference_table: 'Reading a reference table',
-  get_dfm_findings: 'Checking the design for manufacturing', [SHOW_VIEW]: 'Composing the view',
+  get_dfm_findings: 'Checking the design for manufacturing', get_tolerances: 'Reading the tolerances', [SHOW_VIEW]: 'Composing the view',
 };
 
 /** A finding's severity as a card's entry shows it. */
 const SEVERITY_TONE: Record<DfmIssue['severity'], { tone: EntryTone; tag: string }> = {
   critical: { tone: 'critical', tag: 'Critical' }, major: { tone: 'warning', tag: 'Major' }, minor: { tone: 'info', tag: 'Minor' },
 };
-const DFM_ID = /^d\d{1,3}$/;
+/** What a tolerance group comes to, as a card's entry shows it. */
+const VERDICT_TONE: Record<ToleranceVerdict, { tone: EntryTone; tag: string }> = {
+  held: { tone: 'success', tag: 'Held' }, operation: { tone: 'warning', tag: 'Adds an operation' }, review: { tone: 'warning', tag: 'Review' },
+};
+/** An id of something the engines found of the part, which an entry may be linked to: a finding (d1) or a tolerance group (t1). */
+const LINKED_ID = /^[dt]\d{1,3}$/;
+/** What an entry is linked to: its places in the 3D model, and the tone and badge the engines give it. */
+interface Linked { places: number[][]; badge: { tone: EntryTone; tag: string } }
 
 /** Runs the tool calls of one turn for one part, as the person who is chatting. */
 export class StudioToolRunner {
@@ -237,6 +255,8 @@ export class StudioToolRunner {
   private changes = 0;
   /** The part's design-for-manufacturing findings, read once in the turn: a card's entries name them by the ids this reading gave. */
   private dfmRead: Promise<PartDfm> | null = null;
+  /** The part's tolerances, read once in the turn, for the same reason. */
+  private tolerancesRead: Promise<PartTolerances> | null = null;
 
   constructor(private readonly bomItemId: string, private readonly services: StudioToolServices, private readonly caller: StudioToolCaller, personSaid: string) {
     this.given = numbersIn(personSaid);
@@ -329,6 +349,7 @@ export class StudioToolRunner {
     }
     if (name === 'show_features') return this.show(input, title);
     if (name === 'get_dfm_findings') return this.dfmFindings(title);
+    if (name === 'get_tolerances') return this.tolerancesOfPart(title);
     if (name === 'get_routes') return this.routes(title);
     if (name === 'get_route_cost') return this.routeCost(input, title);
     if (name === 'search_reference_data') return this.referenceData(input, title);
@@ -542,39 +563,79 @@ export class StudioToolRunner {
 
   /**
    * The entries of a list as the page draws them: each with the faces of exactly what it names, so pressing it lights up that alone.
-   * A feature id gives all its occurrences (or the one asked for); a finding's id gives the places of that finding. Every id must be
-   * one the part has: nothing is shown on a guess. An entry that names nothing, or whose finding has no place in the 3D model, is
-   * drawn but cannot be pressed.
+   * A feature id gives all its occurrences (or the one asked for); a finding's or a tolerance group's id gives its own places. Every id
+   * must be one the part has: nothing is shown on a guess. An entry that names nothing, or whose finding has no place in the 3D model,
+   * is drawn but cannot be pressed.
    */
   private async entries(asked: readonly AskedEntry[]): Promise<{ entries: ListEntry[] } | { error: string }> {
     const named = asked.flatMap(entry => entry.features);
     const features = named.length > 0 ? await this.features() : [];
-    const dfm = named.some(id => DFM_ID.test(id)) ? await this.dfm() : null;
+    const linked = await this.linked(named);
     const entries: ListEntry[] = [];
     for (const entry of asked) {
-      const findings = entry.features.filter(id => DFM_ID.test(id)), own = entry.features.filter(id => !DFM_ID.test(id));
-      const issues = findings.map(id => dfm?.issues.find(issue => issue.id === id)), found = own.map(id => features.find(feature => feature.id === id));
-      const unknown = [...findings.filter((_, index) => !issues[index]), ...own.filter((_, index) => !found[index])];
+      const links = entry.features.filter(id => LINKED_ID.test(id)), own = entry.features.filter(id => !LINKED_ID.test(id));
+      const found = own.map(id => features.find(feature => feature.id === id));
+      const unknown = [...links.filter(id => !linked.has(id)), ...own.filter((_, index) => !found[index])];
       if (unknown.length > 0) {
-        return { error: `"${entry.title}": ${unknown.join(', ')} ${unknown.length === 1 ? 'is not an id' : 'are not ids'} of this part. A feature's id comes from get_part_features, a finding's from get_dfm_findings: read them in this turn and use their ids.` };
+        return { error: `"${entry.title}": ${unknown.join(', ')} ${unknown.length === 1 ? 'is not an id' : 'are not ids'} of this part. A feature's id comes from get_part_features, a finding's from get_dfm_findings, a tolerance group's from get_tolerances: read them in this turn and use their ids.` };
       }
-      const parts = found.filter((feature): feature is PartFeature => feature !== undefined), known = issues.filter((issue): issue is DfmIssue => issue !== undefined);
+      const parts = found.filter((feature): feature is PartFeature => feature !== undefined), known = links.flatMap(id => linked.get(id) ?? []);
       const one = parts.length === 1 && known.length === 0 ? parts[0] : undefined;
       if (entry.occurrence !== null && (!one || !Number.isInteger(entry.occurrence) || entry.occurrence < 1 || entry.occurrence > one.occurrences.length)) {
-        return { error: `"${entry.title}": ${one ? `"${one.label}" has ${one.occurrences.length}, so occurrence is a whole number from 1 to ${one.occurrences.length}` : 'occurrence needs exactly one feature id and no finding'}. Leave it out for all of them.` };
+        return { error: `"${entry.title}": ${one ? `"${one.label}" has ${one.occurrences.length}, so occurrence is a whole number from 1 to ${one.occurrences.length}` : 'occurrence needs exactly one feature id and no finding or tolerance group'}. Leave it out for all of them.` };
       }
       const single = one && entry.occurrence !== null ? one.occurrences[entry.occurrence - 1] : undefined;
-      const faces = single ? [single] : [...parts.flatMap(feature => feature.occurrences), ...known.flatMap(issue => issue.places)];
-      // What the person's next message is about: the features named, and those a finding's places are of.
-      const ids = [...new Set([...parts.map(feature => feature.id), ...(known.length > 0 ? entriesHolding(features, known.flatMap(issue => issue.places).flat()) : [])])].slice(0, MAX_SELECTED);
-      // An entry that is one finding is as grave as the engine graded it, whatever the chat wrote: its tone and badge are the finding's severity.
-      const severity = known.length === 1 && parts.length === 0 ? SEVERITY_TONE[known[0]?.severity ?? 'minor'] : null;
+      const faces = single ? [single] : [...parts.flatMap(feature => feature.occurrences), ...known.flatMap(link => link.places)];
+      // What the person's next message is about: the features named, and those a link's places are of.
+      const ids = [...new Set([...parts.map(feature => feature.id), ...(known.length > 0 ? entriesHolding(features, known.flatMap(link => link.places).flat()) : [])])].slice(0, MAX_SELECTED);
+      // An entry that is one finding or one tolerance group is what the engine made of it, whatever the chat wrote: its tone and badge are the engine's.
+      const badge = known.length === 1 && parts.length === 0 ? known[0]?.badge ?? null : null;
       entries.push({
-        title: entry.title, text: entry.text, value: entry.value, tone: severity?.tone ?? entry.tone ?? 'info', tag: severity?.tag ?? entry.tag,
+        title: entry.title, text: entry.text, value: entry.value, tone: badge?.tone ?? entry.tone ?? 'info', tag: badge?.tag ?? entry.tag,
         shown: faces.length > 0 ? { label: entry.title, faces, occurrence: null, ids, ...(single || known.length > 0 ? { partial: true as const } : {}) } : null,
       });
     }
     return { entries };
+  }
+
+  /** What the ids of findings and tolerance groups among these are linked to. Each engine is read once in the turn, and only when one of its ids is named. */
+  private async linked(ids: readonly string[]): Promise<Map<string, Linked>> {
+    const found = new Map<string, Linked>();
+    if (ids.some(id => id.startsWith('d') && LINKED_ID.test(id))) for (const issue of (await this.dfm()).issues) found.set(issue.id, { places: issue.places, badge: SEVERITY_TONE[issue.severity] });
+    if (ids.some(id => id.startsWith('t') && LINKED_ID.test(id))) for (const group of (await this.tolerances()).groups) found.set(group.id, { places: group.places, badge: VERDICT_TONE[group.verdict] });
+    return found;
+  }
+
+  /** The part's tolerances, read once in the turn. */
+  private tolerances(): Promise<PartTolerances> {
+    this.tolerancesRead ??= (async () => {
+      const [need, item] = await Promise.all([
+        this.services.tolerances.getMachiningNeed(this.bomItemId, this.caller.accessToken),
+        this.services.bomItems.findOne(this.bomItemId, this.caller.userId, this.caller.accessToken) as unknown as Promise<{ featureGraph?: unknown }>,
+      ]);
+      return partTolerances(need.profile, need.decisions, item.featureGraph);
+    })();
+    return this.tolerancesRead;
+  }
+
+  /** The tolerances as the model reads them: each group with its id, what is required and where it was read, and what the process makes of it. */
+  private async tolerancesOfPart(title: string): Promise<StudioToolOutcome> {
+    const read = await this.tolerances();
+    const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+    return {
+      title, detail: read.groups.length > 0 ? `${count(read.groups.reduce((n, group) => n + group.count, 0), 'feature', 'features')} with a requirement` : 'Nothing is required',
+      content: fitToBudget({
+        judgedAs: read.judgedAs, whatAFinerToleranceDoes: read.note,
+        groups: read.groups.map(group => ({
+          id: group.id, features: group.what, count: group.count, required: group.required, ...(group.madeBy ? { judgedAgainst: group.madeBy } : {}),
+          verdict: group.verdict, ...(group.operations.length > 0 ? { operations: group.operations } : {}), why: group.why, placesInThe3DModel: group.places.length,
+        })),
+        featuresWithNothingRequired: read.unrequired,
+        note: read.groups.length > 0
+          ? "To show them, make a list in show_view with one entry for each group and the group's id in the entry's `features`: the person then presses an entry to light up that group alone."
+          : "Nothing is required of any feature: the part's drawing and model state no tolerance the engine reads, and none was entered. Each feature comes out as the operation that makes it holds.",
+      }),
+    };
   }
 
   /** What of the part its 3D model can show, read from the part's stored analysis. */
