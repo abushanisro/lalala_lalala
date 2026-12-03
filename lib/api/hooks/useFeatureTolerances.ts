@@ -99,6 +99,8 @@ function useAfterToleranceChange(itemId: string) {
     // Required tolerances decide machining operations, so cost follows them.
     queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'cost-summary'] });
     queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'route-comparison'] });
+    // Each tolerance has an instrument that checks it: the inspection plan follows them too.
+    queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'inspection-plan'] });
   };
 }
 

@@ -15548,6 +15548,35 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/inspection-plan": {
+      "get": {
+        "operationId": "InspectionPlanController_plan_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "For every tolerance of the part's features, the measuring instrument that checks it, chosen from the instrument catalogue by the 10 to 1 rule, with the reason and the source",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/machine-override": {
       "post": {
         "operationId": "BOMItemsController_setMachineOverride_v1",
