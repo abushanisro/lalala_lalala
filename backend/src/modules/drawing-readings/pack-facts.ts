@@ -47,6 +47,9 @@ const LIMITS: ArchiveLimits = { maxEntries: 10_000, maxEntryBytes: MAX_CAD_FILE_
 
 interface Entry { path: string; bytes: Buffer }
 
+/** Why a drawing or picture was not shown to the model on a server that sends no files to the AI service (AI_SEND_FILES=false). */
+export const NOT_SHOWN = 'not shown: this server does not send drawings or pictures to the AI service';
+
 /** Reads everything attached to a question: unpacks zips, measures the STEP parts with the CAD engine, and picks the drawings out. */
 export class PackReader {
   constructor(
@@ -54,7 +57,8 @@ export class PackReader {
     private readonly convert: (file: Entry) => Promise<Converted> = convertWithEngine,
   ) {}
 
-  async read(files: readonly AttachedFile[]): Promise<PackFacts> {
+  /** `sendFiles` false: the drawings are found and named, but none is shown to the model (this server does not send files to the AI service). */
+  async read(files: readonly AttachedFile[], sendFiles = true): Promise<PackFacts> {
     const lines: string[] = [];
     const notRead: string[] = [];
     const miss = (line: string): void => { notRead.push(line); lines.push(`Not read: ${line}`); };
@@ -90,6 +94,10 @@ export class PackReader {
     }
 
     const shown: Anthropic.ContentBlockParam[] = [];
+    if (!sendFiles) {
+      for (const d of drawings) miss(`${d.path} (${NOT_SHOWN})`);
+      return { card: lines.join('\n'), drawings: shown, notRead };
+    }
     for (const d of drawings.slice(0, MAX_DRAWINGS_SHOWN)) {
       try { shown.push({ type: 'text', text: `Drawing: ${d.path}` }, drawingBlock(d.bytes)); }
       catch { miss(`${d.path} (not a drawing the model can take)`); }
@@ -129,11 +137,16 @@ export interface Shown { blocks: Anthropic.ContentBlockParam[]; card: string; no
  * Everything attached, read before any AI is spent: a lone drawing or picture is shown to the model as it is (and refused here when it
  * is not one it can take); zips and 3D models are unpacked and measured, and their drawings shown, with a card of what was found.
  */
-export async function shownToModel(files: readonly AttachedFile[], reader: Pick<PackReader, 'read'> = new PackReader()): Promise<Shown> {
+export async function shownToModel(files: readonly AttachedFile[], reader: Pick<PackReader, 'read'> = new PackReader(), sendFiles = true): Promise<Shown> {
   if (files.length === 0) return { blocks: [], card: '', notRead: [] };
   const lone = files.length === 1 && files[0] && !isPack(files[0].originalname) ? files[0] : null;
+  if (lone && !sendFiles) {
+    // The file stays on this server. The model is told one was attached and not shown, so it does not answer as if there were none.
+    const missed = `${lone.originalname} (${NOT_SHOWN})`;
+    return { blocks: [], card: `Attached: 1 file (a drawing or picture).\nNot read: ${missed}`, notRead: [missed] };
+  }
   if (lone) return { blocks: [drawingBlock(lone.buffer)], card: '', notRead: [] };
-  const pack = await reader.read(files);
+  const pack = await reader.read(files, sendFiles);
   return { blocks: pack.drawings, card: pack.card, notRead: pack.notRead };
 }
 

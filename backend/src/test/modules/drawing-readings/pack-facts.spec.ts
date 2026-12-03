@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 
-import { attachedFiles, MAX_DRAWINGS_SHOWN, MAX_PARASOLID_CONVERTED, PackReader } from '../../../modules/drawing-readings/pack-facts';
+import { attachedFiles, MAX_DRAWINGS_SHOWN, MAX_PARASOLID_CONVERTED, NOT_SHOWN, PackReader, shownToModel } from '../../../modules/drawing-readings/pack-facts';
 
 import type { AssemblyReport } from '../../../modules/cad-uploads/assembly-report';
 
@@ -85,6 +85,35 @@ describe('PackReader', () => {
     const facts = await reader.read([{ buffer: await pack(files), originalname: 'pack.zip' }]);
     expect(facts.drawings.filter(d => d.type === 'image')).toHaveLength(MAX_DRAWINGS_SHOWN);
     expect(facts.notRead[0]).toContain(`2 drawings past the first ${MAX_DRAWINGS_SHOWN} were not shown`);
+  });
+
+  // A server that sends no files to the AI service (AI_SEND_FILES=false): the customer's drawings stay on it.
+  it('where files are not sent, the drawings of a pack are named and none is shown; its STEP parts are still measured', async () => {
+    const measured: string[][] = [];
+    const reader = new PackReader((steps) => { measured.push(steps.map(s => s.path)); return Promise.resolve(report()); });
+    const zip = await pack({ 'flange.step': 'ISO-10303-21;', 'flange.png': PNG, 'cover.png': PNG });
+
+    const facts = await reader.read([{ buffer: zip, originalname: 'pack.zip' }], false);
+
+    expect(facts.drawings).toEqual([]);
+    expect(facts.notRead.filter(line => line.includes(NOT_SHOWN))).toHaveLength(2);
+    expect(facts.notRead.some(line => line.endsWith('flange.png (not shown: this server does not send drawings or pictures to the AI service)'))).toBe(true);
+    expect(measured).toHaveLength(1);
+    expect(facts.card).toMatch(/flange \(.*flange\.step\) qty 2/);
+    expect(facts.card).toContain('1 STEP or Parasolid, 2 drawing');
+  });
+
+  it('where files are not sent, a drawing attached alone is not shown, and the model is told one was attached', async () => {
+    const shown = await shownToModel([{ buffer: PNG, originalname: 'bracket.png' }], undefined, false);
+    expect(shown.blocks).toEqual([]);
+    expect(shown.card).toBe(`Attached: 1 file (a drawing or picture).\nNot read: bracket.png (${NOT_SHOWN})`);
+    expect(shown.notRead).toEqual([`bracket.png (${NOT_SHOWN})`]);
+  });
+
+  it('where files are sent, a drawing attached alone is shown as it is', async () => {
+    const shown = await shownToModel([{ buffer: PNG, originalname: 'bracket.png' }]);
+    expect(shown.blocks.map(b => b.type)).toEqual(['image']);
+    expect(shown.notRead).toEqual([]);
   });
 
   it('reports a zip it cannot open instead of failing the question', async () => {

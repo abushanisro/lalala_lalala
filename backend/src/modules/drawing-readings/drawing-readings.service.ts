@@ -1,9 +1,9 @@
-import { BadGatewayException, Injectable, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { BadGatewayException, ForbiddenException, Injectable, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 
 import {
   DRAWING_FILES, DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, readingFromAi, type DrawingReading,
 } from './drawing-reading';
-import { AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
+import { AI_FILES_NOT_SENT, AiBudgetService, type AiCaller } from '../../common/ai/ai-budget.service';
 
 import type Anthropic from '@anthropic-ai/sdk';
 
@@ -41,6 +41,10 @@ export class DrawingReadingsService {
   constructor(private readonly ai: AiBudgetService) {}
 
   async read(file: { buffer: Buffer; originalname: string }, caller: AiCaller, note?: string): Promise<DrawingReadingResult> {
+    // Reading a drawing is sending it. Where files stay on this server it is refused before anything is opened, with what to do instead.
+    if (!this.ai.filesMaySend()) {
+      throw new ForbiddenException({ code: 'AI_FILES_NOT_AUTHORIZED', message: `${AI_FILES_NOT_SENT} Enter the part's sizes and tolerances by hand, or upload its 3D model: a STEP file is measured here.` });
+    }
     const drawing = drawingBlock(file.buffer);
     const said = note?.trim().slice(0, 500);
 

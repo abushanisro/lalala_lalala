@@ -44,7 +44,7 @@ export class IntakeProcessOptionsService {
     const files = attachedFiles(rawFiles);
     if (files.length === 0) throw new BadRequestException({ code: 'no_file', message: 'Attach the files of the parts as "file": drawings, pictures, STEP or Parasolid files, or a zip of them.' });
     const note = words(rawNote, MAX_NOTE_CHARS), known = words(rawKnown, MAX_KNOWN_CHARS);
-    const shown = await shownToModel(files);                                                      // refused here, before any AI is spent
+    const shown = await shownToModel(files, undefined, this.ai.filesMaySend());                                                      // refused here, before any AI is spent
     const choices = await processChoices(this.processes, caller.accessToken);
 
     const session = await this.ai.open(caller, 'drawing_processes');

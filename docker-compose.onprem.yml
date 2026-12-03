@@ -73,6 +73,11 @@ services:
       SINGLE_ORGANIZATION_ID: ${SINGLE_ORGANIZATION_ID:?set SINGLE_ORGANIZATION_ID (printed by infra/onprem/people.sh create-organization) in the env file}
       # What this server may spend on AI in a month, in US dollars. Required here, so the spend always has a limit.
       AI_MONTHLY_BUDGET_USD: ${AI_MONTHLY_BUDGET_USD:?set AI_MONTHLY_BUDGET_USD (the monthly AI budget in US dollars, e.g. 20) in the env file}
+      # The customer's drawings and pictures stay on this server: none is sent to the AI service until the customer has authorized it
+      # in writing and the env file says true. The AI then works from text alone (part names, measurements, questions).
+      AI_SEND_FILES: ${AI_SEND_FILES:-false}
+      # The AI does not search the web from a customer's server unless the env file switches it on.
+      INTAKE_WEB_RESEARCH: ${INTAKE_WEB_RESEARCH:-off}
     secrets: [tls_ca]
 
   frontend:

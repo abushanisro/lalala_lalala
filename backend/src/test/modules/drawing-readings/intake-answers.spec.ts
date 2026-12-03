@@ -56,7 +56,7 @@ describe('IntakeAnswersService', () => {
     const create = jest.fn().mockResolvedValue({ stop_reason: reply.stop_reason ?? 'end_turn', content: reply.content ?? [{ type: 'thinking', thinking: '' }, { type: 'text', text: 'It is a machined bracket.' }] });
     const close = jest.fn();
     const open = jest.fn().mockResolvedValue({ create, close });
-    return { answers: new IntakeAnswersService({ open } as unknown as AiBudgetService, ...NO_DATA), open, create, close };
+    return { answers: new IntakeAnswersService({ open, filesMaySend: () => true } as unknown as AiBudgetService, ...NO_DATA), open, create, close };
   }
 
   it('sends the drawing before the question, and gives back the answer and the file it was about', async () => {
@@ -117,7 +117,7 @@ describe('IntakeAnswersService', () => {
     const close = jest.fn();
     const materials = { findAll: jest.fn().mockResolvedValue({ total: 1, items: [{ id: 'm1', material: 'Generic ABS', materialGroup: 'Plastic', cost: 2.31, currency: 'USD', description: null, userId: null }] }) };
     const rates = { findAll: jest.fn().mockRejectedValue(new Error('down')) };
-    const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close }) } as unknown as AiBudgetService,
+    const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close }), filesMaySend: () => true } as unknown as AiBudgetService,
       materials as unknown as RawMaterialsService, rates as unknown as MHRService, unused(), unused(), unused(), unused(), unused());
 
     const result = await answers.ask('What does ABS cost per kg, and an injection machine per hour in India?', [], caller);
@@ -139,7 +139,7 @@ describe('IntakeAnswersService', () => {
     const use = { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't', name: 'list_processes', input: {} }] };
     const create = jest.fn().mockImplementation((params: Sent) => Promise.resolve(params.tool_choice ? { stop_reason: 'end_turn', content: [{ type: 'text', text: 'That is what the lookups gave.' }] } : use));
     const processes = { findAll: jest.fn().mockResolvedValue({ count: 0, processes: [] }) };
-    const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close: jest.fn() }) } as unknown as AiBudgetService,
+    const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close: jest.fn() }), filesMaySend: () => true } as unknown as AiBudgetService,
       unused(), unused(), unused(), processes as unknown as ProcessesService, unused(), unused(), unused());
     const result = await answers.ask('Which processes are there?', [], caller);
     expect(result.answer).toBe('That is what the lookups gave.');
@@ -156,7 +156,7 @@ describe('IntakeAnswersService', () => {
       .mockResolvedValueOnce(use('s2', part([{ processGroup: 'Machining', why: 'Two toleranced bores and a low quantity.' }, { processGroup: 'Die Casting', why: 'Fits the alloy; the die does not pay back at this quantity.' }])))
       .mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'I recommend machining it.' }] });
     const close = jest.fn();
-    const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close }) } as unknown as AiBudgetService, ...NO_DATA);
+    const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close }), filesMaySend: () => true } as unknown as AiBudgetService, ...NO_DATA);
     const result = await answers.ask('How would you make this?', [{ buffer: PNG, originalname: 'bracket.png' }], caller);
     expect(result.answer).toBe('I recommend machining it.');
     expect(result.processes).toEqual({ sources: [], suggestions: [{
@@ -174,7 +174,7 @@ describe('IntakeAnswersService', () => {
     const create = jest.fn()
       .mockResolvedValueOnce({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 's1', name: 'suggest_processes', input: { parts: [] } }] })
       .mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'A bracket is usually machined or cast.' }] });
-    const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close: jest.fn() }) } as unknown as AiBudgetService, ...NO_DATA);
+    const answers = new IntakeAnswersService({ open: jest.fn().mockResolvedValue({ create, close: jest.fn() }), filesMaySend: () => true } as unknown as AiBudgetService, ...NO_DATA);
     const result = await answers.ask('How is a bracket usually made?', [], caller);
     expect(result.processes).toBeUndefined();
     const [params] = sent(create);

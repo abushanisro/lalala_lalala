@@ -12,7 +12,7 @@ import { INTAKE_SEARCH_MODEL, PlanSearches, SEARCH_SYSTEM, SEARCH_WEB, SEARCH_WE
 import { IntakeToolRunner } from './intake-tools';
 import { costedHere, processChoices } from './process-choices';
 import { SUGGEST_PROCESSES, SUGGEST_PROCESSES_TOOL, processReviewFrom, type ProcessChoices } from './process-options';
-import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
+import { AI_FILES_NOT_SENT, AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { BOMsService } from '../boms/boms.service';
 import { CalculatorsServiceV2 } from '../calculators/calculators.service';
@@ -44,7 +44,11 @@ const LOOKUP_TITLES: Record<string, string> = {
 };
 
 /** `choices`: what a review of processes may name: the groups a plan may name (costed here), and those the platform costs elsewhere. */
-export interface PreparedPlanTurn { state: PlanState; drawing: Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam | null; session: AiSession; choices?: ProcessChoices }
+export interface PreparedPlanTurn {
+  state: PlanState; drawing: Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam | null; session: AiSession; choices?: ProcessChoices;
+  /** Set when a file came with the plan and stays on this server (AI_SEND_FILES=false): the planner is told it was not shown, so it says so and plans from the words. */
+  notShown?: string;
+}
 
 /**
  * One turn of the planner (intake-plan.ts): a few model calls, each followed by the lookups it asked for, until it asks the person a
@@ -87,7 +91,9 @@ export class IntakePlansService {
       if (error instanceof IntakePlanError || error instanceof SyntaxError) throw new BadRequestException({ code: 'bad_plan_state', message: error instanceof IntakePlanError ? error.message : 'The state of the plan is not JSON.' });
       throw error;
     }
-    const drawing = file ? drawingBlock(file.buffer) : null;
+    // A drawing is shown to the planner only where this server sends files to the AI service; otherwise the plan is made from the words.
+    const withheld = Boolean(file) && !this.ai.filesMaySend();
+    const drawing = file && !withheld ? drawingBlock(file.buffer) : null;
     const session = await this.ai.open(caller, 'drawing_plan');
     // The catalogue is read once: the processes each listed group holds are a help to the planner's reasoning, never a condition of
     // a plan (when it cannot be read the groups are given by name alone). A review of processes may name every process the platform
@@ -95,7 +101,10 @@ export class IntakePlansService {
     const all = await processChoices(this.processes, caller.accessToken);
     state.processesOf = Object.fromEntries(state.processGroups.flatMap(group => { const held = all.processesOf?.[group]; return held ? [[group, held]] : []; }));
     const elsewhere = all.processGroups.filter(group => !state.processGroups.some(here => here.toLowerCase() === group.toLowerCase()));
-    return { state, drawing, session, choices: { processGroups: [...state.processGroups, ...elsewhere], costedHere: [...state.processGroups], processesOf: { ...all.processesOf, ...state.processesOf } } };
+    return {
+      state, drawing, session, choices: { processGroups: [...state.processGroups, ...elsewhere], costedHere: [...state.processGroups], processesOf: { ...all.processesOf, ...state.processesOf } },
+      ...(withheld ? { notShown: `A file was attached and not shown to you: ${AI_FILES_NOT_SENT} Plan from what is written, and say that the file was not read.` } : {}),
+    };
   }
 
   async stream(prepared: PreparedPlanTurn, emit: (event: PlanEvent) => void, signal: AbortSignal): Promise<void> {
@@ -112,7 +121,9 @@ export class IntakePlansService {
     );
     // The file goes with the person's first message, so the model plans from the picture itself and not only from what was read off it.
     const messages: Anthropic.MessageParam[] = state.messages.map((message, index) => (
-      index === 0 && drawing ? { role: 'user', content: [drawing, { type: 'text', text: message.content }] } : { role: message.role, content: message.content }
+      index === 0 && drawing ? { role: 'user', content: [drawing, { type: 'text', text: message.content }] }
+        : index === 0 && prepared.notShown ? { role: 'user', content: `${message.content}\n\n${prepared.notShown}` }
+          : { role: message.role, content: message.content }
     ));
     const usage: PlanUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, iterations: 0 };
     // Which materials each process group can make, read once in a turn and only when a plan is written.
