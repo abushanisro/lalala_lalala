@@ -47,7 +47,7 @@ import {
 import { stopPlanner } from '@/lib/intake/planner';
 import { passedBy } from '@/lib/intake/process-review';
 import { beginIntake, runIntake } from '@/lib/intake/run';
-import { isOnePartStep } from '@/lib/intake/step-file';
+import { isOnePartStep, stepMaterial } from '@/lib/intake/step-file';
 import { cutBack, holdsIn, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
 import { cn } from '@/lib/utils';
@@ -273,6 +273,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
     begin: (planned, onEvent) => beginIntake(planned, intakeApi, onEvent).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),
     onePartStep: isOnePartStep,
+    stepMaterial,
     create: async (made, byName, onEvent, stopped, first) => {
       if (made.location) madeInChoice.choose(made.location);
       try {

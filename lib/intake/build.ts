@@ -68,6 +68,8 @@ export interface BuildDeps {
    * when the file is one part; absent, no file is given to a drawing and each is imported as it is.
    */
   onePartStep?(file: File): Promise<boolean>;
+  /** The material a STEP file of one part states for it, as written in the file; null when it states none. */
+  stepMaterial?(file: File): Promise<string | null>;
   /** The pause between two askings after a CAD file's reading. Tests give one that does not wait. */
   pause?(ms: number): Promise<void>;
   /**
@@ -211,6 +213,20 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
     for (const part of alone.parts) say(`${part.file} has no drawing of its own: it is a part of its own, ${part.name}, analysed and costed from its 3D model.`);
     parts.push(...alone.parts);
     cadFiles = alone.cadFiles;
+    // The material a part's 3D model states is read too. Where the drawing states none it is the part's stated material; where both
+    // state one and they differ, both are said and the drawing's stands. Either is looked up in the database before anything is costed.
+    for (const [at, part] of parts.entries()) {
+      const model = deps.stepMaterial ? files.find(f => f.name === (part.model ?? part.file) && single.has(f.name)) : undefined;
+      const stated = model ? await deps.stepMaterial?.(model).catch(() => null) : null;
+      if (stops !== mine) return;
+      if (!stated) continue;
+      if (!part.materialRead) {
+        parts[at] = { ...part, materialRead: stated };
+        say(`The 3D model of ${part.name} states its material: ${stated}.`);
+      } else if (!sameMaterialText(part.materialRead, stated)) {
+        say(`The drawing of ${part.name} says "${part.materialRead}" and its 3D model says "${stated}". The drawing's is used: say so if the model's is the right one.`);
+      }
+    }
   }
   const naming = nameChat(deps.title, note.trim(), told.length > 0 ? told.join(" ") : files.map(f => f.name).join(", "));
   if (parts.length === 0 && cadFiles.length === 0) {
@@ -611,6 +627,13 @@ async function suggest(deps: BuildDeps, purpose: "process" | "volume" | "life", 
  * The grades the model thinks likely for a part whose drawing names none of them, to offer on the question. A suggestion is a help:
  * when there is none to be had (no grades, AI off, the budget used up) the question is asked without one.
  */
+/** Whether two texts state one material: the same words, or the same designation number ("AL 6061-T6" and "Aluminum 6061 T6"). */
+function sameMaterialText(a: string, b: string): boolean {
+  const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const numbers = (text: string): string[] => text.match(/\d{3,}/g) ?? [];
+  return plain(a) === plain(b) || numbers(a).some(n => numbers(b).includes(n));
+}
+
 async function suggestGrades(deps: BuildDeps, part: PlanPart, grades: string[], seen: string): Promise<IntakePick[]> {
   if (grades.length === 0) return [];
   const key = `suggest:${newId()}`, mine = stops;
