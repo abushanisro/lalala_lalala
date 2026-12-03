@@ -387,18 +387,27 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(current.filter((c) => c.name === 'Machining - Stock Prep Mill')).toHaveLength(1);
   });
 
-  it('a copied calculator keeps the version it was copied at: Bulk Milling stays the removal-rate model 1031 shipped (a fresh database builds it so)', () => {
+  it('a copied calculator keeps the version it was copied at: the Bulk Milling 1031 shipped stays the removal-rate model Rough Milling was then (a fresh database builds it so)', () => {
     // sameFieldsAs resolves at the copy's own migration, so a database built from the migrations in order and the spec agree: Rough Milling
     // moved to the workbook in 1140, Bulk Milling (the stock around the part, which no workbook sheet times) did not (user decision 2026-11-25).
-    const bulk = loadMachiningCalculatorSpec().calculators.find((c) => c.name === 'Machining - Bulk Milling')!;
-    expect(bulk.fields.map((f) => f.name)).toEqual(['Removed Volume', 'Material Removal Rate', 'Roughing Share', 'Finishing Rate Factor', 'Cycle Time']);
+    const all = loadMachiningCalculatorSpec({ includeSuperseded: true }).calculators;
+    const shipped1031 = all.find((c) => c.name === 'Machining - Bulk Milling' && c.migration === 1031)!;
+    expect(shipped1031.fields.map((f) => f.name)).toEqual(['Removed Volume', 'Material Removal Rate', 'Roughing Share', 'Finishing Rate Factor', 'Cycle Time']);
+    // They are the fields of the Rough Milling 1031 shipped (Roughing Share 0.8), not of the End Milling sheet Rough Milling is now.
+    expect(shipped1031.fields).toEqual(all.find((c) => c.name === 'Machining - Rough Milling' && c.migration === 1031)!.fields);
+    expect(shipped1031.fields.find((f) => f.name === 'Roughing Share')!.default).toBe(0.8);
     expect(readFileSync(join(ROOT, 'migrations/1031_machining_mill_operation_calculators.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1031, spec));
+    // Bulk Milling has had fields of its own since 1158, and 1206 is its current version: the engine sees only that one.
+    expect(loadMachiningCalculatorSpec().calculators.filter((c) => c.name === 'Machining - Bulk Milling').map((c) => c.migration)).toEqual([1206]);
   });
 
-  it('the named milling operations follow the workbook (1140); Bulk Milling keeps the Rough Milling fields 1031 shipped it with', () => {
+  it('the named milling operations follow the workbook (1140); Bulk Milling did not move with them: it is still the removed volume at a removal rate', () => {
     expect(readFileSync(join(ROOT, 'migrations/1140_machining_milling_named_ops_workbook.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1140, spec));
-    // Rough Milling is now the End Milling sheet; Bulk Milling (the stock around the part) is still the removed volume at the removal rate.
-    expect(calcs['Bulk Milling']?.fields.map((f) => f.field_name)).toEqual(['Removed Volume', 'Material Removal Rate', 'Roughing Share', 'Finishing Rate Factor', 'Cycle Time']);
+    // Rough Milling is now the End Milling sheet; Bulk Milling (the stock around the part) is still the removed volume at a removal rate:
+    // the fields 1031 shipped it with and, since 1206, the share of that rate a shop reaches on average.
+    expect(calcs['Bulk Milling']?.fields.map((f) => f.field_name)).toEqual([
+      'Removed Volume', 'Material Removal Rate', 'Roughing Share', 'Finishing Rate Factor', 'Average Rate Share', 'Average Removal Rate', 'Cycle Time',
+    ]);
     expect(calcs['Rough Milling']?.fields.map((f) => f.field_name)).toContain('Width Passes');
   });
 
@@ -605,13 +614,62 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(note('Contouring', 'Scallop Height')).toMatch(/^Closest published basis \(derived\)/);
     expect(note('Bulk Milling', 'Roughing Share')).toMatch(/^Closest published basis: Otsuka/);
     expect(note('Bulk Milling', 'Finishing Rate Factor')).toMatch(/^No published source found/);
-    // Bulk Milling keeps the removal model it shipped with in 1031, now as fields of its own.
-    expect(spec.calculators.find((c) => c.name === 'Machining - Bulk Milling')!.fields.map((f) => f.name)).toEqual([
-      'Removed Volume', 'Material Removal Rate', 'Roughing Share', 'Finishing Rate Factor', 'Cycle Time',
+    // In 1158 Bulk Milling keeps the removal model it shipped with in 1031, now as fields of its own. 1206 has since replaced that version
+    // (the average removal rate), so it is no longer among the current ones above: it is kept as it shipped, after the 1031 entry it replaced.
+    const bulk1158 = all.find((c) => c.name === 'Machining - Bulk Milling' && c.migration === 1158)!;
+    expect(bulk1158.supersededBy).toBe(1206);
+    expect(all[all.indexOf(bulk1158) - 1]).toMatchObject({ name: 'Machining - Bulk Milling', migration: 1031, supersededBy: 1158 });
+    expect(bulk1158.fields.map((f) => [f.name, f.default ?? null])).toEqual([
+      ['Removed Volume', null], ['Material Removal Rate', null], ['Roughing Share', 0.9], ['Finishing Rate Factor', 0.4], ['Cycle Time', null],
     ]);
     // Every default of a calculator 1158 ships states where it comes from.
     const unsourced = shipped.flatMap((c) => c.fields.filter((f) => f.default != null && !f.note?.trim()).map((f) => `${c.name}: ${f.name}`));
     expect(unsourced).toEqual([]);
+  });
+
+  it('Bulk Milling is timed at the rate a shop reaches on average, a fifth of the material\'s removal rate (1206); what 1031 and 1158 shipped is kept', () => {
+    const committed = readFileSync(join(ROOT, 'migrations/1206_machining_bulk_milling_average_rate.sql'), 'utf-8');
+    expect(committed).toBe(buildMachiningCalculatorMigrationSql(1206, spec));
+    // The migrations that shipped the earlier versions are the files they were.
+    for (const [n, file] of [[1031, '1031_machining_mill_operation_calculators.sql'], [1158, '1158_machining_sourced_defaults.sql']] as const) {
+      expect(readFileSync(join(ROOT, 'migrations', file), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(n, spec));
+    }
+    const versions = loadMachiningCalculatorSpec({ includeSuperseded: true }).calculators.filter((c) => c.name === 'Machining - Bulk Milling');
+    expect(versions.map((c) => [c.migration ?? 804, c.supersededBy ?? null])).toEqual([[1031, 1158], [1158, 1206], [1206, null]]);
+    // Until 1206 the volume was divided by the material's removal rate itself.
+    expect(versions[1]!.fields.at(-1)).toMatchObject({
+      name: 'Cycle Time',
+      formula: '({Removed Volume} * {Roughing Share} / {Material Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Material Removal Rate} * {Finishing Rate Factor})) * 60',
+    });
+    // The current version: two more fields, and the Cycle Time divides by the average rate.
+    const bulk = spec.calculators.find((c) => c.name === 'Machining - Bulk Milling')!;
+    expect(bulk.migration).toBe(1206);
+    expect(bulk.fields.map((f) => [f.name, f.unit, f.source ?? null, f.default ?? f.formula ?? null])).toEqual([
+      ['Removed Volume', 'mm^3', 'cad', null],
+      ['Material Removal Rate', 'mm^3/min', 'engine', null],
+      ['Roughing Share', null, 'default', 0.9],
+      ['Finishing Rate Factor', null, 'default', 0.4],
+      ['Average Rate Share', null, 'default', 0.2],
+      ['Average Removal Rate', 'mm^3/min', null, '{Material Removal Rate} * {Average Rate Share}'],
+      ['Cycle Time', 's', null, '({Removed Volume} * {Roughing Share} / {Average Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Average Removal Rate} * {Finishing Rate Factor})) * 60'],
+    ]);
+    // The share is the project owner's figure: its note says so, and that no published source states it. The two defaults 1158 sourced
+    // keep their notes.
+    const noteOf = (field: string) => bulk.fields.find((f) => f.name === field)!.note!;
+    expect(noteOf('Average Rate Share')).toMatch(/^The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate\./);
+    expect(noteOf('Average Rate Share')).toContain('No published source states this share');
+    expect(noteOf('Roughing Share')).toMatch(/^Closest published basis: Otsuka/);
+    expect(noteOf('Finishing Rate Factor')).toMatch(/^No published source found/);
+    // The migration's header states it too.
+    expect(committed).toContain('-- Machining - Bulk Milling, Average Rate Share = 0.2. The project owner\'s figure of 2026-12-03:');
+    // 60 000 mm^3 removed at 60 000 mm^3/min: the average rate is 60 000 x 0.2 = 12 000 mm^3/min; 0.9 x 60 000 / 12 000 = 4.5 min of
+    // roughing and 0.1 x 60 000 / (12 000 x 0.4) = 1.25 min at the finishing rate; 5.75 min = 345 s, five times the 69 s of the full rate.
+    const run = runMachiningCalculator(calcs, 'Bulk Milling', {
+      'Removed Volume': { value: 60000, source: 'test' }, 'Material Removal Rate': { value: 60000, source: 'test' },
+    });
+    expect(run.missing).toEqual([]);
+    expect(run.trace.find((step) => step.fieldName === 'Average Removal Rate')!.value).toBe(12000);
+    expect(run.sec).toBeCloseTo(345, 9);
   });
 
   it('a missing calculator is a named gap, not a number', () => {

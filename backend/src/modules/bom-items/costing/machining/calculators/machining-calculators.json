@@ -5665,6 +5665,7 @@
       "operation": "Bulk Milling",
       "machineClasses": "lathes+mills",
       "migration": 1158,
+      "supersededBy": 1206,
       "description": "Milling away the volume of a feature that has no operation of its own: the removed volume at the material removal rate, most of it roughed and the rest taken at the slower finishing rate (the removal model Rough Milling used before migration 1140).",
       "fields": [
         {
@@ -5695,6 +5696,56 @@
           "name": "Cycle Time",
           "unit": "s",
           "formula": "({Removed Volume} * {Roughing Share} / {Material Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Material Removal Rate} * {Finishing Rate Factor})) * 60"
+        }
+      ]
+    },
+    {
+      "name": "Machining - Bulk Milling",
+      "operation": "Bulk Milling",
+      "machineClasses": "lathes+mills",
+      "migration": 1206,
+      "description": "Milling away the volume of a feature that has no operation of its own: the removed volume at the rate a shop reaches over the whole operation (the material's removal rate, which is that of a cutter in full engagement, times the share of it reached on average), most of it roughed and the rest taken at the slower finishing rate.",
+      "fields": [
+        {
+          "name": "Removed Volume",
+          "unit": "mm^3",
+          "source": "cad"
+        },
+        {
+          "name": "Material Removal Rate",
+          "unit": "mm^3/min",
+          "source": "engine"
+        },
+        {
+          "name": "Roughing Share",
+          "unit": null,
+          "source": "default",
+          "default": 0.9,
+          "note": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+        },
+        {
+          "name": "Finishing Rate Factor",
+          "unit": null,
+          "source": "default",
+          "default": 0.4,
+          "note": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+        },
+        {
+          "name": "Average Rate Share",
+          "unit": null,
+          "source": "default",
+          "default": 0.2,
+          "note": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate. That rate is the rate of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+        },
+        {
+          "name": "Average Removal Rate",
+          "unit": "mm^3/min",
+          "formula": "{Material Removal Rate} * {Average Rate Share}"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "({Removed Volume} * {Roughing Share} / {Average Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Average Removal Rate} * {Finishing Rate Factor})) * 60"
         }
       ]
     },

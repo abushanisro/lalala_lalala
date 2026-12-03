@@ -8,12 +8,12 @@
     {
       "process": "3 Axis Mill",
       "setupCost": 0.14400000000000002,
-      "runCost": 4.6000000000000005,
-      "totalCost": 4.744000000000001,
-      "machineCostPerPart": 4.6000000000000005,
+      "runCost": 23,
+      "totalCost": 23.144,
+      "machineCostPerPart": 23,
       "laborCostPerPart": 0,
       "operators": null,
-      "cycleTimeMin": 5.75,
+      "cycleTimeMin": 28.75,
       "hourlyRate": 48,
       "rateSource": "mhr_database",
       "machineClass": "3_axis_mill",
@@ -108,6 +108,12 @@
                 "value": 0.4,
                 "unit": null,
                 "source": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+              },
+              {
+                "field": "Average Rate Share",
+                "value": 0.2,
+                "unit": null,
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate. That rate is the rate of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
               }
             ]
           },
@@ -137,6 +143,12 @@
                 "value": 0.4,
                 "unit": null,
                 "source": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+              },
+              {
+                "field": "Average Rate Share",
+                "value": 0.2,
+                "unit": null,
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate. That rate is the rate of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
               }
             ]
           },
@@ -144,12 +156,58 @@
           "groupField": "Finishing Rate Factor"
         },
         {
+          "fieldName": "Bulk Milling · Average Rate Share",
+          "displayLabel": "Bulk Milling · Average Rate Share",
+          "kind": "input",
+          "value": 0.2,
+          "unit": null,
+          "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate. That rate is the rate of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Bulk Milling",
+            "field": "Average Rate Share",
+            "defaults": [
+              {
+                "field": "Roughing Share",
+                "value": 0.9,
+                "unit": null,
+                "source": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+              },
+              {
+                "field": "Finishing Rate Factor",
+                "value": 0.4,
+                "unit": null,
+                "source": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+              },
+              {
+                "field": "Average Rate Share",
+                "value": 0.2,
+                "unit": null,
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate. That rate is the rate of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+              }
+            ]
+          },
+          "group": "Bulk Milling",
+          "groupField": "Average Rate Share"
+        },
+        {
+          "fieldName": "Bulk Milling · Average Removal Rate",
+          "displayLabel": "Bulk Milling · Average Removal Rate (mm^3/min)",
+          "kind": "calculated",
+          "value": 2400,
+          "unit": "mm^3/min",
+          "formula": "{Material Removal Rate} * {Average Rate Share}",
+          "stepType": "physics",
+          "group": "Bulk Milling",
+          "groupField": "Average Removal Rate"
+        },
+        {
           "fieldName": "Bulk Milling · Cycle Time",
           "displayLabel": "Bulk Milling · Cycle Time (s)",
           "kind": "calculated",
-          "value": 345,
+          "value": 1725,
           "unit": "s",
-          "formula": "({Removed Volume} * {Roughing Share} / {Material Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Material Removal Rate} * {Finishing Rate Factor})) * 60",
+          "formula": "({Removed Volume} * {Roughing Share} / {Average Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Average Removal Rate} * {Finishing Rate Factor})) * 60",
           "stepType": "physics",
           "group": "Bulk Milling",
           "groupField": "Cycle Time"
@@ -158,7 +216,7 @@
           "fieldName": "3 Axis Mill cycle time",
           "displayLabel": "3 Axis Mill cycle time",
           "kind": "calculated",
-          "value": 345,
+          "value": 1725,
           "unit": "s",
           "formula": "Facing + Bulk Milling + Boring",
           "stepType": "physics"
@@ -1182,14 +1240,14 @@
       "otherCostDetail": "tool wear Rs 0.35 per part"
     }
   ],
-  "totalProcessCost": 7.549323640661939,
-  "totalCost": 11.705123640661938,
+  "totalProcessCost": 25.949323640661937,
+  "totalCost": 30.105123640661937,
   "cycleTimes": {
-    "laserMin": 5.75,
+    "laserMin": 28.75,
     "pressBrakeMin": 0.18,
     "tappingMin": 0.27,
     "deburrMin": 2.35,
-    "totalMin": 10.39
+    "totalMin": 33.39
   },
   "batchSize": 250,
   "family": "milled",
@@ -1211,8 +1269,8 @@
       {
         "process": "3 Axis Mill",
         "machineClass": "3_axis_mill",
-        "energyKwh": 0.719,
-        "co2Kg": 0.515,
+        "energyKwh": 3.594,
+        "co2Kg": 2.573,
         "energySource": "lookup"
       },
       {
@@ -1244,35 +1302,35 @@
         "energySource": "lookup"
       }
     ],
-    "totalProcessEnergyKwh": 1.005,
-    "totalProcessCo2Kg": 0.72,
-    "totalCo2Kg": 8.276,
-    "co2PerKgPart": 2.508,
+    "totalProcessEnergyKwh": 3.88,
+    "totalProcessCo2Kg": 2.778,
+    "totalCo2Kg": 10.334,
+    "co2PerKgPart": 3.132,
     "co2Contributors": [
       {
         "label": "Material Production",
         "co2Kg": 7.556,
-        "pct": 91.3
+        "pct": 73.12
       },
       {
         "label": "3 Axis Mill",
-        "co2Kg": 0.515,
-        "pct": 6.22
+        "co2Kg": 2.573,
+        "pct": 24.9
       },
       {
         "label": "Drilling",
         "co2Kg": 0.179,
-        "pct": 2.16
+        "pct": 1.73
       },
       {
         "label": "Deburring",
         "co2Kg": 0.021,
-        "pct": 0.25
+        "pct": 0.2
       },
       {
         "label": "Tapping",
         "co2Kg": 0.005,
-        "pct": 0.06
+        "pct": 0.05
       },
       {
         "label": "Inspection",
@@ -1281,16 +1339,17 @@
       }
     ],
     "recyclabilityPct": 85,
-    "sustainabilityScore": 82,
+    "sustainabilityScore": 68,
     "scoreBreakdown": {
       "materialEfficiency": 26.2,
-      "carbonIntensity": 22.5,
+      "carbonIntensity": 20.6,
       "recyclability": 17,
-      "processEnergy": 16
+      "processEnergy": 4.5
     },
     "opportunities": [
       "Improve nesting layout — 13% scrap overhead currently",
-      "Material production is 91% of total CO₂ — consider recycled-content steel"
+      "Material production is 73% of total CO₂ — consider recycled-content steel",
+      "High process energy (3.88 kWh) — review process sequence for consolidation"
     ],
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   },
