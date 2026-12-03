@@ -26,6 +26,7 @@ export function fakeClient(handler: Handler, rpc: (fn: string, args: unknown) =>
         lt: (column: string, value: unknown) => { call.filters.push([column, value]); return q; },
         order: () => q,
         limit: () => q,
+        range: () => q,
         single: run,
         maybeSingle: run,
         then: (resolve: (r: Result) => unknown, reject: (e: unknown) => unknown) => run().then(resolve, reject),
