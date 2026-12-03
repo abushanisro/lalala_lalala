@@ -1,6 +1,7 @@
 import type { MachiningToolUse } from '../costing/machining/tooling/tool-wear';
 import type { WorkholdingSelection } from '../costing/machining/workholding/workholding-selection';
 import type { MachiningWorkholdingItem } from '../costing/machining/workholding/workholding-tooling';
+import type { NearNetBlankSummary } from '../costing/near-net/near-net-blank';
 import type { LhrRateSource } from '../costing/shared/core/cost-engine';
 import type { CostingInputs } from '../costing/shared/physics/costing-inputs';
 import type { CatalogOperation } from '../costing/sheet-metal/operation/catalog-operation-resolver';
@@ -726,6 +727,12 @@ export interface CostSummaryDto {
    * spread over the job's parts, as hydroformingTooling (costing/machining/workholding/workholding-tooling.ts).
    */
   machiningTooling?: MachiningWorkholdingItem[];
+  /**
+   * Machining from the part's own near-net blank (a forging or casting with its CAD model, costing/near-net): the blank's and the part's
+   * volume, the metal machined off, the part's faces by what the blank leaves there, and the stock on the faces that carry some.
+   * Absent when the part is machined from stock.
+   */
+  nearNetBlank?: NearNetBlankSummary;
 
   // Blank stock selected for this part — visible in the Cost Guide Panel.
   // CNC: the stock the stock model chose (costing/stock): bar, plate, tube or billet; a multi-spindle's its own bar.
