@@ -28,7 +28,7 @@ function runner(location = 'India') {
   };
   const quoteRates = { list: jest.fn(() => Promise.resolve(FACTORIES)) };
   const costAggregation = { computeBomItemCost: jest.fn(() => Promise.resolve(saved)) };
-  return { run: new CopilotToolRunner(ctx, costing as never, {} as never, costAggregation as never, new ResultCache(), quoteRates as never), quoteRates };
+  return { run: new CopilotToolRunner(ctx, costing as never, {} as never, costAggregation as never, new ResultCache(), quoteRates as never, {} as never), quoteRates };
 }
 const read = async (r: CopilotToolRunner, name: string, input: unknown = {}) => {
   const outcome = await r.run(name, input);
@@ -79,7 +79,8 @@ describe('the copilot and the ex-works quote', () => {
   });
 
   it('offers the rates as a read tool, keeps the only write tool last, and tells the model the final quote is the ex-works quote it never works out', () => {
-    expect(COPILOT_TOOLS.map((t) => t.name)).toEqual(['get_saved_quote', 'get_cost_summary', 'get_process_line_detail', 'get_route_comparison', 'get_part_features', 'run_what_if', 'get_quote_rates', 'update_preferences']);
+    expect(COPILOT_TOOLS.map((t) => t.name)).toEqual(['get_saved_quote', 'get_cost_summary', 'get_process_line_detail', 'get_route_comparison', 'get_part_features', 'run_what_if', 'get_quote_rates',
+      'get_blank_comparison', 'get_measured_times', 'get_inspection_plan', 'update_preferences']);
     expect(copilotTools(false).map((t) => t.name)).toContain('get_quote_rates');
     expect(COPILOT_SYSTEM_PROMPT).toContain('The final quote is the ex-works quote');
     expect(COPILOT_SYSTEM_PROMPT).toContain('Never apply a rate yourself');

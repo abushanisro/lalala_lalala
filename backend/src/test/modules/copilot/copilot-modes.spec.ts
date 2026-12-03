@@ -26,7 +26,7 @@ async function ask(mode?: CopilotMode, turn: ScriptedTurn = { stop_reason: 'end_
   const model = fakeAnthropic([turn]);
   const bomItems = { findOne: async () => ({ id: ITEM_ID, name: 'Bracket' }) as unknown as BOMItemResponseDto } as unknown as BOMItemsService;
   const memory = new CopilotMemoryService(db.database, new AuditService(db.database));
-  const service = new CopilotService(configOf({}), bomItems, bomItems as never, memory, {} as CostAggregationService, aiBudget(db.database, model.client), {} as never);
+  const service = new CopilotService(configOf({}), bomItems, bomItems as never, memory, {} as CostAggregationService, aiBudget(db.database, model.client), {} as never, {} as never, {} as never, {} as never);
   const dto = body(mode) as CopilotChatDto;
   const events: CopilotEvent[] = [];
   await service.stream(dto, await service.prepare(dto, caller), (e) => events.push(e), new AbortController().signal);

@@ -116,6 +116,8 @@ import { BoardExtractionClient } from './costing/pcb/board-graph/board-extractio
     // It reads what is required of a part's features, and what its process makes of it, from the service the part's own page asks.
     FeatureToleranceService,
     BlankModelService,
+    // The chats read a part's measured cycle times against their estimates from the service the part's own page asks.
+    TimeActualsService,
   ],
 })
 export class BOMItemsModule {}
