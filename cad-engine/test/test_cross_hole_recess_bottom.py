@@ -27,8 +27,27 @@ def _one_face_per_surface(shape):
     return unify.Shape()
 
 
+# The analysis meshes the model before it reads the features (shared/part_analysis.py), and a meshed face's box is the mesh's, a little
+# wider than the face. Every case runs on the solid as modelled and on the same solid meshed: what is recognised must not change.
+_MESHED = {"on": False}
+
+
+@pytest.fixture(params=[False, True], ids=["as modelled", "meshed"], autouse=True)
+def _as_modelled_and_meshed(request):
+    _MESHED["on"] = request.param
+    yield
+    _MESHED["on"] = False
+
+
+def _meshed(shape):
+    from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh
+
+    BRepMesh_IncrementalMesh(shape, 0.1, False, 0.5, True)
+    return shape
+
+
 def _recognise(shape):
-    return MachiningFeatureRecognizer().recognize(shape, "mill_turn")
+    return MachiningFeatureRecognizer().recognize(_meshed(shape) if _MESHED["on"] else shape, "mill_turn")
 
 
 def _cross_holes(tree, diameter):

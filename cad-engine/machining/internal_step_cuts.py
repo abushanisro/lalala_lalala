@@ -122,40 +122,6 @@ def detect_internal_step_cuts(
     def swept(c: Dict) -> float:
         return c.get("u_range", TWO_PI)
 
-    def partial(group: Sequence[Dict]) -> List[Dict]:
-        """Those of the cylinders that, with the others of their radius over the same stretch of the axis, do not go all the way round."""
-        totals: Dict[Tuple[float, float, float], float] = {}
-        for c in group:
-            key = (round(c["radius"], 2), round(c["axial_range"][0], 2), round(c["axial_range"][1], 2))
-            totals[key] = totals.get(key, 0.0) + swept(c)
-        return [c for c in group
-                if totals[(round(c["radius"], 2), round(c["axial_range"][0], 2), round(c["axial_range"][1], 2))] < TWO_PI - FULL_TURN_TOL_RAD]
-
-    on_line = [c for c in raw_cylinders if c.get("dist_from_axis", 1.0) <= ON_AXIS_MM and c.get("axial_range") and c.get("face_indices")]
-    facing_in = [c for c in on_line if c["kind"] in ("through_hole", "blind_hole")]
-    facing_out = [c for c in on_line if c["kind"] == "external_diameter"]
-
-    # The steps: the partial cylinders by the stretch of the axis they share.
-    steps: Dict[Tuple[float, float], Dict[str, List[Dict]]] = {}
-    for side, group in (("in", partial(facing_in)), ("out", partial(facing_out))):
-        for c in group:
-            steps.setdefault((round(c["axial_range"][0], 2), round(c["axial_range"][1], 2)), {"in": [], "out": []})[side].append(c)
-    if not steps:
-        return []
-
-    def bore_round(lo: float, hi: float, at_least: float) -> Optional[float]:
-        """The smallest bore, no smaller than a radius, that goes all the way round and covers a stretch of the axis or adjoins it."""
-        totals: Dict[Tuple[float, float, float], float] = {}
-        for c in facing_in:
-            a0, a1 = c["axial_range"]
-            covers = a0 <= lo + RADIUS_TOL_MM and a1 >= hi - RADIUS_TOL_MM
-            adjoins = abs(a1 - lo) <= RADIUS_TOL_MM or abs(a0 - hi) <= RADIUS_TOL_MM
-            if c["radius"] >= at_least - RADIUS_TOL_MM and (covers or adjoins):
-                key = (round(c["radius"], 2), round(a0, 2), round(a1, 2))
-                totals[key] = totals.get(key, 0.0) + swept(c)
-        whole = [radius for (radius, _a0, _a1), total in totals.items() if total >= TWO_PI - FULL_TURN_TOL_RAD]
-        return min(whole) if whole else None
-
     faces = _Faces(shape)
     e1, e2 = _across(axis)
     cylinder_of: Dict[int, Dict] = {i: c for c in raw_cylinders for i in c.get("face_indices", [])}
@@ -170,6 +136,63 @@ def detect_internal_step_cuts(
     def point_at(angle: float, radius: float, along: float) -> Vec:
         c, s = math.cos(angle), math.sin(angle)
         return tuple(origin[k] + along * axis[k] + radius * (c * e1[k] + s * e2[k]) for k in range(3))  # type: ignore[return-value]
+
+    extents: Dict[int, Tuple[float, float]] = {}
+
+    def extent(c: Dict) -> Tuple[float, float]:
+        """
+        How far a cylinder about the turning line reaches along it, from the face's own bounds on its surface. The stored axial_range
+        is not used: it is read from the face's box, and once the model is meshed (the analysis meshes it before the features are
+        read) that box is the mesh's, a few hundredths of a millimetre wider by a different amount on every face. The faces of one
+        step then no longer shared one range, and no step was found.
+        """
+        i = c["face_indices"][0]
+        if i not in extents:
+            from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
+
+            surface = BRepAdaptor_Surface(faces.face(i))
+            u = surface.FirstUParameter()
+            ends = [polar((p.X(), p.Y(), p.Z()))[2] for p in (surface.Value(u, surface.FirstVParameter()), surface.Value(u, surface.LastVParameter()))]
+            extents[i] = (min(ends), max(ends))
+        return extents[i]
+
+    def stretch(c: Dict) -> Tuple[float, float]:
+        """A cylinder's extent to the hundredth of a millimetre: what the cylinders of one step share."""
+        lo, hi = extent(c)
+        return round(lo, 2), round(hi, 2)
+
+    def partial(group: Sequence[Dict]) -> List[Dict]:
+        """Those of the cylinders that, with the others of their radius over the same stretch of the axis, do not go all the way round."""
+        totals: Dict[Tuple[float, float, float], float] = {}
+        for c in group:
+            key = (round(c["radius"], 2), *stretch(c))
+            totals[key] = totals.get(key, 0.0) + swept(c)
+        return [c for c in group if totals[(round(c["radius"], 2), *stretch(c))] < TWO_PI - FULL_TURN_TOL_RAD]
+
+    on_line = [c for c in raw_cylinders if c.get("dist_from_axis", 1.0) <= ON_AXIS_MM and c.get("face_indices")]
+    facing_in = [c for c in on_line if c["kind"] in ("through_hole", "blind_hole")]
+    facing_out = [c for c in on_line if c["kind"] == "external_diameter"]
+
+    # The steps: the partial cylinders by the stretch of the axis they share.
+    steps: Dict[Tuple[float, float], Dict[str, List[Dict]]] = {}
+    for side, group in (("in", partial(facing_in)), ("out", partial(facing_out))):
+        for c in group:
+            steps.setdefault(stretch(c), {"in": [], "out": []})[side].append(c)
+    if not steps:
+        return []
+
+    def bore_round(lo: float, hi: float, at_least: float) -> Optional[float]:
+        """The smallest bore, no smaller than a radius, that goes all the way round and covers a stretch of the axis or adjoins it."""
+        totals: Dict[Tuple[float, float, float], float] = {}
+        for c in facing_in:
+            a0, a1 = extent(c)
+            covers = a0 <= lo + RADIUS_TOL_MM and a1 >= hi - RADIUS_TOL_MM
+            adjoins = abs(a1 - lo) <= RADIUS_TOL_MM or abs(a0 - hi) <= RADIUS_TOL_MM
+            if c["radius"] >= at_least - RADIUS_TOL_MM and (covers or adjoins):
+                key = (round(c["radius"], 2), round(a0, 2), round(a1, 2))
+                totals[key] = totals.get(key, 0.0) + swept(c)
+        whole = [radius for (radius, _a0, _a1), total in totals.items() if total >= TWO_PI - FULL_TURN_TOL_RAD]
+        return min(whole) if whole else None
 
     arcs: Dict[int, Tuple[float, float]] = {}
 
