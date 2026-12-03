@@ -85,6 +85,7 @@ org:viewer      GET /api/v1/bom-items/:bomItemId/process-specifications  Process
 org:viewer      GET /api/v1/bom-items/:id  BOMItemsController.findOne
 org:viewer      GET /api/v1/bom-items/:id/analysis-status  BOMItemsController.getAnalysisStatus
 org:viewer      GET /api/v1/bom-items/:id/blank-model  BOMItemsController.getBlankModel
+org:viewer      GET /api/v1/bom-items/:id/blank-model/cost-comparison  BOMItemsController.getBlankCostComparison
 org:viewer      GET /api/v1/bom-items/:id/cad-analysis  BOMItemsController.getBOMItemCADAnalysis
 org:viewer      GET /api/v1/bom-items/:id/cad-analysis/history  BOMItemsController.getBOMItemAnalysisHistory
 org:viewer      GET /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.list

@@ -480,12 +480,32 @@ export class BOMItemsController {
     return this.blankModelService.get(id, user.id, token);
   }
 
+  @OrgRole('viewer')
+  @Get(':id/blank-model/cost-comparison')
+  @ApiOperation({ summary: 'The same part machined from its near-net blank and from stock, side by side: the piece each starts from, the metal bought and removed, machining time, setups and cost' })
+  async getBlankCostComparison(
+    @Param('id') id: string,
+    @Query('batchSize') batchSize: string,
+    @Query('location') location: string | undefined,
+    @Query('productionLifeYears') productionLifeYears: string,
+    @CurrentUser() user: User,
+    @AccessToken() token: string,
+  ) {
+    if (!location) throw new BadRequestException('location query param is required — send the digital factory location with each costing request');
+    return this.costing.blankCostComparison(
+      id, user.id, token,
+      batchSize ? parseInt(batchSize, 10) : undefined,
+      location,
+      productionLifeYears ? parseFloat(productionLifeYears) : undefined,
+    );
+  }
+
   @Throttle({ default: { limit: 20, ttl: 60_000 } }) // heavy: two models are read and cut against each other
   @Put(':id/blank-model')
   @ApiOperation({ summary: "Keep a STEP file as the blank this part is machined from and compare it with the part's own model (multipart field `file`)" })
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
-  async putBlankModel(@Param('id') id: string, @UploadedFile() file: Express.Multer.File, @CurrentUser() user: User, @AccessToken() token: string) {
+  async putBlankModel(@Param('id') id: string, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() user: User, @AccessToken() token: string) {
     if (!file) throw new BadRequestException('file is required');
     return this.blankModelService.attach(id, file, user.id, token);
   }
