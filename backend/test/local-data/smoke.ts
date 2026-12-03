@@ -195,6 +195,25 @@ async function main(): Promise<void> {
     must(at('India')?.machine_name === 'XRF-0000-0001P' && Number(at('India')?.mhr_usd_per_hour) === 0.9752 && Number(at('India')?.usd_lhr_total) === 1.0235, `India ${JSON.stringify(at('India'))}`);
     must(Number(at('USA')?.mhr_usd_per_hour) === 15.2794 && Number(at('USA')?.usd_lhr_total) === 43.21, `USA ${JSON.stringify(at('USA'))}`);
   });
+  await check('migration 1205 twinned the Machining machines India lacked: the 14 of its reference at its rates, a stock prep mill at its 3 axis mill\'s, a 4 axis mill at derived rates that say so', async () => {
+    const classes = 'jig_bore,shaver,threaded_wheel_gear_grinder,profile_gear_grinder,machining_inspection,special_inspection,stock_prep_lathe,stock_prep_mill,4_axis_mill';
+    const rows = await (await api(`/mhr_records?process_group=eq.Machining&location=eq.India&machine_class=in.(${classes})&select=machine_class,machine_name,country_code,direct_overhead_rate,indirect_overhead_rate,mhr_usd_per_hour,usd_labor_rate_per_hr,specs`, minter.forService())).json() as
+      { machine_class: string; machine_name: string; country_code: string; direct_overhead_rate: number | string; indirect_overhead_rate: number | string; mhr_usd_per_hour: number | string; usd_labor_rate_per_hr: number | string; specs: Record<string, unknown> | null }[];
+    const rates = (cls: string, name: string) => {
+      const r = rows.find((x) => x.machine_class === cls && x.machine_name === name);
+      return r ? [r.direct_overhead_rate, r.indirect_overhead_rate, r.mhr_usd_per_hour, r.usd_labor_rate_per_hr].map(Number).join(' ') : 'missing';
+    };
+    must(rows.length === 16 && rows.every((r) => r.country_code === 'IN'), `rows ${JSON.stringify(rows.map((r) => [r.machine_class, r.machine_name, r.country_code]))}`);
+    // The reference's own figures: direct, indirect, their sum as the machine hour rate, and the labour rate.
+    must(rates('jig_bore', 'Virtual CNC Jig Bore') === '19.51 1.09 20.6 1.65', `jig bore ${rates('jig_bore', 'Virtual CNC Jig Bore')}`);
+    must(rates('special_inspection', 'Default') === '0.86 0.88 1.74 2.75', `special inspection ${rates('special_inspection', 'Default')}`);
+    // India's 3 axis mill of the same name gives the overheads; the wage grade (3 - Metal) gives the labour.
+    must(rates('stock_prep_mill', 'Stand-in Mill') === '9.5 1.25 10.75 1.73', `stock prep mill ${rates('stock_prep_mill', 'Stand-in Mill')}`);
+    // Derived from the USA row (direct 40, indirect 20, price 100,000 USD, 10 kW): 0.26001 x 40 + 0.03291 x 100 + 0.08313 x 10 + 0.01134, and 0.34043 x 20 - 3.83898.
+    must(rates('4_axis_mill', 'Stand-in 4 Axis Mill') === '14.53 2.97 17.5 2.75', `4 axis mill ${rates('4_axis_mill', 'Stand-in 4 Axis Mill')}`);
+    const derived = rows.filter((r) => String(r.specs?.rate_basis ?? '').startsWith('Derived (migration 1205)'));
+    must(derived.length === 1 && derived[0].machine_class === '4_axis_mill', `derived ${JSON.stringify(derived.map((r) => r.machine_name))}`);
+  });
   await check('migration 1181 seeded the vacuum casting machine, oven and bench in USA and India at their built rates and staged the 12 estimates, and 1182 bound the four operations', async () => {
     const rows = await (await api('/mhr_records?machine_class=like.vacuum_casting_*&select=location,machine_class,mhr_usd_per_hour,usd_labor_rate_per_hr,operators,specs', minter.forService())).json() as
       { location: string; machine_class: string; mhr_usd_per_hour: number | string; usd_labor_rate_per_hr: number | string; operators: number | string; specs: Record<string, unknown> }[];
