@@ -35,6 +35,16 @@ describe('adaptRoutesToTree', () => {
     expect(tree[1]!.badges.fastest).toBe(true);
   });
 
+  it('carries a route\'s setups and the machines that take them; a route that counts none has none, and step rows never do', () => {
+    const [pair, plain] = adaptRoutesToTree([
+      route({ routeId: '3_axis_mill', setupCount: 5, setupsByMachine: [{ machineClass: '3_axis_mill', label: '3 Axis Mill', setups: 4 }, { machineClass: '5_axis_mill', label: '5 Axis Mill', setups: 1 }] }),
+      route(),
+    ]);
+    expect(pair).toMatchObject({ setupCount: 5, machines: [{ label: '3 Axis Mill', setups: 4 }, { label: '5 Axis Mill', setups: 1 }] });
+    expect(plain).toMatchObject({ setupCount: null, machines: [] });
+    expect(pair?.children[0]?.setupCount).toBeUndefined();
+  });
+
   it('builds real children from processLines, in order, with stable IDs derived from routeId + index (never array index alone across routes)', () => {
     const tree = adaptRoutesToTree([route()]);
     expect(tree[0]!.children).toHaveLength(2);

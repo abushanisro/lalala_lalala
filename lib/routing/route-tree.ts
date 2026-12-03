@@ -47,6 +47,10 @@ export interface RouteNode {
   compatibilityWarnings: string[];
   cost: number | null;
   cycleTimeMin: number | null;
+  // A route's setups (each a clamping of the part), and for a milled route its machines in the order they work with the setups each
+  // takes: two for a route made on two mills. Absent on a route whose engine counts none, and on every step row.
+  setupCount?: number | null;
+  machines?: readonly { label: string; setups: number }[];
   machineName: string | null;
   hourlyRate: number | null;
   machineClass: string | null;
@@ -155,6 +159,8 @@ export function adaptRoutesToTree(routes: RouteResultDto[]): RouteNode[] {
     cost: route.totalCost,
     // A route that was not priced has no cycle: absent, not a measured zero.
     cycleTimeMin: route.processLines.length > 0 ? route.cycleTimes.totalMin : null,
+    setupCount: route.setupCount ?? null,
+    machines: (route.setupsByMachine ?? []).map(({ label, setups }) => ({ label, setups })),
     machineName: route.processLines[0]?.machineName ?? null,
     hourlyRate: route.processLines[0]?.hourlyRate ?? null,
     machineClass: route.processLines[0]?.machineClass ?? null,

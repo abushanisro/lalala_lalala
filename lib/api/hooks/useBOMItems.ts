@@ -2065,7 +2065,10 @@ export interface RouteResultDto {
   warnings: string[];
   ratesSource: string;
   sustainability?: RouteResultSustainability;
+  /** The route's setups: each a clamping of the part on its machine. */
   setupCount?: number;
+  /** A milled route's machines in the order they work, each with the setups it takes; two entries for a route made on two mills. */
+  setupsByMachine?: { machineClass: string; label: string; setups: number }[];
   machineCapabilityWarnings?: string[];
   routeComplexityScore?: number;
   /** Real clamp-tonnage/shot-capacity sizing detail — set only on IM tonnage-tier routes. */
