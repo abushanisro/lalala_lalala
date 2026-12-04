@@ -263,16 +263,16 @@ describe('a milled part with no feature data: faced, bulk milled, drilled and bo
     expect(step(line, 'Boring · Initial Diameter')!.value).toBe(largest);
     expect(step(line, 'Boring · Final Diameter')!.value).toBe(largest + 20);
     expect(step(drilling, 'Drilling · Hole Diameter')!.value).toBe(largest);
-    // The face mill's and the boring insert's wear on the milling line, the drill's on the Drilling line; bulk milling names no cutter.
+    // The face mill's and the boring insert's wear on the milling line, the drill's on the Drilling line; bulk milling is the material's end mill, priced only where its diameter is given (this input gives none).
     expect(line.tools?.map((t) => [t.operation, t.toolType, t.notCosted == null])).toEqual([
-      ['Facing', 'Face Mill', true], ['Bulk Milling', null, false], ['Boring', 'Turning Insert', true],
+      ['Facing', 'Face Mill', true], ['Bulk Milling', 'Flat End Mill', false], ['Boring', 'Turning Insert', true],
     ]);
     expect(line.otherCostPerPart).toBeGreaterThan(0);
     expect(drilling.tools).toHaveLength(1);
     expect(drilling.tools?.[0]).toMatchObject({ toolType: 'Straight Drill', toolMaterial: 'High Speed Steel', diameterMm: largest, toolLifeMin: 45 });
     expect(drilling.otherCostPerPart).toBeGreaterThan(0);
     // a tool that is not costed is a row of the line's tools, not a warning on the quote
-    expect(line.tools?.[1]?.notCosted).toMatch(/^Not costed: bulk milling is timed by a material removal rate/);
+    expect(line.tools?.[1]?.notCosted).toMatch(/^Not costed: the material has no end mill on file \(tblMillingFinishing\)/);
     expect(line.physicsGap).toBeUndefined();
     expect(drilling.physicsGap).toBeUndefined();
   });

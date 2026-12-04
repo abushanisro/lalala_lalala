@@ -9464,14 +9464,15 @@ export class BomItemCostingService {
     wear: { accessToken: string; grade: string | null | undefined; family: string; location: string }, inrToUsd: number | null, usdToLocal: number | null,
   ): Promise<MachiningToolingInput | null> {
     const matClass = detectMaterialClass(wear.grade ?? null);
-    const [reference, calculators, record, classCutCode] = await Promise.all([
+    const [reference, calculators, record, classCutCode, endMill] = await Promise.all([
       this.machiningLookup.getToolWearReference(),
       this.calculatorCatalogService.loadMachiningToolWearCalculators(wear.accessToken),
       wear.grade ? this.materialResolutionService.resolveCutCode(wear.accessToken, wear.grade, wear.family) : null,
       this.machiningLookup.getMaterialCutCode(matClass),
+      this.machiningLookup.getMillingFinishing(matClass),
     ]);
     if (Object.keys(calculators).length === 0) return null;
-    return { reference, calculators, material: machiningMaterialKey(matClass, record, classCutCode), location: wear.location, inrToUsd, usdToLocal };
+    return { reference, calculators, material: machiningMaterialKey(matClass, record, classCutCode), location: wear.location, inrToUsd, usdToLocal, standardEndMillMm: endMill?.toolDiameterMm ?? null };
   }
 
   /**

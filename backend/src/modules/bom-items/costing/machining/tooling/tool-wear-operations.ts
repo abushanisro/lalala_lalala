@@ -22,6 +22,8 @@ export interface ToolWearOperation {
   cutType?: string;
   /** The timing calculator's field that is the tool's size; null for a tool priced for any size. */
   sizeField: string | null;
+  /** The tool is the material's own end mill (tblMillingFinishing), for a calculator that is timed by a rate and carries no cutter of its own (Bulk Milling). */
+  standardEndMill?: true;
   /**
    * The timing calculator's field that counts the inserts the cutter carries (a face mill's teeth). They cut together and wear together,
    * so one life of the cutter is one edge of each: the count multiplies a price that is one insert's (tblToolPrice). Absent for a tool
@@ -108,6 +110,8 @@ export const TOOL_WEAR_OPERATIONS: Readonly<Record<string, ToolWearOperation>> =
     cutMinutes: `{Faces} * {Face Length} / ${PER_TOOTH} * {Width Passes} * {Depth Passes}`, wearCalculator: wear('Face Mill'),
   },
   'Machining - Rough Milling': { ...END_MILL, sizeField: 'Cutter Diameter', cutMinutes: `{Cuts} * {Cut Length} / ${PER_TOOTH} * {Width Passes} * {Depth Passes}` },
+  // Bulk milling cuts at a removal rate: the cutter is the material's end mill, and it cuts for the whole of the operation's time.
+  'Machining - Bulk Milling': { ...END_MILL, sizeField: null, standardEndMill: true, cutMinutes: ALL_CUTTING },
   'Machining - Slot Milling': { ...END_MILL, sizeField: 'Cutter Diameter', cutMinutes: `{Slots} * {Slot Length} / ${PER_TOOTH} * {Depth Passes} * {Width Passes}` },
   'Machining - Plunge Milling': { ...END_MILL, sizeField: 'Cutter Diameter', cutMinutes: `{Slots} * {Plunges} * {Width Passes} * {Slot Depth} / ${PER_TOOTH}` },
   'Machining - Fine Finish Milling': { ...END_MILL, sizeField: 'Tool Diameter', cutMinutes: ALL_CUTTING },
@@ -147,7 +151,6 @@ export const NO_CUTTING_TOOL: readonly string[] = [
 /** Calculators whose tool wears but cannot be costed from the data on file, each with what is missing. */
 export const NO_TOOL_DATA: Readonly<Record<string, string>> = {
   'Machining - Knurling': 'no tool life is published for a knurling wheel (its price is on file, tblToolPrice)',
-  'Machining - Bulk Milling': 'bulk milling is timed by a material removal rate, which names no cutter to price',
   'Machining - Routering': 'no tool life is on file for a router bit, and the operation states no cutter size (its price is on file, tblToolPrice)',
   'Machining - Keyway Broaching': 'the keyway broach tables state no tool life and no cost',
   'Machining - Shaping': 'tblShaping states no tool life and no cost for the shaper cutter',

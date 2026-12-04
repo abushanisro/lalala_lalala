@@ -133,6 +133,20 @@ describe('tool wear of one operation', () => {
     expect(use.wearCostUsd).toBeCloseTo(must(use.minutesInCut) / 83 * 28.53, 10);
   });
 
+  it('bulk milling: timed by a removal rate it names no cutter, so its wear is priced for the material\'s own end mill, for the whole time it cuts', () => {
+    const run = timed('Bulk Milling', { 'Removed Volume': 26584, 'Material Removal Rate': 60000 });
+    const use = must(toolWearOf({ calculator: 'Machining - Bulk Milling', operation: 'Bulk Milling', run }, context('aluminum', { standardEndMillMm: 10 })));
+    expect(use.notCosted).toBeUndefined();
+    expect(use).toMatchObject({ toolType: 'Flat End Mill', diameterMm: 10, toolLifeMin: 83 });
+    expect(must(use.minutesInCut)).toBeCloseTo(must(run.sec) / 60, 10);
+    expect(use.wearCostUsd).toBeGreaterThan(0);
+    expect(use.notes?.join(' ')).toContain('names no cutter');
+    // a material whose table has no end mill row is named, not guessed
+    const none = must(toolWearOf({ calculator: 'Machining - Bulk Milling', operation: 'Bulk Milling', run }, context('aluminum', { standardEndMillMm: null })));
+    expect(none).toMatchObject({ wearCostUsd: 0 });
+    expect(none.notCosted).toContain('no end mill on file');
+  });
+
   it('facing: a face mill wears all its inserts together, so one life of the cutter is one edge of each insert', () => {
     const run = timed('Facing', FACING);
     const use = must(toolWearOf({ calculator: 'Machining - Facing', operation: 'Facing', run }, context('mild_steel', { machine: { id: 'mhr-2', name: 'Haas VF-2', wornToolChangeSec: 60, rateUsdPerHr: RATE_USD } })));
