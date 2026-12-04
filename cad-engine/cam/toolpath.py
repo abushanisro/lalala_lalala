@@ -115,6 +115,9 @@ def toolpath(prog: Program, m: MachineLimits, kind: str = "mill", max_points: in
         "thinned": thinned,
         "untimed_moves": untimed,
         "bounds": None if not runs else {"min": [round(v, 3) for v in lo], "max": [round(v, 3) for v in hi]},
+        # The spindle's direction in the drawn coordinates (the tool stands along it, its tip at the path): a generated mill program's
+        # setup Z in the model, else the program's own +Z.
+        "tool_axis": ([round(float(v), 6) for v in frame.axes[2]] if frame is not None and kind != "lathe" else [0.0, 0.0, 1.0]),
         # A lathe program placed on the model: its turning axis, so the viewer can sweep each point round it (the turned surfaces).
         "revolve": ({"origin": [round(float(v), 4) for v in frame.origin], "axis": [round(float(v), 6) for v in frame.axes[2]]}
                     if frame is not None and kind == "lathe" else None),

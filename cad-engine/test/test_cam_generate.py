@@ -170,6 +170,7 @@ def test_a_generated_programs_toolpath_is_drawn_in_the_models_coordinates(block)
     for p in out["programs"]:
         tp = toolpath(parse(p["gcode"], "mill"), MACHINE, "mill", 200_000, read_frame(p["gcode"]))
         assert tp["frame"] == "model"
+        np.testing.assert_allclose(tp["tool_axis"], read_frame(p["gcode"]).axes[2], atol=1e-6)     # the spindle stands along the setup's Z
         lo, hi = np.array(tp["bounds"]["min"]), np.array(tp["bounds"]["max"])
         # Within the 100 x 80 x 30 block, its stock, the cutters' reach outside it and the safe planes.
         assert (lo > [-50, -50, -40]).all() and (hi < [150, 130, 70]).all(), (p["name"], lo, hi)

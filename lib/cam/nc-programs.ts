@@ -106,6 +106,8 @@ export interface Toolpath {
   bounds: { min: [number, number, number]; max: [number, number, number] } | null;
   /** A lathe program placed on the model: the turning axis (a point on it and its direction), to sweep the path round it. */
   revolve?: { origin: [number, number, number]; axis: [number, number, number] } | null;
+  /** The spindle's direction in the drawn coordinates: a milling tool stands along it with its tip on the path. */
+  toolAxis?: [number, number, number];
 }
 
 /** A time as minutes and seconds ("12 min 05 s"), or seconds under a minute ("8.4 s"), or hours over two ("3 h 12 min"). */
@@ -234,4 +236,23 @@ export function sweptRings(tp: Pick<Toolpath, 'runs' | 'revolve'>, maxRings = 12
     }
   }
   return { positions, ends };
+}
+
+/** The tool an operation cuts with, as the 3D view draws it: its kind and its diameter (mm). */
+export interface ToolShape { cutter: 'face' | 'end' | 'drill' | 'turn' | 'bore'; diameterMm: number }
+
+/**
+ * The tool of an operation from its label: a generated program names it ("END MILL D20", "DRILL D8", "FACE MILL D50", "ROUGH OD",
+ * "FINISH BORE"); an uploaded program's comment usually does ("DRILL 6.8 MM", "D10 FLAT ENDMILL", "TAP M8"). A lathe's outside work is a
+ * turning tool, its bore a boring bar; a size the label does not give is 10 mm.
+ */
+export function toolShape(label: string, lathe: boolean): ToolShape {
+  const text = label.toUpperCase();
+  const size = /(?:\bD|Ø|DIA\.?\s*|\bM)\s*(\d+(?:\.\d+)?)/.exec(text) ?? /(\d+(?:\.\d+)?)\s*MM/.exec(text);
+  const d = size ? Number(size[1]) : 10;
+  const diameterMm = Number.isFinite(d) && d > 0 && d < 400 ? d : 10;
+  if (/DRILL|TAP|REAM/.test(text)) return { cutter: 'drill', diameterMm };
+  if (lathe) return { cutter: /BORE|\bID\b/.test(text) ? 'bore' : 'turn', diameterMm };
+  if (text.includes('FACE') && !text.includes('END')) return { cutter: 'face', diameterMm };
+  return { cutter: 'end', diameterMm };
 }
