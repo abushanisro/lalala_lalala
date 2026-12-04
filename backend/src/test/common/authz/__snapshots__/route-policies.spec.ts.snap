@@ -11,6 +11,7 @@ org:member      DELETE /api/v1/bom-items/:id/blank-model  BOMItemsController.rem
 org:member      DELETE /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.clear
 org:member      DELETE /api/v1/bom-items/:id/draw-direction  BomItemDrawDirectionController.clear
 org:admin       DELETE /api/v1/bom-items/:id/force  BOMItemsController.forceRemove
+org:member      DELETE /api/v1/bom-items/:id/nc-programs/:programId  NcProgramsController.remove
 org:member      DELETE /api/v1/bom-items/:id/pull-direction  BomItemPullDirectionController.clear
 org:member      DELETE /api/v1/bom-items/:id/sand-variable-overrides/:variable  SandVariableOverridesController.clear
 org:member      DELETE /api/v1/bom-items/:id/time-actuals/:actualId  TimeActualsController.remove
@@ -113,6 +114,7 @@ org:viewer      GET /api/v1/bom-items/:id/material-intelligence  BOMItemsControl
 org:viewer      GET /api/v1/bom-items/:id/material-strengths  BOMItemsController.getMaterialStrengths
 org:viewer      GET /api/v1/bom-items/:id/material-usage  BOMItemsController.getMaterialUsage
 org:viewer      GET /api/v1/bom-items/:id/model-preview  ModelPreviewsController.get
+org:viewer      GET /api/v1/bom-items/:id/nc-programs  NcProgramsController.list
 org:viewer      GET /api/v1/bom-items/:id/nre  BOMItemsController.getNre
 org:viewer      GET /api/v1/bom-items/:id/part-summary  BOMItemsController.getPartSummary
 org:viewer      GET /api/v1/bom-items/:id/plastic-dfm  BOMItemsController.getPlasticDfm
@@ -332,6 +334,7 @@ org:member      POST /api/v1/bom-items/:id/machine-override  BOMItemsController.
 org:member      POST /api/v1/bom-items/:id/machining-allowances  BOMItemsController.decideMachiningAllowance
 org:member      POST /api/v1/bom-items/:id/machining-calculator-inputs  BOMItemsController.resolveMachiningCalculatorInputs
 org:member      POST /api/v1/bom-items/:id/model-preview/retries  ModelPreviewsController.retry
+org:member      POST /api/v1/bom-items/:id/nc-programs  NcProgramsController.add
 org:member      POST /api/v1/bom-items/:id/pmi-records/review  BOMItemsController.reviewPmiRecord
 org:member      POST /api/v1/bom-items/:id/reanalyze  BOMItemsController.reanalyze
 org:member      POST /api/v1/bom-items/:id/route-applications  BOMItemsController.applyRoute

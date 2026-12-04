@@ -1,0 +1,159 @@
+import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+
+import { FileStorageService } from './file-storage.service';
+import { DatabaseService } from '../../../common/database/database.service';
+import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
+import { cadEngineHttp } from '../../../common/resilience/engine-http';
+import { BOMItemsService } from '../bom-items.service';
+import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineOf, type NcMachine } from '../costing/cam/nc-machine';
+
+/** A long 3D finishing program is tens of megabytes of text: reading and timing it takes the engine a minute at most. */
+const ENGINE_TIMEOUT_MS = 180_000;
+/** The engine's own limit (cad-engine main.py NC_PROGRAM_MAX_BYTES). */
+export const NC_PROGRAM_MAX_BYTES = 50 * 1024 * 1024;
+
+/** The machining lines whose machine an NC program runs on; not a bench, a deburr station or an inspection. */
+const NOT_A_CUTTING_MACHINE = /deburr|inspection|bench|xrf|composition|anodi|coat|plat|heat|wash|pack/i;
+
+/** What the app shows of one NC program: the file, the machine it was timed on, and the engine's answer. */
+export interface NcProgramView {
+  id: string;
+  fileName: string;
+  kind: 'mill' | 'lathe';
+  machine: Omit<NcMachine, 'limits'> & { limits: NcMachine['limits'] };
+  result: Record<string, unknown>;
+  totalSeconds: number;
+  createdAt: string;
+}
+
+interface NcProgramRow {
+  id: string; file_name: string; kind: 'mill' | 'lathe'; machine: NcMachine; result: Record<string, unknown>; total_s: number | string; created_at: string;
+}
+
+const COLUMNS = 'id, file_name, kind, machine, result, total_s, created_at';
+const view = (r: NcProgramRow): NcProgramView => ({
+  id: r.id, fileName: r.file_name, kind: r.kind, machine: r.machine, result: r.result, totalSeconds: Number(r.total_s), createdAt: r.created_at,
+});
+
+const setting = (value: string | undefined, fallback: string): string => (value === undefined || value === '' ? fallback : value);
+
+/**
+ * A part's NC programs, each timed on a machine (migration 1217): the CAM way of finding its cycle time, beside the costing calculators.
+ * The program is kept in the file store; the CAD engine reads and times it (POST /cam/nc-time) on the machine the part's applied route
+ * machines it on, or one the person names; the answer is kept with the part. This service decides nothing about cost.
+ */
+@Injectable()
+export class NcProgramService {
+  private readonly logger = new Logger(NcProgramService.name);
+  private readonly cadEngineUrl = setting(process.env.CAD_ENGINE_URL, DEFAULT_CAD_ENGINE_URL);
+  private readonly cadEngineApiKey = setting(process.env.CAD_ENGINE_API_KEY, '');
+
+  constructor(
+    private readonly bomItems: BOMItemsService,
+    private readonly files: FileStorageService,
+    private readonly database: DatabaseService,
+  ) {}
+
+  async list(id: string, userId: string, token: string): Promise<NcProgramView[]> {
+    await this.bomItems.findOne(id, userId, token); // a part of another organization is "not found"
+    const { data, error } = await this.database.getUserClient(token).from('bom_item_nc_programs').select(COLUMNS)
+      .eq('bom_item_id', id).order('created_at', { ascending: false });
+    if (error) throw new InternalServerErrorException(`The part's NC programs could not be read: ${error.message}`);
+    return (data as NcProgramRow[]).map(view);
+  }
+
+  /**
+   * Keeps `file` as one of the part's NC programs and times it. The machine is `machineId` (an HR Rates machine record) when given, else
+   * the cutting machine of the part's applied route that runs longest. A part with neither is refused: there is no machine to time on.
+   */
+  async add(input: { id: string; userId: string; organizationId: string; token: string }, file: Express.Multer.File, machineId?: string): Promise<NcProgramView> {
+    const { id, userId, organizationId, token } = input;
+    const item = await this.bomItems.findOne(id, userId, token);
+    const ext = `.${file.originalname.split('.').pop()?.toLowerCase() ?? ''}`;
+    if (!NC_PROGRAM_EXTENSIONS.includes(ext)) {
+      throw new BadRequestException(`Send the NC program as text: ${NC_PROGRAM_EXTENSIONS.join(', ')}`);
+    }
+    if (file.size > NC_PROGRAM_MAX_BYTES) throw new BadRequestException(`The NC program is larger than ${NC_PROGRAM_MAX_BYTES / (1024 * 1024)} MB`);
+
+    const record = await this.machineRecord(id, token, machineId);
+    const machine = ncMachineOf(record);
+    if (!machine) throw new UnprocessableEntityException(`${record.machine_name ?? 'The machine'} has no rapid traverse rate on its record (HR Rates): an NC program cannot be timed on it.`);
+    const kind = ncKindOf(machine.machineClass);
+    const result = await this.time(file, machine, kind);
+
+    const projectId = await this.bomItems.getProjectIdForBOM(item.bomId, token);
+    const stored = await this.files.uploadFile(
+      { fieldname: file.fieldname, originalname: file.originalname, encoding: '', mimetype: file.mimetype, size: file.size, buffer: file.buffer },
+      'nc', userId, projectId, id,
+    );
+    const row = {
+      bom_item_id: id, organization_id: organizationId, file_name: file.originalname, storage_path: stored.storagePath, kind, machine, result,
+      total_s: Number(result.total_s) || 0, created_by: userId,
+    };
+    const { data, error } = await this.writer().from('bom_item_nc_programs').insert(row).select(COLUMNS).single();
+    if (error) {
+      await this.files.deleteFile(stored.storagePath).catch(() => undefined);
+      throw new InternalServerErrorException(`The NC program could not be kept with the part: ${error.message}`);
+    }
+    return view(data);
+  }
+
+  async remove(input: { id: string; userId: string; token: string }, programId: string): Promise<void> {
+    await this.bomItems.findOne(input.id, input.userId, input.token);
+    const { data } = await this.database.getUserClient(input.token).from('bom_item_nc_programs').select('id, storage_path')
+      .eq('id', programId).eq('bom_item_id', input.id).maybeSingle();
+    if (!data) throw new NotFoundException('NC program not found');
+    const { error } = await this.writer().from('bom_item_nc_programs').delete().eq('id', programId).eq('bom_item_id', input.id);
+    if (error) throw new InternalServerErrorException(`The NC program could not be removed: ${error.message}`);
+    await this.files.deleteFile((data as { storage_path: string }).storage_path).catch((err: unknown) => {
+      this.logger.warn(`a removed NC program's file was not deleted from storage: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }
+
+  /** The machine record to time on: the one named, else the applied route's longest-running cutting machine. */
+  private async machineRecord(id: string, token: string, machineId?: string): Promise<{ machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null }> {
+    const db = this.database.getUserClient(token);
+    let mhrId = machineId ?? null;
+    if (!mhrId) {
+      const { data } = await db.from('process_cost_records').select('mhr_id, machine_name, cycle_time')
+        .eq('bom_item_id', id).eq('is_active', true).not('mhr_id', 'is', null).order('cycle_time', { ascending: false });
+      const line = ((data ?? []) as { mhr_id: string; machine_name: string | null }[]).find((l) => !NOT_A_CUTTING_MACHINE.test(l.machine_name ?? ''));
+      mhrId = line?.mhr_id ?? null;
+    }
+    if (!mhrId) throw new BadRequestException('Choose the machine to time the program on: this part has no applied route with a cutting machine.');
+    const { data, error } = await db.from('mhr_records').select('machine_name, machine_class, location, specs').eq('id', mhrId).maybeSingle();
+    if (error) throw new InternalServerErrorException(`The machine could not be read: ${error.message}`);
+    if (!data) throw new NotFoundException('Machine not found');
+    return data;
+  }
+
+  private async time(file: Express.Multer.File, machine: NcMachine, kind: 'mill' | 'lathe'): Promise<Record<string, unknown>> {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
+    const form = new FormData();
+    form.append('program', file.buffer, { filename: file.originalname, contentType: 'text/plain' });
+    form.append('machine', JSON.stringify(machine.limits));
+    form.append('kind', kind);
+    try {
+      const response = await cadEngineHttp.post<Record<string, unknown>>(`${this.cadEngineUrl}/cam/nc-time`, form, {
+        headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
+        timeout: ENGINE_TIMEOUT_MS,
+        maxContentLength: 50 * 1024 * 1024,
+      });
+      return response.data;
+    } catch (e: unknown) {
+      const failure = e as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
+      const status = failure.response?.status;
+      const detail = typeof failure.response?.data?.detail === 'string' ? failure.response.data.detail : (failure.message ?? 'no answer');
+      if (!status || status === 429 || status >= 500) {
+        this.logger.warn(`NC program not timed: ${detail}`);
+        throw new ServiceUnavailableException(`The CAD engine did not answer, so the NC program was not timed (${detail}).`);
+      }
+      throw new UnprocessableEntityException(`The NC program could not be timed: ${detail}`);
+    }
+  }
+
+  private writer() {
+    return this.database.getPrivilegedClient('nc programs: keep a part\'s NC program and its time after an RLS check of the BOM item');
+  }
+}
