@@ -1,0 +1,412 @@
+"""
+An NC program, read into the motion a machine makes. Fanuc-style G-code, the dialect Mastercam's standard posts write.
+
+What is read
+  units          G20 (inch, converted to mm) / G21 (mm)
+  positioning    G90 absolute / G91 incremental
+  plane          G17 XY, G18 ZX, G19 YZ (arcs)
+  motion         G0 rapid, G1 feed, G2/G3 arcs (I J K centre offsets, or R) with a helical axis
+  feed           F; G94 per minute / G95 per revolution on a mill; on a lathe G98 per minute / G99 per revolution, G96 constant
+                 surface speed (S in m/min, X a diameter), G97 rpm, G50 S the spindle limit
+  dwell          G4 P (ms when an integer, s with a decimal point) or X (s)
+  tool change    M6 (with the T before it), or on a lathe a T word alone
+  spindle        M3 M4 M5 and S
+  drilling       G81 G82 G83 G73 G84 G74 G85 G86 G89 (G76 G87 G88 timed as G85-like), G98 / G99 return level, R Q P, G80
+  comments       ( ... ) and ; ... : kept, to name the operations
+
+What is not read, and said so (the program's time is then incomplete, never guessed)
+  subprograms (M98, M99, G65), macro variables (#), lathe roughing and threading cycles (G70-G76 on a lathe, G92 threading)
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+INCH_MM = 25.4
+WORD = re.compile(r"([A-Z])\s*([-+]?(?:\d+\.?\d*|\.\d+))")
+
+
+@dataclass
+class Move:
+    """One move of the program. kind: rapid | feed | arc. Lengths in mm, feed in mm/min (None for a rapid)."""
+    kind: str
+    start: Tuple[float, float, float]
+    end: Tuple[float, float, float]
+    length: float
+    feed: Optional[float]
+    line: int
+    # Unit direction at the start and at the end (the same for a line), for cornering between moves.
+    dir_in: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    dir_out: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    radius: Optional[float] = None
+    op: int = 0
+
+
+@dataclass
+class Event:
+    """Something the machine does that is not a move: dwell (seconds), tool_change, spindle_start, spindle_stop, stop."""
+    kind: str
+    line: int
+    seconds: float = 0.0
+    op: int = 0
+
+
+@dataclass
+class Operation:
+    index: int
+    tool: Optional[str]
+    label: str
+    first_line: int
+    last_line: int = 0
+
+
+@dataclass
+class Program:
+    steps: List[object] = field(default_factory=list)          # Move and Event, in program order
+    operations: List[Operation] = field(default_factory=list)
+    units: str = "mm"
+    units_stated: bool = False
+    blocks: int = 0
+    warnings: Dict[str, Dict[str, object]] = field(default_factory=dict)
+    holes: int = 0
+
+    def warn(self, code: str, line: int, text: str) -> None:
+        w = self.warnings.setdefault(code, {"code": code, "count": 0, "first_line": line, "text": text})
+        w["count"] = int(w["count"]) + 1
+
+
+# Codes that change the motion and are not read: their presence makes the time incomplete.
+UNREAD_MOTION = {
+    "subprogram": "a subprogram call (M98 / G65): its motion is not in this file",
+    "macro": "a macro variable (#): the value is computed on the control",
+    "lathe_cycle": "a lathe roughing or threading cycle (G70-G76, G92): its passes are computed on the control",
+}
+
+
+def _unit(v: Tuple[float, float, float]) -> Tuple[float, float, float]:
+    n = math.sqrt(v[0] ** 2 + v[1] ** 2 + v[2] ** 2)
+    return (0.0, 0.0, 0.0) if n == 0 else (v[0] / n, v[1] / n, v[2] / n)
+
+
+class _State:
+    def __init__(self, lathe: bool):
+        self.lathe = lathe
+        self.scale = 1.0                 # to mm
+        self.absolute = True
+        self.plane = 18 if lathe else 17
+        self.motion: Optional[int] = None
+        self.pos = [0.0, 0.0, 0.0]       # x y z in mm; on a lathe x is a radius
+        self.feed: Optional[float] = None    # as programmed, in the program's units
+        self.per_rev = lathe             # Fanuc lathes start in G99 (per revolution)
+        self.css = False
+        self.speed = 0.0                 # S: rpm, or m/min under G96
+        self.max_rpm: Optional[float] = None
+        self.spindle_on = False
+        self.tool: Optional[str] = None
+        self.pending_tool: Optional[str] = None
+        self.retract_initial = True      # G98 (mill): back to the initial level
+        self.cycle_r: Optional[float] = None
+        self.cycle_z: Optional[float] = None
+        self.cycle_q: Optional[float] = None
+        self.cycle_p: float = 0.0
+
+
+def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping_reverse_s: float = 0.0) -> Program:
+    """
+    The program's motion. `kind` is mill or lathe (a lathe reads X as a diameter and G98/G99 as feed modes). `peck_clearance_mm` is
+    how far above the last depth a deep-drilling peck comes back down to at rapid (the control's own setting, Fanuc parameter 5115).
+    """
+    lathe = kind == "lathe"
+    s = _State(lathe)
+    prog = Program()
+    pending_comments: List[str] = []
+    op_index = -1
+
+    def start_operation(line: int) -> None:
+        nonlocal op_index, pending_comments
+        op_index += 1
+        label = " / ".join(c for c in pending_comments if c)[:200]
+        prog.operations.append(Operation(index=op_index, tool=s.tool, label=label, first_line=line))
+        pending_comments = []
+
+    def ensure_operation(line: int) -> None:
+        if op_index < 0:
+            start_operation(line)
+
+    def feed_mm_min(x_radius: float) -> Optional[float]:
+        if s.feed is None:
+            return None
+        f = s.feed * s.scale
+        if not s.per_rev:
+            return f
+        rpm = spindle_rpm(x_radius)
+        return None if rpm is None else f * rpm
+
+    def spindle_rpm(x_radius: float) -> Optional[float]:
+        if s.speed <= 0:
+            return None
+        if s.css:
+            d = max(2.0 * abs(x_radius), 1.0)
+            rpm = s.speed * 1000.0 / (math.pi * d)
+        else:
+            rpm = s.speed
+        return min(rpm, s.max_rpm) if s.max_rpm else rpm
+
+    def add_line(kind_: str, end: List[float], line: int, feed: Optional[float]) -> None:
+        start = tuple(s.pos)
+        delta = (end[0] - start[0], end[1] - start[1], end[2] - start[2])
+        length = math.sqrt(sum(d * d for d in delta))
+        if length > 1e-9:
+            ensure_operation(line)
+            d = _unit(delta)
+            prog.steps.append(Move(kind_, start, tuple(end), length, feed, line, d, d, None, op_index))
+        s.pos = list(end)
+
+    def add_arc(clockwise: bool, end: List[float], words: Dict[str, float], line: int, feed: Optional[float]) -> None:
+        # The two axes of the plane and the helical one.
+        a, b, h = {17: (0, 1, 2), 18: (2, 0, 1), 19: (1, 2, 0)}[s.plane]
+        start = s.pos
+        sa, sb, ea, eb = start[a], start[b], end[a], end[b]
+        if "R" in words:
+            r = words["R"] * s.scale
+            chord = math.hypot(ea - sa, eb - sb)
+            if chord < 1e-9 or abs(r) < chord / 2 - 1e-6:
+                prog.warn("arc_radius", line, "an arc whose R is shorter than half its chord: timed as a line")
+                add_line("feed", end, line, feed)
+                return
+            mid = ((sa + ea) / 2, (sb + eb) / 2)
+            dist = math.sqrt(max(r * r - (chord / 2) ** 2, 0.0))
+            # Perpendicular to the chord, to the side the direction and the sign of R pick.
+            nx, ny = -(eb - sb) / chord, (ea - sa) / chord
+            side = 1.0 if (not clockwise) == (r > 0) else -1.0
+            ca, cb = mid[0] + side * nx * dist, mid[1] + side * ny * dist
+            radius = abs(r)
+        else:
+            off = {0: "I", 1: "J", 2: "K"}
+            oa, ob = words.get(off[a], 0.0) * s.scale, words.get(off[b], 0.0) * s.scale
+            ca, cb = sa + oa, sb + ob
+            radius = math.hypot(sa - ca, sb - cb)
+        a0 = math.atan2(sb - cb, sa - ca)
+        a1 = math.atan2(eb - cb, ea - ca)
+        sweep = a1 - a0
+        if clockwise:
+            if sweep >= -1e-9:
+                sweep -= 2 * math.pi
+        else:
+            if sweep <= 1e-9:
+                sweep += 2 * math.pi
+        rise = end[h] - start[h]
+        length = math.hypot(abs(sweep) * radius, rise)
+        if length < 1e-9:
+            s.pos = list(end)
+            return
+        ensure_operation(line)
+
+        def tangent(angle: float) -> Tuple[float, float, float]:
+            t = [0.0, 0.0, 0.0]
+            sign = -1.0 if clockwise else 1.0
+            t[a] = -math.sin(angle) * sign * radius
+            t[b] = math.cos(angle) * sign * radius
+            t[h] = rise / abs(sweep) if abs(sweep) > 1e-12 else 0.0
+            return _unit((t[0], t[1], t[2]))
+
+        prog.steps.append(Move("arc", tuple(start), tuple(end), length, feed, line, tangent(a0), tangent(a0 + sweep), radius, op_index))
+        s.pos = list(end)
+
+    def drill_cycle(code: int, x: float, y: float, words: Dict[str, float], line: int, feed: Optional[float]) -> None:
+        """One hole of a canned cycle at (x, y): rapid over it, rapid to R, the cycle's own moves, back to R or the initial level."""
+        if s.cycle_z is None:
+            prog.warn("cycle_no_depth", line, "a drilling cycle with no depth (Z): not timed")
+            return
+        initial = s.pos[2]
+        r = s.cycle_r if s.cycle_r is not None else initial
+        z = s.cycle_z
+        prog.holes += 1
+        add_line("rapid", [x, y, initial], line, None)
+        add_line("rapid", [x, y, r], line, None)
+        if code in (83, 73) and s.cycle_q and s.cycle_q > 0:
+            depth = r
+            q = s.cycle_q
+            while depth - q > z + 1e-9:
+                target = depth - q
+                start_from = depth + peck_clearance_mm if depth < r else r
+                if depth < r:
+                    add_line("rapid", [x, y, start_from], line, None)
+                add_line("feed", [x, y, target], line, feed)
+                back = r if code == 83 else target + peck_clearance_mm
+                add_line("rapid", [x, y, back], line, None)
+                depth = target
+            if depth < r:
+                add_line("rapid", [x, y, depth + peck_clearance_mm], line, None)
+            add_line("feed", [x, y, z], line, feed)
+        else:
+            add_line("feed", [x, y, z], line, feed)
+        if code in (82, 89) and s.cycle_p > 0:
+            prog.steps.append(Event("dwell", line, s.cycle_p, op_index))
+        if code in (84, 74):
+            if tapping_reverse_s > 0:
+                prog.steps.append(Event("dwell", line, tapping_reverse_s, op_index))
+            add_line("feed", [x, y, r], line, feed)
+        elif code in (85, 89, 76, 87, 88):
+            add_line("feed", [x, y, r], line, feed)
+        else:
+            add_line("rapid", [x, y, r], line, None)
+        if s.retract_initial:
+            add_line("rapid", [x, y, initial], line, None)
+        if code in (76, 87, 88):
+            prog.warn("cycle_approx", line, f"G{code} is timed as a feed in and out: its shift and orientation moves are not read")
+
+    lines = text.splitlines()
+    for n, raw in enumerate(lines, start=1):
+        line = raw.strip()
+        if not line or line == "%":
+            continue
+        comments = re.findall(r"\(([^)]*)\)", line)
+        line = re.sub(r"\([^)]*\)", " ", line)
+        if ";" in line:
+            comments.append(line.split(";", 1)[1])
+            line = line.split(";", 1)[0]
+        pending_comments.extend(c.strip() for c in comments if c.strip())
+        code = line.upper().strip()
+        if code.startswith("/"):
+            code = code[1:]
+        if not code:
+            continue
+        if "#" in code:
+            prog.warn("macro", n, UNREAD_MOTION["macro"])
+            continue
+        prog.blocks += 1
+        words_list = [(k, float(v)) for k, v in WORD.findall(code)]
+        gs = [int(v) if float(v).is_integer() else v for k, v in words_list if k == "G"]
+        ms = [int(v) for k, v in words_list if k == "M"]
+        words: Dict[str, float] = {}
+        for k, v in words_list:
+            if k not in ("G", "M"):
+                words[k] = v
+
+        for g in gs:
+            if g == 20:
+                s.scale, prog.units, prog.units_stated = INCH_MM, "inch", True
+            elif g == 21:
+                s.scale, prog.units, prog.units_stated = 1.0, "mm", True
+            elif g == 90:
+                s.absolute = True
+            elif g == 91:
+                s.absolute = False
+            elif g in (17, 18, 19):
+                s.plane = g
+            elif g in (0, 1, 2, 3):
+                s.motion = g
+            elif g == 80:
+                s.motion = None
+            elif g == 94 and not lathe:
+                s.per_rev = False
+            elif g == 95 and not lathe:
+                s.per_rev = True
+            elif lathe and g == 98:
+                s.per_rev = False
+            elif lathe and g == 99:
+                s.per_rev = True
+            elif not lathe and g == 98:
+                s.retract_initial = True
+            elif not lathe and g == 99:
+                s.retract_initial = False
+            elif g == 96:
+                s.css = True
+            elif g == 97:
+                s.css = False
+            elif g == 50 and lathe and "S" in words:
+                s.max_rpm = words["S"]
+            elif g == 4:
+                p = words.get("P")
+                secs = (p / 1000.0 if float(p).is_integer() else p) if p is not None else words.get("X", words.get("U", 0.0))
+                ensure_operation(n)
+                prog.steps.append(Event("dwell", n, float(secs or 0.0), op_index))
+            elif g == 65:
+                prog.warn("subprogram", n, UNREAD_MOTION["subprogram"])
+            elif lathe and g in (70, 71, 72, 73, 74, 75, 76, 92):
+                prog.warn("lathe_cycle", n, UNREAD_MOTION["lathe_cycle"])
+            elif not lathe and g in (73, 74, 76, 81, 82, 83, 84, 85, 86, 87, 88, 89):
+                s.motion = g
+
+        if "F" in words:
+            s.feed = words["F"]
+        if "S" in words and not (lathe and 50 in gs):
+            s.speed = words["S"]
+        if "T" in words:
+            t = str(int(words["T"]))
+            if lathe:
+                # A lathe indexes its turret on the T word itself (T0101): a new tool is a new operation.
+                if t[: max(len(t) - 2, 1)] != (s.tool or "")[: max(len(s.tool or "") - 2, 1)]:
+                    s.tool = t
+                    start_operation(n)
+                    prog.steps.append(Event("tool_change", n, 0.0, op_index))
+            else:
+                s.pending_tool = t
+        for m in ms:
+            if m == 6:
+                s.tool = s.pending_tool or s.tool
+                start_operation(n)
+                prog.steps.append(Event("tool_change", n, 0.0, op_index))
+            elif m in (3, 4):
+                if not s.spindle_on:
+                    ensure_operation(n)
+                    prog.steps.append(Event("spindle_start", n, 0.0, op_index))
+                s.spindle_on = True
+            elif m == 5:
+                s.spindle_on = False
+            elif m == 98:
+                prog.warn("subprogram", n, UNREAD_MOTION["subprogram"])
+            elif m in (0, 1):
+                ensure_operation(n)
+                prog.steps.append(Event("stop", n, 0.0, op_index))
+
+        has_axis = any(k in words for k in ("X", "Y", "Z", "U", "W"))
+        if not has_axis or 4 in gs:
+            continue
+        target = list(s.pos)
+        for axis, key, inc_key in ((0, "X", "U"), (1, "Y", "V"), (2, "Z", "W")):
+            if lathe and axis == 0:
+                if "X" in words:
+                    target[0] = words["X"] * s.scale / 2.0 if s.absolute else s.pos[0] + words["X"] * s.scale / 2.0
+                elif "U" in words:
+                    target[0] = s.pos[0] + words["U"] * s.scale / 2.0
+                continue
+            if lathe and axis == 2 and "W" in words:
+                target[2] = s.pos[2] + words["W"] * s.scale
+                continue
+            if key in words:
+                v = words[key] * s.scale
+                target[axis] = v if s.absolute else s.pos[axis] + v
+        motion = s.motion
+        if motion is None:
+            s.pos = target
+            continue
+        if motion == 0:
+            add_line("rapid", target, n, None)
+        elif motion == 1:
+            add_line("feed", target, n, feed_mm_min(target[0]))
+        elif motion in (2, 3):
+            add_arc(motion == 2, target, words, n, feed_mm_min(target[0]))
+        else:
+            # A drilling cycle: its R, Q and P are modal, as its depth is.
+            if "R" in words:
+                s.cycle_r = words["R"] * s.scale if s.absolute else s.pos[2] + words["R"] * s.scale
+            if "Q" in words:
+                s.cycle_q = words["Q"] * s.scale
+            if "P" in words:
+                p = words["P"]
+                s.cycle_p = p / 1000.0 if float(p).is_integer() else p
+            if "Z" in words:
+                s.cycle_z = target[2]
+            if not s.absolute:
+                prog.warn("cycle_incremental", n, "a drilling cycle in incremental mode (G91): timed as if its values were absolute")
+            ensure_operation(n)
+            drill_cycle(int(motion), target[0], target[1], words, n, feed_mm_min(target[0]))
+
+    for i, op in enumerate(prog.operations):
+        nxt = prog.operations[i + 1].first_line - 1 if i + 1 < len(prog.operations) else len(lines)
+        op.last_line = nxt
+    return prog

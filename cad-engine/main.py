@@ -940,6 +940,62 @@ def analyze_near_net(
         cleanup_files(*paths)
 
 
+class NcMachine(BaseModel):
+    """A machine's dynamics for timing an NC program (cam/motion.py MachineLimits). Speeds mm/min, acceleration mm/s^2, jerk mm/s^3."""
+    rapid_mm_min: float
+    max_feed_mm_min: float
+    accel_mm_s2: float
+    jerk_mm_s3: Optional[float] = None
+    junction_deviation_mm: float
+    tool_change_s: float
+    block_rate_per_s: Optional[float] = None
+    spindle_start_s: float = 0.0
+
+
+# The largest NC program read in one request: a long 3D finishing program runs to tens of megabytes of text.
+NC_PROGRAM_MAX_BYTES = 50 * 1024 * 1024
+
+
+@app.post("/cam/nc-time")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_nc_time(
+    request: Request,
+    program: UploadFile = File(...),
+    machine: str = Form(...),
+    kind: str = Form("mill"),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    An NC program's machining time on one machine (cam/nc_time.py): in total, by operation and by tool, with the CAM system's own
+    estimate (length over programmed feed) beside it, what was assumed and what could not be read. `machine` is the machine's dynamics
+    as JSON (NcMachine); `kind` is mill or lathe. A program with a part the model does not read is timed as far as it goes and says so
+    (`complete` false), never guessed.
+    """
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.nc_time import nc_program_time  # type: ignore
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    try:
+        limits = MachineLimits(**NcMachine.model_validate_json(machine).model_dump())
+    except Exception:
+        raise HTTPException(status_code=422, detail="machine: the machine's dynamics as JSON (rapid_mm_min, max_feed_mm_min, accel_mm_s2, junction_deviation_mm, tool_change_s)")
+    if min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0 or limits.junction_deviation_mm < 0 or limits.tool_change_s < 0:
+        raise HTTPException(status_code=422, detail="machine: speeds and acceleration must be positive")
+    content = await program.read(NC_PROGRAM_MAX_BYTES + 1)
+    if len(content) > NC_PROGRAM_MAX_BYTES:
+        raise HTTPException(status_code=413, detail=f"the NC program is larger than {NC_PROGRAM_MAX_BYTES // (1024 * 1024)} MB")
+    if b"\x00" in content[:65536]:
+        raise HTTPException(status_code=422, detail="the file is not a text NC program")
+    text = content.decode("utf-8", errors="replace")
+    try:
+        return await run_in_threadpool(nc_program_time, text, limits, kind, peck_clearance_mm, tapping_reverse_s)
+    except Exception:
+        raise _internal_error("Timing the NC program")
+
+
 @app.post("/analyze/assembly")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 def analyze_assembly(
