@@ -78,3 +78,17 @@ describe('the generated setups together', () => {
     expect(generatedTotal([{ ...base, result: result(999) }])).toBeNull();
   });
 });
+
+describe('a lathe program swept round its axis', () => {
+  it('turns each cutting point into a circle about the axis at its radius, in time order; nothing for a mill program', async () => {
+    const { sweptRings } = await import('@/lib/cam/nc-programs');
+    const run = { kind: 'cut' as const, op: 0, tStart: 1, tEnd: 3, points: [10, 0, 0, 10, 0, -5, 20, 0, -5], times: [2, 3] };
+    const tp = { runs: [run], revolve: { origin: [0, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number] } };
+    const { positions, ends } = sweptRings(tp, 100, 8);
+    expect(ends).toEqual([1, 2, 3].flatMap((t) => new Array<number>(8).fill(t)));
+    expect(positions).toHaveLength(3 * 8 * 6);
+    for (let i = 0; i < 8 * 6; i += 3) expect(Math.hypot(positions[i] ?? 0, positions[i + 1] ?? 0)).toBeCloseTo(10, 6);
+    for (let i = 16 * 6; i < 24 * 6; i += 3) expect(Math.hypot(positions[i] ?? 0, positions[i + 1] ?? 0)).toBeCloseTo(20, 6);
+    expect(sweptRings({ runs: [run], revolve: null })).toEqual({ positions: [], ends: [] });
+  });
+});

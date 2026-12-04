@@ -104,6 +104,8 @@ export interface Toolpath {
   points: number;
   thinned: boolean;
   bounds: { min: [number, number, number]; max: [number, number, number] } | null;
+  /** A lathe program placed on the model: the turning axis (a point on it and its direction), to sweep the path round it. */
+  revolve?: { origin: [number, number, number]; axis: [number, number, number] } | null;
 }
 
 /** A time as minutes and seconds ("12 min 05 s"), or seconds under a minute ("8.4 s"), or hours over two ("3 h 12 min"). */
@@ -188,4 +190,48 @@ export interface ToolpathOverlay {
 export function calculatorSecondsOn(machineName: string, lines: readonly { machineName?: string | null; cycleTimeMin?: number | null }[]): number | null {
   const on = lines.filter((l) => l.machineName === machineName && typeof l.cycleTimeMin === 'number');
   return on.length > 0 ? on.reduce((s, l) => s + (l.cycleTimeMin ?? 0) * 60, 0) : null;
+}
+
+/**
+ * A lathe program's path swept round its turning axis, for the 3D view: each cutting point (up to `maxRings`, spread evenly over the
+ * cutting runs) becomes a circle of `segments` chords about the axis at the point's radius, so the faces, diameters and bores it turns
+ * show as rings. Line-segment pairs in the model's coordinates, with the machine time of each circle's point (one per segment), in time
+ * order. Empty for a program that is not a lathe's placed on the model.
+ */
+export function sweptRings(tp: Pick<Toolpath, 'runs' | 'revolve'>, maxRings = 1200, segments = 48): { positions: number[]; ends: number[] } {
+  const positions: number[] = [];
+  const ends: number[] = [];
+  const rev = tp.revolve;
+  if (!rev) return { positions, ends };
+  const [ox, oy, oz] = rev.origin;
+  const len = Math.hypot(rev.axis[0], rev.axis[1], rev.axis[2]) || 1;
+  const [ax, ay, az] = [rev.axis[0] / len, rev.axis[1] / len, rev.axis[2] / len];
+  const cuts = tp.runs.filter((r) => r.kind === 'cut');
+  const total = cuts.reduce((n, r) => n + r.points.length / 3, 0);
+  const stride = Math.max(1, Math.ceil(total / maxRings));
+  let k = 0;
+  for (const run of cuts) {
+    const n = run.points.length / 3;
+    for (let i = 0; i < n; i++, k++) {
+      if (k % stride !== 0) continue;
+      const px = run.points[3 * i] ?? 0, py = run.points[3 * i + 1] ?? 0, pz = run.points[3 * i + 2] ?? 0;
+      const along = (px - ox) * ax + (py - oy) * ay + (pz - oz) * az;
+      const cx = ox + ax * along, cy = oy + ay * along, cz = oz + az * along;
+      const ux = px - cx, uy = py - cy, uz = pz - cz;
+      const r = Math.hypot(ux, uy, uz);
+      if (r < 0.05) continue;
+      // w = axis x u: the circle's second direction, the same length as u.
+      const wx = ay * uz - az * uy, wy = az * ux - ax * uz, wz = ax * uy - ay * ux;
+      const time = i === 0 ? run.tStart : (run.times[i - 1] ?? run.tEnd);
+      for (let s = 0; s < segments; s++) {
+        const a0 = (2 * Math.PI * s) / segments, a1 = (2 * Math.PI * (s + 1)) / segments;
+        positions.push(
+          cx + ux * Math.cos(a0) + wx * Math.sin(a0), cy + uy * Math.cos(a0) + wy * Math.sin(a0), cz + uz * Math.cos(a0) + wz * Math.sin(a0),
+          cx + ux * Math.cos(a1) + wx * Math.sin(a1), cy + uy * Math.cos(a1) + wy * Math.sin(a1), cz + uz * Math.cos(a1) + wz * Math.sin(a1),
+        );
+        ends.push(time);
+      }
+    }
+  }
+  return { positions, ends };
 }

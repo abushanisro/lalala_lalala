@@ -4,7 +4,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
-import { operationColour, toolAt, toViewer, type ToolpathOverlay } from "@/lib/cam/nc-programs";
+import { operationColour, sweptRings, toolAt, toViewer, type ToolpathOverlay } from "@/lib/cam/nc-programs";
 
 /**
  * An NC program's toolpath drawn over the part (a backplot): cuts coloured by operation, rapids dashed grey. The path up to the machine
@@ -57,12 +57,24 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     const rapidLines = new THREE.LineSegments(rapidGeometry, new THREE.LineDashedMaterial({ color: "#9ca3af", dashSize: Math.max(size / 200, 0.5), gapSize: Math.max(size / 300, 0.3), transparent: true, opacity: 0.8, depthTest: false }));
     rapidLines.computeLineDistances();
     rapidLines.renderOrder = 120;
-    return { cutGeometry, cutBright, rapidGeometry, rapidLines, cutEnd, rapidEnd, toolRadius: Math.max(size / 120, 0.3) };
+    // A lathe program: its cutting points swept round the turning axis, so what it turns shows as rings (faint all, bright so far).
+    const swept = sweptRings(toolpath);
+    const ringPositions: number[] = [];
+    for (let i = 0; i < swept.positions.length; i += 3) {
+      ringPositions.push(...toViewer([swept.positions[i] ?? 0, swept.positions[i + 1] ?? 0, swept.positions[i + 2] ?? 0], modelCentre, shift));
+    }
+    const ringGeometry = geometry(ringPositions);
+    const ringBright = new THREE.BufferGeometry();
+    ringBright.setAttribute("position", ringGeometry.getAttribute("position"));
+    return { cutGeometry, cutBright, rapidGeometry, rapidLines, cutEnd, rapidEnd, ringGeometry, ringBright, ringEnd: swept.ends, rings: swept.ends.length > 0,
+      toolRadius: Math.max(size / 120, 0.3) };
   }, [toolpath, modelCentre, shift]);
 
   useEffect(() => () => {
     built.cutGeometry.dispose();
     built.cutBright.dispose();
+    built.ringGeometry.dispose();
+    built.ringBright.dispose();
     built.rapidGeometry.dispose();
     (built.rapidLines.material as THREE.Material).dispose();
   }, [built]);
@@ -81,6 +93,7 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     };
     built.cutBright.setDrawRange(0, upTo(built.cutEnd) * 2);
     built.rapidGeometry.setDrawRange(0, upTo(built.rapidEnd) * 2);
+    built.ringBright.setDrawRange(0, upTo(built.ringEnd) * 2);
     const mesh = toolRef.current;
     if (!mesh) return;
     const tool = toolAt(toolpath, t);
@@ -101,6 +114,17 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
         <lineBasicMaterial vertexColors depthTest={false} />
       </lineSegments>
       <primitive object={built.rapidLines} />
+      {built.rings && (
+        <>
+          {/* A lathe program swept round its axis: every surface it turns, faint, and what it has turned by the time shown, bright. */}
+          <lineSegments geometry={built.ringGeometry} renderOrder={108}>
+            <lineBasicMaterial color="#38bdf8" transparent opacity={0.08} depthTest={false} />
+          </lineSegments>
+          <lineSegments geometry={built.ringBright} renderOrder={109}>
+            <lineBasicMaterial color="#f59e0b" transparent opacity={0.55} depthTest={false} />
+          </lineSegments>
+        </>
+      )}
       <mesh ref={toolRef} visible={false} renderOrder={130}>
         <sphereGeometry args={[built.toolRadius, 16, 12]} />
         <meshBasicMaterial color="#ef4444" depthTest={false} />
