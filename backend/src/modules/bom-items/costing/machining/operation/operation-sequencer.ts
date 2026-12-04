@@ -304,6 +304,23 @@ export function removalRateSeed(matClass: MaterialClass, removalRateMm3PerMin: n
   };
 }
 
+/**
+ * The mean depth of the stock around a part, as the Bulk Milling calculator's input: the removed volume spread over the part's surface.
+ * It sizes the cutter that roughs the stock. Nothing when the area is not known: the calculator then keeps the standard end mill.
+ */
+export function meanStockDepthSeed(removedMm3: number, partAreaMm2: number | null | undefined): Record<string, CalcSeed> {
+  if (!(removedMm3 > 0) || partAreaMm2 == null || !(partAreaMm2 > 0)) return {};
+  const depth = Math.round((removedMm3 / partAreaMm2) * 1000) / 1000;
+  return { 'Mean Stock Depth': {
+    value: depth, source: 'The stock around the part over the part\'s surface area (CAD)',
+    ref: calculationRef('Mean Stock Depth', [
+      inputStep('Removed Volume', 'mm^3', removedMm3, 'The stock around the part'),
+      inputStep('Part surface area', 'mm^2', partAreaMm2, 'CAD: the part\'s surface area'),
+      resultStep('Mean Stock Depth', 'mm', depth, 'Removed Volume / Part surface area'),
+    ]),
+  } };
+}
+
 /** The catalog's operation for a keyway that is milled, not broached ("Obround Slot Milling//Keyway" on the mills and the live-tool lathes). */
 export const KEYWAY_MILLING = 'Obround Slot Milling';
 
@@ -801,6 +818,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
             resultStep('Removed Volume', 'mm^3', stockAround.excessMm3, `Stock piece volume - Part volume - Volume the features remove${stockAround.facedMm3 ? ' - Volume faced off the piece' : ''}`),
           ]),
         },
+        ...meanStockDepthSeed(stockAround.excessMm3, stockAround.partAreaMm2),
         ...mrrSeed,
       }),
       source: "fixed",

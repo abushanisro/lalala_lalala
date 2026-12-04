@@ -1731,7 +1731,7 @@ export class BomItemCostingService {
     const stockAround = milledPiece && milledPiece.billetVolMm3 > 0
       ? stockExcess({
         pieceMm3: milledPiece.billetVolMm3, partMm3: Number(item.volume) || 0, featureRemovedMm3: featureRemovedVolumeMm3(fgv2Features),
-        facedMm3: milledPiece.facing?.volumeMm3 ?? 0,
+        facedMm3: milledPiece.facing?.volumeMm3 ?? 0, partAreaMm2: Number(item.surfaceArea) || 0,
       })
       : null;
     if (stockAround?.inconsistent) {

@@ -5965,6 +5965,88 @@
           "unit": "s",
           "formula": "({Removed Volume} * {Roughing Share} / {Average Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Average Removal Rate} * {Finishing Rate Factor})) * 60"
         }
+      ],
+      "supersededBy": 1213
+    },
+    {
+      "name": "Machining - Bulk Milling",
+      "operation": "Bulk Milling",
+      "machineClasses": "lathes+mills",
+      "migration": 1213,
+      "description": "Milling away the volume of a feature that has no operation of its own: the removed volume at the rate a shop reaches over the whole operation (the material's removal rate, which is that of a cutter in full engagement, times the share of it reached on average), most of it roughed and the rest taken at the slower finishing rate. Stock deeper than the standard end mill is not roughed with it: a cutter as wide as the stock is deep takes it, up to the workbook's face mill, and its removal rate grows with the square of its diameter (depth of cut and stepover in proportion to the cutter, the feed rate the same: the workbook's own relations). Stock no deeper than the standard end mill is milled at the table's rate, as before migration 1213. Until 1213 a 181 kg billet was roughed at the rate of a 10 mm end mill.",
+      "fields": [
+        {
+          "name": "Removed Volume",
+          "unit": "mm^3",
+          "source": "cad"
+        },
+        {
+          "name": "Material Removal Rate",
+          "unit": "mm^3/min",
+          "source": "engine"
+        },
+        {
+          "name": "Roughing Share",
+          "unit": null,
+          "source": "default",
+          "default": 0.9,
+          "note": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+        },
+        {
+          "name": "Finishing Rate Factor",
+          "unit": null,
+          "source": "default",
+          "default": 0.4,
+          "note": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+        },
+        {
+          "name": "Average Rate Share",
+          "unit": null,
+          "source": "default",
+          "default": 0.25,
+          "note": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+        },
+        {
+          "name": "Mean Stock Depth",
+          "unit": "mm",
+          "source": "engine",
+          "default": 0,
+          "note": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+        },
+        {
+          "name": "Standard Cutter Diameter",
+          "unit": "mm",
+          "source": "default",
+          "default": 10,
+          "note": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+        },
+        {
+          "name": "Largest Roughing Cutter",
+          "unit": "mm",
+          "source": "default",
+          "default": 60,
+          "note": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
+        },
+        {
+          "name": "Roughing Cutter Diameter",
+          "unit": "mm",
+          "formula": "min({Largest Roughing Cutter}, max({Standard Cutter Diameter}, {Mean Stock Depth}))"
+        },
+        {
+          "name": "Cutter Rate Factor",
+          "unit": null,
+          "formula": "({Roughing Cutter Diameter} / {Standard Cutter Diameter}) * ({Roughing Cutter Diameter} / {Standard Cutter Diameter})"
+        },
+        {
+          "name": "Average Removal Rate",
+          "unit": "mm^3/min",
+          "formula": "{Material Removal Rate} * {Average Rate Share} * {Cutter Rate Factor}"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "({Removed Volume} * {Roughing Share} / {Average Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Average Removal Rate} * {Finishing Rate Factor})) * 60"
+        }
       ]
     },
     {

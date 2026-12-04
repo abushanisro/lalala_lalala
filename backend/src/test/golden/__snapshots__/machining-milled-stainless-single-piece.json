@@ -114,6 +114,24 @@
                 "value": 0.25,
                 "unit": null,
                 "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+              },
+              {
+                "field": "Mean Stock Depth",
+                "value": 0,
+                "unit": "mm",
+                "source": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+              },
+              {
+                "field": "Standard Cutter Diameter",
+                "value": 10,
+                "unit": "mm",
+                "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+              },
+              {
+                "field": "Largest Roughing Cutter",
+                "value": 60,
+                "unit": "mm",
+                "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
               }
             ]
           },
@@ -149,6 +167,24 @@
                 "value": 0.25,
                 "unit": null,
                 "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+              },
+              {
+                "field": "Mean Stock Depth",
+                "value": 0,
+                "unit": "mm",
+                "source": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+              },
+              {
+                "field": "Standard Cutter Diameter",
+                "value": 10,
+                "unit": "mm",
+                "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+              },
+              {
+                "field": "Largest Roughing Cutter",
+                "value": 60,
+                "unit": "mm",
+                "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
               }
             ]
           },
@@ -184,6 +220,24 @@
                 "value": 0.25,
                 "unit": null,
                 "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+              },
+              {
+                "field": "Mean Stock Depth",
+                "value": 0,
+                "unit": "mm",
+                "source": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+              },
+              {
+                "field": "Standard Cutter Diameter",
+                "value": 10,
+                "unit": "mm",
+                "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+              },
+              {
+                "field": "Largest Roughing Cutter",
+                "value": 60,
+                "unit": "mm",
+                "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
               }
             ]
           },
@@ -191,12 +245,182 @@
           "groupField": "Average Rate Share"
         },
         {
+          "fieldName": "Bulk Milling · Mean Stock Depth",
+          "displayLabel": "Bulk Milling · Mean Stock Depth (mm)",
+          "kind": "input",
+          "value": 1.091,
+          "unit": "mm",
+          "source": "The stock around the part over the part's surface area (CAD)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Mean Stock Depth",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Removed Volume",
+                "displayLabel": "Removed Volume (mm^3)",
+                "kind": "input",
+                "value": 12000,
+                "unit": "mm^3",
+                "source": "The stock around the part"
+              },
+              {
+                "fieldName": "Part surface area",
+                "displayLabel": "Part surface area (mm^2)",
+                "kind": "input",
+                "value": 11000,
+                "unit": "mm^2",
+                "source": "CAD: the part's surface area"
+              },
+              {
+                "fieldName": "Mean Stock Depth",
+                "displayLabel": "Mean Stock Depth (mm)",
+                "kind": "calculated",
+                "value": 1.091,
+                "unit": "mm",
+                "formula": "Removed Volume / Part surface area",
+                "stepType": "physics"
+              }
+            ]
+          },
+          "group": "Bulk Milling",
+          "groupField": "Mean Stock Depth"
+        },
+        {
+          "fieldName": "Bulk Milling · Standard Cutter Diameter",
+          "displayLabel": "Bulk Milling · Standard Cutter Diameter (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Bulk Milling",
+            "field": "Standard Cutter Diameter",
+            "defaults": [
+              {
+                "field": "Roughing Share",
+                "value": 0.9,
+                "unit": null,
+                "source": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+              },
+              {
+                "field": "Finishing Rate Factor",
+                "value": 0.4,
+                "unit": null,
+                "source": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+              },
+              {
+                "field": "Average Rate Share",
+                "value": 0.25,
+                "unit": null,
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+              },
+              {
+                "field": "Mean Stock Depth",
+                "value": 0,
+                "unit": "mm",
+                "source": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+              },
+              {
+                "field": "Standard Cutter Diameter",
+                "value": 10,
+                "unit": "mm",
+                "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+              },
+              {
+                "field": "Largest Roughing Cutter",
+                "value": 60,
+                "unit": "mm",
+                "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
+              }
+            ]
+          },
+          "group": "Bulk Milling",
+          "groupField": "Standard Cutter Diameter"
+        },
+        {
+          "fieldName": "Bulk Milling · Largest Roughing Cutter",
+          "displayLabel": "Bulk Milling · Largest Roughing Cutter (mm)",
+          "kind": "input",
+          "value": 60,
+          "unit": "mm",
+          "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Bulk Milling",
+            "field": "Largest Roughing Cutter",
+            "defaults": [
+              {
+                "field": "Roughing Share",
+                "value": 0.9,
+                "unit": null,
+                "source": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+              },
+              {
+                "field": "Finishing Rate Factor",
+                "value": 0.4,
+                "unit": null,
+                "source": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+              },
+              {
+                "field": "Average Rate Share",
+                "value": 0.25,
+                "unit": null,
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+              },
+              {
+                "field": "Mean Stock Depth",
+                "value": 0,
+                "unit": "mm",
+                "source": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+              },
+              {
+                "field": "Standard Cutter Diameter",
+                "value": 10,
+                "unit": "mm",
+                "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+              },
+              {
+                "field": "Largest Roughing Cutter",
+                "value": 60,
+                "unit": "mm",
+                "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
+              }
+            ]
+          },
+          "group": "Bulk Milling",
+          "groupField": "Largest Roughing Cutter"
+        },
+        {
+          "fieldName": "Bulk Milling · Roughing Cutter Diameter",
+          "displayLabel": "Bulk Milling · Roughing Cutter Diameter (mm)",
+          "kind": "calculated",
+          "value": 10,
+          "unit": "mm",
+          "formula": "min({Largest Roughing Cutter}, max({Standard Cutter Diameter}, {Mean Stock Depth}))",
+          "stepType": "physics",
+          "group": "Bulk Milling",
+          "groupField": "Roughing Cutter Diameter"
+        },
+        {
+          "fieldName": "Bulk Milling · Cutter Rate Factor",
+          "displayLabel": "Bulk Milling · Cutter Rate Factor",
+          "kind": "calculated",
+          "value": 1,
+          "unit": null,
+          "formula": "({Roughing Cutter Diameter} / {Standard Cutter Diameter}) * ({Roughing Cutter Diameter} / {Standard Cutter Diameter})",
+          "stepType": "physics",
+          "group": "Bulk Milling",
+          "groupField": "Cutter Rate Factor"
+        },
+        {
           "fieldName": "Bulk Milling · Average Removal Rate",
           "displayLabel": "Bulk Milling · Average Removal Rate (mm^3/min)",
           "kind": "calculated",
           "value": 1250,
           "unit": "mm^3/min",
-          "formula": "{Material Removal Rate} * {Average Rate Share}",
+          "formula": "{Material Removal Rate} * {Average Rate Share} * {Cutter Rate Factor}",
           "stepType": "physics",
           "group": "Bulk Milling",
           "groupField": "Average Removal Rate"

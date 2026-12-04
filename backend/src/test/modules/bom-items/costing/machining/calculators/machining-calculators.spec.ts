@@ -218,6 +218,27 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(part(40).sec).toBe(10);
   });
 
+  it('Bulk Milling roughs deep stock with a cutter as wide as the stock is deep (1213): thin stock keeps the standard end mill\'s rate', () => {
+    expect(readFileSync(join(ROOT, 'migrations/1213_machining_bulk_milling_cutter_follows_stock_depth.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1213, spec));
+    // Aluminium, 60 000 mm^3/min for the 10 mm end mill, a quarter of it on average: 15 000 mm^3/min. 60 litres of stock to remove.
+    const bulk = (depth: number | null) => sheet('Bulk Milling', { 'Removed Volume': 6e7, 'Material Removal Rate': 60000, ...(depth == null ? {} : { 'Mean Stock Depth': depth }) });
+    // Stock no deeper than the cutter, or of a depth not known: the rate as before. (6e7 x 0.9 / 15 000 + 6e7 x 0.1 / 6 000) min = 4600 min.
+    for (const depth of [null, 0, 5, 10]) {
+      expect(bulk(depth).value('Cutter Rate Factor')).toBe(1);
+      expect(bulk(depth).sec).toBeCloseTo(4600 * 60, 6);
+    }
+    // 25 mm of stock: a 25 mm cutter, (25 / 10)^2 = 6.25 times the rate: 736 min.
+    expect(bulk(25).value('Roughing Cutter Diameter')).toBe(25);
+    expect(bulk(25).value('Average Removal Rate')).toBe(93750);
+    expect(bulk(25).sec).toBeCloseTo(736 * 60, 6);
+    // 60 mm and deeper: the workbook's 60 mm face mill, 36 times the rate: 127.78 min.
+    for (const depth of [60, 200]) {
+      expect(bulk(depth).value('Roughing Cutter Diameter')).toBe(60);
+      expect(bulk(depth).value('Average Removal Rate')).toBe(540000);
+      expect(bulk(depth).sec).toBeCloseTo((6e7 * 0.9 / 540000 + 6e7 * 0.1 / 216000) * 60, 6);
+    }
+  });
+
   it('End Facing roughs the stock off and finishes in one pass (1210): 3.175 mm is not seven finishing cuts', () => {
     expect(readFileSync(join(ROOT, 'migrations/1210_machining_end_facing_roughs_then_finishes.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1210, spec));
     // A Ø90 bar with the reference's 3.175 mm on each end. Roughing at 100 m/min and 0.325 mm/rev, finishing at 240 m/min and 0.095 mm/rev.
@@ -437,7 +458,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(shipped1031.fields.find((f) => f.name === 'Roughing Share')!.default).toBe(0.8);
     expect(readFileSync(join(ROOT, 'migrations/1031_machining_mill_operation_calculators.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1031, spec));
     // Bulk Milling has had fields of its own since 1158, and 1208 is its current version: the engine sees only that one.
-    expect(loadMachiningCalculatorSpec().calculators.filter((c) => c.name === 'Machining - Bulk Milling').map((c) => c.migration)).toEqual([1208]);
+    expect(loadMachiningCalculatorSpec().calculators.filter((c) => c.name === 'Machining - Bulk Milling').map((c) => c.migration)).toEqual([1213]);
   });
 
   it('the named milling operations follow the workbook (1140); Bulk Milling did not move with them: it is still the removed volume at a removal rate', () => {
@@ -445,7 +466,10 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     // Rough Milling is now the End Milling sheet; Bulk Milling (the stock around the part) is still the removed volume at a removal rate:
     // the fields 1031 shipped it with and, since 1206, the share of that rate a shop reaches on average.
     expect(calcs['Bulk Milling']?.fields.map((f) => f.field_name)).toEqual([
-      'Removed Volume', 'Material Removal Rate', 'Roughing Share', 'Finishing Rate Factor', 'Average Rate Share', 'Average Removal Rate', 'Cycle Time',
+      'Removed Volume', 'Material Removal Rate', 'Roughing Share', 'Finishing Rate Factor', 'Average Rate Share',
+      // since 1213: the cutter that roughs the stock, by how deep the stock is
+      'Mean Stock Depth', 'Standard Cutter Diameter', 'Largest Roughing Cutter', 'Roughing Cutter Diameter', 'Cutter Rate Factor',
+      'Average Removal Rate', 'Cycle Time',
     ]);
     expect(calcs['Rough Milling']?.fields.map((f) => f.field_name)).toContain('Width Passes');
   });
@@ -769,7 +793,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
       expect(readFileSync(join(ROOT, 'migrations', file), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(n, spec));
     }
     const versions = loadMachiningCalculatorSpec({ includeSuperseded: true }).calculators.filter((c) => c.name === 'Machining - Bulk Milling');
-    expect(versions.map((c) => [c.migration ?? 804, c.supersededBy ?? null])).toEqual([[1031, 1158], [1158, 1206], [1206, 1208], [1208, null]]);
+    expect(versions.map((c) => [c.migration ?? 804, c.supersededBy ?? null])).toEqual([[1031, 1158], [1158, 1206], [1206, 1208], [1208, 1213], [1213, null]]);
     // Until 1206 the volume was divided by the material's removal rate itself.
     expect(versions[1]!.fields.at(-1)).toMatchObject({
       name: 'Cycle Time',
@@ -781,7 +805,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     expect(share1206?.default).toBe(0.2);
     expect(share1206?.note).toMatch(/^The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate\./);
     // The current version: the fields 1206 shipped, with the share at a quarter.
-    const bulk = spec.calculators.find((c) => c.name === 'Machining - Bulk Milling')!;
+    const bulk = loadMachiningCalculatorSpec({ includeSuperseded: true }).calculators.find((c) => c.name === 'Machining - Bulk Milling' && c.migration === 1208)!;
     expect(bulk.migration).toBe(1208);
     expect(bulk.fields.map((f) => [f.name, f.unit, f.source ?? null, f.default ?? f.formula ?? null])).toEqual([
       ['Removed Volume', 'mm^3', 'cad', null],
