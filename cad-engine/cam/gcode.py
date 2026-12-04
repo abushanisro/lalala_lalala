@@ -42,6 +42,10 @@ class Move:
     dir_out: Tuple[float, float, float] = (0.0, 0.0, 0.0)
     radius: Optional[float] = None
     op: int = 0
+    # An arc's centre in its plane's two axes, the plane's axes (a, b, helical) and its signed sweep (radians, negative clockwise).
+    center: Optional[Tuple[float, float]] = None
+    axes: Optional[Tuple[int, int, int]] = None
+    sweep: Optional[float] = None
 
 
 @dataclass
@@ -212,7 +216,8 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
             t[h] = rise / abs(sweep) if abs(sweep) > 1e-12 else 0.0
             return _unit((t[0], t[1], t[2]))
 
-        prog.steps.append(Move("arc", tuple(start), tuple(end), length, feed, line, tangent(a0), tangent(a0 + sweep), radius, op_index))
+        prog.steps.append(Move("arc", tuple(start), tuple(end), length, feed, line, tangent(a0), tangent(a0 + sweep), radius, op_index,
+                               (ca, cb), (a, b, h), sweep))
         s.pos = list(end)
 
     def drill_cycle(code: int, x: float, y: float, words: Dict[str, float], line: int, feed: Optional[float]) -> None:

@@ -996,6 +996,53 @@ async def cam_nc_time(
         raise _internal_error("Timing the NC program")
 
 
+@app.post("/cam/nc-toolpath")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_nc_toolpath(
+    request: Request,
+    program: UploadFile = File(...),
+    machine: str = Form(...),
+    kind: str = Form("mill"),
+    max_points: int = Form(200_000),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    An NC program's toolpath for the 3D viewer (cam/toolpath.py): runs of rapid or cutting motion by operation, each point with the
+    machine time the tool reaches it (the same motion model as /cam/nc-time), arcs as chords within 0.05 mm, thinned to `max_points`.
+    In the program's own coordinates: a lathe's are a radius and Z.
+    """
+    from cam.gcode import parse  # type: ignore
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.toolpath import toolpath  # type: ignore
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if not 1000 <= max_points <= 1_000_000:
+        raise HTTPException(status_code=422, detail="max_points must be 1000 to 1000000")
+    try:
+        limits = MachineLimits(**NcMachine.model_validate_json(machine).model_dump())
+    except Exception:
+        raise HTTPException(status_code=422, detail="machine: the machine's dynamics as JSON (rapid_mm_min, max_feed_mm_min, accel_mm_s2, junction_deviation_mm, tool_change_s)")
+    if min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0:
+        raise HTTPException(status_code=422, detail="machine: speeds and acceleration must be positive")
+    content = await program.read(NC_PROGRAM_MAX_BYTES + 1)
+    if len(content) > NC_PROGRAM_MAX_BYTES:
+        raise HTTPException(status_code=413, detail=f"the NC program is larger than {NC_PROGRAM_MAX_BYTES // (1024 * 1024)} MB")
+    if b"\x00" in content[:65536]:
+        raise HTTPException(status_code=422, detail="the file is not a text NC program")
+    text = content.decode("utf-8", errors="replace")
+
+    def run() -> Dict[str, Any]:
+        return toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), limits, kind, max_points)
+
+    try:
+        return await run_in_threadpool(run)
+    except Exception:
+        raise _internal_error("Reading the NC program's toolpath")
+
+
 @app.post("/analyze/assembly")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 def analyze_assembly(

@@ -8,7 +8,7 @@ that will cut it). The result says what it assumed, what it could not read, and 
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterator, List, Tuple
 
 from cam.gcode import Event, Move, Program, UNREAD_MOTION, parse
 from cam.motion import MachineLimits, time_feed_chain, time_rapid
@@ -21,6 +21,44 @@ def _bucket() -> Dict[str, float]:
             "cutting_mm": 0.0, "rapid_mm": 0.0, "nominal_s": 0.0}
 
 
+def timed_steps(prog: Program, m: MachineLimits) -> Iterator[Tuple[object, float, float]]:
+    """
+    Every step of the program in order with its seconds on the machine and the CAM-style seconds (length over programmed feed): a move,
+    a tool change, a dwell, a spindle start. A feed move with no feed rate is given (step, -1, 0): it is not timed. Feed moves are timed
+    as one chain with look-ahead, so they are given when the chain ends.
+    """
+    chain: List[Move] = []
+
+    def flush() -> Iterator[Tuple[object, float, float]]:
+        if chain:
+            for mv, t in zip(chain, time_feed_chain(chain, m)):
+                yield mv, t.seconds, t.nominal_seconds
+            chain.clear()
+
+    for step in prog.steps:
+        if isinstance(step, Move):
+            if step.kind == "rapid":
+                yield from flush()
+                t = time_rapid(step, m)
+                yield step, t.seconds, t.nominal_seconds
+            elif not step.feed:
+                yield from flush()
+                yield step, -1.0, 0.0
+            else:
+                chain.append(step)
+        elif isinstance(step, Event):
+            yield from flush()
+            if step.kind == "tool_change":
+                yield step, m.tool_change_s, m.tool_change_s
+            elif step.kind == "dwell":
+                yield step, step.seconds, step.seconds
+            elif step.kind == "spindle_start":
+                yield step, m.spindle_start_s, 0.0
+            else:
+                yield step, 0.0, 0.0
+    yield from flush()
+
+
 def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
     """The program's time on the machine, from its parsed motion."""
     total = _bucket()
@@ -30,41 +68,21 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
         total[key] += value
         per_op.setdefault(op, _bucket())[key] += value
 
-    chain: List[Move] = []
-
-    def flush() -> None:
-        if not chain:
-            return
-        for mv, t in zip(chain, time_feed_chain(chain, m)):
-            add(mv.op, "cutting_s", t.seconds)
-            add(mv.op, "cutting_mm", mv.length)
-            add(mv.op, "nominal_s", t.nominal_seconds)
-        chain.clear()
-
     no_feed = 0
-    for step in prog.steps:
+    for step, seconds, nominal in timed_steps(prog, m):
         if isinstance(step, Move):
-            if step.kind == "rapid":
-                flush()
-                t = time_rapid(step, m)
-                add(step.op, "rapid_s", t.seconds)
-                add(step.op, "rapid_mm", step.length)
-                add(step.op, "nominal_s", t.nominal_seconds)
-            elif not step.feed:
+            if seconds < 0:
                 no_feed += 1
-            else:
-                chain.append(step)
+                continue
+            cutting = step.kind != "rapid"
+            add(step.op, "cutting_s" if cutting else "rapid_s", seconds)
+            add(step.op, "cutting_mm" if cutting else "rapid_mm", step.length)
+            add(step.op, "nominal_s", nominal)
         elif isinstance(step, Event):
-            flush()
-            if step.kind == "tool_change":
-                add(step.op, "tool_change_s", m.tool_change_s)
-                add(step.op, "nominal_s", m.tool_change_s)
-            elif step.kind == "dwell":
-                add(step.op, "dwell_s", step.seconds)
-                add(step.op, "nominal_s", step.seconds)
-            elif step.kind == "spindle_start":
-                add(step.op, "spindle_s", m.spindle_start_s)
-    flush()
+            key = {"tool_change": "tool_change_s", "dwell": "dwell_s", "spindle_start": "spindle_s"}.get(step.kind)
+            if key:
+                add(step.op, key, seconds)
+                add(step.op, "nominal_s", nominal)
 
     def finish(b: Dict[str, float]) -> Dict[str, float]:
         out = {k: round(v, 3) for k, v in b.items()}
