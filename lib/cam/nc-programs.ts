@@ -173,8 +173,11 @@ export function toViewer(p: readonly [number, number, number], modelCentre: read
 /** What the viewer draws: a program's toolpath, the moment shown, and the shift that lines the program's origin up with the model's. */
 export interface ToolpathOverlay {
   toolpath: Toolpath;
-  /** Machine time shown (s): the path up to it is drawn bright, the rest faint, the tool at it. */
-  t: number;
+  /**
+   * The machine time shown (s), as a clock the playback moves and the 3D view reads every frame: the path up to it is drawn bright, the
+   * rest faint, the tool at it. A mutable object, not a value, so playing never re-renders the page sixty times a second.
+   */
+  clock: { t: number };
   shift: [number, number, number];
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useFrame } from "@react-three/fiber";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { operationColour, toolAt, toViewer, type ToolpathOverlay } from "@/lib/cam/nc-programs";
@@ -14,7 +15,8 @@ import { operationColour, toolAt, toViewer, type ToolpathOverlay } from "@/lib/c
  * way, then by the overlay's shift.
  */
 export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverlay; modelCentre: readonly [number, number, number] }) {
-  const { toolpath, t, shift } = overlay;
+  const { toolpath, clock, shift } = overlay;
+  const toolRef = useRef<THREE.Mesh>(null);
 
   const built = useMemo(() => {
     const cut: number[] = [], cutColour: number[] = [], cutEnd: number[] = [];
@@ -65,17 +67,28 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     (built.rapidLines.material as THREE.Material).dispose();
   }, [built]);
 
-  // How many segments end by time t: the bright part's draw range (two vertices a segment).
-  const upTo = (ends: number[]) => {
-    let lo = 0, hi = ends.length;
-    while (lo < hi) { const m = (lo + hi) >> 1; if ((ends[m] ?? 0) <= t) lo = m + 1; else hi = m; }
-    return lo;
-  };
-  const cutDone = upTo(built.cutEnd), rapidDone = upTo(built.rapidEnd);
-  built.cutBright.setDrawRange(0, cutDone * 2);
-  built.rapidGeometry.setDrawRange(0, rapidDone * 2);
-  const tool = toolAt(toolpath, t);
-  const toolPosition = tool ? toViewer(tool.position, modelCentre, shift) : null;
+  // Every frame, from the playback's clock: how many segments end by its time (the bright part's draw range, two vertices a segment)
+  // and where the tool is. Three.js objects are changed in place; React renders nothing while the path plays.
+  const lastT = useRef<number | null>(null);
+  useFrame(() => {
+    const t = clock.t;
+    if (t === lastT.current) return;
+    lastT.current = t;
+    const upTo = (ends: number[]) => {
+      let lo = 0, hi = ends.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if ((ends[m] ?? 0) <= t) lo = m + 1; else hi = m; }
+      return lo;
+    };
+    built.cutBright.setDrawRange(0, upTo(built.cutEnd) * 2);
+    built.rapidGeometry.setDrawRange(0, upTo(built.rapidEnd) * 2);
+    const mesh = toolRef.current;
+    if (!mesh) return;
+    const tool = toolAt(toolpath, t);
+    mesh.visible = tool != null;
+    if (tool) mesh.position.set(...toViewer(tool.position, modelCentre, shift));
+  });
+  // A new path or shift is drawn from its clock's time at once, not on the next change of time.
+  useEffect(() => { lastT.current = null; }, [built]);
 
   return (
     <group>
@@ -88,12 +101,10 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
         <lineBasicMaterial vertexColors depthTest={false} />
       </lineSegments>
       <primitive object={built.rapidLines} />
-      {toolPosition && (
-        <mesh position={toolPosition} renderOrder={130}>
-          <sphereGeometry args={[built.toolRadius, 16, 12]} />
-          <meshBasicMaterial color="#ef4444" depthTest={false} />
-        </mesh>
-      )}
+      <mesh ref={toolRef} visible={false} renderOrder={130}>
+        <sphereGeometry args={[built.toolRadius, 16, 12]} />
+        <meshBasicMaterial color="#ef4444" depthTest={false} />
+      </mesh>
     </group>
   );
 }

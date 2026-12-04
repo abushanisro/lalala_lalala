@@ -3883,11 +3883,11 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     xAxis.set(1, 0, 0).applyMatrix4(matrix).normalize();
     yAxis.set(0, 1, 0).applyMatrix4(matrix).normalize();
     zAxis.set(0, 0, 1).applyMatrix4(matrix).normalize();
-    setAxesRotation({
-      x: Math.atan2(xAxis.y, xAxis.x),
-      y: Math.atan2(yAxis.y, yAxis.x),
-      z: Math.atan2(zAxis.y, zAxis.x),
-    });
+    const next = { x: Math.atan2(xAxis.y, xAxis.x), y: Math.atan2(yAxis.y, yAxis.x), z: Math.atan2(zAxis.y, zAxis.x) };
+    // Called every frame by the gizmo: the state is set only when the view has turned, so a still camera renders nothing.
+    setAxesRotation((prev) => (
+      Math.abs(prev.x - next.x) < 1e-4 && Math.abs(prev.y - next.y) < 1e-4 && Math.abs(prev.z - next.z) < 1e-4 ? prev : next
+    ));
   }, []);
 
   const handleFit = (distance: number, center: THREE.Vector3) => {
