@@ -78,6 +78,8 @@ export interface ToolWearContext {
   location: string | null;
   /** US dollars per rupee, from the exchange rates on file; null when there is none. */
   inrToUsd: number | null;
+  /** The material's own end mill diameter (tblMillingFinishing), for an operation that is timed by a rate and names no cutter; null when the table has no row. */
+  standardEndMillMm?: number | null;
   machine: {
     id: string | null; name: string | null; machineClass?: string;
     /** mhr_records.specs time_to_replace_dull_tool_s; null when the machine's file gives none. */
@@ -168,7 +170,7 @@ export function toolWearOf(job: ToolWearJob, ctx: ToolWearContext): MachiningToo
   const toolType = job.tool?.toolType ?? op.toolType;
   const wantSeries = job.tool?.toolSeries ?? op.toolSeries;
   const scope: Record<string, number> = { ...(job.run.inputs ?? {}), ...job.run.outputs };
-  const size = op.sizeField ? scope[op.sizeField] : null;
+  const size = op.sizeField ? scope[op.sizeField] : op.standardEndMill ? ctx.standardEndMillMm : null;
   const region = toolPriceRegion(ctx.location);
   const notes: string[] = [];
   let diameterMm = finite(size) ? size : null;
@@ -183,6 +185,8 @@ export function toolWearOf(job: ToolWearJob, ctx: ToolWearContext): MachiningToo
   }
   const tool = { toolType, toolSeries: wantSeries, construction: op.construction ?? null, diameterMm };
   if (!toolType) return empty(job, { ...tool, notCosted: `Not costed: ${job.operation} does not say which tool it is cut with.` });
+  if (op.standardEndMill && diameterMm == null) return empty(job, { ...tool, notCosted: `Not costed: the material has no end mill on file (tblMillingFinishing) to price the wear of ${job.operation}.` });
+  if (op.standardEndMill) notes.push(`${job.operation} names no cutter: the wear is priced for the material's own end mill, Ø${diameterMm} mm (tblMillingFinishing).`);
   if (op.sizeField && diameterMm == null) return empty(job, { ...tool, notCosted: `Not costed: ${job.operation} has no ${op.sizeField} to choose the ${toolType} by.` });
 
   const minutes = job.run.sec == null ? null : minutesInCut(job.run, op.cutMinutes);
