@@ -1,6 +1,7 @@
 import { latheMillingLines, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
 import { clampingsOnMill, type MillClampings, type SetupApproach } from '../setup-axis-rule';
+import { nominalThreadDiameterMm, unifiedThreadSize } from '../thread-size';
 import { cylindersToTurn, cylindersToTurnFromBlank, ringLabel, type BlankTurningStock, type TurnedCylinder, type TurnedRing } from './turned-diameters';
 import { selectWorkholding, type WorkholdingReference, type WorkholdingSelection } from '../workholding/workholding-selection';
 import {
@@ -1957,10 +1958,12 @@ function missingOperatorLabourWarnings(lines: readonly ProcessLineCost[]): strin
 
 /**
  * One thread-size group through the "Tapping" calculator: nominal diameter
- * from the thread size (M8 -> 8 mm), the part's pitch else the ISO 261 coarse
- * pitch of that size, the part's thread depth, and tblTapping's cutting speed.
- * A size that is not metric, an off-series size with no pitch, or a thread
- * with no depth is left unpriced and named — never an assumed value.
+ * from the thread size (M8 -> 8 mm; a unified inch size 1/4-20 -> 6.35 mm,
+ * #8-32 -> 4.166 mm), the part's pitch, else the pitch the size itself states
+ * (a unified size's threads per inch: 25.4 / 20 = 1.27 mm), else the ISO 261
+ * coarse pitch of a metric size; the part's thread depth, and tblTapping's
+ * cutting speed. A size that is neither, or an off-series metric size with no
+ * pitch, is left unpriced and named — never an assumed value.
  */
 export function computeTapCycle(
   thread: { size: string; count: number; pitchMm?: number; depthMm?: number; occurrences?: readonly FeatureOccurrenceRef[] },
@@ -1970,10 +1973,12 @@ export function computeTapCycle(
   machine: Record<string, CalcSeed> = {},
 ): DrillCycle {
   const none = (missing: string[]): DrillCycle => ({ sec: null, trace: [], missing, calculatorId: null, calculatorVersion: null, lookups: {} });
-  const m = /^M\s*(\d+(?:\.\d+)?)/i.exec(String(thread.size ?? '').trim());
-  if (!m) return none([`a metric thread size (got "${thread.size}")`]);
-  const diameterMm = Number(m[1]);
-  const pitchMm = thread.pitchMm != null && thread.pitchMm > 0 ? thread.pitchMm : isoCoarsePitchMm(diameterMm);
+  const size = String(thread.size ?? '').trim();
+  // A unified inch size states its own diameter and pitch (thread-size.ts); a metric size its diameter.
+  const unified = unifiedThreadSize(size);
+  const diameterMm = unified?.diameterMm ?? (/^M/i.test(size) ? nominalThreadDiameterMm(size) : null);
+  if (diameterMm == null) return none([`a thread size that can be read: metric (M8, M8x1.25) or unified inch (1/4-20, #8-32); got "${thread.size}"`]);
+  const pitchMm = thread.pitchMm != null && thread.pitchMm > 0 ? thread.pitchMm : (unified?.pitchMm ?? isoCoarsePitchMm(diameterMm));
   // The tapped holes on the model, when the threads came from the CAD: their inputs light exactly those holes. A thread the drawing names
   // and the CAD did not find tapped opens its callout: the size and count the drawing states.
   const holesRef = featuresRef(`${thread.size} tapped holes`, thread.occurrences)
@@ -1982,13 +1987,27 @@ export function computeTapCycle(
       inputStep('Threads', null, thread.count, 'The drawing\'s thread callout (drawing analysis): threads of this size'),
     ]);
   const seeds: Record<string, CalcSeed> = {
-    'Thread Diameter': { value: diameterMm, source: `Thread size ${thread.size}`, ref: holesRef },
+    'Thread Diameter': unified
+      ? {
+        value: diameterMm, source: `Thread size ${thread.size}: ${unified.diameterText} x 25.4`,
+        ref: calculationRef(`Nominal diameter of ${thread.size}`, [
+          inputStep('Thread size', null, thread.size, 'CAD/drawing: the thread callout', holesRef),
+          resultStep('Thread Diameter', 'mm', diameterMm, `${unified.diameterText} x 25.4 mm (ASME B1.1 unified inch thread)`),
+        ]),
+      }
+      : { value: diameterMm, source: `Thread size ${thread.size}`, ref: holesRef },
     'Threads': { value: thread.count, source: 'CAD/drawing: threads of this size', ref: holesRef },
   };
   if (pitchMm != null) {
     seeds['Thread Pitch'] = thread.pitchMm != null && thread.pitchMm > 0
       ? { value: pitchMm, source: 'CAD/drawing: thread pitch', ref: holesRef }
-      : {
+      : unified ? {
+        value: pitchMm, source: `Thread size ${thread.size}: ${unified.threadsPerInch} threads per inch (25.4 / ${unified.threadsPerInch} mm)`,
+        ref: calculationRef(`Pitch of ${thread.size}`, [
+          inputStep('Threads per inch', null, unified.threadsPerInch, `Thread size ${thread.size}`, holesRef),
+          resultStep('Thread Pitch', 'mm', pitchMm, '25.4 / Threads per inch'),
+        ]),
+      } : {
         value: pitchMm, source: `ISO 261 coarse pitch of M${diameterMm}`,
         ref: calculationRef(`ISO 261 coarse pitch of M${diameterMm}`, [
           inputStep('Nominal diameter', 'mm', diameterMm, `Thread size ${thread.size}`, holesRef),

@@ -25,6 +25,7 @@
 import { isoCoarsePitchMm } from '../shared/core/default-rates.constants';
 import { normalizeThreadSpecs, type DrawnThread, type ThreadInput } from './feature-holes';
 import { ringLabel, type TurnedRing } from './process/turned-diameters';
+import { nominalThreadDiameterMm, unifiedThreadSize } from './thread-size';
 
 /** One external thread turned on the part (a Thread Turning calculator run): each value with where it came from. */
 export interface ExternalThread {
@@ -87,20 +88,8 @@ const INCH_MM = 25.4;
 /** The size a thread callout is grouped by ("M12x1.75" -> "M12"), as tapping groups it (normalizeThreadSpecs). */
 const sizeKey = (size: string) => normalizeThreadSpecs([{ size, count: 1 }])[0]?.size ?? size.trim().toUpperCase();
 
-/**
- * A thread size's nominal (major) diameter in mm: a metric M size's number; a UN fraction's inches (1/4-20: 6.35 mm); a UN number size's
- * 0.060 + 0.013 x N inches (ASME B1.1: #8-32 is 0.164 in). Null for a size it cannot read.
- */
-export function nominalThreadDiameterMm(size: string): number | null {
-  const s = size.trim().toUpperCase();
-  const metric = /^M\s*(\d+(?:\.\d+)?)/.exec(s);
-  if (metric) return Number(metric[1]);
-  const fraction = /^(\d{1,2})\/(\d{1,2})-\d{1,3}$/.exec(s);
-  if (fraction && Number(fraction[2]) > 0) return r3((Number(fraction[1]) / Number(fraction[2])) * INCH_MM);
-  const numbered = /^#(\d{1,2})-\d{1,3}$/.exec(s);
-  if (numbered) return r3((0.06 + 0.013 * Number(numbered[1])) * INCH_MM);
-  return null;
-}
+// A thread size's nominal diameter and a unified inch size's own pitch: thread-size.ts, shared with tapping.
+export { nominalThreadDiameterMm, unifiedThreadSize };
 
 /** A callout's pitch and where it came from: written on the drawing, else a UN size's threads per inch, else the ISO 261 coarse pitch. */
 function pitchOf(d: DrawnThread, nominalMm: number | null): { pitchMm: number | null; source: string } {
