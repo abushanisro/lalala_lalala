@@ -900,7 +900,9 @@ class AnalyzeDrawingRequest(BaseModel):
 
 
 @router.post("/analyze")
-async def analyze_drawing(body: AnalyzeDrawingRequest) -> dict[str, Any]:
+def analyze_drawing(body: AnalyzeDrawingRequest) -> dict[str, Any]:
+    # A plain def: FastAPI runs it on its thread pool. The PDF text extraction below is CPU work; on the event loop (an async def with no
+    # await) one drawing being parsed held every other request to the engine, health checks and part analyses included.
     if body.mediaType != "application/pdf":
         result = dict(_FALLBACK)
         result["drawing_notes"] = (

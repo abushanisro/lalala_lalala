@@ -46,6 +46,20 @@ const ERROR_MAX = 500;
  * says so ('failed' + the reason); every step is idempotent, so applying again converges. What can no longer happen is the browser showing
  * "applied" over a refused route, two applies interleaving, or a retry duplicating a record.
  */
+/** What a drawing's title block may say when it names no material. */
+const UNSPECIFIED_MATERIAL = /^(?:|unknown|not specified|none|n\/?a|-+|refer(?: to)? notes?|see notes?|as per notes?)$/i;
+/** The lowest confidence the drawing reader gives a material it is taken from. */
+const DRAWING_MATERIAL_MIN_CONFIDENCE = 0.5;
+
+/** The material a part's drawing names, when it names one with enough confidence; else null. */
+export function drawingMaterial(intelligence: unknown): string | null {
+  const di = (intelligence ?? {}) as { material?: unknown; material_confidence?: unknown; materialConfidence?: unknown };
+  const text = typeof di.material === 'string' ? di.material.trim() : '';
+  if (!text || UNSPECIFIED_MATERIAL.test(text)) return null;
+  const confidence = Number(di.material_confidence ?? di.materialConfidence);
+  return Number.isFinite(confidence) && confidence < DRAWING_MATERIAL_MIN_CONFIDENCE ? null : text;
+}
+
 @Injectable()
 export class ScenarioApplicationService {
   private readonly logger = new Logger(ScenarioApplicationService.name);
@@ -82,15 +96,19 @@ export class ScenarioApplicationService {
 
     try {
       // 3. The scenario fields.
-      const grade = request.materialGrade?.trim();
-      const before = grade ? await this.bomItems.findOne(id, userId, token) : null;
+      const before = await this.bomItems.findOne(id, userId, token);
+      // A part with no material of its own whose drawing names one is costed in the drawing's material: its title block is the customer's
+      // own statement of it (the page offers the same grade as "From drawing title block"). Said in the outcome; a grade picked here wins.
+      const fromDrawing = !request.materialGrade?.trim() && !(before.materialGrade ?? before.material ?? '').trim() ? drawingMaterial(before.drawingIntelligence) : null;
+      if (fromDrawing) warnings.push(`No material was set: costed in ${fromDrawing}, the material on the part's drawing (its title block).`);
+      const grade = request.materialGrade?.trim() || fromDrawing || undefined;
       const itemPatch: Record<string, unknown> = {};
       if (request.annualVolume !== undefined) itemPatch['annualVolume'] = request.annualVolume;
       // A different grade is an explicit pick: costing trusts it as such. The grade the part is already costed as keeps its source (a grade
       // read from the drawing does not become "manual" because Apply was pressed).
-      if (grade && grade !== (before?.materialGrade ?? before?.material ?? null)) {
+      if (grade && grade !== (before.materialGrade ?? before.material ?? null)) {
         itemPatch['materialGrade'] = grade;
-        itemPatch['materialSource'] = 'manual';
+        itemPatch['materialSource'] = fromDrawing ? 'drawing' : 'manual';
       }
       if (Object.keys(itemPatch).length > 0) await this.bomItems.update(id, itemPatch as never, userId, token);
 
