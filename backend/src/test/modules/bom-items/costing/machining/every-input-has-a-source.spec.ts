@@ -197,9 +197,9 @@ describe('what the eyes open', () => {
   const input = (process: string, field: string) => lathe.find((l) => l.process === process)!.calculationTrace!.find((st) => st.kind === 'input' && st.fieldName === field)!;
 
   it('a calculator default: its source is the spec\'s note (never "Assumption: ... default value (database)"), and it opens the calculator\'s defaults', () => {
-    const depth = input('End Machining', 'Depth of Cut');
+    const depth = input('End Machining', 'Finish Depth of Cut');
     expect(depth.source).toMatch(/Facing and Internal Boring sheets: depth of cut 0\.5 mm/);
-    expect(depth.ref).toMatchObject({ kind: 'calculatorField', calculator: 'Machining - End Facing', field: 'Depth of Cut' });
+    expect(depth.ref).toMatchObject({ kind: 'calculatorField', calculator: 'Machining - End Facing', field: 'Finish Depth of Cut' });
     const defaults = (depth.ref as Extract<SourceRef, { kind: 'calculatorField' }>).defaults;
     expect(defaults.find((d) => d.field === 'Approach Length')).toMatchObject({ value: 10, unit: 'mm', source: expect.stringMatching(/Facing sheet: the length of cut plus 10 mm/) });
     expect(defaults.find((d) => d.field === 'Faces')).toMatchObject({ value: 2, source: expect.stringMatching(/No of uses 2, both ends of the part/) });

@@ -3028,8 +3028,8 @@ export function computeTurningCostSummary(
     ), run, setup ? [...extraTrace, ...setupTrace] : extraTrace, extraMissing);
   };
   // ── End facing ────────────────────────────────────────────────────────────
-  // Both ends of the part faced square (catalog "End Machining//End"), as the workbook's Facing sheet times it: across the bar's radius,
-  // in passes over the end allowance the stock model left on each end of the piece. With no bar, the turning gap above says why.
+  // Both ends of the part faced square (catalog "End Machining//End"): across the bar's radius (a tube's wall), the end allowance the
+  // stock model left on each end roughed off and finished in one pass. With no bar, the turning gap above says why.
   // A near-net blank's ends are faced over the stock the blank leaves on each (turningStock.endStockMm): an end the blank already made
   // is not faced, and a blank that made both leaves no facing at all. Ends whose stock was not read are named, not guessed.
   const blankEnds = turningStock && !barMissing ? (turningStock.endStockMm ?? null) : null;
@@ -3066,7 +3066,12 @@ export function computeTurningCostSummary(
         // Both ends: the calculator's own value for the field (the workbook's Facing sheet), with its table of defaults.
         'Faces': calculatorDefaultSeed(input.machiningCalculators, 'End Machining', 'Faces') ?? { value: 2, source: 'Both ends of the part (Machining calculator workbook, Facing sheet: No of uses 2)' },
       };
-    const facingRun = workbookRun('End Machining', { ...bar, ...facingStock });
+    // A tube is hollow when its ends are faced: the tool stops at its bore. A solid bar is faced to its centre (the calculator's own 0).
+    const tubeBore = input.blankResult?.tubeIdMm;
+    const facedToBore: Record<string, CalcSeed> = !turningStock && tubeBore != null && tubeBore > 0
+      ? { 'Bore Diameter': { value: tubeBore, source: `${input.blankResult?.sizeSource ?? 'The stock chosen for the part'}: the tube's bore (the facing tool stops at it)` } }
+      : {};
+    const facingRun = workbookRun('End Machining', { ...bar, ...facedToBore, ...facingStock });
     // The ends of a blank whose turning axis is not one of the model's own axes: the stock on them was not read.
     const facing = turningStock && !blankEnds
       ? { ...facingRun, sec: null, missing: ["the stock the blank leaves on the part's ends (not read: the part's turning axis is not one of the model's own axes, or the blank was compared before the two models' exact extents were kept)"] }

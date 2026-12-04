@@ -197,14 +197,16 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
   });
 
   it('End Facing and Parting: the workbook\'s Facing and Cutoff sheets, with the travel corrected to the bar\'s radius', () => {
-    // Facing sheet: Ø50, 50 m/min, 0.15 mm/rev, 1 mm of stock at 0.5 a pass = 2 passes, both ends. The sheet types a 13 mm length of
+    // Facing sheet: Ø50, 50 m/min, 0.15 mm/rev, 1 mm of stock in 2 passes, both ends. The sheet types a 13 mm length of
     // cut: 2 x ceil(pi x 50 x 23 / (1000 x 50 x 0.15) x 2 x 60) = 2 x 58 = 116 s. Across the radius: n = 318.31 rpm;
-    // (25 + 10) / (0.15 x 318.31) x 2 = 1.4661 min = 87.96 s -> 88 s a face, 176 s both ends.
-    const facing = sheet('End Machining', {
-      'Bar Diameter': 50, 'Facing Stock': 1, 'Faces': 2, 'Speed Min': 50, 'Speed Max': 50, 'Feed Min': 0.15, 'Feed Max': 0.15,
-      'Tool Price': 732.4, 'Tool Life': 1000,
-    });
-    expect(facing.value('Passes')).toBe(2);
+    // (25 + 10) / (0.15 x 318.31) x 2 = 1.4661 min = 87.96 s -> 88 s a face, 176 s both ends. Since 1210 the two passes are one
+    // roughing pass (1 - 0.5 = 0.5 mm, under one 2 mm cut) and the finishing pass: the sheet's own time at the sheet's one speed and feed.
+    const sheetConditions = {
+      'Rough Speed Min': 50, 'Rough Speed Max': 50, 'Rough Feed Min': 0.15, 'Rough Feed Max': 0.15,
+      'Finish Speed Min': 50, 'Finish Speed Max': 50, 'Finish Feed Min': 0.15, 'Finish Feed Max': 0.15,
+    };
+    const facing = sheet('End Machining', { 'Bar Diameter': 50, 'Facing Stock': 1, 'Faces': 2, ...sheetConditions, 'Tool Price': 732.4, 'Tool Life': 1000 });
+    expect(facing.value('Rough Passes')).toBe(1);
     expect(facing.value('Time per Face')).toBe(88);
     expect(facing.sec).toBe(176);
     // the calculator prices no tool since migration 1187: the tool's wear is costed by its minutes in cut (Machining - Tool Wear)
@@ -214,6 +216,43 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     const part = (bore: number) => sheet('Parting', { 'Bar Diameter': 50, 'Bore Diameter': bore, 'Cutting Speed': 18, 'Feed': 0.8, 'Tool Price': 732.4, 'Tool Life': 1000 });
     expect(part(0).sec).toBe(23);
     expect(part(40).sec).toBe(10);
+  });
+
+  it('End Facing roughs the stock off and finishes in one pass (1210): 3.175 mm is not seven finishing cuts', () => {
+    expect(readFileSync(join(ROOT, 'migrations/1210_machining_end_facing_roughs_then_finishes.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1210, spec));
+    // A Ø90 bar with the reference's 3.175 mm on each end. Roughing at 100 m/min and 0.325 mm/rev, finishing at 240 m/min and 0.095 mm/rev.
+    // Rough passes = ceil((3.175 - 0.5) / 2) = 2 at n = 1000 x 100 / (pi x 90) = 353.68 rpm: (45 + 10) / (0.325 x 353.68) x 2 = 0.95698 min.
+    // The finishing pass at n = 848.83 rpm: 55 / (0.095 x 848.83) = 0.68205 min. A face = 1.63903 min = 98.34 s -> 99 s; both ends 198 s.
+    // Until 1210: ceil(3.175 / 0.5) = 7 finishing passes = 4.77435 min = 287 s a face, 574 s both ends.
+    const conditions = {
+      'Rough Speed Min': 100, 'Rough Speed Max': 100, 'Rough Feed Min': 0.325, 'Rough Feed Max': 0.325,
+      'Finish Speed Min': 240, 'Finish Speed Max': 240, 'Finish Feed Min': 0.095, 'Finish Feed Max': 0.095,
+    };
+    const face = (seeds: Record<string, number>) => sheet('End Machining', { 'Bar Diameter': 90, 'Facing Stock': 3.175, 'Faces': 2, ...conditions, ...seeds });
+    const bar = face({});
+    expect(bar.missing).toEqual([]);
+    expect(bar.value('Rough Passes')).toBe(2);
+    expect(bar.value('Length of Cut')).toBe(45);
+    expect(bar.value('Rough Machining Time')).toBeCloseTo(0.95698, 4);
+    expect(bar.value('Finish Machining Time')).toBeCloseTo(0.68205, 4);
+    expect(bar.value('Time per Face')).toBe(99);
+    expect(bar.sec).toBe(198);
+    // Stock within the finishing cut is not roughed: the one finishing pass, 0.68205 min = 40.9 s -> 41 s a face. So is an end with none (the cleanup pass).
+    expect(face({ 'Facing Stock': 0.5 }).value('Rough Passes')).toBe(0);
+    expect(face({ 'Facing Stock': 0.5 }).value('Time per Face')).toBe(41);
+    expect(face({ 'Facing Stock': 0 }).value('Time per Face')).toBe(41);
+    // 0.01 mm past a whole roughing cut is another roughing pass: (4.51 - 0.5) / 2 = 2.005 -> 3.
+    expect(face({ 'Facing Stock': 4.5 }).value('Rough Passes')).toBe(2);
+    expect(face({ 'Facing Stock': 4.51 }).value('Rough Passes')).toBe(3);
+    // A tube is faced across its wall: Ø90 x Ø60, (15 + 10) mm of travel instead of 55: 1.63903 x 25 / 55 = 0.74501 min = 44.7 s -> 45 s.
+    const tube = face({ 'Bore Diameter': 60 });
+    expect(tube.value('Length of Cut')).toBe(15);
+    expect(tube.value('Time per Face')).toBe(45);
+    // The spindle cannot turn faster than the machine's: at a 300 rpm limit both speeds are 300 rpm.
+    // 55 / (0.325 x 300) x 2 + 55 / (0.095 x 300) = 1.12821 + 1.92982 = 3.05803 min = 183.5 s -> 184 s.
+    expect(face({ 'Max Spindle Speed': 300 }).value('Time per Face')).toBe(184);
+    // One end only (a near-net blank that already made the other).
+    expect(face({ 'Faces': 1 }).sec).toBe(99);
   });
 
   it('the inspection gauge and the XRF composition check ship in 1146', () => {
