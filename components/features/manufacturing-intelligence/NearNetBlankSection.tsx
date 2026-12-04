@@ -12,7 +12,7 @@ import { ChevronDown, ChevronRight, Loader2, Trash2, Upload } from "@/components
 import { ApiError } from "@/lib/api/client";
 import { useAttachBlankModel, useBlankCostComparison, useBlankModel, useRemoveBlankModel } from "@/lib/api/hooks/useBlankModel";
 import {
-  BLANK_MODEL_ACCEPT, blankYieldPct, cm3, comparisonRows, faceGroups, isBlankModelFile, savingLine, stockFaces,
+  BLANK_MODEL_ACCEPT, blankYieldPct, cm3, comparisonRows, faceGroups, isBlankModelFile, metalLine, savingLine, stockFaces,
   type BlankComparison, type BlankCostComparison,
 } from "@/lib/costing/near-net-blank-view";
 import { facesHighlight } from "@/lib/costing/stock-machining-view";
@@ -260,6 +260,7 @@ function BlankAgainstStock({ cost, loading, error }: { cost: BlankCostComparison
   if (error) return <p className="py-1 text-destructive">{message(error, "The part could not be costed both ways.")}</p>;
   const rows = comparisonRows(cost);
   const saving = savingLine(cost);
+  const metal = metalLine(cost);
   if (!cost || rows.length === 0) return null;
 
   return (
@@ -284,6 +285,7 @@ function BlankAgainstStock({ cost, loading, error }: { cost: BlankCostComparison
           {saving.text}
         </p>
       )}
+      {metal && <p className="mt-0.5 leading-snug text-foreground">{metal}</p>}
       <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
         Both columns are this part&apos;s own quote at the page&apos;s batch and factory. {cost.blank?.priceBasis ?? ""}
       </p>
