@@ -35,6 +35,7 @@ import { MACHINE_REGISTRY } from '../core/default-rates.constants';
 import { eMithranTerms, resolveSetupMinutes, type EMithranTermsArgs } from '../core/engine-kernel';
 import { runMachiningCalculator, type CalcRun, type CalcSeed, type MachiningCalculators } from '../../machining/calculators/machining-calculator';
 import { machiningLookupSeeds, type MachiningLookupContext } from '../../machining/calculators/machining-lookup-seeds';
+import { cutterRunSeeds, finishingTableSeed } from '../../machining/operation/operation-sequencer';
 import { spindleLimitSeed, workbookSeeds } from '../../machining/process/cost-machining-engine';
 import { sumRuns } from '../../machining/process/machining-trace';
 import { runOnLine } from '../calculators/reference-calculator';
@@ -91,6 +92,9 @@ function instanceRef(inst: FeatureInstance): SourceRef | undefined {
   return inst.faceIds.length > 0 ? { kind: 'faces', label: inst.label, faceIds: [...inst.faceIds] } : undefined;
 }
 
+/** The milling calculators that finish a face or a wall by its CAD area. */
+const MILLED_SURFACE_CALCULATORS: ReadonlySet<string> = new Set(['Fine Finish Milling', 'Contouring']);
+
 function seedsFor(calculator: string, inst: FeatureInstance, ctx: MachiningLookupContext): { seeds: Record<string, CalcSeed>; missing: string[] } {
   const missing: string[] = [];
   const seeds: Record<string, CalcSeed> = {};
@@ -123,6 +127,22 @@ function seedsFor(calculator: string, inst: FeatureInstance, ctx: MachiningLooku
     seeds['Grind Diameter'] = cad(inst.sizeMm, `CAD: ${inst.label} diameter`);
     seeds['Grind Length'] = cad(inst.depthMm, `CAD: ${inst.label} length`);
     seeds['Surfaces'] = cad(1, `CAD: ${inst.label}`);
+  } else if (MILLED_SURFACE_CALCULATORS.has(calculator)) {
+    // A face or wall the primary process leaves for the mill: a finishing pass over its CAD area at the material's end mill and how it runs
+    // there (tblMillingFinishing), as the machining engine times the same feature on a machined part (operation-sequencer.ts faceFinishOp, contourOp).
+    if (inst.areaMm2 == null) return { seeds, missing: [`${inst.label} has no measured area`] };
+    if (!ctx.finishing) return { seeds, missing: [`tblMillingFinishing has no end mill for ${ctx.matClass}`] };
+    const wall = inst.featureType === 'CurvedWall';
+    if (calculator === 'Fine Finish Milling') {
+      seeds['Floor Area'] = cad(inst.areaMm2, `CAD: area of ${inst.label}`);
+      seeds['Wall Area'] = cad(0, 'A planar face has no wall');
+    } else {
+      seeds['Wall Area'] = cad(wall ? inst.areaMm2 : 0, wall ? `CAD: area of ${inst.label}` : 'The feature is a surface, not a wall');
+      seeds['Surface Area'] = cad(wall ? 0 : inst.areaMm2, wall ? 'The feature is a wall, not a free-form surface' : `CAD: area of ${inst.label}`);
+    }
+    seeds['Faces'] = cad(1, `CAD: ${inst.label}`);
+    seeds['Tool Diameter'] = finishingTableSeed(ctx.matClass, ctx.finishing.toolDiameterMm, 'ToolDiameterMm');
+    Object.assign(seeds, cutterRunSeeds(ctx.finishing, ctx.matClass, ctx.machinabilityFactor ?? 1));
   } else {
     return { seeds, missing: [`the ${calculator} calculator's inputs are not measured for a ${inst.featureType}`] };
   }

@@ -58,6 +58,8 @@ export interface FeatureInstance {
   steps: Array<{ diameterMm: number; depthMm: number }> | null;
   /** An edge's measured length (mm); null for other features. */
   lengthMm: number | null;
+  /** The occurrence's classified face area (mm2, feature_graph_v2 area_mm2): what a face or wall finishing pass is timed on; null when none is measured. */
+  areaMm2: number | null;
 }
 
 /** Feature types that are not features of the part (faces no detector claimed). */
@@ -125,6 +127,7 @@ export function featureInstances(featureGraphV2: unknown): FeatureInstance[] {
         toolAxis: vec3(occ.tool_axis),
         toolAxisBidirectional: occ.tool_axis_bidirectional === true,
         lengthMm: Number(occ.length_mm) > 0 ? Number(occ.length_mm) : null,
+        areaMm2: Number(occ.area_mm2) > 0 ? Number(occ.area_mm2) : null,
         steps: Array.isArray(occ.steps)
           ? (occ.steps as Array<Record<string, unknown>>).map((st) => ({ diameterMm: Number(st.diameter_mm), depthMm: Number(st.depth_mm) }))
               .filter((st) => st.diameterMm > 0)
