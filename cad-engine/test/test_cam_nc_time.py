@@ -174,3 +174,46 @@ class TestRoute:
 
     def test_refuses_a_binary_file(self, client):
         assert self.post(client, body=b"\x00\x01binary").status_code == 422
+
+
+class TestToolpath:
+    """The toolpath the 3D viewer draws and plays back (cam/toolpath.py)."""
+
+    def tp(self, text, kind="mill", max_points=200_000):
+        from cam.toolpath import toolpath
+        return toolpath(parse(text, kind), MILL, kind, max_points)
+
+    def test_runs_split_by_motion_and_operation_with_machine_times(self):
+        prog = "G21 G90 G94\nT1 M6\nG0 X0 Y0 Z5\nG1 Z0 F600\nX100\nX200\nG0 Z5\nT2 M6\nG0 X10\nG1 Z-1 F300\n"
+        tp = self.tp(prog)
+        assert [(r["kind"], r["op"]) for r in tp["runs"]] == [("rapid", 0), ("cut", 0), ("rapid", 0), ("rapid", 1), ("cut", 1)]
+        times = [t for r in tp["runs"] for t in r["times"]]
+        assert times == sorted(times)
+        # The path's end time is the program's time.
+        assert tp["total_s"] == approx(nc_program_time(prog, MILL)["total_s"], abs_=1e-2)
+        assert tp["runs"][1]["points"][-3:] == [200.0, 0.0, 0.0]
+        assert tp["frame"] == "xyz"
+
+    def test_an_arc_is_drawn_within_its_chord_tolerance(self):
+        tp = self.tp("G21 G90 G17\nG0 X10 Y0\nG3 X-10 Y0 I-10 J0 F600\n")
+        pts = tp["runs"][1]["points"]
+        xy = [(pts[i], pts[i + 1]) for i in range(0, len(pts), 3)]
+        assert all(abs(math.hypot(x, y) - 10) < 1e-3 for x, y in xy)        # every point on the circle (to the 0.001 mm sent)
+        assert all(y >= -1e-9 for _, y in xy)                                # counter-clockwise from (10, 0) to (-10, 0): the upper half
+        # A chord spans at most 2 acos(1 - 0.05 / 10) = 0.2 rad: pi / 0.2 -> 16 chords at least.
+        assert len(xy) >= 17
+        assert xy[-1] == (-10.0, 0.0)
+
+    def test_a_long_path_is_thinned_keeping_each_run_s_ends(self):
+        lines = ["G21 G90 G94", "G0 X0 Y0 Z0"] + [f"G1 X{i * 0.1:.1f} F600" for i in range(1, 20001)]
+        tp = self.tp("\n".join(lines), max_points=1000)
+        assert tp["thinned"] is True
+        assert tp["points"] <= 1100
+        cut = tp["runs"][-1]
+        assert cut["points"][-3:] == [2000.0, 0.0, 0.0]
+        assert len(cut["times"]) == len(cut["points"]) // 3 - 1
+
+    def test_a_lathe_path_is_in_its_own_frame(self):
+        tp = self.tp("G21 G18 G98\nT0101\nG97 S1000 M3\nG0 X40 Z2\nG1 Z-20 F100\n", kind="lathe")
+        assert tp["frame"] == "lathe_xz_radius"
+        assert tp["runs"][-1]["points"][-3:] == [20.0, 0.0, -20.0]       # X40 is a diameter: radius 20
