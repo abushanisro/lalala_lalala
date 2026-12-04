@@ -1,0 +1,176 @@
+"""NC program time: every expected value is worked out by hand from the motion model's formulas (cam/motion.py)."""
+import math
+
+import pytest
+
+from cam.gcode import parse
+from cam.motion import MachineLimits, junction_speed, trapezoid_time
+from cam.nc_time import nc_program_time
+
+# A made-up machine: rapid 6 m/min, acceleration 1000 mm/s^2, no jerk limit, junction deviation 0.01 mm, a 5 s tool change.
+MILL = MachineLimits(rapid_mm_min=6000.0, max_feed_mm_min=10000.0, accel_mm_s2=1000.0, jerk_mm_s3=None,
+                     junction_deviation_mm=0.01, tool_change_s=5.0, block_rate_per_s=None)
+
+
+def approx(v, rel=1e-6, abs_=1e-6):
+    return pytest.approx(v, rel=rel, abs=abs_)
+
+
+class TestMotion:
+    def test_a_move_long_enough_to_cruise(self):
+        # 100 mm at 50 mm/s from rest to rest, a = 100: 12.5 mm to accelerate (0.5 s), 12.5 to stop (0.5 s), 75 at 50 mm/s (1.5 s).
+        assert trapezoid_time(100, 0, 0, 50, 100) == approx(2.5)
+
+    def test_a_move_too_short_to_reach_its_feed(self):
+        # 10 mm, a = 100: the peak is sqrt(100 x 10) = 31.623 mm/s; up and down 2 x 0.31623 s.
+        assert trapezoid_time(10, 0, 0, 50, 100) == approx(2 * math.sqrt(1000) / 100)
+
+    def test_a_jerk_limit_adds_to_each_acceleration(self):
+        # The 100 mm move with j = 1000: each phase takes 50/100 + 100/1000 = 0.6 s, 0.1 s more; half of it is given back by the
+        # cruise (the phase averages 25 of the peak 50 mm/s): 0.05 s a phase, 2.6 s in all.
+        assert trapezoid_time(100, 0, 0, 50, 100, 1000) == approx(2.6)
+
+    def test_a_square_corner_by_the_junction_deviation(self):
+        # 90 degrees: sin(45) = 0.70711; v^2 = 1000 x 0.01 x 0.70711 / 0.29289 = 24.142.
+        assert junction_speed((1, 0, 0), (0, 1, 0), 1000, 0.01) == approx(math.sqrt(24.1421356), rel=1e-6)
+        assert junction_speed((1, 0, 0), (1, 0, 0), 1000, 0.01) == math.inf
+        assert junction_speed((1, 0, 0), (-1, 0, 0), 1000, 0.01) == 0.0
+
+
+class TestProgram:
+    def test_two_straight_moves_are_one_motion(self):
+        # 200 mm at F600 (10 mm/s) in two moves on one line: no stop between them. 0.05 mm to accelerate (0.01 s) and to stop (0.01 s),
+        # 199.9 mm at 10 mm/s (19.99 s): 20.01 s. The CAM estimate: 20 s.
+        r = nc_program_time("G21 G90 G94\nG1 X100 F600\nX200\n", MILL)
+        assert r["cutting_s"] == approx(20.01, abs_=1e-3)
+        assert r["nominal_s"] == approx(20.0, abs_=1e-3)
+        assert r["cutting_mm"] == approx(200)
+        assert r["complete"] is True
+
+    def test_a_rapid_moves_each_axis_at_its_own_rate(self):
+        # G0 X100 Y50 at 100 mm/s, a = 1000: X 5 mm up, 90 at speed, 5 mm down = 1.1 s; Y 0.1 + 0.4 + 0.1 = 0.6 s. The move: 1.1 s.
+        r = nc_program_time("G21 G90\nG0 X100 Y50\n", MILL)
+        assert r["rapid_s"] == approx(1.1)
+        assert r["nominal_s"] == approx(1.0)
+
+    def test_an_arc_is_no_faster_than_its_centripetal_limit(self):
+        # A full circle of radius 1 mm at F6000 (100 mm/s): sqrt(1000 x 1) = 31.623 mm/s round it. 2 pi mm, from rest to rest:
+        # 2 x 0.031623 s to reach it and stop (1 mm of the 6.283), 5.283 mm at 31.623 mm/s.
+        r = nc_program_time("G21 G90 G17\nG0 X1 Y0\nG2 X1 Y0 I-1 J0 F6000\n", MILL)
+        v = math.sqrt(1000)
+        expected = 2 * v / 1000 + (2 * math.pi - v * v / 1000) / v
+        assert r["cutting_s"] == approx(expected, abs_=1e-3)  # the report is to the millisecond
+        assert r["counts"]["arcs"] == 1
+        assert r["cutting_mm"] == approx(2 * math.pi, abs_=1e-3)
+
+    def test_inches_are_read_as_inches(self):
+        r = nc_program_time("G20 G90\nG1 X1. F10.\n", MILL)
+        assert r["cutting_mm"] == approx(25.4)
+        assert r["units"] == "inch"
+        assert r["assumptions"] == []
+
+    def test_a_program_that_states_no_units_says_it_was_read_as_mm(self):
+        assert nc_program_time("G1 X10 F100\n", MILL)["assumptions"] == ["The program states no units (G20 / G21): read as millimetres."]
+
+    def test_dwells(self):
+        # P is milliseconds when it is a whole number, seconds when it has a point.
+        assert nc_program_time("G21\nG4 P500\nG4 P1.5\nG4 X2.\n", MILL)["dwell_s"] == approx(4.0)
+
+
+class TestCycles:
+    def test_a_drilling_cycle_at_two_holes(self):
+        # From Z50, G98: each hole rapids over it, down to R2, feeds to Z-10 (12 mm), rapids back to R2 and up to Z50.
+        prog = "G21 G90 G94 G17\nG0 X0 Y0 Z50\nG98 G81 X10 Y0 Z-10 R2 F120\nX20\nG80\n"
+        r = nc_program_time(prog, MILL)
+        assert r["counts"]["holes"] == 2
+        assert r["cutting_mm"] == approx(24)
+        # Each 12 mm feed at 2 mm/s from rest to rest: 12/2 + 2/1000 = 6.002 s.
+        assert r["cutting_s"] == approx(2 * (12 / 2 + 2 / 1000))
+
+    def test_a_peck_drilling_cycle(self):
+        # Z-10 from R2 in 4 mm pecks, coming back down 0.5 mm short of the last depth: feeds 2 -> -2 (4), -1.5 -> -6 (4.5),
+        # -5.5 -> -10 (4.5): 13 mm cut.
+        prog = "G21 G90 G94\nG0 X0 Y0 Z20\nG83 X0 Y0 Z-10 R2 Q4 F100\nG80\n"
+        assert nc_program_time(prog, MILL, peck_clearance_mm=0.5)["cutting_mm"] == approx(13)
+
+    def test_tapping_feeds_in_and_out(self):
+        prog = "G21 G90 G94\nG0 X0 Y0 Z10\nG99 G84 X0 Y0 Z-8 R2 F150\nG80\n"
+        r = nc_program_time(prog, MILL)
+        assert r["cutting_mm"] == approx(20)
+
+
+class TestOperations:
+    def test_each_tool_change_starts_an_operation_named_by_the_comments_before_it(self):
+        prog = "\n".join([
+            "%", "O1000", "(FACE MILL)", "T1 M6", "G21 G90 G94 S3000 M3", "G0 X0 Y0 Z5", "G1 Z0 F500", "X100",
+            "(DRILL 6 MM)", "T2 M6", "G0 X10 Y10 Z5", "G98 G81 Z-5 R2 F100", "G80", "M30", "%",
+        ])
+        r = nc_program_time(prog, MILL)
+        assert [o["tool"] for o in r["operations"]] == ["1", "2"]
+        assert [o["label"] for o in r["operations"]] == ["FACE MILL", "DRILL 6 MM"]
+        assert r["tool_change_s"] == approx(10.0)
+        assert r["operations"][1]["tool_change_s"] == approx(5.0)
+        assert r["total_s"] == approx(sum(o["total_s"] for o in r["operations"]), abs_=1e-2)
+        assert {t["tool"] for t in r["tools"]} == {"1", "2"}
+
+    def test_what_is_not_read_makes_the_time_incomplete_and_says_why(self):
+        r = nc_program_time("G21\nG1 X10 F100\nM98 P1234\n#100=5\n", MILL)
+        assert r["complete"] is False
+        assert {w["code"] for w in r["warnings"]} == {"subprogram", "macro"}
+
+
+class TestLathe:
+    def test_constant_surface_speed_and_feed_per_revolution(self):
+        # X is a diameter. G96 S100 at Ø50: n = 100 000 / (pi x 50) = 636.62 rpm; F0.2 per rev = 127.32 mm/min. 40 mm along Z.
+        prog = "G21 G18 G99\nG50 S3000\nG96 S100 M3\nG0 X50 Z2\nG1 Z-38 F0.2\n"
+        parsed = parse(prog, "lathe")
+        feed = [s for s in parsed.steps if getattr(s, "kind", None) == "feed"][0]
+        assert feed.feed == approx(0.2 * 100000 / (math.pi * 50), rel=1e-9)
+        assert feed.length == approx(40)
+
+    def test_a_turret_index_is_a_new_operation_and_a_roughing_cycle_is_not_read(self):
+        r = nc_program_time("G21 G18 G99\n(ROUGH)\nT0101\nG97 S1000 M3\nG0 X40 Z2\nG71 U2 R0.5\n(FINISH)\nT0202\nG1 Z-10 F0.1\n", MILL, kind="lathe")
+        assert [o["label"] for o in r["operations"]] == ["ROUGH", "FINISH"]
+        assert r["complete"] is False
+
+
+class TestRoute:
+    """POST /cam/nc-time: authentication, the machine's dynamics, limits and the answer's shape."""
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def client(cls):
+        from fastapi.testclient import TestClient
+        import main
+        main.limiter.enabled = False
+        yield TestClient(main.app), main
+        main.limiter.enabled = True
+
+    @staticmethod
+    def machine(**over):
+        import json as _json
+        return _json.dumps({"rapid_mm_min": 6000, "max_feed_mm_min": 10000, "accel_mm_s2": 1000, "junction_deviation_mm": 0.01,
+                            "tool_change_s": 5, **over})
+
+    def post(self, client, body=b"G21 G90 G94\nG1 X100 F600\nX200\n", headers=None, **form):
+        test_client, main = client
+        data = {"machine": self.machine(), **form}
+        return test_client.post("/cam/nc-time", headers={"X-API-Key": main._CAD_API_KEY} if headers is None else headers,
+                                data=data, files={"program": ("part.nc", body, "text/plain")})
+
+    def test_times_a_program(self, client):
+        r = self.post(client)
+        assert r.status_code == 200
+        assert r.json()["cutting_s"] == approx(20.01, abs_=1e-3)
+        assert r.json()["version"] == "nc-time-1"
+
+    def test_refuses_without_the_key(self, client):
+        assert self.post(client, headers={}).status_code in (401, 403)
+
+    def test_refuses_a_machine_without_its_dynamics_and_a_wrong_kind(self, client):
+        assert self.post(client, machine='{"rapid_mm_min": 6000}').status_code == 422
+        assert self.post(client, machine=self.machine(accel_mm_s2=0)).status_code == 422
+        assert self.post(client, kind="laser").status_code == 422
+
+    def test_refuses_a_binary_file(self, client):
+        assert self.post(client, body=b"\x00\x01binary").status_code == 422
