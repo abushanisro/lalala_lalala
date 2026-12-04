@@ -85,12 +85,16 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath }: Props) {
   const generateFromModel = () => {
     generate.mutate(undefined, {
       onSuccess: (list) => {
+        // The first setup is shown on the model straight away: the simulation is what a person generates to see.
+        if (list[0]) show(list[0].id);
         const total = list.reduce((sum, p) => sum + p.result.totalS, 0);
         toast.success(`${list.length.toString()} setups generated from the 3D model: ${formatSeconds(total)} on ${list[0]?.machine.name ?? "the machine"}`);
       },
       onError: (e) => { toast.error(message(e, "Toolpaths could not be generated from the 3D model.")); },
     });
   };
+
+  const shownProgram = (programs.data ?? []).find((p) => p.id === shown);
 
   const show = (id: string | null) => {
     setShown(id);
@@ -129,20 +133,9 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath }: Props) {
       {programs.isLoading && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Reading the part&apos;s programs…</p>}
       {programs.error && <p className="text-destructive">{message(programs.error, "The part's NC programs could not be read.")}</p>}
 
-      {(programs.data ?? []).map((p) => (
-        <ProgramCard
-          key={p.id} program={p} quoteLines={quoteLines} shown={shown === p.id}
-          onShow={() => { show(shown === p.id ? null : p.id); }}
-          onRemove={() => {
-            if (shown === p.id) show(null);
-            remove.mutate(p.id, { onError: (e) => { toast.error(message(e, "The NC program could not be removed.")); } });
-          }}
-          removing={remove.isPending && remove.variables === p.id}
-        />
-      ))}
-
       {shown && (
         <section aria-label="Toolpath playback" className="space-y-1.5 rounded-md border border-border bg-muted/20 px-2.5 py-2">
+          <p className="font-medium">On the model: {shownProgram ? (shownProgram.result.generated?.setup ?? shownProgram.fileName) : "the program"}</p>
           {toolpath.isLoading && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Reading the toolpath…</p>}
           {toolpath.error && <p className="text-destructive">{message(toolpath.error, "The toolpath could not be read.")}</p>}
           {toolpath.data && (
@@ -180,6 +173,19 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath }: Props) {
           )}
         </section>
       )}
+
+      {(programs.data ?? []).map((p) => (
+        <ProgramCard
+          key={p.id} program={p} quoteLines={quoteLines} shown={shown === p.id}
+          onShow={() => { show(shown === p.id ? null : p.id); }}
+          onRemove={() => {
+            if (shown === p.id) show(null);
+            remove.mutate(p.id, { onError: (e) => { toast.error(message(e, "The NC program could not be removed.")); } });
+          }}
+          removing={remove.isPending && remove.variables === p.id}
+        />
+      ))}
+
     </div>
   );
 }
