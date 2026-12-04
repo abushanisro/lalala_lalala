@@ -59,6 +59,12 @@ export interface BlankTurningStock {
    * size (0) is not machined. A hole the blank is solid at is absent: it is drilled as from any stock.
    */
   boreStockMm?: Readonly<Record<string, number>>;
+  /**
+   * Set when the blank carries every bore the part has on its turning axis: the greatest stock on the radius (mm) it leaves on their
+   * walls. The blank is then open where the part is, and an end of it is faced as far as its own bore (the part's through bore less
+   * this stock on each side), not to the centre. Absent when the part has no bore on its axis or the blank is solid at one of them.
+   */
+  throughBoreStockMm?: number;
   /** Where these come from, for a calculation's source text. */
   source: string;
 }
