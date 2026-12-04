@@ -1037,7 +1037,7 @@ async def cam_nc_toolpath(
     def run() -> Dict[str, Any]:
         from cam.generate import read_frame  # type: ignore
         # A program generated from the model carries its setup frame: its toolpath is then given in the model's coordinates.
-        frame = read_frame(text) if kind == "mill" else None
+        frame = read_frame(text)
         return toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), limits, kind, max_points, frame)
 
     try:
@@ -1054,10 +1054,13 @@ def cam_generate(
     material: str = Form("steel"),
     max_rpm: float = Form(12000.0),
     max_feed_mm_min: float = Form(10000.0),
+    kind: str = Form("mill"),
     _auth: None = Security(require_api_key),
     _slot: None = Depends(analysis_slot),
 ) -> Dict[str, Any]:
     """
+    `kind` lathe: the part's lathe programs instead (cam/turning.py), two ops about its turning axis.
+
     A part's NC programs generated from its 3D model (cam/generate.py): 3-axis milling in setups (top, flipped bottom, a side for each
     direction with holes), as Fanuc-style G-code carrying its setup frame, so /cam/nc-time and /cam/nc-toolpath time and draw it like an
     uploaded program. `material` is a cutting-data group (aluminium, steel, stainless, titanium, cast_iron); the machine's spindle and
@@ -1065,6 +1068,8 @@ def cam_generate(
     """
     from cam.generate import CUTTING, generate  # type: ignore
 
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
     if material not in CUTTING:
         raise HTTPException(status_code=422, detail=f"material must be one of {', '.join(sorted(CUTTING))}")
     if not (100.0 <= max_rpm <= 100_000.0) or not (100.0 <= max_feed_mm_min <= 200_000.0):
@@ -1090,6 +1095,9 @@ def cam_generate(
         except Exception:
             raise _internal_error("Reading the STEP file", status_code=422)
         try:
+            if kind == "lathe":
+                from cam.turning import generate_turning  # type: ignore
+                return generate_turning(shape, material, max_rpm, max_feed_mm_min)
             return generate(shape, material, max_rpm, max_feed_mm_min)
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e))
