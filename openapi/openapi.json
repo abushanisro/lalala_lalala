@@ -15600,6 +15600,35 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/generated-nc-programs": {
+      "post": {
+        "operationId": "GeneratedNcProgramsController_create_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Generate NC programs from the part's 3D model, one per setup, and time them on the part's applied machine or on `machineId`; they replace the part's earlier generated programs",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/inspection-plan": {
       "get": {
         "operationId": "InspectionPlanController_plan_v1",

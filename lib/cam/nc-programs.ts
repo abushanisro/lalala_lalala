@@ -37,6 +37,38 @@ export interface NcTime {
   operations: NcOperation[];
   assumptions: string[];
   warnings: NcWarning[];
+  /** Set on a program generated from the part's 3D model (cad-engine cam/generate.py): its setup and what the generation assumed. */
+  generated?: NcGenerated;
+}
+
+export interface NcGenerated {
+  version: string;
+  setup: string;
+  frame: string;
+  setupIndex: number;
+  setups: number;
+  materialGroup: string;
+  tools: { number: number; kind: string; diameterMm: number; teeth: number; label: string; rpm: number; feedMmMin: number }[];
+  stockMm: number[];
+  /** The share of the material to remove that no generated setup reaches (side pockets, undercuts, 3D surfaces). */
+  unreachedPct: number;
+  holes: { drilled: number; found: number };
+  assumptions: string[];
+  warnings: string[];
+}
+
+/** The file-name prefix of programs generated from the model (backend GENERATED_PREFIX). */
+export const GENERATED_PREFIX = 'model-setup-';
+
+/** The generated setups' programs and their time together: the part's cycle time by the generated CAM, or null when none is generated. */
+export function generatedTotal(programs: readonly NcProgram[]): { setups: number; totalS: number; unreachedPct: number } | null {
+  const generated = programs.filter((p) => p.result.generated);
+  if (generated.length === 0) return null;
+  return {
+    setups: generated.length,
+    totalS: generated.reduce((sum, p) => sum + p.result.totalS, 0),
+    unreachedPct: generated[0]?.result.generated?.unreachedPct ?? 0,
+  };
 }
 
 export interface NcMachineValue { value: number | null; source: string; assumed: boolean }
@@ -64,7 +96,8 @@ export interface ToolpathRun {
 
 export interface Toolpath {
   version: string;
-  frame: 'xyz' | 'lathe_xz_radius';
+  /** model: a generated program's points, already in the model's own coordinates (its setup frame applied by the engine). */
+  frame: 'xyz' | 'lathe_xz_radius' | 'model';
   totalS: number;
   operations: { index: number; tool: string | null; label: string }[];
   runs: ToolpathRun[];

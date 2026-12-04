@@ -1035,12 +1035,68 @@ async def cam_nc_toolpath(
     text = content.decode("utf-8", errors="replace")
 
     def run() -> Dict[str, Any]:
-        return toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), limits, kind, max_points)
+        from cam.generate import read_frame  # type: ignore
+        # A program generated from the model carries its setup frame: its toolpath is then given in the model's coordinates.
+        frame = read_frame(text) if kind == "mill" else None
+        return toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), limits, kind, max_points, frame)
 
     try:
         return await run_in_threadpool(run)
     except Exception:
         raise _internal_error("Reading the NC program's toolpath")
+
+
+@app.post("/cam/generate")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def cam_generate(
+    request: Request,
+    file: UploadFile = File(...),
+    material: str = Form("steel"),
+    max_rpm: float = Form(12000.0),
+    max_feed_mm_min: float = Form(10000.0),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    A part's NC programs generated from its 3D model (cam/generate.py): 3-axis milling in setups (top, flipped bottom, a side for each
+    direction with holes), as Fanuc-style G-code carrying its setup frame, so /cam/nc-time and /cam/nc-toolpath time and draw it like an
+    uploaded program. `material` is a cutting-data group (aluminium, steel, stainless, titanium, cast_iron); the machine's spindle and
+    feed limits clamp the cutting data. Says what it assumed and what it does not generate.
+    """
+    from cam.generate import CUTTING, generate  # type: ignore
+
+    if material not in CUTTING:
+        raise HTTPException(status_code=422, detail=f"material must be one of {', '.join(sorted(CUTTING))}")
+    if not (100.0 <= max_rpm <= 100_000.0) or not (100.0 <= max_feed_mm_min <= 200_000.0):
+        raise HTTPException(status_code=422, detail="max_rpm must be 100 to 100000 and max_feed_mm_min 100 to 200000")
+    file_validator: FileValidator = request.app.state.file_validator
+    file_ext, content = read_checked_upload(file, file_validator)
+    paths: List[str] = []
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
+            paths.append(temp_step.name)
+            temp_step.write(content)
+        try:
+            file_validator.validate_file(paths[0], file.filename)
+        except FileValidationError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if file_ext == '.sldprt':
+            try:
+                paths.append(sldprt_converter.convert(paths[0], config.temp_dir))
+            except RuntimeError as e:
+                raise HTTPException(status_code=422, detail=str(e))
+        try:
+            shape = StepReader().read(paths[-1])
+        except Exception:
+            raise _internal_error("Reading the STEP file", status_code=422)
+        try:
+            return generate(shape, material, max_rpm, max_feed_mm_min)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        except Exception:
+            raise _internal_error("Generating the NC programs")
+    finally:
+        cleanup_files(*paths)
 
 
 @app.post("/analyze/assembly")

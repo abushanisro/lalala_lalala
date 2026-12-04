@@ -5,12 +5,34 @@ import { DatabaseService } from '../../../common/database/database.service';
 import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { BOMItemsService } from '../bom-items.service';
+import { cuttingGroupOf, maxSpindleRpm } from '../costing/cam/cutting-group';
 import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineOf, type NcMachine } from '../costing/cam/nc-machine';
 
 /** A long 3D finishing program is tens of megabytes of text: reading and timing it takes the engine a minute at most. */
 const ENGINE_TIMEOUT_MS = 180_000;
 /** The engine's own limit (cad-engine main.py NC_PROGRAM_MAX_BYTES). */
 export const NC_PROGRAM_MAX_BYTES = 50 * 1024 * 1024;
+
+/** Reading the model and planning every setup: a large part is a few minutes of the engine's time. */
+const GENERATE_TIMEOUT_MS = 300_000;
+/** The file names of programs generated from the 3D model: a new generation replaces them, an uploaded program is never touched. */
+export const GENERATED_PREFIX = 'model-setup-';
+/** The spindle speed generated programs are held to when the machine record states none. */
+const ASSUMED_MAX_RPM = 12_000;
+
+/** What the engine says of a generation (cad-engine cam/generate.py), kept with each generated program's result as `generated`. */
+interface EngineGeneration {
+  version: string;
+  material_group: string;
+  tools: unknown[];
+  programs: { name: string; frame: string; gcode: string }[];
+  stock_mm: number[];
+  volumes_mm3: Record<string, number>;
+  unreached_pct: number;
+  holes: Record<string, number>;
+  assumptions: string[];
+  warnings: string[];
+}
 
 /** The machining lines whose machine an NC program runs on; not a bench, a deburr station or an inspection. */
 const NOT_A_CUTTING_MACHINE = /deburr|inspection|bench|xrf|composition|anodi|coat|plat|heat|wash|pack/i;
@@ -76,12 +98,80 @@ export class NcProgramService {
     if (file.size > NC_PROGRAM_MAX_BYTES) throw new BadRequestException(`The NC program is larger than ${NC_PROGRAM_MAX_BYTES / (1024 * 1024)} MB`);
 
     const record = await this.machineRecord(id, token, machineId);
-    const machine = ncMachineOf(record);
-    if (!machine) throw new UnprocessableEntityException(`${record.machine_name ?? 'The machine'} has no rapid traverse rate on its record (HR Rates): an NC program cannot be timed on it.`);
+    const machine = this.machineOf(record);
     const kind = ncKindOf(machine.machineClass);
     const result = await this.time(file, machine, kind);
+    return this.keep({ id, userId, organizationId, token, bomId: item.bomId }, file, machine, kind, result);
+  }
 
-    const projectId = await this.bomItems.getProjectIdForBOM(item.bomId, token);
+  /**
+   * NC programs generated from the part's 3D model (cad-engine POST /cam/generate): one per setup, each timed on the part's machine (or
+   * `machineId`) and kept like an uploaded program, with what the generation assumed and did not do in its result (`generated`). A new
+   * generation replaces the part's earlier generated programs; uploaded ones are kept. Milling only: a turned part, or a lathe, is refused.
+   */
+  async generate(input: { id: string; userId: string; organizationId: string; token: string }, machineId?: string): Promise<NcProgramView[]> {
+    const { id, userId, organizationId, token } = input;
+    const item = await this.bomItems.findOne(id, userId, token);
+    const family = item.manufacturingFamilyOverride ?? item.familyClassification ?? null;
+    if (family === 'turned') {
+      throw new UnprocessableEntityException('This part is turned: toolpaths are generated for milled parts so far. Upload its lathe program to time it.');
+    }
+    const modelPath = item.fileStepPath ?? item.file3dPath;
+    if (!modelPath) throw new BadRequestException('This part has no 3D model. Upload a STEP file first.');
+
+    const record = await this.machineRecord(id, token, machineId);
+    const machine = this.machineOf(record);
+    if (ncKindOf(machine.machineClass) !== 'mill') {
+      throw new UnprocessableEntityException(`${machine.name} is a lathe: toolpaths are generated for milling machines so far. Choose a milling machine.`);
+    }
+    const group = cuttingGroupOf(item.materialGrade, item.material);
+    const statedRpm = maxSpindleRpm(record.specs);
+    const model = await this.download(modelPath, "the part's 3D model");
+    const generation = await this.generateOnEngine(model, modelPath.split('/').pop() ?? 'model.step', group, statedRpm ?? ASSUMED_MAX_RPM, machine.limits.max_feed_mm_min);
+    const assumptions = [
+      ...generation.assumptions,
+      statedRpm == null
+        ? `${machine.name}'s record states no top spindle speed: ${ASSUMED_MAX_RPM.toLocaleString('en-US')} rpm assumed`
+        : `spindle held to ${machine.name}'s ${statedRpm.toLocaleString('en-US')} rpm (machine record: spindle_speed_rpm)`,
+    ];
+
+    // Each program is timed before anything is replaced: a failure leaves the part's earlier programs as they were.
+    const timed: { file: Express.Multer.File; result: Record<string, unknown> }[] = [];
+    for (const [i, program] of generation.programs.entries()) {
+      const buffer = Buffer.from(program.gcode, 'utf8');
+      const slug = program.name.toLowerCase().replace(/^setup \d+ - /, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const name = `${GENERATED_PREFIX}${i + 1}-${slug || 'part'}.nc`;
+      const file = { fieldname: 'file', originalname: name, encoding: '7bit', mimetype: 'text/plain', size: buffer.length, buffer } as Express.Multer.File;
+      const result = await this.time(file, machine, 'mill');
+      result.generated = {
+        version: generation.version, setup: program.name, frame: program.frame, setupIndex: i + 1, setups: generation.programs.length,
+        materialGroup: generation.material_group, tools: generation.tools, stockMm: generation.stock_mm, volumesMm3: generation.volumes_mm3,
+        unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings,
+      };
+      timed.push({ file, result });
+    }
+    const { data: earlier } = await this.database.getUserClient(token).from('bom_item_nc_programs').select('id')
+      .eq('bom_item_id', id).like('file_name', `${GENERATED_PREFIX}%`);
+    for (const row of (earlier ?? []) as { id: string }[]) await this.remove({ id, userId, token }, row.id);
+    const kept: NcProgramView[] = [];
+    for (const { file, result } of timed) {
+      kept.push(await this.keep({ id, userId, organizationId, token, bomId: item.bomId }, file, machine, 'mill', result));
+    }
+    return kept;
+  }
+
+  private machineOf(record: { machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null }): NcMachine {
+    const machine = ncMachineOf(record);
+    if (!machine) throw new UnprocessableEntityException(`${record.machine_name ?? 'The machine'} has no rapid traverse rate on its record (HR Rates): an NC program cannot be timed on it.`);
+    return machine;
+  }
+
+  private async keep(
+    ctx: { id: string; userId: string; organizationId: string; token: string; bomId: string },
+    file: Express.Multer.File, machine: NcMachine, kind: 'mill' | 'lathe', result: Record<string, unknown>,
+  ): Promise<NcProgramView> {
+    const { id, userId, organizationId, token } = ctx;
+    const projectId = await this.bomItems.getProjectIdForBOM(ctx.bomId, token);
     const stored = await this.files.uploadFile(
       { fieldname: file.fieldname, originalname: file.originalname, encoding: '', mimetype: file.mimetype, size: file.size, buffer: file.buffer },
       'nc', userId, projectId, id,
@@ -121,15 +211,47 @@ export class NcProgramService {
     if (!data) throw new NotFoundException('NC program not found');
     const row: { bom_item_id: string; file_name: string; storage_path: string; kind: 'mill' | 'lathe'; machine: NcMachine } = data;
     await this.bomItems.findOne(row.bom_item_id, input.userId, input.token);
+    const bytes = await this.download(row.storage_path, 'the NC program');
+    return this.engine('/cam/nc-toolpath', bytes, row.file_name, row.machine, row.kind, 'read the toolpath of');
+  }
+
+  private async download(path: string, what: string): Promise<Buffer> {
     let bytes: Buffer | null;
     try {
-      bytes = await this.files.download(row.storage_path);
+      bytes = await this.files.download(path);
     } catch (err: unknown) {
-      this.logger.error(`could not read ${row.storage_path}: ${err instanceof Error ? err.message : String(err)}`);
-      throw new ServiceUnavailableException('The file storage could not be reached to read the NC program. Try again in a moment.');
+      this.logger.error(`could not read ${path}: ${err instanceof Error ? err.message : String(err)}`);
+      throw new ServiceUnavailableException(`The file storage could not be reached to read ${what}. Try again in a moment.`);
     }
-    if (bytes === null) throw new NotFoundException('The NC program is not in file storage any more: upload it again.');
-    return this.engine('/cam/nc-toolpath', bytes, row.file_name, row.machine, row.kind, 'read the toolpath of');
+    if (bytes === null) throw new NotFoundException(`${what[0].toUpperCase()}${what.slice(1)} is not in file storage any more: upload it again.`);
+    return bytes;
+  }
+
+  private async generateOnEngine(model: Buffer, fileName: string, group: string, maxRpm: number, maxFeed: number): Promise<EngineGeneration> {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
+    const form = new FormData();
+    form.append('file', model, { filename: fileName, contentType: 'application/octet-stream' });
+    form.append('material', group);
+    form.append('max_rpm', String(Math.min(100_000, Math.max(100, maxRpm))));
+    form.append('max_feed_mm_min', String(Math.min(200_000, Math.max(100, maxFeed))));
+    try {
+      const response = await cadEngineHttp.post<EngineGeneration>(`${this.cadEngineUrl}/cam/generate`, form, {
+        headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
+        timeout: GENERATE_TIMEOUT_MS,
+        maxContentLength: 200 * 1024 * 1024,
+      });
+      return response.data;
+    } catch (e: unknown) {
+      const failure = e as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
+      const status = failure.response?.status;
+      const detail = typeof failure.response?.data?.detail === 'string' ? failure.response.data.detail : (failure.message ?? 'no answer');
+      if (!status || status === 429 || status >= 500) {
+        this.logger.warn(`NC program generation: the engine did not answer: ${detail}`);
+        throw new ServiceUnavailableException(`The CAD engine did not answer, so no toolpaths were generated (${detail}).`);
+      }
+      throw new UnprocessableEntityException(`Toolpaths could not be generated from this model: ${detail}`);
+    }
   }
 
   /** The machine record to time on: the one named, else the applied route's longest-running cutting machine. */

@@ -63,6 +63,33 @@ export class NcProgramsController {
   }
 }
 
+/**
+ * The part's NC programs generated from its 3D model (a resource of their own: the API's routes are nouns). Creating them plans the
+ * setups on the CAD engine and keeps one timed program per setup, replacing the part's earlier generated ones.
+ */
+@ApiTags('BOM Items')
+@UseGuards(OrganizationContextGuard)
+@ApiBearerAuth()
+@OrgRole('member')
+@Controller({ path: 'bom-items/:id/generated-nc-programs', version: '1' })
+export class GeneratedNcProgramsController {
+  constructor(private readonly programs: NcProgramService) {}
+
+  @Throttle({ default: { limit: 6, ttl: 60_000 } }) // planning every setup of a large part is minutes of the engine's time
+  @Post()
+  @ApiOperation({ summary: "Generate NC programs from the part's 3D model, one per setup, and time them on the part's applied machine or on `machineId`; they replace the part's earlier generated programs" })
+  async create(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('machineId') machineId: string | undefined,
+    @CurrentUser() user: { id: string },
+    @CurrentOrganization() organizationId: string,
+    @AccessToken() token: string,
+  ): Promise<{ programs: NcProgramView[] }> {
+    if (machineId !== undefined && !UUID.test(machineId)) throw new BadRequestException('machineId must be a machine record id');
+    return { programs: await this.programs.generate({ id, userId: user.id, organizationId, token }, machineId) };
+  }
+}
+
 /** A kept NC program by its own id: its toolpath for the 3D viewer (a top-level route, by the API's nesting rule). */
 @ApiTags('BOM Items')
 @UseGuards(OrganizationContextGuard)

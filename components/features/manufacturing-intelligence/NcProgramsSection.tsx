@@ -5,11 +5,11 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { ChevronDown, ChevronRight, Eye, EyeOff, Loader2, Pause, Play, Trash2, Upload } from "@/components/ui/icons";
+import { ChevronDown, ChevronRight, Eye, EyeOff, Loader2, Pause, Play, Trash2, Upload, Wand2 } from "@/components/ui/icons";
 import { ApiError } from "@/lib/api/client";
-import { useAddNcProgram, useNcPrograms, useNcToolpath, useRemoveNcProgram } from "@/lib/api/hooks/useNcPrograms";
+import { useAddNcProgram, useGenerateNcPrograms, useNcPrograms, useNcToolpath, useRemoveNcProgram } from "@/lib/api/hooks/useNcPrograms";
 import {
-  assumedValues, calculatorSecondsOn, formatSeconds, machineOverCam, operationColour, type NcProgram, type ToolpathOverlay,
+  assumedValues, calculatorSecondsOn, formatSeconds, generatedTotal, machineOverCam, operationColour, type NcProgram, type ToolpathOverlay,
 } from "@/lib/cam/nc-programs";
 import { cn } from "@/lib/utils";
 
@@ -35,7 +35,9 @@ const message = (error: unknown, fallback: string) => (error instanceof ApiError
 export function NcProgramsSection({ itemId, quoteLines, onToolpath }: Props) {
   const programs = useNcPrograms(itemId);
   const add = useAddNcProgram(itemId);
+  const generate = useGenerateNcPrograms(itemId);
   const remove = useRemoveNcProgram(itemId);
+  const fromModel = generatedTotal(programs.data ?? []);
   const picker = useRef<HTMLInputElement>(null);
   const [shown, setShown] = useState<string | null>(null);
   const toolpath = useNcToolpath(itemId, shown);
@@ -80,6 +82,16 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath }: Props) {
     });
   };
 
+  const generateFromModel = () => {
+    generate.mutate(undefined, {
+      onSuccess: (list) => {
+        const total = list.reduce((sum, p) => sum + p.result.totalS, 0);
+        toast.success(`${list.length.toString()} setups generated from the 3D model: ${formatSeconds(total)} on ${list[0]?.machine.name ?? "the machine"}`);
+      },
+      onError: (e) => { toast.error(message(e, "Toolpaths could not be generated from the 3D model.")); },
+    });
+  };
+
   const show = (id: string | null) => {
     setShown(id);
     setT(0);
@@ -90,13 +102,29 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath }: Props) {
     <div className="space-y-2 text-xs">
       <input ref={picker} type="file" accept={ACCEPT} className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
       <p className="leading-snug text-muted-foreground">
-        Upload the part&apos;s NC program (a Mastercam post, or any Fanuc-style G-code). It is timed as the machine runs it: acceleration,
-        corners, arcs, rapids and tool changes, beside the calculators&apos; time on the same machine. It changes no cost.
+        Generate the part&apos;s toolpaths from its 3D model, or upload its NC program (a Mastercam post, or any Fanuc-style G-code). Each
+        is timed as the machine runs it: acceleration, corners, arcs, rapids and tool changes, beside the calculators&apos; time on the same
+        machine. It changes no cost.
       </p>
-      <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" disabled={add.isPending} onClick={() => picker.current?.click()}>
-        {add.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
-        {add.isPending ? "Timing the program…" : "Upload NC program"}
-      </Button>
+      <div className="flex flex-wrap gap-1.5">
+        <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" disabled={generate.isPending} onClick={generateFromModel}>
+          {generate.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />}
+          {generate.isPending ? "Planning the setups…" : fromModel ? "Generate again from 3D model" : "Generate from 3D model"}
+        </Button>
+        <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" disabled={add.isPending} onClick={() => picker.current?.click()}>
+          {add.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+          {add.isPending ? "Timing the program…" : "Upload NC program"}
+        </Button>
+      </div>
+      {fromModel && (
+        <p className="leading-snug">
+          <span className="font-medium">Generated from the 3D model: </span>
+          {fromModel.setups.toString()} setups, <span className="font-semibold tabular-nums">{formatSeconds(fromModel.totalS)}</span> on the machine
+          {fromModel.unreachedPct >= 2 ? (
+            <span className="text-amber-600 dark:text-amber-400">; about {fromModel.unreachedPct.toString()}% of the material to remove is not reached by these 3-axis setups</span>
+          ) : null}.
+        </p>
+      )}
 
       {programs.isLoading && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Reading the part&apos;s programs…</p>}
       {programs.error && <p className="text-destructive">{message(programs.error, "The part's NC programs could not be read.")}</p>}
@@ -143,8 +171,9 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath }: Props) {
                 ))}
               </div>
               <p className="leading-snug text-muted-foreground">
-                Drawn in the program&apos;s own coordinates, placed on the model&apos;s origin; set the shift when the program&apos;s origin (G54) is
-                elsewhere. Cuts are coloured by operation, rapids dashed grey.{toolpath.data.thinned ? ` Thinned to ${toolpath.data.points.toLocaleString()} points for the viewer.` : ""}
+                {toolpath.data.frame === "model"
+                  ? "Generated from the model: drawn where it cuts the part, its setup already applied."
+                  : "Drawn in the program's own coordinates, placed on the model's origin; set the shift when the program's origin (G54) is elsewhere."} Cuts are coloured by operation, rapids dashed grey.{toolpath.data.thinned ? ` Thinned to ${toolpath.data.points.toLocaleString()} points for the viewer.` : ""}
                 {toolpath.data.frame === "lathe_xz_radius" ? " A lathe program: X is a radius, drawn in the XZ plane." : ""}
               </p>
             </>
@@ -167,8 +196,11 @@ function ProgramCard({ program: p, quoteLines, shown, onShow, onRemove, removing
     <div className="rounded-md border border-border px-2.5 py-2">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="break-all font-medium">{p.fileName}</p>
-          <p className="text-muted-foreground">{p.machine.name}{p.kind === "lathe" ? " (read as a lathe program)" : ""}</p>
+          <p className="break-all font-medium">{r.generated ? r.generated.setup : p.fileName}</p>
+          <p className="text-muted-foreground">
+            {r.generated ? `From the 3D model, setup ${r.generated.setupIndex.toString()} of ${r.generated.setups.toString()} · ` : ""}
+            {p.machine.name}{p.kind === "lathe" ? " (read as a lathe program)" : ""}
+          </p>
         </div>
         <div className="flex shrink-0 gap-1">
           <Button type="button" variant="outline" size="sm" className="h-6 gap-1 px-2 text-[11px]" onClick={onShow}>
@@ -195,6 +227,17 @@ function ProgramCard({ program: p, quoteLines, shown, onShow, onRemove, removing
       {assumed.length > 0 && (
         <p className="mt-1 leading-snug text-muted-foreground" title={assumed.map((k) => p.machine.sources[k]?.source ?? k).join("\n")}>
           {assumed.length.toString()} machine values are defaults, not this machine&apos;s own (acceleration and cornering among them): hover to read them.
+        </p>
+      )}
+      {r.generated && r.generated.warnings.length > 0 && (
+        <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-snug text-amber-600 dark:text-amber-400">
+          {r.generated.warnings.map((w) => <li key={w}>{w}</li>)}
+        </ul>
+      )}
+      {r.generated && (
+        <p className="mt-1 leading-snug text-muted-foreground" title={r.generated.assumptions.join("\n")}>
+          Cut as {r.generated.materialGroup.replace("_", " ")} with {r.generated.tools.length.toString()} tools; its cutting data are starting
+          values, not this shop&apos;s: hover to read what was assumed.
         </p>
       )}
       <Collapsible open={open} onOpenChange={setOpen}>

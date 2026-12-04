@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { assumedValues, formatSeconds, machineOverCam, operationColour, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
+import { assumedValues, formatSeconds, generatedTotal, machineOverCam, operationColour, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
 
 describe('an NC program on the part page', () => {
   it('times read as people read them', () => {
@@ -66,5 +66,15 @@ describe('the calculators beside the program', () => {
     ];
     expect(calculatorSecondsOn('Mazak FH 8800', lines)).toBe(150);
     expect(calculatorSecondsOn('Other mill', lines)).toBeNull();
+  });
+});
+
+describe('the generated setups together', () => {
+  const base = { id: 'p', fileName: 'x.nc', kind: 'mill' as const, machine: { name: 'M', machineClass: '', location: null, sources: {} }, totalSeconds: 0, createdAt: '' };
+  const result = (totalS: number, generated?: { unreachedPct: number }) => ({ totalS, generated } as never);
+  it('adds up only the programs generated from the model, and is null when there are none', () => {
+    expect(generatedTotal([{ ...base, result: result(100, { unreachedPct: 3 }) }, { ...base, result: result(50, { unreachedPct: 3 }) }, { ...base, result: result(999) }]))
+      .toEqual({ setups: 2, totalS: 150, unreachedPct: 3 });
+    expect(generatedTotal([{ ...base, result: result(999) }])).toBeNull();
   });
 });

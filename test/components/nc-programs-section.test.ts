@@ -29,6 +29,7 @@ const state = vi.hoisted((): { programs: unknown } => ({ programs: [] }));
 vi.mock('@/lib/api/hooks/useNcPrograms', () => ({
   useNcPrograms: () => ({ data: state.programs, isLoading: false, error: null }),
   useAddNcProgram: () => ({ isPending: false, mutate: vi.fn() }),
+  useGenerateNcPrograms: () => ({ isPending: false, mutate: vi.fn() }),
   useRemoveNcProgram: () => ({ isPending: false, mutate: vi.fn(), variables: undefined }),
   useNcToolpath: () => ({ data: undefined, isLoading: false, error: null }),
 }));
@@ -58,5 +59,34 @@ describe('the NC Programs section of the part page', () => {
   it('warns when the program has something it could not read', () => {
     const incomplete = { ...PROGRAM, result: { ...PROGRAM.result, complete: false, warnings: [{ code: 'subprogram', count: 2, firstLine: 40, text: 'a subprogram call (M98 / G65): its motion is not in this file' }] } };
     expect(html([incomplete])).toContain('Incomplete: a subprogram call (M98 / G65): its motion is not in this file (2×, from line 40).');
+  });
+});
+
+describe('programs generated from the 3D model', () => {
+  const generated = (i: number, totalS: number): NcProgram => ({
+    ...PROGRAM, id: `g${i.toString()}`, fileName: `model-setup-${i.toString()}-top.nc`, totalSeconds: totalS,
+    result: {
+      ...PROGRAM.result, totalS,
+      generated: {
+        version: 'cam-gen-1', setup: i === 1 ? 'SETUP 1 - TOP' : 'SETUP 2 - BOTTOM, FLIPPED', frame: i === 1 ? 'top' : 'bottom', setupIndex: i, setups: 2,
+        materialGroup: 'cast_iron', tools: [{ number: 1, kind: 'face', diameterMm: 50, teeth: 4, label: 'FACE MILL D50', rpm: 1600, feedMmMin: 900 }],
+        stockMm: [104, 84, 33], unreachedPct: 6.5, holes: { drilled: 4, found: 4 },
+        assumptions: ['cutting data for cast_iron: general carbide starting values'], warnings: ['threads are not modelled as such in a 3D model'],
+      },
+    },
+  });
+
+  it('offers the generation, adds up the generated setups and says what they do not reach', () => {
+    const out = html([generated(1, 600), generated(2, 120), PROGRAM]);
+    expect(out).toContain('Generate again from 3D model');
+    expect(out).toContain('Generated from the 3D model: |2 setups, |12 min 00 s| on the machine|; about 6.5% of the material to remove is not reached by these 3-axis setups');
+    expect(out).toContain('|SETUP 1 - TOP|From the 3D model, setup 1 of 2 · Test Mill|');
+    expect(out).toContain('threads are not modelled as such in a 3D model');
+    expect(out).toContain('Cut as cast iron with 1 tools');
+    expect(out).toContain('|part.nc|Test Mill|');           // an uploaded program is shown as before
+  });
+
+  it('offers a first generation when none is kept', () => {
+    expect(html([PROGRAM])).toContain('|Generate from 3D model|');
   });
 });
