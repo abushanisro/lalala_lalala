@@ -15998,6 +15998,99 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/nc-programs": {
+      "get": {
+        "operationId": "NcProgramsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The part's NC programs, newest first, each with the machine it was timed on and its time by operation and by tool",
+        "tags": [
+          "BOM Items"
+        ]
+      },
+      "post": {
+        "operationId": "NcProgramsController_add_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Keep an NC program (multipart field `file`) with the part and time it on the part's applied machine, or on `machineId` (an HR Rates machine record)",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/nc-programs/{programId}": {
+      "delete": {
+        "operationId": "NcProgramsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "programId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Take an NC program away from the part, with its time and its file",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/nre": {
       "get": {
         "operationId": "BOMItemsController_getNre_v1",
