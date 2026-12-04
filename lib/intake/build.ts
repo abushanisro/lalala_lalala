@@ -12,6 +12,7 @@ import type { PickedWork } from "@/lib/api/intake-plans";
 import { assemblyContext, assemblyWords, drawingWords } from "./assembly";
 import { answeredFromList, applyAnswer, LIVES, matchesNone, narrative, narrativePoints, needKey, nextNeed, questionFor, VOLUMES, withBrief, type Answer, type Entry } from "./conversation";
 import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
+import { onePack, zipsToJoin } from "./one-pack";
 import { intakeFileKind, modelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
 import { answerPlanner, approvePlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
 import { approvedFrom, approvedInWords, withApproved } from "./process-review";
@@ -170,12 +171,18 @@ const NAME_WAIT_MS = 8000;
  * it: nothing is created until they say so (createPlanned). `approved`: the processes the person approved on a review before this
  * build (after an Ask): they are the parts', and are not reviewed again.
  */
-export async function startBuild(note: string, files: File[], deps: BuildDeps, mode: "build" | "plan" = "build", picked: readonly PickedWork[] = [],
+export async function startBuild(note: string, sent: File[], deps: BuildDeps, mode: "build" | "plan" = "build", picked: readonly PickedWork[] = [],
   approved?: { review: ProcessReview; approved: (string | null)[] }): Promise<void> {
   const run = newId(), mine = stops;
-  push({ kind: "user", id: run, text: note.trim(), files, via: mode, ...(picked.length > 0 ? { picked: [...picked] } : {}) });
+  push({ kind: "user", id: run, text: note.trim(), files: sent, via: mode, ...(picked.length > 0 ? { picked: [...picked] } : {}) });
   intakeDraft.clearInputs();
   intakeDraft.setWorking(true);
+  // A zip of 3D models and a zip of their drawings, sent together, are one pack (one-pack.ts): it is planned and read as one CAD file,
+  // so the drawings are paired with the models and what they state reaches the questions. A zip that cannot be opened here is sent as it is.
+  const packed = zipsToJoin(sent) ? await onePack(sent).catch(() => null) : null;
+  if (stops !== mine) return;
+  const files = packed ? [...sent.filter(file => !packed.from.includes(file.name)), packed.file] : sent;
+  if (packed) say(`${packed.from.join(" and ")} are read as one pack: each drawing is paired with the 3D model of its name, and what the drawings state goes into the questions.`);
   const parts: PlanPart[] = [];
   const told: string[] = [];
   const reads: Record<string, DrawingReading["process"]> = {};
