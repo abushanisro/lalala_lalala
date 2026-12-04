@@ -155,6 +155,12 @@ const money = (symbol: string, value: number) => `${symbol}${value.toLocaleStrin
 const kilos = (value: number | null) => (value == null ? '—' : `${trim(value, 3)} kg`);
 const minutes = (value: number) => `${trim(value, 1)} min`;
 
+/** The share of the metal bought that ends in the part ("62.6%"): bought less machined off, over bought. A dash when either mass is missing. */
+function utilization(quote: StartingPieceQuote): string {
+  if (quote.boughtKg == null || quote.removedKg == null || !(quote.boughtKg > 0)) return '—';
+  return `${trim(Math.max(0, (quote.boughtKg - quote.removedKg) / quote.boughtKg) * 100, 1)}%`;
+}
+
 export interface ComparisonRow {
   label: string;
   fromStock: string;
@@ -164,8 +170,8 @@ export interface ComparisonRow {
 }
 
 /**
- * The two quotes side by side, row by row: the piece each starts from, the metal bought and machined off, the machining time, the
- * setups and the cost. Empty when the part has no from-blank quote (no usable blank).
+ * The two quotes side by side, row by row: the piece each starts from, the metal bought and machined off, the share of the metal bought
+ * that ends in the part, the machining time, the setups and the cost. Empty when the part has no from-blank quote (no usable blank).
  */
 export function comparisonRows(c: BlankCostComparison | null | undefined): ComparisonRow[] {
   if (!c?.fromBlank) return [];
@@ -176,6 +182,7 @@ export function comparisonRows(c: BlankCostComparison | null | undefined): Compa
     { label: 'Starts from', fromStock: stock.startsFrom ?? '—', fromBlank: blank.startsFrom ?? '—' },
     { label: 'Metal bought', fromStock: kilos(stock.boughtKg), fromBlank: kilos(blank.boughtKg) },
     { label: 'Machined off', fromStock: kilos(stock.removedKg), fromBlank: kilos(blank.removedKg) },
+    { label: 'Material utilization', fromStock: utilization(stock), fromBlank: utilization(blank) },
     { label: 'Machining time', fromStock: minutes(stock.cycleTimeMin), fromBlank: minutes(blank.cycleTimeMin) },
     { label: 'Setups', fromStock: setups(stock.setups), fromBlank: setups(blank.setups) },
     { label: 'Material', fromStock: money(symbol, stock.materialCost), fromBlank: money(symbol, blank.materialCost) },
@@ -206,4 +213,17 @@ export function savingLine(c: BlankCostComparison | null | undefined): SavingLin
   return totalCost > 0
     ? { tone: 'saves', text: `From the blank: ${money(symbol, totalCost)} less a part${share}${and}.` }
     : { tone: 'costs', text: `From the blank: ${money(symbol, -totalCost)} more a part${share}${and}.` };
+}
+
+/**
+ * The metal the blank needs against the stock, in one sentence: the difference as a share of the stock's, and the two masses a part.
+ * Null when there is no from-blank quote, a mass is missing, or the two are the same to the gram.
+ */
+export function metalLine(c: BlankCostComparison | null | undefined): string | null {
+  if (!c?.fromBlank) return null;
+  const [stock, blank] = [c.fromStock.boughtKg, c.fromBlank.boughtKg];
+  if (stock == null || blank == null || !(stock > 0)) return null;
+  const less = stock - blank;
+  if (Math.abs(less) < 0.0005) return null;
+  return `The blank needs ${trim((Math.abs(less) / stock) * 100, 1)}% ${less > 0 ? 'less' : 'more'} metal than the stock: ${kilos(blank)} against ${kilos(stock)} a part.`;
 }
