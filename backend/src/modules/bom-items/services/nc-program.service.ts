@@ -110,6 +110,28 @@ export class NcProgramService {
     });
   }
 
+  /**
+   * A kept program's toolpath for the 3D viewer (cad-engine POST /cam/nc-toolpath): runs of rapid or cutting motion, each point with the
+   * machine time the tool reaches it, timed on the machine the program was kept with.
+   */
+  async toolpath(input: { userId: string; token: string }, programId: string): Promise<Record<string, unknown>> {
+    // Read as the user: a program of another organization is "not found"; its part is checked as the user's too.
+    const { data } = await this.database.getUserClient(input.token).from('bom_item_nc_programs').select('bom_item_id, file_name, storage_path, kind, machine')
+      .eq('id', programId).maybeSingle();
+    if (!data) throw new NotFoundException('NC program not found');
+    const row: { bom_item_id: string; file_name: string; storage_path: string; kind: 'mill' | 'lathe'; machine: NcMachine } = data;
+    await this.bomItems.findOne(row.bom_item_id, input.userId, input.token);
+    let bytes: Buffer | null;
+    try {
+      bytes = await this.files.download(row.storage_path);
+    } catch (err: unknown) {
+      this.logger.error(`could not read ${row.storage_path}: ${err instanceof Error ? err.message : String(err)}`);
+      throw new ServiceUnavailableException('The file storage could not be reached to read the NC program. Try again in a moment.');
+    }
+    if (bytes === null) throw new NotFoundException('The NC program is not in file storage any more: upload it again.');
+    return this.engine('/cam/nc-toolpath', bytes, row.file_name, row.machine, row.kind, 'read the toolpath of');
+  }
+
   /** The machine record to time on: the one named, else the applied route's longest-running cutting machine. */
   private async machineRecord(id: string, token: string, machineId?: string): Promise<{ machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null }> {
     const db = this.database.getUserClient(token);
@@ -127,15 +149,19 @@ export class NcProgramService {
     return data;
   }
 
-  private async time(file: Express.Multer.File, machine: NcMachine, kind: 'mill' | 'lathe'): Promise<Record<string, unknown>> {
+  private time(file: Express.Multer.File, machine: NcMachine, kind: 'mill' | 'lathe'): Promise<Record<string, unknown>> {
+    return this.engine('/cam/nc-time', file.buffer, file.originalname, machine, kind, 'time');
+  }
+
+  private async engine(path: string, program: Buffer, fileName: string, machine: NcMachine, kind: 'mill' | 'lathe', what: string): Promise<Record<string, unknown>> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
     const form = new FormData();
-    form.append('program', file.buffer, { filename: file.originalname, contentType: 'text/plain' });
+    form.append('program', program, { filename: fileName, contentType: 'text/plain' });
     form.append('machine', JSON.stringify(machine.limits));
     form.append('kind', kind);
     try {
-      const response = await cadEngineHttp.post<Record<string, unknown>>(`${this.cadEngineUrl}/cam/nc-time`, form, {
+      const response = await cadEngineHttp.post<Record<string, unknown>>(`${this.cadEngineUrl}${path}`, form, {
         headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
         timeout: ENGINE_TIMEOUT_MS,
         maxContentLength: 50 * 1024 * 1024,
@@ -146,10 +172,10 @@ export class NcProgramService {
       const status = failure.response?.status;
       const detail = typeof failure.response?.data?.detail === 'string' ? failure.response.data.detail : (failure.message ?? 'no answer');
       if (!status || status === 429 || status >= 500) {
-        this.logger.warn(`NC program not timed: ${detail}`);
-        throw new ServiceUnavailableException(`The CAD engine did not answer, so the NC program was not timed (${detail}).`);
+        this.logger.warn(`NC program: the engine did not ${what} it: ${detail}`);
+        throw new ServiceUnavailableException(`The CAD engine did not answer, so it did not ${what} the NC program (${detail}).`);
       }
-      throw new UnprocessableEntityException(`The NC program could not be timed: ${detail}`);
+      throw new UnprocessableEntityException(`The CAD engine could not ${what} the NC program: ${detail}`);
     }
   }
 

@@ -62,3 +62,20 @@ export class NcProgramsController {
     await this.programs.remove({ id, userId: user.id, token }, programId);
   }
 }
+
+/** A kept NC program by its own id: its toolpath for the 3D viewer (a top-level route, by the API's nesting rule). */
+@ApiTags('BOM Items')
+@UseGuards(OrganizationContextGuard)
+@ApiBearerAuth()
+@OrgRole('viewer')
+@Controller({ path: 'nc-programs', version: '1' })
+export class NcProgramToolpathController {
+  constructor(private readonly programs: NcProgramService) {}
+
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Get(':programId/toolpath')
+  @ApiOperation({ summary: "A kept NC program's toolpath for the 3D viewer: runs of rapid or cutting motion by operation, each point with the machine time the tool reaches it, in the program's own coordinates" })
+  async toolpath(@Param('programId', ParseUUIDPipe) programId: string, @CurrentUser() user: { id: string }, @AccessToken() token: string): Promise<Record<string, unknown>> {
+    return this.programs.toolpath({ userId: user.id, token }, programId);
+  }
+}
