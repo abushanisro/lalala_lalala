@@ -3890,7 +3890,7 @@ function CostGuidePanel({
   batchSizeAuto, setBatchSizeAuto, resolvedInputs,
   applyScenario,
   onManualClick, selectedManualRoute, onSelectHighlight,
-  dfmScores, onToolpath,
+  dfmScores,
 }: {
   item: BOMItem; fg: FeatureGraph | null; summary: FeatureGraphSummary | null;
   // Real per-occurrence DFM risk from dfm-scoring.service.ts (the single DFM
@@ -3928,8 +3928,6 @@ function CostGuidePanel({
   onManualClick: () => void;
   selectedManualRoute: ManualRouteOption | null;
   onSelectHighlight?: (node: FeatureNodeV2 | null) => void;
-  /** Shows an NC program's toolpath on the 3D model (the NC Programs section), or nothing. */
-  onToolpath?: (overlay: ToolpathOverlay | null) => void;
 }) {
   // The project and BOM of this page: an assembly's components (its BOM children) open on their own pages.
   const cgpParams = useParams();
@@ -4149,7 +4147,6 @@ function CostGuidePanel({
   // 2-Model Machining: the source component is picked among the items of the part's BOM.
   const isTwoModel = isTwoModelPart(item, cgpCostSummary);
   // A part a CNC machine cuts (machined, or machined after forging): its NC programs can be timed and shown on the model.
-  const isMachiningFamilyItem = ['milled', 'turned', 'mill_turn', 'forged'].includes(cgpCostSummary?.family ?? item.familyClassification ?? '');
   const isSandCast = cgpCostSummary?.family === 'sand_cast';
   const isCastingProcess = isCastingProcessGroup(selectedProcessGroup);
   // limit 1000 is the key the Edit Process Cost dialog reads: one shared request, not nine pages.
@@ -4706,14 +4703,6 @@ function CostGuidePanel({
                   factory={factory}
                   onSelectHighlight={onSelectHighlight}
                 />
-              </Section>
-            )}
-
-            {/* The part's NC programs (a Mastercam post, or any G-code), each timed as the machine that cuts it runs it: the CAM way of finding
-                its cycle time, beside the calculators' time on the same machine, and its toolpath shown on the model. Changes no cost. */}
-            {isMachiningFamilyItem && (
-              <Section title="NC Programs (CAM Time)" defaultOpen={false}>
-                <NcProgramsSection itemId={item.id} quoteLines={cgpCostSummary?.processLines ?? []} onToolpath={onToolpath} />
               </Section>
             )}
 
@@ -7370,9 +7359,11 @@ function AnalysisTabsPanel({
   projectId,
   item, fg, batchSize, productionLife, factory, selectedMachiningFeatureKey, onMachiningFeatureSelect,
   file3dUrl, onFile3dUrlExpired, activeTab, onTabChange, treeProcessNames, vendorHotspotContext,
-  onSelectHighlight, onShowEvidence, activeEvidenceLabel, addProcessRequest,
+  onSelectHighlight, onShowEvidence, activeEvidenceLabel, addProcessRequest, onToolpath,
 }: {
   addProcessRequest?: AddProcessRequest | null;
+  /** Draws a program's toolpath on the 3D model, or nothing. */
+  onToolpath?: (overlay: ToolpathOverlay | null) => void;
   projectId: string;
   item: BOMItem; fg: FeatureGraph | null;
   batchSize: number | undefined; productionLife: number | null; factory: string;
@@ -7452,6 +7443,18 @@ function AnalysisTabsPanel({
             selectedMachiningFeatureKey={selectedMachiningFeatureKey ?? null}
             {...(onMachiningFeatureSelect ? { onMachiningFeatureSelect } : {})}
           />
+        )}
+
+        {/* CAM: the part's toolpaths generated from its own 3D model (and any uploaded NC program), each timed as the machine runs it,
+            with the first setup played on the model. Changes no cost. */}
+        {tab === 'cam' && (
+          ['milled', 'turned', 'mill_turn', 'forged'].includes(summaryForPartTab?.family ?? item.familyClassification ?? '') ? (
+            <div className="p-3">
+              <NcProgramsSection itemId={item.id} quoteLines={summaryForPartTab?.processLines ?? []} onToolpath={onToolpath} autoGenerate />
+            </div>
+          ) : (
+            <p className="p-3 text-xs text-muted-foreground">CAM toolpaths are for machined parts: this part&apos;s process is not machining.</p>
+          )
         )}
 
         {tab === 'investment' && (
@@ -9796,10 +9799,10 @@ export default function ManufacturingIntelligencePage() {
     applyScenario,
     onManualClick: () => { setRouteDialogOpen(true); },
     selectedManualRoute, onSelectHighlight,
-    dfmScores, onToolpath: setToolpathOverlay,
+    dfmScores,
   };
   const analysisProps = {
-    projectId, addProcessRequest,
+    projectId, addProcessRequest, onToolpath: setToolpathOverlay,
     item, fg, batchSize, productionLife, factory,
     selectedMachiningFeatureKey, onMachiningFeatureSelect: setSelectedMachiningFeatureKey,
     file3dUrl,

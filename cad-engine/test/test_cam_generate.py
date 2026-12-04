@@ -260,3 +260,16 @@ def test_a_hole_into_a_narrow_cavity_breaks_through_no_further_than_the_gap_and_
         for step in parse(p["gcode"], "mill").steps:
             if isinstance(step, Move) and step.kind != "rapid":
                 assert not _inside(part, frame.to_model(np.array(step.end))), (p["name"], step.line)
+
+
+def test_the_setup_faces_the_side_most_material_is_reached_from_not_merely_the_thinnest():
+    """
+    A cup on a flange: a 40 x 40 x 34 box, its open bore (D24, 30 deep) facing +Y, with the box's thinnest direction Z (34). Cut from Z
+    the bore is a side feature no top or bottom setup reaches; cut from Y it is a pocket. The setup must face Y.
+    """
+    part = BRepPrimAPI_MakeBox(40, 36, 34).Shape()
+    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 7, 17), gp_Dir(0, 1, 0)), 12, 30).Shape())
+    out = generate(part, "aluminium")
+    frame = read_frame(out["programs"][0]["gcode"])
+    np.testing.assert_allclose(np.abs(frame.axes[2]), [0.0, 1.0, 0.0], atol=1e-9)
+    assert out["unreached_pct"] < 5
