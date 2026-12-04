@@ -56,27 +56,32 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
   // Playback: machine time runs at `speed` times real time, and stops at the end. The time is kept in a ref too, so a frame reads the
   // time the last frame set, not the one this effect started with.
   const tRef = useRef(t);
-  useEffect(() => { tRef.current = t; }, [t]);
+  // The clock the 3D view reads every frame: playing moves it directly, so only this section re-renders, and only a few times a second.
+  const clock = useRef({ t: 0 }).current;
+  useEffect(() => { tRef.current = t; clock.t = t; }, [t, clock]);
   useEffect(() => {
     if (!playing || total <= 0) return;
     let frame = 0;
     let last = performance.now();
+    let shownAt = 0;
     const tick = (now: number) => {
       const next = Math.min(tRef.current + ((now - last) / 1000) * speed, total);
       last = now;
       tRef.current = next;
-      setT(next);
+      clock.t = next;
+      // The slider and the time label follow ten times a second; the 3D view follows every frame through the clock.
+      if (now - shownAt >= 100 || next >= total) { shownAt = now; setT(next); }
       if (next >= total) { setPlaying(false); return; }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(frame); };
-  }, [playing, speed, total]);
+  }, [playing, speed, total, clock]);
 
   // The viewer draws what is shown here, and nothing once it is hidden or this section goes.
   useEffect(() => {
-    onToolpath?.(toolpath.data && shown ? { toolpath: toolpath.data, t, shift } : null);
-  }, [onToolpath, toolpath.data, shown, t, shift]);
+    onToolpath?.(toolpath.data && shown ? { toolpath: toolpath.data, clock, shift } : null);
+  }, [onToolpath, toolpath.data, shown, shift, clock]);
   useEffect(() => () => onToolpath?.(null), [onToolpath]);
 
   const upload = (file: File | undefined) => {
