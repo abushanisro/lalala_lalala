@@ -32,7 +32,14 @@ import type { MaterialClass } from '../process/cost-machining-engine';
 // grade 5 data sheet (https://www.voestalpine.com/specialtymetals/eu/app/uploads/sites/251/2026/03/Titanium-Grade-5-Ti6Al4V.pdf);
 // https://alcobrametals.com/guides/titanium. It lands on the table's own 23.21 row (950 MPa). Commercially pure titanium (grade 2, 345-450
 // MPa) belongs to 23.1: it is costed on the grade 5 row until a part's own material cut code is passed down.
-export interface MachiningMaterial { hb: number; cutCodeFamilies: readonly number[]; tensileMpa?: number }
+export interface MachiningMaterial {
+  hb: number; cutCodeFamilies: readonly number[]; tensileMpa?: number;
+  /**
+   * The material has no Brinell hardness of its own, but a table states its cut-code family's rows at one: the rows are then matched at the hardness
+   * those rows carry (tblDeburring and tblChamfering state every Thermoplastic and Thermoset row, 51.x and 52.x, at 30), never at one of another family.
+   */
+  hardnessFromFamilyRows?: boolean;
+}
 
 export const MACHINING_MATERIAL: Record<MaterialClass, MachiningMaterial> = {
   aluminum: { hb: 60, cutCodeFamilies: [30] },
@@ -41,7 +48,7 @@ export const MACHINING_MATERIAL: Record<MaterialClass, MachiningMaterial> = {
   copper_alloy: { hb: 100, cutCodeFamilies: [33] },
   titanium: { hb: Number.NaN, cutCodeFamilies: [23], tensileMpa: 950 },
   tool_steel: { hb: Number.NaN, cutCodeFamilies: [3] },
-  plastic: { hb: Number.NaN, cutCodeFamilies: [51, 52] },
+  plastic: { hb: Number.NaN, cutCodeFamilies: [51, 52], hardnessFromFamilyRows: true },
   gray_iron_ferritic: { hb: 180, cutCodeFamilies: [8] },
   gray_iron_pearlitic: { hb: 220, cutCodeFamilies: [8] },
   ductile_iron_ferritic: { hb: 160, cutCodeFamilies: [9] },
@@ -61,6 +68,11 @@ const targetHb = (t: MaterialTarget): number => (typeof t === 'number' ? t : t.h
  * Rows that state no system are Brinell (every table before the staged ones that name the system).
  */
 function targetFor(rows: unknown[], t: MaterialTarget): number {
+  if (typeof t !== 'number' && t.hardnessFromFamilyRows && !Number.isFinite(t.hb) && rows.some((r) => rowCutCode(r) != null)) {
+    // Only on a table that names cut codes, where `rows` are already the material's own family: the median of the hardness they state.
+    const own = tableHardnesses(rows).sort((a, b) => a - b);
+    return own.length > 0 ? own[Math.floor(own.length / 2)]! : Number.NaN;
+  }
   if (typeof t === 'number' || t.tensileMpa == null) return targetHb(t);
   const stated = rows.map((r) => (r as { hardness_system?: unknown }).hardness_system).filter((v) => v != null);
   return stated.length > 0 && stated.every((v) => v === 'Tensile Strength') ? t.tensileMpa : targetHb(t);
