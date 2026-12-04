@@ -341,3 +341,54 @@ describe('a multi-spindle sharing the rough turning over its stations', () => {
     expect(rough.featureBreakdown!.reduce((s, f) => s + f.timeSec, 0)).toBeCloseTo(2.5, 2);
   });
 });
+
+describe('facing the ends: the stock is roughed off, then one finishing pass (migration 1210)', () => {
+  const facingOf = (blank: MachiningCostInput['blankResult']): ProcessLineCost => {
+    const line = lineOf(cost(shaft({ blankResult: blank })).processLines, 'End Machining');
+    if (!line) throw new Error('the lathe has no End Machining line');
+    return line;
+  };
+  const step = (line: ProcessLineCost, field: string) => {
+    const found = line.calculationTrace?.find((st) => st.fieldName === field);
+    if (!found) throw new Error(`End Machining has no ${field} step`);
+    return found;
+  };
+
+  it('the reference\'s 3.175 mm on each end: two roughing passes at the roughing feed and one finishing pass, not seven finishing cuts', () => {
+    // Ø16 bar, across the radius: 8 + 10 = 18 mm of travel a pass.
+    // Roughing (198 m/min, 0.23 mm/rev, 3939.08 rpm): ceil((3.175 - 0.5) / 2) = 2 passes, 18 / 905.99 x 2 = 0.039735 min.
+    // Finishing (285 m/min -> the lathe's 4000 rpm, 0.095 mm/rev): 18 / 380 = 0.047368 min.
+    // A face: 0.087104 min = 5.23 s -> 6 s; both ends 12 s. Until 1210: ceil(3.175 / 0.5) = 7 passes of 0.047368 min = 19.9 s -> 20 s a face, 40 s.
+    const facing = facingOf({ ...bar(16), endAllowanceMm: 3.175 });
+    expect(step(facing, 'Rough Passes')).toMatchObject({ value: 2 });
+    expect(step(facing, 'Rough Speed Min')).toMatchObject({ value: 90 });
+    expect(step(facing, 'Rough Speed Min').source).toContain('tblTurningConditions: Aluminium alloys');
+    expect(step(facing, 'Finish Speed Min')).toMatchObject({ value: 150 });
+    expect(step(facing, 'Finish Speed Min').source).toContain('tblTurningConditions: Aluminium alloys');
+    expect(step(facing, 'Rough Feed')).toMatchObject({ value: 0.23 });
+    expect(step(facing, 'Finish Feed')).toMatchObject({ value: 0.095 });
+    expect(step(facing, 'Length of Cut')).toMatchObject({ value: 8 });
+    expect(sec(facing)).toBeCloseTo(12, 2);
+    expect(lineDataGap(facing)).toBeNull();
+  });
+
+  it('a tube is faced across its wall: the tool stops at the bore the stock already has', () => {
+    // Ø16 x Ø8 tube: 4 + 10 = 14 mm of travel a pass. 14 / 905.99 x 2 + 14 / 380 = 0.067747 min = 4.06 s -> 5 s a face; both ends 10 s.
+    const tube = facingOf({ ...bar(16), form: 'round_tube', sizeLabel: 'Ø16 x Ø8 tube', tubeIdMm: 8, endAllowanceMm: 3.175 });
+    expect(step(tube, 'Bore Diameter')).toMatchObject({ value: 8 });
+    expect(step(tube, 'Bore Diameter').source).toContain('the tube\'s bore');
+    expect(step(tube, 'Length of Cut')).toMatchObject({ value: 4 });
+    expect(sec(tube)).toBeCloseTo(10, 2);
+    // A solid bar is faced to its centre: the calculator's own 0, which names where it comes from.
+    const solid = facingOf({ ...bar(16), endAllowanceMm: 3.175 });
+    expect(step(solid, 'Bore Diameter')).toMatchObject({ value: 0 });
+    expect(step(solid, 'Bore Diameter').source).toMatch(/0 for a solid bar/);
+  });
+
+  it('the facing insert wears by its minutes in cut: the roughing passes and the finishing pass, without the approach', () => {
+    // 8 mm a pass: 8 / 905.99 x 2 + 8 / 380 = 0.038713 min a face, both ends 0.077426 min.
+    const tooled = cost(shaft({ blankResult: { ...bar(16), endAllowanceMm: 3.175 }, workbook: workbookFixture({ tooling: realMachiningTooling('aluminum') }) }));
+    const inCut = (lineOf(tooled.processLines, 'End Machining')?.tools ?? []).reduce((t, tool) => t + (tool.minutesInCut ?? Number.NaN), 0);
+    expect(inCut).toBeCloseTo(0.077426, 5);
+  });
+});
