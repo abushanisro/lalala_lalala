@@ -3512,7 +3512,7 @@ export class BomItemCostingService {
         const machiningClasses = [mill, mhrRates.jigBore, mhrRates.gunDrill, mhrRates.deepBoreMachine, mhrRates.surfaceGrinder,
           mhrRates.internalGrinder, mhrRates.cylindricalGrinder, mhrRates.jigGrind, deburrMachine, mhrRates.manualBenchCell].map((r) => r?.machineClass).filter((c): c is string => !!c);
         const [pricing, machiningIdentities] = await Promise.all([
-          this.featureMachiningPricing(id, accessToken, grade, mhrRates),
+          this.featureMachiningPricing(id, accessToken, grade, mhrRates, fg),
           this.rates.resolveProcessIdentities(accessToken, machiningClasses, 'milled'),
         ]);
         return { need, warnings, secondaryMachining: priceSecondaryMachining({
@@ -3598,6 +3598,12 @@ export class BomItemCostingService {
       // memory/Forging price every forging route (forging-route.ts); then the machining after forging, as after a casting. A forged part is the
       // one family in this block with no casting process.
       if (!castingProcess) {
+        // The faces and walls machined after forging (the machining need of this process): the blank carries stock over them.
+        const forgingNeed = await this.featureToleranceService.getMachiningNeed(id, accessToken, 'Forging', forceFamily);
+        const areaOf = new Map(forgingNeed.instances.map((i) => [i.label, i.areaMm2 ?? 0]));
+        const machinedAreaMm2 = forgingNeed.assessed && machiningChoice !== false
+          ? (forgingNeed.result?.features ?? []).filter((f) => f.verdict === 'needs_machining' && f.featureType !== 'SimpleHole').reduce((t, f) => t + (areaOf.get(f.label) ?? 0), 0)
+          : 0;
         const forging = this.forgingCostService
           ? await this.forgingCostService.price({
             client, accessToken, location, grade,
@@ -3609,6 +3615,7 @@ export class BomItemCostingService {
               planLengthMm: (summary.forgingPlanLengthMm as number | null) ?? null,
               planWidthMm: (summary.forgingPlanWidthMm as number | null) ?? null,
               holes: Array.isArray(summary.forgingHoles) ? (summary.forgingHoles as ForgingHole[]) : [],
+              machinedAreaMm2,
             },
             ...(forceDieCastingProcess ? { forceRoute: forceDieCastingProcess } : {}),
             overrides: item.scenarioOverrides, batchSize, annualVolume: annualVolume ?? null, productionLifeYears: productionLifeYears ?? null,
@@ -8712,8 +8719,12 @@ export class BomItemCostingService {
    */
   private async featureMachiningPricing(
     id: string, accessToken: string, grade: Parameters<typeof detectMaterialClass>[0], mhrRates: Awaited<ReturnType<RateResolutionService['resolveMHRRates']>>,
+    /** The part's feature graph: its material machinability scales the cutter's speed, as every milling calculator takes it. */
+    fg?: any,
   ) {
     const matClass = detectMaterialClass(grade);
+    const finishing = await this.machiningLookup.getMillingFinishing(matClass);
+    const machinabilityRating = (fg?.machining_features?.material_machinability ?? null) as number | null;
     const [finishBoringTable, gunDrillTable, deepBoreMaterials, surfaceGrindingParams, internalGrindingParams, grindingParams, capabilityRuleSet, calculators, deburrParams, workbook] = await Promise.all([
       this.machiningLookup.getFinishBoringTable(),
       this.machiningLookup.getGunDrillingTable(),
@@ -8730,11 +8741,14 @@ export class BomItemCostingService {
       calculators,
       lookupContext: {
         matClass, workbook, finishBoringTable, gunDrillTable, deepBoreMaterials, surfaceGrindingParams, internalGrindingParams, grindingParams,
-        capabilityRules: capabilityRuleSet.rules, deburrParams,
+        capabilityRules: capabilityRuleSet.rules, deburrParams, finishing, machinabilityFactor: machinabilityRating != null ? machinabilityRating / 75 : 1.0,
       },
       machineFor: (mill: MHRRateInput) => (calculator: string): MHRRateInput | undefined => ({
         Drilling: mill,
         Reaming: mill,
+        // The faces and walls the primary process leaves are milled on the part's own mill.
+        'Fine Finish Milling': mill,
+        Contouring: mill,
         'Jig Boring': mhrRates.jigBore,
         'Gun Drilling': mhrRates.gunDrill,
         'Deep Bore Machine': mhrRates.deepBoreMachine,

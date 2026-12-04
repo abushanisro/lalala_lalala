@@ -10,6 +10,7 @@ import {
 } from '../lookup/machining-material-hardness';
 import type { MachiningCapabilityRules } from '../capability-rules';
 import type { CalcSeed } from './machining-calculator';
+import type { MillingFinishingRow } from '../operation/operation-sequencer';
 import type { SourceRef } from '../../../dto/cost-breakdown.dto';
 import type { SpecField } from './machining-calculator-spec';
 import { ETCH_MATERIAL_TYPE } from '../../chemical-milling/chemical-milling-engine';
@@ -27,6 +28,9 @@ import { calculationRef, lookupSeed, MACHINING_REFERENCE_DOMAIN, resultStep, row
  */
 export interface MachiningLookupContext {
   matClass: MaterialClass;
+  /** The material's end mill (tblMillingFinishing) and the part's machinability factor: what a face or wall finishing pass is cut with. */
+  finishing?: MillingFinishingRow | null;
+  machinabilityFactor?: number;
   /** The groove being plunged, on the model (its faces): what an insert as wide as the groove is measured on. */
   grooveRef?: SourceRef;
   /** The machining workbook's cutting data (migration 1137): what Drilling, Reaming and Tapping read. */
