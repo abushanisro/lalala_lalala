@@ -389,7 +389,7 @@ export interface MachiningCostInput {
   // FeedRateMmPerMin physics (tblWireEDMing), applied as one rough pass +
   // one finish pass over the real cut-path length -- same 2-pass linear
   // shape as Keyway Broaching, not rotary MRR.
-  wireEdmCandidates?: Array<{ lengthMm: number; count: number }>;
+  wireEdmCandidates?: Array<{ lengthMm: number; count: number; occurrences?: FeatureOccurrenceRef[] }>;
   wireEdmParams?: {
     roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string; toolType?: string;
   } | null;
@@ -1249,7 +1249,7 @@ function computeKeywayBroachingLine(
 // finishing wire pass over the real cut path (tblWireEDMing feed rates).
 function computeWireEdmLine(
   calculators: MachiningCalculators | null | undefined,
-  candidates: Array<{ lengthMm: number; count: number }> | undefined,
+  candidates: { lengthMm: number; count: number; occurrences?: FeatureOccurrenceRef[] }[] | undefined,
   params: { roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string } | null | undefined,
   matClass: MaterialClass,
   rate: MHRRateInput | undefined,
@@ -1264,9 +1264,15 @@ function computeWireEdmLine(
       'Cuts': { value: c.count, source: 'CAD: slots of this length' },
       ...wireEdmLookupSeeds({ matClass, wireEdmParams: params }).seeds,
     };
-    return { label: `${c.lengthMm} mm cut`, run: runMachiningCalculator(calculators, 'Wire EDM', seeds) };
+    return { label: `${c.lengthMm} mm cut`, run: runMachiningCalculator(calculators, 'Wire EDM', seeds), candidate: c };
   });
-  return secondaryLine('Wire EDM', sumRuns(runs, 'Wire EDM cycle time'), rate, batchSize, warnings, identity);
+  const line = secondaryLine('Wire EDM', sumRuns(runs, 'Wire EDM cycle time'), rate, batchSize, warnings, identity);
+  // Each group of cuts is a row of the step, lighting its own slots in the 3D view.
+  const rows: FeatureOp[] = runs.flatMap(({ label, run, candidate }) => (candidate.occurrences?.length ? [{
+    name: `Wire EDM // ${label} ×${candidate.count}`, timeSec: run.sec ?? 0, featureType: 'wire_edm', count: candidate.count,
+    featureIds: [...new Set(candidate.occurrences.map((o) => o.featureId))], occurrenceRefs: candidate.occurrences.map((o) => ({ ...o })),
+  }] : []));
+  return rows.length > 0 ? withFeatureGroups(line, rows) : line;
 }
 
 // ── Per-machine constants ─────────────────────────────────────────────────────
