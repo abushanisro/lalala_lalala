@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { BlankCostComparison, BlankModelView } from '@/lib/costing/near-net-blank-view';
+import { blankModelView, type BlankCostComparison, type BlankModelView } from '@/lib/costing/near-net-blank-view';
 
 import { apiClient } from '../client';
 import { useAuthEnabledWith } from './useAuthEnabled';
@@ -15,7 +15,7 @@ const blankModelKey = (itemId: string | undefined) => ['bom-items', itemId, 'bla
 export function useBlankModel(itemId: string | undefined) {
   return useQuery({
     queryKey: blankModelKey(itemId),
-    queryFn: () => apiClient.get<BlankModelView>(`/bom-items/${itemId ?? ''}/blank-model`),
+    queryFn: async () => blankModelView(await apiClient.get<BlankModelView>(`/bom-items/${itemId ?? ''}/blank-model`)),
     enabled: useAuthEnabledWith(!!itemId),
     staleTime: 5 * 60 * 1000, // changed only by an upload or a removal here, which sets it
   });
@@ -49,7 +49,7 @@ export function useAttachBlankModel(itemId: string) {
       const form = new FormData();
       form.append('file', file);
       // Two solids are read and cut against each other before the answer: not shorter than the server's own time for a large pair.
-      return apiClient.putFiles<BlankModelView>(`/bom-items/${itemId}/blank-model`, form, { timeout: 180_000 });
+      return apiClient.putFiles<BlankModelView>(`/bom-items/${itemId}/blank-model`, form, { timeout: 180_000 }).then(blankModelView);
     },
     onSuccess: (view) => {
       queryClient.setQueryData(blankModelKey(itemId), view);
