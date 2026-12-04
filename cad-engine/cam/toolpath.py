@@ -45,7 +45,8 @@ def _arc_points(mv: Move) -> List[Tuple[float, float, float]]:
     return pts
 
 
-def toolpath(prog: Program, m: MachineLimits, kind: str = "mill", max_points: int = MAX_POINTS) -> Dict[str, Any]:
+def toolpath(prog: Program, m: MachineLimits, kind: str = "mill", max_points: int = MAX_POINTS, frame: Any = None) -> Dict[str, Any]:
+    """`frame` (cam.generate.Frame), when given, maps the program's points into the model's coordinates (frame "model")."""
     runs: List[Dict[str, Any]] = []
     t = 0.0
     current: Dict[str, Any] | None = None
@@ -85,6 +86,10 @@ def toolpath(prog: Program, m: MachineLimits, kind: str = "mill", max_points: in
             r["points"] = [pts[i] for i in idx]
             r["times"] = [times[i - 1] for i in idx[1:]]
 
+    if frame is not None:
+        for r in runs:
+            r["points"] = [tuple(float(c) for c in frame.to_model(p)) for p in r["points"]]
+
     lo = [math.inf] * 3
     hi = [-math.inf] * 3
     for r in runs:
@@ -102,7 +107,7 @@ def toolpath(prog: Program, m: MachineLimits, kind: str = "mill", max_points: in
         "version": "toolpath-1",
         "units": "mm",
         # A lathe program's X is a radius, its path in the XZ plane about the Z axis; a mill's is X, Y, Z.
-        "frame": "lathe_xz_radius" if kind == "lathe" else "xyz",
+        "frame": "model" if frame is not None else "lathe_xz_radius" if kind == "lathe" else "xyz",
         "total_s": round(t, 3),
         "operations": [{"index": o.index, "tool": o.tool, "label": o.label} for o in prog.operations],
         "runs": out_runs,

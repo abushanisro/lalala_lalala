@@ -273,7 +273,9 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
         if ";" in line:
             comments.append(line.split(";", 1)[1])
             line = line.split(";", 1)[0]
-        pending_comments.extend(c.strip() for c in comments if c.strip())
+        # A program-number line's comments are the program's title, not an operation's name.
+        if not re.match(r"^O\d", line.strip().upper()):
+            pending_comments.extend(c.strip() for c in comments if c.strip())
         code = line.upper().strip()
         if code.startswith("/"):
             code = code[1:]

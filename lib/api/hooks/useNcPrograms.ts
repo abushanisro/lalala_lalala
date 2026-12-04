@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { NcProgram, Toolpath } from '@/lib/cam/nc-programs';
+import { GENERATED_PREFIX, type NcProgram, type Toolpath } from '@/lib/cam/nc-programs';
 
 import { apiClient } from '../client';
 import { useAuthEnabledWith } from './useAuthEnabled';
 
-// A part's NC programs, each timed on the machine that cuts it (GET/POST/DELETE /bom-items/:id/nc-programs), and a program's toolpath
+// A part's NC programs, each timed on the machine that cuts it (GET/POST/DELETE /bom-items/:id/nc-programs; generated from the 3D model:
+// POST /bom-items/:id/generated-nc-programs), and a program's toolpath
 // for the 3D viewer (GET /nc-programs/:programId/toolpath). Nothing here changes a cost.
 
 const programsKey = (itemId: string | undefined) => ['bom-items', itemId, 'nc-programs'] as const;
@@ -31,6 +32,20 @@ export function useAddNcProgram(itemId: string) {
     },
     onSuccess: (program) => {
       queryClient.setQueryData<NcProgram[]>(programsKey(itemId), (list) => [program, ...(list ?? [])]);
+    },
+  });
+}
+
+/** Generates the part's NC programs from its 3D model, one per setup, timed on its machine; they replace earlier generated ones. */
+export function useGenerateNcPrograms(itemId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    // Planning every setup of a large part, then timing each: up to the server's own five minutes.
+    mutationFn: async () => (await apiClient.post<{ programs: NcProgram[] }>(`/bom-items/${itemId}/generated-nc-programs`, {}, { timeout: 330_000 })).programs,
+    onSuccess: (generated) => {
+      queryClient.setQueryData<NcProgram[]>(programsKey(itemId), (list) => [
+        ...generated, ...(list ?? []).filter((p) => !p.fileName.startsWith(GENERATED_PREFIX)),
+      ]);
     },
   });
 }
