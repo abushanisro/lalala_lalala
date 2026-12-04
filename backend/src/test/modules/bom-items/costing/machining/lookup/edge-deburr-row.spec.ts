@@ -19,6 +19,14 @@ describe('edgeDeburrRow: the deburring tool is the reference default edge tool, 
     expect(edgeDeburrRow(ROWS, DEFAULT_TOOL, 'mild_steel')!.deburr_type).not.toBe('Unused');
   });
 
+  it('a plastic is deburred on the table\'s own Thermoplastic and Thermoset rows (51.x, 52.x), which state 30 Brinell: the Wire Wheel Brush speed of the family, never another family\'s row', () => {
+    const row = edgeDeburrRow(ROWS, DEFAULT_TOOL, 'plastic');
+    expect(row).not.toBeNull();
+    expect(Math.trunc(Number(row.material_cut_code_name))).toBeGreaterThanOrEqual(51);
+    expect(row).toMatchObject({ tool_type: 'Wire Wheel Brush', hardness: 30 });
+    expect(row.linear_speed_mm_s).toBeGreaterThan(0);
+  });
+
   it('is missing, not guessed, when the default tool is not staged or the table has no such tool', () => {
     expect(edgeDeburrRow(ROWS, null, 'mild_steel')).toBeNull();
     expect(edgeDeburrRow(ROWS, 'Laser Deburr', 'mild_steel')).toBeNull();
