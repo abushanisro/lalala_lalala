@@ -549,10 +549,9 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     lo, hi = flat.min(axis=0), flat.max(axis=0)       # the mesh's box: a B-rep box carries the edges' tolerances
     ext = hi - lo
 
-    # The part lies on its largest face: the setup's Z is the box's thinnest direction, its X the longest.
-    order = np.argsort(ext)
-    basis = np.eye(3)
-    z_axis, x_axis = basis[order[0]], basis[order[2]]
+    # The setup direction a machinist would fixture the part in: of the box's three directions, the one from which a top and a flipped
+    # bottom setup reach the most of the material to remove. The thinnest direction (the part lying on its largest face) breaks a tie.
+    z_axis, x_axis = _best_setup_axis(tris_model, ext)
     top = _frame_from(np.zeros(3), x_axis, z_axis)
     lo_l = top.to_local(lo)
     hi_l = top.to_local(hi)
@@ -842,6 +841,40 @@ def _rest(region: Any, shadow: Any, r: float) -> Any:
         return left.__class__() if left.is_empty else _shapely().Polygon()
     parts = [g for g in getattr(left, "geoms", [left]) if g.area >= 0.5]
     return _shapely().union_all(parts) if parts else _shapely().Polygon()
+
+
+def _reachable_mm3(tris_model: np.ndarray, z_axis: np.ndarray, x_axis: np.ndarray, levels: int = 16) -> float:
+    """
+    How much of the stock around the part a top setup and a flipped bottom setup reach with the tool along `z_axis` (mm3, estimated
+    on `levels` slices of the part's height): from the top, the stock outside the shadow from above; from below, what the top leaves
+    that the shadow from below does not hide.
+    """
+    shapely = _shapely()
+    frame = _frame_from(np.zeros(3), x_axis, z_axis)
+    tris = frame.to_local(tris_model.reshape(-1, 3)).reshape(-1, 3, 3)
+    lo, hi = tris.reshape(-1, 3).min(axis=0), tris.reshape(-1, 3).max(axis=0)
+    stock = shapely.box(lo[0], lo[1], hi[0], hi[1])
+    dz = (hi[2] - lo[2]) / levels
+    zs = [round(float(hi[2] - dz * (k + 0.5)), 4) for k in range(levels)]
+    above = Shadows(tris, from_above=True).at_levels(zs)
+    below = Shadows(tris, from_above=False).at_levels(zs)
+    return sum((stock.difference(above[z]).area + above[z].difference(below[z]).area) * dz for z in zs)
+
+
+def _best_setup_axis(tris_model: np.ndarray, ext: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """The setup's Z (the direction reaching the most material, the thinnest on a tie within 1% of the box) and its X (the longest other)."""
+    basis = np.eye(3)
+    order = list(np.argsort(ext))
+    box_mm3 = float(np.prod(ext))
+    best = None
+    for rank, k in enumerate(order):
+        others = [j for j in order[::-1] if j != k]
+        reach = _reachable_mm3(tris_model, basis[k], basis[others[0]])
+        score = (round(reach / max(box_mm3 * 0.01, 1e-9)), -rank)       # 1% steps, then the thinner direction
+        if best is None or score > best[0]:
+            best = (score, basis[k], basis[others[0]])
+    assert best is not None
+    return best[1], best[2]
 
 
 def _near(z: float, floors: Sequence[float], tol: float = 0.25) -> bool:
