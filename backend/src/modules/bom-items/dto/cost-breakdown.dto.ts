@@ -429,6 +429,9 @@ export interface ProcessLineCost {
   // The step acts on the whole part (a sand casting's melting, pouring, cooling, shakeout, cleaning, finishing and inspection): the process
   // tree shows the part as the step's feature and highlights all of it. Display only.
   actsOnWholePart?: boolean;
+  // Machining: how many of its machine's setups the features this line makes are reached in, and why (line-setups.ts). Absent when the line's
+  // features state no approach of their own (a turned diameter, an edge), or it runs on no machine of the route: nothing is guessed.
+  setups?: { count: number; basis: string };
   // The step forms the part's shape (a forging's press or hammer, a powder metal part's compaction): the process tree lists every feature of the
   // part's analysis under it, each highlighting its faces. Display only.
   formsPartFeatures?: boolean;
@@ -659,6 +662,9 @@ export interface VacuumCastingBreakdown {
   estimates: string[];
 }
 
+/** One machine of a milled route and the setups (clampings of the part) it takes there. */
+export interface RouteMachineSetups { machineClass: string; label: string; setups: number }
+
 export interface CostSummaryDto {
   // Scenario readiness gate — explicitly false when required inputs are missing.
   // Absent (undefined) or true means ready. Frontend blocks cost display on false.
@@ -715,7 +721,14 @@ export interface CostSummaryDto {
   // Scenario context
   batchSize: number;
   family: string;
-  setupCount?: number;  // CNC: number of machine setups (1 = 5-axis, 2 = 4-axis, 3 = 3-axis)
+  /**
+   * CNC: the route's setups, each a clamping of the part. On a mill given the part's sides it is what its own axes need for them
+   * (setup-axis-rule.ts clampingsOnMill); with the sides not read, and on a lathe, the class's usual figure. A route made on two
+   * machines adds both (setupsByMachine).
+   */
+  setupCount?: number;
+  /** The route's machines in the order they work, each with the setups it takes: a mill's clampings, a lathe's chuckings. One entry for a route made on one machine. */
+  setupsByMachine?: RouteMachineSetups[];
   /**
    * Machining: the workholder each setup of the part is held in on the route's machine, the rule that chose it and that rule's source
    * (costing/machining/workholding, tblWorkholdingRules), with the items made for the one part that a setup needs. It names; it costs

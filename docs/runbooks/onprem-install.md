@@ -101,6 +101,32 @@ The database comes first (steps 1 to 5), then the files its rows name (steps 6 a
 - **Sand casting's own analysis** (draw direction, cores) needs one more container, which this stack does not start: add `--profile sand-casting` to the compose command and set `CASTING_WORKER_SOCKET` (`docs/runbooks/sand-casting.md`). Without it those analyses stay queued. No other process depends on it.
 - **Rotate secrets:** `docs/runbooks/rotate-secrets.md`. Rotate the customer's first password after handover.
 
+## What leaves the server
+The server is reached only from inside their network. The app's own outgoing connections are these, so their firewall must allow them:
+
+| To | Why | What is sent |
+|---|---|---|
+| The sign-in service (Auth0) | People sign in | Their email address and the sign-in itself |
+| The AI service (`api.anthropic.com`) | The assistant, the planner, the drawing reader | See the table below. Nothing when `AI_DISABLED=true` |
+| `api.frankfurter.dev` | Exchange rates | Currency codes only |
+| The heartbeat address | The health signal | The result of the server's own checks. No customer data |
+
+The host itself also fetches operating system updates and, when a release is installed, the release's code and container images.
+
+What the AI service is sent is set in the env file:
+
+| Setting | What the AI service is sent |
+|---|---|
+| `AI_DISABLED=true` | Nothing. Every AI feature answers that it is switched off |
+| `AI_SEND_FILES=false` (the template's setting) | Text only: what people type, the names of parts and files, the sizes and volumes this server measured from the 3D models, materials and costs |
+| `AI_SEND_FILES=true` | The same, and each drawing (PDF) or picture a person gives to the drawing reader, to a chat or to a plan |
+
+- **3D models (STEP, Parasolid) are never sent.** The CAD engine on this server measures them. Only their names and measurements go into what the AI is told.
+- **With `AI_SEND_FILES=false` a drawing stays here.** The drawing reader refuses it and says what to do instead. In a chat or a plan the AI is told a file was attached and not shown, and works from the words and the 3D models. The rule is enforced at the one place every AI call passes, so a new feature cannot send a file by mistake.
+- **Set `AI_SEND_FILES=true` only when the customer has authorized sending their drawings, in writing.** What the AI service does with what it is sent is set by its provider's commercial terms: read them with the customer first.
+- **`INTAKE_WEB_RESEARCH=off` (the template's setting):** the AI does not search the web. Switched on, the search words are chosen by the AI and sent to the AI service, which makes the search; a number taken from a file name never goes into one.
+- **Without the AI** the server still analyses 3D models, recognises features, costs parts, compares routes and compares a part with its forging. A 2D drawing is then read by the server's own parser, which takes the text of a vector PDF (title block, thread callouts, dimensions written as text). It does not read a scanned drawing or a picture, and it does not interpret tolerance frames: tolerances are entered per feature on the part's page, or read from the 3D model when it carries them.
+
 ## Backup and restore
 What a night writes into `BACKUP_DIR` (their second disk or share), both encrypted with the age public key `BACKUP_AGE_RECIPIENT`:
 `db-<stamp>.tar.age` (the database, in the form `load-database.sh` loads) and `files-<stamp>.tar.age` (every stored file).

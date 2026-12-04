@@ -174,6 +174,16 @@ class EnvironmentVariables {
   @IsIn(['true', 'false'])
   AI_DISABLED: string = 'false';
 
+  /**
+   * Whether a file (a drawing as a PDF, a picture) may be sent to the AI service. 'false': no request that carries one leaves this
+   * server, whatever feature makes it; the AI then works from text only (part names, measurements, questions). An installation on a
+   * customer's own server sets 'false' until the customer has authorized sending their drawings (docker-compose.onprem.yml).
+   */
+  @IsString()
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  AI_SEND_FILES: string = 'true';
+
   /** Tokens one user may spend per UTC day, across every organization and AI feature. */
   @IsNumber()
   @IsOptional()

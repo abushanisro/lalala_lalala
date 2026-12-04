@@ -9,7 +9,7 @@ import {
 import { INTAKE_PLAN_MODEL, IntakePlansService } from '../../../modules/drawing-readings/intake-plans.service';
 import { INTAKE_SEARCH_MODEL, SEARCH_SYSTEM, SEARCH_WEB_TOOL } from '../../../modules/drawing-readings/intake-search';
 import { compatRules } from '../../../modules/raw-materials/process-material-compat';
-import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } from '../../support/ai-fakes';
+import { AI_TEST_LIMITS, aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } from '../../support/ai-fakes';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 /** Master Data in small, as the services under test are given it: the casting groups make metal, moulding makes plastics, machining both. */
@@ -352,10 +352,10 @@ describe('IntakePlansService', () => {
   const say = (text: string): ScriptedTurn => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
   const question = { question: 'Which aluminium is it?', why: 'It sets the price of the stock.', options: [{ label: 'Aluminum, ANSI 6061', why: 'The usual alloy of machined flanges.' }, { label: 'Aluminum, ANSI 7075', why: 'For a highly loaded one.' }] };
 
-  function planner(turns: ScriptedTurn[], settings: Record<string, unknown> = {}) {
+  function planner(turns: ScriptedTurn[], settings: Record<string, unknown> = {}, aiSettings: Record<string, unknown> = AI_TEST_LIMITS) {
     const model = fakeAnthropic(turns);
     const materials = { findAll: jest.fn(() => Promise.resolve({ items: [{ material: 'Aluminum, ANSI 6061' }, { material: 'Generic Aluminum, AA 380' }], total: 2 })) };
-    const service = new IntakePlansService(configOf(settings), aiBudget(fakeAiDatabase().database, model.client), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, compat as never);
+    const service = new IntakePlansService(configOf(settings), aiBudget(fakeAiDatabase().database, model.client, aiSettings), materials as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, compat as never);
     const run = async (over: Record<string, unknown> = {}, file: { buffer: Buffer } | null = { buffer: PNG }, signal = new AbortController().signal) => {
       const events: PlanEvent[] = [];
       await service.stream(await service.prepare(JSON.stringify(sent(over)), file ?? undefined, caller), event => { events.push(event); }, signal);
@@ -385,6 +385,17 @@ describe('IntakePlansService', () => {
     expect(request.tools.at(-1)).toEqual(SEARCH_WEB_TOOL);
     expect(JSON.stringify(request.tools)).not.toContain('web_search_2');
     expect(events).toContainEqual({ type: 'question', question: { text: question.question, why: question.why, options: question.options } });
+    expect(kinds(events).at(-1)).toBe('done');
+  });
+
+  it('on a server that sends no files to the AI service the drawing stays here: the planner is told it was not shown and plans from the words', async () => {
+    const { model, run } = planner([use('t1', 'ask_person', question)], {}, { ...AI_TEST_LIMITS, AI_SEND_FILES: 'false' });
+    const events = await run();
+    const first = (model.requests.at(0)?.messages as { role: string; content: unknown }[]).at(0);
+    expect(typeof first?.content).toBe('string');
+    expect(first?.content).toContain('What would this part cost? It is made by machining.');
+    expect(first?.content).toContain('A file was attached and not shown to you: This server does not send drawings or pictures to the AI service');
+    expect(JSON.stringify(model.requests.at(0)?.messages)).not.toContain(PNG.toString('base64'));
     expect(kinds(events).at(-1)).toBe('done');
   });
 

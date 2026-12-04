@@ -31,12 +31,42 @@ export interface SecondaryResultLike {
   machineClass: string;
   status: 'costed' | 'not_applicable' | 'gap';
   reason: string;
-  machine: { id: string; name: string; operators: number } | null;
+  machine: { id: string; name: string; operators: number; mhrUsd?: number; lhrUsd?: number } | null;
   cycleTimeSec: number | null;
   setupMin: number | null;
   provisional?: boolean;
+  /** The engine's own figures in USD: the whole charge for one part, and the materials or service price inside it. */
+  costPerPartUsd?: number | null;
+  materialUsdPerPart?: number;
+  /** Set when the line is charged at a least amount instead of its own time (SecondaryProcessResult.chargedAtLeast). */
+  chargedAtLeast?: string;
   local: { machineRate: number | null; laborRate: number | null; costPerPart: number | null };
 }
+
+/**
+ * A line's charge in USD as the three things a saved row is read back from: the setup spread over the batch and the cycle, each at the
+ * line's own machine and crew rate (what every reader re-derives from the row's minutes, seconds and rates), and what the line charges
+ * beyond that time: materials or a service price, and the part of a minimum batch cost or a market price above the line's own time.
+ * `costPerPartUsd` is rounded to four decimals by the engines, so a remainder under that rounding is none.
+ *
+ * Null when the line states no machine rate, no USD charge or no machine time: there is then nothing to split.
+ */
+export function secondaryChargeSplit(r: SecondaryResultLike, batchSize: number): { setupUsd: number; timeUsd: number; otherUsd: number } | null {
+  const total = r.costPerPartUsd, mhr = r.machine?.mhrUsd, lhr = r.machine?.lhrUsd;
+  // A priced service has no machine time (its charge is per part, and is saved as one): there is no time to take off it.
+  if (total == null || !(total > 0) || mhr == null || lhr == null || r.cycleTimeSec == null) return null;
+  const hourly = mhr + lhr * Math.max(r.machine?.operators ?? 1, 0);
+  const setupUsd = r.setupMin != null && batchSize > 0 ? ((r.setupMin / 60) * hourly) / batchSize : 0;
+  const timeUsd = (r.cycleTimeSec / 3600) * hourly;
+  const rest = total - setupUsd - timeUsd;
+  // The charge is its own time: nothing beyond it. The cycle takes the rounding, so setup and cycle add up to the charge exactly.
+  if (Math.abs(rest) <= ROUNDING_USD) return { setupUsd, timeUsd: total - setupUsd, otherUsd: 0 };
+  // A charge under the line's own time cannot be said as a charge beyond it: the whole charge is then the cycle's, as it was.
+  if (rest < 0) return { setupUsd: 0, timeUsd: total, otherUsd: 0 };
+  return { setupUsd, timeUsd, otherUsd: rest };
+}
+/** Half a unit of the fourth decimal the engines round a charge to, twice: the charge and what is taken off it. */
+const ROUNDING_USD = 0.00015;
 
 /** The saved choice, else the drawing defaults. */
 export function resolveSecondarySelection(
@@ -53,8 +83,26 @@ export function resolveSecondarySelection(
   return { selection: drawingDefaults, source: 'drawing' };
 }
 
-/** A selected secondary result as a quote line, converted by `conv` (location -> display currency). */
-export function secondaryProcessLine(r: SecondaryResultLike, group: SecondaryGroup, conv: number): ProcessLineCost {
+/**
+ * What a line charges beyond its machine and crew time, in words: the materials or the service price the engine added, and what a least
+ * charge (a minimum batch cost, a market price) puts on top of the line's own time.
+ */
+function otherChargeSaid(r: SecondaryResultLike, otherUsd: number): string {
+  const materials = Math.min(Math.max(r.materialUsdPerPart ?? 0, 0), otherUsd);
+  const said: string[] = [];
+  if (r.chargedAtLeast) said.push(`charged at ${r.chargedAtLeast}: ${otherUsd.toFixed(4)} USD per part above the line's own time`);
+  else if (materials > ROUNDING_USD) said.push(`materials or service price ${materials.toFixed(4)} USD per part`);
+  if (!r.chargedAtLeast && otherUsd - materials > ROUNDING_USD) said.push(`${(otherUsd - materials).toFixed(4)} USD per part beyond machine and crew time`);
+  return said.join('; ');
+}
+
+/**
+ * A selected secondary result as a quote line, converted by `conv` (location -> display currency). `batchSize` is the batch the result
+ * was costed for: the line's setup is its setup minutes at its own rate spread over it, its cycle the seconds at that rate, and the rest
+ * of the charge is said as charged beyond time, so the line's minutes, seconds, rates and that amount add up to its cost. A reader that
+ * works the cost out from them (the Cost Guide, which spreads setup over the batch being viewed) then shows what the engine charged.
+ */
+export function secondaryProcessLine(r: SecondaryResultLike, group: SecondaryGroup, conv: number, batchSize: number): ProcessLineCost {
   const processGroup = SECONDARY_GROUP_LABEL[group];
   if (r.status !== 'costed' || r.local.costPerPart == null) {
     return {
@@ -68,9 +116,16 @@ export function secondaryProcessLine(r: SecondaryResultLike, group: SecondaryGro
     };
   }
   const total = r.local.costPerPart * conv;
+  // The charge said as setup, cycle and what is beyond them, in the line's currency by the one rate the whole charge was converted at.
+  const split = secondaryChargeSplit(r, batchSize);
+  const perUsd = split && r.costPerPartUsd ? total / r.costPerPartUsd : 0;
+  const setupCost = split ? split.setupUsd * perUsd : 0;
+  const other = split && split.otherUsd > 0 ? { usd: split.otherUsd, local: split.otherUsd * perUsd } : null;
   return {
     process: r.process, processGroup, processRoute: r.process, operation: r.process,
-    setupCost: 0, runCost: total, totalCost: total,
+    // `runCost` holds the cycle and what is charged beyond time, as on every line (ProcessLineCost.otherCostPerPartUsd).
+    setupCost, runCost: total - setupCost, totalCost: total,
+    ...(other ? { otherCostPerPartUsd: other.usd, otherCostPerPart: other.local, otherCostDetail: otherChargeSaid(r, other.usd) } : {}),
     cycleTimeMin: r.cycleTimeSec != null ? r.cycleTimeSec / 60 : 0,
     ...(r.setupMin != null ? { setupTimeMin: r.setupMin, setupTimeSource: 'machine' as const } : {}),
     operators: r.machine?.operators ?? null,

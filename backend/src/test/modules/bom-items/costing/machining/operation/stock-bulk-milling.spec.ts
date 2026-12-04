@@ -6,13 +6,16 @@
 //
 //   stock excess = piece volume - part volume - volume the part's features remove - volume faced off the piece
 //
-// timed by the stored calculator "Machining - Bulk Milling" (the fields of Rough Milling):
+// timed by the stored calculator "Machining - Bulk Milling":
 //
-//   Cycle Time = (Removed Volume * 0.9 / Removal Rate + Removed Volume * 0.1 / (Removal Rate * 0.4)) * 60        [s]
+//   Average Removal Rate = Removal Rate * 0.25                                                                               [mm^3/min]
+//   Cycle Time = (Removed Volume * 0.9 / Average Removal Rate + Removed Volume * 0.1 / (Average Removal Rate * 0.4)) * 60    [s]
 //
-// (Roughing Share 0.9 since 1158: Otsuka et al. 1997, primary roughing "cut out 90% of the stock"), which for aluminium (60 000 mm^3/min,
-// tblMillingRemovalRate) is Removed Volume * 1.15 / 1000 seconds. Every expected number below is
-// worked out by hand from these.
+// (Roughing Share 0.9 since 1158: Otsuka et al. 1997, primary roughing "cut out 90% of the stock". Average Rate Share 0.25 since 1208, the
+// project owner's figure: the table's rate is that of a cutter in full engagement, and over a whole roughing operation a shop reaches a
+// quarter of it. Migration 1206 had staged a fifth the same day.) For aluminium (60 000 mm^3/min, tblMillingRemovalRate) the average
+// rate is 15 000 mm^3/min and the time is Removed Volume * 4.6 / 1000 seconds, four times the Removed Volume * 1.15 / 1000 of the full
+// rate. Every expected number below is worked out by hand from these.
 import { BomItemCostingService } from '../../../../../../modules/bom-items/bom-item-costing.service';
 import { specAsCalculators } from '../../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 import { buildOperationSequence, type MillingFinishingRow, type OperationLine } from '../../../../../../modules/bom-items/costing/machining/operation/operation-sequencer';
@@ -51,8 +54,8 @@ const PIECE_MM3 = 80 * 50 * 25;
 const PART_MM3 = 67785.04;
 // Stock around the part: 100 000 - 67 785.04 - 5630.96 = 26 584 mm^3 (the piece less the part's 73 416 mm^3 box).
 const AROUND = stockExcess({ pieceMm3: PIECE_MM3, partMm3: PART_MM3, featureRemovedMm3: featureRemovedVolumeMm3(FEATURES) });
-// 26 584 x 1.15 / 1000 = 30.5716 s.
-const BULK_SEC = 30.5716;
+// 26 584 x 4.6 / 1000 = 122.2864 s.
+const BULK_SEC = 122.2864;
 
 const sequence = (features: unknown[] | null, stockAround: StockExcess | null, removalRate: number | null = 60000, machinabilityFactor = 1.0) =>
   buildOperationSequence(features, { matClass: 'aluminum', machinabilityFactor, materialGrade: 'Aluminum, ANSI 6061', workbook: workbookFixture(), calculators: CALCS, removalRateMm3PerMin: removalRate, finishing: ALUMINIUM, stockAround });
@@ -65,7 +68,7 @@ describe('the sequencer mills away the stock around the part', () => {
     expect(AROUND.excessMm3).toBeCloseTo(PIECE_MM3 - 76 * 46 * 21, 6);
   });
 
-  it('as one Bulk Milling operation before the features, timed by the stored calculator on that volume at the material\'s removal rate', () => {
+  it('as one Bulk Milling operation before the features, timed by the stored calculator on that volume at a quarter of the material\'s removal rate', () => {
     const ops = sequence(FEATURES, AROUND);
     expect(ops[0]!.name).toBe('Bulk Milling');
     expect(ops[ops.length - 1]!.name).toBe('Deburr');
@@ -78,7 +81,8 @@ describe('the sequencer mills away the stock around the part', () => {
     expect(op!.featureIds).toBeUndefined();
     expect(op!.missing).toBeUndefined();
     expect(op!.timeSec).toBeCloseTo(BULK_SEC, 6);
-    expect(op!.timeSec).toBeCloseTo((26584 * 0.9 / 60000 + 26584 * 0.1 / (60000 * 0.4)) * 60, 6);
+    // The rate reached on average: 60 000 x 0.25 = 15 000 mm^3/min.
+    expect(op!.timeSec).toBeCloseTo((26584 * 0.9 / 15000 + 26584 * 0.1 / (15000 * 0.4)) * 60, 6);
     expect(op!.calculator).toMatchObject({ id: 'Machining - Bulk Milling' });
     expect(op!.trace!.filter((s) => s.kind === 'input').map((s) => [s.fieldName, s.value, s.source])).toEqual([
       ['Removed Volume', 26584, 'Stock around the part: the piece 100000 mm^3 less the part 67785.04 mm^3 and the 5630.96 mm^3 its features remove'],
@@ -86,7 +90,10 @@ describe('the sequencer mills away the stock around the part', () => {
       // Each default states its source (1158): a closest published basis, or that none was found.
       ['Roughing Share', 0.9, expect.stringMatching(/^Closest published basis: Otsuka et al\., JSAE 1997/)],
       ['Finishing Rate Factor', 0.4, expect.stringMatching(/^No published source found/)],
+      // The share of the table's rate a shop reaches over the whole operation (1208) says whose figure it is.
+      ['Average Rate Share', 0.25, expect.stringMatching(/^The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table/)],
     ]);
+    expect(op!.trace!.find((s) => s.fieldName === 'Average Removal Rate')).toMatchObject({ kind: 'calculated', value: 15000, unit: 'mm^3/min' });
     expect(op!.calculator!.lookups).toEqual({ 'Material Removal Rate': { table: 'tblMillingRemovalRate', row: { MaterialClass: 'aluminum' } } });
   });
 
@@ -100,7 +107,7 @@ describe('the sequencer mills away the stock around the part', () => {
 
   it('what Facing takes off the piece\'s top and bottom is faced, and only the rest is bulk milled', () => {
     // The 80 x 50 x 25 piece round the 76 x 46 x 21 part: Facing takes 80 x 50 x (25 - 21) = 16 000 mm^3 off its top and bottom (2 mm
-    // each), Bulk Milling the other 26 584 - 16 000 = 10 584 mm^3; x 1.15 / 1000 = 12.1716 s.
+    // each), Bulk Milling the other 26 584 - 16 000 = 10 584 mm^3; x 4.6 / 1000 = 48.6864 s.
     const facing = { faces: 2, lengthMm: 80, widthMm: 50, depthMm: 2, volumeMm3: 16000, basis: 'the 80 x 50 x 25 mm test piece' };
     const faced = stockExcess({ pieceMm3: PIECE_MM3, partMm3: PART_MM3, featureRemovedMm3: featureRemovedVolumeMm3(FEATURES), facedMm3: facing.volumeMm3 });
     expect(faced.excessMm3).toBeCloseTo(10584, 6);
@@ -109,7 +116,7 @@ describe('the sequencer mills away the stock around the part', () => {
       finishing: ALUMINIUM, stockAround: faced, facing,
     });
     expect(ops.slice(0, 2).map((o) => o.name)).toEqual(['Facing', 'Bulk Milling']);
-    expect(named(ops, 'Bulk Milling')[0]!.timeSec).toBeCloseTo(12.1716, 6);
+    expect(named(ops, 'Bulk Milling')[0]!.timeSec).toBeCloseTo(48.6864, 6);
     expect(named(ops, 'Facing')[0]!.plan).toEqual([expect.objectContaining({ operation: 'Facing' })]);
     // The caption names every volume the value is worked out from, so it adds up: 100 000 - 67 785.04 - 16 000 - 5 630.96 = 10 584.
     expect(named(ops, 'Bulk Milling')[0]!.trace!.find((s) => s.fieldName === 'Removed Volume')).toMatchObject({
@@ -119,10 +126,11 @@ describe('the sequencer mills away the stock around the part', () => {
   });
 
   it('the removal rate carries the material\'s machinability, as the roughing of a pocket does', () => {
-    // Twice the baseline machinability: 120 000 mm^3/min, 26 584 x 1.15 / 2000 = 15.2858 s.
+    // Twice the baseline machinability: 120 000 mm^3/min, a quarter of it 30 000; 26 584 x 4.6 / 2000 = 61.1432 s.
     const [op] = named(sequence(FEATURES, AROUND, 60000, 2.0), 'Bulk Milling');
     expect(op!.trace!.find((s) => s.fieldName === 'Material Removal Rate')).toMatchObject({ value: 120000 });
-    expect(op!.timeSec).toBeCloseTo(15.2858, 6);
+    expect(op!.trace!.find((s) => s.fieldName === 'Average Removal Rate')).toMatchObject({ value: 30000 });
+    expect(op!.timeSec).toBeCloseTo(61.1432, 6);
   });
 
   it('a part with no stock chosen, or with nothing left around it, gets no Bulk Milling', () => {
@@ -150,12 +158,12 @@ describe('the sequencer mills away the stock around the part', () => {
 
   it('a turned diameter costed on a mill is milled out of the stock around the part, once: its own cylinder is not milled', () => {
     // The ring states its cylinder (900 mm^3), which is the part's own material: nothing is taken off the stock for it, and no operation
-    // mills it. The stock around the part is the whole 3000 - 1600 = 1400 mm^3; x 1.15 / 1000 = 1.61 s (turned-diameter-on-a-mill.spec.ts).
+    // mills it. The stock around the part is the whole 3000 - 1600 = 1400 mm^3; x 4.6 / 1000 = 6.44 s (turned-diameter-on-a-mill.spec.ts).
     const ring = { id: 'Ring-outer_diameter_d14.0_c1', feature_type: 'Ring', variant: 'outer_diameter', diameter_mm: 14, occurrences: [{ depth_mm: 5.85, material_removed_mm3: 900 }] };
     const around = stockExcess({ pieceMm3: 3000, partMm3: 1600, featureRemovedMm3: featureRemovedVolumeMm3([ring]) });
     expect(around.excessMm3).toBe(1400);
     const bulk = named(sequence([ring], around), 'Bulk Milling');
-    expect(bulk.map((o) => [o.source, o.featureIds, Math.round(o.timeSec * 1e6) / 1e6])).toEqual([['fixed', undefined, 1.61]]);
+    expect(bulk.map((o) => [o.source, o.featureIds, Math.round(o.timeSec * 1e6) / 1e6])).toEqual([['fixed', undefined, 6.44]]);
   });
 });
 
@@ -195,11 +203,11 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
 
   it('counts toward the station calculator\'s Rough Milling Time, with the roughing of the pockets', () => {
     expect(line.calculatorId).toBe('Machining - Milling');
-    // 30.5716 s of bulk milling + 9 s of pocket roughing on the 8000 rpm mill: aluminium 0.13 mm/tooth (0.1 - 0.2 at Range Position 0.3)
+    // 122.2864 s of bulk milling + 9 s of pocket roughing on the 8000 rpm mill: aluminium 0.13 mm/tooth (0.1 - 0.2 at Range Position 0.3)
     // x 3 teeth x 8000 rpm = 3120 mm/min; the 30 x 20 x 5 pocket 2 width x 3 depth passes of 45 mm (5.19 s -> 6 s), the 30 x 10 x 5 one
-    // 1 x 3 (2.60 s -> 3 s).
+    // 1 x 3 (2.60 s -> 3 s). 131.2864 s, which the step shows as 131.29: a step's value of 100 or more is shown to two decimals.
     expect(input('Rough Milling Time')).toMatchObject({
-      value: 39.5716, source: 'CAD features: Bulk Milling, Rough Milling (operation sequence)',
+      value: 131.29, source: 'CAD features: Bulk Milling, Rough Milling (operation sequence)',
       ref: { kind: 'features', label: 'Rough Milling Time', features: [{ featureId: 'PocketV2-default_c2' }] },
     });
     expect(without.calculationTrace!.find((s) => s.fieldName === 'Rough Milling Time')).toMatchObject({ value: 9, source: 'CAD features: Rough Milling (operation sequence)' });
@@ -211,11 +219,13 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
 
   it('makes the line longer by its time, one tool change and one rapid move', () => {
     const cutting = (l: typeof line) => l.calculationTrace!.find((s) => s.fieldName === 'Cutting Time')!.value as number;
+    // Each Cutting Time is a step's value, shown to two decimals from 100 up and to four below: their difference is the bulk time to
+    // within half a hundredth of a second.
     expect(cutting(line) - cutting(without)).toBeCloseTo(BULK_SEC, 2);
-    // 30.5716 s, a 4.2 s tool change and a rapid move of 0.5 x 76 mm at 30 000 mm/min (0.076 s): 34.848 s.
-    expect(line.cycleTimeMin * 60 - without.cycleTimeMin * 60).toBeCloseTo(34.848, 1);
-    // At 900 per hour (0.25 per second): 8.71 more.
-    expect(line.runCost - without.runCost).toBeCloseTo(8.71, 1);
+    // 122.2864 s, a 4.2 s tool change and a rapid move of 0.5 x 76 mm at 30 000 mm/min (0.076 s): 126.5624 s.
+    expect(line.cycleTimeMin * 60 - without.cycleTimeMin * 60).toBeCloseTo(126.5624, 1);
+    // At 900 per hour (0.25 per second): 31.64 more.
+    expect(line.runCost - without.runCost).toBeCloseTo(31.64, 1);
   });
 
   it('shows its own calculation on the line, under its name', () => {
@@ -224,7 +234,11 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
       value: 26584, unit: 'mm^3', source: 'Stock around the part: the piece 100000 mm^3 less the part 67785.04 mm^3 and the 5630.96 mm^3 its features remove',
     });
     expect(step('Material Removal Rate')).toMatchObject({ value: 60000 });
-    expect(step('Cycle Time')).toMatchObject({ value: 30.5716 });
+    // A quarter of it is reached on average (1208): 15 000 mm^3/min.
+    expect(step('Average Rate Share')).toMatchObject({ value: 0.25 });
+    expect(step('Average Removal Rate')).toMatchObject({ value: 15000, unit: 'mm^3/min' });
+    // 122.2864 s, shown to two decimals as every step's value of 100 or more is.
+    expect(step('Cycle Time')).toMatchObject({ value: 122.29 });
     expect(line.physicsGap).toBeUndefined();
     expect(without.calculationTrace!.some((s) => s.fieldName.startsWith('Bulk Milling ·'))).toBe(false);
   });
@@ -232,13 +246,16 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
   it('is listed under the time it counts toward, with each pocket\'s roughing: the operations add up to that time, and each has its steps', () => {
     const summed = input('Rough Milling Time').sumOf!;
     // The bulk milling, then the two pockets (30 x 20 x 5 in 6 s, 30 x 10 x 5 in 3 s): two operations of one name, told apart by their number.
-    expect(summed.map((o) => [o.name, o.seconds])).toEqual([['Bulk Milling', 30.5716], ['Rough Milling', 6], ['Rough Milling', 3]]);
-    expect(summed.reduce((t, o) => t + o.seconds, 0)).toBeCloseTo(input('Rough Milling Time').value as number, 4);
+    expect(summed.map((o) => [o.name, o.seconds])).toEqual([['Bulk Milling', 122.2864], ['Rough Milling', 6], ['Rough Milling', 3]]);
+    // 122.2864 + 6 + 3 = 131.2864 s. A step shows a value of 100 or more to two decimals (the time as 131.29, the bulk milling's own Cycle
+    // Time as 122.29), so the operations agree with the steps to those two decimals.
+    expect(summed.reduce((t, o) => t + o.seconds, 0)).toBeCloseTo(131.2864, 6);
+    expect(summed.reduce((t, o) => t + o.seconds, 0)).toBeCloseTo(input('Rough Milling Time').value as number, 2);
     const stepsOf = (operation: number) => line.calculationTrace!.filter((s) => s.operation === operation);
     for (const o of summed) {
       const steps = stepsOf(o.operation);
       expect(new Set(steps.map((s) => s.group))).toEqual(new Set([o.name]));
-      expect(steps.find((s) => s.kind === 'calculated' && s.groupField === 'Cycle Time')!.value).toBe(o.seconds);
+      expect(steps.find((s) => s.kind === 'calculated' && s.groupField === 'Cycle Time')!.value).toBeCloseTo(o.seconds, 2);
     }
     const [, wide, narrow] = summed;
     expect(stepsOf(wide!.operation).find((s) => s.groupField === 'Cut Width')!.value).toBe(20);
@@ -258,7 +275,7 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
     const wide = ops.findIndex((o) => o.name === 'Rough Milling');
     const factored = millLineOf(milled(ops.map((o, i) => (i === wide ? { ...o, timeFactor: 1.3 } : o))));
     const summed = factored.calculationTrace!.find((s) => s.fieldName === 'Rough Milling Time')!.sumOf!;
-    expect(summed.map((o) => [o.name, o.seconds, o.factor])).toEqual([['Bulk Milling', 30.5716, undefined], ['Rough Milling', 7.8, 1.3], ['Rough Milling', 3, undefined]]);
+    expect(summed.map((o) => [o.name, o.seconds, o.factor])).toEqual([['Bulk Milling', 122.2864, undefined], ['Rough Milling', 7.8, 1.3], ['Rough Milling', 3, undefined]]);
   });
 
   it('is a row of the line\'s feature breakdown, first: named, timed, and tied to no feature', () => {
@@ -270,9 +287,41 @@ describe('on the mill line, the Bulk Milling of the stock around the part', () =
     // The plan timed on the 8000 rpm mill, as the route times it.
     const timed = timeOperations(sequence(FEATURES, AROUND), CALCS, { 'Max Spindle Speed': { value: 8000, source: 'Machine: test mill' } });
     const rows = breakdown(timed, '3_axis_mill', { '3_axis_mill': ['Facing', 'Bulk Milling', 'Rough Milling', 'Fine Finish Milling', 'Center Drilling', 'Drilling'] }, warnings);
-    expect(rows[0]).toEqual({ name: 'Bulk Milling', timeSec: 31, featureType: '', count: 1 });
+    // 122.2864 s, in the breakdown's whole seconds.
+    expect(rows[0]).toEqual({ name: 'Bulk Milling', timeSec: 122, featureType: '', count: 1 });
     expect(warnings).toEqual([]);
     expect(rows.filter((r) => r.name.startsWith('Rough Milling')).map((r) => [r.timeSec, r.featureIds])).toEqual([[9, ['PocketV2-default_c2']]]);
+  });
+
+  it('is on the lines of every milled route, each operation under the line that times it: a route read back from the comparison says what it makes', () => {
+    // The route comparison's lines had no breakdown (only the Cost tab's quoted route did), so the steps of an applied route showed
+    // "No feature data" and lit nothing on the model. The mill's own line takes the milling, its Drilling line the hole making.
+    interface Line { process: string; machineClass: string; hostMachineClass?: string; featureBreakdown?: FeatureOp[] }
+    const service = Object.create(BomItemCostingService.prototype) as {
+      attachMilledFeatureBreakdown(lines: Line[], cls: string, ops: readonly OperationLine[], ctx: {
+        rate: undefined; location: string; calculators: typeof CALCS; realOperationCategories: Record<string, string[]> | null; warnings: string[];
+      }): void;
+    };
+    const mill: Line = { process: '5 Axis Mill', machineClass: '5_axis_mill' };
+    const drilling: Line = { process: 'Drilling', machineClass: '5_axis_mill', hostMachineClass: '5_axis_mill' };
+    const tapping: Line = { process: 'Tapping', machineClass: 'tapping' };
+    const lines = [mill, drilling, tapping];
+    const ctx = {
+      rate: undefined, location: 'India', calculators: CALCS, warnings: [] as string[],
+      realOperationCategories: { '5_axis_mill': ['Facing', 'Bulk Milling', 'Rough Milling', 'Fine Finish Milling', 'Center Drilling', 'Drilling'] },
+    };
+    service.attachMilledFeatureBreakdown(lines, '5_axis_mill', sequence(FEATURES, AROUND), ctx);
+    const firstWord = (rows: FeatureOp[] | undefined) => [...new Set((rows ?? []).map((r) => r.name.replace(/ (Ø|×).*$/, '')))];
+    expect(firstWord(mill.featureBreakdown)).toEqual(expect.arrayContaining(['Bulk Milling', 'Rough Milling', 'Fine Finish Milling']));
+    expect(firstWord(mill.featureBreakdown)).not.toEqual(expect.arrayContaining(['Drilling']));
+    expect(firstWord(drilling.featureBreakdown)).toEqual(['Center Drilling', 'Drilling']);
+    // Each drilling row names the holes it drills: the row lights them on the model.
+    expect((drilling.featureBreakdown ?? []).every((r) => (r.featureIds ?? []).length > 0)).toBe(true);
+    // A line of another station is left as it is, and a route with no planned operations changes nothing.
+    expect(tapping.featureBreakdown).toBeUndefined();
+    const bare: Line[] = [{ process: '3 Axis Mill', machineClass: '3_axis_mill' }];
+    service.attachMilledFeatureBreakdown(bare, '3_axis_mill', [], ctx);
+    expect(bare[0]).toEqual({ process: '3 Axis Mill', machineClass: '3_axis_mill' });
   });
 
   it('that could not be timed makes the mill line a named gap: the route is not fully costed', () => {
@@ -295,9 +344,9 @@ describe('what the Bulk Milling of the stock around the part does not change', (
   });
 
   it('a part with no feature graph is, as before, one Bulk Milling of the whole stock-to-part volume', () => {
-    // 100 000 - 67 785.04 = 32 214.96 mm^3; x 1.15 / 1000 = 37.047204 s, and nothing else on the line.
+    // 100 000 - 67 785.04 = 32 214.96 mm^3; x 4.6 / 1000 = 148.188816 s, and nothing else on the line.
     const line = millLineOf(milled(undefined));
-    expect(line.cycleTimeMin * 60).toBeCloseTo(37.047204, 1);
+    expect(line.cycleTimeMin * 60).toBeCloseTo(148.188816, 1);
     expect(line.calculatorId).toBeUndefined();
   });
 

@@ -1,5 +1,6 @@
 import { latheMillingLines, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
+import { clampingsOnMill, type MillClampings, type SetupApproach } from '../setup-axis-rule';
 import { cylindersToTurn, cylindersToTurnFromBlank, ringLabel, type BlankTurningStock, type TurnedCylinder, type TurnedRing } from './turned-diameters';
 import { selectWorkholding, type WorkholdingReference, type WorkholdingSelection } from '../workholding/workholding-selection';
 import {
@@ -213,6 +214,13 @@ export interface MachiningCostInput {
    */
   partSetup?: {
     loadTable: any[] | null; adjustmentFactor: number | null; repetitions: number | null; setups: number | null;
+    /**
+     * The approach directions this machine is given to cut along (setup-axis-rule.ts partSetups), with the angle within which two
+     * directions are one. A mill's clampings are read from them by its own axes (clampingsOnMill): a 3 axis mill clamps once per side,
+     * a 4 axis mill once for all the sides square to its rotary axis, a 5 axis mill once or twice. Absent, or on a machine the rule
+     * does not rank: `setups` is the number of clampings.
+     */
+    approaches?: readonly SetupApproach[] | null; angleToleranceDeg?: number | null;
     /**
      * The machining centre's own times for each setup of each part, seconds (variables clampingTime, unclampingTime,
      * workHolderBlowDownTime): clamping the part, unclamping it, and blowing the chips off the workholder. Null when not staged.
@@ -713,14 +721,25 @@ export function computeBoreCycle(
   operation: 'ID Turning' | 'Boring', initialMm: number, finalMm: number, lengthMm: number | null | undefined, bores: number,
   matClass: MaterialClass, workbook: MachiningWorkbookInput | null | undefined, calculators: MachiningCalculators | null | undefined,
   occurrences?: readonly FeatureOccurrenceRef[], machine: Record<string, CalcSeed> = {},
+  /** Where the bore starts when it is not the largest drill's hole: the blank's own bore, with the stock it leaves on the wall. */
+  fromBlank?: { source: string; stockMm: number } | null,
 ): DrillCycle {
   const ref = featuresRef(`Ø${finalMm} holes`, occurrences);
   const withRef = (seed: CalcSeed): CalcSeed => (ref ? { ...seed, ref } : seed);
   const seeds: Record<string, CalcSeed> = {
-    'Initial Diameter': {
-      value: initialMm, source: `The largest drill of the workbook's drilling table for the material (Ø${initialMm} mm)`,
-      ...(largestDrillRef(workbook, matClass, initialMm) ? { lookup: true, ref: largestDrillRef(workbook, matClass, initialMm)! } : {}),
-    },
+    'Initial Diameter': fromBlank
+      ? {
+        value: initialMm, source: `${fromBlank.source}: the blank's own bore, ${r3(fromBlank.stockMm)} mm of stock on the radius of the Ø${finalMm} mm hole`,
+        ref: calculationRef('Initial Diameter', [
+          inputStep('Hole diameter', 'mm', finalMm, 'CAD: hole diameter', ref),
+          inputStep('Stock on the radius', 'mm', fromBlank.stockMm, `${fromBlank.source}: the greatest stock on the hole's wall`, ref),
+          resultStep('Initial Diameter', 'mm', initialMm, 'Hole diameter - 2 x Stock on the radius'),
+        ]),
+      }
+      : {
+        value: initialMm, source: `The largest drill of the workbook's drilling table for the material (Ø${initialMm} mm)`,
+        ...(largestDrillRef(workbook, matClass, initialMm) ? { lookup: true, ref: largestDrillRef(workbook, matClass, initialMm)! } : {}),
+      },
     'Final Diameter': withRef({ value: finalMm, source: 'CAD: hole diameter' }),
     'Bores': withRef({ value: bores, source: 'CAD: holes of this diameter' }),
     ...(lengthMm != null && lengthMm > 0 ? { 'Bore Length': withRef({ value: lengthMm, source: 'CAD: hole depth' }) } : {}),
@@ -754,6 +773,42 @@ export function toolJobsOf(
 function namedJobs(jobs: readonly ToolWearJob[] | undefined, label: string, occurrences?: readonly FeatureOccurrenceRef[]): ToolWearJob[] {
   const featureIds = [...new Set((occurrences ?? []).map((o) => o.featureId))];
   return (jobs ?? []).map((job) => ({ ...job, label, ...(featureIds.length > 0 ? { featureIds } : {}) }));
+}
+
+/**
+ * The part's holes by what the near-net blank leaves of them (BlankTurningStock.boreStockMm, by hole instance):
+ *   drilled  the holes the blank is solid at, and every hole when there is no blank: drilled as from any stock;
+ *   bored    the holes the blank carries with stock on their wall, one group per diameter and stock: bored from the blank's own bore;
+ *   carried  how many holes the blank carries in all (those bored, and those it made to size, which are not machined).
+ * A group's holes are told apart by their own instances; a group that names none is drilled.
+ */
+export function holesByBlank(
+  groups: readonly HoleGroup[], boreStockMm: Readonly<Record<string, number>> | null, source: string,
+): { drilled: HoleGroup[]; bored: (HoleGroup & { fromBlank: { source: string; stockMm: number } })[]; carried: number } {
+  if (!boreStockMm || Object.keys(boreStockMm).length === 0) return { drilled: [...groups], bored: [], carried: 0 };
+  const drilled: HoleGroup[] = [];
+  const bored = new Map<string, HoleGroup & { fromBlank: { source: string; stockMm: number } }>();
+  let carried = 0;
+  for (const g of groups) {
+    const refs = g.occurrences ?? [];
+    if (refs.length === 0) { drilled.push(g); continue; }
+    const solid: FeatureOccurrenceRef[] = [];
+    for (const ref of refs) {
+      const hole = `${ref.featureId}#${ref.occurrenceIndex}`;
+      if (!(hole in boreStockMm)) { solid.push(ref); continue; }
+      const stock = boreStockMm[hole] ?? 0;
+      carried += 1;
+      if (stock <= 0) continue;
+      const key = `${g.diameter_mm}|${stock}|${g.depth_mm ?? ''}`;
+      const group = bored.get(key) ?? { diameter_mm: g.diameter_mm, count: 0, ...(g.depth_mm != null ? { depth_mm: g.depth_mm } : {}), occurrences: [], fromBlank: { source, stockMm: stock } };
+      group.count += 1;
+      group.occurrences = [...(group.occurrences ?? []), ref];
+      bored.set(key, group);
+    }
+    // The holes of the group left to drill keep the group's size; a group with holes not named one by one keeps its count less those carried.
+    if (solid.length > 0) drilled.push({ ...g, count: solid.length, occurrences: solid });
+  }
+  return { drilled, bored: [...bored.values()], carried };
 }
 
 /**
@@ -812,10 +867,17 @@ function drillHoleGroups(
 
 /** The holes the drills do not reach, bored from the largest drill to size (Internal Boring on a lathe, Boring on a mill): one run per diameter. */
 function boreHoleGroups(
-  operation: 'ID Turning' | 'Boring', groups: readonly HoleGroup[], largestDrillMm: number, matClass: MaterialClass,
+  operation: 'ID Turning' | 'Boring', groups: readonly (HoleGroup & { fromBlank?: { source: string; stockMm: number } })[], largestDrillMm: number | null, matClass: MaterialClass,
   workbook: MachiningWorkbookInput | null | undefined, calculators: MachiningCalculators | null | undefined, machine: Record<string, CalcSeed>,
 ): { run: CalcRun; rows: FeatureOp[]; toolJobs: ToolWearJob[] } {
-  const runs = groups.map((g) => ({ g, cycle: computeBoreCycle(operation, largestDrillMm, g.diameter_mm, g.depth_mm, g.count, matClass, workbook, calculators, g.occurrences, machine) }));
+  // A hole the blank carries is bored from the blank's own bore; any other from the largest drill's hole.
+  const runs = groups.map((g) => ({
+    g,
+    cycle: computeBoreCycle(
+      operation, g.fromBlank ? Math.max(g.diameter_mm - 2 * g.fromBlank.stockMm, 0) : largestDrillMm ?? 0, g.diameter_mm, g.depth_mm, g.count,
+      matClass, workbook, calculators, g.occurrences, machine, g.fromBlank ?? null,
+    ),
+  }));
   const summed = sumRuns(runs.map(({ g, cycle }) => ({ label: `Ø${g.diameter_mm} mm`, run: cycle })), `${operation} cycle time`);
   const toolJobs = runs.flatMap(({ g, cycle }) => namedJobs(cycle.toolJobs, `Ø${g.diameter_mm} mm ×${g.count}`, g.occurrences));
   const rows: FeatureOp[] = runs.filter(({ cycle }) => cycle.sec != null && cycle.sec > 0).map(({ g, cycle }) => ({
@@ -1166,8 +1228,11 @@ function computeWireEdmLine(
 }
 
 // ── Per-machine constants ─────────────────────────────────────────────────────
-// SETUP_COUNT: how many setups (rechucks) a class needs for a part — used for
-// route ranking (setupCount on the result), NOT for setup cost. Setup cost is
+// SETUP_COUNT: how many setups (rechucks) a class needs for a part when the
+// part's own sides were not read. A mill given the part's approach directions
+// counts its clampings from its own axes instead (millClampings): that count is
+// the route's setupCount, the Part Setup line's and the workholding's. A lathe's
+// figure here stands. Used for the result's setupCount, NOT for setup cost: that is
 // the selected machine's real mhr_records.setup_time_hr via
 // resolveSetupMinutes(); with none on file, setup is not costed.
 // Keyed by discovered machine-class string, not a compile-time union — see
@@ -1277,6 +1342,15 @@ export function resolveOperationName(
  * missing → the line reports the gap; nothing is estimated in its place.
  */
 /** The componentLoadTime row for a part: the lightest, then smallest, row that holds its weight and its longest dimension. */
+/**
+ * The clampings this mill needs for the part, read from the approach directions it is given and its own axes (setup-axis-rule.ts
+ * clampingsOnMill). Null when they are not given or the machine is not a mill the rule ranks: SETUP_COUNT and `partSetup.setups` stand.
+ */
+function millClampings(input: MachiningCostInput, machineClass: string): MillClampings | null {
+  const ps = input.partSetup;
+  return ps?.approaches?.length ? clampingsOnMill(ps.approaches, machineClass, ps.angleToleranceDeg ?? 0) : null;
+}
+
 export function componentLoadRow(rows: any[] | null | undefined, weightKg: number, maxDimMm: number): any | null {
   return [...(rows ?? [])]
     .filter((r) => Number(r.weight_kg) >= weightKg && Number(r.part_max_dimension_mm) >= maxDimMm)
@@ -1289,7 +1363,7 @@ export function componentLoadRow(rows: any[] | null | undefined, weightKg: numbe
  * The row is chosen by the stock weight, the heavier of what is loaded and unloaded.
  */
 function computePartSetupLine(
-  input: MachiningCostInput, rate: MHRRateInput, stockWeightKg: number, warnings: string[], hostSetup: TakeMachineSetup,
+  input: MachiningCostInput, rate: MHRRateInput, stockWeightKg: number, warnings: string[], hostSetup: TakeMachineSetup, clamp: MillClampings | null = null,
 ): ProcessLineCost | null {
   const ps = input.partSetup;
   if (!ps) return null;
@@ -1300,10 +1374,17 @@ function computePartSetupLine(
     inputStep('Feature tool axes', null, why, 'CAD: the tool axes of the part\'s machined features (setup-axis-rule.ts)'),
     resultStep('Setups', null, value, 'One setup per side the tool axes need, at least one'),
   ]);
+  // On a mill the rule ranks, the clampings its own axes need for those sides (clampingsOnMill): what the operator loads and turns over.
+  const clampingsRef = (found: MillClampings): SourceRef => calculationRef('Setups', [
+    inputStep('Sides to cut', null, ps.approaches?.length ?? found.clampings, 'CAD: the approach directions of the part\'s machined features given to this machine (setup-axis-rule.ts)'),
+    resultStep('Setups', null, found.clampings, found.basis),
+  ]);
   const seeds: Record<string, CalcSeed> = {
-    'Setups': ps.setups != null && ps.setups > 0
-      ? { value: ps.setups, source: 'CAD: setups the feature tool axes need', ref: setupsRef(ps.setups, `${ps.setups} side${ps.setups === 1 ? '' : 's'} to cut`) }
-      : { value: 1, source: 'Assumption: one setup (the CAD analysis carries no feature tool axes)', ref: setupsRef(1, 'none on the analysis (re-analyse the part for its tool axes)') },
+    'Setups': clamp
+      ? { value: clamp.clampings, source: `CAD and the machine's axes: ${clamp.basis}`, ref: clampingsRef(clamp) }
+      : ps.setups != null && ps.setups > 0
+        ? { value: ps.setups, source: 'CAD: setups the feature tool axes need', ref: setupsRef(ps.setups, `${ps.setups} side${ps.setups === 1 ? '' : 's'} to cut`) }
+        : { value: 1, source: 'Assumption: one setup (the CAD analysis carries no feature tool axes)', ref: setupsRef(1, 'none on the analysis (re-analyse the part for its tool axes)') },
   };
   if (row) {
     const src = `componentLoadTime: ${row.equipment === 'None' ? 'by hand' : row.equipment}, up to ${row.weight_kg} kg and ${row.part_max_dimension_mm} mm (stock ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm)`;
@@ -1323,7 +1404,11 @@ function computePartSetupLine(
   const run = runMachiningCalculator(input.machiningCalculators, 'Part Setup', seeds);
   const extraMissing = row ? [] : [`a componentLoadTime row for a ${r3(stockWeightKg)} kg, ${r2(maxDim)} mm part`];
   // On the part's own machine: no second setup, and the line is named for the operation, not the station.
-  return secondaryLine('Part Setup', run, { ...rate, hostMachineClass: rate.hostMachineClass ?? rate.machineClass }, input.batchSize, warnings, input.processIdentityByMachineClass, extraMissing, false, hostSetup);
+  // The part is loaded and clamped whole: the step is of no one feature, and its row in the process tree lights the whole part.
+  return {
+    ...secondaryLine('Part Setup', run, { ...rate, hostMachineClass: rate.hostMachineClass ?? rate.machineClass }, input.batchSize, warnings, input.processIdentityByMachineClass, extraMissing, false, hostSetup),
+    actsOnWholePart: true,
+  };
 }
 
 function computeDeburringLine(
@@ -2061,7 +2146,8 @@ function computeRmCompositionLine(
   const line = makeLine('RM Composition Analysis', 0, (cycleMin / 60) * xrfRate.rate, cycleMin, xrfRate, processIdentityByMachineClass, {
     setupTimeMin: 0, setupTimeSource: 'none',
   });
-  return withRun(line, run, []);
+  // The material checked is the whole part's: the step is of no one feature, and its row in the process tree lights the whole part.
+  return { ...withRun(line, run, []), actsOnWholePart: true };
 }
 
 // Surface treatment is now in its own module to avoid circular dep with cost-engine.ts.
@@ -2286,9 +2372,12 @@ export function computeMillingCostSummary(
   // Real per-machine mhr_records.setup_time_hr, else not costed — see
   // resolveSetupMinutes() (no per-operation machining_reference_data table
   // analogous to Sheet Metal's sm_lookup_op_setup_time exists yet).
-  const setupCount = SETUP_COUNT[machineClass];
+  // The setups of the route: the clampings this mill's own axes need for the sides it is given, read from the part (millClampings).
+  // SETUP_COUNT's figure per class stands only when the part's sides were not read.
+  const clamp = millClampings(input, machineClass);
+  const setupCount = clamp?.clampings ?? SETUP_COUNT[machineClass];
   // The workholder of each setup, chosen first: the batch's setup is the larger of the machine's own and the first holder's install.
-  const held = workholdingOf(input, machineClass, mhrRate, input.partSetup?.setups ?? setupCount, null);
+  const held = workholdingOf(input, machineClass, mhrRate, clamp?.clampings ?? input.partSetup?.setups ?? setupCount, null);
   const setupResolution = setupWithWorkholder(resolveSetupMinutes({
     process: realProcessName(machineClass),
     machineSetupTimeHr: mhrRate.setupTimeHr,
@@ -2483,7 +2572,7 @@ export function computeMillingCostSummary(
   }
 
   // ── Part Setup (load, unload, reorient: on the machine, in its setup) ─────
-  const partSetupLine = computePartSetupLine(input, mhrRate, billetWeightKg, warnings, millSetup.take);
+  const partSetupLine = computePartSetupLine(input, mhrRate, billetWeightKg, warnings, millSetup.take, clamp);
   if (partSetupLine) processLines.push(partSetupLine);
 
   // ── Tapping ───────────────────────────────────────────────────────────────
@@ -2939,8 +3028,8 @@ export function computeTurningCostSummary(
     ), run, setup ? [...extraTrace, ...setupTrace] : extraTrace, extraMissing);
   };
   // ── End facing ────────────────────────────────────────────────────────────
-  // Both ends of the part faced square (catalog "End Machining//End"), as the workbook's Facing sheet times it: across the bar's radius,
-  // in passes over the end allowance the stock model left on each end of the piece. With no bar, the turning gap above says why.
+  // Both ends of the part faced square (catalog "End Machining//End"): across the bar's radius (a tube's wall), the end allowance the
+  // stock model left on each end roughed off and finished in one pass. With no bar, the turning gap above says why.
   // A near-net blank's ends are faced over the stock the blank leaves on each (turningStock.endStockMm): an end the blank already made
   // is not faced, and a blank that made both leaves no facing at all. Ends whose stock was not read are named, not guessed.
   const blankEnds = turningStock && !barMissing ? (turningStock.endStockMm ?? null) : null;
@@ -2977,7 +3066,12 @@ export function computeTurningCostSummary(
         // Both ends: the calculator's own value for the field (the workbook's Facing sheet), with its table of defaults.
         'Faces': calculatorDefaultSeed(input.machiningCalculators, 'End Machining', 'Faces') ?? { value: 2, source: 'Both ends of the part (Machining calculator workbook, Facing sheet: No of uses 2)' },
       };
-    const facingRun = workbookRun('End Machining', { ...bar, ...facingStock });
+    // A tube is hollow when its ends are faced: the tool stops at its bore. A solid bar is faced to its centre (the calculator's own 0).
+    const tubeBore = input.blankResult?.tubeIdMm;
+    const facedToBore: Record<string, CalcSeed> = !turningStock && tubeBore != null && tubeBore > 0
+      ? { 'Bore Diameter': { value: tubeBore, source: `${input.blankResult?.sizeSource ?? 'The stock chosen for the part'}: the tube's bore (the facing tool stops at it)` } }
+      : {};
+    const facingRun = workbookRun('End Machining', { ...bar, ...facedToBore, ...facingStock });
     // The ends of a blank whose turning axis is not one of the model's own axes: the stock on them was not read.
     const facing = turningStock && !blankEnds
       ? { ...facingRun, sec: null, missing: ["the stock the blank leaves on the part's ends (not read: the part's turning axis is not one of the model's own axes, or the blank was compared before the two models' exact extents were kept)"] }
@@ -3114,15 +3208,19 @@ export function computeTurningCostSummary(
   // string; this function only implements drill physics, not a distinct
   // boring model (real boring-tolerance work is handled by the separate
   // Jig Boring/Reaming tiers elsewhere in this function).
-  const drilling = drillHoleGroups(holeGroups, drilledHoleCount, materialGrade, input.workbook, input.machiningCalculators, spindleLimitSeed(mhrRate, input.location));
+  // A hole the near-net blank already carries is not drilled from solid (holesByBlank): it is bored from the blank's own bore on the
+  // ID Turning line below, and one the blank made to size is left alone.
+  const byBlank = holesByBlank(holeGroups, turningStock?.boreStockMm ?? null, turningStock?.source ?? '');
+  const drilling = drillHoleGroups(byBlank.drilled, byBlank.drilled.length > 0 || byBlank.carried === 0 ? drilledHoleCount : 0, materialGrade, input.workbook, input.machiningCalculators, spindleLimitSeed(mhrRate, input.location));
   const boringMin = drilling.min;
   if (boringMin > 0 || drilling.missing.length > 0) {
     if (drilling.missing.length > 0) warnings.push(`Drilling not priced for: ${drilling.missing.join('; ')}.`);
     processLines.push(withFeatureGroups(withToolCost(latheLine('Drilling', boringMin, drilling), drilling.toolJobs, input.workbook, mhrRate, warnings), drilling.rows));
   }
   // The holes the drills do not reach, bored on the lathe from the largest drill to size (catalog "ID Turning").
-  if (drilling.oversize.length > 0 && drilling.largestDrillMm != null) {
-    const bores = boreHoleGroups('ID Turning', drilling.oversize, drilling.largestDrillMm, matClass, input.workbook, input.machiningCalculators, spindleLimitSeed(mhrRate, input.location));
+  const boredOversize = drilling.largestDrillMm != null ? drilling.oversize : [];
+  if (boredOversize.length > 0 || byBlank.bored.length > 0) {
+    const bores = boreHoleGroups('ID Turning', [...boredOversize, ...byBlank.bored], drilling.largestDrillMm, matClass, input.workbook, input.machiningCalculators, spindleLimitSeed(mhrRate, input.location));
     if (bores.run.missing.length > 0) warnings.push(`ID Turning not priced — missing real input: ${bores.run.missing.join('; ')}.`);
     processLines.push(withFeatureGroups(withToolCost(latheLine('ID Turning', (bores.run.sec ?? 0) / 60, bores.run), bores.toolJobs, input.workbook, mhrRate, warnings), bores.rows));
   }
@@ -3187,10 +3285,14 @@ export function computeTurningCostSummary(
     };
     const run = runMachiningCalculator(input.machiningCalculators, 'Secondary Setup (Rechuck)', seeds);
     const rechuckMin = (run.sec ?? 0) / 60;
-    processLines.push(withRun(
-      makeLine('Secondary Setup (Rechuck)', 0, (rechuckMin / 60) * mhrRate.rate, rechuckMin, mhrRate, input.processIdentityByMachineClass),
-      run,
-    ));
+    // The part is turned round and held again, whole: the step is of no one feature, and its row in the process tree lights the whole part.
+    processLines.push({
+      ...withRun(
+        makeLine('Secondary Setup (Rechuck)', 0, (rechuckMin / 60) * mhrRate.rate, rechuckMin, mhrRate, input.processIdentityByMachineClass),
+        run,
+      ),
+      actsOnWholePart: true,
+    });
   }
 
   // ── Parting ────────────────────────────────────────────────────────────

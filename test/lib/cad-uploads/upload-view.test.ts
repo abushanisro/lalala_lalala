@@ -140,6 +140,26 @@ describe('madeLine', () => {
     expect(madeLine({ items: 5, distinctParts: 5, drawings: 1, warnings: [] })).toBe('5 BOM items created from 5 distinct parts · 1 drawing kept with its part');
     expect(madeLine({ items: 8, distinctParts: 5, drawings: 2, warnings: [] })).toBe('8 BOM items created from 5 distinct parts · 2 drawings kept with their parts');
   });
+
+  it('says only what became of the drawings for a zip of drawings alone, which creates no item', () => {
+    expect(madeLine({ items: 0, distinctParts: 0, drawings: 12, warnings: [] })).toBe('12 drawings kept with their parts');
+    expect(madeLine({ items: 0, distinctParts: 0, drawings: 1, warnings: [] })).toBe('1 drawing kept with its part');
+    // None of its drawings found a part: the line says nothing was made, and the warnings say why each was left.
+    expect(madeLine({ items: 0, distinctParts: 0, drawings: 0, warnings: [] })).toBe('0 BOM items created from 0 distinct parts');
+  });
+
+  it('reads a finished zip of drawings alone like any other: an empty report, and its drawings', () => {
+    const drawing = (path: string, attached: boolean, reason: string | null) => ({ path, sizeBytes: 10, attached, pairedWith: attached ? 'Bracket' : null, pairedBy: attached ? 'same_name' as const : null, bomItemId: attached ? 'item-1' : null, reason });
+    const done = upload({
+      createdItemIds: [],
+      result: { report: { status: 'complete', inputs: [], assembly: [], parts: [], problems: [] }, skipped: [], items: [], drawingsOnly: true, attachedDrawings: [{ path: 'bracket.pdf', part: 'Bracket', itemIds: ['item-1'] }], unattachedDrawings: [{ path: 'cap.pdf', reason: 'no part of the BOM shares its name' }] },
+      drawings: [drawing('bracket.pdf', true, null), drawing('cap.pdf', false, 'no part of the BOM shares its name')],
+    });
+    const summary = summarize(done);
+    expect(summary).toEqual({ items: 0, distinctParts: 0, drawings: 1, warnings: ['cap.pdf was not kept with a part (no part of the BOM shares its name).'] });
+    expect(madeLine(summary)).toBe('1 drawing kept with its part');
+    expect(visibleRows(done.result?.report.assembly ?? [], new Set())).toEqual([]);
+  });
 });
 
 describe('visibleRows', () => {

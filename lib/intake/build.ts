@@ -10,7 +10,7 @@ import type { StatedMaterialMatch } from "@/lib/api/hooks/useRawMaterials";
 import type { PickedWork } from "@/lib/api/intake-plans";
 
 import { assemblyContext, assemblyWords, drawingWords } from "./assembly";
-import { answeredFromList, applyAnswer, LIVES, matchesNone, narrative, needKey, nextNeed, questionFor, VOLUMES, withBrief, type Answer, type Entry } from "./conversation";
+import { answeredFromList, applyAnswer, LIVES, matchesNone, narrative, narrativePoints, needKey, nextNeed, questionFor, VOLUMES, withBrief, type Answer, type Entry } from "./conversation";
 import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
 import { intakeFileKind, modelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
 import { answerPlanner, approvePlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
@@ -94,7 +94,8 @@ export interface BuildDeps {
 const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The server did not answer.");
 
 const push = (entry: Entry): void => { intakeDraft.setThread(thread => [...thread, entry]); };
-const say = (text: string): void => { push({ kind: "say", id: newId(), text }); };
+/** `points`: what the chat shows in place of the text, when the text is everything read off a drawing. */
+const say = (text: string, points?: string): void => { push({ kind: "say", id: newId(), text, ...(points !== undefined && points !== text ? { points } : {}) }); };
 /**
  * Says a line once: not again while it was already said since the person last wrote. For what several steps of one build each find
  * out by themselves: that the material a drawing states rules a process out is found by the pick of the process, and again by the
@@ -185,8 +186,10 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
       const reading = await deps.read(file, note);
       if (stops !== mine) return;
       step(key, `Reviewed ${file.name}`, "done", "");
+      // The chat shows the reading's two or three points. The whole reading stays the entry's text: the chat's naming below, the
+      // planner and the chat beside the part are told from it.
       told.push(narrative(reading, file.name));
-      say(told.at(-1) ?? "");
+      say(told.at(-1) ?? "", narrativePoints(reading, file.name));
       const part = planPart(file.name, reading, deps.groups);
       if (part) { parts.push(part); reads[file.name] = reading.process; }
     } catch (error) {

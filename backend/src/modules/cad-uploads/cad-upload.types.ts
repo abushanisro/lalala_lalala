@@ -1,6 +1,12 @@
 // Shared by the upload service and the runner, which must not import each other's modules for these.
 export const CAD_BUCKET = 'bom-files';
 
+/**
+ * CAD_CORE=rust: the Rust `cad-runner` reads every queued upload (queued -> analysed), and the runner here only creates the BOM
+ * items of what it read (analysed -> done). Otherwise the runner here does both.
+ */
+export const rustCoreAnalyses = (): boolean => process.env.CAD_CORE === 'rust';
+
 export interface CadUploadRow {
   id: string;
   organization_id: string;

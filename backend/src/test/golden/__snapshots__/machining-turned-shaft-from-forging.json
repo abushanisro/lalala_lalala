@@ -8,12 +8,12 @@
     {
       "process": "End Machining",
       "setupCost": 1.35,
-      "runCost": 30.499999999999996,
-      "totalCost": 31.849999999999998,
-      "machineCostPerPart": 30.499999999999996,
+      "runCost": 10.499999999999998,
+      "totalCost": 11.849999999999998,
+      "machineCostPerPart": 10.499999999999998,
       "laborCostPerPart": 0,
       "operators": null,
-      "cycleTimeMin": 2.033333333333333,
+      "cycleTimeMin": 0.7,
       "hourlyRate": 900,
       "rateSource": "mhr_database",
       "machineClass": "2_axis_lathe",
@@ -73,6 +73,57 @@
                 "unit": "mm",
                 "formula": "The largest of: turned diameter + 2 x the stock on its radius",
                 "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Bore Diameter",
+          "displayLabel": "Bore Diameter (mm)",
+          "kind": "input",
+          "value": 0,
+          "unit": "mm",
+          "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - End Facing",
+            "field": "Bore Diameter",
+            "defaults": [
+              {
+                "field": "Bore Diameter",
+                "value": 0,
+                "unit": "mm",
+                "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+              },
+              {
+                "field": "Faces",
+                "value": 2,
+                "unit": null,
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
+              },
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: the length of cut plus 10 mm for the tool's approach and overrun (Facing!G17)."
               }
             ]
           }
@@ -158,17 +209,23 @@
           }
         },
         {
-          "fieldName": "Depth of Cut",
-          "displayLabel": "Depth of Cut (mm)",
+          "fieldName": "Rough Depth of Cut",
+          "displayLabel": "Rough Depth of Cut (mm)",
           "kind": "input",
-          "value": 0.5,
+          "value": 2,
           "unit": "mm",
-          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13).",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7).",
           "ref": {
             "kind": "calculatorField",
             "calculator": "Machining - End Facing",
-            "field": "Depth of Cut",
+            "field": "Rough Depth of Cut",
             "defaults": [
+              {
+                "field": "Bore Diameter",
+                "value": 0,
+                "unit": "mm",
+                "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+              },
               {
                 "field": "Faces",
                 "value": 2,
@@ -176,10 +233,16 @@
                 "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
               },
               {
-                "field": "Depth of Cut",
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
                 "value": 0.5,
                 "unit": "mm",
-                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13)."
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
               },
               {
                 "field": "Range Position",
@@ -197,12 +260,143 @@
           }
         },
         {
-          "fieldName": "Speed Min",
-          "displayLabel": "Speed Min (m/min)",
+          "fieldName": "Finish Depth of Cut",
+          "displayLabel": "Finish Depth of Cut (mm)",
+          "kind": "input",
+          "value": 0.5,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - End Facing",
+            "field": "Finish Depth of Cut",
+            "defaults": [
+              {
+                "field": "Bore Diameter",
+                "value": 0,
+                "unit": "mm",
+                "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+              },
+              {
+                "field": "Faces",
+                "value": 2,
+                "unit": null,
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
+              },
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: the length of cut plus 10 mm for the tool's approach and overrun (Facing!G17)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Rough Speed Min",
+          "displayLabel": "Rough Speed Min (m/min)",
+          "kind": "input",
+          "value": 120,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          }
+        },
+        {
+          "fieldName": "Rough Speed Max",
+          "displayLabel": "Rough Speed Max (m/min)",
+          "kind": "input",
+          "value": 200,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          }
+        },
+        {
+          "fieldName": "Rough Feed Min",
+          "displayLabel": "Rough Feed Min (mm/rev)",
+          "kind": "input",
+          "value": 0.2,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMinMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          }
+        },
+        {
+          "fieldName": "Rough Feed Max",
+          "displayLabel": "Rough Feed Max (mm/rev)",
+          "kind": "input",
+          "value": 0.3,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMaxMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          }
+        },
+        {
+          "fieldName": "Finish Speed Min",
+          "displayLabel": "Finish Speed Min (m/min)",
           "kind": "input",
           "value": 150,
           "unit": "m/min",
-          "source": "tblTurningConditions: Mild steels, Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
           "stepType": "lookup",
           "ref": {
             "kind": "lookup",
@@ -217,12 +411,12 @@
           }
         },
         {
-          "fieldName": "Speed Max",
-          "displayLabel": "Speed Max (m/min)",
+          "fieldName": "Finish Speed Max",
+          "displayLabel": "Finish Speed Max (m/min)",
           "kind": "input",
           "value": 450,
           "unit": "m/min",
-          "source": "tblTurningConditions: Mild steels, Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
           "stepType": "lookup",
           "ref": {
             "kind": "lookup",
@@ -237,12 +431,12 @@
           }
         },
         {
-          "fieldName": "Feed Min",
-          "displayLabel": "Feed Min (mm/rev)",
+          "fieldName": "Finish Feed Min",
+          "displayLabel": "Finish Feed Min (mm/rev)",
           "kind": "input",
           "value": 0.05,
           "unit": "mm/rev",
-          "source": "tblTurningConditions: Mild steels, Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
           "stepType": "lookup",
           "ref": {
             "kind": "lookup",
@@ -257,12 +451,12 @@
           }
         },
         {
-          "fieldName": "Feed Max",
-          "displayLabel": "Feed Max (mm/rev)",
+          "fieldName": "Finish Feed Max",
+          "displayLabel": "Finish Feed Max (mm/rev)",
           "kind": "input",
           "value": 0.2,
           "unit": "mm/rev",
-          "source": "tblTurningConditions: Mild steels, Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
           "stepType": "lookup",
           "ref": {
             "kind": "lookup",
@@ -289,16 +483,28 @@
             "field": "Range Position",
             "defaults": [
               {
+                "field": "Bore Diameter",
+                "value": 0,
+                "unit": "mm",
+                "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+              },
+              {
                 "field": "Faces",
                 "value": 2,
                 "unit": null,
                 "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
               },
               {
-                "field": "Depth of Cut",
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
                 "value": 0.5,
                 "unit": "mm",
-                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13)."
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
               },
               {
                 "field": "Range Position",
@@ -336,16 +542,28 @@
             "field": "Approach Length",
             "defaults": [
               {
+                "field": "Bore Diameter",
+                "value": 0,
+                "unit": "mm",
+                "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+              },
+              {
                 "field": "Faces",
                 "value": 2,
                 "unit": null,
                 "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
               },
               {
-                "field": "Depth of Cut",
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
                 "value": 0.5,
                 "unit": "mm",
-                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13)."
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
               },
               {
                 "field": "Range Position",
@@ -363,21 +581,39 @@
           }
         },
         {
-          "fieldName": "Cutting Speed",
-          "displayLabel": "Cutting Speed (m/min)",
+          "fieldName": "Rough Cutting Speed",
+          "displayLabel": "Rough Cutting Speed (m/min)",
           "kind": "calculated",
-          "value": 240,
+          "value": 144,
           "unit": "m/min",
-          "formula": "{Speed Min} + {Range Position} * ({Speed Max} - {Speed Min})",
+          "formula": "{Rough Speed Min} + {Range Position} * ({Rough Speed Max} - {Rough Speed Min})",
           "stepType": "physics"
         },
         {
-          "fieldName": "Feed",
-          "displayLabel": "Feed (mm/rev)",
+          "fieldName": "Rough Feed",
+          "displayLabel": "Rough Feed (mm/rev)",
+          "kind": "calculated",
+          "value": 0.23,
+          "unit": "mm/rev",
+          "formula": "{Rough Feed Min} + {Range Position} * ({Rough Feed Max} - {Rough Feed Min})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Finish Cutting Speed",
+          "displayLabel": "Finish Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 240,
+          "unit": "m/min",
+          "formula": "{Finish Speed Min} + {Range Position} * ({Finish Speed Max} - {Finish Speed Min})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Finish Feed",
+          "displayLabel": "Finish Feed (mm/rev)",
           "kind": "calculated",
           "value": 0.095,
           "unit": "mm/rev",
-          "formula": "{Feed Min} + {Range Position} * ({Feed Max} - {Feed Min})",
+          "formula": "{Finish Feed Min} + {Range Position} * ({Finish Feed Max} - {Finish Feed Min})",
           "stepType": "physics"
         },
         {
@@ -386,41 +622,68 @@
           "kind": "calculated",
           "value": 22.5,
           "unit": "mm",
-          "formula": "{Bar Diameter} / 2",
+          "formula": "({Bar Diameter} - {Bore Diameter}) / 2",
           "stepType": "physics"
         },
         {
-          "fieldName": "Passes",
-          "displayLabel": "Passes",
+          "fieldName": "Rough Passes",
+          "displayLabel": "Rough Passes",
           "kind": "calculated",
-          "value": 5,
+          "value": 1,
           "unit": null,
-          "formula": "max(1, ceil({Facing Stock} / {Depth of Cut}))",
+          "formula": "ceil(max(0, {Facing Stock} - {Finish Depth of Cut}) / {Rough Depth of Cut})",
           "stepType": "physics"
         },
         {
-          "fieldName": "Spindle Speed",
-          "displayLabel": "Spindle Speed (rpm)",
+          "fieldName": "Rough Spindle Speed",
+          "displayLabel": "Rough Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 1018.59,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Rough Cutting Speed} * 1000 / (pi * {Bar Diameter}))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Finish Spindle Speed",
+          "displayLabel": "Finish Spindle Speed (rpm)",
           "kind": "calculated",
           "value": 1697.65,
           "unit": "rpm",
-          "formula": "min({Max Spindle Speed}, {Cutting Speed} * 1000 / (pi * {Bar Diameter}))",
+          "formula": "min({Max Spindle Speed}, {Finish Cutting Speed} * 1000 / (pi * {Bar Diameter}))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Rough Machining Time",
+          "displayLabel": "Rough Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.1387,
+          "unit": "min",
+          "formula": "({Length of Cut} + {Approach Length}) / ({Rough Feed} * {Rough Spindle Speed}) * {Rough Passes}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Finish Machining Time",
+          "displayLabel": "Finish Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.2015,
+          "unit": "min",
+          "formula": "({Length of Cut} + {Approach Length}) / ({Finish Feed} * {Finish Spindle Speed})",
           "stepType": "physics"
         },
         {
           "fieldName": "Machining Time",
           "displayLabel": "Machining Time (min)",
           "kind": "calculated",
-          "value": 1.0076,
+          "value": 0.3402,
           "unit": "min",
-          "formula": "({Length of Cut} + {Approach Length}) / ({Feed} * {Spindle Speed}) * {Passes}",
+          "formula": "{Rough Machining Time} + {Finish Machining Time}",
           "stepType": "physics"
         },
         {
           "fieldName": "Time per Face",
           "displayLabel": "Time per Face (s)",
           "kind": "calculated",
-          "value": 61,
+          "value": 21,
           "unit": "s",
           "formula": "ceil({Machining Time} * 60)",
           "stepType": "physics"
@@ -429,7 +692,7 @@
           "fieldName": "Cycle Time",
           "displayLabel": "Cycle Time (s)",
           "kind": "calculated",
-          "value": 122,
+          "value": 42,
           "unit": "s",
           "formula": "{Faces} * {Time per Face}",
           "stepType": "physics"
@@ -492,7 +755,39 @@
       "calculatorId": "Machining - End Facing",
       "calculatorVersion": 1,
       "lookupMatches": {
-        "Speed Min": {
+        "Rough Speed Min": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        },
+        "Rough Speed Max": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        },
+        "Rough Feed Min": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        },
+        "Rough Feed Max": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        },
+        "Finish Speed Min": {
           "table": "tblTurningConditions",
           "row": {
             "ToolMaterial": "Carbide",
@@ -500,7 +795,7 @@
             "DepthMinMm": 0.1
           }
         },
-        "Speed Max": {
+        "Finish Speed Max": {
           "table": "tblTurningConditions",
           "row": {
             "ToolMaterial": "Carbide",
@@ -508,7 +803,7 @@
             "DepthMinMm": 0.1
           }
         },
-        "Feed Min": {
+        "Finish Feed Min": {
           "table": "tblTurningConditions",
           "row": {
             "ToolMaterial": "Carbide",
@@ -516,7 +811,7 @@
             "DepthMinMm": 0.1
           }
         },
-        "Feed Max": {
+        "Finish Feed Max": {
           "table": "tblTurningConditions",
           "row": {
             "ToolMaterial": "Carbide",
@@ -2925,7 +3220,8 @@
         "reason": "Not priced — missing real input: Secondary Setup (Rechuck): Workholder Install and Remove Time."
       },
       "calculatorId": "Machining - Secondary Setup",
-      "calculatorVersion": 1
+      "calculatorVersion": 1,
+      "actsOnWholePart": true
     },
     {
       "process": "Deburring",
@@ -3570,14 +3866,14 @@
       "otherCostDetail": "tool wear Rs 0.35 per part"
     }
   ],
-  "totalProcessCost": 71.1011170212766,
-  "totalCost": 200.58611702127658,
+  "totalProcessCost": 51.10111702127659,
+  "totalCost": 180.58611702127658,
   "cycleTimes": {
     "laserMin": 1.48,
     "pressBrakeMin": 0.09,
     "tappingMin": 0.05,
     "deburrMin": 1.15,
-    "totalMin": 5.37
+    "totalMin": 4.03
   },
   "batchSize": 500,
   "family": "turned",
@@ -3600,8 +3896,8 @@
       {
         "process": "End Machining",
         "machineClass": "2_axis_lathe",
-        "energyKwh": 0.186,
-        "co2Kg": 0.133,
+        "energyKwh": 0.064,
+        "co2Kg": 0.046,
         "energySource": "lookup"
       },
       {
@@ -3661,45 +3957,45 @@
         "energySource": "lookup"
       }
     ],
-    "totalProcessEnergyKwh": 0.396,
-    "totalProcessCo2Kg": 0.283,
-    "totalCo2Kg": 3.009,
-    "co2PerKgPart": 3.235,
+    "totalProcessEnergyKwh": 0.274,
+    "totalProcessCo2Kg": 0.196,
+    "totalCo2Kg": 2.922,
+    "co2PerKgPart": 3.142,
     "co2Contributors": [
       {
         "label": "Material Production",
         "co2Kg": 2.726,
-        "pct": 90.59
-      },
-      {
-        "label": "End Machining",
-        "co2Kg": 0.133,
-        "pct": 4.42
+        "pct": 93.29
       },
       {
         "label": "Rough Turning",
         "co2Kg": 0.049,
-        "pct": 1.63
+        "pct": 1.68
       },
       {
         "label": "Finish Turning",
         "co2Kg": 0.048,
-        "pct": 1.6
+        "pct": 1.64
+      },
+      {
+        "label": "End Machining",
+        "co2Kg": 0.046,
+        "pct": 1.57
       },
       {
         "label": "Drilling",
         "co2Kg": 0.022,
-        "pct": 0.73
+        "pct": 0.75
       },
       {
         "label": "Reaming",
         "co2Kg": 0.02,
-        "pct": 0.66
+        "pct": 0.68
       },
       {
         "label": "Deburring",
         "co2Kg": 0.01,
-        "pct": 0.33
+        "pct": 0.34
       },
       {
         "label": "Tapping",
@@ -3718,16 +4014,16 @@
       }
     ],
     "recyclabilityPct": 85,
-    "sustainabilityScore": 76,
+    "sustainabilityScore": 77,
     "scoreBreakdown": {
       "materialEfficiency": 20.5,
-      "carbonIntensity": 20.3,
+      "carbonIntensity": 20.6,
       "recyclability": 17,
-      "processEnergy": 18.4
+      "processEnergy": 18.9
     },
     "opportunities": [
       "Improve nesting layout — 32% scrap overhead currently",
-      "Material production is 91% of total CO₂ — consider recycled-content steel"
+      "Material production is 93% of total CO₂ — consider recycled-content steel"
     ],
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  blankYieldPct, cm3, comparisonRows, faceGroups, faceLabel, isBlankModelFile, mmRange, savingLine, stockFaces,
+  blankYieldPct, cm3, comparisonRows, faceGroups, faceLabel, isBlankModelFile, metalLine, mmRange, savingLine, stockFaces,
   type BlankComparison, type BlankCostComparison, type BlankFace, type StartingPieceQuote,
 } from '@/lib/costing/near-net-blank-view';
 
@@ -94,6 +94,8 @@ describe('the part from its blank beside the same part from stock', () => {
       { label: 'Starts from', fromStock: '110 mm round bar', fromBlank: 'near-net blank (forging.step)' },
       { label: 'Metal bought', fromStock: '5.172 kg', fromBlank: '4.44 kg' },
       { label: 'Machined off', fromStock: '1.935 kg', fromBlank: '1.203 kg' },
+      // (5.172 - 1.935) / 5.172 = 62.6%; (4.44 - 1.203) / 4.44 = 72.9%
+      { label: 'Material utilization', fromStock: '62.6%', fromBlank: '72.9%' },
       { label: 'Machining time', fromStock: '83.8 min', fromBlank: '62.5 min' },
       { label: 'Setups', fromStock: '2', fromBlank: '2' },
       { label: 'Material', fromStock: '$18.67', fromBlank: '$16.03' },
@@ -104,7 +106,7 @@ describe('the part from its blank beside the same part from stock', () => {
 
   it('a figure the quote does not have is a dash, never a zero', () => {
     const rows = comparisonRows(both({ fromStock: side({ totalCost: 10 }) }));
-    expect(rows.slice(0, 3).map((r) => r.fromStock)).toEqual(['—', '—', '—']);
+    expect(rows.slice(0, 4).map((r) => r.fromStock)).toEqual(['—', '—', '—', '—']);
     expect(rows.find((r) => r.label === 'Setups')?.fromStock).toBe('—');
   });
 
@@ -127,6 +129,23 @@ describe('the part from its blank beside the same part from stock', () => {
     const same = (cycleTimeMin: number) => both({ saving: { totalCost: 0, materialCost: 0, processCost: 0, cycleTimeMin, removedKg: 0 } });
     expect(savingLine(same(0))).toEqual({ tone: 'same', text: 'From the blank costs the same a part as from stock.' });
     expect(savingLine(same(-2))).toEqual({ tone: 'same', text: 'From the blank costs the same a part as from stock, with 2 min more machining.' });
+  });
+
+  it('the metal the blank needs against the stock is said in one sentence, with both masses', () => {
+    // (5.172 - 4.44) / 5.172 = 14.2%
+    expect(metalLine(both())).toBe('The blank needs 14.2% less metal than the stock: 4.44 kg against 5.172 kg a part.');
+    expect(metalLine(both({ fromBlank: { ...fromBlank, boughtKg: 6.2064 } }))).toBe('The blank needs 20% more metal than the stock: 6.206 kg against 5.172 kg a part.');
+    // nothing to say: the same mass, a mass not known, no usable blank
+    expect(metalLine(both({ fromBlank: { ...fromBlank, boughtKg: 5.172 } }))).toBeNull();
+    expect(metalLine(both({ fromBlank: { ...fromBlank, boughtKg: null } }))).toBeNull();
+    expect(metalLine(both({ fromStock: side({ totalCost: 10 }) }))).toBeNull();
+    expect(metalLine(both({ fromBlank: null, saving: null }))).toBeNull();
+    expect(metalLine(undefined)).toBeNull();
+  });
+
+  it('the utilization is never below zero, and a dash without both masses', () => {
+    const rows = comparisonRows(both({ fromStock: { ...fromStock, removedKg: 9 }, fromBlank: { ...fromBlank, removedKg: null } }));
+    expect(rows.find((r) => r.label === 'Material utilization')).toEqual({ label: 'Material utilization', fromStock: '0%', fromBlank: '—' });
   });
 
   it('large amounts carry their thousands separator and two decimals', () => {

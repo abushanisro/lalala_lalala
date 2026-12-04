@@ -4,7 +4,7 @@ import { useId, useRef } from 'react';
 
 import { ConciseNote } from '@/components/ui/concise-note';
 import { AlertTriangle, Check, Info } from '@/components/ui/icons';
-import { fmtMinutes, fmtMoney } from '@/lib/routing/route-format';
+import { fmtMinutes, fmtMoney, fmtSetups, routeMachinesLabel } from '@/lib/routing/route-format';
 import { groupRouteNodes, maxRouteCost, ROUTE_SORT_MODES, sortRouteNodes, type RouteSortMode } from '@/lib/routing/route-sort';
 import type { RouteNode } from '@/lib/routing/route-tree';
 import { cn } from '@/lib/utils';
@@ -180,6 +180,7 @@ export function RouteCompareList({
                 const barPct = costScale && node.cost !== null && costScale > 0
                   ? Math.max(2, Math.round((node.cost / costScale) * 100))
                   : null;
+                const setups = fmtSetups(node.setupCount, node.machines);
 
                 return (
                   <div
@@ -226,7 +227,7 @@ export function RouteCompareList({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                         <span className={cn('text-[13px] leading-tight', isSelected ? 'font-semibold' : 'font-medium')}>
-                          {node.label}
+                          {routeMachinesLabel(node.label, node.machines)}
                         </span>
                         {recommendedRank === 0 && <Badge tone="blue">{topRecommendedLabel}</Badge>}
                         {recommendedRank > 0 && <Badge tone="blue">Recommended</Badge>}
@@ -243,6 +244,8 @@ export function RouteCompareList({
                           {node.machineName}
                         </p>
                       )}
+                      {/* How many times the part is clamped on this route, and on which machine: what a 4 or 5 axis mill saves, in plain sight. */}
+                      {setups && <p className="mt-0.5 text-[11px] leading-tight tabular-nums text-muted-foreground">{setups}</p>}
 
                       {/* Relative cost bar — pure scannability aid over the same
                           real totals already printed in the Cost column */}

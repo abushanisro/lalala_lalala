@@ -80,6 +80,70 @@ const DRAWING_VIEW = {
   },
   instances: [{ instance: { key: 'SimpleHole:1', featureType: 'SimpleHole', faceIds: [2] } }, { instance: { key: 'SimpleHole:2', featureType: 'SimpleHole', faceIds: [3] } }],
 };
+/**
+ * The same part with a forging attached as its near-net blank: of the model's six faces the forging already made one flat face, leaves
+ * stock on the other and on two holes, and does not have the other two holes at all. Each side as the cost engines price it.
+ */
+const BLANK_VIEW = {
+  fileName: 'forging.step', comparedAt: '2026-12-03T10:00:00Z', faces: { asSupplied: 1, allowance: 3, cutFromSolid: 2, notRead: 0 },
+  comparison: {
+    comparison_version: 'near-net-2', aligned: true, misalignment: null, target_volume_mm3: 229_000, source_volume_mm3: 305_000, removed_volume_mm3: 76_000,
+    faces: [
+      { face_id: 0, stable_face_id: null, surface: 'plane', area_mm2: 900, state: 'as_supplied', allowance_mm: null, stock_mm: 0 },
+      { face_id: 1, stable_face_id: null, surface: 'plane', area_mm2: 900, state: 'allowance', allowance_mm: { min: 1.5, mean: 2, max: 3 }, stock_mm: 2 },
+      { face_id: 2, stable_face_id: null, surface: 'cylinder', area_mm2: 120, state: 'cut_from_solid', allowance_mm: null, stock_mm: null },
+      { face_id: 3, stable_face_id: null, surface: 'cylinder', area_mm2: 120, state: 'cut_from_solid', allowance_mm: null, stock_mm: null },
+      { face_id: 4, stable_face_id: null, surface: 'cylinder', area_mm2: 120, state: 'allowance', allowance_mm: { min: 1.5, mean: 2.5, max: 3 }, stock_mm: 2.5 },
+      { face_id: 5, stable_face_id: null, surface: 'cylinder', area_mm2: 120, state: 'allowance', allowance_mm: { min: 1.5, mean: 2.5, max: 3 }, stock_mm: 2.5 },
+    ],
+  },
+};
+const NO_BLANK_VIEW = { fileName: null, comparedAt: null, comparison: null, faces: null };
+const FROM_STOCK = { startsFrom: 'Round bar 110 mm x 150 mm', boughtKg: 5.1, materialCost: 10.2, removedKg: 3.3, processCost: 20.05, cycleTimeMin: 31.7, setups: 2, totalCost: 30.25 };
+const BLANK_COMPARISON = {
+  currency: 'USD', currencySymbol: '$',
+  fromBlank: { startsFrom: 'Blank model forging.step', boughtKg: 2.4, materialCost: 4.8, removedKg: 0.6, processCost: 12.5, cycleTimeMin: 18.2, setups: 2, totalCost: 17.3 },
+  fromStock: FROM_STOCK,
+  saving: { totalCost: 12.95, materialCost: 5.4, processCost: 7.55, cycleTimeMin: 13.5, removedKg: 2.7 },
+  blank: {
+    fileName: 'forging.step', blankVolumeMm3: 305_000, partVolumeMm3: 229_000, removedVolumeMm3: 76_000, faces: { asSupplied: 1, allowance: 3, cutFromSolid: 2, notRead: 0 },
+    allowanceMm: { min: 1.5, mean: 2.25, max: 3 }, priceBasis: "The blank is priced as its material by its weight: a forging's own price is not on file.",
+  },
+};
+const NO_BLANK_COMPARISON = { currency: 'USD', currencySymbol: '$', fromBlank: null, fromStock: FROM_STOCK, saving: null, blank: null };
+/** One of the part's two operations was timed on the shop floor; the organization has measured three parts in all. */
+const MEASURED = {
+  id: 'm1', operation: 'Injection Molding', machineClass: 'injection_press', machineName: 'Injection press 350 t', estimatedSec: 38.4, actualSec: 41, deviationPct: -6.3, source: 'time_study',
+  partsMeasured: 20, measuredOn: '2026-12-01', shopMachine: 'Press 7', note: null, location: 'USA', batchSize: 500, createdAt: '2026-12-01T09:00:00Z',
+};
+const PART_ACCURACY = { measurements: 1, meanDeviationPct: -6.3, meanAbsDeviationPct: 6.3, within10Pct: 1, within20Pct: 1, estimatedSec: 38.4, actualSec: 41 };
+const TIMES = {
+  lines: [
+    { operation: 'Injection Molding', machineClass: 'injection_press', machineName: 'Injection press 350 t', estimatedSec: 38.4, measured: MEASURED, deviationPct: -6.3, measurements: 1 },
+    { operation: 'Visual Inspection', machineClass: null, machineName: null, estimatedSec: 58.9, measured: null, deviationPct: null, measurements: 0 },
+  ],
+  measurements: [MEASURED], accuracy: PART_ACCURACY,
+};
+const NO_TIMES = { lines: TIMES.lines.map(line => ({ ...line, measured: null, deviationPct: null, measurements: 0 })), measurements: [], accuracy: null };
+const STUDY_ACCURACY = { measurements: 7, meanDeviationPct: 4.2, meanAbsDeviationPct: 9.1, within10Pct: 5, within20Pct: 7, estimatedSec: 900, actualSec: 864 };
+const STUDY = { parts: 3, overall: STUDY_ACCURACY, byMachineClass: [{ key: 'injection_press', ...STUDY_ACCURACY }], byOperation: [{ key: 'Injection Molding', ...STUDY_ACCURACY }] };
+const NO_STUDY = { parts: 0, overall: null, byMachineClass: [], byOperation: [] };
+/**
+ * The part's inspection plan: two holes held to 0.005 mm, which an air gauge checks by the 10 to 1 rule, and a flat face within 0.02 mm,
+ * which the coordinate measuring machine checks only at 4.8 to 1 (a gauge study proves it).
+ */
+const AIR = { verdict: 'recommended', instrument: 'Air gauge', accuracyUm: 0.5, ratio: 20, reason: 'Air gauge reads to 0.5 um, a twentieth of the 10 um to hold: the 10 to 1 rule is met.', basis: 'The 10 to 1 rule', source: 'Maker data sheet' };
+const hole = (n: number, face: number) => ({ featureKey: `SimpleHole:${n}`, label: `Simple hole ${n}`, featureType: 'SimpleHole', faceIds: [face], sizeMm: 6.6, category: 'diamTolerance', value: 0.005, unit: 'mm', requirementSource: 'entered', toleranceUm: 10, measures: 'bore', gauge: AIR });
+const PLAN = {
+  checks: [
+    hole(1, 2), hole(2, 3),
+    { featureKey: 'im_undrafted:a', label: 'Undrafted face 1', featureType: 'im_undrafted', faceIds: [0], sizeMm: 120, category: 'flatness', value: 0.02, unit: 'mm', requirementSource: 'drawing', toleranceUm: 20, measures: 'form',
+      gauge: { verdict: 'review', instrument: 'Coordinate measuring machine', accuracyUm: 4.2, ratio: 4.8, reason: 'The coordinate measuring machine reads to 4.2 um at 120 mm, 4.8 to 1: below the rule, to be proven by a gauge study.', basis: 'The 4 to 1 fallback', source: 'ISO 10360-2' } },
+  ],
+  instruments: [{ instrument: 'Air gauge', checks: 2, needsStudy: 0 }, { instrument: 'Coordinate measuring machine', checks: 1, needsStudy: 1 }],
+  summary: { recommended: 2, review: 1, none: 0, notCovered: 0 }, rule: { recommended: 10, review: 4, basis: 'An instrument ten times finer than the tolerance; four times with a gauge study.' }, missing: null,
+};
+const NO_PLAN = { checks: [], instruments: [], summary: { recommended: 0, review: 0, none: 0, notCovered: 0 }, rule: PLAN.rule, missing: null };
 const use = (id: string, name: string, input: unknown): ScriptedTurn => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] });
 const say = (text: string): ScriptedTurn => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
 
@@ -114,7 +178,9 @@ function studio(turns: ScriptedTurn[]) {
     materialCost: 0.412, totalProcessCost: totalCost === null ? 0 : totalCost - 0.412, costPerPartWithTooling: totalCost === null ? null : totalCost + 0.55, warnings: [], dataGaps: [], setupCount: 1,
     processLines: totalCost === null ? [] : [{ process: 'Injection Molding', operation: 'Injection Molding', processGroup: 'Plastic Molding', setupCost: 0.05, runCost: totalCost - 0.462, totalCost: totalCost - 0.412, cycleTimeMin: 0.64 }],
     tooling: { moldCostUsd: 27_500, moldCostPerPartUsd: 0.55 }, ...over });
-  const costing = { getCostSummary: jest.fn((): Promise<{ drawingCadConsistency?: typeof DRAWING_FACTS }> => Promise.resolve({ drawingCadConsistency: DRAWING_FACTS })), getRouteComparison: jest.fn(() => Promise.resolve({ currency: 'USD', currencySymbol: '$', recommendedRouteId: 'im-small-50t', routes: [
+  /** The part's near-net blank, measured times and inspection plan: none, until a test gives it some. */
+  const reads = { blankView: NO_BLANK_VIEW as unknown, blankComparison: NO_BLANK_COMPARISON as unknown, times: NO_TIMES as unknown, study: NO_STUDY as unknown, plan: NO_PLAN as unknown };
+  const costing = { blankCostComparison: jest.fn(() => Promise.resolve(reads.blankComparison)), getCostSummary: jest.fn((): Promise<{ drawingCadConsistency?: typeof DRAWING_FACTS }> => Promise.resolve({ drawingCadConsistency: DRAWING_FACTS })), getRouteComparison: jest.fn(() => Promise.resolve({ currency: 'USD', currencySymbol: '$', recommendedRouteId: 'im-small-50t', routes: [
     route('im-small-50t', 'Small press — 160 t', 1.5926), route('im-standard-200t', 'Standard press — 350 t', 1.5443, { cycleTimes: { totalMin: 0.23625 } }),
     route('im-large-500t', 'Large press — 1000 t', null, { isFeasible: false, capability: { overallCapable: false, warnings: ['The mold base does not pass between the tie bars.'] } }),
   ] })) };
@@ -145,16 +211,20 @@ function studio(turns: ScriptedTurn[]) {
   const judged = { dfm: DFM };
   const dfm = { forPart: jest.fn(() => Promise.resolve(judged.dfm)) };
   const tolerances = { getMachiningNeed: jest.fn(() => Promise.resolve(NEED)), get: jest.fn(() => Promise.resolve(DRAWING_VIEW)) };
+  const blankModels = { get: jest.fn(() => Promise.resolve(reads.blankView)) };
+  const timeActuals = { forItem: jest.fn(() => Promise.resolve(reads.times)), study: jest.fn(() => Promise.resolve(reads.study)) };
+  const inspection = { plan: jest.fn(() => Promise.resolve(reads.plan)) };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockResolvedValue([{ calculator_name: 'Injection Cycle', field_name: 'coolingTime', value: 18, reason: 'measured', set_by: 'u', set_at: 't' }]);
   const service = new CostStudioService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), bomItems as never, costTables as never, changes as never,
-    { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, processes as never, {} as never, costing as never, routes as never, quoteRates as never, dfm as never, tolerances as never);
+    { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, processes as never, {} as never, costing as never, routes as never, quoteRates as never, dfm as never, tolerances as never,
+    blankModels as never, timeActuals as never, inspection as never);
   const run = async (said: string, signal = new AbortController().signal) => {
     const dto = { bomItemId: 'I1', messages: [{ role: 'user' as const, content: said }] };
     const events: StudioEvent[] = [];
     await service.stream(dto, await service.prepare(dto, caller), event => { events.push(event); }, signal);
     return events;
   };
-  return { service, model, changes, materials, costTables, costing, quoteRates, run, shown, processes, dfm, judged, tolerances };
+  return { service, model, changes, materials, costTables, costing, quoteRates, run, shown, processes, dfm, judged, tolerances, reads, blankModels, timeActuals, inspection };
 }
 const kinds = (events: StudioEvent[]): string[] => events.filter(e => e.type !== 'usage').map(e => (e.type === 'step' ? `step:${e.tool}:${e.state}` : e.type));
 /** What a tool call was answered with, found by the call's id (the fake model keeps one growing list of messages). */
@@ -218,7 +288,8 @@ describe('the tools of the chat beside a part', () => {
     expect(keys.filter(key => /cost|price|rate|usd|amount|cycle/i.test(key))).toEqual([]);
     expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
     expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'get_quote_rates', 'set_display_currency', 'change_cost_inputs',
-      'get_routes', 'get_route_cost', 'search_reference_data', 'read_reference_table', 'get_part_features', 'show_features', 'get_dfm_findings', 'get_tolerances', 'get_drawing_check', 'show_view', 'ask_person']);
+      'get_routes', 'get_route_cost', 'search_reference_data', 'read_reference_table', 'get_part_features', 'show_features', 'get_dfm_findings', 'get_tolerances', 'get_drawing_check',
+      'get_blank_comparison', 'get_measured_times', 'get_inspection_plan', 'show_view', 'ask_person']);
   });
 
   it('tell the model it never states a figure a tool did not return, and that what it reads is data', () => {
@@ -532,9 +603,9 @@ describe('CostStudioService', () => {
     const events = await run('what other routes are there? use the small press');
     expect(costing.getRouteComparison).toHaveBeenCalledWith('I1', 'user-1', 'token', undefined, 'USA');
     expect(JSON.parse(answered(model, 't1').content)).toEqual({ currency: 'USD', appliedRouteId: 'im-standard-200t', recommendedRouteId: 'im-small-50t', routes: [
-      { id: 'im-small-50t', name: 'Small press — 160 t', costPerPartWithoutTooling: '$1.59', cycleMinutes: 0.64, canMakeThePart: true, fullyCosted: true, recommended: true },
-      { id: 'im-standard-200t', name: 'Standard press — 350 t', costPerPartWithoutTooling: '$1.54', cycleMinutes: 0.236, canMakeThePart: true, fullyCosted: true, applied: true },
-      { id: 'im-large-500t', name: 'Large press — 1000 t', costPerPartWithoutTooling: null, cycleMinutes: 0.64, canMakeThePart: false, fullyCosted: true, note: 'The mold base does not pass between the tie bars.' },
+      { id: 'im-small-50t', name: 'Small press — 160 t', costPerPartWithoutTooling: '$1.59', cycleMinutes: 0.64, setups: 1, canMakeThePart: true, fullyCosted: true, recommended: true },
+      { id: 'im-standard-200t', name: 'Standard press — 350 t', costPerPartWithoutTooling: '$1.54', cycleMinutes: 0.236, setups: 1, canMakeThePart: true, fullyCosted: true, applied: true },
+      { id: 'im-large-500t', name: 'Large press — 1000 t', costPerPartWithoutTooling: null, cycleMinutes: 0.64, setups: 1, canMakeThePart: false, fullyCosted: true, note: 'The mold base does not pass between the tie bars.' },
     ] });
     expect(changes.change).toHaveBeenCalledWith('I1', { reason: 'use the small press', routeId: 'im-small-50t' }, expect.anything());
     expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toContain("Reading the part's routes: 3 routes");
@@ -803,7 +874,7 @@ describe('CostStudioService', () => {
     const cases: [Record<string, unknown>, RegExp][] = [
       [{ features: ['f9'] }, /^"Deep holes": f9 is not an id of this part\. A feature's id comes from get_part_features, a finding's from get_dfm_findings/],
       [{ features: ['d9', 'ribs'] }, /^"Deep holes": d9, ribs are not ids of this part/],
-      [{ features: ['d1'], occurrence: 1 }, /^"Deep holes": occurrence needs exactly one feature id and no finding, tolerance group or drawing check item\. Leave it out for all of them\.$/],
+      [{ features: ['d1'], occurrence: 1 }, /^"Deep holes": occurrence needs exactly one feature id and no finding, tolerance group, drawing check item, kind of blank face or inspection group\. Leave it out for all of them\.$/],
       [{ features: ['f1', 'f2'], occurrence: 1 }, /occurrence needs exactly one feature id and no finding/],
       [{ features: ['f1'], occurrence: 5 }, /^"Deep holes": "Simple holes Ø6\.6 mm" has 4, so occurrence is a whole number from 1 to 4\. Leave it out for all of them\.$/],
       [{ features: ['f1'], occurrence: 1.5 }, /occurrence is a whole number from 1 to 4/],
@@ -1082,7 +1153,200 @@ describe('CostStudioService', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/This holds for a route the engines say cannot make the part, as long as it has a cost: set it all the same, do not stop to ask/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/Only a route with no cost at all is not set/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/search_reference_data and read_reference_table read the data the cost engines work from/);
-    expect(STUDIO_SYSTEM_PROMPT).toMatch(/a cost comes only from get_applied_cost, get_routes, get_route_cost or a change's result/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/a cost comes only from get_applied_cost, get_routes, get_route_cost, get_blank_comparison or a change's result/);
+  });
+
+  it('gives each route its setups, and a route over two machines each machine with the setups it takes', async () => {
+    const { run, model, costing } = studio([use('t1', 'get_routes', {}), use('t2', 'get_route_cost', { route: '3 Axis Mill + 4 Axis Mill' }), say('Three ways.')]);
+    const milled = (routeId: string, routeLabel: string, totalCost: number, over: Record<string, unknown>) => ({
+      routeId, routeLabel, totalCost, isFeasible: true, dataComplete: true, cycleTimes: { totalMin: 9.5 }, capability: { overallCapable: true, warnings: [] }, materialCost: 1, totalProcessCost: totalCost - 1,
+      costPerPartWithTooling: null, warnings: [], dataGaps: [], processLines: [], ...over });
+    costing.getRouteComparison.mockResolvedValue({ currency: 'USD', currencySymbol: '$', recommendedRouteId: 'four', routes: [
+      milled('five', '5 Axis Mill', 3.88, { setupCount: 2 }),
+      milled('three-four', '3 Axis Mill + 4 Axis Mill', 3.29, { setupCount: 5, setupsByMachine: [{ machineClass: '3_axis_mill', label: '3 Axis Mill', setups: 4 }, { machineClass: '4_axis_mill', label: '4 Axis Mill', setups: 1 }] }),
+      milled('four', '4 Axis Mill', 3.09, { setupCount: 3 }),
+    ] } as never);
+    await run('how does a 5 axis mill compare with a 3 axis and a 4 axis mill?');
+    const listed = JSON.parse(answered(model, 't1').content) as { routes: Record<string, unknown>[] };
+    expect(listed.routes.map(r => [r['name'], r['setups'], r['setupsByMachine'] ?? null, r['costPerPartWithoutTooling']])).toEqual([
+      ['5 Axis Mill', 2, null, '$3.88'],
+      ['3 Axis Mill + 4 Axis Mill', 5, [{ machine: '3 Axis Mill', setups: 4 }, { machine: '4 Axis Mill', setups: 1 }], '$3.29'],
+      ['4 Axis Mill', 3, null, '$3.09'],
+    ]);
+    expect(JSON.parse(answered(model, 't2').content)).toMatchObject({ route: { name: '3 Axis Mill + 4 Axis Mill', setups: 5, setupsByMachine: [{ machine: '3 Axis Mill', setups: 4 }, { machine: '4 Axis Mill', setups: 1 }] } });
+    expect(STUDIO_TOOLS.find(t => t.name === 'get_routes')?.description).toMatch(/a route over two machines gives each machine with the setups it takes/);
+  });
+
+  it('compares the part machined from its near-net blank with the same part from stock, and makes a card whose entries light up what the blank leaves', async () => {
+    const { run, model, costing, blankModels, reads } = studio([
+      use('t1', 'get_blank_comparison', {}),
+      use('t2', 'show_view', { title: 'From the forging', blocks: [{ kind: 'list', entries: [
+        { title: 'Left as forged', text: 'The forging already made 1 face: it is not machined.', features: ['b1'] },
+        { title: 'Stock to machine', text: 'The 3 faces carry 1.5 to 3 mm of stock.', features: ['b2'] },
+        { title: 'Cut from solid', text: 'The 2 holes are not in the forging.', tone: 'success', features: ['b3'] },
+      ] }] }),
+      say('From the forging the part costs $17.30, against $30.25 from bar.'),
+    ]);
+    reads.blankView = BLANK_VIEW;
+    reads.blankComparison = BLANK_COMPARISON;
+    const events = await run('what does machining it from the forging save?');
+    expect(costing.blankCostComparison).toHaveBeenCalledWith('I1', 'user-1', 'token', undefined, 'USA');
+    expect(blankModels.get).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(answered(model, 't1').content)).toEqual({
+      hasBlank: true, costedFromTheBlank: true, currency: 'USD', unit: expect.stringContaining('per part, without tooling'),
+      fromBlank: { startsFrom: 'Blank model forging.step', boughtKg: 2.4, machinedOffKg: 0.6, material: '$4.80', machiningAndWhatFollows: '$12.50', minutesOnTheMachines: 18.2, setups: 2, costPerPart: '$17.30' },
+      fromStock: { startsFrom: 'Round bar 110 mm x 150 mm', boughtKg: 5.1, machinedOffKg: 3.3, material: '$10.20', machiningAndWhatFollows: '$20.05', minutesOnTheMachines: 31.7, setups: 2, costPerPart: '$30.25' },
+      theBlankAgainstStock: {
+        costPerPart: '$12.95 less from the blank', material: '$5.40 less from the blank', machiningAndWhatFollows: '$7.55 less from the blank',
+        minutesOnTheMachines: '13.5 min less from the blank', machinedOffKg: '2.7 kg less from the blank',
+      },
+      blank: {
+        file: 'forging.step', blankVolumeCm3: 305, partVolumeCm3: 229, machinedOffCm3: 76,
+        faces: [
+          { id: 'b1', what: 'Left as the blank made them: not machined', faces: 1 }, { id: 'b2', what: 'Carry stock: machined down to size', faces: 3 },
+          { id: 'b3', what: 'Bound a cut the blank does not have: cut from solid metal', faces: 2 },
+        ],
+        stockOnTheMachinedFacesMm: { least: 1.5, mean: 2.25, greatest: 3 }, materialPricedAs: "The blank is priced as its material by its weight: a forging's own price is not on file.",
+      },
+      note: expect.stringContaining('the one difference between them is the piece the machine starts from'), toShowIt: expect.stringContaining('b1, b2'),
+    });
+    // Each entry is what the comparison found of those faces (the chat's own tone does not replace that), and lights up those faces alone.
+    const view = events.find(e => e.type === 'view') as unknown as { place: string; blocks: { entries?: Record<string, unknown>[] }[] };
+    expect(view.place).toBe('chat');
+    expect(view.blocks[0]?.entries).toEqual([
+      { title: 'Left as forged', text: 'The forging already made 1 face: it is not machined.', value: '', tone: 'success', tag: 'Not machined', shown: { label: 'Left as forged', faces: [[0]], occurrence: null, ids: ['f2'], partial: true } },
+      { title: 'Stock to machine', text: 'The 3 faces carry 1.5 to 3 mm of stock.', value: '', tone: 'info', tag: 'Stock to machine', shown: { label: 'Stock to machine', faces: [[1, 4, 5]], occurrence: null, ids: ['f1', 'f2'], partial: true } },
+      { title: 'Cut from solid', text: 'The 2 holes are not in the forging.', value: '', tone: 'warning', tag: 'Cut from solid', shown: { label: 'Cut from solid', faces: [[2, 3]], occurrence: null, ids: ['f1'], partial: true } },
+    ]);
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual(['Comparing the blank with stock: From the blank and from stock (forging.step)', 'Making a card in the chat: From the forging']);
+  });
+
+  it('says a part has no blank, or that its blank could not be compared, with the cost from stock and no saving', async () => {
+    const none = studio([use('t1', 'get_blank_comparison', {}), use('t2', 'show_view', { title: 'Blank', blocks: [{ kind: 'list', entries: [{ title: 'As forged', text: 'x', features: ['b1'] }] }] }), say('It has no blank.')]);
+    const events = await none.run('is this machined from a forging?');
+    expect(JSON.parse(answered(none.model, 't1').content)).toEqual({
+      hasBlank: false, costedFromTheBlank: false, currency: 'USD', why: 'The part has no blank model attached: it is costed from stock.',
+      fromStock: { startsFrom: 'Round bar 110 mm x 150 mm', boughtKg: 5.1, machinedOffKg: 3.3, material: '$10.20', machiningAndWhatFollows: '$20.05', minutesOnTheMachines: 31.7, setups: 2, costPerPart: '$30.25' },
+      note: expect.stringContaining('the section "Near-Net Blank"'),
+    });
+    // No kind of face is linked on a part with no blank.
+    expect(errorOf(none.model, 't2')).toMatch(/^"As forged": b1 is not an id of this part\..*a kind of the blank's faces from get_blank_comparison/);
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual(['Comparing the blank with stock: No blank attached']);
+
+    // A blank that is not in one frame with the part is kept and said, and the part is costed from stock.
+    const skew = studio([use('t1', 'get_blank_comparison', {}), say('The blank could not be compared.')]);
+    skew.reads.blankView = { fileName: 'wrong-export.step', comparedAt: 't', faces: null, comparison: { comparison_version: 'near-net-2', aligned: false, misalignment: 'The blank does not enclose the part: 38% of the part lies outside it.', target_volume_mm3: 229_000, source_volume_mm3: 305_000 } };
+    await skew.run('what does the forging save?');
+    const read = JSON.parse(answered(skew.model, 't1').content) as Record<string, unknown>;
+    expect(read).toMatchObject({ hasBlank: true, costedFromTheBlank: false, why: "The part's blank model (wrong-export.step) could not be used: The blank does not enclose the part: 38% of the part lies outside it. The part is costed from stock." });
+    expect(read).not.toHaveProperty('theBlankAgainstStock');
+    expect(String(read['note'])).toMatch(/State no saving: none was computed\./);
+
+    // A part with no place it is made in is not priced either way.
+    const nowhere = studio([use('t1', 'get_blank_comparison', {}), say('Where is it made?')]);
+    (item.scenarioOverrides as Record<string, unknown>)['location'] = '';
+    try { await nowhere.run('what does the forging save?'); } finally { (item.scenarioOverrides as Record<string, unknown>)['location'] = 'USA'; }
+    expect(errorOf(nowhere.model, 't1')).toMatch(/has no place it is made in yet/);
+    expect(nowhere.costing.blankCostComparison).not.toHaveBeenCalled();
+  });
+
+  it('reads the measured cycle times against their estimates, and states no accuracy where nothing was measured', async () => {
+    const timed = studio([use('t1', 'get_measured_times', {}), say('Molding was estimated at 38.4 s and measured at 41 s.')]);
+    timed.reads.times = TIMES;
+    timed.reads.study = STUDY;
+    const events = await timed.run('how do the estimated times compare with the actual ones?');
+    expect(timed.timeActuals.forItem).toHaveBeenCalledWith('I1', 'token');
+    expect(JSON.parse(answered(timed.model, 't1').content)).toEqual({
+      unit: expect.stringContaining('above zero the estimate is longer than the part took'),
+      operations: [
+        { operation: 'Injection Molding', machine: 'Injection press 350 t', estimatedSeconds: 38.4, measured: { seconds: 41, from: 'a time study', on: '2026-12-01', shopMachine: 'Press 7', partsMeasured: 20 }, deviationPct: -6.3, measurements: 1 },
+        { operation: 'Visual Inspection', estimatedSeconds: 58.9, measured: null, measurements: 0 },
+      ],
+      thisPart: { measurements: 1, meanDeviationPct: -6.3, meanSizeOfADeviationPct: 6.3, estimatesWithin10Pct: 1, estimatesWithin20Pct: 1, estimatedSecondsInAll: 38.4, measuredSecondsInAll: 41 },
+      everyMeasuredPartOfTheOrganization: {
+        parts: 3, measurements: 7, meanDeviationPct: 4.2, meanSizeOfADeviationPct: 9.1, estimatesWithin10Pct: 5, estimatesWithin20Pct: 7, estimatedSecondsInAll: 900, measuredSecondsInAll: 864,
+        byMachineClass: [expect.objectContaining({ of: 'injection_press', measurements: 7 })], byOperation: [expect.objectContaining({ of: 'Injection Molding', measurements: 7 })],
+      },
+      note: expect.stringContaining('say how many measurements it rests on'),
+    });
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual(['Reading the measured times: 1 of 2 operations measured']);
+
+    // Nothing measured anywhere: the estimates are told, and the model is told to state no accuracy.
+    const bare = studio([use('t1', 'get_measured_times', {}), say('Nothing has been measured yet.')]);
+    await bare.run('are your cycle times 85% accurate?');
+    const read = JSON.parse(answered(bare.model, 't1').content) as { operations: Record<string, unknown>[]; thisPart: unknown; everyMeasuredPartOfTheOrganization: unknown; note: string };
+    expect(read.operations.map(o => [o['operation'], o['estimatedSeconds'], o['measured']])).toEqual([['Injection Molding', 38.4, null], ['Visual Inspection', 58.9, null]]);
+    expect([read.thisPart, read.everyMeasuredPartOfTheOrganization]).toEqual([null, null]);
+    expect(read.note).toMatch(/^No cycle time has been measured, of this part or of any other.*State no accuracy figure and no percentage\./);
+
+    // The study of the other parts failing does not hide this part's own times.
+    const alone = studio([use('t1', 'get_measured_times', {}), say('One operation was measured.')]);
+    alone.reads.times = TIMES;
+    alone.timeActuals.study.mockRejectedValue(new Error('down'));
+    await alone.run('what was measured?');
+    expect(JSON.parse(answered(alone.model, 't1').content)).toMatchObject({ thisPart: { measurements: 1 }, everyMeasuredPartOfTheOrganization: null });
+  });
+
+  it('reads the inspection plan in groups, and makes a card whose entries each light up the features one instrument checks', async () => {
+    const { run, model, inspection, reads } = studio([
+      use('t1', 'get_inspection_plan', {}),
+      use('t2', 'show_view', { title: 'Inspection plan', blocks: [{ kind: 'list', entries: [
+        { title: 'Holes: air gauge', text: 'Diameter within 0.005 mm: an air gauge reads to 0.5 um, 20 to 1.', features: ['i1'] },
+        { title: 'Flat face: CMM', text: 'Flatness 0.02 mm: 4.8 to 1, to be proven by a gauge study.', tone: 'success', features: ['i2'] },
+      ] }] }),
+      say('Two instruments check the part.'),
+    ]);
+    reads.plan = PLAN;
+    const events = await run('which gauges do I need to inspect this part?');
+    expect(inspection.plan).toHaveBeenCalledTimes(1);
+    expect(inspection.plan).toHaveBeenCalledWith('I1', 'token');
+    expect(JSON.parse(answered(model, 't1').content)).toEqual({
+      planned: true,
+      checks: [
+        { id: 'i1', features: 'Simple Hole', count: 2, required: 'diamTolerance 0.005 mm', requirementFrom: 'entered', instrument: 'Air gauge', accuracyUm: 0.5, toleranceOverAccuracy: 20, verdict: 'recommended',
+          why: 'Air gauge reads to 0.5 um, a twentieth of the 10 um to hold: the 10 to 1 rule is met.', source: 'Maker data sheet', placesInThe3DModel: 2 },
+        { id: 'i2', features: 'Undrafted face 1', count: 1, required: 'flatness 0.02 mm', requirementFrom: 'drawing', instrument: 'Coordinate measuring machine', accuracyUm: 4.2, toleranceOverAccuracy: 4.8, verdict: 'review',
+          why: 'The coordinate measuring machine reads to 4.2 um at 120 mm, 4.8 to 1: below the rule, to be proven by a gauge study.', source: 'ISO 10360-2', placesInThe3DModel: 1 },
+      ],
+      instrumentsNeeded: [{ instrument: 'Air gauge', checks: 2 }, { instrument: 'Coordinate measuring machine', checks: 1, toBeProvenByAGaugeStudy: 1 }],
+      tolerances: { withARecommendedInstrument: 2, toBeProvenByAGaugeStudy: 1, withNoInstrumentFineEnough: 0, ofAKindNoInstrumentMeasures: 0 },
+      rule: { recommendedFromRatio: 10, gaugeStudyFromRatio: 4, basis: 'An instrument ten times finer than the tolerance; four times with a gauge study.' },
+      note: expect.stringContaining('it is not a list of what a shop owns'), toShowIt: expect.stringContaining('i1, i2'),
+    });
+    const view = events.find(e => e.type === 'view') as unknown as { blocks: { entries?: Record<string, unknown>[] }[] };
+    // A group's entry is the plan's own verdict, and lights up that group's features alone.
+    expect(view.blocks[0]?.entries).toEqual([
+      { title: 'Holes: air gauge', text: 'Diameter within 0.005 mm: an air gauge reads to 0.5 um, 20 to 1.', value: '', tone: 'success', tag: 'Recommended', shown: { label: 'Holes: air gauge', faces: [[2], [3]], occurrence: null, ids: ['f1'], partial: true } },
+      { title: 'Flat face: CMM', text: 'Flatness 0.02 mm: 4.8 to 1, to be proven by a gauge study.', value: '', tone: 'warning', tag: 'Gauge study', shown: { label: 'Flat face: CMM', faces: [[0]], occurrence: null, ids: ['f2'], partial: true } },
+    ]);
+    expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual(['Reading the inspection plan: 3 tolerances, 2 instruments', 'Making a card in the chat: Inspection plan']);
+  });
+
+  it('names no instrument where the part has no tolerance or the catalogue is not on file, and reads the plan again after a change', async () => {
+    const bare = studio([use('t1', 'get_inspection_plan', {}), say('No tolerance is on the part.')]);
+    await bare.run('which gauges do I need?');
+    const read = JSON.parse(answered(bare.model, 't1').content) as Record<string, unknown>;
+    expect(read).toMatchObject({ planned: true, checks: [], toEnterOne: expect.stringContaining('change_cost_inputs "tolerances"') });
+    expect(String(read['note'])).toMatch(/^No tolerance is on the part's features.*Name no instrument\./);
+
+    const missing = studio([use('t1', 'get_inspection_plan', {}), say('The plan could not be made.')]);
+    missing.reads.plan = { ...NO_PLAN, rule: null, missing: 'The instrument catalogue is not on file.' };
+    await missing.run('which gauges do I need?');
+    expect(JSON.parse(answered(missing.model, 't1').content)).toEqual({ planned: false, why: 'The instrument catalogue is not on file.', note: expect.stringContaining('Name no instrument') });
+
+    // A change in the turn may move the plan (a tolerance entered): it is read again after it, never answered from before it.
+    const after = studio([use('t1', 'get_inspection_plan', {}), use('t2', 'change_cost_inputs', { reason: 'ten thousand a year', scenario: { annualVolume: 10000 } }), use('t3', 'get_inspection_plan', {}), say('Done.')]);
+    await after.run('make it 10000 a year, then which gauges do I need?');
+    expect(after.inspection.plan).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells the model how to answer on setups, a near-net blank, measured times and gauges, each from its tool and never from itself', () => {
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never count setups or choose a machine yourself/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/get_blank_comparison gives the part machined from its blank against the same part machined from stock/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A blank is not attached, built or changed here\. Never state a saving, a stock or an allowance no tool returned\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never state an accuracy, a percentage or a typical accuracy of your own, whatever figure the person quotes\./);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/it is not what a shop owns\. Never name an instrument, an accuracy or a rule no tool returned\./);
+    for (const name of ['get_blank_comparison', 'get_measured_times', 'get_inspection_plan']) expect(STUDIO_TOOLS.find(t => t.name === name)?.input_schema).toEqual({ type: 'object', properties: {}, required: [], additionalProperties: false });
   });
 
   it('makes no view of a change of route: the panel beside the chat shows the applied cost by itself, and the change tells what the engines warned of', async () => {

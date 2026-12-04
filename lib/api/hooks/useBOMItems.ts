@@ -1023,6 +1023,8 @@ export interface ProcessLineCost {
   catalogOperations?: CatalogOperation[];
   /** The step acts on the whole part (a sand casting's melting, pouring, cooling, ...): the process tree highlights all of it. */
   actsOnWholePart?: boolean;
+  /** Machining: how many of its machine's setups the features this line makes are reached in, and why (backend line-setups.ts). */
+  setups?: { count: number; basis: string };
   /** The step forms the part's shape (a forging's press or hammer, a powder metal compaction): the tree lists every feature under it. */
   formsPartFeatures?: boolean;
   /** GD&T callouts this line (Inspection) covers — see GdtCallout above. */
@@ -1186,7 +1188,10 @@ export interface CostSummaryDto {
   /** Every costing input this result was computed at, with provenance. */
   resolvedInputs: ResolvedCostingInputs;
   family: string;
+  /** Machining: the quoted route's setups, each a clamping of the part on its machine. */
   setupCount?: number;
+  /** The quoted route's machines in the order they work, each with the setups it takes: a mill's clampings, a lathe's chuckings. */
+  setupsByMachine?: { machineClass: string; label: string; setups: number }[];
   materialRemoval?: {
     billetWeightKg: number;
     finishedWeightKg: number;
@@ -2065,7 +2070,10 @@ export interface RouteResultDto {
   warnings: string[];
   ratesSource: string;
   sustainability?: RouteResultSustainability;
+  /** The route's setups: each a clamping of the part on its machine. */
   setupCount?: number;
+  /** The route's machines in the order they work, each with the setups it takes (a mill's clampings, a lathe's chuckings); two entries for a route made on two mills. */
+  setupsByMachine?: { machineClass: string; label: string; setups: number }[];
   machineCapabilityWarnings?: string[];
   routeComplexityScore?: number;
   /** Real clamp-tonnage/shot-capacity sizing detail — set only on IM tonnage-tier routes. */

@@ -299,3 +299,37 @@ describe('resolveStoredProcessLines — rows that share a machine class and oper
     expect(resolved.map((r) => Math.round(r.cycleSec * 100) / 100)).toEqual([49.02, 29.4, 19.62]);
   });
 });
+
+// An anodizing line charged at its line's minimum batch cost (75 USD a batch): the row holds a 30 minute setup, 1.5 s a part and the
+// rates, which make 0.3267 a part at a batch of 25, while the engine charged 3.00. The Cost Guide showed the 0.33 and every total
+// taken from the stored cost had the 3.00. The engine line now says what it charges beyond its time, and the Cost Guide adds it.
+describe('resolveStoredProcessLines — a line charged beyond its machine time (a minimum batch cost)', () => {
+  const anodize = row({
+    id: 'a1', machineClass: 'surface_anodize', machineName: 'Type III Line', machineRate: 14, laborRate: 2, setupTime: 30, setupManning: 1,
+    batchSize: 25, cycleTime: 1.5, heads: 1, operation: 'Anodize', totalCostPerPart: 3, otherCostPerPart: null,
+  });
+  const ownTime = (batch: number) => (30 / 60) * 16 / batch + (1.5 / 3600) * 16;
+  /** The live line as the engine prices it for a batch: 75 USD over the batch, less the line's own setup and cycle. */
+  const live = (batch: number): EngineLineLite => ({ machineClass: 'surface_anodize', process: 'Anodize', cycleTimeMin: 1.5 / 60, otherCostPerPartUsd: 75 / batch - ownTime(batch) });
+
+  it('shows the cost the engine charged, not the row\'s time alone', () => {
+    const [line] = resolveStoredProcessLines([anodize], [live(25)], { batchSize: 25, location: 'USA' });
+    expect(line!.setupPerPart).toBeCloseTo(0.32, 12);
+    expect(line!.otherPerPart).toBeCloseTo(3 - ownTime(25), 12);
+    expect(line!.totalPerPart).toBeCloseTo(3, 12);
+    // What it showed before the engine line said it: the setup and the cycle, 0.3267.
+    const [before] = resolveStoredProcessLines([anodize], [{ machineClass: 'surface_anodize', process: 'Anodize', cycleTimeMin: 1.5 / 60 }], { batchSize: 25, location: 'USA' });
+    expect(before!.totalPerPart).toBeCloseTo(ownTime(25), 12);
+  });
+
+  it('follows the batch being viewed: the minimum is spread over it, as the engine does', () => {
+    const [line] = resolveStoredProcessLines([anodize], [live(50)], { batchSize: 50, location: 'USA' });
+    expect(line!.setupPerPart).toBeCloseTo(0.16, 12);
+    expect(line!.totalPerPart).toBeCloseTo(75 / 50, 12);
+  });
+
+  it('a row applied after the fix carries the charge itself, for when no live line answers', () => {
+    const [line] = resolveStoredProcessLines([{ ...anodize, otherCostPerPart: 3 - ownTime(25) }], [], { batchSize: 25, location: 'USA' });
+    expect(line!.totalPerPart).toBeCloseTo(3, 12);
+  });
+});

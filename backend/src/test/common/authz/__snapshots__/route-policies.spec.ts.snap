@@ -13,6 +13,7 @@ org:member      DELETE /api/v1/bom-items/:id/draw-direction  BomItemDrawDirectio
 org:admin       DELETE /api/v1/bom-items/:id/force  BOMItemsController.forceRemove
 org:member      DELETE /api/v1/bom-items/:id/pull-direction  BomItemPullDirectionController.clear
 org:member      DELETE /api/v1/bom-items/:id/sand-variable-overrides/:variable  SandVariableOverridesController.clear
+org:member      DELETE /api/v1/bom-items/:id/time-actuals/:actualId  TimeActualsController.remove
 org:member      DELETE /api/v1/boms/:id  BOMsController.remove
 org:admin       DELETE /api/v1/calculators/:id  CalculatorsController.remove
 org:admin       DELETE /api/v1/calculators/:id/fields/:fieldId  CalculatorsController.removeField
@@ -104,6 +105,7 @@ org:viewer      GET /api/v1/bom-items/:id/file-url/dxf  BOMItemsController.getDx
 org:viewer      GET /api/v1/bom-items/:id/fill-simulation-inputs  BomItemFillSimulationController.inputs
 org:viewer      GET /api/v1/bom-items/:id/forging-dfm  BOMItemsController.getForgingDfm
 org:viewer      GET /api/v1/bom-items/:id/gdt-analysis  BOMItemsController.getGdtAnalysis
+org:viewer      GET /api/v1/bom-items/:id/inspection-plan  InspectionPlanController.plan
 org:viewer      GET /api/v1/bom-items/:id/machining-dfm  BOMItemsController.getMachiningDfm
 org:viewer      GET /api/v1/bom-items/:id/machining-need  BOMItemsController.getMachiningNeed
 org:viewer      GET /api/v1/bom-items/:id/manufacturing-implications  BOMItemsController.getManufacturingImplications
@@ -121,6 +123,7 @@ org:viewer      GET /api/v1/bom-items/:id/sand-dfm  BOMItemsController.getSandDf
 org:viewer      GET /api/v1/bom-items/:id/sand-snapshots  SandSnapshotsController.list
 org:viewer      GET /api/v1/bom-items/:id/sand-variable-overrides  SandVariableOverridesController.list
 org:viewer      GET /api/v1/bom-items/:id/secondary-processes  BOMItemsController.getSecondaryProcesses
+org:viewer      GET /api/v1/bom-items/:id/time-actuals  TimeActualsController.list
 org:viewer      GET /api/v1/bom-items/:id/true-nest  BOMItemsController.getTrueNest
 org:viewer      GET /api/v1/bom-items/analysis-version  BOMItemsController.getAnalysisVersion
 org:viewer      GET /api/v1/bom-items/autofill-analysis-jobs/:jobId  BOMItemsController.getAnalyzeForAutoFillStatus
@@ -281,6 +284,7 @@ org:viewer      GET /api/v1/supplier-nominations/:nominationId/vendor-ratings/:v
 org:viewer      GET /api/v1/supplier-nominations/approved-vendors/bom-part/:bomPartId  SupplierNominationsController.getApprovedVendorsByBomPart
 org:viewer      GET /api/v1/supplier-nominations/evaluations/:evaluationId/scores  SupplierNominationsController.getEvaluationScores
 org:viewer      GET /api/v1/supplier-nominations/project/:projectId  SupplierNominationsController.findByProject
+org:viewer      GET /api/v1/time-actuals/accuracy  TimeAccuracyController.study
 org:viewer      GET /api/v1/tooling-catalogs  ToolingCatalogController.list
 org:viewer      GET /api/v1/tooling-catalogs/:domain  ToolingCatalogController.findOne
 org:viewer      GET /api/v1/tooling-costs  ToolingCostController.findAll
@@ -333,6 +337,7 @@ org:member      POST /api/v1/bom-items/:id/reanalyze  BOMItemsController.reanaly
 org:member      POST /api/v1/bom-items/:id/route-applications  BOMItemsController.applyRoute
 org:member      POST /api/v1/bom-items/:id/sand-snapshots  SandSnapshotsController.create
 org:member      POST /api/v1/bom-items/:id/scenario-applications  BOMItemsController.applyScenario
+org:member      POST /api/v1/bom-items/:id/time-actuals  TimeActualsController.record
 org:member      POST /api/v1/bom-items/autofill-analyses  BOMItemsController.analyzeForAutoFill
 org:member      POST /api/v1/bom-items/autofill-analysis-jobs  BOMItemsController.startAnalyzeForAutoFill
 org:member      POST /api/v1/bom-items/cad-analysis-batches  BOMItemsController.batchAnalyzeCAD

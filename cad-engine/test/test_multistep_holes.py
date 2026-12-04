@@ -81,7 +81,8 @@ def test_real_3step_hole_on_turned_part_yields_one_real_multistep_feature():
     assert h.params["step_count"] == 3
     diams = [s["diameter_mm"] for s in h.params["steps"]]
     assert diams == [16.0, 10.0, 6.0]  # real, strictly decreasing, entry-to-bottom order
-    assert len(h.face_ids) == 3
+    # Its three walls and the flat at the bottom of each step: a hole owns its flat bottoms.
+    assert len(h.face_ids) == 6
 
     # Real constituent bores must be absorbed, not double-counted.
     assert _by_type(tree, "SimpleHole", "through") == []
@@ -96,7 +97,7 @@ def test_real_3step_hole_on_milled_part_yields_one_real_multistep_feature():
     h = holes[0]
     diams = [s["diameter_mm"] for s in h.params["steps"]]
     assert diams == [16.0, 10.0, 6.0]
-    assert len(h.face_ids) == 3
+    assert len(h.face_ids) == 6   # three walls, three flat bottoms
     assert _by_type(tree, "SimpleHole", "through") == []
     assert _by_type(tree, "SimpleHole", "blind") == []
 

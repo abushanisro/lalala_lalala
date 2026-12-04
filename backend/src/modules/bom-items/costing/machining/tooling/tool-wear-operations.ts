@@ -80,7 +80,11 @@ export const TOOL_WEAR_OPERATIONS: Readonly<Record<string, ToolWearOperation>> =
   'Machining - Rough Turning': { ...TURNING_INSERT, cutMinutes: '{Turned Length} / ({Rough Feed} * {Spindle Speed}) * {Rough Passes}' },
   'Machining - Stock Prep Lathe': { ...TURNING_INSERT, cutMinutes: '{Turned Length} / ({Rough Feed} * {Spindle Speed}) * {Rough Passes}' },
   'Machining - Finish Turning': { ...TURNING_INSERT, cutMinutes: '{Turned Length} / ({Finish Feed} * {Spindle Speed})' },
-  'Machining - End Facing': { ...TURNING_INSERT, cutMinutes: '{Faces} * {Length of Cut} / ({Feed} * {Spindle Speed}) * {Passes}' },
+  // Each end: its roughing passes at the roughing feed, and the one finishing pass.
+  'Machining - End Facing': {
+    ...TURNING_INSERT,
+    cutMinutes: '{Faces} * {Length of Cut} * ({Rough Passes} / ({Rough Feed} * {Rough Spindle Speed}) + 1 / ({Finish Feed} * {Finish Spindle Speed}))',
+  },
   'Machining - Internal Boring': { ...TURNING_INSERT, cutMinutes: '{Bores} * {Bore Length} / ({Feed} * {Spindle Speed}) * {Passes}' },
   'Machining - Boring': { ...TURNING_INSERT, cutMinutes: '{Bores} * {Bore Length} / ({Feed} * {Spindle Speed}) * {Passes}' },
   'Machining - Parting': {

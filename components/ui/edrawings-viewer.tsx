@@ -139,6 +139,11 @@ interface EDrawingsViewerProps {
   highlightOccurrences?: FeatureNodeV2HL | null;
   selectedOccurrenceIndex?: number | null;
   onOccurrenceSelect?: (index: number | null) => void;
+  /** Shown beside the last click on the model (top left without one), in place of the highlight's name-and-count label: the page's card
+   * of what was extracted for the picked feature, or its note on why there is none. */
+  selectionDetail?: React.ReactNode;
+  /** A plain click on the model when it has no face map (never analysed, or a mesh with no B-Rep faces): nothing to resolve the click to. */
+  onModelPickWithoutFaces?: () => void;
   /** face_map from feature_graph_v2.metadata — enables exact face highlighting */
   faceMap?: FaceMapEntry[] | null;
   /** The part's stored feature graph: diameter and radius callouts are built from it (needs faceMap). */
@@ -3110,7 +3115,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
   onMeasurements, manufacturingFeatures, selectedFeature, onFeatureSelect,
   selectedBOMItems, showOnlySelected = false, hoveredBOMItem, onPartsDetected, dfmAnalysisData,
   cameraPreset, onScreenshotReady,
-  highlightOccurrences, selectedOccurrenceIndex = null,
+  highlightOccurrences, selectedOccurrenceIndex = null, selectionDetail, onModelPickWithoutFaces,
   faceMap, sheetThickness, annotationSource, pmiReview,
   dfmOccurrenceScores,
   heatmapSources,
@@ -3264,16 +3269,66 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   // Plain click on the model -> the B-Rep face under it (face_map triangle
   // ranges), so a host page can select the feature that owns that face.
   const modelPickAtRef = useRef(0);
+  // Where the last press on the viewer was (container pixels), and where the selection card opens: beside the face that was clicked.
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const [selectionAnchor, setSelectionAnchor] = useState<{ x: number; y: number } | null>(null);
   const pickTriangle = useMemo(() => {
-    if (!onBrepFacePick || !faceMap?.length) return undefined;
+    if (!onBrepFacePick || !faceMap?.length) {
+      if (!onModelPickWithoutFaces) return undefined;
+      return () => {
+        modelPickAtRef.current = performance.now();
+        setSelectionAnchor(lastPointerRef.current);
+        onModelPickWithoutFaces();
+      };
+    }
     const sorted = [...faceMap].sort((a, b) => a.tri_start - b.tri_start);
     return (triangleIndex: number) => {
       const faceId = faceIdForTriangle(sorted, triangleIndex);
       if (faceId == null) return;
       modelPickAtRef.current = performance.now();
+      setSelectionAnchor(lastPointerRef.current);
       onBrepFacePick(faceId);
     };
-  }, [onBrepFacePick, faceMap]);
+  }, [onBrepFacePick, faceMap, onModelPickWithoutFaces]);
+  // A selection made anywhere but on the model (the feature tree, a cost row) has no click to sit beside: the card goes back to the corner.
+  useEffect(() => {
+    if (performance.now() - modelPickAtRef.current > 600) setSelectionAnchor(null);
+  }, [highlightOccurrences]);
+  /** The card beside the click, kept inside the viewer (flipped left near the right edge); the top left corner when there is no click. */
+  // Where the engineer dragged the card to (container pixels): it stays there for the next picks, until the selection is cleared.
+  const [movedCardPos, setMovedCardPos] = useState<{ top: number; left: number } | null>(null);
+  const cardDragRef = useRef<{ dx: number; dy: number } | null>(null);
+  const hasSelectionDetail = selectionDetail != null;
+  useEffect(() => {
+    if (!hasSelectionDetail) setMovedCardPos(null);
+  }, [hasSelectionDetail]);
+  const startCardDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    cardDragRef.current = { dx: e.clientX - e.currentTarget.offsetLeft, dy: e.clientY - e.currentTarget.offsetTop };
+  };
+  const moveCard = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = cardDragRef.current;
+    const box = canvasContainerRef.current;
+    if (!drag || !box) return;
+    const el = e.currentTarget;
+    setMovedCardPos({
+      left: Math.max(0, Math.min(e.clientX - drag.dx, box.clientWidth - el.offsetWidth)),
+      top: Math.max(0, Math.min(e.clientY - drag.dy, box.clientHeight - el.offsetHeight)),
+    });
+  };
+  const endCardDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    cardDragRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+  const selectionCardStyle = (): React.CSSProperties => {
+    const box = canvasContainerRef.current;
+    if (!selectionAnchor || !box) return { top: 48, left: 16 };
+    const CARD_W = 256, GAP = 16, TALLEST = 360;
+    const left = selectionAnchor.x + GAP + CARD_W > box.clientWidth - 8 ? Math.max(8, selectionAnchor.x - GAP - CARD_W) : selectionAnchor.x + GAP;
+    const top = Math.max(8, Math.min(selectionAnchor.y - 24, box.clientHeight - TALLEST));
+    return { top, left };
+  };
 
   const faceMapIndex = useMemo((): Map<number, FaceMapEntry> => {
     if (!faceMap?.length) return new Map();
@@ -4060,7 +4115,14 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       {/* Main Content */}
       <div className="flex-1 flex relative min-h-0 overflow-hidden">
         {/* 3D Viewport */}
-        <div ref={canvasContainerRef} className="flex-1 relative bg-linear-to-b from-[#e6f0e7] to-[#b4d2b7]">
+        <div
+          ref={canvasContainerRef}
+          className="flex-1 relative bg-linear-to-b from-[#e6f0e7] to-[#b4d2b7]"
+          onPointerDownCapture={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            lastPointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+          }}
+        >
           {showsPmi && <PmiPanel layout={pmiLayout} records={annotationSource?.pmi?.records} review={pmiReview ?? undefined} onSelectRecord={setReviewHighlightFaces} />}
           {bomItemId && (
             // Popup rather than an inline overlay: Nest's own sheet-size
@@ -4290,7 +4352,19 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
             <p className="break-all text-[10px] text-white font-medium">{fileName}</p>
           </div>
 
-          {highlightOccurrences && (
+          {selectionDetail ? (
+            <div
+              className={`absolute z-10 cursor-grab touch-none select-none active:cursor-grabbing ${movedCardPos ? '' : 'transition-[top,left] duration-150'}`}
+              style={movedCardPos ?? selectionCardStyle()}
+              title="Drag to move"
+              onPointerDown={startCardDrag}
+              onPointerMove={moveCard}
+              onPointerUp={endCardDrag}
+              onPointerCancel={endCardDrag}
+            >
+              {selectionDetail}
+            </div>
+          ) : highlightOccurrences && (
             <div className="absolute top-12 left-4 z-10 bg-black/70 backdrop-blur-sm border border-white/20 rounded px-2.5 py-1 text-xs flex items-center gap-2 pointer-events-none">
               <span className="w-2 h-2 rounded-full bg-brand-400 shrink-0" />
               <span className="font-medium text-white">

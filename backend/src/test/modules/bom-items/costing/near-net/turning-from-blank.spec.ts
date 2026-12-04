@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { specAsCalculators } from '../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
-import { computeTurningCostSummary, type MachineClassId, type MachiningCostInput } from '../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
+import { computeTurningCostSummary, holesByBlank, type MachineClassId, type MachiningCostInput } from '../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
 import { cylindersToTurnFromBlank, type BlankTurningStock } from '../../../../../modules/bom-items/costing/machining/process/turned-diameters';
 import { realCapabilityRules, realGroovingTable, realPartoffTable } from '../machining/real-reference-tables';
 import { workbookFixture } from '../machining/workbook-fixture';
@@ -125,5 +125,51 @@ describe('the cylinders a lathe turns on a part from a near-net blank', () => {
 
   it('a part with no Rings has none', () => {
     expect(cylindersToTurnFromBlank({ ...part, rings: [] }, stock({ od_0: 2 }))).toEqual([]);
+  });
+});
+
+describe('a hole the near-net blank already carries is bored from the blank\'s own bore, not drilled from solid', () => {
+  // The case's shaft with a Ø50 x 30 bore on its axis (a hollow shaft), named as one hole instance.
+  const BORE = { diameter_mm: 50, count: 1, depth_mm: 30, occurrences: [{ featureId: 'SimpleHole-through_d50.0_c1', occurrenceIndex: 0 }] };
+  const KEY = 'SimpleHole-through_d50.0_c1#0';
+  const hollow = (boreStockMm?: Record<string, number>) => turned(boreStockMm ? { boreStockMm } : {}, { holeGroups: [BORE], holeCount: 1 });
+  const rows = (cost: ReturnType<typeof turned>, process: string) => (line(cost, process)?.featureBreakdown ?? []).map((r) => r.name);
+
+  it('from a blank that is solid there the bore is drilled at the largest drill and bored from it, as from any stock', () => {
+    const cost = hollow();
+    expect(rows(cost, 'Drilling')).toEqual(['Drilling // Hole Ø50 mm ×1']);
+    expect(rows(cost, 'ID Turning')).toEqual(['ID Turning // Hole Ø50 mm ×1']);
+    // The boring starts at the largest drill of the material's drilling table.
+    expect(Number(seed(cost, 'ID Turning', 'Initial Diameter')[0])).toBeLessThan(50 - 2 * 3);
+  });
+
+  it('from a blank that carries the bore with 3 mm on the wall nothing is drilled, and the boring starts at the blank\'s bore', () => {
+    const [solid, forged] = [hollow(), hollow({ [KEY]: 3 })];
+    expect(line(forged, 'Drilling')).toBeUndefined();
+    expect(rows(forged, 'ID Turning')).toEqual(['ID Turning // Hole Ø50 mm ×1']);
+    expect(seed(forged, 'ID Turning', 'Initial Diameter')).toEqual([44]);
+    const initial = (line(forged, 'ID Turning')?.calculationTrace ?? []).find((s) => s.fieldName.endsWith('Initial Diameter'));
+    expect(initial?.source).toContain("the blank's own bore, 3 mm of stock on the radius of the Ø50 mm hole");
+    // Less metal to bore, and no drilling: the hole takes less time than from solid.
+    expect(minutesOf(forged, 'ID Turning')).toBeLessThan(minutesOf(solid, 'ID Turning'));
+    expect(forged.warnings.filter((w) => /^(Drilling|ID Turning) not priced/.test(w))).toEqual([]);
+  });
+
+  it('a bore the blank made to size is not machined at all', () => {
+    const cost = hollow({ [KEY]: 0 });
+    expect(line(cost, 'Drilling')).toBeUndefined();
+    expect(line(cost, 'ID Turning')).toBeUndefined();
+    expect(cost.warnings.filter((w) => w.includes('Drilling'))).toEqual([]);
+  });
+
+  it('the holes of one size are told apart one by one: those the blank carries are bored, the others drilled', () => {
+    const two = { diameter_mm: 12, count: 2, depth_mm: 20, occurrences: [{ featureId: 'h', occurrenceIndex: 0 }, { featureId: 'h', occurrenceIndex: 1 }] };
+    const split = holesByBlank([two, { diameter_mm: 6, count: 3 }], { 'h#1': 1.5 }, 'the blank');
+    expect(split.drilled).toEqual([{ ...two, count: 1, occurrences: [{ featureId: 'h', occurrenceIndex: 0 }] }, { diameter_mm: 6, count: 3 }]);
+    expect(split.bored).toEqual([{ diameter_mm: 12, count: 1, depth_mm: 20, occurrences: [{ featureId: 'h', occurrenceIndex: 1 }], fromBlank: { source: 'the blank', stockMm: 1.5 } }]);
+    expect(split.carried).toBe(1);
+    // With no blank, or a blank that carries no hole, every hole is drilled as it was.
+    expect(holesByBlank([two], null, '')).toEqual({ drilled: [two], bored: [], carried: 0 });
+    expect(holesByBlank([two], {}, '')).toEqual({ drilled: [two], bored: [], carried: 0 });
   });
 });

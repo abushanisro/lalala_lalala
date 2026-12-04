@@ -36,6 +36,7 @@ import { MachineSelector } from '@/components/features/manufacturing-intelligenc
 import { MachineSpecPanel } from '@/components/features/manufacturing-intelligence/MachineSpecPanel';
 import { MachiningDfmCheckRows, MachiningDfmFindings, type DfmProcess } from '@/components/features/manufacturing-intelligence/MachiningDfmFindings';
 import { SecondaryOperationsPicker } from '@/components/features/manufacturing-intelligence/SecondaryOperationsPicker';
+import { SelectedFeatureCard, SelectionNotice } from '@/components/features/manufacturing-intelligence/SelectedFeatureCard';
 import { VendorNetworkPanel } from '@/components/features/manufacturing-intelligence/VendorNetworkPanel';
 import { CalculationTracePanel } from '@/components/features/process-planning/CalculationTracePanel';
 import {
@@ -57,6 +58,7 @@ import { CostTablePanel } from '@/components/features/manufacturing-intelligence
 import { cycleFields, formatFieldValue } from '@/lib/costing/cycle-fields';
 import { formatCycleMin, storableCycleSec } from '@/lib/costing/format-cycle';
 import { featureInstances, machiningCostDrivers, operationCosts, type FeatureInstance, type PricedLine } from '@/lib/features/machining-feature-detail';
+import { buildFaceCard, buildSelectedFeatureCard, shownPickedInstance } from '@/lib/features/selected-feature-card';
 import { buildApplyScenarioRequest } from '@/lib/scenario/build-apply-request';
 import { useAnalysisStatus } from '@/lib/api/hooks/useAnalysisStatus';
 import { beginProtectedJob } from '@/lib/auth/session-idle/protected-jobs';
@@ -86,8 +88,6 @@ import { adaptRoutesToTree, RouteTreeValidationError, type RouteNode } from '@/l
 import { selectTopRoutes, type RouteSortMode } from '@/lib/routing/route-sort';
 import type { WorkflowRouteStep } from '@/lib/routing/route-step';
 import { sequenceProcessRows } from '@/lib/routing/process-sequence';
-
-
 import { ModelViewer } from '@/components/ui/model-viewer';
 import { effectiveSheetThicknessMm } from '@/lib/costing/effective-sheet-thickness';
 import { splitSandRuns } from '@/lib/costing/sand-calculations';
@@ -101,12 +101,15 @@ import { PartSummaryTab } from '@/components/features/manufacturing-intelligence
 import { PictureViewer } from '@/components/features/manufacturing-intelligence/PictureViewer';
 import { DesignGuidanceTab as PartDesignGuidance } from '@/components/features/manufacturing-intelligence/DesignGuidanceTab';
 import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features/manufacturing-intelligence/ExWorksQuoteSection';
+import { FacesInNoFeatureHint, FacesInNoFeatureToggle } from '@/components/features/manufacturing-intelligence/FacesInNoFeatureToggle';
+import { InspectionPlanSection } from '@/components/features/manufacturing-intelligence/InspectionPlanSection';
 import { NearNetBlankSection } from '@/components/features/manufacturing-intelligence/NearNetBlankSection';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
 import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/plastic-superseded';
 import { isPlasticGraph } from '@/lib/plastic/recognised-features';
 import { PullDirectionControl } from '@/components/features/manufacturing-intelligence/PullDirectionControl';
 import { QuoteValidationNote } from '@/components/features/manufacturing-intelligence/QuoteValidationNote';
+import { TimeActualsSection } from '@/components/features/manufacturing-intelligence/TimeActualsSection';
 import { useBOMItem, useReanalyzeBOMItem, useDFMScores, useMaterialDensity, useUpdateBOMItem, usePatchScenarioOverrides, useCostSummary, useRouteComparison, useCostOverride, useApplyRoute, useMachineOverride, type BlankSpecDto, type DieToolingDto, type InjectionMoldingBreakdown, type ProcessLineCost, type CostSummaryDto, type RouteResultDto, type ResolvedCostingInputs , type BOMItem, type DriverImpact, usePlasticDfm, useMachiningDfm, useForgingDfm } from '@/lib/api/hooks/useBOMItems';
 import { usePmiRecords, useReviewPmiRecord } from '@/lib/api/hooks/usePmiReview';
 import { usePrefetchProcessDialogData } from '@/lib/api/hooks/usePrefetchProcessDialog';
@@ -180,9 +183,12 @@ import { isRollFormingItem } from '@/lib/costing/roll-forming-view';
 import { isStockMachiningItem } from '@/lib/costing/stock-machining-view';
 import { isTwoModelPart } from '@/lib/costing/two-model-view';
 import { hasDfmRiskFactor } from '@/lib/dfm/hasRiskFactor';
+import { FACES_IN_NO_FEATURE_COLOR, facesInNoFeature, facesInNoFeatureHighlight } from '@/lib/features/faces-in-no-feature';
 import { featureOperations, operationsLabel } from '@/lib/features/feature-operations';
 import { isRightTabShown, rightTabsFor, type RightTabKey } from '@/lib/features/mi-right-tabs';
+import { stepSetups } from '@/lib/features/step-setups';
 import { completeRouteSelectability } from '@/lib/routing/complete-route-selectability';
+import { fmtSetups } from '@/lib/routing/route-format';
 import { splitNote } from '@/lib/text/concise-note';
 import type { FeatureGraph, FeatureGraphSummary, CostDriver, DFMWarning, HoleGroup, FeatureNodeV2, DFMScoresResponse } from '@/lib/types/manufacturing';
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -833,6 +839,10 @@ function CostSummaryTab({
       {appliedRoute && (
         <div className="pt-3 pb-1 text-xs text-muted-foreground">
           Route: <span className="font-semibold text-foreground">{appliedRoute.routeLabel}</span>
+          {/* How many times the part is held on the route's machines, as the route list writes it. */}
+          {fmtSetups(appliedRoute.setupCount, appliedRoute.setupsByMachine) && (
+            <span data-testid="route-setups"> · {fmtSetups(appliedRoute.setupCount, appliedRoute.setupsByMachine)}</span>
+          )}
           {routeMachineDrift(appliedRoute.processLines, (existingProcRecords?.records ?? []).filter((r) => r.isActive)).map((d) => (
             <div key={`${d.process}-${d.applied}-${d.now}`} className="mt-0.5 text-amber-600 dark:text-amber-500">
               {d.process} is costed on {d.applied}, as applied. This route now picks {d.now} (its inputs changed since); Apply again to cost it there.
@@ -1149,6 +1159,8 @@ function CostSummaryTab({
         // unconditionally can only ever match what's already displayed.
         const procCost     = (setupPerPart + cyclePerPart + otherPerPart) * (1 + scrap / 100) * fromUsd;
         const cycleMin     = cycleSec ? formatCycleMin(cycleSec / 60) : null;
+        // How many times the part is held for this line, as its engine line states it (step-setups.ts): the applied route's machines.
+        const held         = stepSetups(matchedEngineLine, appliedRoute?.setupsByMachine ?? cost?.setupsByMachine);
         const isExpanded   = expandedProcs.has(`stored:${proc.id}`);
         return (
           <div key={proc.id} className="group/storedrow">
@@ -1174,6 +1186,7 @@ function CostSummaryTab({
                   <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap pl-[26px]">
                     <span className="truncate">{liveMachineName ?? machineDisplayLabel(proc)}</span>
                     {cycleMin && <span>· {cycleMin}</span>}
+                    {held && <span data-testid="line-setups" title={held.why}>· {held.text}</span>}
                     {calculatorChanged && (
                       <span
                         className="rounded bg-amber-500/10 px-1.5 py-px text-[10px] font-medium text-amber-700 dark:text-amber-300"
@@ -2632,6 +2645,12 @@ function TreeRow({
               node.kind === 'group' ? 'font-medium' :
               node.kind === 'operation' ? 'text-foreground' : 'text-foreground/75'
             }`}>{node.label}</span>
+            {/* How many times the part is held for the step, as the cost engine states it (step-setups.ts); its reason on hover. */}
+            {node.setups && (
+              <span data-testid="step-setups" title={node.setupsWhy} className="shrink-0 rounded bg-muted px-1 text-[10px] leading-4 text-muted-foreground">
+                {node.setups}
+              </span>
+            )}
           </div>
         </td>
         <td className="px-2 py-1 text-muted-foreground text-[11px] truncate max-w-0 w-28">
@@ -4685,6 +4704,12 @@ function CostGuidePanel({
               </Section>
             )}
 
+            {/* Times measured on the shop floor beside the estimates of the part's applied lines: recorded here, compared here, and
+                summed up over every part the company has measured. Closed until asked for: it changes no cost. */}
+            <Section title="Estimated vs Measured Times" defaultOpen={false}>
+              <TimeActualsSection itemId={item.id} />
+            </Section>
+
             {(cgpCostSummary?.injectionMolding?.cavityLayouts?.length ?? 0) > 0 && (
               <Section title="Mold Cavities">
                 <MoldCavitiesSection
@@ -4962,7 +4987,14 @@ function CostGuidePanel({
         )}
 
         {tab === 'gdt' && (
-          <GcdToleranceTab itemId={item.id} fg={fg} {...(onSelectHighlight ? { onSelectHighlight } : {})} />
+          <>
+            <GcdToleranceTab itemId={item.id} fg={fg} {...(onSelectHighlight ? { onSelectHighlight } : {})} />
+            {/* Under the tolerances, how each is measured: the instrument for every tolerance of the part's features, chosen from the
+                instrument catalogue by the ten to one rule. Closed until asked for: it prices nothing. */}
+            <Section title="Inspection Plan (Gauges)" defaultOpen={false}>
+              <InspectionPlanSection itemId={item.id} onSelectHighlight={onSelectHighlight} />
+            </Section>
+          </>
         )}
 
         {tab === 'features' && (
@@ -8620,7 +8652,14 @@ export default function ManufacturingIntelligencePage() {
     if (!costForHeatmap || !persistedAppliedRouteIdForTree) return costForHeatmap;
     // An applied route the part can no longer take has no lines: the tree shows the current quote then (appliedRouteForTree).
     const appliedRoute = appliedRouteForTree(comparisonForTree?.routes, persistedAppliedRouteIdForTree);
-    return appliedRoute ? { ...costForHeatmap, processLines: appliedRoute.processLines } : costForHeatmap;
+    // The applied route's lines, and with them its own setups: the quote's are those of the route the engine would pick.
+    return appliedRoute
+      ? {
+        ...costForHeatmap, processLines: appliedRoute.processLines,
+        ...(appliedRoute.setupCount !== undefined ? { setupCount: appliedRoute.setupCount } : {}),
+        ...(appliedRoute.setupsByMachine ? { setupsByMachine: appliedRoute.setupsByMachine } : {}),
+      }
+      : costForHeatmap;
   }, [costForHeatmap, comparisonForTree, persistedAppliedRouteIdForTree]);
   // The substitution above only fixes MACHINE/rate lookups. The tree's actual
   // STEP NAMES (baseRecs inside buildProcessTree) come from fg.processRecommendations
@@ -8776,6 +8815,60 @@ export default function ManufacturingIntelligencePage() {
   useEffect(() => {
     setSelectedOccurrenceIndex(null);
   }, [selectedV2Feature]);
+
+  // Why a click on the model shows no feature (a face no feature owns, a model never analysed, an STL): shown beside the click instead,
+  // so a click never silently does nothing. Gone after a few seconds, or at the next pick.
+  const [pickNotice, setPickNotice] = useState<{ title: string; detail: string } | null>(null);
+  // The feature instance last clicked on the model. The card shows it while the model still lights it, whatever the click also selected
+  // (its row in the Manufacturing Process tree lights that row's whole group); a click on a tree row forgets it.
+  const [pickedFeature, setPickedFeature] = useState<{ featureId: string; occurrenceIndex: number } | null>(null);
+  // A face clicked outside every extracted feature (a turned part's end face, a keyway flat): its own measured facts are shown instead.
+  const [pickedFace, setPickedFace] = useState<number | null>(null);
+  // A feature chosen in the Features tab replaces a clicked face: the face's own highlight would otherwise stay on top of it.
+  useEffect(() => {
+    setPickedFace(null);
+    setSelectedDirectV2Feature((prev) => (prev?.id.startsWith('face:') ? null : prev));
+  }, [selectedMachiningFeatureKey]);
+  useEffect(() => {
+    if (!pickNotice) return;
+    const t = setTimeout(() => { setPickNotice(null); }, 6000);
+    return () => { clearTimeout(t); };
+  }, [pickNotice]);
+
+  // The engine's extraction of the feature on show, beside it on the viewer: the instance clicked on the model while the model still lights
+  // it, else the selected feature (none for an operation row's own highlight, which is no one feature).
+  const selectedFeatureCard = useMemo(() => {
+    const features = fg?.feature_graph_v2?.features ?? [];
+    const lines = pageCostSummary?.processLines ?? [];
+    const shown = operationVisual?.highlight ?? selectedV2Feature;
+    if (pickedFace !== null && shown?.occurrences.some((o) => o.face_ids.includes(pickedFace))) {
+      const faceCard = buildFaceCard(pickedFace, fg?.face_graph, features);
+      if (faceCard) return faceCard;
+    }
+    const picked = shownPickedInstance(pickedFeature, shown, features);
+    if (picked) return buildSelectedFeatureCard(picked, features, null, lines);
+    return operationVisual ? null : buildSelectedFeatureCard(selectedV2Feature, features, selectedOccurrenceIndex, lines);
+  }, [pickedFace, pickedFeature, operationVisual, selectedV2Feature, fg, selectedOccurrenceIndex, pageCostSummary]);
+  const selectionDetail = pickNotice
+    ? <SelectionNotice title={pickNotice.title} detail={pickNotice.detail} />
+    : selectedFeatureCard
+      ? <SelectedFeatureCard card={selectedFeatureCard} currencySymbol={pageCostSummary?.currencySymbol ?? '$'} />
+      : undefined;
+
+  // The faces no extracted feature owns, for the viewer's "Faces in no feature" toggle: null without an analysis, and the toggle is not shown.
+  const facesOutsideFeatures = useMemo(() => facesInNoFeature(fg), [fg]);
+  const [showFacesInNoFeature, setShowFacesInNoFeature] = useState(false);
+  // Whatever is selected (a tree row, a cost row, a feature or a face clicked on the model) is what the model lights, as before the toggle.
+  // The toggle goes off with it, and under the heatmap, which paints the whole model: it never says on while its faces are not coloured.
+  const selectionHighlight = operationVisual?.highlight ?? selectedV2Feature;
+  useEffect(() => {
+    if (selectionHighlight || heatmapMode) setShowFacesInNoFeature(false);
+  }, [selectionHighlight, heatmapMode]);
+  // Given to the viewer as any other highlight (highlightOccurrences), in a colour of its own (highlightColor).
+  const facesInNoFeatureShown = useMemo(
+    () => (showFacesInNoFeature && !selectionHighlight && !heatmapMode ? facesInNoFeatureHighlight(facesOutsideFeatures) : null),
+    [showFacesInNoFeature, selectionHighlight, heatmapMode, facesOutsideFeatures],
+  );
 
   const faceMap = fg?.feature_graph_v2?.metadata?.face_map
     ?? fg?.machining_features?.face_map
@@ -9210,6 +9303,8 @@ export default function ManufacturingIntelligencePage() {
     // Tree selection (e.g. clicking a hole group would silently keep showing the
     // old cut-path highlight instead of that group's own occurrences).
     setSelectedDirectV2Feature(null);
+    setPickedFeature(null);
+    setPickedFace(null);
     setSelectedNodeId(node.id);
     // Plastic molding: the recognised features (the catalog operations in the tree point at them by id) highlight like feature_graph_v2 ones.
     const plasticGraph = (fg?.summary as { plasticFeatureGraph?: unknown } | undefined)?.plasticFeatureGraph;
@@ -9257,25 +9352,78 @@ export default function ManufacturingIntelligencePage() {
     setSelectedMachiningFeatureKey(null);
     setSelectedDirectV2Feature(null);
     setSelectedOccurrenceIndex(null);
+    setPickedFeature(null);
+    setPickedFace(null);
+    setPickNotice(null);
   }, []);
 
   // Click on the part in 3D -> select the feature occurrence that owns the picked B-Rep face (face_map). A machined part selects it in the
   // feature tree; every other part (a casting, a forging, a powder metal or sheet metal part) selects the occurrence's own row in the
-  // Manufacturing Process tree, revealed and highlighted as a click on the row does. Faces no feature owns select nothing.
+  // Manufacturing Process tree, revealed and highlighted as a click on the row does (the instance itself when no row stands for it). A face no
+  // feature owns says so beside the click.
   const handleBrepFacePick = useCallback((faceId: number) => {
     const hit = findFeatureByFaceId(faceId, fg?.feature_graph_v2?.features ?? []);
-    if (!hit) return;
+    if (!hit) {
+      // The face the engineer pointed at is in no extracted feature (a turned part's end face, say): the face itself is selected and lit, and
+      // the card shows what the engine measured on it. Only an analysis with no face attributes falls back to the note.
+      if (fg?.face_graph?.face_attributes[faceId]) {
+        setPickNotice(null);
+        setOperationVisual(null);
+        setVizLabel(null);
+        setPickedFeature(null);
+        setPickedFace(faceId);
+        setSelectedDirectV2Feature({
+          id: `face:${faceId}`,
+          feature_type: 'PlanarFace' as FeatureNodeV2['feature_type'],
+          occurrences: [{ centroid: [0, 0, 0], face_ids: [faceId] }],
+        });
+        return;
+      }
+      setPickNotice({
+        title: 'Not part of an extracted feature',
+        detail: 'The CAD analysis assigned this face to no feature. If it is a hole, pocket, slot or thread, the extraction missed it.',
+      });
+      return;
+    }
+    setPickNotice(null);
+    setPickedFace(null);
+    const picked = { featureId: hit.feature.id, occurrenceIndex: hit.occurrenceIndex };
     if (fg?.machining_features) {
+      // The click is the new selection: an operation row's highlight picked earlier in the tree (Bulk Milling lights every feature)
+      // would otherwise stay on top of it and hide its card, so a face with no row of its own (a top or bottom face) seemed unpickable.
+      setOperationVisual(null);
+      setVizLabel(null);
       setSelectedDirectV2Feature(null);
       setSelectedMachiningFeatureKey(featureSelectionKey.occurrence(hit.feature.id, hit.occurrenceIndex));
+      setPickedFeature(picked);
       return;
     }
     const path = tree ? treePathForOccurrence(tree, hit.feature.id, hit.occurrenceIndex) : null;
     const node = path && tree ? findNode(tree, path.at(-1)!) : null;
-    if (!path || !node) return;
-    setExpandedNodes((prev) => new Set([...prev, ...path.slice(0, -1)]));
-    handleTreeSelect(node);
+    if (path && node) {
+      setExpandedNodes((prev) => new Set([...prev, ...path.slice(0, -1)]));
+      handleTreeSelect(node);
+    } else {
+      // No row stands for this feature (a plain top or bottom face, say): the picked instance lights itself, rather than nothing happening.
+      setOperationVisual(null);
+      setVizLabel(null);
+      setSelectedDirectV2Feature(resolveFeatureSelection(featureSelectionKey.occurrence(hit.feature.id, hit.occurrenceIndex), fg?.feature_graph_v2?.features ?? [], null));
+    }
+    // After handleTreeSelect, which forgets the last pick.
+    setPickedFeature(picked);
   }, [fg, tree, handleTreeSelect]);
+  // A click on a model with no face map: nothing to resolve it to, and the note says why.
+  const handleModelPickWithoutFaces = useCallback(() => {
+    const meshOnly = /\.(stl|obj)$/i.test(item?.file3dPath ?? '') && !item?.fileStepPath;
+    setPickNotice(meshOnly
+      ? { title: 'No CAD faces in this model', detail: 'An STL is a mesh of triangles with no faces or features to pick. Upload the STEP model to inspect what is extracted.' }
+      : { title: 'Features not extracted yet', detail: 'This model has no feature analysis yet. Run Refresh analysis, then click a feature to see what was extracted.' });
+  }, [item]);
+  // Turning the toggle on takes back what is selected, as a click on the empty space around the model does: the model lights one thing at a time.
+  const toggleFacesInNoFeature = (on: boolean) => {
+    if (on) clearSelection();
+    setShowFacesInNoFeature(on);
+  };
   const maximize = (id: PanelId | null) => { setMaximized((prev) => (prev === id ? null : id)); };
 
   if (isLoading) {
@@ -9415,6 +9563,19 @@ export default function ManufacturingIntelligencePage() {
   );
 
   const actionToolbar = null;
+
+  // In the viewer's header beside its 3D / 2D tabs, in both layouts: only for an analysed part, and only over the 3D model.
+  const facesInNoFeatureToggle = facesOutsideFeatures && viewerTab === '3d' ? (
+    <FacesInNoFeatureToggle
+      faces={facesOutsideFeatures}
+      checked={showFacesInNoFeature}
+      onCheckedChange={toggleFacesInNoFeature}
+      {...(heatmapMode ? { blockedBy: 'The heatmap colours the whole model. Turn it off to see the faces in no feature.' } : {})}
+    />
+  ) : null;
+  const facesInNoFeatureHint = facesOutsideFeatures && facesInNoFeatureShown && viewerTab === '3d'
+    ? <FacesInNoFeatureHint faces={facesOutsideFeatures} />
+    : null;
 
   const heatmapLegend = heatmapMode && heatmapSources.length > 0 ? (
     <div className="flex items-center gap-3 px-4 py-1.5 border-b bg-background/60 shrink-0">
@@ -9647,8 +9808,11 @@ export default function ManufacturingIntelligencePage() {
         {heatmapLegend}
       <div className="flex-1 overflow-hidden flex flex-col min-h-0">
           {needsOuterHeader && (
-            <PanelHeader title={outerTitle[maximized] ?? ''} panelId={maximized} maximized={maximized} onMaximize={maximize} />
+            <PanelHeader title={outerTitle[maximized] ?? ''} panelId={maximized} maximized={maximized} onMaximize={maximize}>
+              {maximized === 'center' && facesInNoFeatureToggle && <div className="flex justify-end">{facesInNoFeatureToggle}</div>}
+            </PanelHeader>
           )}
+          {maximized === 'center' && facesInNoFeatureHint}
           <div className="flex-1 overflow-hidden min-h-0 [&>div]:min-h-0 flex flex-col">
             {maximized === 'left' && <CostGuidePanel {...costGuideProps} />}
             {maximized === 'center' && (
@@ -9656,10 +9820,12 @@ export default function ManufacturingIntelligencePage() {
                 ? <Drawing2d url={file2dUrl} path={item.file2dPath} />
                 : file3dUrl
                   ? <ModelViewer key={file3dUrl} fileUrl={file3dUrl} fileName={(item.file3dPath?.split('/').pop() ?? 'model').replace(/^\d+_/, '')} fileType={item.file3dPath?.split('.').pop() ?? 'stl'} bomItemId={item.id}
-                      highlightOccurrences={operationVisual?.highlight ?? selectedV2Feature}
-                      {...(operationVisual?.color ? { highlightColor: operationVisual.color } : {})}
+                      highlightOccurrences={operationVisual?.highlight ?? selectedV2Feature ?? facesInNoFeatureShown}
+                      {...(operationVisual?.color ? { highlightColor: operationVisual.color } : facesInNoFeatureShown ? { highlightColor: FACES_IN_NO_FEATURE_COLOR } : {})}
                       selectedOccurrenceIndex={selectedOccurrenceIndex}
                       onOccurrenceSelect={setSelectedOccurrenceIndex}
+                      {...(selectionDetail ? { selectionDetail } : {})}
+                      {...(!faceMap?.length ? { onModelPickWithoutFaces: handleModelPickWithoutFaces } : {})}
                       faceMap={faceMap}
                       {...(item.featureGraph ? { annotationSource: item.featureGraph } : {})}
                       {...(pmiReviewProps ? { pmiReview: pmiReviewProps } : {})}
@@ -9800,6 +9966,7 @@ export default function ManufacturingIntelligencePage() {
                             ? (vizLabel ? `Showing: ${vizLabel}` : (item.file3dPath?.split('/').pop() ?? '').replace(/^\d+_/, '').replace(/_/g, ' '))
                             : (item.file2dPath?.split('/').pop() ?? '').replace(/^\d+_/, '').replace(/_/g, ' ')}
                         </span>
+                        {facesInNoFeatureToggle}
                         {/* 3D / 2D tab pills — right-aligned, only shown when 2D drawing exists */}
                         {item.file2dPath && (
                           <div className="flex items-center gap-0.5 shrink-0">
@@ -9829,6 +9996,7 @@ export default function ManufacturingIntelligencePage() {
                         )}
                       </div>
                     </PanelHeader>
+                    {facesInNoFeatureHint}
                     <div className="flex-1 overflow-hidden min-h-0 bg-muted/10 [&>div]:min-h-0">
                       {viewerTab === '3d' ? (
                         file3dUrl ? (
@@ -9836,10 +10004,12 @@ export default function ManufacturingIntelligencePage() {
                             fileName={(item.file3dPath?.split('/').pop() ?? 'model').replace(/^\d+_/, '')}
                             fileType={item.file3dPath?.split('.').pop() ?? 'stl'}
                             bomItemId={item.id}
-                            highlightOccurrences={operationVisual?.highlight ?? selectedV2Feature}
-                            {...(operationVisual?.color ? { highlightColor: operationVisual.color } : {})}
+                            highlightOccurrences={operationVisual?.highlight ?? selectedV2Feature ?? facesInNoFeatureShown}
+                            {...(operationVisual?.color ? { highlightColor: operationVisual.color } : facesInNoFeatureShown ? { highlightColor: FACES_IN_NO_FEATURE_COLOR } : {})}
                             selectedOccurrenceIndex={selectedOccurrenceIndex}
                             onOccurrenceSelect={setSelectedOccurrenceIndex}
+                            {...(selectionDetail ? { selectionDetail } : {})}
+                            {...(!faceMap?.length ? { onModelPickWithoutFaces: handleModelPickWithoutFaces } : {})}
                             faceMap={faceMap}
                             {...(item.featureGraph ? { annotationSource: item.featureGraph } : {})}
                       {...(pmiReviewProps ? { pmiReview: pmiReviewProps } : {})}

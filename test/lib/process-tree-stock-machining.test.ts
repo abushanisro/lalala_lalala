@@ -122,10 +122,11 @@ describe('buildProcessTree: a Stock Machining part', () => {
     const rows = (findNode(tree, 'op_0')?.children ?? []).map((c) => c.label);
     expect(rows).toEqual(['Facing', 'Bulk Milling', 'Perimeter Milling', 'Drilling Ø3.0mm']);
     const cut = (findNode(tree, 'op_0')?.children ?? []).find((c) => c.label === 'Perimeter Milling');
-    expect(cut?.attrs?.map((a) => a.name)).toEqual(['Count', 'Time']);
+    expect(cut?.attrs?.map((a) => a.name)).toEqual(['Count', 'Time', 'Acts on']);
     expect(cut?.attrs?.[0]?.value).toBe('1');
-    // It is on no recognised feature: nothing to light, and no child rows.
+    // It is on no recognised feature: it works round the whole part, so its row lights the whole part, and has no child rows.
     expect(cut?.v2FeatureIds).toBeUndefined();
+    expect(cut?.wholePart).toBe(true);
     expect(cut?.children).toBeUndefined();
     expect(node(tree, 'op_material_stock').attrs).toContainEqual({ name: 'Yield', value: '40 outlines per 914.4 × 457.2 mm plate' });
   });

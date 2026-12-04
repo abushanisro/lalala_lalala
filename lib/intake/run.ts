@@ -24,8 +24,19 @@ export interface IntakeApi {
     location: string; route: { mode: "auto" }; materialGrade: string; annualVolume?: number; productionLifeYears?: number; batchSize?: number; scenarioPatch: Record<string, unknown>;
   }): Promise<unknown>;
   importCad(bomId: string, file: File): Promise<unknown>;
-  /** Where an import stands (GET /cad-uploads/:id): the parts it created once it is done, or why it failed. */
-  cadUpload?(uploadId: string): Promise<{ status: string; createdItemIds: string[]; errorDetail: string | null; result?: { items?: { id: string; definition: string | null }[]; withoutModel?: { definition: string; reason: string }[] } | null }>;
+  /**
+   * Where an import stands (GET /cad-uploads/:id): the parts it created once it is done, or why it failed (`errorCode` names the
+   * kind of failure: "no_step_files" for a zip that holds no 3D model; absent from an older server). A zip of drawings alone
+   * creates no part: its result is `drawingsOnly`, with each drawing that is now with a part the BOM already had, and each that
+   * is with none and why.
+   */
+  cadUpload?(uploadId: string): Promise<{
+    status: string; createdItemIds: string[]; errorDetail: string | null; errorCode?: string | null;
+    result?: {
+      items?: { id: string; definition: string | null }[]; withoutModel?: { definition: string; reason: string }[];
+      drawingsOnly?: boolean; attachedDrawings?: { path: string; part: string }[]; unattachedDrawings?: { path: string; reason: string }[];
+    } | null;
+  }>;
   /** Puts a CAD file read before anything was created (held) in the BOM: its items are made from that reading. */
   approveCad?(uploadId: string, bomId: string): Promise<unknown>;
   /**
@@ -195,6 +206,30 @@ const IMPORT_WAIT_MS = 5 * 60_000;
 /** The parts of one imported file that are analysed and shown beside the chat; an assembly's others are in its BOM. */
 const MOST_IMPORTED_SHOWN = 10;
 
+/** The most drawings named in one line when they are with no part; the others are counted. */
+const MOST_DRAWINGS_NAMED = 6;
+
+/**
+ * What a zip of drawings alone came to, in plain words: how many drawings are now with their parts, and each that is with no
+ * part, by its file name and with why. Such a zip creates no part, so "no part was found in the file" would say nothing of what
+ * was done with it.
+ */
+function drawingsTold(result: { attachedDrawings?: { path: string }[]; unattachedDrawings?: { path: string; reason: string }[] }): { attached: number; detail: string } {
+  const attached = result.attachedDrawings?.length ?? 0, left = result.unattachedDrawings ?? [];
+  const kept = attached === 1 ? "Attached 1 drawing to its part." : `Attached ${attached} drawings to their parts.`;
+  if (left.length === 0) return { attached, detail: attached === 0 ? "No drawing was attached to a part." : kept };
+  const named = left.slice(0, MOST_DRAWINGS_NAMED).map(drawing => `${drawing.path.slice(drawing.path.lastIndexOf("/") + 1)} (${drawing.reason})`).join("; ");
+  const why = `${named}${left.length > MOST_DRAWINGS_NAMED ? ` and ${left.length - MOST_DRAWINGS_NAMED} more` : ""}.`;
+  if (attached === 0) return { attached, detail: left.length === 1 ? `The drawing was not attached to a part: ${why}` : `None of the ${left.length} drawings was attached to a part: ${why}` };
+  return { attached, detail: `${kept} ${left.length === 1 ? "1 was not attached" : `${left.length} were not attached`}: ${why}` };
+}
+
+/**
+ * What the import of one CAD file came to: the parts it made. `waits` is the server's refusal of a zip that holds no 3D model,
+ * when the zip is worth sending again (runIntake): it may hold the drawings of parts another file brings.
+ */
+interface Imported { parts: PartOutcome[]; waits?: string }
+
 /** The import's id in the answer to its start, when the answer has one. */
 const uploadIdOf = (upload: unknown): string | null => {
   const id = (upload as { id?: unknown } | null)?.id;
@@ -207,21 +242,35 @@ const uploadIdOf = (upload: unknown): string | null => {
  * nothing of the part's material, and a cost is never made on a guessed one: the part is left uncosted, and the person is told to name
  * the material in the chat beside it, which costs it. An import that does not finish in time is left to finish: its parts appear in
  * the BOM, as before.
+ *
+ * A zip of drawings alone makes no part: the server attaches each drawing to the part of its name that the BOM already has, and
+ * the line says how many were attached and which were not. Sent while the BOM has no part, such a zip is refused. With
+ * `mayWait` that refusal is not said as a failure: it is handed back (`waits`), for the zip to be sent again after the other files.
  */
 async function partsImported(file: string, uploadId: string | null, api: IntakeApi, say: (state: StepState, detail: string) => void,
-  wait: (ms: number) => Promise<void>, stopped: () => boolean): Promise<PartOutcome[]> {
+  wait: (ms: number) => Promise<void>, stopped: () => boolean, mayWait = false): Promise<Imported> {
   const later = "Import started: its parts appear in the BOM as it finishes.";
   if (!uploadId || !api.cadUpload) {
     say("done", later);
-    return [];
+    return { parts: [] };
   }
   say("running", "Importing: reading its parts");
   let created: string[] | null = null;
   for (let waited = 0; waited <= IMPORT_WAIT_MS && !stopped(); waited += IMPORT_POLL_MS) {
     const upload = await api.cadUpload(uploadId).catch(() => null);      // not answered just now: asked again at the next turn
     if (upload?.status === "failed") {
-      say("failed", `The import failed: ${upload.errorDetail ?? "the file could not be read"}`);
-      return [];
+      const why = upload.errorDetail ?? "the file could not be read";
+      if (mayWait && upload.errorCode === "no_step_files") {
+        say("running", "It holds no 3D model. It is sent again after the other files, in case it holds the drawings of their parts");
+        return { parts: [], waits: why };
+      }
+      say("failed", `The import failed: ${why}`);
+      return { parts: [] };
+    }
+    if (upload?.status === "done" && upload.result?.drawingsOnly) {
+      const told = drawingsTold(upload.result);
+      say(told.attached > 0 ? "done" : "failed", told.detail);
+      return { parts: [] };
     }
     if (upload?.status === "done") {
       created = upload.createdItemIds;
@@ -231,11 +280,11 @@ async function partsImported(file: string, uploadId: string | null, api: IntakeA
   }
   if (created === null) {
     say("done", later);
-    return [];
+    return { parts: [] };
   }
   if (created.length === 0) {
     say("done", "Imported: no part was found in the file.");
-    return [];
+    return { parts: [] };
   }
   const shown = created.slice(0, MOST_IMPORTED_SHOWN);
   const outcomes: PartOutcome[] = [];
@@ -256,7 +305,7 @@ async function partsImported(file: string, uploadId: string | null, api: IntakeA
   }
   const more = created.length - shown.length;
   say("done", `Imported: ${created.length === 1 ? "1 part" : `${created.length} parts`}${more > 0 ? ` (the first ${shown.length} shown here, all ${created.length} in the BOM)` : ""}. ${created.length === 1 ? "Name its material in the chat to cost it." : "Name their material in the chat to cost them."}`);
-  return outcomes;
+  return { parts: outcomes };
 }
 
 /**
@@ -402,7 +451,12 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
       ownModel(part, files)));
   }
   let cadImported = 0;
-  for (const name of plan.cadFiles) {
+  // An assembly's models and its drawings are often two zips, in whatever order the file picker gave them. The zip of drawings is
+  // attached to parts that are already in the BOM, so sent first it is refused: nothing in the browser says which zip holds the
+  // models (that would mean opening them), but the server's refusal does. Such a zip waits here and is sent once more below.
+  const waiting: { name: string; file: File; say: (state: StepState, detail: string) => void; why: string }[] = [];
+  const partsInBom = () => parts.some(part => part.itemId !== null);
+  for (const [at, name] of plan.cadFiles.entries()) {
     const file = files.get(name);
     if (!file) continue;
     if (stopped()) break;
@@ -429,9 +483,26 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
       if (imported === null) say("running", "Sending to the CAD import");
       const uploadId = imported ?? uploadIdOf(await api.importCad(bom.id, file));
       cadImported++;
-      parts.push(...await partsImported(name, uploadId, api, say, wait, stopped));
+      // Worth waiting for only when the BOM is still empty (with parts in it, a zip refused for holding no model holds no drawing either) and another file follows.
+      const mayWait = /\.zip$/i.test(name) && !partsInBom() && plan.cadFiles.slice(at + 1).some(next => files.has(next));
+      const took = await partsImported(name, uploadId, api, say, wait, stopped, mayWait);
+      parts.push(...took.parts);
+      if (took.waits !== undefined) waiting.push({ name, file, say, why: took.waits });
     } catch (error) {
       say("failed", messageOf(error));
+    }
+  }
+  for (const held of waiting) {
+    // The other files brought no part after all, or the person stopped: the refusal stands as it was given.
+    if (stopped() || !partsInBom()) {
+      held.say("failed", `The import failed: ${held.why}`);
+      continue;
+    }
+    try {
+      held.say("running", "Sending again, now that the parts are in the BOM");
+      parts.push(...(await partsImported(held.name, uploadIdOf(await api.importCad(bom.id, held.file)), api, held.say, wait, stopped)).parts);
+    } catch (error) {
+      held.say("failed", messageOf(error));
     }
   }
   // Every cost that was made is shown in the BOM: each part's own, the assemblies' rolled up, and the total.

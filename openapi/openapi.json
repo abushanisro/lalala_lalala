@@ -7733,6 +7733,58 @@
         ],
         "type": "object"
       },
+      "RecordTimeActualDto": {
+        "properties": {
+          "actualCycleSec": {
+            "description": "The measured cycle time, in seconds for one part.",
+            "maximum": 604800,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "machineClass": {
+            "description": "The machine class of that line. Needed only when the part has the operation on two machines.",
+            "type": "string"
+          },
+          "measuredOn": {
+            "description": "The day it was measured (YYYY-MM-DD).",
+            "format": "date",
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "operation": {
+            "description": "The applied cost line the time belongs to, by its name (as the part's cost lists it).",
+            "type": "string"
+          },
+          "partsMeasured": {
+            "description": "How many parts the time is the mean of.",
+            "minimum": 1,
+            "type": "number"
+          },
+          "shopMachine": {
+            "description": "The shop's own machine the time was measured on.",
+            "type": "string"
+          },
+          "source": {
+            "description": "How the time was measured.",
+            "enum": [
+              "time_study",
+              "machine_log",
+              "operator_report",
+              "cam_simulation"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "actualCycleSec",
+          "source",
+          "measuredOn"
+        ],
+        "type": "object"
+      },
       "RequestCastingAnalysisDto": {
         "properties": {
           "bomItemId": {
@@ -15548,6 +15600,35 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/inspection-plan": {
+      "get": {
+        "operationId": "InspectionPlanController_plan_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "For every tolerance of the part's features, the measuring instrument that checks it, chosen from the instrument catalogue by the 10 to 1 rule, with the reason and the source",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/machine-override": {
       "post": {
         "operationId": "BOMItemsController_setMachineOverride_v1",
@@ -16679,6 +16760,109 @@
           }
         ],
         "summary": "Persist thumbnail URL for a BOM item (captured from 3D viewer)",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/time-actuals": {
+      "get": {
+        "operationId": "TimeActualsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The part's applied cost lines with their latest measured cycle time, every measurement of the part, and how close its estimates were",
+        "tags": [
+          "BOM Items"
+        ]
+      },
+      "post": {
+        "operationId": "TimeActualsController_record_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordTimeActualDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record one measured cycle time against an applied cost line of the part; the estimate it is compared with is that line's, read by the server",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/time-actuals/{actualId}": {
+      "delete": {
+        "operationId": "TimeActualsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actualId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove one measured cycle time of the part",
         "tags": [
           "BOM Items"
         ]
@@ -29489,6 +29673,35 @@
         "summary": "Batch update rating matrix - ATOMIC ENTERPRISE OPERATION",
         "tags": [
           "supplier-nominations"
+        ]
+      }
+    },
+    "/api/v1/time-actuals/accuracy": {
+      "get": {
+        "operationId": "TimeAccuracyController_study_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "location",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Estimated against measured cycle times: in all, by machine class and by operation, with how many measurements and parts each figure rests on",
+        "tags": [
+          "BOM Items"
         ]
       }
     },

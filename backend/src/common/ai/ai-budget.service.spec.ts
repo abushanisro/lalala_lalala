@@ -24,6 +24,60 @@ async function refusal(promise: Promise<unknown>): Promise<AiBudgetExceededExcep
 }
 
 describe('AiBudgetService', () => {
+  // A customer's drawings leave the server only where its operator has said they may (AI_SEND_FILES).
+  describe('files sent to the AI service', () => {
+    const NO_FILES = { ...AI_TEST_LIMITS, AI_SEND_FILES: 'false' };
+    const picture = { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: 'AAAA' } };
+    const pdf = { type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: 'AAAA' } };
+    const withFile = (file: typeof picture | typeof pdf) => ({ model: 'claude-sonnet-5-5', messages: [{ role: 'user' as const, content: [file, { type: 'text' as const, text: 'Read this drawing.' }] }] });
+
+    it.each([['a picture', picture], ['a PDF', pdf]] as const)('a call that carries %s is refused where files are not sent, and the model is not called', async (_what, file) => {
+      const db = fakeAiDatabase();
+      const model = fakeAnthropic([answer]);
+      const session = await aiBudget(db.database, model.client, NO_FILES).open(caller, 'drawing_extraction');
+      const refused = session.create(withFile(file));
+      await expect(refused).rejects.toThrow(ForbiddenException);
+      await expect(refused).rejects.toThrow('does not send drawings or pictures to the AI service');
+      await expect(refused).rejects.toMatchObject({ response: { code: 'AI_FILES_NOT_AUTHORIZED' } });
+      expect(model.requests).toHaveLength(0);
+      expect(db.rpcCalls.filter((call) => call.fn === 'ai_usage_record')).toHaveLength(0);
+    });
+
+    it('a streamed call that carries a file is refused the same way', async () => {
+      const model = fakeAnthropic([answer]);
+      const session = await aiBudget(fakeAiDatabase().database, model.client, NO_FILES).open(caller, 'copilot');
+      await expect(session.stream(withFile(picture), () => undefined)).rejects.toMatchObject({ response: { code: 'AI_FILES_NOT_AUTHORIZED' } });
+      expect(model.requests).toHaveLength(0);
+    });
+
+    it('a file inside a tool result is a file too', async () => {
+      const model = fakeAnthropic([answer]);
+      const session = await aiBudget(fakeAiDatabase().database, model.client, NO_FILES).open(caller, 'copilot');
+      const turn = { model: 'claude-sonnet-5-5', messages: [{ role: 'user' as const, content: [{ type: 'tool_result' as const, tool_use_id: 't1', content: [picture] }] }] };
+      await expect(session.create(turn)).rejects.toMatchObject({ response: { code: 'AI_FILES_NOT_AUTHORIZED' } });
+      expect(model.requests).toHaveLength(0);
+    });
+
+    it('text alone still goes to the model where files are not sent', async () => {
+      const model = fakeAnthropic([answer]);
+      const ai = aiBudget(fakeAiDatabase().database, model.client, NO_FILES);
+      expect(ai.filesMaySend()).toBe(false);
+      const session = await ai.open(caller, 'copilot');
+      await expect(session.create(ask)).resolves.toMatchObject({ stop_reason: 'end_turn' });
+      expect(model.requests).toHaveLength(1);
+    });
+
+    it('with the setting unset or true a file is sent, as before', async () => {
+      const model = fakeAnthropic([answer, answer]);
+      for (const limits of [AI_TEST_LIMITS, { ...AI_TEST_LIMITS, AI_SEND_FILES: 'true' }]) {
+        const ai = aiBudget(fakeAiDatabase().database, model.client, limits);
+        expect(ai.filesMaySend()).toBe(true);
+        await (await ai.open(caller, 'drawing_extraction')).create(withFile(pdf));
+      }
+      expect(model.requests).toHaveLength(2);
+    });
+  });
+
   it('refuses every call with 503 when the kill switch is on, without calling the model', async () => {
     const db = fakeAiDatabase();
     const model = fakeAnthropic([answer]);

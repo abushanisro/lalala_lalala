@@ -60,10 +60,11 @@ describe('the sequence of a part cut out of the plate by the mill', () => {
   it('has the perimeter cut, and bulk mills what is left inside it', () => {
     const ops = sequence([POCKET, FACE], [CUT]);
     expect(ops.map((o) => o.name)).toEqual(['Bulk Milling', 'Fine Finish Milling', 'Fine Finish Milling', 'Perimeter Milling', 'Rough Milling', 'Deburr']);
-    // 24 602.91 mm³ at 60 000 mm³/min, 0.9 of it roughed and 0.1 at 0.4 of the rate: x (0.9 + 0.1 / 0.4) = x 1.15 / 1000 = 28.2933465 s.
+    // 24 602.91 mm³ at a quarter of 60 000 mm³/min (the 15 000 mm³/min reached on average, migration 1208), 0.9 of it roughed and 0.1 at
+    // 0.4 of the rate: x (0.9 + 0.1 / 0.4) x 4 = x 4.6 / 1000 = 113.173386 s.
     const bulk = ops.find((o) => o.name === 'Bulk Milling')!;
     expect(bulk.trace!.find((s) => s.fieldName === 'Removed Volume')!.value).toBeCloseTo(24602.91, 2);
-    expect(bulk.timeSec).toBeCloseTo(28.2933465, 4);
+    expect(bulk.timeSec).toBeCloseTo(113.173386, 4);
     expect(ops.find((o) => o.name === 'Perimeter Milling')!.timeSec).toBeCloseTo(CUT_SEC, 9);
   });
 });

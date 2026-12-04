@@ -116,6 +116,12 @@ export interface SecondaryProcessResult {
   calculator?: SecondaryCalculatorRun;
   /** True when the line rests on a published figure that is not in the reference (see provisional-reference.ts): the price is provisional, and the trace and warnings say which input. */
   provisional?: boolean;
+  /**
+   * Set when the line is charged at a least amount instead of its own time and materials (the line's minimum batch cost, a market price
+   * per area): what that amount is, in words. `costPerPartUsd` is then that charge, and the part of it above the line's own time is what
+   * the quote line states as charged beyond machine and crew time (shared/secondary-operations.ts).
+   */
+  chargedAtLeast?: string;
 }
 
 export interface SecondaryCalculatorRun {

@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, PayloadTooLargeException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import FormData from 'form-data';
 
-import { PackDrawingsService, type PackDrawing } from './pack-drawings.service';
+import { isDrawingName, PackDrawingsService, type PackDrawing } from './pack-drawings.service';
 import { isZipName, NESTED_ARCHIVE_REASON, type ArchiveLimits, type ExpandedArchive } from '../../common/archive/expand-archive';
 import { expandArchiveInWorker } from '../../common/heavy-work/heavy-work';
 import { AuditService } from '../../common/audit/audit.service';
@@ -14,8 +14,8 @@ import { type CreateBOMItemDto } from '../bom-items/dto/bom-items.dto';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
 import { parseAssemblyReport, type AssemblyNode, type AssemblyReport } from './assembly-report';
-import { CAD_BUCKET, type CadUploadRow } from './cad-upload.types';
-import { isParasolidName, isStepName, noStepFilesMessage, skipReason } from './check-upload';
+import { CAD_BUCKET, rustCoreAnalyses, type CadUploadRow } from './cad-upload.types';
+import { drawingsBeforePartsMessage, isParasolidName, isStepName, noStepFilesMessage, skipReason } from './check-upload';
 import { planItems, withPackRoot, type PlannedItem } from './plan-items';
 import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
 import { observeQueueDepth, recordCadUploadDuration, type CadUploadOutcome } from '../../telemetry/metrics';
@@ -153,6 +153,20 @@ class PermanentFailure extends Error {
   }
 }
 
+/**
+ * A pack with no model in it. What it holds instead is kept with the refusal: such a pack may be the drawings of parts its BOM
+ * already has, and is then no failure (`attachToBom`). `others` are its files that are neither a model nor an archive, `nested`
+ * the archives inside it, `skipped` everything it holds with why each was left out.
+ */
+class NoModelFiles extends PermanentFailure {
+  constructor(readonly skipped: { path: string; reason: string }[], readonly others: string[], readonly nested: string[]) {
+    super('no_step_files', noStepFilesMessage(others, nested));
+  }
+}
+
+/** The report of a pack in which no model was read: whoever reads a finished upload finds a report, here one of no part. */
+const NO_MODELS: AssemblyReport = { schema_version: 1, units: 'mm', status: 'complete', inputs: [], assembly: [], parts: [], problems: [] };
+
 interface StepFile {
   name: string;
   bytes: Buffer;
@@ -277,7 +291,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
 
   /** CAD_CORE=rust: the Rust `cad-runner` analyses (queued -> analysed) and this runner only creates the BOM items (analysed -> done). */
   private get rustCore(): boolean {
-    return process.env.CAD_CORE === 'rust';
+    return rustCoreAnalyses();
   }
 
   private async runNext(): Promise<boolean> {
@@ -301,7 +315,11 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       await this.removeItems(row.created_item_ids);
       await this.saveCreated(row.id, []);
     }
-    const stored = row.result as { report?: unknown; skipped?: { path: string; reason: string }[]; withoutModel?: PartWithoutModel[] } | null;
+    const stored = row.result as { report?: unknown; skipped?: { path: string; reason: string }[]; withoutModel?: PartWithoutModel[]; drawingsOnly?: unknown } | null;
+    if (stored?.drawingsOnly === true) {
+      await this.attachUnread(row, startedAt);
+      return;
+    }
     let report: AssemblyReport;
     try {
       report = withPackRoot(parseAssemblyReport(stored?.report), row.file_name);
@@ -374,12 +392,18 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       await this.saveCreated(row.id, []);
     }
 
-    if (row.source_deleted_at) throw new PermanentFailure('source_expired', 'The original upload was removed to save space. Upload the file again.');
-    const original = await this.objects.get(CAD_BUCKET, row.storage_path);
-    if (!original) throw new Error('could not read the stored upload: not found');
+    const original = await this.originalOf(row);
     const isPack = isZipName(row.file_name);
     if (isPack) await this.drawings.clear(row); // a pack read again is paired again: what an earlier reading recorded is gone
-    const { files, skipped: notRead, converted } = await this.stepFiles(row, original);
+    let read: Awaited<ReturnType<CadUploadRunner['stepFiles']>>;
+    try {
+      read = await this.stepFiles(row, original);
+    } catch (error) {
+      // No model in the pack: it may be the drawings of the parts its BOM already has, and is then done here.
+      if (error instanceof NoModelFiles && (await this.attachToBom(row, original, error, startedAt))) return;
+      throw error;
+    }
+    const { files, skipped: notRead, converted } = read;
 
     const analysed = await this.analyse(files);
     if (analysed.assembly.length === 0) throw new PermanentFailure('no_solids', 'None of the STEP files could be read as a part or assembly.');
@@ -414,6 +438,71 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
       meta: { fileName: row.file_name, parts: report.parts.length, items: items.length, durationMs: Date.now() - startedAt },
     });
     this.logger.log(`CAD upload ${row.id} done in ${Date.now() - startedAt} ms: ${row.file_name}, ${files.length} STEP file(s), ${report.parts.length} distinct parts (attempt ${row.attempts})`);
+  }
+
+  /** The stored bytes of an upload. Removed to save space, they are gone for good; not found is the attempt's failure. */
+  private async originalOf(row: CadUploadRow): Promise<Buffer> {
+    if (row.source_deleted_at) throw new PermanentFailure('source_expired', 'The original upload was removed to save space. Upload the file again.');
+    const original = await this.objects.get(CAD_BUCKET, row.storage_path);
+    if (!original) throw new Error('could not read the stored upload: not found');
+    return original;
+  }
+
+  /**
+   * A pack that holds drawings and no model, sent to a BOM that has parts: an assembly's models were sent in one zip and its
+   * drawings in another. Before, the second zip was refused for holding no STEP file, and the parts stayed without the documents
+   * that state their material, finish and tolerances.
+   *
+   * Each drawing is paired with a part the BOM already holds by the rules a pack's own drawings are paired by, attached and
+   * recorded as those are (PackDrawingsService.attachToParts), and the upload ends done: it created no item, and its result
+   * lists each drawing that is with a part and each that is with none, with why. A part that already has a drawing keeps it.
+   *
+   * False when this is not such a pack (it holds no drawing either, or it is held and has no BOM yet): the caller refuses it as
+   * before. A BOM with no part has nothing the drawings can go to: that is refused too, and says to import the models first.
+   */
+  private async attachToBom(row: CadUploadRow, original: Buffer, pack: NoModelFiles, startedAt: number): Promise<boolean> {
+    if (row.held || !row.bom_id || !pack.others.some(isDrawingName)) return false;
+    const parts = await this.drawings.partsOf(row.bom_id);
+    if (parts.length === 0) throw new PermanentFailure('no_step_files', drawingsBeforePartsMessage(pack.others, pack.nested));
+    const kept = await this.drawings.attachToParts(row, original, parts);
+    // The pack names drawings and none came back: they could not be unpacked just now (the worker's own limits), which another attempt may.
+    if (kept.drawings.length === 0) throw new Error('the drawings of the pack could not be read');
+    await this.drawings.save(row, kept.drawings);
+    const result = {
+      report: NO_MODELS, skipped: this.drawings.withoutDrawings(pack.skipped, kept.drawings), items: [],
+      drawingsOnly: true, attachedDrawings: kept.attached, unattachedDrawings: kept.unattached,
+    };
+    const { error } = await this.admin.from('cad_uploads').update({ status: 'done', result, finished_at: new Date().toISOString() }).eq('id', row.id);
+    if (error) throw new Error(`could not save the result: ${error.message}`);
+    await this.dropSource(row);
+    await this.audit.recordBestEffort({
+      action: 'upload.completed',
+      targetType: 'cad_upload',
+      targetId: row.id,
+      organizationId: row.organization_id,
+      actor: { kind: 'system' },
+      meta: { fileName: row.file_name, parts: 0, items: 0, durationMs: Date.now() - startedAt },
+    });
+    this.logger.log(`CAD upload ${row.id} done in ${Date.now() - startedAt} ms: ${row.file_name}, no model, ${kept.attached.length} of ${kept.drawings.length} drawing(s) kept with parts of the BOM`);
+    return true;
+  }
+
+  /**
+   * A pack of drawings alone that was never queued for the analyser (CadUploadsService `startOf`: the Rust core reads every queued
+   * upload and refuses a pack with no STEP file): its drawings are kept with the parts of its BOM here. It is checked as any pack
+   * is, and should it hold a model after all, it goes to the queue the analyser reads.
+   */
+  private async attachUnread(row: CadUploadRow, startedAt: number): Promise<void> {
+    const original = await this.originalOf(row);
+    await this.drawings.clear(row);
+    try {
+      await this.stepFiles(row, original);
+    } catch (error) {
+      if (error instanceof NoModelFiles && (await this.attachToBom(row, original, error, startedAt))) return;
+      throw error;
+    }
+    const { error } = await this.admin.from('cad_uploads').update({ status: 'queued', result: null }).eq('id', row.id);
+    if (error) throw new Error(`could not queue the upload: ${error.message}`);
   }
 
   /**
@@ -582,7 +671,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     }
     if (files.length === 0) {
       const nested = archive.skipped.filter((s) => s.reason === NESTED_ARCHIVE_REASON).map((s) => s.path);
-      throw new PermanentFailure('no_step_files', noStepFilesMessage(notStep, nested));
+      throw new NoModelFiles(skipped, notStep, nested);
     }
     return { files, skipped, converted };
   }

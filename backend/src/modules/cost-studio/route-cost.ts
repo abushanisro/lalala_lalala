@@ -8,6 +8,8 @@
  *
  * Pure: no engine, no database.
  */
+import { setupsOf } from '../copilot/part-reads';
+
 import type { RouteComparisonDto, RouteResultDto } from '../bom-items/dto/route-comparison.dto';
 
 export interface RouteOperation {
@@ -41,6 +43,8 @@ export interface RouteCost {
   process: number | null;
   cycleMinutes: number | null;
   setups: number | null;
+  /** The route's machines in the order they work, each with the setups it takes; empty where the engines give none (one machine, or not a milled route). */
+  machines: { machine: string; setups: number }[];
   operations: RouteOperation[];
   /** The tool the route needs: what it costs to buy, and per part. Null where the route needs none or the engines price none. */
   toolingInvestment: number | null;
@@ -79,7 +83,7 @@ function routeCost(route: RouteResultDto, comparison: Pick<RouteComparisonDto, '
     canMake: canMake(route), notes, fullyCosted: route.dataComplete,
     costPerPart: finite(route.totalCost), costPerPartWithTooling: finite(route.costPerPartWithTooling),
     material: finite(route.materialCost), process: finite(route.totalProcessCost),
-    cycleMinutes: finite(route.cycleTimes.totalMin), setups: finite(route.setupCount),
+    cycleMinutes: finite(route.cycleTimes.totalMin), setups: finite(route.setupCount), machines: setupsOf(route).setupsByMachine ?? [],
     operations: route.processLines.map(line => ({
       name: words(line.operation) || words(line.process), group: words(line.processGroup),
       cycleMinutes: finite(line.cycleTimeMin), setup: finite(line.setupCost), run: finite(line.runCost), cost: finite(line.totalCost),
