@@ -12,12 +12,16 @@ import type { PickedWork } from "@/lib/api/intake-plans";
 import { assemblyContext, assemblyWords, drawingWords } from "./assembly";
 import { answeredFromList, applyAnswer, LIVES, matchesNone, narrative, narrativePoints, needKey, nextNeed, questionFor, VOLUMES, withBrief, type Answer, type Entry } from "./conversation";
 import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
+import { onePack, zipsToJoin } from "./one-pack";
 import { intakeFileKind, modelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
 import { answerPlanner, approvePlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
 import { approvedFrom, approvedInWords, withApproved } from "./process-review";
 
 import type { BuildState } from "./draft";
 import type { IntakeEvent, IntakeResult, Made, StepState } from "./run";
+
+/** Drawings the New page reads at once: the AI requests a person may run at once (the server's AI_MAX_CONCURRENT_PER_USER, 2). */
+export const DRAWINGS_READ_AT_ONCE = 2;
 
 /** A CAD upload as the build reads it: where it stands, the report once it is read, and the parts it has created so far when it is being imported. */
 export interface HeldCad {
@@ -170,20 +174,41 @@ const NAME_WAIT_MS = 8000;
  * it: nothing is created until they say so (createPlanned). `approved`: the processes the person approved on a review before this
  * build (after an Ask): they are the parts', and are not reviewed again.
  */
-export async function startBuild(note: string, files: File[], deps: BuildDeps, mode: "build" | "plan" = "build", picked: readonly PickedWork[] = [],
+export async function startBuild(note: string, sent: File[], deps: BuildDeps, mode: "build" | "plan" = "build", picked: readonly PickedWork[] = [],
   approved?: { review: ProcessReview; approved: (string | null)[] }): Promise<void> {
   const run = newId(), mine = stops;
-  push({ kind: "user", id: run, text: note.trim(), files, via: mode, ...(picked.length > 0 ? { picked: [...picked] } : {}) });
+  push({ kind: "user", id: run, text: note.trim(), files: sent, via: mode, ...(picked.length > 0 ? { picked: [...picked] } : {}) });
   intakeDraft.clearInputs();
   intakeDraft.setWorking(true);
+  // A zip of 3D models and a zip of their drawings, sent together, are one pack (one-pack.ts): it is planned and read as one CAD file,
+  // so the drawings are paired with the models and what they state reaches the questions. A zip that cannot be opened here is sent as it is.
+  const packed = zipsToJoin(sent) ? await onePack(sent).catch(() => null) : null;
+  if (stops !== mine) return;
+  const files = packed ? [...sent.filter(file => !packed.from.includes(file.name)), packed.file] : sent;
+  if (packed) say(`${packed.from.join(" and ")} are read as one pack: each drawing is paired with the 3D model of its name, and what the drawings state goes into the questions.`);
   const parts: PlanPart[] = [];
   const told: string[] = [];
   const reads: Record<string, DrawingReading["process"]> = {};
-  for (const file of files.filter(f => intakeFileKind(f.name) === "drawing")) {   // one at a time: a person may run only a few AI requests at once
+  // The drawings are read DRAWINGS_READ_AT_ONCE at a time (the AI requests a person may run at once, AI_MAX_CONCURRENT_PER_USER: one more
+  // is refused), each reading a slow AI call of its own; what they say is told in the order of the files.
+  const drawingFiles = files.filter(f => intakeFileKind(f.name) === "drawing");
+  const readings: (Promise<DrawingReading> | undefined)[] = [];
+  let nextRead = 0;
+  const startRead = (): void => {
+    if (stops !== mine) return;                                                       // stopped: no more AI is asked for
+    const at = nextRead++;
+    const file = drawingFiles[at];
+    if (!file) return;
+    step(`read:${run}:${file.name}`, `Reading ${file.name}`, "running", "About a quarter of a minute");
+    const reading = deps.read(file, note);
+    readings[at] = reading;
+    void reading.then(startRead, startRead);                                         // its slot goes to the next drawing
+  };
+  for (let i = 0; i < DRAWINGS_READ_AT_ONCE; i++) startRead();
+  for (const [at, file] of drawingFiles.entries()) {
     const key = `read:${run}:${file.name}`;
-    step(key, `Reading ${file.name}`, "running", "About a quarter of a minute");
     try {
-      const reading = await deps.read(file, note);
+      const reading = await (readings[at] ?? Promise.reject(new Error("not read")));
       if (stops !== mine) return;
       step(key, `Reviewed ${file.name}`, "done", "");
       // The chat shows the reading's two or three points. The whole reading stays the entry's text: the chat's naming below, the

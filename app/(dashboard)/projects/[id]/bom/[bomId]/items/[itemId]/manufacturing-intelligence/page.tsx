@@ -103,6 +103,7 @@ import { DesignGuidanceTab as PartDesignGuidance } from '@/components/features/m
 import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features/manufacturing-intelligence/ExWorksQuoteSection';
 import { FacesInNoFeatureHint, FacesInNoFeatureToggle } from '@/components/features/manufacturing-intelligence/FacesInNoFeatureToggle';
 import { InspectionPlanSection } from '@/components/features/manufacturing-intelligence/InspectionPlanSection';
+import { NcProgramsSection, type ToolpathOverlay } from '@/components/features/manufacturing-intelligence/NcProgramsSection';
 import { NearNetBlankSection } from '@/components/features/manufacturing-intelligence/NearNetBlankSection';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
 import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/plastic-superseded';
@@ -4145,6 +4146,7 @@ function CostGuidePanel({
   const patchScenarioOverrides = usePatchScenarioOverrides();
   // 2-Model Machining: the source component is picked among the items of the part's BOM.
   const isTwoModel = isTwoModelPart(item, cgpCostSummary);
+  // A part a CNC machine cuts (machined, or machined after forging): its NC programs can be timed and shown on the model.
   const isSandCast = cgpCostSummary?.family === 'sand_cast';
   const isCastingProcess = isCastingProcessGroup(selectedProcessGroup);
   // limit 1000 is the key the Edit Process Cost dialog reads: one shared request, not nine pages.
@@ -7357,9 +7359,11 @@ function AnalysisTabsPanel({
   projectId,
   item, fg, batchSize, productionLife, factory, selectedMachiningFeatureKey, onMachiningFeatureSelect,
   file3dUrl, onFile3dUrlExpired, activeTab, onTabChange, treeProcessNames, vendorHotspotContext,
-  onSelectHighlight, onShowEvidence, activeEvidenceLabel, addProcessRequest,
+  onSelectHighlight, onShowEvidence, activeEvidenceLabel, addProcessRequest, onToolpath,
 }: {
   addProcessRequest?: AddProcessRequest | null;
+  /** Draws a program's toolpath on the 3D model, or nothing. */
+  onToolpath?: (overlay: ToolpathOverlay | null) => void;
   projectId: string;
   item: BOMItem; fg: FeatureGraph | null;
   batchSize: number | undefined; productionLife: number | null; factory: string;
@@ -7439,6 +7443,18 @@ function AnalysisTabsPanel({
             selectedMachiningFeatureKey={selectedMachiningFeatureKey ?? null}
             {...(onMachiningFeatureSelect ? { onMachiningFeatureSelect } : {})}
           />
+        )}
+
+        {/* CAM: the part's toolpaths generated from its own 3D model (and any uploaded NC program), each timed as the machine runs it,
+            with the first setup played on the model. Changes no cost. */}
+        {tab === 'cam' && (
+          ['milled', 'turned', 'mill_turn', 'forged'].includes(summaryForPartTab?.family ?? item.familyClassification ?? '') ? (
+            <div className="p-3">
+              <NcProgramsSection itemId={item.id} quoteLines={summaryForPartTab?.processLines ?? []} onToolpath={onToolpath} autoGenerate />
+            </div>
+          ) : (
+            <p className="p-3 text-xs text-muted-foreground">CAM toolpaths are for machined parts: this part&apos;s process is not machining.</p>
+          )
         )}
 
         {tab === 'investment' && (
@@ -8811,6 +8827,8 @@ export default function ManufacturingIntelligencePage() {
   }, [fg, selectedHoleGroup, selectedBend, selectedMachiningV2Feature, selectedDirectV2Feature]);
 
   const [selectedOccurrenceIndex, setSelectedOccurrenceIndex] = useState<number | null>(null);
+  // An NC program's toolpath shown on the model (the Cost Guide's NC Programs section), or none.
+  const [toolpathOverlay, setToolpathOverlay] = useState<ToolpathOverlay | null>(null);
 
   useEffect(() => {
     setSelectedOccurrenceIndex(null);
@@ -9784,7 +9802,7 @@ export default function ManufacturingIntelligencePage() {
     dfmScores,
   };
   const analysisProps = {
-    projectId, addProcessRequest,
+    projectId, addProcessRequest, onToolpath: setToolpathOverlay,
     item, fg, batchSize, productionLife, factory,
     selectedMachiningFeatureKey, onMachiningFeatureSelect: setSelectedMachiningFeatureKey,
     file3dUrl,
@@ -9821,6 +9839,7 @@ export default function ManufacturingIntelligencePage() {
                 : file3dUrl
                   ? <ModelViewer key={file3dUrl} fileUrl={file3dUrl} fileName={(item.file3dPath?.split('/').pop() ?? 'model').replace(/^\d+_/, '')} fileType={item.file3dPath?.split('.').pop() ?? 'stl'} bomItemId={item.id}
                       highlightOccurrences={operationVisual?.highlight ?? selectedV2Feature ?? facesInNoFeatureShown}
+                      toolpath={toolpathOverlay}
                       {...(operationVisual?.color ? { highlightColor: operationVisual.color } : facesInNoFeatureShown ? { highlightColor: FACES_IN_NO_FEATURE_COLOR } : {})}
                       selectedOccurrenceIndex={selectedOccurrenceIndex}
                       onOccurrenceSelect={setSelectedOccurrenceIndex}
@@ -10005,6 +10024,7 @@ export default function ManufacturingIntelligencePage() {
                             fileType={item.file3dPath?.split('.').pop() ?? 'stl'}
                             bomItemId={item.id}
                             highlightOccurrences={operationVisual?.highlight ?? selectedV2Feature ?? facesInNoFeatureShown}
+                      toolpath={toolpathOverlay}
                             {...(operationVisual?.color ? { highlightColor: operationVisual.color } : facesInNoFeatureShown ? { highlightColor: FACES_IN_NO_FEATURE_COLOR } : {})}
                             selectedOccurrenceIndex={selectedOccurrenceIndex}
                             onOccurrenceSelect={setSelectedOccurrenceIndex}

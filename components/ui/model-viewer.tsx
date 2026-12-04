@@ -10,6 +10,7 @@ import { Loader2, Download, RotateCcw, AlertTriangle, FileText } from '@/compone
 import type { PmiReviewProps } from '@/components/viewer/pmi-review-list';
 import { ApiError } from '@/lib/api/client';
 import { modelPreviewApi, modelPreviewKey, useModelPreview } from '@/lib/api/model-preview';
+import type { ToolpathOverlay } from '@/lib/cam/nc-programs';
 import type { AnnotationSource } from '@/lib/features/dimension-annotations';
 import type { HeatmapSource, HeatmapNormalization } from '@/lib/heatmap/types';
 import { modelFileKind } from '@/lib/models/model-view';
@@ -186,6 +187,8 @@ interface ModelViewerProps {
   highlightColor?: string;
   /** Real setup-axis directions to draw as arrows. */
   setupAxes?: Array<[number, number, number]>;
+  /** An NC program's toolpath to draw over the model (forwarded to EDrawingsViewer). */
+  toolpath?: ToolpathOverlay | null;
   /** Nest toolbar toggle (visualization only) — order quantity + the sheet already selected by the existing cost-authoritative nesting result. */
   nestQuantity?: number | undefined;
   nestSheetWidthMm?: number | undefined;
@@ -250,6 +253,7 @@ export function ModelViewer({
   onBrepFacePick,
   highlightColor,
   setupAxes,
+  toolpath,
   nestQuantity,
   nestSheetWidthMm,
   nestSheetLengthMm,
@@ -415,6 +419,7 @@ export function ModelViewer({
               {...(onBrepFacePick ? { onBrepFacePick } : {})}
               {...(highlightColor !== undefined ? { highlightColor } : {})}
               {...(setupAxes !== undefined ? { setupAxes } : {})}
+              {...(toolpath ? { toolpath } : {})}
               {...(bomItemId ? { bomItemId } : {})}
               {...(nestQuantity !== undefined ? { nestQuantity } : {})}
               {...(nestSheetWidthMm !== undefined ? { nestSheetWidthMm } : {})}
@@ -595,6 +600,7 @@ export function ModelViewer({
               {...(onBrepFacePick ? { onBrepFacePick } : {})}
               {...(highlightColor !== undefined ? { highlightColor } : {})}
               {...(setupAxes !== undefined ? { setupAxes } : {})}
+              {...(toolpath ? { toolpath } : {})}
               {...(bomItemId ? { bomItemId } : {})}
               {...(nestQuantity !== undefined ? { nestQuantity } : {})}
               {...(nestSheetWidthMm !== undefined ? { nestSheetWidthMm } : {})}

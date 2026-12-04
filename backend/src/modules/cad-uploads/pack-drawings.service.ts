@@ -5,6 +5,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { CAD_BUCKET, type CadUploadRow } from './cad-upload.types';
 import { isParasolidName, isStepName } from './check-upload';
 import { IN_BOM, IN_PACK, linesOf, linesOfBom, pairDrawings, type BomPart, type DrawingPairing, type PairableItem, type PairedAmong, type PairedBy } from './pair-drawings';
+import { forEachPooled, poolSize } from '../../common/async/pool';
 import { pickFromArchive, type LeftWhy } from '../../common/archive/expand-archive';
 import { DatabaseService } from '../../common/database/database.service';
 import { readAllRows } from '../../common/database/read-all-rows';
@@ -123,6 +124,9 @@ export interface CadUploadDrawingRow {
  * drawings in another. Its drawings are kept with the parts the BOM already holds (`partsOf`, `attachToParts`), by the same
  * pairing and the same attaching. There the drawings are the import, so the one read it rests on (`partsOf`) does throw.
  */
+/** PDF drawings parsed at once while a pack's parts are made (DRAWING_PARSES_AT_ONCE, 1 to 16). */
+const DRAWING_PARSES_AT_ONCE = poolSize(process.env.DRAWING_PARSES_AT_ONCE, 4);
+
 @Injectable()
 export class PackDrawingsService {
   private readonly logger = new Logger(PackDrawingsService.name);
@@ -246,6 +250,21 @@ export class PackDrawingsService {
       for (const key of linesOf(drawing.pairing.target, items)) if (!of.has(key)) of.set(key, drawing);
     }
     return of;
+  }
+
+  /**
+   * Parses every PDF drawing about to be attached (the drawing parser, as `attach` would one at a time), a few at once: each parse is a
+   * slow call of its own, and `attach` then finds it done. A drawing the parser cannot read is attached without a reading, as before.
+   */
+  async parseAll(row: CadUploadRow, drawings: readonly { drawing: PackDrawing; partNumber: string }[]): Promise<void> {
+    const todo = drawings.filter(({ drawing }) => drawing.bytes && drawing.parsed === undefined && suffixOf(drawing.path) === '.pdf');
+    await forEachPooled(todo, DRAWING_PARSES_AT_ONCE, async ({ drawing, partNumber }) => {
+      if (drawing.parsed !== undefined || !drawing.bytes) return;
+      drawing.parsed = null;
+      drawing.parsed = await this.autoFill.analyzeDrawing(drawing.bytes, partNumber)
+        .then((read) => read as unknown as Record<string, unknown>)
+        .catch((error: unknown) => { this.warn(`${drawing.path} was not parsed`, row, error); return null; });
+    });
   }
 
   /**

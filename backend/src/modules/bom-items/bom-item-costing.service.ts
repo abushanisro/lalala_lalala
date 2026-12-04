@@ -28,7 +28,7 @@ import { inspectedOccurrences } from './costing/machining/inspection-reference';
 import { calculationRef, inputStep, resultStep } from './costing/machining/calculators/machining-source-refs';
 import { featuresRef, occurrenceByFace, occurrencesOfFaces, type FeatureOccurrenceRef } from './costing/machining/feature-occurrences';
 import { drawingThreadsOf, holeGroupsOfFeatures, normalizeThreadSpecs, tappedHolesOfFeatures, tappedHolesOfGraph, threadedHolesToCompare, mergeThreads, type ThreadEntry } from './costing/machining/feature-holes';
-import { knurlsOnRings, splitExternalThreads, type ExternalThread, type KnurlOp } from './costing/machining/external-threads';
+import { knurlsOnRings, nominalThreadDiameterMm, splitExternalThreads, unifiedThreadSize, type ExternalThread, type KnurlOp } from './costing/machining/external-threads';
 import {
   ASSEMBLY_FAMILY, CASTING_PROCESS_GROUP, HYDROFORMING_PROCESS_GROUP, PART_ASSEMBLY_FAMILY, PCB_FAMILY, INSERT_MOLDING_PROCESS_GROUP, MULTI_SHOT_PROCESS_GROUP,
   MULTI_SPINDLE_PROCESS_GROUP, ROLL_FORMING_PROCESS_GROUP, STOCK_MACHINING_PROCESS_GROUP, familiesOfProcessGroup,
@@ -1731,7 +1731,7 @@ export class BomItemCostingService {
     const stockAround = milledPiece && milledPiece.billetVolMm3 > 0
       ? stockExcess({
         pieceMm3: milledPiece.billetVolMm3, partMm3: Number(item.volume) || 0, featureRemovedMm3: featureRemovedVolumeMm3(fgv2Features),
-        facedMm3: milledPiece.facing?.volumeMm3 ?? 0,
+        facedMm3: milledPiece.facing?.volumeMm3 ?? 0, partAreaMm2: Number(item.surfaceArea) || 0,
       })
       : null;
     if (stockAround?.inconsistent) {
@@ -1770,7 +1770,16 @@ export class BomItemCostingService {
     // Wire EDM (see wire-edm-routing.ts): same pre-filter pattern, chained
     // after the keyway split — only pulls real "slot" occurrences when a
     // real heat-treat callout is present; otherwise a no-op pass-through.
-    const wireEdmSplit = splitWireEdmOccurrences(keywaySplit.filteredFeatures, heatTreatment);
+    // A slot cut through the wall that is too deep for its width to mill easily (the reference's easyL2DRatio, with the tool holder's
+    // clearance) is cut by wire EDM too, heat treatment or not.
+    const reachVars = await this.machiningLookup.getVariables(['easyL2DRatio', 'toolHolderClearance']);
+    const reach = reachVars.easyL2DRatio != null && reachVars.easyL2DRatio > 0
+      ? { easyL2DRatio: reachVars.easyL2DRatio, toolHolderClearanceMm: reachVars.toolHolderClearance ?? 0 }
+      : null;
+    const wireEdmSplit = splitWireEdmOccurrences(keywaySplit.filteredFeatures, heatTreatment, reach);
+    if (wireEdmSplit.tooDeep > 0 && reach) {
+      warnings.push(`${wireEdmSplit.tooDeep} slot(s) through the wall are cut by wire EDM: each is deeper than its width allows a cutter to reach easily (reach / width over the reference's easyL2DRatio ${reach.easyL2DRatio}, with ${reach.toolHolderClearanceMm} mm holder clearance).`);
+    }
     // Chemical milling (drawing callout): pockets are etched, not milled —
     // priced on the Secondary Processes page (chemical-milling-engine.ts).
     const polygonSplit = splitPolygonPockets(wireEdmSplit.filteredFeatures, fg?.machining_features?.polygon_candidates, polygonCallout((item as any).drawingIntelligence));
@@ -3503,7 +3512,7 @@ export class BomItemCostingService {
         const machiningClasses = [mill, mhrRates.jigBore, mhrRates.gunDrill, mhrRates.deepBoreMachine, mhrRates.surfaceGrinder,
           mhrRates.internalGrinder, mhrRates.cylindricalGrinder, mhrRates.jigGrind, deburrMachine, mhrRates.manualBenchCell].map((r) => r?.machineClass).filter((c): c is string => !!c);
         const [pricing, machiningIdentities] = await Promise.all([
-          this.featureMachiningPricing(id, accessToken, grade, mhrRates),
+          this.featureMachiningPricing(id, accessToken, grade, mhrRates, fg),
           this.rates.resolveProcessIdentities(accessToken, machiningClasses, 'milled'),
         ]);
         return { need, warnings, secondaryMachining: priceSecondaryMachining({
@@ -3589,6 +3598,12 @@ export class BomItemCostingService {
       // memory/Forging price every forging route (forging-route.ts); then the machining after forging, as after a casting. A forged part is the
       // one family in this block with no casting process.
       if (!castingProcess) {
+        // The faces and walls machined after forging (the machining need of this process): the blank carries stock over them.
+        const forgingNeed = await this.featureToleranceService.getMachiningNeed(id, accessToken, 'Forging', forceFamily);
+        const areaOf = new Map(forgingNeed.instances.map((i) => [i.label, i.areaMm2 ?? 0]));
+        const machinedAreaMm2 = forgingNeed.assessed && machiningChoice !== false
+          ? (forgingNeed.result?.features ?? []).filter((f) => f.verdict === 'needs_machining' && f.featureType !== 'SimpleHole').reduce((t, f) => t + (areaOf.get(f.label) ?? 0), 0)
+          : 0;
         const forging = this.forgingCostService
           ? await this.forgingCostService.price({
             client, accessToken, location, grade,
@@ -3600,6 +3615,7 @@ export class BomItemCostingService {
               planLengthMm: (summary.forgingPlanLengthMm as number | null) ?? null,
               planWidthMm: (summary.forgingPlanWidthMm as number | null) ?? null,
               holes: Array.isArray(summary.forgingHoles) ? (summary.forgingHoles as ForgingHole[]) : [],
+              machinedAreaMm2,
             },
             ...(forceDieCastingProcess ? { forceRoute: forceDieCastingProcess } : {}),
             overrides: item.scenarioOverrides, batchSize, annualVolume: annualVolume ?? null, productionLifeYears: productionLifeYears ?? null,
@@ -8529,6 +8545,8 @@ export class BomItemCostingService {
    *              diameter, length and faces: the turning engine turns each
    *              from the bar (turned-diameters.ts). The diameter and length
    *              above size the bar and the lathe.
+   *   throughBore — the hole through the whole part on that axis, when it
+   *              has one: the end faced second is faced as far as it.
    * Without a recognised turned diameter both fall back to the CAD bounding
    * box (largest cross-section / longest side), the source says so, and
    * there are no rings.
@@ -8536,10 +8554,14 @@ export class BomItemCostingService {
   private resolveTurnedGeometry(
     fg: any,
     bbox: { length: number; width: number; height: number },
-  ): { diameterMm: number; lengthMm: number; diameterSource: string; lengthSource: string; rings: TurnedRing[] } | null {
+  ): { diameterMm: number; lengthMm: number; diameterSource: string; lengthSource: string; rings: TurnedRing[]; throughBoreMm: number | null } | null {
     const dims = [bbox.length, bbox.width, bbox.height].filter((d) => d > 0);
     if (dims.length < 3) return null;
     const rings = turnedRings(fg?.machining_features?.features);
+    // The hole through the whole part on its turning axis (the CAD stock model's bore, read about the axis the turned diameters share).
+    const stock = (fg as { machining_features?: { stock?: { bore?: { diameter_mm?: unknown } | null; axis_source?: unknown } | null } | null } | null)?.machining_features?.stock;
+    const bore = Number(stock?.bore?.diameter_mm);
+    const throughBoreMm = stock?.axis_source === 'turned' && bore > 0 ? bore : null;
     if (rings.length === 0) {
       return {
         diameterMm: Math.max(bbox.width, bbox.height),
@@ -8547,6 +8569,7 @@ export class BomItemCostingService {
         diameterSource: 'CAD: bounding-box cross-section (no turned-diameter feature recognised)',
         lengthSource: 'CAD: bounding-box length (no turned-diameter feature recognised)',
         rings,
+        throughBoreMm,
       };
     }
     const diameter = Math.max(...rings.map((ring) => ring.diameterMm));
@@ -8557,6 +8580,7 @@ export class BomItemCostingService {
       diameterSource: 'CAD: largest turned outer diameter (Ring feature)',
       lengthSource: 'CAD: bounding-box extent along the turning axis',
       rings,
+      throughBoreMm,
     };
   }
 
@@ -8695,8 +8719,12 @@ export class BomItemCostingService {
    */
   private async featureMachiningPricing(
     id: string, accessToken: string, grade: Parameters<typeof detectMaterialClass>[0], mhrRates: Awaited<ReturnType<RateResolutionService['resolveMHRRates']>>,
+    /** The part's feature graph: its material machinability scales the cutter's speed, as every milling calculator takes it. */
+    fg?: any,
   ) {
     const matClass = detectMaterialClass(grade);
+    const finishing = await this.machiningLookup.getMillingFinishing(matClass);
+    const machinabilityRating = (fg?.machining_features?.material_machinability ?? null) as number | null;
     const [finishBoringTable, gunDrillTable, deepBoreMaterials, surfaceGrindingParams, internalGrindingParams, grindingParams, capabilityRuleSet, calculators, deburrParams, workbook] = await Promise.all([
       this.machiningLookup.getFinishBoringTable(),
       this.machiningLookup.getGunDrillingTable(),
@@ -8713,11 +8741,14 @@ export class BomItemCostingService {
       calculators,
       lookupContext: {
         matClass, workbook, finishBoringTable, gunDrillTable, deepBoreMaterials, surfaceGrindingParams, internalGrindingParams, grindingParams,
-        capabilityRules: capabilityRuleSet.rules, deburrParams,
+        capabilityRules: capabilityRuleSet.rules, deburrParams, finishing, machinabilityFactor: machinabilityRating != null ? machinabilityRating / 75 : 1.0,
       },
       machineFor: (mill: MHRRateInput) => (calculator: string): MHRRateInput | undefined => ({
         Drilling: mill,
         Reaming: mill,
+        // The faces and walls the primary process leaves are milled on the part's own mill.
+        'Fine Finish Milling': mill,
+        Contouring: mill,
         'Jig Boring': mhrRates.jigBore,
         'Gun Drilling': mhrRates.gunDrill,
         'Deep Bore Machine': mhrRates.deepBoreMachine,
@@ -9000,12 +9031,16 @@ export class BomItemCostingService {
         sheetThicknessMm: resolveEffectiveSheetThicknessMm(item.scenarioOverrides, fg?.summary?.sheetThicknessMm, item.sheetThicknessMm ?? 0),
       });
       const t = (isTurnedFamily(family) ? this.resolveTurnedThreading(item, fg).threads : this.resolveThreads(drawingThreads, fg))[0];
-      const d = t ? Number(/^M\s*(\d+(?:\.\d+)?)/i.exec(t.size)?.[1]) : NaN;
+      // The size's own diameter and, for a unified inch size, its own pitch (thread-size.ts), as the cost summary reads them.
+      const size = t ? t.size.trim() : '';
+      const unified = unifiedThreadSize(size);
+      const d = unified?.diameterMm ?? (/^M/i.test(size) ? nominalThreadDiameterMm(size) : null) ?? NaN;
       const note = `${drawingThreads.length > 0 ? 'Drawing' : 'CAD'}: first thread group${t ? ` (${t.size})` : ''}`;
       // The tapped holes, when the threads came from the CAD (a drawing's threads name no holes).
       const tappedRef = t ? featuresRef(`${t.size} tapped holes`, t.occurrences) : undefined;
       set('Thread Diameter', d, `${note} — nominal diameter`, tappedRef);
-      set('Thread Pitch', t?.pitchMm ?? (Number.isFinite(d) ? isoCoarsePitchMm(d) : null), t?.pitchMm != null ? `${note} — pitch` : `${note} — ISO 261 coarse pitch`);
+      set('Thread Pitch', t?.pitchMm ?? unified?.pitchMm ?? (Number.isFinite(d) ? isoCoarsePitchMm(d) : null),
+        t?.pitchMm != null ? `${note} — pitch` : unified ? `${note} — ${unified.threadsPerInch} threads per inch (25.4 / ${unified.threadsPerInch} mm)` : `${note} — ISO 261 coarse pitch`);
       set('Thread Depth', t?.depthMm, `${note} — depth`, tappedRef);
       set('Threads', t?.count, `${note} — threads of this size`, tappedRef);
     }
@@ -9452,14 +9487,15 @@ export class BomItemCostingService {
     wear: { accessToken: string; grade: string | null | undefined; family: string; location: string }, inrToUsd: number | null, usdToLocal: number | null,
   ): Promise<MachiningToolingInput | null> {
     const matClass = detectMaterialClass(wear.grade ?? null);
-    const [reference, calculators, record, classCutCode] = await Promise.all([
+    const [reference, calculators, record, classCutCode, endMill] = await Promise.all([
       this.machiningLookup.getToolWearReference(),
       this.calculatorCatalogService.loadMachiningToolWearCalculators(wear.accessToken),
       wear.grade ? this.materialResolutionService.resolveCutCode(wear.accessToken, wear.grade, wear.family) : null,
       this.machiningLookup.getMaterialCutCode(matClass),
+      this.machiningLookup.getMillingFinishing(matClass),
     ]);
     if (Object.keys(calculators).length === 0) return null;
-    return { reference, calculators, material: machiningMaterialKey(matClass, record, classCutCode), location: wear.location, inrToUsd, usdToLocal };
+    return { reference, calculators, material: machiningMaterialKey(matClass, record, classCutCode), location: wear.location, inrToUsd, usdToLocal, standardEndMillMm: endMill?.toolDiameterMm ?? null };
   }
 
   /**

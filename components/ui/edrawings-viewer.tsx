@@ -44,6 +44,8 @@ import { BodyEdges, SetupAxisArrows } from '@/components/viewer/body-overlays';
 import { DimensionOverlay, DimensionOverlayCtx } from '@/components/viewer/dimension-overlay';
 import { PmiPanel } from '@/components/viewer/pmi-panel';
 import type { PmiReviewProps } from '@/components/viewer/pmi-review-list';
+import { ToolpathLines } from '@/components/viewer/toolpath-lines';
+import type { ToolpathOverlay } from '@/lib/cam/nc-programs';
 import { buildDimensionAnnotations, visibleAnnotations, type AnnotationMode, type AnnotationSource } from '@/lib/features/dimension-annotations';
 import { highlightLabel, uniqueOccurrenceTriangles, withFaceCentroids } from '@/lib/features/highlight-display';
 import { faceIdForTriangle } from '@/lib/features/machining-feature-tree';
@@ -169,6 +171,8 @@ interface EDrawingsViewerProps {
   highlightColor?: string;
   /** Real setup-axis directions to draw as arrows (both ends, pointing at the part). */
   setupAxes?: Array<[number, number, number]>;
+  /** An NC program's toolpath to draw over the model and the machine time shown (the part page's NC Programs section). */
+  toolpath?: ToolpathOverlay | null;
   /** BOM item id — required for the Nest toolbar toggle to fetch a true nest; omit to hide that button entirely. */
   bomItemId?: string;
   /** Order quantity for the Nest view's sheets-required figure — defaults to 1 if omitted. */
@@ -1035,6 +1039,8 @@ function FaceHighlight({ triangleIndices, geometry, color, opacity = 0.45 }: {
 
 /** Real setup-axis directions to draw as arrows (empty unless the engine proved some). */
 const SetupAxesCtx = React.createContext<Array<[number, number, number]>>([]);
+/** An NC program's toolpath drawn over the model (the part page's NC Programs section), or nothing. */
+const ToolpathCtx = React.createContext<ToolpathOverlay | null>(null);
 
 /** Selected-occurrence highlight: solid orange fill + BackSide glow ring from normal-expanded geometry. */
 function SelectedFaceHighlight({
@@ -1615,6 +1621,10 @@ function STLModel({
   onLoadStatus?: ((status: ModelLoadStatus) => void) | undefined;
 }) {
   const setupAxes = React.useContext(SetupAxesCtx);
+  const toolpathOverlay = React.useContext(ToolpathCtx);
+  // Where the model's box centre was in the file's own coordinates before it was centred: an NC program written in those coordinates
+  // is moved by the same amount to sit on the part.
+  const [modelCentre, setModelCentre] = useState<[number, number, number]>([0, 0, 0]);
   const [geometry, setGeometry] = useState<THREE.BufferGeometry | null>(null);
   const [explodedParts, setExplodedParts] = useState<ExplodedPart[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -2302,6 +2312,9 @@ function STLModel({
     // vertices as they are at that moment; centring later (the measurements effect used to
     // be the first to do it) moved the mesh and left those overlays at the file's original
     // coordinates, off the model by the part's distance from the origin.
+    loadedGeometry.computeBoundingBox();
+    const fileCentre = loadedGeometry.boundingBox?.getCenter(new THREE.Vector3());
+    if (fileCentre) setModelCentre([fileCentre.x, fileCentre.y, fileCentre.z]);
     centreGeometry(loadedGeometry);
 
     setIsLoading(false);
@@ -2891,6 +2904,7 @@ function STLModel({
       )}
       {!heatmapActive && !isWireframe && geometry && <BodyEdges geometry={geometry} />}
       {geometry && setupAxes.length > 0 && <SetupAxisArrows geometry={geometry} axes={setupAxes} />}
+      {toolpathOverlay && <ToolpathLines overlay={toolpathOverlay} modelCentre={modelCentre} />}
 
       {/* Selected occurrence — risk-colored fill + glow ring */}
       {occurrenceFaceIndices && occurrenceFaceIndices.length > 0 && geometry && (
@@ -3126,6 +3140,7 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
   onModelSettled,
   highlightColor,
   setupAxes,
+  toolpath,
   bomItemId, nestQuantity = 1, nestSheetWidthMm, nestSheetLengthMm, nestKerfMm, nestKerfSource, nestEdgeMarginMm, nestSheetSource, nestCandidateSheets, nestMaterialLabel, nestGradeLabel, processConflict,
   flatPatternPartName, flatPatternOutlinePointsMm, flatPatternHolesMm, flatPatternOutlineSource,
   flatPatternBoundingLengthMm, flatPatternBoundingWidthMm, flatPatternCutLengthMm, flatPatternBendCount,
@@ -3868,11 +3883,11 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     xAxis.set(1, 0, 0).applyMatrix4(matrix).normalize();
     yAxis.set(0, 1, 0).applyMatrix4(matrix).normalize();
     zAxis.set(0, 0, 1).applyMatrix4(matrix).normalize();
-    setAxesRotation({
-      x: Math.atan2(xAxis.y, xAxis.x),
-      y: Math.atan2(yAxis.y, yAxis.x),
-      z: Math.atan2(zAxis.y, zAxis.x),
-    });
+    const next = { x: Math.atan2(xAxis.y, xAxis.x), y: Math.atan2(yAxis.y, yAxis.x), z: Math.atan2(zAxis.y, zAxis.x) };
+    // Called every frame by the gizmo: the state is set only when the view has turned, so a still camera renders nothing.
+    setAxesRotation((prev) => (
+      Math.abs(prev.x - next.x) < 1e-4 && Math.abs(prev.y - next.y) < 1e-4 && Math.abs(prev.z - next.z) < 1e-4 ? prev : next
+    ));
   }, []);
 
   const handleFit = (distance: number, center: THREE.Vector3) => {
@@ -4188,6 +4203,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
             </Dialog>
           )}
           <SetupAxesCtx.Provider value={setupAxesValue}>
+          <ToolpathCtx.Provider value={toolpath ?? null}>
           <DimensionOverlayCtx.Provider value={dimensionOverlay}>
           <FeatureOverlayCtx.Provider value={{ featureType: highlightOccurrences?.feature_type ?? '', sheetThickness: sheetThickness ?? 2 }}>
           <Canvas
@@ -4305,6 +4321,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
           </Canvas>
           </FeatureOverlayCtx.Provider>
           </DimensionOverlayCtx.Provider>
+          </ToolpathCtx.Provider>
           </SetupAxesCtx.Provider>
 
           <ModelLoadStatusOverlay status={modelLoadStatus} />

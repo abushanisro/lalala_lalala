@@ -4,6 +4,7 @@ import { isModuleEnabled, type OptionalModule } from '@/lib/features/modules'
 
 export const RIGHT_TABS = [
   { key: 'cost',          label: 'Cost'         },
+  { key: 'cam',           label: 'CAM'          },
   { key: 'part_summary',  label: 'Summary'      },
   { key: 'design_guidance', label: 'Validation' },
   { key: 'sustainability', label: 'Sustain'     },

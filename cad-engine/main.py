@@ -940,6 +940,173 @@ def analyze_near_net(
         cleanup_files(*paths)
 
 
+class NcMachine(BaseModel):
+    """A machine's dynamics for timing an NC program (cam/motion.py MachineLimits). Speeds mm/min, acceleration mm/s^2, jerk mm/s^3."""
+    rapid_mm_min: float
+    max_feed_mm_min: float
+    accel_mm_s2: float
+    jerk_mm_s3: Optional[float] = None
+    junction_deviation_mm: float
+    tool_change_s: float
+    block_rate_per_s: Optional[float] = None
+    spindle_start_s: float = 0.0
+
+
+# The largest NC program read in one request: a long 3D finishing program runs to tens of megabytes of text.
+NC_PROGRAM_MAX_BYTES = 50 * 1024 * 1024
+
+
+@app.post("/cam/nc-time")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_nc_time(
+    request: Request,
+    program: UploadFile = File(...),
+    machine: str = Form(...),
+    kind: str = Form("mill"),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    An NC program's machining time on one machine (cam/nc_time.py): in total, by operation and by tool, with the CAM system's own
+    estimate (length over programmed feed) beside it, what was assumed and what could not be read. `machine` is the machine's dynamics
+    as JSON (NcMachine); `kind` is mill or lathe. A program with a part the model does not read is timed as far as it goes and says so
+    (`complete` false), never guessed.
+    """
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.nc_time import nc_program_time  # type: ignore
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    try:
+        limits = MachineLimits(**NcMachine.model_validate_json(machine).model_dump())
+    except Exception:
+        raise HTTPException(status_code=422, detail="machine: the machine's dynamics as JSON (rapid_mm_min, max_feed_mm_min, accel_mm_s2, junction_deviation_mm, tool_change_s)")
+    if min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0 or limits.junction_deviation_mm < 0 or limits.tool_change_s < 0:
+        raise HTTPException(status_code=422, detail="machine: speeds and acceleration must be positive")
+    content = await program.read(NC_PROGRAM_MAX_BYTES + 1)
+    if len(content) > NC_PROGRAM_MAX_BYTES:
+        raise HTTPException(status_code=413, detail=f"the NC program is larger than {NC_PROGRAM_MAX_BYTES // (1024 * 1024)} MB")
+    if b"\x00" in content[:65536]:
+        raise HTTPException(status_code=422, detail="the file is not a text NC program")
+    text = content.decode("utf-8", errors="replace")
+    try:
+        return await run_in_threadpool(nc_program_time, text, limits, kind, peck_clearance_mm, tapping_reverse_s)
+    except Exception:
+        raise _internal_error("Timing the NC program")
+
+
+@app.post("/cam/nc-toolpath")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_nc_toolpath(
+    request: Request,
+    program: UploadFile = File(...),
+    machine: str = Form(...),
+    kind: str = Form("mill"),
+    max_points: int = Form(200_000),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    An NC program's toolpath for the 3D viewer (cam/toolpath.py): runs of rapid or cutting motion by operation, each point with the
+    machine time the tool reaches it (the same motion model as /cam/nc-time), arcs as chords within 0.05 mm, thinned to `max_points`.
+    In the program's own coordinates: a lathe's are a radius and Z.
+    """
+    from cam.gcode import parse  # type: ignore
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.toolpath import toolpath  # type: ignore
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if not 1000 <= max_points <= 1_000_000:
+        raise HTTPException(status_code=422, detail="max_points must be 1000 to 1000000")
+    try:
+        limits = MachineLimits(**NcMachine.model_validate_json(machine).model_dump())
+    except Exception:
+        raise HTTPException(status_code=422, detail="machine: the machine's dynamics as JSON (rapid_mm_min, max_feed_mm_min, accel_mm_s2, junction_deviation_mm, tool_change_s)")
+    if min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0:
+        raise HTTPException(status_code=422, detail="machine: speeds and acceleration must be positive")
+    content = await program.read(NC_PROGRAM_MAX_BYTES + 1)
+    if len(content) > NC_PROGRAM_MAX_BYTES:
+        raise HTTPException(status_code=413, detail=f"the NC program is larger than {NC_PROGRAM_MAX_BYTES // (1024 * 1024)} MB")
+    if b"\x00" in content[:65536]:
+        raise HTTPException(status_code=422, detail="the file is not a text NC program")
+    text = content.decode("utf-8", errors="replace")
+
+    def run() -> Dict[str, Any]:
+        from cam.generate import read_frame  # type: ignore
+        # A program generated from the model carries its setup frame: its toolpath is then given in the model's coordinates.
+        frame = read_frame(text)
+        return toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), limits, kind, max_points, frame)
+
+    try:
+        return await run_in_threadpool(run)
+    except Exception:
+        raise _internal_error("Reading the NC program's toolpath")
+
+
+@app.post("/cam/generate")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def cam_generate(
+    request: Request,
+    file: UploadFile = File(...),
+    material: str = Form("steel"),
+    max_rpm: float = Form(12000.0),
+    max_feed_mm_min: float = Form(10000.0),
+    kind: str = Form("mill"),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    `kind` lathe: the part's lathe programs instead (cam/turning.py), two ops about its turning axis.
+
+    A part's NC programs generated from its 3D model (cam/generate.py): 3-axis milling in setups (top, flipped bottom, a side for each
+    direction with holes), as Fanuc-style G-code carrying its setup frame, so /cam/nc-time and /cam/nc-toolpath time and draw it like an
+    uploaded program. `material` is a cutting-data group (aluminium, steel, stainless, titanium, cast_iron); the machine's spindle and
+    feed limits clamp the cutting data. Says what it assumed and what it does not generate.
+    """
+    from cam.generate import CUTTING, generate  # type: ignore
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if material not in CUTTING:
+        raise HTTPException(status_code=422, detail=f"material must be one of {', '.join(sorted(CUTTING))}")
+    if not (100.0 <= max_rpm <= 100_000.0) or not (100.0 <= max_feed_mm_min <= 200_000.0):
+        raise HTTPException(status_code=422, detail="max_rpm must be 100 to 100000 and max_feed_mm_min 100 to 200000")
+    file_validator: FileValidator = request.app.state.file_validator
+    file_ext, content = read_checked_upload(file, file_validator)
+    paths: List[str] = []
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
+            paths.append(temp_step.name)
+            temp_step.write(content)
+        try:
+            file_validator.validate_file(paths[0], file.filename)
+        except FileValidationError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if file_ext == '.sldprt':
+            try:
+                paths.append(sldprt_converter.convert(paths[0], config.temp_dir))
+            except RuntimeError as e:
+                raise HTTPException(status_code=422, detail=str(e))
+        try:
+            shape = StepReader().read(paths[-1])
+        except Exception:
+            raise _internal_error("Reading the STEP file", status_code=422)
+        try:
+            if kind == "lathe":
+                from cam.turning import generate_turning  # type: ignore
+                return generate_turning(shape, material, max_rpm, max_feed_mm_min)
+            return generate(shape, material, max_rpm, max_feed_mm_min)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        except Exception:
+            raise _internal_error("Generating the NC programs")
+    finally:
+        cleanup_files(*paths)
+
+
 @app.post("/analyze/assembly")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 def analyze_assembly(

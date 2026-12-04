@@ -227,3 +227,21 @@ export function metalLine(c: BlankCostComparison | null | undefined): string | n
   if (Math.abs(less) < 0.0005) return null;
   return `The blank needs ${trim((Math.abs(less) / stock) * 100, 1)}% ${less > 0 ? 'less' : 'more'} metal than the stock: ${kilos(blank)} against ${kilos(stock)} a part.`;
 }
+
+
+/**
+ * The API camelCases every key of every response (the backend's global TransformInterceptor), but the CAD engine's comparison is declared, stored and read
+ * here by its own snake_case names (`source_volume_mm3`, `face_id`, `allowance_mm`). The comparison's keys are put back to those names where it arrives,
+ * so no reader sees `undefined` for a name that was renamed on the way. A key already in snake_case is left as it is.
+ */
+export function engineKeys<T>(value: T): T {
+  if (Array.isArray(value)) return (value as unknown[]).map((item) => engineKeys(item)) as unknown as T;
+  if (value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+      .map(([key, item]) => [key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`), engineKeys(item)])) as T;
+  }
+  return value;
+}
+
+/** A part's blank as the API sends it, with its comparison in the engine's own key names. */
+export const blankModelView = (view: BlankModelView): BlankModelView => (view.comparison ? { ...view, comparison: engineKeys(view.comparison) } : view);

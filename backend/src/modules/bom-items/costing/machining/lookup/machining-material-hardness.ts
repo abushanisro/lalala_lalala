@@ -24,16 +24,31 @@ import type { MaterialClass } from '../process/cost-machining-engine';
 // (7.1 and 7.2, 49 rows of which 41 are 230 to 250) and 250 (7.3), magnesium
 // 70 (60 to 75). Their cut-code families are 8, 9, 7 and, for magnesium, the
 // 30 it shares with aluminium.
-export interface MachiningMaterial { hb: number; cutCodeFamilies: readonly number[] }
+//
+// Titanium's rows are keyed another way: every one of its cut codes (23.1, 23.21, 23.22) states its hardness_system as "Tensile Strength" (400,
+// 950 and 1050 MPa), never Brinell, so no Brinell figure could find them. A material that has a tensile strength carries it (tensileMpa), and it
+// is used only on rows that state that system. Titanium's is 950 MPa: Ti-6Al-4V (grade 5), the alloy a titanium part is made of, annealed.
+// ASTM B265 grade 5 minimum 138,000 psi (950 MPa) per Alcobra's minimum-property table; typical 900-1,070 N/mm2 annealed per voestalpine's
+// grade 5 data sheet (https://www.voestalpine.com/specialtymetals/eu/app/uploads/sites/251/2026/03/Titanium-Grade-5-Ti6Al4V.pdf);
+// https://alcobrametals.com/guides/titanium. It lands on the table's own 23.21 row (950 MPa). Commercially pure titanium (grade 2, 345-450
+// MPa) belongs to 23.1: it is costed on the grade 5 row until a part's own material cut code is passed down.
+export interface MachiningMaterial {
+  hb: number; cutCodeFamilies: readonly number[]; tensileMpa?: number;
+  /**
+   * The material has no Brinell hardness of its own, but a table states its cut-code family's rows at one: the rows are then matched at the hardness
+   * those rows carry (tblDeburring and tblChamfering state every Thermoplastic and Thermoset row, 51.x and 52.x, at 30), never at one of another family.
+   */
+  hardnessFromFamilyRows?: boolean;
+}
 
 export const MACHINING_MATERIAL: Record<MaterialClass, MachiningMaterial> = {
   aluminum: { hb: 60, cutCodeFamilies: [30] },
   mild_steel: { hb: 125, cutCodeFamilies: [1, 2] },
   stainless: { hb: 275, cutCodeFamilies: [5] },
   copper_alloy: { hb: 100, cutCodeFamilies: [33] },
-  titanium: { hb: Number.NaN, cutCodeFamilies: [23] },
+  titanium: { hb: Number.NaN, cutCodeFamilies: [23], tensileMpa: 950 },
   tool_steel: { hb: Number.NaN, cutCodeFamilies: [3] },
-  plastic: { hb: Number.NaN, cutCodeFamilies: [51, 52] },
+  plastic: { hb: Number.NaN, cutCodeFamilies: [51, 52], hardnessFromFamilyRows: true },
   gray_iron_ferritic: { hb: 180, cutCodeFamilies: [8] },
   gray_iron_pearlitic: { hb: 220, cutCodeFamilies: [8] },
   ductile_iron_ferritic: { hb: 160, cutCodeFamilies: [9] },
@@ -47,6 +62,21 @@ export const MACHINING_MATERIAL: Record<MaterialClass, MachiningMaterial> = {
 type MaterialTarget = MachiningMaterial | number;
 
 const targetHb = (t: MaterialTarget): number => (typeof t === 'number' ? t : t.hb);
+
+/**
+ * What the rows are matched on: the material's tensile strength when it has one and its rows state that system, else its Brinell hardness.
+ * Rows that state no system are Brinell (every table before the staged ones that name the system).
+ */
+function targetFor(rows: unknown[], t: MaterialTarget): number {
+  if (typeof t !== 'number' && t.hardnessFromFamilyRows && !Number.isFinite(t.hb) && rows.some((r) => rowCutCode(r) != null)) {
+    // Only on a table that names cut codes, where `rows` are already the material's own family: the median of the hardness they state.
+    const own = tableHardnesses(rows).sort((a, b) => a - b);
+    return own.length > 0 ? own[Math.floor(own.length / 2)]! : Number.NaN;
+  }
+  if (typeof t === 'number' || t.tensileMpa == null) return targetHb(t);
+  const stated = rows.map((r) => (r as { hardness_system?: unknown }).hardness_system).filter((v) => v != null);
+  return stated.length > 0 && stated.every((v) => v === 'Tensile Strength') ? t.tensileMpa : targetHb(t);
+}
 
 function rowCutCode(row: any): number | null {
   const c = Number(row.MaterialCutCodeName ?? row.material_cut_code ?? row['Material Cut Code Name'] ?? row.material_cut_code_name);
@@ -79,8 +109,9 @@ function tableHardnesses(rows: unknown[]): number[] {
 
 export function nearestByHardness<T>(allRows: T[], target: MaterialTarget): T | null {
   const rows = familyRows(allRows, target);
-  if (!withinRange(tableHardnesses(rows), targetHb(target))) return null;
-  return nearestHardnessRow(rows, targetHb(target));
+  const hb = targetFor(rows, target);
+  if (!withinRange(tableHardnesses(rows), hb)) return null;
+  return nearestHardnessRow(rows, hb);
 }
 
 // Nearest row by hardness with no range check — only called once the caller
@@ -122,10 +153,11 @@ export function nearestByDiameterThenHardness<T>(rows: T[], diameterMm: number, 
   const diameters = [...new Set(withDiam.map((r) => rowDiameter(r)!))].sort((a, b) => a - b);
   // Both axes bounded against the whole table's own range.
   if (!withinRange(diameters, diameterMm)) return null;
-  if (!withinRange(tableHardnesses(withDiam), targetHb(target))) return null;
+  const hb = targetFor(withDiam, target);
+  if (!withinRange(tableHardnesses(withDiam), hb)) return null;
   const nearestDiam = diameters.reduce((best, d) => (Math.abs(d - diameterMm) < Math.abs(best - diameterMm) ? d : best), diameters[0]);
   const atDiam = withDiam.filter((r) => rowDiameter(r) === nearestDiam);
-  return nearestHardnessRow(atDiam, targetHb(target));
+  return nearestHardnessRow(atDiam, hb);
 }
 
 // Some real tables (deep_bore_drill_lookup.json/deep_bore_trepan_lookup.json,

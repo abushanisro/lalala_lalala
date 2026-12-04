@@ -53,10 +53,21 @@ export interface BlankModelView {
 /** An empty setting is no setting. */
 const setting = (value: string | undefined, fallback: string): string => (value === undefined || value === '' ? fallback : value);
 
+/**
+ * A comparison is usable only when it says what it measured: both volumes read, as positive numbers. One that claims to be aligned without them (a
+ * solid the engine could not measure) is said not to be, with why, so the page never shows a blank it cannot size and nothing is costed from it.
+ */
+export function trustedComparison(comparison: BlankComparison | null): BlankComparison | null {
+  if (!comparison || !comparison.aligned) return comparison;
+  const read = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  if (read(comparison.source_volume_mm3) && read(comparison.target_volume_mm3)) return comparison;
+  return { ...comparison, aligned: false, misalignment: "The volume of the blank or of the part could not be read: each must be one closed solid." };
+}
+
 const NONE: BlankModelView = { fileName: null, comparedAt: null, comparison: null, faces: null };
 
 function view(row: { blank_model_name: string | null; blank_compared_at: string | null; blank_comparison: BlankComparison | null }): BlankModelView {
-  const comparison = row.blank_comparison;
+  const comparison = trustedComparison(row.blank_comparison);
   const count = (state: BlankFace['state']) => comparison?.faces?.filter((f) => f.state === state).length ?? 0;
   return {
     fileName: row.blank_model_name,
@@ -173,7 +184,7 @@ export class BlankModelService {
         timeout: ENGINE_TIMEOUT_MS,
         maxContentLength: 150 * 1024 * 1024,
       });
-      return response.data;
+      return trustedComparison(response.data) as BlankComparison;
     } catch (e: unknown) {
       const failure = e as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
       const status = failure.response?.status;

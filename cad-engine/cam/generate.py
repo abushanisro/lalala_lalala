@@ -1,0 +1,1011 @@
+"""
+A part's NC programs generated from its 3D model: no CAM system needed. 3-axis milling in setups, written as Fanuc-style G-code that the
+same reader, motion model and backplot as an uploaded program then time and draw (cam/gcode.py, cam/motion.py, cam/toolpath.py).
+
+How the paths are planned (the methods CAM systems use for prismatic parts)
+  setups       the part lies on its largest face: setup 1 cuts from the top (+Z of the part's thinnest direction), setup 2 from the
+               bottom after a flip, and one setup per side direction that has holes. Each program carries its frame as a comment,
+               `(MODEL FRAME ox oy oz xx xy xz yx yy yz zx zy zz)`: model point = origin + x * X + y * Y + z * Z, so its toolpath is
+               drawn on the model with no shift.
+  facing       the stock allowance on the top (and bottom) face, a face mill in zig-zag passes.
+  roughing     waterline (Z-level) roughing: the part's mesh is cut into levels; at each level the tool may not enter the part's
+               shadow from the tool side (every triangle reaching above the level, a conservative envelope that cannot gouge), and
+               clears the stock around it in contour-parallel passes: offsets of the shadow at the tool radius plus a stock-to-leave,
+               a stepover apart. A pocket is a hole in the shadow, so the same offsets clear it from the middle outwards. The
+               bottom setup clears only what the top could not reach.
+  finishing    walls: the shadow's contour at the tool radius, every finishing step down; floors: offsets over every flat face
+               facing the tool, at its exact height.
+  holes        cylindrical holes (concave cylinders, found on the B-rep) along a setup's axis and no wider than the roughing cutter:
+               spot drilled, then drilled (G81) or peck drilled (G83, deeper than 3 x D), from their open end.
+
+What it does not do, and says so (warnings): 3D surfacing beyond Z-level steps, 4th/5th axis, undercuts, side pockets, threads
+(tapping is not generated: a model carries no thread), turning. The share of the material to remove that no setup reaches is reported.
+
+Cutting data are general carbide starting values by material group, listed in `assumptions`; the machine's spindle and feed limits
+clamp them.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+VERSION = "cam-gen-1"
+
+# General carbide starting values (assumed): mill cutting speed m/min, feed per tooth mm, depth of cut as a share of the diameter
+# with a half-diameter stepover; drill cutting speed m/min and feed per revolution as a share of the diameter.
+CUTTING: Dict[str, Dict[str, float]] = {
+    "aluminium": {"vc": 350.0, "fz": 0.08, "ap": 1.0, "drill_vc": 120.0, "drill_f": 0.025, "face_vc": 500.0},
+    "steel": {"vc": 180.0, "fz": 0.06, "ap": 0.5, "drill_vc": 80.0, "drill_f": 0.018, "face_vc": 220.0},
+    "stainless": {"vc": 110.0, "fz": 0.05, "ap": 0.4, "drill_vc": 50.0, "drill_f": 0.014, "face_vc": 150.0},
+    "titanium": {"vc": 55.0, "fz": 0.05, "ap": 0.3, "drill_vc": 30.0, "drill_f": 0.012, "face_vc": 60.0},
+    "cast_iron": {"vc": 200.0, "fz": 0.08, "ap": 0.5, "drill_vc": 90.0, "drill_f": 0.02, "face_vc": 250.0},
+}
+END_MILLS = (25.0, 20.0, 16.0, 12.0, 10.0, 8.0, 6.0, 5.0, 4.0, 3.0)
+STOCK_TOP_MM = 1.5          # facing allowance on the top and the bottom face
+STOCK_SIDE_MM = 2.0         # on each side of the part's box
+LEAVE_XY_MM = 0.3           # roughing stock-to-leave on walls
+LEAVE_Z_MM = 0.2            # and on floors
+CLEARANCE_MM = 5.0          # safe plane above the stock
+MAX_LEVELS = 400
+MAX_MOVES = 1_500_000
+
+
+@dataclass
+class Frame:
+    origin: np.ndarray            # model coordinates of the program zero
+    axes: np.ndarray              # rows: the program's X, Y, Z in model coordinates
+
+    def to_local(self, p: np.ndarray) -> np.ndarray:
+        return (np.asarray(p, dtype=float) - self.origin) @ self.axes.T
+
+    def to_model(self, p: np.ndarray) -> np.ndarray:
+        return self.origin + np.asarray(p, dtype=float) @ self.axes
+
+    def comment(self) -> str:
+        vals = list(self.origin) + list(self.axes.reshape(-1))
+        return "(MODEL FRAME " + " ".join(f"{v:.6f}" for v in vals) + ")"
+
+
+def read_frame(text: str) -> Optional[Frame]:
+    """The setup frame a generated program carries, or None for any other program."""
+    import re
+    m = re.search(r"\(MODEL FRAME ((?:\s*[-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?){12})\s*\)", text[:4000])
+    if not m:
+        return None
+    vals = [float(v) for v in m.group(1).split()]
+    return Frame(np.array(vals[:3]), np.array(vals[3:]).reshape(3, 3))
+
+
+@dataclass
+class Tool:
+    number: int
+    kind: str           # face | end | spot | drill
+    diameter: float
+    teeth: int
+    label: str
+    rpm: float = 0.0
+    feed: float = 0.0
+    plunge: float = 0.0
+
+
+@dataclass
+class Op:
+    tool: Tool
+    label: str
+    # ("rapid"|"feed", x, y, z, feed) in the setup's top-frame coordinates, or ("drill", x, y, z_entry, z_bottom, peck)
+    moves: List[Tuple] = field(default_factory=list)
+
+
+@dataclass
+class Hole:
+    axis: np.ndarray        # unit, model; drilling runs along -axis from the entry (the tool comes from +axis)
+    entry: np.ndarray       # model point on the axis at the open end
+    depth: float
+    diameter: float
+    through: bool
+    breakthrough: float = 0.0   # how far past a through hole's far end the drill may go and stay out of the material
+
+
+# --------------------------------------------------------------------------------------------------------------------------- geometry
+
+def _mesh(shape: Any, deflection: float) -> Tuple[np.ndarray, np.ndarray]:
+    """The shape's triangles (n, 3, 3) and each face's index, in model coordinates."""
+    from OCC.Core.BRep import BRep_Tool  # type: ignore
+    from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh  # type: ignore
+    from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_REVERSED  # type: ignore
+    from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
+    from OCC.Core.TopLoc import TopLoc_Location  # type: ignore
+    from OCC.Core.TopoDS import topods  # type: ignore
+
+    BRepMesh_IncrementalMesh(shape, deflection, False, 0.3, True).Perform()
+    tris: List[np.ndarray] = []
+    exp = TopExp_Explorer(shape, TopAbs_FACE)
+    while exp.More():
+        face = topods.Face(exp.Current())
+        loc = TopLoc_Location()
+        tri = BRep_Tool.Triangulation(face, loc)
+        if tri is not None:
+            trsf = loc.Transformation()
+            nodes = np.array([[p.X(), p.Y(), p.Z()] for p in (tri.Node(i).Transformed(trsf) for i in range(1, tri.NbNodes() + 1))])
+            idx = np.array([tri.Triangle(i).Get() for i in range(1, tri.NbTriangles() + 1)], dtype=int) - 1
+            if len(idx):
+                if face.Orientation() == TopAbs_REVERSED:
+                    idx = idx[:, [0, 2, 1]]      # wound so each triangle's normal is the face's outward normal
+                tris.append(nodes[idx])
+        exp.Next()
+    if not tris:
+        raise ValueError("the model has no surface to machine")
+    return np.concatenate(tris), np.zeros(0)
+
+
+class _Outside:
+    """Whether a point is out of the material: one classifier for the shape, asked many times (building one costs far more than asking)."""
+
+    def __init__(self, shape: Any):
+        from OCC.Core.BRepClass3d import BRepClass3d_SolidClassifier  # type: ignore
+        self._classifier = BRepClass3d_SolidClassifier(shape)
+
+    def __call__(self, p: Sequence[float]) -> bool:
+        from OCC.Core.TopAbs import TopAbs_OUT  # type: ignore
+        from OCC.Core.gp import gp_Pnt  # type: ignore
+        self._classifier.Perform(gp_Pnt(float(p[0]), float(p[1]), float(p[2])), 1e-6)
+        return self._classifier.State() == TopAbs_OUT
+
+
+def _uv_bounds(face: Any) -> Tuple[float, float, float, float]:
+    try:
+        from OCC.Core.BRepTools import breptools  # type: ignore
+        return breptools.UVBounds(face)
+    except Exception:
+        from OCC.Core.BRepTools import breptools_UVBounds  # type: ignore
+        return breptools_UVBounds(face)
+
+
+def _clear_column(outside: "_Outside", start: np.ndarray, direction: np.ndarray, length: float, step: float) -> bool:
+    """Whether the line from `start` along `direction` for `length` mm stays out of the material (sampled every `step` mm)."""
+    n = max(1, min(80, int(math.ceil(length / step))))
+    return all(outside(start + direction * (length * k / n)) for k in range(n + 1))
+
+
+def find_holes(shape: Any, directions: Sequence[np.ndarray], outside: Optional[_Outside] = None,
+               box: Optional[Tuple[np.ndarray, np.ndarray]] = None) -> Tuple[List[Hole], int, int]:
+    """
+    Cylindrical holes whose axis runs along one of `directions` (unit, model): concave cylinders (the axis inside them is not material),
+    coaxial faces of one diameter joined. Returns the holes with the direction the tool comes from, and how many holes run along no
+    setup direction (not generated). A face spanning less than half a turn is a fillet or a rounded corner, not a hole: it is not
+    looked at, and each group of faces is classified once, so a part with thousands of fillets is read in moments.
+    """
+    outside = outside or _Outside(shape)
+    unreachable = 0
+    from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
+    from OCC.Core.GeomAbs import GeomAbs_Cylinder  # type: ignore
+    from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
+    from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
+    from OCC.Core.TopoDS import topods  # type: ignore
+
+    groups: Dict[Tuple, Dict[str, Any]] = {}
+    skew = 0
+    exp = TopExp_Explorer(shape, TopAbs_FACE)
+    while exp.More():
+        face = topods.Face(exp.Current())
+        exp.Next()
+        surf = BRepAdaptor_Surface(face, True)
+        if surf.GetType() != GeomAbs_Cylinder:
+            continue
+        cyl = surf.Cylinder()
+        loc = cyl.Location()
+        d = cyl.Axis().Direction()
+        axis = np.array([d.X(), d.Y(), d.Z()])
+        o = np.array([loc.X(), loc.Y(), loc.Z()])
+        u0, u1, v0, v1 = _uv_bounds(face)
+        if not (math.isfinite(v0) and math.isfinite(v1)) or v1 - v0 < 1e-3 or u1 - u0 < math.pi - 1e-3:
+            continue
+        ref = next((u for u in directions if abs(float(np.dot(u, axis))) > 0.9999), None)
+        if ref is None:
+            ref = axis      # kept to count it once as an angled hole, if it is one
+        if float(np.dot(ref, axis)) < 0:
+            axis, v0, v1 = -axis, -v1, -v0
+        foot = o - axis * float(np.dot(o, axis))       # the axis line's point nearest the model origin
+        key = (tuple(np.round(axis, 4)), tuple(np.round(foot, 2)), round(cyl.Radius(), 3))
+        g = groups.setdefault(key, {"axis": axis, "foot": foot, "r": cyl.Radius(), "spans": []})
+        base = float(np.dot(o, axis))
+        g["spans"].append((base + v0, base + v1))
+
+    # Coaxial faces of one diameter are one hole only where they meet: two holes on one axis line (a bore each side of a web) stay two.
+    pieces: List[Dict[str, Any]] = []
+    for g in groups.values():
+        spans = sorted(g["spans"])
+        lo, hi = spans[0]
+        for a, b in spans[1:]:
+            if a <= hi + 0.05:
+                hi = max(hi, b)
+            else:
+                pieces.append({**g, "lo": lo, "hi": hi})
+                lo, hi = a, b
+        pieces.append({**g, "lo": lo, "hi": hi})
+
+    holes: List[Hole] = []
+    for g in pieces:
+        axis, foot, lo, hi = g["axis"], g["foot"], g["lo"], g["hi"]
+        if not outside(foot + axis * (lo + hi) / 2.0):
+            continue        # the axis is in the material: a boss or a turned diameter, not a hole
+        if not any(abs(float(np.dot(u, axis))) > 0.9999 for u in directions):
+            skew += 1
+            continue
+        top, bottom = foot + axis * hi, foot + axis * lo
+        open_top = outside(top + axis * 0.5)
+        open_bottom = outside(bottom - axis * 0.5)
+        if not open_top and not open_bottom:
+            continue        # a closed cross bore: reached through another hole, not generated
+        through = open_top and open_bottom
+        diameter = 2.0 * g["r"]
+
+        # The drill comes in along the axis from outside the part: the line from the open end out of the part's box must be clear.
+        def reach(end: np.ndarray, out_dir: np.ndarray) -> bool:
+            if box is None:
+                return True
+            lo_b, hi_b = box
+            corners = np.array([[a, b, c] for a in (lo_b[0], hi_b[0]) for b in (lo_b[1], hi_b[1]) for c in (lo_b[2], hi_b[2])])
+            length = float((corners @ out_dir).max() - float(np.dot(end, out_dir))) + 2.0
+            return length <= 0.5 or _clear_column(outside, end + out_dir * 0.5, out_dir, length, max(2.0, diameter / 2.0))
+
+        # A through hole's drill may break through only as far as it stays out of the material (a hole opening into a cavity).
+        def past(far: np.ndarray, out_dir: np.ndarray) -> float:
+            for b in (1.0 + 0.3 * diameter, 1.0, 0.5):
+                if _clear_column(outside, far + out_dir * 0.25, out_dir, b - 0.25, 0.5):
+                    return b
+            return 0.0
+
+        if open_top and reach(top, axis):
+            holes.append(Hole(axis, top, hi - lo, diameter, through, past(bottom, -axis) if through else 0.0))
+        elif open_bottom and reach(bottom, -axis):
+            holes.append(Hole(-axis, bottom, hi - lo, diameter, through, past(top, axis) if through else 0.0))
+        else:
+            unreachable += 1
+    return holes, skew, unreachable
+
+
+def _shapely():
+    import shapely  # type: ignore
+    return shapely
+
+
+class Shadows:
+    """
+    The part's shadow seen from above (+z) or below (-z) of a setup frame at any level: the union of the projections of every triangle
+    reaching past the level towards the tool. Conservative (a whole triangle counts once any of it is past the level): the tool can
+    never enter the part, and the finishing passes take the last allowance at the exact floors.
+    """
+
+    def __init__(self, tris_local: np.ndarray, from_above: bool):
+        shapely = _shapely()
+        xy = tris_local[:, :, :2]
+        area2 = (xy[:, 1, 0] - xy[:, 0, 0]) * (xy[:, 2, 1] - xy[:, 0, 1]) - (xy[:, 2, 0] - xy[:, 0, 0]) * (xy[:, 1, 1] - xy[:, 0, 1])
+        keep = np.abs(area2) > 1e-8
+        self.reach = (tris_local[keep, :, 2].max(axis=1) if from_above else -tris_local[keep, :, 2].min(axis=1))
+        order = np.argsort(-self.reach)
+        self.reach = self.reach[order]
+        self.polys = shapely.polygons(xy[keep][order])
+        self.from_above = from_above
+        self._cache: Dict[float, Any] = {}
+
+    def at_levels(self, levels: Iterable[float]) -> Dict[float, Any]:
+        """The shadow at each level (frame z), computed in one sweep."""
+        shapely = _shapely()
+        key = (lambda z: z) if self.from_above else (lambda z: -z)
+        todo = sorted(set(levels), key=lambda z: -key(z))
+        current = shapely.Polygon()
+        taken = 0
+        for z in todo:
+            k = key(z)
+            upto = int(np.searchsorted(-self.reach, -k, side="left"))   # triangles reaching strictly past k
+            if upto > taken:
+                current = shapely.union_all([current, shapely.union_all(self.polys[taken:upto])])
+                taken = upto
+            self._cache[z] = current
+        return {z: self._cache[z] for z in levels}
+
+
+# --------------------------------------------------------------------------------------------------------------------------- planning
+
+def _lines(geom: Any) -> List[np.ndarray]:
+    """Every line of a (multi) line, polygon boundary or collection, as an (n, 2) array."""
+    out: List[np.ndarray] = []
+    if geom is None or geom.is_empty:
+        return out
+    t = geom.geom_type
+    if t in ("LineString", "LinearRing"):
+        c = np.asarray(geom.coords)[:, :2]
+        if len(c) >= 2:
+            out.append(c)
+    elif t in ("Polygon", "MultiPolygon"):
+        out.extend(_lines(geom.boundary))
+    elif hasattr(geom, "geoms"):
+        for g in geom.geoms:
+            out.extend(_lines(g))
+    return out
+
+
+def _rings(shadow: Any, first: float, step: float, clip: Any, cover: Any, max_rings: int = 400) -> List[Tuple[int, np.ndarray]]:
+    """
+    Contour-parallel passes around the shadow: its offsets at first, first + step, ... (tool-centre paths), each clipped to `clip`
+    (where the tool meets material), until an offset covers `cover`. Returned outermost first, so a pocket is cleared from the middle
+    and the outside inwards to the part.
+    """
+    rings: List[Tuple[int, np.ndarray]] = []
+    if clip.is_empty:
+        return rings
+    for k in range(max_rings):
+        off = shadow.buffer(first + k * step, quad_segs=8) if not shadow.is_empty else None
+        if off is None:
+            break
+        piece = off.boundary.intersection(clip)
+        for line in _lines(piece.simplify(0.005)):
+            rings.append((k, line))
+        if off.covers(cover):
+            break
+    rings.sort(key=lambda r: -r[0])
+    return rings
+
+
+def _order(paths: List[np.ndarray], start: np.ndarray) -> List[np.ndarray]:
+    """
+    Nearest-neighbour order; an open path may be cut from either end, a closed one starts at its point nearest the tool. Distances are
+    taken to a few points of each path at once (both ends of an open one, up to 32 of a closed one), so hundreds of paths order quickly.
+    """
+    if not paths:
+        return []
+    closed = [len(p) > 3 and bool(np.allclose(p[0], p[-1])) for p in paths]
+    cand_pts: List[np.ndarray] = []
+    cand_owner: List[int] = []
+    for i, p in enumerate(paths):
+        pts = p[:-1][:: max(1, (len(p) - 1) // 32)] if closed[i] else np.vstack([p[0], p[-1]])
+        cand_pts.append(pts)
+        cand_owner.extend([i] * len(pts))
+    pts_all = np.vstack(cand_pts)
+    owner = np.array(cand_owner)
+    alive = np.ones(len(paths), dtype=bool)
+    out: List[np.ndarray] = []
+    pos = np.asarray(start, dtype=float)
+    for _ in range(len(paths)):
+        d = np.linalg.norm(pts_all - pos, axis=1)
+        d[~alive[owner]] = np.inf
+        i = int(owner[int(np.argmin(d))])
+        alive[i] = False
+        p = paths[i]
+        if closed[i]:
+            j = int(np.argmin(np.linalg.norm(p[:-1] - pos, axis=1)))
+            if j:
+                p = np.vstack([p[j:-1], p[:j + 1]])
+        elif np.linalg.norm(p[-1] - pos) < np.linalg.norm(p[0] - pos):
+            p = p[::-1]
+        out.append(p)
+        pos = p[-1]
+    return out
+
+
+class Planner:
+    def __init__(self, cut: Dict[str, float], max_rpm: float, max_feed: float):
+        self.cut, self.max_rpm, self.max_feed = cut, max_rpm, max_feed
+        self.tools: Dict[str, Tool] = {}
+
+    def tool(self, kind: str, diameter: float) -> Tool:
+        key = f"{kind}{diameter:g}"
+        if key in self.tools:
+            return self.tools[key]
+        c = self.cut
+        teeth = {"face": max(4, int(round(diameter / 12))), "end": 3 if c is CUTTING["aluminium"] else 4, "spot": 2, "drill": 2}[kind]
+        vc = {"face": c["face_vc"], "end": c["vc"], "spot": c["drill_vc"] * 1.2, "drill": c["drill_vc"]}[kind]
+        rpm = min(self.max_rpm, vc * 1000.0 / (math.pi * diameter))
+        if kind in ("face", "end"):
+            fz = c["fz"] * (1.5 if kind == "face" else min(1.0, max(0.35, diameter / 16.0)))
+            feed = rpm * teeth * fz
+        else:
+            feed = rpm * min(0.4, c["drill_f"] * max(diameter, 3.0)) * (0.6 if kind == "spot" else 1.0)
+        feed = min(self.max_feed, feed)
+        label = {"face": f"FACE MILL D{diameter:g}", "end": f"END MILL D{diameter:g}", "spot": f"SPOT DRILL D{diameter:g}",
+                 "drill": f"DRILL D{diameter:g}"}[kind]
+        t = Tool(len(self.tools) + 1, kind, diameter, teeth, label, round(rpm), round(feed), round(feed * (0.3 if kind == "end" else 1.0)))
+        self.tools[key] = t
+        return t
+
+
+def _cut_paths(op: Op, paths: List[np.ndarray], z: float, safe: float, link_z: float, link_block: Any, feed: float, plunge: float,
+               pos: np.ndarray) -> np.ndarray:
+    """
+    Cut each path at z. Between paths the tool travels at `link_z` (1 mm over the level already cleared) when the straight link keeps
+    clear of `link_block` (where material still stands at that height), else over the safe plane; it feeds down into each path at the
+    plunge feed (the time a ramp in takes).
+    """
+    shapely = _shapely()
+    for p in _order(paths, pos):
+        if len(op.moves) > MAX_MOVES:
+            break
+        a = p[0]
+        started = bool(op.moves) and op.moves[-1][0] == "feed"
+        direct = False
+        if started:
+            link = shapely.LineString([pos, a]) if np.linalg.norm(a - pos) > 1e-6 else shapely.Point(pos)
+            direct = link_block is None or link_block.is_empty or not link.intersects(link_block)
+        if started and direct:
+            op.moves.append(("rapid", pos[0], pos[1], link_z))
+            op.moves.append(("rapid", a[0], a[1], link_z))
+        else:
+            if started:
+                op.moves.append(("rapid", pos[0], pos[1], safe))
+            op.moves.append(("rapid", a[0], a[1], safe))
+            op.moves.append(("rapid", a[0], a[1], link_z))
+        op.moves.append(("feed", a[0], a[1], z, plunge))
+        for q in p[1:]:
+            op.moves.append(("feed", q[0], q[1], z, feed))
+        pos = p[-1]
+    return pos
+
+
+def _retract(op: Op, safe: float) -> None:
+    if op.moves:
+        last = op.moves[-1]
+        op.moves.append(("rapid", last[1], last[2], safe))
+
+
+# --------------------------------------------------------------------------------------------------------------------------- emission
+
+def _fmt(v: float) -> str:
+    s = f"{v:.3f}".rstrip("0")
+    return s + "0" if s.endswith(".") else s
+
+
+def _emit(number: int, title: str, frame: Frame, ops: List[Op], to_setup) -> str:
+    """Fanuc-style G-code of one setup. `to_setup` maps a planning point (x, y, z) to the setup's own coordinates."""
+    # The title, the frame and the warning ride on the program-number line: a reader does not take them for an operation's name.
+    lines = ["%", f"O{number:04d} ({title}) {frame.comment()} (GENERATED FROM THE 3D MODEL - CHECK BEFORE RUNNING ON A MACHINE)",
+             "G21 G90 G17 G40 G49 G80 G94"]
+    for op in ops:
+        if not op.moves:
+            continue
+        t = op.tool
+        lines.append(f"({op.label} - {t.label})")
+        lines.append(f"T{t.number} M06")
+        lines.append(f"S{int(t.rpm)} M03")
+        first = next(m for m in op.moves if m[0] != "drill") if any(m[0] != "drill" for m in op.moves) else None
+        if first is not None:
+            x, y, z = to_setup(first[1], first[2], first[3])
+            lines.append(f"G00 G54 X{_fmt(x)} Y{_fmt(y)}")
+            lines.append(f"G43 H{t.number} Z{_fmt(z)} M08")
+        last_f = None
+        in_cycle = False
+        for m in op.moves:
+            if m[0] == "drill":
+                _, x, y, z_entry, z_bottom, peck, safe = m
+                sx, sy, sr = to_setup(x, y, z_entry)
+                _, _, sz = to_setup(x, y, z_bottom)
+                _, _, ss = to_setup(x, y, safe)
+                if not in_cycle:
+                    lines.append(f"G00 G54 X{_fmt(sx)} Y{_fmt(sy)}")
+                    lines.append(f"G43 H{t.number} Z{_fmt(ss)} M08")
+                cyc = f"G98 G83 Q{_fmt(peck)}" if peck else "G98 G81"
+                lines.append(f"{cyc} X{_fmt(sx)} Y{_fmt(sy)} Z{_fmt(sz)} R{_fmt(sr + 2.0)} F{int(t.feed)}")
+                in_cycle = True
+                continue
+            if in_cycle:
+                lines.append("G80")
+                in_cycle = False
+            x, y, z = to_setup(m[1], m[2], m[3])
+            if m[0] == "rapid":
+                lines.append(f"G00 X{_fmt(x)} Y{_fmt(y)} Z{_fmt(z)}")
+                last_f = None
+            else:
+                f = int(max(1, round(m[4])))
+                lines.append(f"G01 X{_fmt(x)} Y{_fmt(y)} Z{_fmt(z)}" + (f" F{f}" if f != last_f else ""))
+                last_f = f
+        if in_cycle:
+            lines.append("G80")
+        lines.append("M09")
+        lines.append("M05")
+        lines.append("G91 G28 Z0.")
+        lines.append("G90")
+    lines += ["M30", "%"]
+    return "\n".join(lines) + "\n"
+
+
+# --------------------------------------------------------------------------------------------------------------------------- the part
+
+def _frame_from(origin_model: np.ndarray, x: np.ndarray, z: np.ndarray) -> Frame:
+    y = np.cross(z, x)
+    return Frame(origin_model, np.vstack([x, y, z]))
+
+
+def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_feed_mm_min: float = 10000.0) -> Dict[str, Any]:
+    """The part's NC programs, one per setup, with what was assumed and what is not generated."""
+    shapely = _shapely()
+    from OCC.Core.BRepBndLib import brepbndlib  # type: ignore
+    from OCC.Core.BRepGProp import brepgprop  # type: ignore
+    from OCC.Core.Bnd import Bnd_Box  # type: ignore
+    from OCC.Core.GProp import GProp_GProps  # type: ignore
+
+    warnings: List[str] = []
+    assumptions: List[str] = []
+    group = material if material in CUTTING else "steel"
+    if group != material:
+        assumptions.append(f"material group '{material}' is not known: cut as steel")
+    cut = CUTTING[group]
+    assumptions.append(
+        f"cutting data for {group}: milling {cut['vc']:g} m/min, {cut['fz']:g} mm a tooth, depth {cut['ap']:g} x D, stepover 0.5 x D; "
+        f"drilling {cut['drill_vc']:g} m/min, {cut['drill_f']:g} x D mm a revolution (general carbide starting values)")
+    assumptions.append(f"stock: the part's box plus {STOCK_SIDE_MM:g} mm a side and {STOCK_TOP_MM:g} mm on the top and bottom faces")
+    assumptions.append(f"roughing leaves {LEAVE_XY_MM:g} mm on walls and {LEAVE_Z_MM:g} mm on floors for the finishing passes")
+
+    box = Bnd_Box()
+    brepbndlib.Add(shape, box, True)
+    ext0 = np.array(box.Get()[3:]) - np.array(box.Get()[:3])
+    if float(ext0.min()) <= 0:
+        raise ValueError("the model has no volume")
+    deflection = max(0.02, float(np.linalg.norm(ext0)) / 2000.0)
+    tris_model, _ = _mesh(shape, deflection)
+    flat = tris_model.reshape(-1, 3)
+    lo, hi = flat.min(axis=0), flat.max(axis=0)       # the mesh's box: a B-rep box carries the edges' tolerances
+    ext = hi - lo
+
+    # The setup direction a machinist would fixture the part in: of the box's three directions, the one from which a top and a flipped
+    # bottom setup reach the most of the material to remove. The thinnest direction (the part lying on its largest face) breaks a tie.
+    z_axis, x_axis = _best_setup_axis(tris_model, ext)
+    top = _frame_from(np.zeros(3), x_axis, z_axis)
+    lo_l = top.to_local(lo)
+    hi_l = top.to_local(hi)
+    lo_l, hi_l = np.minimum(lo_l, hi_l), np.maximum(lo_l, hi_l)
+    # Program zero: the stock's front-left corner in X and Y, the finished top face in Z (where a setter touches off).
+    origin = top.to_model(np.array([lo_l[0] - STOCK_SIDE_MM, lo_l[1] - STOCK_SIDE_MM, hi_l[2]]))
+    top = _frame_from(origin, x_axis, z_axis)
+    tris = top.to_local(tris_model.reshape(-1, 3)).reshape(-1, 3, 3)
+    sx = float(hi_l[0] - lo_l[0]) + 2 * STOCK_SIDE_MM
+    sy = float(hi_l[1] - lo_l[1]) + 2 * STOCK_SIDE_MM
+    height = float(-tris[:, :, 2].min())          # the part runs from z = 0 down to -height
+    stock = shapely.box(0.0, 0.0, sx, sy)
+
+    props = GProp_GProps()
+    brepgprop.VolumeProperties(shape, props)
+    part_mm3 = abs(props.Mass())
+    stock_mm3 = sx * sy * (height + 2 * STOCK_TOP_MM)
+
+    planner = Planner(cut, max_rpm, max_feed_mm_min)
+    d_rough = next((d for d in END_MILLS if d <= max(6.0, min(sx, sy) / 4.0)), 6.0)
+
+    y_axis = np.cross(z_axis, x_axis)
+    outside = _Outside(shape)
+    holes, skew, unreachable = find_holes(shape, [z_axis, -z_axis, x_axis, -x_axis, y_axis, -y_axis], outside, (lo, hi))
+    if unreachable:
+        warnings.append(f"{unreachable} holes cannot be reached straight from outside the part (they start inside a cavity): not generated")
+    drilled = [h for h in holes if h.diameter <= d_rough + 1.0]
+    # Inside corners: the smallest concave radius along the setup axis sets the finishing cutter.
+    corner_r = _smallest_corner(shape, z_axis, {round(h.diameter / 2, 3) for h in holes}, outside)
+    # The finishing cutter is at most half the roughing one (it also rest-roughs what the big cutter cannot enter), and fits the
+    # tightest inside corner. Where the model has a sharp inside corner, the cutter's radius is left in it.
+    fit = d_rough * 0.5 if corner_r is None else min(d_rough * 0.5, 2.0 * corner_r * 0.95)
+    d_finish = next((d for d in END_MILLS if d <= fit), END_MILLS[-1])
+    if corner_r is not None:
+        if 2.0 * corner_r * 0.95 < END_MILLS[-1]:
+            warnings.append(f"an inside corner of R{corner_r:.2f} is tighter than the smallest cutter (D{END_MILLS[-1]:g}): "
+                            "it is left for a smaller tool or EDM")
+    if skew:
+        warnings.append(f"{skew} holes run along no setup direction (angled holes): not generated")
+
+    # Drilled holes are drilled, not milled: within its own depth a hole's disc joins the shadow, so no end mill goes into it.
+    discs: List[Tuple[float, float, Any]] = []
+    for h in drilled:
+        a = top.axes @ h.axis
+        if abs(abs(a[2]) - 1.0) < 1e-4:
+            c = top.to_local(h.entry)
+            far = c[2] - h.depth if a[2] > 0 else c[2] + h.depth
+            discs.append((min(c[2], far), max(c[2], far), shapely.Point(c[0], c[1]).buffer(h.diameter / 2.0 + 0.05, quad_segs=8)))
+
+    def holes_at(z: float) -> Any:
+        hit = [d for z_lo, z_hi, d in discs if z_lo - 0.01 <= z <= z_hi - 0.01]
+        return shapely.union_all(hit) if hit else shapely.Polygon()
+
+    ap = min(cut["ap"] * d_rough, 12.0)
+    levels = _levels(tris, height, ap)
+    if len(levels) > MAX_LEVELS:
+        levels = levels[:MAX_LEVELS]
+        warnings.append(f"the part needs more than {MAX_LEVELS} roughing levels: cut short")
+    floors = _floors(tris, height)
+    finish_step = min(2.0 * d_finish, 20.0)
+    wall_levels = sorted({*np.round(np.arange(-finish_step, -height - 1e-6, -finish_step), 3).tolist(), round(-height, 3), *floors},
+                         reverse=True)
+
+    # A level's shadow is looked up just above it, so a flat face at the level is not part of its own shadow.
+    def key(z: float) -> float:
+        return round(z + 0.005, 4)
+
+    above = Shadows(tris, from_above=True)
+    below = Shadows(tris, from_above=False)
+    # From the bottom, the tool's tip at a level clears what is below it: the shadow is looked up just below the level.
+    def key_b(z: float) -> float:
+        return round(z - 0.005, 4)
+
+    levels_b = _levels_from_below(tris, height, ap)
+    need = {key(z) for z in [*levels, *wall_levels, *floors, 0.0]} | {key_b(z) for z in levels_b}
+    s_above = above.at_levels(need)
+    s_below = below.at_levels(need)
+
+    def shadow_top(z: float) -> Any:
+        return shapely.union_all([s_above[key(z)], holes_at(z)])
+
+    def shadow_bottom(z: float) -> Any:
+        return shapely.union_all([s_below[key_b(z)], holes_at(z)])
+
+    def shadow_top_b(z: float) -> Any:
+        return shapely.union_all([s_above[key_b(z)], holes_at(z)])
+
+    safe_top = STOCK_TOP_MM + CLEARANCE_MM
+    safe_bottom = -height - STOCK_TOP_MM - CLEARANCE_MM
+
+    # ---- setup 1: from the top
+    ops1: List[Op] = []
+    face_tool = planner.tool("face", 63.0 if sy > 120 else 50.0)
+    ops1.append(_facing(face_tool, sx, sy, 0.0, STOCK_TOP_MM, safe_top, up=1.0))
+    rough = Op(planner.tool("end", d_rough), "ROUGH Z-LEVEL")
+    rest = Op(planner.tool("end", d_finish), "REST ROUGH Z-LEVEL")
+    rest_paths: List[Tuple[float, List[np.ndarray], float, Any]] = []
+    r = d_rough / 2.0
+    pos = np.array([-r - 5.0, -r - 5.0])
+    reach_top = 0.0
+    prev = 0.0
+    prev_block = prev_sh = shapely.Polygon()
+    for z in levels:
+        sh = shadow_top(z)
+        if sh.is_empty:
+            continue
+        reach_top += stock.difference(sh).area * (prev - z)
+        rings = _rings(sh, r + LEAVE_XY_MM, d_rough * 0.5, stock.buffer(r - 0.05), stock)
+        cut_z = z + (LEAVE_Z_MM if _near(z, floors) else 0.0)
+        pos = _cut_paths(rough, [p for _, p in rings], cut_z, safe_top, prev + 1.0, prev_block, rough.tool.feed, rough.tool.plunge, pos)
+        left = _rest(stock, sh, r)
+        if not left.is_empty:
+            rest_paths.append((cut_z, [p for _, p in _rings(sh, d_finish / 2.0 + LEAVE_XY_MM, d_finish * 0.5,
+                                                             left.buffer(d_finish / 2.0), left)], prev + 1.0, prev_sh))
+        prev, prev_block, prev_sh = cut_z, sh.buffer(r + LEAVE_XY_MM * 0.5), sh
+    _retract(rough, safe_top)
+    ops1.append(rough)
+    pos = np.array([-5.0, -5.0])
+    for z, paths, link_z, above_sh in rest_paths:
+        pos = _cut_paths(rest, paths, z, safe_top, link_z, above_sh.buffer(d_finish / 2.0 + LEAVE_XY_MM * 0.5),
+                         rest.tool.feed, rest.tool.plunge, pos)
+    _retract(rest, safe_top)
+    ops1.append(rest)
+
+    fin = Op(planner.tool("end", d_finish), "FINISH WALLS AND FLOORS")
+    rf = d_finish / 2.0
+    pos = np.array([-rf - 5.0, -rf - 5.0])
+    for z in wall_levels:
+        sh = shadow_top(z)
+        if sh.is_empty:
+            continue
+        rings = _rings(sh, rf, d_finish * 0.5, stock.buffer(rf - 0.05), sh.buffer(rf + 1e-3), max_rings=1)
+        block = sh.buffer(rf + LEAVE_XY_MM + 0.1)
+        pos = _cut_paths(fin, [p for _, p in rings], z, safe_top, z + 1.0, block, fin.tool.feed, fin.tool.plunge, pos)
+    for zf in floors:
+        sh = shadow_top(zf)
+        floor = _floor_region(tris, zf, up=True)
+        if floor.is_empty or sh.is_empty:
+            continue
+        rings = _rings(sh, rf, d_finish * 0.6, floor.buffer(-0.01), floor)
+        block = sh.buffer(rf + LEAVE_XY_MM + 0.1)
+        pos = _cut_paths(fin, [p for _, p in rings], zf, safe_top, zf + 1.0, block, fin.tool.feed, fin.tool.plunge, pos)
+    _retract(fin, safe_top)
+    ops1.append(fin)
+
+    # ---- setup 2: from the bottom, after a flip about the X axis (planned in the top frame, the tool coming from below)
+    ops2: List[Op] = []
+    ops2.append(_facing(face_tool, sx, sy, -height, -STOCK_TOP_MM, safe_bottom, up=-1.0))
+    rough2 = Op(planner.tool("end", d_rough), "ROUGH FROM THE BOTTOM Z-LEVEL")
+    rest2 = Op(planner.tool("end", d_finish), "REST ROUGH FROM THE BOTTOM Z-LEVEL")
+    rest2_paths: List[Tuple[float, List[np.ndarray], float, Any]] = []
+    reach_bottom = 0.0
+    pos = np.array([-r - 5.0, -r - 5.0])
+    prev = -height
+    prev_block = prev_sh = shapely.Polygon()
+    fin2 = Op(planner.tool("end", d_finish), "FINISH FROM THE BOTTOM")
+    fin2_paths: List[Tuple[float, List[np.ndarray]]] = []
+    for z in levels_b:
+        hidden = shadow_top_b(z).difference(shadow_bottom(z).buffer(LEAVE_XY_MM))      # left by the top setup, open from below
+        if hidden.area < 1.0:
+            continue
+        reach_bottom += hidden.area * (z - prev)
+        sh = shadow_bottom(z)
+        rings = _rings(sh, r + LEAVE_XY_MM, d_rough * 0.5, hidden.buffer(r - 0.05), hidden)
+        pos = _cut_paths(rough2, [p for _, p in rings], z, safe_bottom, prev - 1.0, prev_block, rough2.tool.feed, rough2.tool.plunge, pos)
+        left = _rest(hidden, sh, r)
+        if not left.is_empty:
+            rest2_paths.append((z, [p for _, p in _rings(sh, d_finish / 2.0 + LEAVE_XY_MM, d_finish * 0.5,
+                                                         left.buffer(d_finish / 2.0), left)], prev - 1.0, prev_sh))
+        fin2_paths.append((z, [p for _, p in _rings(sh, d_finish / 2.0, d_finish * 0.5, hidden.buffer(d_finish / 2.0),
+                                                    sh.buffer(d_finish / 2.0 + 1e-3), max_rings=1)]))
+        prev, prev_block, prev_sh = z, sh.buffer(r + LEAVE_XY_MM * 0.5), sh
+    _retract(rough2, safe_bottom)
+    ops2.append(rough2)
+    pos = np.array([-5.0, -5.0])
+    for z, paths, link_z, below_sh in rest2_paths:
+        pos = _cut_paths(rest2, paths, z, safe_bottom, link_z, below_sh.buffer(d_finish / 2.0 + LEAVE_XY_MM * 0.5),
+                         rest2.tool.feed, rest2.tool.plunge, pos)
+    _retract(rest2, safe_bottom)
+    ops2.append(rest2)
+    pos = np.array([-5.0, -5.0])
+    for z, paths in fin2_paths:
+        pos = _cut_paths(fin2, paths, z, safe_bottom, z - 1.0, shadow_bottom(z).buffer(d_finish / 2.0 + LEAVE_XY_MM + 0.1),
+                         fin2.tool.feed, fin2.tool.plunge, pos)
+    _retract(fin2, safe_bottom)
+    ops2.append(fin2)
+
+    # ---- holes, by the setup they are drilled from
+    side_frames: Dict[str, Tuple[Frame, List[Hole]]] = {}
+    hole_ops: Dict[str, List[Hole]] = {"top": [], "bottom": []}
+    for h in drilled:
+        a = top.axes @ h.axis
+        if a[2] > 0.9999:
+            hole_ops["top"].append(h)
+        elif a[2] < -0.9999:
+            hole_ops["bottom"].append(h)
+        else:
+            name = ("+X" if a[0] > 0.9999 else "-X" if a[0] < -0.9999 else "+Y" if a[1] > 0.9999 else "-Y")
+            side_frames.setdefault(name, (_side_frame(top, h.axis, lo, hi), []))[1].append(h)
+
+    bottom_frame = Frame(top.to_model(np.array([0.0, sy, -height])), np.vstack([top.axes[0], -top.axes[1], -top.axes[2]]))
+
+    def drill_ops(hs: List[Hole], frame: Frame, plan: Frame, safe: float) -> List[Op]:
+        if not hs:
+            return []
+        spot = Op(planner.tool("spot", 10.0), "SPOT DRILL")
+        sizes = sorted({round(h.diameter, 2) for h in hs})
+        ops = [spot]
+        for h in _order_holes(hs, plan):
+            p = plan.to_local(h.entry)
+            spot.moves.append(("drill", p[0], p[1], p[2], p[2] - min(h.diameter, 10.0) / 2.0, 0.0, safe))
+        for size in sizes:
+            op = Op(planner.tool("drill", size), f"DRILL D{size:g}")
+            for h in _order_holes([h for h in hs if round(h.diameter, 2) == size], plan):
+                p = plan.to_local(h.entry)
+                # A through hole: the drill's point and up to 1 mm break through, as far as stays out of the material. A blind one stops at
+                # its own depth.
+                depth = h.depth + (h.breakthrough if h.through else 0.0)
+                peck = round(h.diameter, 3) if depth > 3.0 * h.diameter else 0.0
+                op.moves.append(("drill", p[0], p[1], p[2], p[2] - depth, peck, safe))
+            ops.append(op)
+        return ops
+
+    def ident(x: float, y: float, z: float) -> Tuple[float, float, float]:
+        return x, y, z
+
+    def to_bottom(x: float, y: float, z: float) -> Tuple[float, float, float]:
+        q = bottom_frame.to_local(top.to_model(np.array([x, y, z])))
+        return float(q[0]), float(q[1]), float(q[2])
+
+    # Bottom holes are planned in the top frame (drilled upwards): their entry z is the planning z, the cycle maps it.
+    bottom_hole_ops = []
+    if hole_ops["bottom"]:
+        for op in drill_ops(hole_ops["bottom"], top, top, safe_bottom):
+            op.moves = [("drill", m[1], m[2], m[3], m[3] + (m[3] - m[4]), m[5], m[6]) for m in op.moves]
+            bottom_hole_ops.append(op)
+
+    programs = []
+    title_top = "SETUP 1 - TOP"
+    programs.append({"name": title_top, "frame": "top", "gcode": _emit(1, title_top, top, ops1 + drill_ops(hole_ops["top"], top, top, safe_top), ident)})
+    if any(op.moves for op in ops2[1:]) or bottom_hole_ops or STOCK_TOP_MM > 0:
+        title = "SETUP 2 - BOTTOM, FLIPPED"
+        programs.append({"name": title, "frame": "bottom", "gcode": _emit(2, title, bottom_frame, ops2 + bottom_hole_ops, to_bottom)})
+    n = len(programs)
+    for name, (frame, hs) in sorted(side_frames.items()):
+        n += 1
+        title = f"SETUP {n} - SIDE {name}"
+        side_safe = CLEARANCE_MM
+        programs.append({"name": title, "frame": f"side {name}", "gcode": _emit(n, title, frame, drill_ops(hs, frame, frame, side_safe), ident)})
+
+    to_remove = max(stock_mm3 - part_mm3, 1e-9)
+    faced = sx * sy * 2 * STOCK_TOP_MM
+    reached = min(to_remove, reach_top + reach_bottom + faced + sum(math.pi * h.diameter ** 2 / 4 * h.depth for h in drilled))
+    unreached_pct = round(100.0 * max(0.0, to_remove - reached) / to_remove, 1)
+    if unreached_pct >= 2.0:
+        warnings.append(f"about {unreached_pct:g}% of the material to remove is not reached by these 3-axis setups "
+                        "(side pockets, undercuts, angled faces or 3D surfaces): those need further setups or 4/5-axis work")
+    big_side = [h for h in holes if h.diameter > d_rough + 1.0 and abs((top.axes @ h.axis)[2]) < 0.5]
+    if big_side:
+        warnings.append(f"{len(big_side)} side bores wider than the roughing cutter need circular milling or boring: not generated")
+    warnings.append("threads are not modelled as such in a 3D model: tapping and thread milling are not generated")
+
+    return {
+        "version": VERSION,
+        "material_group": group,
+        "tools": [{"number": t.number, "kind": t.kind, "diameter_mm": t.diameter, "teeth": t.teeth, "label": t.label,
+                   "rpm": t.rpm, "feed_mm_min": t.feed} for t in planner.tools.values()],
+        "programs": programs,
+        "stock_mm": [round(sx, 3), round(sy, 3), round(height + 2 * STOCK_TOP_MM, 3)],
+        "volumes_mm3": {"stock": round(stock_mm3, 1), "part": round(part_mm3, 1), "to_remove": round(to_remove, 1),
+                        "reached": round(reached, 1)},
+        "unreached_pct": unreached_pct,
+        "holes": {"drilled": len(drilled), "found": len(holes)},
+        "assumptions": assumptions,
+        "warnings": warnings,
+    }
+
+
+def _rest(region: Any, shadow: Any, r: float) -> Any:
+    """
+    What a cutter of radius r leaves of `region` (the stock at a level) around the shadow: the region less everywhere the cutter can
+    sweep (its centre kept r + the stock-to-leave off the shadow). Slivers under 0.5 mm2 are dropped.
+    """
+    reach = region.buffer(r).difference(shadow.buffer(r + LEAVE_XY_MM)).buffer(r)
+    left = region.difference(shadow.buffer(LEAVE_XY_MM)).difference(reach.buffer(0.02))
+    if left.is_empty or left.area < 0.5:
+        return left.__class__() if left.is_empty else _shapely().Polygon()
+    parts = [g for g in getattr(left, "geoms", [left]) if g.area >= 0.5]
+    return _shapely().union_all(parts) if parts else _shapely().Polygon()
+
+
+def _reachable_mm3(tris_model: np.ndarray, z_axis: np.ndarray, x_axis: np.ndarray, levels: int = 16) -> float:
+    """
+    How much of the stock around the part a top setup and a flipped bottom setup reach with the tool along `z_axis` (mm3, estimated
+    on `levels` slices of the part's height): from the top, the stock outside the shadow from above; from below, what the top leaves
+    that the shadow from below does not hide.
+    """
+    shapely = _shapely()
+    frame = _frame_from(np.zeros(3), x_axis, z_axis)
+    tris = frame.to_local(tris_model.reshape(-1, 3)).reshape(-1, 3, 3)
+    lo, hi = tris.reshape(-1, 3).min(axis=0), tris.reshape(-1, 3).max(axis=0)
+    stock = shapely.box(lo[0], lo[1], hi[0], hi[1])
+    dz = (hi[2] - lo[2]) / levels
+    zs = [round(float(hi[2] - dz * (k + 0.5)), 4) for k in range(levels)]
+    above = Shadows(tris, from_above=True).at_levels(zs)
+    below = Shadows(tris, from_above=False).at_levels(zs)
+    return sum((stock.difference(above[z]).area + above[z].difference(below[z]).area) * dz for z in zs)
+
+
+def _best_setup_axis(tris_model: np.ndarray, ext: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """The setup's Z (the direction reaching the most material, the thinnest on a tie within 1% of the box) and its X (the longest other)."""
+    basis = np.eye(3)
+    order = list(np.argsort(ext))
+    box_mm3 = float(np.prod(ext))
+    best = None
+    for rank, k in enumerate(order):
+        others = [j for j in order[::-1] if j != k]
+        reach = _reachable_mm3(tris_model, basis[k], basis[others[0]])
+        score = (round(reach / max(box_mm3 * 0.01, 1e-9)), -rank)       # 1% steps, then the thinner direction
+        if best is None or score > best[0]:
+            best = (score, basis[k], basis[others[0]])
+    assert best is not None
+    return best[1], best[2]
+
+
+def _near(z: float, floors: Sequence[float], tol: float = 0.25) -> bool:
+    return any(abs(z - f) <= tol for f in floors)
+
+
+def _levels(tris: np.ndarray, height: float, ap: float) -> List[float]:
+    """Roughing levels from the top down: every depth of cut, and each flat floor's own height (so floors are reached exactly)."""
+    zs = set(np.round(np.arange(-ap, -height - 1e-6, -ap), 3).tolist())
+    zs.add(round(-height, 3))
+    for f in _floors(tris, height):
+        zs = {z for z in zs if abs(z - f) > 0.3 * ap}
+        zs.add(round(f, 3))
+    return sorted(zs, reverse=True)
+
+
+def _levels_from_below(tris: np.ndarray, height: float, ap: float) -> List[float]:
+    """Levels for the bottom setup, from the bottom face up: every depth of cut and each flat face facing down (a ceiling)."""
+    zs = set(np.round(np.arange(-height + ap, -1e-6, ap), 3).tolist())
+    for c in _ceilings(tris, height):
+        zs = {z for z in zs if abs(z - c) > 0.3 * ap}
+        zs.add(round(c, 3))
+    return sorted(zs)
+
+
+def _ceilings(tris: np.ndarray, height: float) -> List[float]:
+    """Heights of flat faces facing down (-z), above the bottom face and below the top."""
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    nn = np.linalg.norm(n, axis=1)
+    ok = nn > 1e-12
+    down = np.zeros(len(tris), dtype=bool)
+    down[ok] = n[ok, 2] / nn[ok] < -0.9999
+    z = np.round(tris[down, :, 2].mean(axis=1), 2)
+    return sorted({float(v) for v in z if -height + 0.05 < v < -0.05})
+
+
+def _floors(tris: np.ndarray, height: float) -> List[float]:
+    """Heights of flat faces facing up (+z), below the top face and above the bottom."""
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    nn = np.linalg.norm(n, axis=1)
+    ok = nn > 1e-12
+    up = np.zeros(len(tris), dtype=bool)
+    up[ok] = n[ok, 2] / nn[ok] > 0.9999
+    z = np.round(tris[up, :, 2].mean(axis=1), 2)
+    return sorted({float(v) for v in z if -height + 0.05 < v < -0.05}, reverse=True)
+
+
+def _floor_region(tris: np.ndarray, zf: float, up: bool) -> Any:
+    shapely = _shapely()
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    nn = np.linalg.norm(n, axis=1)
+    ok = nn > 1e-12
+    sel = np.zeros(len(tris), dtype=bool)
+    sel[ok] = (n[ok, 2] / nn[ok] > 0.9999) if up else (n[ok, 2] / nn[ok] < -0.9999)
+    sel &= np.abs(tris[:, :, 2].mean(axis=1) - zf) < 0.01
+    if not sel.any():
+        return shapely.Polygon()
+    return shapely.union_all(shapely.polygons(tris[sel][:, :, :2])).buffer(0)
+
+
+def _facing(tool: Tool, sx: float, sy: float, z: float, stock: float, safe: float, up: float) -> Op:
+    """Zig-zag across the stock in X, a 70% stepover in Y, in one pass (the facing allowance is under the face mill's depth)."""
+    op = Op(tool, "FACE")
+    r = tool.diameter / 2.0
+    step = 0.7 * tool.diameter
+    ys = list(np.arange(r * 0.6, sy + r * 0.4, step)) or [sy / 2.0]
+    xa, xb = -r - 2.0, sx + r + 2.0
+    op.moves.append(("rapid", xa, ys[0], safe))
+    op.moves.append(("rapid", xa, ys[0], z + up * (abs(stock) + 2.0)))
+    op.moves.append(("feed", xa, ys[0], z, tool.feed))
+    for i, y in enumerate(ys):
+        x_from, x_to = (xa, xb) if i % 2 == 0 else (xb, xa)
+        if i:
+            op.moves.append(("feed", x_from, y, z, tool.feed))
+        op.moves.append(("feed", x_to, y, z, tool.feed))
+    _retract(op, safe)
+    return op
+
+
+def _side_frame(top: Frame, axis_model: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> Frame:
+    """A side setup: its Z is the hole's tool direction, zero on the part's face in that direction, X along the top frame's Z or X."""
+    z = axis_model / np.linalg.norm(axis_model)
+    x = top.axes[2] if abs(float(np.dot(top.axes[2], z))) < 0.5 else top.axes[0]
+    x = x - z * float(np.dot(x, z))
+    x /= np.linalg.norm(x)
+    corners = np.array([[a, b, c] for a in (lo[0], hi[0]) for b in (lo[1], hi[1]) for c in (lo[2], hi[2])])
+    face = float((corners @ z).max())
+    centre = (lo + hi) / 2.0
+    origin = centre + z * (face - float(np.dot(centre, z)))
+    return _frame_from(origin, x, z)
+
+
+def _order_holes(hs: List[Hole], plan: Frame) -> List[Hole]:
+    left = list(hs)
+    out: List[Hole] = []
+    pos = np.array([-1e9, -1e9])
+    while left:
+        pts = np.array([plan.to_local(h.entry)[:2] for h in left])
+        i = int(np.argmin(np.linalg.norm(pts - pos, axis=1)))
+        pos = pts[i]
+        out.append(left.pop(i))
+    return out
+
+
+def _smallest_corner(shape: Any, axis: np.ndarray, hole_radii: set, outside: Optional[_Outside] = None) -> Optional[float]:
+    """The smallest concave (inside-corner) cylinder radius along the setup axis that is not a hole: what the finishing cutter must fit."""
+    from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
+    from OCC.Core.GeomAbs import GeomAbs_Cylinder  # type: ignore
+    from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
+    from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
+    from OCC.Core.TopoDS import topods  # type: ignore
+
+    best: Optional[float] = None
+    exp = TopExp_Explorer(shape, TopAbs_FACE)
+    while exp.More():
+        face = topods.Face(exp.Current())
+        exp.Next()
+        surf = BRepAdaptor_Surface(face, True)
+        if surf.GetType() != GeomAbs_Cylinder:
+            continue
+        cyl = surf.Cylinder()
+        d = cyl.Axis().Direction()
+        if abs(abs(d.X() * axis[0] + d.Y() * axis[1] + d.Z() * axis[2]) - 1.0) > 1e-4:
+            continue
+        rad = cyl.Radius()
+        u0, u1, v0, v1 = _uv_bounds(face)
+        if u1 - u0 > math.pi * 1.5 or round(rad, 3) in hole_radii:
+            continue        # a full bore, or a hole: not a corner
+        loc = cyl.Location()
+        o = np.array([loc.X(), loc.Y(), loc.Z()]) + np.array([d.X(), d.Y(), d.Z()]) * (v0 + v1) / 2.0
+        if not (outside or _Outside(shape))(o):
+            continue        # convex: an outside corner
+        best = rad if best is None else min(best, rad)
+    return best

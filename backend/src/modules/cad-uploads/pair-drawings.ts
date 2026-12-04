@@ -144,6 +144,22 @@ interface Candidate {
   sameAs: readonly string[];
 }
 
+/**
+ * The words of a name that are identifiers (a part number: they hold a digit), without a revision ("r2", "rev3", "v2"), which says which issue of a part, not which part.
+ * Two names whose identifiers each hold one the other lacks ("p01" and "p29") are of two parts: a drawing is never given to the only model on the strength of having
+ * no better home.
+ */
+/** A revision written short, as a word of its own: "r2", "rev3", "v2". */
+const SHORT_REVISION = /^(?:r|rev|v)\d{1,3}$/;
+const identifiers = (words: readonly string[]): string[] => words.filter((word) => /\d/.test(word) && !SHORT_REVISION.test(word));
+function ofAnotherPart(drawingWords: readonly string[], names: readonly (readonly string[])[]): string | null {
+  const theirs = new Set(names.flat());
+  const mine = new Set(drawingWords);
+  const extra = identifiers(drawingWords).filter((word) => !theirs.has(word));
+  const lacked = identifiers([...theirs]).filter((word) => !mine.has(word));
+  return extra.length > 0 && lacked.length > 0 ? extra[0]! : null;
+}
+
 const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 /** A file's name without its folders and its extension. */
 const stemOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.[A-Za-z0-9_]{1,5}$/, '');
@@ -166,7 +182,10 @@ const KIND_WORDS = new Set(['drawing', 'drawings', 'drg', 'drw', 'dwg', 'draft',
 export function partWords(name: string): string[] {
   const spaced = name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9()]+/g, ' ');
   const words = spaced.replace(PAPER, ' ').replace(/[()]/g, ' ').split(' ').filter((word) => word !== '' && !KIND_WORDS.has(word));
-  return [...new Set(words)];
+  // A short revision ("r0", "r2", "v3") is the paper's issue too: a model at R0 and its drawing at R1 are one part. It is kept when it is the
+  // name's only number, where it may be all that tells the part.
+  const named = words.some((word) => /\d/.test(word) && !SHORT_REVISION.test(word));
+  return [...new Set(named ? words.filter((word) => !SHORT_REVISION.test(word)) : words)];
 }
 
 /**
@@ -294,7 +313,10 @@ export function pairDrawings(drawings: readonly string[], items: readonly Pairab
     const model = besideIt !== undefined && alone(mute.filter((other) => folderOf(other) === folder)) === path ? besideIt
       : alone(mute) === path ? alone(modelFiles) : undefined;
     const candidate = model === undefined ? undefined : fileCandidate.get(model);
-    if (candidate !== undefined) found.set(path, { candidate, by: 'only_model' });
+    if (candidate === undefined) continue;
+    const other = ofAnotherPart(partWords(stemOf(path)), candidates[candidate]?.names ?? []);
+    if (other !== null) { found.set(path, { reason: `its number (${other}) is not the number of ${candidates[candidate]?.target.name ?? 'the part'}, the only part there is` }); continue; }
+    found.set(path, { candidate, by: 'only_model' });
   }
 
   // A part keeps one drawing: the one found by the earlier rule, then the better file.

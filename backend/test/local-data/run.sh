@@ -309,7 +309,9 @@ ALTER TABLE public.mhr_records ADD COLUMN IF NOT EXISTS currency text DEFAULT 'U
   ADD COLUMN IF NOT EXISTS shifts_per_day numeric DEFAULT 3, ADD COLUMN IF NOT EXISTS hours_per_shift numeric DEFAULT 8,
   ADD COLUMN IF NOT EXISTS working_days_per_year numeric DEFAULT 260, ADD COLUMN IF NOT EXISTS capacity_utilization_rate numeric DEFAULT 95,
   ADD COLUMN IF NOT EXISTS direct_overhead_source varchar(24), ADD COLUMN IF NOT EXISTS indirect_overhead_source varchar(24),
-  ADD COLUMN IF NOT EXISTS labor_rate_source varchar(24);
+  ADD COLUMN IF NOT EXISTS labor_rate_source varchar(24),
+  -- the machine hour rate a manual entry carries and the fully burdened local rate (migrations 1205 and 1214 write both)
+  ADD COLUMN IF NOT EXISTS manual_mhr_value numeric, ADD COLUMN IF NOT EXISTS fully_burdened_local_per_hr numeric;
 -- the tooling cost record columns as the real database has them (migrations 035 and 708): migration 1172 declares the currency of
 -- the records the cost engines wrote, which it finds by their notes
 ALTER TABLE public.tooling_cost_records ADD COLUMN IF NOT EXISTS notes text, ADD COLUMN IF NOT EXISTS currency varchar(3) DEFAULT 'USD',

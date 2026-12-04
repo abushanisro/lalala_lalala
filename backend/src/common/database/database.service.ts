@@ -28,7 +28,8 @@ export class DatabaseService {
     if (typeof accessToken !== 'string' || accessToken.trim() === '') {
       throw new UnauthorizedException('Access token is required for a user-scoped database client');
     }
-    return createDbClient(this.postgrestUrl, accessToken);
+    // The token is asked again on every call: a request that runs for minutes is given a fresh one for the same user (renewing).
+    return createDbClient(this.postgrestUrl, this.minter.renewing(accessToken));
   }
 
   /**

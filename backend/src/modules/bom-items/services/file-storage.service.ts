@@ -6,6 +6,7 @@ import * as crypto from 'crypto';
 import { gzip } from 'zlib';
 import { promisify } from 'util';
 import { MAX_CAD_FILE_BYTES } from '../../../common/upload-limits';
+import { NC_PROGRAM_EXTENSIONS } from '../costing/cam/nc-machine';
 
 const gzipAsync = promisify(gzip);
 
@@ -32,7 +33,8 @@ interface UploadedFile {
  */
 /** The kinds of file a BOM item stores: its 3D model, its 2D drawing, its DXF/DWG drawing, and its board set (one zip). */
 /** `blank`: the model of the blank a part is machined from (a forging or casting), kept beside the part's own model. */
-export type StoredFileType = '3d' | '2d' | 'dxf' | 'board' | 'blank';
+/** `nc`: an NC program of the part (G-code text), timed by the CAD engine. */
+export type StoredFileType = '3d' | '2d' | 'dxf' | 'board' | 'blank' | 'nc';
 
 /**
  * The name a stored file was sent under, as its storage path keeps it: the last segment without the time the store puts in front
@@ -105,6 +107,8 @@ export class FileStorageService {
       ? this.ALLOWED_3D_EXTENSIONS
       : fileType === 'blank'
         ? this.ALLOWED_BLANK_EXTENSIONS
+      : fileType === 'nc'
+        ? NC_PROGRAM_EXTENSIONS
       : fileType === 'dxf'
         ? this.ALLOWED_DXF_EXTENSIONS
         : fileType === 'board'
@@ -118,7 +122,7 @@ export class FileStorageService {
     }
 
     // DXF/DWG have no standard MIME type — skip MIME check for these formats. A board set's zip was checked by the archive gate.
-    if (fileType === 'dxf' || fileType === 'board') return;
+    if (fileType === 'dxf' || fileType === 'board' || fileType === 'nc') return; // an NC program's MIME type is anyone's guess
 
     const allowedMimeTypes = fileType === '3d' || fileType === 'blank'
       ? this.ALLOWED_3D_TYPES

@@ -3,6 +3,7 @@ import { HttpException, Inject, Injectable, Logger, ServiceUnavailableException 
 import { CAD_BUCKET } from './cad-upload.types';
 import { CadUploadsService } from './cad-uploads.service';
 import { PackDrawingsService, type CadUploadDrawingRow } from './pack-drawings.service';
+import { forEachPooled, poolSize } from '../../common/async/pool';
 import { AiBudgetExceededException, type AiCaller } from '../../common/ai/ai-budget.service';
 import { OBJECT_STORE, type ObjectStore } from '../../common/storage/object-store';
 import { DRAWING_READER_VERSION } from '../drawing-readings/drawing-reading';
@@ -36,6 +37,11 @@ const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
  * a pack. A drawing that cannot be read has the reason kept on its row; a budget that is used up stops the reading and is said,
  * with nothing kept, so the next ask tries again. Nothing here changes a pack's parts.
  */
+/** The AI requests a person may have running at once (AI_MAX_CONCURRENT_PER_USER, common/ai/ai-budget.service.ts): one more is refused. */
+const AI_AT_ONCE = poolSize(process.env.AI_MAX_CONCURRENT_PER_USER, 2);
+/** Drawings read by the AI at once for one pack: as many as the person may run (DRAWING_READS_AT_ONCE may lower it), never more. */
+const DRAWING_READS_AT_ONCE = Math.min(poolSize(process.env.DRAWING_READS_AT_ONCE, AI_AT_ONCE), AI_AT_ONCE);
+
 @Injectable()
 export class PackDrawingReadingsService {
   private readonly logger = new Logger(PackDrawingReadingsService.name);
@@ -66,32 +72,35 @@ export class PackDrawingReadingsService {
     const kept = rows.filter(row => row.storage_path !== null && row.sha256 !== null);
     const toRead = kept.slice(0, MAX_PACK_DRAWINGS_READ).filter(row => !(row.reading !== null && row.reader === DRAWING_READER));
     let stopped: string | null = null;
-    for (const row of toRead) {
+    // As many drawings at a time as the person may run AI requests: each reading is a slow AI call of its own, so a pack's take a half (or
+    // less, with a higher limit) of the time they did one by one.
+    // A stop (no AI budget left, AI off) stops the readings not yet started; each reading is kept on its own drawing's row.
+    await forEachPooled(toRead, DRAWING_READS_AT_ONCE, async (row) => {
       try {
         const before = await this.drawings.readBefore(upload.organization_id, row.sha256 ?? '', DRAWING_READER);
         if (before !== null) {
           await this.drawings.keepReading(row.id, { reading: before, reader: DRAWING_READER, readBy: caller.userId });
-          continue;
+          return;
         }
-        if (stopped !== null) continue;                                   // no AI left for this ask: what was read before is still taken
+        if (stopped !== null) return;                                     // no AI left for this ask: what was read before is still taken
         const bytes = row.storage_path ? await this.objects.get(CAD_BUCKET, row.storage_path) : null;
         if (!bytes) {
           await this.drawings.keepReading(row.id, { error: 'Its stored copy was not found, so it was not read.' });
-          continue;
+          return;
         }
         const made = await this.reader.read({ buffer: bytes, originalname: fileName(row.path) }, caller);
         await this.drawings.keepReading(row.id, { reading: made.reading, reader: DRAWING_READER, readBy: caller.userId });
       } catch (error) {
         // The person's AI budget, or AI being off, is not a fault of the drawing: nothing is kept, and the next ask tries again.
         if (error instanceof AiBudgetExceededException || error instanceof ServiceUnavailableException) {
-          stopped = error.message;
-          continue;
+          stopped ??= error.message;
+          return;
         }
         const why = error instanceof HttpException ? error.message : 'This drawing could not be read just now.';
         this.logger.warn(`drawing ${row.path} of CAD upload ${uploadId} was not read: ${error instanceof Error ? error.message : String(error)}`);
         await this.drawings.keepReading(row.id, { error: why }).catch(() => undefined);
       }
-    }
+    });
     const left = kept.length - Math.min(kept.length, MAX_PACK_DRAWINGS_READ);
     const notes = [
       ...(stopped !== null ? [`Not every drawing was read: ${stopped}`] : []),

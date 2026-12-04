@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+
+import { assumedValues, formatSeconds, generatedTotal, machineOverCam, operationColour, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
+
+describe('an NC program on the part page', () => {
+  it('times read as people read them', () => {
+    expect(formatSeconds(8.44)).toBe('8.4 s');
+    expect(formatSeconds(63)).toBe('1 min 03 s');
+    expect(formatSeconds(3725)).toBe('62 min 05 s');
+    expect(formatSeconds(11520)).toBe('3 h 12 min');
+    expect(formatSeconds(Number.NaN)).toBe('—');
+  });
+
+  it('says how much the machine adds to the CAM-style time', () => {
+    expect(machineOverCam({ totalS: 62.962, nominalS: 54.434 })).toBe(16);
+    expect(machineOverCam({ totalS: 10, nominalS: 0 })).toBeNull();
+  });
+
+  it('names the machine values that are defaults', () => {
+    const machine = { name: 'M', machineClass: '3_axis_mill', location: 'India', sources: {
+      rapidMmMin: { value: 40000, source: 'Machine record', assumed: false },
+      accelMmS2: { value: 2000, source: 'Assumption: ...', assumed: true },
+      toolChangeS: { value: 1.8, source: 'Machine record', assumed: false },
+    } };
+    expect(assumedValues({ machine })).toEqual(['accelMmS2']);
+  });
+
+  it('gives each operation its own colour, cycling', () => {
+    expect(operationColour(0)).toBe('#2563eb');
+    expect(operationColour(8)).toBe('#2563eb');
+    expect(operationColour(1)).not.toBe(operationColour(0));
+  });
+});
+
+describe('where the tool is at a moment of the program', () => {
+  // A rapid from (0,0,5) to (0,0,0) over 1 s, then a cut to (100,0,0) reached at 11 s through (50,0,0) at 6 s.
+  const tp: Pick<Toolpath, 'runs'> = { runs: [
+    { kind: 'rapid', op: 0, tStart: 0, tEnd: 1, points: [0, 0, 5, 0, 0, 0], times: [1] },
+    { kind: 'cut', op: 0, tStart: 1, tEnd: 11, points: [0, 0, 0, 50, 0, 0, 100, 0, 0], times: [6, 11] },
+  ] };
+
+  it('between two points, in proportion to the time', () => {
+    expect(toolAt(tp, 0.5)).toEqual({ position: [0, 0, 2.5], run: 0 });
+    expect(toolAt(tp, 3.5)).toEqual({ position: [25, 0, 0], run: 1 });
+    expect(toolAt(tp, 8.5)).toEqual({ position: [75, 0, 0], run: 1 });
+  });
+
+  it('at the start before the path, at its end after it, and nowhere on an empty path', () => {
+    expect(toolAt(tp, -1)?.position).toEqual([0, 0, 5]);
+    expect(toolAt(tp, 99)?.position).toEqual([100, 0, 0]);
+    expect(toolAt({ runs: [] }, 1)).toBeNull();
+  });
+
+  it('a point of the program is moved as the viewer moves the model, then by the shift set', () => {
+    expect(toViewer([100, 0, 0], [50, 20, 5], [0, 0, 0])).toEqual([50, -20, -5]);
+    expect(toViewer([100, 0, 0], [50, 20, 5], [1, 2, 3])).toEqual([51, -18, -2]);
+  });
+});
+
+describe('the calculators beside the program', () => {
+  it('are the quote\'s lines on the machine the program was timed on, and nothing on another machine', async () => {
+    const { calculatorSecondsOn } = await import('@/lib/cam/nc-programs');
+    const lines = [
+      { machineName: 'Mazak FH 8800', cycleTimeMin: 2 }, { machineName: 'Mazak FH 8800', cycleTimeMin: 0.5 },
+      { machineName: 'Default Manual Deburr', cycleTimeMin: 3 },
+    ];
+    expect(calculatorSecondsOn('Mazak FH 8800', lines)).toBe(150);
+    expect(calculatorSecondsOn('Other mill', lines)).toBeNull();
+  });
+});
+
+describe('the generated setups together', () => {
+  const base = { id: 'p', fileName: 'x.nc', kind: 'mill' as const, machine: { name: 'M', machineClass: '', location: null, sources: {} }, totalSeconds: 0, createdAt: '' };
+  const result = (totalS: number, generated?: { unreachedPct: number }) => ({ totalS, generated } as never);
+  it('adds up only the programs generated from the model, and is null when there are none', () => {
+    expect(generatedTotal([{ ...base, result: result(100, { unreachedPct: 3 }) }, { ...base, result: result(50, { unreachedPct: 3 }) }, { ...base, result: result(999) }]))
+      .toEqual({ setups: 2, totalS: 150, unreachedPct: 3 });
+    expect(generatedTotal([{ ...base, result: result(999) }])).toBeNull();
+  });
+});
+
+describe('a lathe program swept round its axis', () => {
+  it('turns each cutting point into a circle about the axis at its radius, in time order; nothing for a mill program', async () => {
+    const { sweptRings } = await import('@/lib/cam/nc-programs');
+    const run = { kind: 'cut' as const, op: 0, tStart: 1, tEnd: 3, points: [10, 0, 0, 10, 0, -5, 20, 0, -5], times: [2, 3] };
+    const tp = { runs: [run], revolve: { origin: [0, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number] } };
+    const { positions, ends } = sweptRings(tp, 100, 8);
+    expect(ends).toEqual([1, 2, 3].flatMap((t) => new Array<number>(8).fill(t)));
+    expect(positions).toHaveLength(3 * 8 * 6);
+    for (let i = 0; i < 8 * 6; i += 3) expect(Math.hypot(positions[i] ?? 0, positions[i + 1] ?? 0)).toBeCloseTo(10, 6);
+    for (let i = 16 * 6; i < 24 * 6; i += 3) expect(Math.hypot(positions[i] ?? 0, positions[i + 1] ?? 0)).toBeCloseTo(20, 6);
+    expect(sweptRings({ runs: [run], revolve: null })).toEqual({ positions: [], ends: [] });
+  });
+});
+
+describe('the tool an operation is drawn with', () => {
+  it('reads the cutter and its diameter from generated and uploaded labels; a lathe turns outside and bores inside', async () => {
+    const { toolShape } = await import('@/lib/cam/nc-programs');
+    expect(toolShape('ROUGH Z-LEVEL - END MILL D20', false)).toEqual({ cutter: 'end', diameterMm: 20 });
+    expect(toolShape('FACE - FACE MILL D50', false)).toEqual({ cutter: 'face', diameterMm: 50 });
+    expect(toolShape('SPOT DRILL - SPOT DRILL D10', false)).toEqual({ cutter: 'drill', diameterMm: 10 });
+    expect(toolShape('DRILL 6.8 MM', false)).toEqual({ cutter: 'drill', diameterMm: 6.8 });
+    expect(toolShape('TAP M8', false)).toEqual({ cutter: 'drill', diameterMm: 8 });
+    expect(toolShape('', false)).toEqual({ cutter: 'end', diameterMm: 10 });
+    expect(toolShape('ROUGH OD', true).cutter).toBe('turn');
+    expect(toolShape('FACE', true).cutter).toBe('turn');
+    expect(toolShape('FINISH BORE', true).cutter).toBe('bore');
+    expect(toolShape('DRILL D32', true)).toEqual({ cutter: 'drill', diameterMm: 32 });
+  });
+});

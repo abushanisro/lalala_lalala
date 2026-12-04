@@ -1,6 +1,7 @@
 import { latheMillingLines, type LatheMillingOp } from './lathe-milling';
 import { prefixTrace, sumRuns, traceCalc, traceHasAssumption, traceInput } from './machining-trace';
 import { clampingsOnMill, type MillClampings, type SetupApproach } from '../setup-axis-rule';
+import { nominalThreadDiameterMm, unifiedThreadSize } from '../thread-size';
 import { cylindersToTurn, cylindersToTurnFromBlank, ringLabel, type BlankTurningStock, type TurnedCylinder, type TurnedRing } from './turned-diameters';
 import { selectWorkholding, type WorkholdingReference, type WorkholdingSelection } from '../workholding/workholding-selection';
 import {
@@ -25,7 +26,7 @@ import { MACHINING_REFERENCE_DOMAIN, variableSeed } from '../calculators/machini
 import type { StockFacing } from '../../stock/stock-facing';
 import { featuresRef, type FeatureOccurrenceRef } from '../feature-occurrences';
 import type { GearRoute } from '../operation/gear-routing';
-import { removalRateSeed, stockFacingSeeds, type OperationLine } from '../operation/operation-sequencer';
+import { meanStockDepthSeed, removalRateSeed, stockFacingSeeds, type OperationLine } from '../operation/operation-sequencer';
 import type { TurnedGroove } from '../operation/turned-grooves';
 import { timeOperations } from '../operation/time-operations';
 import { runMachiningCalculator, runPlanned, type CalcRun, type CalcSeed, type MachiningCalculators, type PlannedRun } from '../calculators/machining-calculator';
@@ -153,6 +154,11 @@ export interface MachiningCostInput {
     diameterSource: string;
     lengthSource: string;
     rings?: TurnedRing[];
+    /**
+     * The hole through the whole part on its turning axis, as the largest round that passes it (the CAD stock model's bore: a stepped
+     * bore gives its smallest step). Null or absent: the part is solid on its axis somewhere along its length.
+     */
+    throughBoreMm?: number | null;
   } | null;
   // Real tblVirtualPartoffInsertCutData rows (MachiningLookupService.getPartoffTable()).
   partoffTable?: any[] | null;
@@ -383,7 +389,7 @@ export interface MachiningCostInput {
   // FeedRateMmPerMin physics (tblWireEDMing), applied as one rough pass +
   // one finish pass over the real cut-path length -- same 2-pass linear
   // shape as Keyway Broaching, not rotary MRR.
-  wireEdmCandidates?: Array<{ lengthMm: number; count: number }>;
+  wireEdmCandidates?: Array<{ lengthMm: number; count: number; occurrences?: FeatureOccurrenceRef[] }>;
   wireEdmParams?: {
     roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string; toolType?: string;
   } | null;
@@ -773,6 +779,42 @@ export function toolJobsOf(
 function namedJobs(jobs: readonly ToolWearJob[] | undefined, label: string, occurrences?: readonly FeatureOccurrenceRef[]): ToolWearJob[] {
   const featureIds = [...new Set((occurrences ?? []).map((o) => o.featureId))];
   return (jobs ?? []).map((job) => ({ ...job, label, ...(featureIds.length > 0 ? { featureIds } : {}) }));
+}
+
+/** The hole open in an end of the piece when it is faced: the facing tool travels from the outside to it, not to the centre. */
+export interface FacedEndBore {
+  diameterMm: number;
+  /** A tube's bore, a near-net blank's own bore, or the part's own through bore made in the first holding. */
+  kind: 'tube' | 'blank' | 'part';
+  /** For a blank's bore: the part's through bore it is forged or cast undersize of, and the stock on its radius. */
+  partBoreMm?: number;
+  stockMm?: number;
+}
+
+/**
+ * The hole open in each end of a turned piece when it is faced, in the order the ends are faced. A solid bar's first end is faced to the
+ * centre: nothing is drilled yet. A tube is open at both ends. A near-net blank that carries the part's through bore undersize is open
+ * at its own bore (the part's bore less the stock on its wall). On the second end the part's own through bore is already made (it is
+ * drilled and bored in the first holding), so the tool stops at it; a tube's bore is at least as wide where the part has one.
+ * A bore as wide as the piece or wider is no bore to stop at, and a part with no through bore is faced to the centre on both ends.
+ */
+export function facedEndBores(args: {
+  barDiameterMm: number; tubeBoreMm: number | null; partThroughBoreMm: number | null; blankBoreStockMm: number | null; fromBlank: boolean;
+}): { first: FacedEndBore | null; second: FacedEndBore | null } {
+  const usable = (mm: number | null): mm is number => mm != null && mm > 0 && mm < args.barDiameterMm;
+  const part: FacedEndBore | null = usable(args.partThroughBoreMm) ? { diameterMm: args.partThroughBoreMm, kind: 'part' } : null;
+  if (!args.fromBlank && usable(args.tubeBoreMm)) {
+    const tube: FacedEndBore = { diameterMm: args.tubeBoreMm, kind: 'tube' };
+    return { first: tube, second: part && part.diameterMm > tube.diameterMm ? part : tube };
+  }
+  if (args.fromBlank) {
+    const blankBore = part && args.blankBoreStockMm != null && args.blankBoreStockMm >= 0 ? part.diameterMm - 2 * args.blankBoreStockMm : null;
+    const first: FacedEndBore | null = part && usable(blankBore)
+      ? { diameterMm: Math.round(blankBore * 1000) / 1000, kind: 'blank', partBoreMm: part.diameterMm, stockMm: args.blankBoreStockMm ?? 0 }
+      : null;
+    return { first, second: part ?? first };
+  }
+  return { first: null, second: part };
 }
 
 /**
@@ -1207,7 +1249,7 @@ function computeKeywayBroachingLine(
 // finishing wire pass over the real cut path (tblWireEDMing feed rates).
 function computeWireEdmLine(
   calculators: MachiningCalculators | null | undefined,
-  candidates: Array<{ lengthMm: number; count: number }> | undefined,
+  candidates: { lengthMm: number; count: number; occurrences?: FeatureOccurrenceRef[] }[] | undefined,
   params: { roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string } | null | undefined,
   matClass: MaterialClass,
   rate: MHRRateInput | undefined,
@@ -1222,9 +1264,15 @@ function computeWireEdmLine(
       'Cuts': { value: c.count, source: 'CAD: slots of this length' },
       ...wireEdmLookupSeeds({ matClass, wireEdmParams: params }).seeds,
     };
-    return { label: `${c.lengthMm} mm cut`, run: runMachiningCalculator(calculators, 'Wire EDM', seeds) };
+    return { label: `${c.lengthMm} mm cut`, run: runMachiningCalculator(calculators, 'Wire EDM', seeds), candidate: c };
   });
-  return secondaryLine('Wire EDM', sumRuns(runs, 'Wire EDM cycle time'), rate, batchSize, warnings, identity);
+  const line = secondaryLine('Wire EDM', sumRuns(runs, 'Wire EDM cycle time'), rate, batchSize, warnings, identity);
+  // Each group of cuts is a row of the step, lighting its own slots in the 3D view.
+  const rows: FeatureOp[] = runs.flatMap(({ label, run, candidate }) => (candidate.occurrences?.length ? [{
+    name: `Wire EDM // ${label} ×${candidate.count}`, timeSec: run.sec ?? 0, featureType: 'wire_edm', count: candidate.count,
+    featureIds: [...new Set(candidate.occurrences.map((o) => o.featureId))], occurrenceRefs: candidate.occurrences.map((o) => ({ ...o })),
+  }] : []));
+  return rows.length > 0 ? withFeatureGroups(line, rows) : line;
 }
 
 // ── Per-machine constants ─────────────────────────────────────────────────────
@@ -1957,10 +2005,12 @@ function missingOperatorLabourWarnings(lines: readonly ProcessLineCost[]): strin
 
 /**
  * One thread-size group through the "Tapping" calculator: nominal diameter
- * from the thread size (M8 -> 8 mm), the part's pitch else the ISO 261 coarse
- * pitch of that size, the part's thread depth, and tblTapping's cutting speed.
- * A size that is not metric, an off-series size with no pitch, or a thread
- * with no depth is left unpriced and named — never an assumed value.
+ * from the thread size (M8 -> 8 mm; a unified inch size 1/4-20 -> 6.35 mm,
+ * #8-32 -> 4.166 mm), the part's pitch, else the pitch the size itself states
+ * (a unified size's threads per inch: 25.4 / 20 = 1.27 mm), else the ISO 261
+ * coarse pitch of a metric size; the part's thread depth, and tblTapping's
+ * cutting speed. A size that is neither, or an off-series metric size with no
+ * pitch, is left unpriced and named — never an assumed value.
  */
 export function computeTapCycle(
   thread: { size: string; count: number; pitchMm?: number; depthMm?: number; occurrences?: readonly FeatureOccurrenceRef[] },
@@ -1970,10 +2020,12 @@ export function computeTapCycle(
   machine: Record<string, CalcSeed> = {},
 ): DrillCycle {
   const none = (missing: string[]): DrillCycle => ({ sec: null, trace: [], missing, calculatorId: null, calculatorVersion: null, lookups: {} });
-  const m = /^M\s*(\d+(?:\.\d+)?)/i.exec(String(thread.size ?? '').trim());
-  if (!m) return none([`a metric thread size (got "${thread.size}")`]);
-  const diameterMm = Number(m[1]);
-  const pitchMm = thread.pitchMm != null && thread.pitchMm > 0 ? thread.pitchMm : isoCoarsePitchMm(diameterMm);
+  const size = String(thread.size ?? '').trim();
+  // A unified inch size states its own diameter and pitch (thread-size.ts); a metric size its diameter.
+  const unified = unifiedThreadSize(size);
+  const diameterMm = unified?.diameterMm ?? (/^M/i.test(size) ? nominalThreadDiameterMm(size) : null);
+  if (diameterMm == null) return none([`a thread size that can be read: metric (M8, M8x1.25) or unified inch (1/4-20, #8-32); got "${thread.size}"`]);
+  const pitchMm = thread.pitchMm != null && thread.pitchMm > 0 ? thread.pitchMm : (unified?.pitchMm ?? isoCoarsePitchMm(diameterMm));
   // The tapped holes on the model, when the threads came from the CAD: their inputs light exactly those holes. A thread the drawing names
   // and the CAD did not find tapped opens its callout: the size and count the drawing states.
   const holesRef = featuresRef(`${thread.size} tapped holes`, thread.occurrences)
@@ -1982,13 +2034,27 @@ export function computeTapCycle(
       inputStep('Threads', null, thread.count, 'The drawing\'s thread callout (drawing analysis): threads of this size'),
     ]);
   const seeds: Record<string, CalcSeed> = {
-    'Thread Diameter': { value: diameterMm, source: `Thread size ${thread.size}`, ref: holesRef },
+    'Thread Diameter': unified
+      ? {
+        value: diameterMm, source: `Thread size ${thread.size}: ${unified.diameterText} x 25.4`,
+        ref: calculationRef(`Nominal diameter of ${thread.size}`, [
+          inputStep('Thread size', null, thread.size, 'CAD/drawing: the thread callout', holesRef),
+          resultStep('Thread Diameter', 'mm', diameterMm, `${unified.diameterText} x 25.4 mm (ASME B1.1 unified inch thread)`),
+        ]),
+      }
+      : { value: diameterMm, source: `Thread size ${thread.size}`, ref: holesRef },
     'Threads': { value: thread.count, source: 'CAD/drawing: threads of this size', ref: holesRef },
   };
   if (pitchMm != null) {
     seeds['Thread Pitch'] = thread.pitchMm != null && thread.pitchMm > 0
       ? { value: pitchMm, source: 'CAD/drawing: thread pitch', ref: holesRef }
-      : {
+      : unified ? {
+        value: pitchMm, source: `Thread size ${thread.size}: ${unified.threadsPerInch} threads per inch (25.4 / ${unified.threadsPerInch} mm)`,
+        ref: calculationRef(`Pitch of ${thread.size}`, [
+          inputStep('Threads per inch', null, unified.threadsPerInch, `Thread size ${thread.size}`, holesRef),
+          resultStep('Thread Pitch', 'mm', pitchMm, '25.4 / Threads per inch'),
+        ]),
+      } : {
         value: pitchMm, source: `ISO 261 coarse pitch of M${diameterMm}`,
         ref: calculationRef(`ISO 261 coarse pitch of M${diameterMm}`, [
           inputStep('Nominal diameter', 'mm', diameterMm, `Thread size ${thread.size}`, holesRef),
@@ -2474,6 +2540,7 @@ export function computeMillingCostSummary(
           resultStep('Removed Volume', 'mm^3', materialRemovalMm3, `Stock piece volume - Part volume${facing?.volumeMm3 ? ' - Volume faced off the piece' : ''}`),
         ]),
       },
+      ...meanStockDepthSeed(materialRemovalMm3, surfaceArea),
       ...(rate != null && rate > 0 ? { 'Material Removal Rate': removalRateSeed(matClass, rate, machinabilityFactor) } : {}),
     });
     const bulkMissing = !input.blankResult ? ['the stock the part is cut from'] : materialRemovalMm3 > 0 ? bulk.missing : [];
@@ -3028,16 +3095,61 @@ export function computeTurningCostSummary(
     ), run, setup ? [...extraTrace, ...setupTrace] : extraTrace, extraMissing);
   };
   // ── End facing ────────────────────────────────────────────────────────────
-  // Both ends of the part faced square (catalog "End Machining//End"): across the bar's radius (a tube's wall), the end allowance the
-  // stock model left on each end roughed off and finished in one pass. With no bar, the turning gap above says why.
+  // Both ends of the part faced square (catalog "End Machining//End"): the end allowance the stock model left on each end roughed off and
+  // finished in one pass. With no bar, the turning gap above says why.
   // A near-net blank's ends are faced over the stock the blank leaves on each (turningStock.endStockMm): an end the blank already made
   // is not faced, and a blank that made both leaves no facing at all. Ends whose stock was not read are named, not guessed.
+  // The tool travels from the outside to the centre, or to the hole that is open in the end when it is faced (facedEnds): a tube's bore,
+  // a forging's own bore, and on the second end the part's own through bore, which the first holding made.
   const blankEnds = turningStock && !barMissing ? (turningStock.endStockMm ?? null) : null;
   const endsWithStock = blankEnds ? blankEnds.filter((mm) => mm > 0) : [];
   if (turningStock && !barMissing && blankEnds && endsWithStock.length === 0) {
     warnings.push("The blank leaves no stock on the part's ends: they are left as the blank made them, and no end is faced.");
   } else if (!barMissing) {
     const endAllowance = input.blankResult?.endAllowanceMm;
+    const stockSource = input.blankResult?.sizeSource ?? 'The stock chosen for the part';
+    const facesDefault = calculatorDefaultSeed(input.machiningCalculators, 'End Machining', 'Faces') ?? { value: 2, source: 'Both ends of the part (Machining calculator workbook, Facing sheet: No of uses 2)' };
+    const openBores = facedEndBores({
+      barDiameterMm,
+      tubeBoreMm: !turningStock ? (input.blankResult?.tubeIdMm ?? null) : null,
+      partThroughBoreMm: turned?.throughBoreMm ?? null,
+      blankBoreStockMm: turningStock ? (turningStock.throughBoreStockMm ?? null) : null,
+      fromBlank: !!turningStock,
+    });
+    // The hole the facing tool stops at, with the calculation the eye opens: where the diameter comes from.
+    const THROUGH_BORE_SOURCE = 'CAD: the hole through the whole part on its turning axis (the largest round that passes it)';
+    const boreSeed = (bore: FacedEndBore | null): Record<string, CalcSeed> => {
+      if (!bore) return {};
+      if (bore.kind === 'tube') {
+        return { 'Bore Diameter': {
+          value: bore.diameterMm, source: `${stockSource}: the tube's bore (the facing tool stops at it)`,
+          ref: calculationRef('Bore Diameter: the tube chosen for the part', [
+            inputStep('Stock', null, input.blankResult?.sizeLabel ?? 'tube', stockSource),
+            resultStep('Bore Diameter', 'mm', bore.diameterMm, 'The tube\'s bore'),
+          ]),
+        } };
+      }
+      if (bore.kind === 'blank') {
+        const blankSource = turningStock?.source ?? stockSource;
+        return { 'Bore Diameter': {
+          value: bore.diameterMm,
+          source: `${blankSource}: the blank's own bore, ${r3(bore.stockMm ?? 0)} mm of stock on the radius of the part's Ø${r3(bore.partBoreMm ?? 0)} mm through bore (the facing tool stops at it)`,
+          ref: calculationRef('Bore Diameter: the blank\'s own bore', [
+            inputStep('Part\'s through bore', 'mm', bore.partBoreMm ?? 0, THROUGH_BORE_SOURCE),
+            inputStep('Stock on the radius', 'mm', bore.stockMm ?? 0, `${blankSource}: the greatest stock the blank leaves on the walls of the part's bores on its turning axis`),
+            resultStep('Bore Diameter', 'mm', bore.diameterMm, 'Part\'s through bore - 2 x Stock on the radius'),
+          ]),
+        } };
+      }
+      return { 'Bore Diameter': {
+        value: bore.diameterMm, source: `CAD: the part's own through bore, made in the first holding (the facing tool stops at it on the second end)`,
+        ref: calculationRef('Bore Diameter: the part\'s own through bore', [
+          inputStep('Through bore', 'mm', bore.diameterMm, THROUGH_BORE_SOURCE),
+          resultStep('Bore Diameter', 'mm', bore.diameterMm, 'The bore is drilled and bored in the first holding: the end faced second is open at it'),
+        ]),
+      } };
+    };
+    // The stock faced off each end: the end allowance of the piece, or the greater of the stock a near-net blank leaves on its two ends.
     const facingStock: Record<string, CalcSeed> = turningStock
       ? (blankEnds ? {
         'Facing Stock': {
@@ -3049,36 +3161,45 @@ export function computeTurningCostSummary(
             resultStep('Facing Stock', 'mm', Math.max(...endsWithStock), 'The greater of the two ends'),
           ]),
         },
-        'Faces': {
-          value: endsWithStock.length, source: `${turningStock.source}: the ends of the part the blank leaves stock on`,
-          ref: calculationRef('Faces: the ends of the part the blank leaves stock on', [
-            inputStep('Stock on one end', 'mm', blankEnds[0], `${turningStock.source}: the blank's extent past the part's along the turning axis`),
-            inputStep('Stock on the other end', 'mm', blankEnds[1], `${turningStock.source}: the blank's extent past the part's along the turning axis`),
-            resultStep('Faces', null, endsWithStock.length, 'The ends that carry stock'),
-          ]),
-        },
       } : {})
-      : {
-        ...(endAllowance != null ? { 'Facing Stock': {
-          value: endAllowance, source: `${input.blankResult?.sizeSource ?? 'The stock chosen for the part'}: the end allowance left on each end of the piece`,
-          ref: input.blankResult?.endAllowanceRef ?? stockRef('Facing Stock', endAllowance),
-        } } : {}),
-        // Both ends: the calculator's own value for the field (the workbook's Facing sheet), with its table of defaults.
-        'Faces': calculatorDefaultSeed(input.machiningCalculators, 'End Machining', 'Faces') ?? { value: 2, source: 'Both ends of the part (Machining calculator workbook, Facing sheet: No of uses 2)' },
-      };
-    // A tube is hollow when its ends are faced: the tool stops at its bore. A solid bar is faced to its centre (the calculator's own 0).
-    const tubeBore = input.blankResult?.tubeIdMm;
-    const facedToBore: Record<string, CalcSeed> = !turningStock && tubeBore != null && tubeBore > 0
-      ? { 'Bore Diameter': { value: tubeBore, source: `${input.blankResult?.sizeSource ?? 'The stock chosen for the part'}: the tube's bore (the facing tool stops at it)` } }
-      : {};
-    const facingRun = workbookRun('End Machining', { ...bar, ...facedToBore, ...facingStock });
+      : (endAllowance != null ? { 'Facing Stock': {
+        value: endAllowance, source: `${stockSource}: the end allowance left on each end of the piece`,
+        ref: input.blankResult?.endAllowanceRef ?? stockRef('Facing Stock', endAllowance),
+      } } : {});
+    // The ends faced: those a near-net blank leaves stock on, else the calculator's own count (the workbook's Facing sheet: both ends).
+    const faces: CalcSeed | null = turningStock
+      ? (blankEnds ? {
+        value: endsWithStock.length, source: `${turningStock.source}: the ends of the part the blank leaves stock on`,
+        ref: calculationRef('Faces: the ends of the part the blank leaves stock on', [
+          inputStep('Stock on one end', 'mm', blankEnds[0], `${turningStock.source}: the blank's extent past the part's along the turning axis`),
+          inputStep('Stock on the other end', 'mm', blankEnds[1], `${turningStock.source}: the blank's extent past the part's along the turning axis`),
+          resultStep('Faces', null, endsWithStock.length, 'The ends that carry stock'),
+        ]),
+      } : null)
+      : facesDefault;
+    // The hole open in each end faced. One end only: the first holding's. Ends that are alike are one run, as the sheet has it; ends
+    // that differ (the second is faced after the bore is made) are each timed on their own.
+    const endBores = faces?.value === 2 ? [openBores.first, openBores.second] : [openBores.first];
+    const sameBore = endBores.every((bore) => (bore?.diameterMm ?? 0) === (endBores[0]?.diameterMm ?? 0));
+    const runs: { label: string; run: ReturnType<typeof workbookRun> }[] = sameBore
+      ? [{ label: 'Both ends', run: workbookRun('End Machining', { ...bar, ...boreSeed(endBores[0] ?? null), ...facingStock, ...(faces ? { 'Faces': faces } : {}) }) }]
+      : endBores.map((bore, i) => ({
+        label: i === 0 ? 'First end' : 'Second end',
+        run: workbookRun('End Machining', {
+          ...bar, ...boreSeed(bore), ...facingStock,
+          'Faces': { value: 1, source: 'This end of the part: the two ends are timed apart, the hole open in each differs' },
+        }),
+      }));
+    const facingRun = sumRuns(runs, 'End Machining cycle time');
     // The ends of a blank whose turning axis is not one of the model's own axes: the stock on them was not read.
     const facing = turningStock && !blankEnds
       ? { ...facingRun, sec: null, missing: ["the stock the blank leaves on the part's ends (not read: the part's turning axis is not one of the model's own axes, or the blank was compared before the two models' exact extents were kept)"] }
       : facingRun;
     const facingMin = (facing.sec ?? 0) / 60;
     if (facing.missing.length > 0) warnings.push(`End facing not priced — missing real input: ${facing.missing.join('; ')}.`);
-    processLines.push(withToolCost(latheLine('End Machining', facingMin, facing), toolJobsOf(input.machiningCalculators, 'End Machining', facing), input.workbook, mhrRate, warnings));
+    // The facing insert's wear: each run's own minutes in cut.
+    const facingJobs = facing.sec == null ? [] : runs.flatMap((r) => toolJobsOf(input.machiningCalculators, 'End Machining', r.run, runs.length > 1 ? r.label : null));
+    processLines.push(withToolCost(latheLine('End Machining', facingMin, facing), facingJobs, input.workbook, mhrRate, warnings));
   }
 
   // Every turning gap once, whether the bar or a workbook input (a material with no turning row, a table not read, no spindle limit).

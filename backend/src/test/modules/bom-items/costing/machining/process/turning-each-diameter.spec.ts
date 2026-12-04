@@ -17,6 +17,7 @@
 // (feed 0.23 * 3939.08 = 905.99 mm/min), from a Ø14 bar at the limit (0.23 * 4000 = 920 mm/min).
 import {
   computeTurningCostSummary,
+  facedEndBores,
   type MachiningCostInput,
   type MachineClassId,
 } from '../../../../../../modules/bom-items/costing/machining/process/cost-machining-engine';
@@ -390,5 +391,90 @@ describe('facing the ends: the stock is roughed off, then one finishing pass (mi
     const tooled = cost(shaft({ blankResult: { ...bar(16), endAllowanceMm: 3.175 }, workbook: workbookFixture({ tooling: realMachiningTooling('aluminum') }) }));
     const inCut = (lineOf(tooled.processLines, 'End Machining')?.tools ?? []).reduce((t, tool) => t + (tool.minutesInCut ?? Number.NaN), 0);
     expect(inCut).toBeCloseTo(0.077426, 5);
+  });
+});
+
+describe('the hole open in an end when it is faced: the tool stops at it', () => {
+  const bores = (over: Partial<Parameters<typeof facedEndBores>[0]>) =>
+    facedEndBores({ barDiameterMm: 90, tubeBoreMm: null, partThroughBoreMm: null, blankBoreStockMm: null, fromBlank: false, ...over });
+
+  it('a solid bar: the first end is faced to the centre, the second to the part\'s own through bore, made by then', () => {
+    expect(bores({})).toEqual({ first: null, second: null });
+    expect(bores({ partThroughBoreMm: 62 })).toEqual({ first: null, second: { diameterMm: 62, kind: 'part' } });
+  });
+
+  it('a tube is open at both ends; where the part\'s bore is wider, the second end is open at that', () => {
+    expect(bores({ tubeBoreMm: 50 })).toEqual({ first: { diameterMm: 50, kind: 'tube' }, second: { diameterMm: 50, kind: 'tube' } });
+    expect(bores({ tubeBoreMm: 50, partThroughBoreMm: 62 })).toEqual({ first: { diameterMm: 50, kind: 'tube' }, second: { diameterMm: 62, kind: 'part' } });
+    expect(bores({ tubeBoreMm: 50, partThroughBoreMm: 40 }).second).toEqual({ diameterMm: 50, kind: 'tube' });
+  });
+
+  it('a near-net blank that carries the bore: open at its own bore first (the part\'s less the stock on each side), then at the part\'s', () => {
+    expect(bores({ fromBlank: true, partThroughBoreMm: 62, blankBoreStockMm: 3 })).toEqual({
+      first: { diameterMm: 56, kind: 'blank', partBoreMm: 62, stockMm: 3 }, second: { diameterMm: 62, kind: 'part' },
+    });
+    // made to size by the blank: open at the part's bore on both ends
+    expect(bores({ fromBlank: true, partThroughBoreMm: 62, blankBoreStockMm: 0 }).first).toEqual({ diameterMm: 62, kind: 'blank', partBoreMm: 62, stockMm: 0 });
+  });
+
+  it('a blank that is solid on the axis is faced to the centre first; a tube is not asked of a blank', () => {
+    expect(bores({ fromBlank: true, partThroughBoreMm: 62 })).toEqual({ first: null, second: { diameterMm: 62, kind: 'part' } });
+    expect(bores({ fromBlank: true, tubeBoreMm: 50 })).toEqual({ first: null, second: null });
+  });
+
+  it('a bore as wide as the piece, none, or a stock that leaves no opening, is no bore to stop at', () => {
+    expect(bores({ partThroughBoreMm: 90 })).toEqual({ first: null, second: null });
+    expect(bores({ partThroughBoreMm: 0 })).toEqual({ first: null, second: null });
+    expect(bores({ fromBlank: true, partThroughBoreMm: 10, blankBoreStockMm: 5 }).first).toBeNull();
+  });
+});
+
+describe('facing a part with a through bore: the second end is faced as far as the bore', () => {
+  const quote = (blank: MachiningCostInput['blankResult'], throughBoreMm: number | null) => {
+    const part = shaft({ blankResult: blank });
+    return cost({ ...part, turnedGeometry: part.turnedGeometry ? { ...part.turnedGeometry, throughBoreMm } : null });
+  };
+  const facingOf = (blank: MachiningCostInput['blankResult'], throughBoreMm: number | null): ProcessLineCost => {
+    const line = lineOf(quote(blank, throughBoreMm).processLines, 'End Machining');
+    if (!line) throw new Error('the lathe has no End Machining line');
+    return line;
+  };
+  const values = (line: ProcessLineCost, field: string) => (line.calculationTrace ?? []).filter((st) => st.fieldName.endsWith(field)).map((st) => st.value);
+
+  it('a Ø16 bar and a Ø8 through bore: 6 s to the centre on the first end, 5 s across the wall on the second', () => {
+    // 3.175 mm on each end: 2 roughing passes (905.99 mm/min) and the finishing pass (380 mm/min), as above.
+    // First end, 8 + 10 = 18 mm a pass: 18 / 905.99 x 2 + 18 / 380 = 0.087104 min = 5.23 s -> 6 s.
+    // Second end, (16 - 8) / 2 + 10 = 14 mm a pass: 14 / 905.99 x 2 + 14 / 380 = 0.067747 min = 4.06 s -> 5 s.
+    const facing = facingOf({ ...bar(16), endAllowanceMm: 3.175 }, 8);
+    expect(values(facing, 'Bore Diameter')).toEqual([0, 8]);
+    expect(values(facing, 'Length of Cut')).toEqual([8, 4]);
+    expect(values(facing, 'Faces')).toEqual([1, 1]);
+    expect(sec(facing)).toBeCloseTo(11, 2);
+    const bore = (facing.calculationTrace ?? []).find((st) => st.fieldName === 'Second end · Bore Diameter');
+    expect(bore?.source).toBe('CAD: the part\'s own through bore, made in the first holding (the facing tool stops at it on the second end)');
+    expect(bore?.ref).toMatchObject({ kind: 'calculation' });
+    expect(lineDataGap(facing)).toBeNull();
+  });
+
+  it('without a through bore the two ends are one run, as before', () => {
+    const facing = facingOf({ ...bar(16), endAllowanceMm: 3.175 }, null);
+    expect(values(facing, 'Faces')).toEqual([2]);
+    expect(sec(facing)).toBeCloseTo(12, 2);
+  });
+
+  it('a tube with a wider bore in the part: the tube\'s bore first (5 s), the part\'s after (4 s)', () => {
+    // First end, (16 - 8) / 2 + 10 = 14 mm: 5 s. Second end, (16 - 10) / 2 + 10 = 13 mm: 13 / 905.99 x 2 + 13 / 380 = 0.062909 min = 3.77 s -> 4 s.
+    const facing = facingOf({ ...bar(16), form: 'round_tube', sizeLabel: 'Ø16 x Ø8 tube', tubeIdMm: 8, endAllowanceMm: 3.175 }, 10);
+    expect(values(facing, 'Bore Diameter')).toEqual([8, 10]);
+    expect(sec(facing)).toBeCloseTo(9, 2);
+  });
+
+  it('each end\'s facing wears the insert by its own minutes in cut', () => {
+    // 8 mm then 4 mm a pass: (8 + 4) x (2 / 905.99 + 1 / 380) = 0.058069 min.
+    const part = shaft({ blankResult: { ...bar(16), endAllowanceMm: 3.175 }, workbook: workbookFixture({ tooling: realMachiningTooling('aluminum') }) });
+    const tooled = cost({ ...part, turnedGeometry: part.turnedGeometry ? { ...part.turnedGeometry, throughBoreMm: 8 } : null });
+    const tools = lineOf(tooled.processLines, 'End Machining')?.tools ?? [];
+    expect(tools).toHaveLength(2);
+    expect(tools.reduce((t, tool) => t + (tool.minutesInCut ?? Number.NaN), 0)).toBeCloseTo(0.058069, 5);
   });
 });
