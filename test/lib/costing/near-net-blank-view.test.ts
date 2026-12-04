@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  blankYieldPct, cm3, comparisonRows, faceGroups, faceLabel, isBlankModelFile, metalLine, mmRange, savingLine, stockFaces,
+  blankModelView, blankYieldPct, cm3, comparisonRows, engineKeys, faceGroups, faceLabel, isBlankModelFile, metalLine, mmRange, savingLine, stockFaces,
   type BlankComparison, type BlankCostComparison, type BlankFace, type StartingPieceQuote,
 } from '@/lib/costing/near-net-blank-view';
 
@@ -152,5 +152,25 @@ describe('the part from its blank beside the same part from stock', () => {
     const big = both({ currencySymbol: '₹', fromStock: side({ totalCost: 50382.5 }), saving: { totalCost: 18911.25, materialCost: 0, processCost: 0, cycleTimeMin: 0, removedKg: null } });
     expect(comparisonRows(big).at(-1)?.fromStock).toBe('₹50,382.50');
     expect(savingLine(big)?.text).toBe('From the blank: ₹18,911.25 less a part (37.5%).');
+  });
+});
+
+
+describe('engineKeys', () => {
+  it('puts the keys the API camelCased back to the engine\'s names, at every depth', () => {
+    const sent = { comparisonVersion: 'near-net-2', aligned: true, sourceVolumeMm3: 14347, faces: [{ faceId: 3, areaMm2: 2, stockMm: null, allowanceMm: { min: 1, mean: 2, max: 3 } }] };
+    expect(engineKeys(sent)).toEqual({
+      comparison_version: 'near-net-2', aligned: true, source_volume_mm3: 14347, faces: [{ face_id: 3, area_mm2: 2, stock_mm: null, allowance_mm: { min: 1, mean: 2, max: 3 } }],
+    });
+  });
+  it('leaves snake_case keys, numbers, nulls and lists of numbers as they are', () => {
+    const same = { source_volume_mm3: 1, bbox: [0, 1, 2], misalignment: null };
+    expect(engineKeys(same)).toEqual(same);
+  });
+  it('restores a view\'s comparison and leaves one with none alone', () => {
+    const view = { fileName: 'a.step', comparedAt: null, faces: null, comparison: { comparisonVersion: 'v', aligned: true, misalignment: null, sourceVolumeMm3: 5, targetVolumeMm3: 4 } };
+    expect(blankModelView(view as never).comparison).toMatchObject({ source_volume_mm3: 5, target_volume_mm3: 4 });
+    const none = { fileName: null, comparedAt: null, comparison: null, faces: null };
+    expect(blankModelView(none)).toBe(none);
   });
 });

@@ -135,3 +135,25 @@ describe('the blank a part is machined from', () => {
     expect(post).not.toHaveBeenCalled();
   });
 });
+
+
+describe('trustedComparison', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { trustedComparison } = require('../../../../modules/bom-items/services/blank-model.service');
+  const aligned = { comparison_version: 'near-net-2', aligned: true, misalignment: null, source_volume_mm3: 14347, target_volume_mm3: 9000 };
+  it('keeps a comparison that read both volumes', () => {
+    expect(trustedComparison(aligned)).toBe(aligned);
+  });
+  it('says a comparison without a readable volume is not aligned, and why', () => {
+    for (const bad of [{ source_volume_mm3: undefined }, { target_volume_mm3: null }, { source_volume_mm3: NaN }, { target_volume_mm3: 0 }]) {
+      const out = trustedComparison({ ...aligned, ...bad });
+      expect(out.aligned).toBe(false);
+      expect(out.misalignment).toContain('could not be read');
+    }
+  });
+  it('leaves a comparison that was already not aligned, and none, as they are', () => {
+    const not = { ...aligned, aligned: false, misalignment: 'not in one frame' };
+    expect(trustedComparison(not)).toBe(not);
+    expect(trustedComparison(null)).toBeNull();
+  });
+});

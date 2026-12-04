@@ -183,11 +183,14 @@ export function NearNetBlankSection({ itemId, hasStepModel, batchSize, factory, 
 /** The blank's and the part's volume, the metal machined off, and how much of the blank ends in the part. */
 function BlankMetal({ comparison }: { comparison: BlankComparison }) {
   const yieldPct = blankYieldPct(comparison);
+  const removed = comparison.removed_volume_mm3;
   return (
     <Field label="Metal" title="The blank's volume and the part's, from their own models. What is machined off is the difference, exactly.">
-      {cm3(comparison.source_volume_mm3)} blank · {cm3(comparison.target_volume_mm3)} part
+      {Number.isFinite(comparison.source_volume_mm3) && Number.isFinite(comparison.target_volume_mm3)
+        ? `${cm3(comparison.source_volume_mm3)} blank · ${cm3(comparison.target_volume_mm3)} part`
+        : "The blank's and the part's volume were not read"}
       <span className="block text-muted-foreground">
-        {comparison.removed_volume_mm3 != null ? `${cm3(comparison.removed_volume_mm3)} machined off` : "Machined-off volume not read"}
+        {typeof removed === 'number' && Number.isFinite(removed) ? `${cm3(removed)} machined off` : "Machined-off volume not read"}
         {yieldPct != null ? ` · ${yieldPct}% of the blank ends in the part` : ""}
       </span>
     </Field>
