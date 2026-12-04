@@ -1,4 +1,4 @@
-import { splitWireEdmOccurrences, isRealHeatTreatmentCallout } from '../../../../../../modules/bom-items/costing/machining/operation/wire-edm-routing';
+import { splitWireEdmOccurrences, isRealHeatTreatmentCallout, tooDeepToMill } from '../../../../../../modules/bom-items/costing/machining/operation/wire-edm-routing';
 
 // Pure functions, zero DB dependency — no mocking needed or used, per this
 // project's standing rule against mocked-database spec files.
@@ -32,9 +32,9 @@ describe('isRealHeatTreatmentCallout', () => {
 
 describe('splitWireEdmOccurrences', () => {
   it('returns everything unfiltered, with no candidates, for an empty or missing feature list', () => {
-    expect(splitWireEdmOccurrences(null, 'Harden to Rc60')).toEqual({ filteredFeatures: [], wireEdmCandidates: [] });
-    expect(splitWireEdmOccurrences(undefined, 'Harden to Rc60')).toEqual({ filteredFeatures: [], wireEdmCandidates: [] });
-    expect(splitWireEdmOccurrences([], 'Harden to Rc60')).toEqual({ filteredFeatures: [], wireEdmCandidates: [] });
+    expect(splitWireEdmOccurrences(null, 'Harden to Rc60')).toEqual({ filteredFeatures: [], wireEdmCandidates: [], tooDeep: 0 });
+    expect(splitWireEdmOccurrences(undefined, 'Harden to Rc60')).toEqual({ filteredFeatures: [], wireEdmCandidates: [], tooDeep: 0 });
+    expect(splitWireEdmOccurrences([], 'Harden to Rc60')).toEqual({ filteredFeatures: [], wireEdmCandidates: [], tooDeep: 0 });
   });
 
   it('leaves every slot completely untouched when there is no real heat-treat callout', () => {
@@ -77,5 +77,53 @@ describe('splitWireEdmOccurrences', () => {
     const result = splitWireEdmOccurrences([feature], 'Harden to Rc60');
     expect(result.wireEdmCandidates).toEqual([{ lengthMm: 40, count: 1 }]);
     expect(result.filteredFeatures).toEqual([{ feature_type: 'Slot', variant: 'straight', occurrences: [{ length_mm: null }] }]);
+  });
+});
+
+describe('a slot through the wall that is too deep for its width to mill easily is cut by wire EDM', () => {
+  // The reference variables: easyL2DRatio 3, toolHolderClearance 1 mm.
+  const reach = { easyL2DRatio: 3, toolHolderClearanceMm: 1 };
+  const slot = (occurrences: Record<string, unknown>[]) => ({ feature_type: 'Slot', variant: 'radial', occurrences });
+
+  it('decides by (depth + holder clearance) / width against the easy reach', () => {
+    // A 0.8 mm slit through an 8 mm wall: 9 / 0.8 = 11.25 > 3.
+    expect(tooDeepToMill({ width_mm: 0.8, depth_mm: 8, through_wall: true }, reach)).toBe(true);
+    // A 2.8 mm slot through it: 9 / 2.8 = 3.21 > 3.
+    expect(tooDeepToMill({ width_mm: 2.8, depth_mm: 8, through_wall: true }, reach)).toBe(true);
+    // A 3 mm slot 1.9 mm deep: 2.9 / 3 < 3, and one exactly at the easy reach (2 mm wide, 5 mm deep: 6 / 2 = 3): milled.
+    expect(tooDeepToMill({ width_mm: 3, depth_mm: 1.9, through_wall: true }, reach)).toBe(false);
+    expect(tooDeepToMill({ width_mm: 2, depth_mm: 5, through_wall: true }, reach)).toBe(false);
+    // Not through the wall (the wire cannot pass), size not known, or no rule: milled.
+    expect(tooDeepToMill({ width_mm: 0.8, depth_mm: 8, through_wall: false }, reach)).toBe(false);
+    expect(tooDeepToMill({ width_mm: 0.8, through_wall: true }, reach)).toBe(false);
+    expect(tooDeepToMill({ width_mm: 0.8, depth_mm: 8, through_wall: true }, null)).toBe(false);
+  });
+
+  it('without a heat-treat callout, only those slots go to wire EDM; the rest of the feature stays milled', () => {
+    const narrow = { width_mm: 0.8, depth_mm: 8, through_wall: true, length_mm: 26.4 };
+    const shallow = { width_mm: 3, depth_mm: 1.9, through_wall: true, length_mm: 14.1 };
+    const result = splitWireEdmOccurrences([slot([narrow, narrow, shallow])], 'None', reach);
+    expect(result.tooDeep).toBe(2);
+    expect(result.wireEdmCandidates).toEqual([{ lengthMm: 26.4, count: 2 }]);
+    expect(result.filteredFeatures).toEqual([slot([shallow])]);
+  });
+
+  it('a heat-treat callout still sends every slot, and counts none as too deep', () => {
+    const shallow = { width_mm: 3, depth_mm: 1.9, through_wall: true, length_mm: 14.1 };
+    const result = splitWireEdmOccurrences([slot([shallow])], 'Harden to Rc60', reach);
+    expect(result).toMatchObject({ tooDeep: 0, wireEdmCandidates: [{ lengthMm: 14.1, count: 1 }], filteredFeatures: [] });
+  });
+});
+
+describe('the slots a wire EDM cut is of', () => {
+  it('are kept as feature occurrences, so the Wire EDM step lights them', () => {
+    const reach = { easyL2DRatio: 3, toolHolderClearanceMm: 1 };
+    const narrow = { width_mm: 0.8, depth_mm: 8, through_wall: true, length_mm: 26.4 };
+    const shallow = { width_mm: 3, depth_mm: 1.9, through_wall: true, length_mm: 14.1 };
+    const result = splitWireEdmOccurrences([{ id: 'Slot-radial_c3', feature_type: 'Slot', variant: 'radial', occurrences: [shallow, narrow, narrow] }], 'None', reach);
+    expect(result.wireEdmCandidates).toEqual([{
+      lengthMm: 26.4, count: 2,
+      occurrences: [{ featureId: 'Slot-radial_c3', occurrenceIndex: 1 }, { featureId: 'Slot-radial_c3', occurrenceIndex: 2 }],
+    }]);
   });
 });

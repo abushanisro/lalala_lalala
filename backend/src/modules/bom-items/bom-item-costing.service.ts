@@ -1770,7 +1770,16 @@ export class BomItemCostingService {
     // Wire EDM (see wire-edm-routing.ts): same pre-filter pattern, chained
     // after the keyway split — only pulls real "slot" occurrences when a
     // real heat-treat callout is present; otherwise a no-op pass-through.
-    const wireEdmSplit = splitWireEdmOccurrences(keywaySplit.filteredFeatures, heatTreatment);
+    // A slot cut through the wall that is too deep for its width to mill easily (the reference's easyL2DRatio, with the tool holder's
+    // clearance) is cut by wire EDM too, heat treatment or not.
+    const reachVars = await this.machiningLookup.getVariables(['easyL2DRatio', 'toolHolderClearance']);
+    const reach = reachVars.easyL2DRatio != null && reachVars.easyL2DRatio > 0
+      ? { easyL2DRatio: reachVars.easyL2DRatio, toolHolderClearanceMm: reachVars.toolHolderClearance ?? 0 }
+      : null;
+    const wireEdmSplit = splitWireEdmOccurrences(keywaySplit.filteredFeatures, heatTreatment, reach);
+    if (wireEdmSplit.tooDeep > 0 && reach) {
+      warnings.push(`${wireEdmSplit.tooDeep} slot(s) through the wall are cut by wire EDM: each is deeper than its width allows a cutter to reach easily (reach / width over the reference's easyL2DRatio ${reach.easyL2DRatio}, with ${reach.toolHolderClearanceMm} mm holder clearance).`);
+    }
     // Chemical milling (drawing callout): pockets are etched, not milled —
     // priced on the Secondary Processes page (chemical-milling-engine.ts).
     const polygonSplit = splitPolygonPockets(wireEdmSplit.filteredFeatures, fg?.machining_features?.polygon_candidates, polygonCallout((item as any).drawingIntelligence));
