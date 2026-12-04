@@ -28,7 +28,7 @@ import { inspectedOccurrences } from './costing/machining/inspection-reference';
 import { calculationRef, inputStep, resultStep } from './costing/machining/calculators/machining-source-refs';
 import { featuresRef, occurrenceByFace, occurrencesOfFaces, type FeatureOccurrenceRef } from './costing/machining/feature-occurrences';
 import { drawingThreadsOf, holeGroupsOfFeatures, normalizeThreadSpecs, tappedHolesOfFeatures, tappedHolesOfGraph, threadedHolesToCompare, mergeThreads, type ThreadEntry } from './costing/machining/feature-holes';
-import { knurlsOnRings, splitExternalThreads, type ExternalThread, type KnurlOp } from './costing/machining/external-threads';
+import { knurlsOnRings, nominalThreadDiameterMm, splitExternalThreads, unifiedThreadSize, type ExternalThread, type KnurlOp } from './costing/machining/external-threads';
 import {
   ASSEMBLY_FAMILY, CASTING_PROCESS_GROUP, HYDROFORMING_PROCESS_GROUP, PART_ASSEMBLY_FAMILY, PCB_FAMILY, INSERT_MOLDING_PROCESS_GROUP, MULTI_SHOT_PROCESS_GROUP,
   MULTI_SPINDLE_PROCESS_GROUP, ROLL_FORMING_PROCESS_GROUP, STOCK_MACHINING_PROCESS_GROUP, familiesOfProcessGroup,
@@ -9008,12 +9008,16 @@ export class BomItemCostingService {
         sheetThicknessMm: resolveEffectiveSheetThicknessMm(item.scenarioOverrides, fg?.summary?.sheetThicknessMm, item.sheetThicknessMm ?? 0),
       });
       const t = (isTurnedFamily(family) ? this.resolveTurnedThreading(item, fg).threads : this.resolveThreads(drawingThreads, fg))[0];
-      const d = t ? Number(/^M\s*(\d+(?:\.\d+)?)/i.exec(t.size)?.[1]) : NaN;
+      // The size's own diameter and, for a unified inch size, its own pitch (thread-size.ts), as the cost summary reads them.
+      const size = t ? t.size.trim() : '';
+      const unified = unifiedThreadSize(size);
+      const d = unified?.diameterMm ?? (/^M/i.test(size) ? nominalThreadDiameterMm(size) : null) ?? NaN;
       const note = `${drawingThreads.length > 0 ? 'Drawing' : 'CAD'}: first thread group${t ? ` (${t.size})` : ''}`;
       // The tapped holes, when the threads came from the CAD (a drawing's threads name no holes).
       const tappedRef = t ? featuresRef(`${t.size} tapped holes`, t.occurrences) : undefined;
       set('Thread Diameter', d, `${note} — nominal diameter`, tappedRef);
-      set('Thread Pitch', t?.pitchMm ?? (Number.isFinite(d) ? isoCoarsePitchMm(d) : null), t?.pitchMm != null ? `${note} — pitch` : `${note} — ISO 261 coarse pitch`);
+      set('Thread Pitch', t?.pitchMm ?? unified?.pitchMm ?? (Number.isFinite(d) ? isoCoarsePitchMm(d) : null),
+        t?.pitchMm != null ? `${note} — pitch` : unified ? `${note} — ${unified.threadsPerInch} threads per inch (25.4 / ${unified.threadsPerInch} mm)` : `${note} — ISO 261 coarse pitch`);
       set('Thread Depth', t?.depthMm, `${note} — depth`, tappedRef);
       set('Threads', t?.count, `${note} — threads of this size`, tappedRef);
     }
