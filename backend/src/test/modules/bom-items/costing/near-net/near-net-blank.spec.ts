@@ -244,6 +244,15 @@ describe('the holes a near-net blank already carries', () => {
     expect(blankTurningStock(blank, [], [{ key: 'b#0', diameterMm: 60, faceIds: [4] }]).boreStockMm).toBeUndefined();
     expect(nearNetBlankResult(blank, [], [{ key: 'a#0', diameterMm: 60, faceIds: [1] }]).turningStock?.boreStockMm).toEqual({ 'a#0': 6 });
   });
+
+  it('a blank that carries every bore on the axis is open along it: the greatest stock on their walls goes with it', () => {
+    const hole = (key: string, faceIds: number[]) => ({ key, diameterMm: 60, faceIds });
+    expect(blankTurningStock(blank, [], [hole('a#0', [0]), hole('b#0', [1])]).throughBoreStockMm).toBe(6);
+    expect(blankTurningStock(blank, [], [hole('a#0', [0])]).throughBoreStockMm).toBe(2);
+    // solid at one of them, or no bore on the axis at all: the blank is not said to be open
+    expect(blankTurningStock(blank, [], [hole('a#0', [0]), hole('b#0', [4])]).throughBoreStockMm).toBeUndefined();
+    expect(blankTurningStock(blank, [], []).throughBoreStockMm).toBeUndefined();
+  });
 });
 
 describe('the bores of a part a near-net blank is asked about', () => {

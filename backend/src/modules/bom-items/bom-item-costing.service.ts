@@ -8529,6 +8529,8 @@ export class BomItemCostingService {
    *              diameter, length and faces: the turning engine turns each
    *              from the bar (turned-diameters.ts). The diameter and length
    *              above size the bar and the lathe.
+   *   throughBore — the hole through the whole part on that axis, when it
+   *              has one: the end faced second is faced as far as it.
    * Without a recognised turned diameter both fall back to the CAD bounding
    * box (largest cross-section / longest side), the source says so, and
    * there are no rings.
@@ -8536,10 +8538,14 @@ export class BomItemCostingService {
   private resolveTurnedGeometry(
     fg: any,
     bbox: { length: number; width: number; height: number },
-  ): { diameterMm: number; lengthMm: number; diameterSource: string; lengthSource: string; rings: TurnedRing[] } | null {
+  ): { diameterMm: number; lengthMm: number; diameterSource: string; lengthSource: string; rings: TurnedRing[]; throughBoreMm: number | null } | null {
     const dims = [bbox.length, bbox.width, bbox.height].filter((d) => d > 0);
     if (dims.length < 3) return null;
     const rings = turnedRings(fg?.machining_features?.features);
+    // The hole through the whole part on its turning axis (the CAD stock model's bore, read about the axis the turned diameters share).
+    const stock = (fg as { machining_features?: { stock?: { bore?: { diameter_mm?: unknown } | null; axis_source?: unknown } | null } | null } | null)?.machining_features?.stock;
+    const bore = Number(stock?.bore?.diameter_mm);
+    const throughBoreMm = stock?.axis_source === 'turned' && bore > 0 ? bore : null;
     if (rings.length === 0) {
       return {
         diameterMm: Math.max(bbox.width, bbox.height),
@@ -8547,6 +8553,7 @@ export class BomItemCostingService {
         diameterSource: 'CAD: bounding-box cross-section (no turned-diameter feature recognised)',
         lengthSource: 'CAD: bounding-box length (no turned-diameter feature recognised)',
         rings,
+        throughBoreMm,
       };
     }
     const diameter = Math.max(...rings.map((ring) => ring.diameterMm));
@@ -8557,6 +8564,7 @@ export class BomItemCostingService {
       diameterSource: 'CAD: largest turned outer diameter (Ring feature)',
       lengthSource: 'CAD: bounding-box extent along the turning axis',
       rings,
+      throughBoreMm,
     };
   }
 

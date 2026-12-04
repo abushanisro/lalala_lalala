@@ -141,9 +141,12 @@ export function blankTurningStock(blank: NearNetBlank, rings: readonly TurnedRin
     else if (!faces.some((f) => f.state === 'as_supplied')) notReadRingIds.push(ring.id);
   }
   const boreStockMm = blankBoreStock(blank, holes);
+  // The blank is open along the axis where the part is when it carries every one of the part's bores there.
+  const carriesEveryBore = holes.length > 0 && holes.every((hole) => hole.key in boreStockMm);
   return {
     radialStockMm, notReadRingIds, endStockMm: endStock(boxOf(c.target_bbox), boxOf(c.source_bbox), rings, tolerance), source: NEAR_NET_SIZE_SOURCE,
     ...(Object.keys(boreStockMm).length > 0 ? { boreStockMm } : {}),
+    ...(carriesEveryBore ? { throughBoreStockMm: Math.max(...Object.values(boreStockMm)) } : {}),
   };
 }
 
