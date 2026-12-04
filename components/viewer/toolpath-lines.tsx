@@ -1,28 +1,39 @@
 "use client";
 
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 
-import { operationColour, sweptRings, toolAt, toViewer, type ToolpathOverlay } from "@/lib/cam/nc-programs";
+import { operationColour, sweptRings, toolAt, toolShape, toViewer, type ToolpathOverlay } from "@/lib/cam/nc-programs";
+
+/** Line widths on screen (px): WebGL's own lines are one pixel whatever is asked, so the path is drawn as thick lines. */
+const DONE_PX = 3;
+const TO_COME_PX = 1.5;
+const RAPID_PX = 1.5;
+const RING_PX = 2;
 
 /**
- * An NC program's toolpath drawn over the part (a backplot): cuts coloured by operation, rapids dashed grey. The path up to the machine
- * time shown is drawn bright and the rest faint, and the tool is a sphere where it is at that time. The segments are kept in time order,
- * so moving the time only changes how many of them are drawn bright (a draw range), never the geometry.
+ * An NC program's toolpath drawn over the part (a backplot): cuts coloured by operation, rapids dashed grey, as thick lines. The path up to
+ * the machine time shown is bright and thick, the rest faint; a lathe program is also swept round its turning axis. The tool is drawn as
+ * the cutter it is (an end mill, face mill or drill of its operation's diameter standing along the spindle, or a lathe's insert on its
+ * holder) with its tip on the path. Everything that changes with time is changed in place every frame from the playback's clock, so playing
+ * re-renders nothing in React.
  *
  * `modelCentre` is where the viewer moved the model from (it centres the model on its own box): the program's points are moved the same
  * way, then by the overlay's shift.
  */
 export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverlay; modelCentre: readonly [number, number, number] }) {
   const { toolpath, clock, shift } = overlay;
-  const toolRef = useRef<THREE.Mesh>(null);
+  const size = useThree((s) => s.size);
+  const lathe = toolpath.frame === "lathe_xz_radius" || toolpath.revolve != null;
 
   const built = useMemo(() => {
     const cut: number[] = [], cutColour: number[] = [], cutEnd: number[] = [];
     const rapid: number[] = [], rapidEnd: number[] = [];
     const colour = new THREE.Color();
-    let size = 0;
     for (const run of toolpath.runs) {
       const n = run.points.length / 3;
       colour.set(operationColour(run.op));
@@ -40,47 +51,66 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
         }
       }
     }
-    const bounds = toolpath.bounds;
-    if (bounds) size = Math.max(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1], bounds.max[2] - bounds.min[2]);
-    const geometry = (positions: number[], colours?: number[]) => {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-      if (colours) g.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
-      return g;
+    const box = toolpath.bounds;
+    const extent = box ? Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]) : 100;
+
+    const thick = (positions: number[], colours: number[] | null, width: number, opts: { colour?: string; opacity?: number; dashed?: boolean }) => {
+      const g = new LineSegmentsGeometry();
+      g.setPositions(positions);
+      if (colours) g.setColors(colours);
+      const m = new LineMaterial({
+        linewidth: width, vertexColors: !!colours, color: new THREE.Color(opts.colour ?? "#ffffff").getHex(),
+        transparent: (opts.opacity ?? 1) < 1, opacity: opts.opacity ?? 1, depthTest: false,
+        dashed: !!opts.dashed, dashSize: Math.max(extent / 150, 0.6), gapSize: Math.max(extent / 250, 0.4),
+      });
+      const line = new LineSegments2(g, m);
+      if (opts.dashed) line.computeLineDistances();
+      return line;
     };
-    const cutGeometry = geometry(cut, cutColour);
-    // The bright part shares the faint part's points and colours: only its draw range differs.
-    const cutBright = new THREE.BufferGeometry();
-    cutBright.setAttribute("position", cutGeometry.getAttribute("position"));
-    cutBright.setAttribute("color", cutGeometry.getAttribute("color"));
-    const rapidGeometry = geometry(rapid);
-    const rapidLines = new THREE.LineSegments(rapidGeometry, new THREE.LineDashedMaterial({ color: "#9ca3af", dashSize: Math.max(size / 200, 0.5), gapSize: Math.max(size / 300, 0.3), transparent: true, opacity: 0.8, depthTest: false }));
-    rapidLines.computeLineDistances();
-    rapidLines.renderOrder = 120;
-    // A lathe program: its cutting points swept round the turning axis, so what it turns shows as rings (faint all, bright so far).
+    // The whole path faint and thin (where the tool will go), the path so far bright and thick: separate geometries, as each has its own
+    // number of segments drawn.
+    const cutAll = thick(cut, cutColour, TO_COME_PX, { opacity: 0.35 });
+    const cutDone = thick(cut, cutColour, DONE_PX, {});
+    const rapidDone = thick(rapid, null, RAPID_PX, { colour: "#6b7280", opacity: 0.9, dashed: true });
+    cutAll.renderOrder = 110;
+    rapidDone.renderOrder = 111;
+    cutDone.renderOrder = 112;
+
+    // A lathe program swept round its axis: every surface it turns, faint, and what it has turned so far, amber and thick.
     const swept = sweptRings(toolpath);
     const ringPositions: number[] = [];
     for (let i = 0; i < swept.positions.length; i += 3) {
       ringPositions.push(...toViewer([swept.positions[i] ?? 0, swept.positions[i + 1] ?? 0, swept.positions[i + 2] ?? 0], modelCentre, shift));
     }
-    const ringGeometry = geometry(ringPositions);
-    const ringBright = new THREE.BufferGeometry();
-    ringBright.setAttribute("position", ringGeometry.getAttribute("position"));
-    return { cutGeometry, cutBright, rapidGeometry, rapidLines, cutEnd, rapidEnd, ringGeometry, ringBright, ringEnd: swept.ends, rings: swept.ends.length > 0,
-      toolRadius: Math.max(size / 120, 0.3) };
+    const ringAll = ringPositions.length > 0 ? thick(ringPositions, null, 1, { colour: "#0ea5e9", opacity: 0.18 }) : null;
+    const ringDone = ringPositions.length > 0 ? thick(ringPositions, null, RING_PX, { colour: "#f59e0b", opacity: 0.9 }) : null;
+    if (ringAll) ringAll.renderOrder = 108;
+    if (ringDone) ringDone.renderOrder = 109;
+
+    return { lines: [cutAll, cutDone, rapidDone, ringAll, ringDone].filter((l): l is LineSegments2 => l != null),
+      cutDone, rapidDone, ringDone, cutEnd, rapidEnd, ringEnd: swept.ends, extent };
   }, [toolpath, modelCentre, shift]);
 
   useEffect(() => () => {
-    built.cutGeometry.dispose();
-    built.cutBright.dispose();
-    built.ringGeometry.dispose();
-    built.ringBright.dispose();
-    built.rapidGeometry.dispose();
-    (built.rapidLines.material as THREE.Material).dispose();
+    for (const line of built.lines) {
+      line.geometry.dispose();
+      line.material.dispose();
+    }
   }, [built]);
 
-  // Every frame, from the playback's clock: how many segments end by its time (the bright part's draw range, two vertices a segment)
-  // and where the tool is. Three.js objects are changed in place; React renders nothing while the path plays.
+  // Thick lines are sized in pixels: they need the canvas size.
+  useEffect(() => {
+    for (const line of built.lines) line.material.resolution.set(size.width, size.height);
+  }, [built, size.width, size.height]);
+
+  // The tool: a cutter body (a cylinder for a mill, a drill or a boring bar; a box for a lathe's holder), a red band where a mill cuts and
+  // a red point for a drill or a lathe insert.
+  const bodyRef = useRef<THREE.Mesh>(null);
+  const holderRef = useRef<THREE.Mesh>(null);
+  const bandRef = useRef<THREE.Mesh>(null);
+  const pointRef = useRef<THREE.Mesh>(null);
+  const shapes = useMemo(() => toolpath.operations.map((o) => toolShape(o.label, lathe)), [toolpath.operations, lathe]);
+
   const lastT = useRef<number | null>(null);
   useFrame(() => {
     const t = clock.t;
@@ -91,43 +121,87 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
       while (lo < hi) { const m = (lo + hi) >> 1; if ((ends[m] ?? 0) <= t) lo = m + 1; else hi = m; }
       return lo;
     };
-    built.cutBright.setDrawRange(0, upTo(built.cutEnd) * 2);
-    built.rapidGeometry.setDrawRange(0, upTo(built.rapidEnd) * 2);
-    built.ringBright.setDrawRange(0, upTo(built.ringEnd) * 2);
-    const mesh = toolRef.current;
-    if (!mesh) return;
-    const tool = toolAt(toolpath, t);
-    mesh.visible = tool != null;
-    if (tool) mesh.position.set(...toViewer(tool.position, modelCentre, shift));
+    built.cutDone.geometry.instanceCount = upTo(built.cutEnd);
+    built.rapidDone.geometry.instanceCount = upTo(built.rapidEnd);
+    if (built.ringDone) built.ringDone.geometry.instanceCount = upTo(built.ringEnd);
+
+    const body = bodyRef.current, holder = holderRef.current, band = bandRef.current, point = pointRef.current;
+    if (!body || !holder || !band || !point) return;
+    body.visible = holder.visible = band.visible = point.visible = false;
+    const at = toolAt(toolpath, t);
+    if (!at) return;
+    const tip = new THREE.Vector3(...toViewer(at.position, modelCentre, shift));
+    const shape = shapes[toolpath.runs[at.run]?.op ?? 0] ?? toolShape("", lathe);
+    const r = Math.max(shape.diameterMm / 2, 0.5);
+    const up = new THREE.Vector3(0, 1, 0);
+
+    let dir: THREE.Vector3;
+    if (lathe && toolpath.revolve) {
+      // A lathe: an outside tool's holder comes in radially from outside; a boring bar or a drill along the axis, out of the face.
+      const axis = new THREE.Vector3(...toolpath.revolve.axis).normalize();
+      const origin = new THREE.Vector3(...toViewer(toolpath.revolve.origin, modelCentre, shift));
+      const rel = tip.clone().sub(origin);
+      const radial = rel.sub(axis.clone().multiplyScalar(rel.dot(axis)));
+      dir = shape.cutter === "turn" && radial.lengthSq() > 1e-6 ? radial.normalize() : axis;
+    } else {
+      dir = new THREE.Vector3(...(toolpath.toolAxis ?? [0, 0, 1])).normalize();
+    }
+    const along = new THREE.Quaternion().setFromUnitVectors(up, dir);
+    const against = new THREE.Quaternion().setFromUnitVectors(up, dir.clone().negate());
+
+    if (shape.cutter === "turn") {
+      const len = Math.max(built.extent / 4, 20), w = Math.max(built.extent / 40, 4);
+      holder.scale.set(w, len, w);
+      holder.quaternion.copy(along);
+      holder.position.copy(tip).addScaledVector(dir, w + len / 2);
+      point.scale.set(w * 0.7, w, w * 0.7);
+      point.quaternion.copy(against);
+      point.position.copy(tip).addScaledVector(dir, w / 2);
+      holder.visible = point.visible = true;
+      return;
+    }
+    // A milling cutter, a drill or a boring bar along the spindle from its tip: its cutting end red, the rest steel.
+    const radius = shape.cutter === "bore" ? Math.max(r * 0.6, 2) : r;
+    const len = shape.cutter === "face" ? Math.max(r * 1.2, 20) : Math.max(r * 6, 25);
+    const end = shape.cutter === "drill" ? radius * 0.6 : Math.max(radius * 0.5, 1);
+    body.scale.set(radius, len, radius);
+    body.quaternion.copy(along);
+    body.position.copy(tip).addScaledVector(dir, end + len / 2);
+    if (shape.cutter === "drill") {
+      point.scale.set(radius, end, radius);
+      point.quaternion.copy(against);
+      point.position.copy(tip).addScaledVector(dir, end / 2);
+      point.visible = true;
+    } else {
+      band.scale.set(radius, end, radius);
+      band.quaternion.copy(along);
+      band.position.copy(tip).addScaledVector(dir, end / 2);
+      band.visible = true;
+    }
+    body.visible = true;
   });
   // A new path or shift is drawn from its clock's time at once, not on the next change of time.
   useEffect(() => { lastT.current = null; }, [built]);
 
   return (
     <group>
-      {/* The whole path, faint: where the tool will go. */}
-      <lineSegments geometry={built.cutGeometry} renderOrder={110}>
-        <lineBasicMaterial vertexColors transparent opacity={0.18} depthTest={false} />
-      </lineSegments>
-      {/* The path up to the time shown, bright. */}
-      <lineSegments geometry={built.cutBright} renderOrder={111}>
-        <lineBasicMaterial vertexColors depthTest={false} />
-      </lineSegments>
-      <primitive object={built.rapidLines} />
-      {built.rings && (
-        <>
-          {/* A lathe program swept round its axis: every surface it turns, faint, and what it has turned by the time shown, bright. */}
-          <lineSegments geometry={built.ringGeometry} renderOrder={108}>
-            <lineBasicMaterial color="#38bdf8" transparent opacity={0.08} depthTest={false} />
-          </lineSegments>
-          <lineSegments geometry={built.ringBright} renderOrder={109}>
-            <lineBasicMaterial color="#f59e0b" transparent opacity={0.55} depthTest={false} />
-          </lineSegments>
-        </>
-      )}
-      <mesh ref={toolRef} visible={false} renderOrder={130}>
-        <sphereGeometry args={[built.toolRadius, 16, 12]} />
-        <meshBasicMaterial color="#ef4444" depthTest={false} />
+      {built.lines.map((line) => <primitive key={line.uuid} object={line} />)}
+      {/* The tool's parts, unit size, placed and scaled to the tool every frame. */}
+      <mesh ref={bodyRef} visible={false} renderOrder={130}>
+        <cylinderGeometry args={[1, 1, 1, 32]} />
+        <meshStandardMaterial color="#cbd5e1" metalness={0.7} roughness={0.3} transparent opacity={0.9} depthTest={false} />
+      </mesh>
+      <mesh ref={holderRef} visible={false} renderOrder={130}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.3} transparent opacity={0.9} depthTest={false} />
+      </mesh>
+      <mesh ref={bandRef} visible={false} renderOrder={131}>
+        <cylinderGeometry args={[1, 1, 1, 32]} />
+        <meshStandardMaterial color="#ef4444" emissive="#991b1b" depthTest={false} />
+      </mesh>
+      <mesh ref={pointRef} visible={false} renderOrder={131}>
+        <coneGeometry args={[1, 1, 32]} />
+        <meshStandardMaterial color="#ef4444" emissive="#991b1b" depthTest={false} />
       </mesh>
     </group>
   );

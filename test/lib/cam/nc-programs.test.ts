@@ -92,3 +92,19 @@ describe('a lathe program swept round its axis', () => {
     expect(sweptRings({ runs: [run], revolve: null })).toEqual({ positions: [], ends: [] });
   });
 });
+
+describe('the tool an operation is drawn with', () => {
+  it('reads the cutter and its diameter from generated and uploaded labels; a lathe turns outside and bores inside', async () => {
+    const { toolShape } = await import('@/lib/cam/nc-programs');
+    expect(toolShape('ROUGH Z-LEVEL - END MILL D20', false)).toEqual({ cutter: 'end', diameterMm: 20 });
+    expect(toolShape('FACE - FACE MILL D50', false)).toEqual({ cutter: 'face', diameterMm: 50 });
+    expect(toolShape('SPOT DRILL - SPOT DRILL D10', false)).toEqual({ cutter: 'drill', diameterMm: 10 });
+    expect(toolShape('DRILL 6.8 MM', false)).toEqual({ cutter: 'drill', diameterMm: 6.8 });
+    expect(toolShape('TAP M8', false)).toEqual({ cutter: 'drill', diameterMm: 8 });
+    expect(toolShape('', false)).toEqual({ cutter: 'end', diameterMm: 10 });
+    expect(toolShape('ROUGH OD', true).cutter).toBe('turn');
+    expect(toolShape('FACE', true).cutter).toBe('turn');
+    expect(toolShape('FINISH BORE', true).cutter).toBe('bore');
+    expect(toolShape('DRILL D32', true)).toEqual({ cutter: 'drill', diameterMm: 32 });
+  });
+});
