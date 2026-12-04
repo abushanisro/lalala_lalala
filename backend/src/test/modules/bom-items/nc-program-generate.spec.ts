@@ -98,10 +98,17 @@ describe('NC programs generated from a part\'s 3D model', () => {
     expect(writes.filter((w) => w.op !== 'select')).toEqual([]);
   });
 
-  it('refuses a turned part and a lathe before any engine work', async () => {
-    await expect(service({ item: { familyClassification: 'turned' } }).svc.generate(input)).rejects.toThrow(/turned/);
-    await expect(service({ machine: LATHE }).svc.generate(input)).rejects.toThrow(/lathe/);
-    expect(post).not.toHaveBeenCalled();
+  it('on a lathe asks the engine to turn the part, and times each op as a lathe program', async () => {
+    const forms: string[] = [];
+    post.mockImplementation(async (url: string, form: { getBuffer?: () => Buffer }) => {
+      forms.push(form.getBuffer ? form.getBuffer().toString('latin1') : '');
+      return url.endsWith('/cam/generate') ? { data: GENERATION } : { data: { total_s: 10 } };
+    });
+    const { svc, writes } = service({ machine: LATHE, item: { familyClassification: 'turned' } });
+    await svc.generate(input);
+    expect(forms[0]).toMatch(/name="kind"\r\n\r\nlathe/);
+    expect(forms[1]).toMatch(/name="kind"\r\n\r\nlathe/);
+    expect(writes.filter((w) => w.op === 'insert').every((w) => (w.value as { kind: string }).kind === 'lathe')).toBe(true);
   });
 
   it('refuses a part with no 3D model, and says what the engine could not do', async () => {
