@@ -132,6 +132,9 @@ def test_its_toolpath_is_drawn_on_the_model(ring):
     p = out["programs"][0]
     tp = toolpath(parse(p["gcode"], "lathe"), LATHE, "lathe", 200_000, read_frame(p["gcode"]))
     assert tp["frame"] == "model"
+    # The turning axis comes with it, for the viewer to sweep the path round: the ring's own axis, Z.
+    np.testing.assert_allclose(np.abs(tp["revolve"]["axis"]), [0, 0, 1], atol=1e-6)
+    np.testing.assert_allclose(tp["revolve"]["origin"][:2], [0, 0], atol=1e-3)
     lo, hi = np.array(tp["bounds"]["min"]), np.array(tp["bounds"]["max"])
     assert (lo > [-50, -50, -10]).all() and (hi < [50, 50, 15]).all(), (lo, hi)
 
