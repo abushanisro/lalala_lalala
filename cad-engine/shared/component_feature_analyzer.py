@@ -22,6 +22,12 @@ logger = logging.getLogger(__name__)
 SHEET_SHELL_MAX_FILL = 0.15
 
 
+# A turned outer diameter less than half of what the part sweeps about its axis is a minor feature, not what the part is turned to. The
+# project's own choice (2026-12-04), not a published figure: a turned part with lugs or a flange keeps well over half (a 100 mm ring
+# with lugs to 130 mm: 0.77), and a block with one round boss falls well under.
+MINOR_TURNED_OD_RATIO = 0.5
+
+
 def detect_part_family(
     bbox_dims: List[float],
     hole_count: int,
@@ -37,6 +43,7 @@ def detect_part_family(
     volume_mm3: float = 0.0,
     turned_od_count: Optional[int] = None,
     within_turned_od: Optional[bool] = None,
+    turned_od_swing_ratio: Optional[float] = None,
 ) -> Tuple[str, float, List[str]]:
     """
     Heuristic family classification from bounding-box geometry + cylindrical face signals.
@@ -96,6 +103,11 @@ def detect_part_family(
       was cut from round bar of that diameter and turned: turned (mill_turn with secondary features) whatever the box's proportions. A
       shaft two diameters long is neither a disc nor a rod to the bounding-box gates (Lead Screw side shaft, Ø14 x 32, was milled), and
       a bar as thick as it is wide is not flat, however long. False or None = no such evidence: the other gates decide as before.
+
+    turned_od_swing_ratio: the part's largest turned outer diameter over the diameter it sweeps about the turning axis
+      (shared.machining_geometry.turned_envelope). Under MINOR_TURNED_OD_RATIO the round face is a minor feature of a part that
+      reaches far beyond it (a 640 mm boss on a 1060 x 910 mm block: 0.46): a lathe would swing the whole part to turn it, and such a
+      part is milled, as one with no turned outer diameter is. None = not measured: the other gates decide as before.
 
     draft_face_ratio: fraction of "vertical" walls (relative to the shortest bbox axis, the
       likely mold pull direction) sitting at a small non-zero angle (roughly 0.3°–5°) off
@@ -297,7 +309,8 @@ def detect_part_family(
     # rotational_face_ratio > 0.30 guards against round milled housings / pipe manifolds
     # where a few through-holes make cyl_axis_alignment look high.
     # A lathe turns a part about an outer diameter: none measured, none of the rotational gates below applies (turned_od_count).
-    no_turned_od = turned_od_count == 0
+    minor_turned_od = turned_od_swing_ratio is not None and turned_od_swing_ratio < MINOR_TURNED_OD_RATIO
+    no_turned_od = turned_od_count == 0 or minor_turned_od
     if (circularity > 0.80
             and cyl_axis_alignment > 0.60
             and rotational_face_ratio > 0.30
@@ -397,7 +410,11 @@ def detect_part_family(
         f"cyl_alignment={cyl_axis_alignment:.2f}, "
         f"rot_ratio={rotational_face_ratio:.2f})",
     ]
-    if no_turned_od:
+    if minor_turned_od:
+        milled_reasons.append(
+            f"its largest turned outer diameter is {turned_od_swing_ratio:.0%} of the diameter the part sweeps about that axis "
+            f"(under {MINOR_TURNED_OD_RATIO:.0%}): a minor round face of a part a lathe would have to swing whole, so it is milled")
+    elif no_turned_od:
         milled_reasons.append("no turned outer diameter: no convex cylindrical face on the part's axis, so a lathe has nothing to turn")
     candidates.append((MILLED, 0.65, milled_reasons))
 
