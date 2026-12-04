@@ -92,6 +92,10 @@ describe('the sequencer mills away the stock around the part', () => {
       ['Finishing Rate Factor', 0.4, expect.stringMatching(/^No published source found/)],
       // The share of the table's rate a shop reaches over the whole operation (1208) says whose figure it is.
       ['Average Rate Share', 0.25, expect.stringMatching(/^The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table/)],
+      // The cutter that roughs the stock (1213): no surface area here, so the stock's depth is not known and the standard end mill's rate stands.
+      ['Mean Stock Depth', 0, expect.stringMatching(/^The stock around the part spread over the part's surface/)],
+      ['Standard Cutter Diameter', 10, expect.stringMatching(/^The end mill the removal-rate table's rates are for/)],
+      ['Largest Roughing Cutter', 60, expect.stringMatching(/^The workbook's face mill/)],
     ]);
     expect(op!.trace!.find((s) => s.fieldName === 'Average Removal Rate')).toMatchObject({ kind: 'calculated', value: 15000, unit: 'mm^3/min' });
     expect(op!.calculator!.lookups).toEqual({ 'Material Removal Rate': { table: 'tblMillingRemovalRate', row: { MaterialClass: 'aluminum' } } });

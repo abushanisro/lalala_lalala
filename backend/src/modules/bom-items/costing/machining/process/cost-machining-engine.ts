@@ -26,7 +26,7 @@ import { MACHINING_REFERENCE_DOMAIN, variableSeed } from '../calculators/machini
 import type { StockFacing } from '../../stock/stock-facing';
 import { featuresRef, type FeatureOccurrenceRef } from '../feature-occurrences';
 import type { GearRoute } from '../operation/gear-routing';
-import { removalRateSeed, stockFacingSeeds, type OperationLine } from '../operation/operation-sequencer';
+import { meanStockDepthSeed, removalRateSeed, stockFacingSeeds, type OperationLine } from '../operation/operation-sequencer';
 import type { TurnedGroove } from '../operation/turned-grooves';
 import { timeOperations } from '../operation/time-operations';
 import { runMachiningCalculator, runPlanned, type CalcRun, type CalcSeed, type MachiningCalculators, type PlannedRun } from '../calculators/machining-calculator';
@@ -2534,6 +2534,7 @@ export function computeMillingCostSummary(
           resultStep('Removed Volume', 'mm^3', materialRemovalMm3, `Stock piece volume - Part volume${facing?.volumeMm3 ? ' - Volume faced off the piece' : ''}`),
         ]),
       },
+      ...meanStockDepthSeed(materialRemovalMm3, surfaceArea),
       ...(rate != null && rate > 0 ? { 'Material Removal Rate': removalRateSeed(matClass, rate, machinabilityFactor) } : {}),
     });
     const bulkMissing = !input.blankResult ? ['the stock the part is cut from'] : materialRemovalMm3 > 0 ? bulk.missing : [];

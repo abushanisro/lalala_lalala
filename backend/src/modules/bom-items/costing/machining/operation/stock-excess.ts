@@ -60,6 +60,8 @@ export interface StockExcess {
   excessMm3: number;
   /** The part and what its features remove come to more than the piece holds, by more than rounding: the volumes contradict each other. */
   inconsistent: boolean;
+  /** The part's surface area (mm^2), when known: the stock's mean depth over it sizes the cutter that roughs it. */
+  partAreaMm2?: number;
 }
 
 /** A turned outer diameter of the feature graph (Ring:outer_diameter): the volume it states is its own cylinder, not material removed. */
@@ -86,7 +88,7 @@ export function featureRemovedVolumeMm3(features: readonly unknown[] | null | un
 }
 
 /** The stock around a part: the piece less the part, less what its features remove and less what is faced off it. Never negative. */
-export function stockExcess(volumes: { pieceMm3: number; partMm3: number; featureRemovedMm3: number; facedMm3?: number }): StockExcess {
+export function stockExcess(volumes: { pieceMm3: number; partMm3: number; featureRemovedMm3: number; facedMm3?: number; partAreaMm2?: number }): StockExcess {
   const facedMm3 = volumes.facedMm3 ?? 0;
   const rest = volumes.pieceMm3 - volumes.partMm3 - volumes.featureRemovedMm3 - facedMm3;
   return { ...volumes, facedMm3, excessMm3: rest > ROUNDING_MM3 ? rest : 0, inconsistent: rest < -ROUNDING_MM3 };
