@@ -47,6 +47,30 @@ export class DbTokenMinter {
     });
   }
 
+  /**
+   * The current token for the user `token` was minted for, asked on every database call of a request: the token itself while it has
+   * more than 30 s left, then a fresh one with the same user, email and session. A request holds its token for as long as it runs, and
+   * one that waits minutes (a large part's CAD analysis) outlived it: its save failed with "JWT expired" after the work was done.
+   * Only a user token this backend signed is renewed, and only as the same user: anything else is given back as it is, and fails as it
+   * would have.
+   */
+  renewing(token: string): () => string {
+    let claims: DbClaims & { exp?: number };
+    try {
+      claims = verifyDbToken(token, this.secret, 0);
+    } catch {
+      return () => token;
+    }
+    const userId = claims.sub;
+    if (claims.iss !== ISSUER || claims.role !== 'authenticated' || typeof userId !== 'string' || typeof claims.exp !== 'number') return () => token;
+    const extra = {
+      ...(typeof claims.email === 'string' ? { email: claims.email } : {}),
+      ...(typeof claims.session_id === 'string' ? { sessionId: claims.session_id } : {}),
+    };
+    const expiresAtMs = claims.exp * 1000;
+    return () => (expiresAtMs - REFRESH_BEFORE_EXPIRY_MS > this.now() ? token : this.forUser(userId, extra));
+  }
+
   /** For the backend's own privileged work (bypasses RLS: callers must justify it, see getPrivilegedClient). */
   forService(): string {
     return this.issue('service', { role: 'service_role' });

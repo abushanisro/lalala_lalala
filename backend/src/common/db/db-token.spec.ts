@@ -66,4 +66,29 @@ describe('DbTokenMinter', () => {
   ])('refuses %s', (_label, make) => {
     expect(make).toThrow();
   });
+
+  describe('a request that runs longer than its token', () => {
+    it('is given a fresh token for the same user, email and session once its own is within 30 s of expiring', () => {
+      let now = 1_800_000_000_000;
+      const minter = new DbTokenMinter(SECRET, 300, () => now);
+      const token = minter.forUser(USER, { email: 'a@example.com', sessionId: 's1' });
+      const current = minter.renewing(token);
+      expect(current()).toBe(token);
+      now += 280_000; // a long analysis: 280 s in, inside the last 30 s of the token's 300
+      const fresh = current();
+      expect(fresh).not.toBe(token);
+      expect(verifyDbToken(fresh, SECRET, now)).toMatchObject({ sub: USER, role: 'authenticated', email: 'a@example.com', session_id: 's1' });
+      now += 10 * 60_000; // long after the request's own token died
+      expect(() => verifyDbToken(current(), SECRET, now)).not.toThrow();
+    });
+
+    it('gives back as it is anything it did not sign as a user token: a forged one, a service token, not a token', () => {
+      const minter = new DbTokenMinter(SECRET);
+      const other = new DbTokenMinter('y'.repeat(40)).forUser(USER);
+      expect(minter.renewing(other)()).toBe(other);
+      const service = minter.forService();
+      expect(minter.renewing(service)()).toBe(service);
+      expect(minter.renewing('not-a-token')()).toBe('not-a-token');
+    });
+  });
 });
