@@ -415,3 +415,25 @@ def test_a_shell_within_its_outer_diameter_is_not_taken_for_a_turned_bar():
     assert detect_part_family(**shell, within_turned_od=True) == detect_part_family(**shell)
     # With no volume the hollowness is unknown: not used either.
     assert detect_part_family(**{**LEAD_SCREW_SHAFT, "volume_mm3": 0.0}, within_turned_od=True)[0] == "milled"
+
+
+def test_a_block_whose_one_round_face_is_minor_is_milled_not_turned():
+    # A 1060 x 910 x 241 mm block with hundreds of holes on one axis and one 640 mm round boss: the holes make it look rotational, but
+    # the boss is 0.46 of the 1400 mm the part sweeps about its axis.
+    # The signals are those the analysis measured on such a block.
+    block = dict(bbox_dims=[1060.0, 910.0, 241.0], hole_count=1165, secondary_features_count=1175, cyl_axis_alignment=0.944,
+                 rotational_face_ratio=0.477, planar_face_fraction=0.489, total_face_count=2544, large_cyl_count=48, pocket_count=1107,
+                 thin_wall_ratio=0.226, volume_mm3=23000662.17, turned_od_count=18, within_turned_od=False)
+    assert detect_part_family(**block)[0] == "mill_turn"
+    family, _, reasons = detect_part_family(**block, turned_od_swing_ratio=0.458)
+    assert family == "milled"
+    assert any("46% of the diameter the part sweeps" in r for r in reasons)
+
+
+def test_a_turned_part_with_lugs_keeps_its_turned_family():
+    # A 100 mm ring whose lugs reach 130 mm (0.77), and a plain turned part (1.0): the rule does not touch them.
+    ring = dict(bbox_dims=[30.0, 130.0, 130.0], hole_count=8, secondary_features_count=4, cyl_axis_alignment=0.9,
+                rotational_face_ratio=0.6, total_face_count=60, volume_mm3=150000.0, turned_od_count=3)
+    assert detect_part_family(**ring, turned_od_swing_ratio=0.77) == detect_part_family(**ring)
+    assert detect_part_family(**ring, turned_od_swing_ratio=1.0) == detect_part_family(**ring)
+    assert detect_part_family(**ring)[0] in ("turned", "mill_turn")
