@@ -344,22 +344,25 @@ describe("a build as a conversation", () => {
   });
 
   it("stops at once while a picture is being read: nothing is created, and what the reader still returns is left out", async () => {
-    let finish: (reading: DrawingReading) => void = () => undefined;
-    const { all, created } = deps({ read: () => new Promise(resolve => { finish = resolve; }) });
+    const pending: ((reading: DrawingReading) => void)[] = [];
+    const finish = (reading: DrawingReading): void => { for (const resolve of pending.splice(0)) resolve(reading); };
+    const { all, created } = deps({ read: () => new Promise(resolve => { pending.push(resolve); }) });
     const building = startBuild("", [file("mirror.png"), file("b.png")], all);
     expect(intakeDraft.get().working).toBe(true);
     stopBuild();
-    expect(kinds()).toEqual(["user", "step", "say"]);
+    // Both pictures were being read (two at once: the AI requests a person may run at once); both are stopped.
+    expect(kinds()).toEqual(["user", "step", "step", "say"]);
     expect(thread()[1]).toMatchObject({ title: "Reading mirror.png", state: "failed", detail: "Stopped" });
-    expect(thread()[2]).toMatchObject({ text: "Stopped. Nothing was created." });
+    expect(thread()[2]).toMatchObject({ title: "Reading b.png", state: "failed", detail: "Stopped" });
+    expect(thread()[3]).toMatchObject({ text: "Stopped. Nothing was created." });
     expect(intakeDraft.get()).toMatchObject({ working: false, stopping: false, build: null });
 
-    finish(photo);                                    // the reading that was in flight comes back
+    finish(photo);                                    // the readings that were in flight come back
     await building;
-    expect(kinds()).toEqual(["user", "step", "say"]); // no second picture read, no question, nothing made
+    expect(kinds()).toEqual(["user", "step", "step", "say"]); // nothing more read, no question, nothing made
     expect(created).toHaveLength(0);
     stopBuild();                                      // nothing is busy: Stop does nothing
-    expect(kinds()).toEqual(["user", "step", "say"]);
+    expect(kinds()).toEqual(["user", "step", "step", "say"]);
   });
 
   it("stops after the step in hand while parts are being created, keeps what was made, and says so", async () => {
@@ -843,5 +846,25 @@ describe("the processes of an upload, reviewed before anything is costed", () =>
     expect(await approveProcesses(shown().id, ["Machining"], all)).toBe("The files of these parts are not in this chat any more. Add them again and send them in Build.");
     expect(shown().approved).toBeUndefined();
     expect(created).toHaveLength(0);
+  });
+});
+
+describe("drawings read two at a time", () => {
+  it("reads two drawings at once, never more, and tells their readings in the order of the files", async () => {
+    let running = 0, most = 0;
+    const order: string[] = [];
+    const { all } = deps({
+      read: async (f: File) => {
+        running++; most = Math.max(most, running);
+        await new Promise<void>(r => setTimeout(r, f.name === "a.png" ? 15 : 2));
+        running--; order.push(f.name);
+        return photo;
+      },
+    });
+    await startBuild("", [file("a.png"), file("b.png"), file("c.png"), file("d.png")], all);
+    expect(most).toBe(2);
+    expect(order[0]).not.toBe("a.png");                       // a later drawing finished first ...
+    const reviewed = thread().filter((e) => (e as { title?: string }).title?.startsWith("Reviewed")).map((e) => (e as { title: string }).title);
+    expect(reviewed.slice(0, 4)).toEqual(["Reviewed a.png", "Reviewed b.png", "Reviewed c.png", "Reviewed d.png"]);   // ... and is told in file order
   });
 });

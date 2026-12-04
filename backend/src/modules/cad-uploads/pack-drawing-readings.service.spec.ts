@@ -97,7 +97,9 @@ describe("PackDrawingReadingsService: a pack's drawings read for the person who 
         { read: name => { if (++asked >= 2) throw refusal; return reading(`material of ${name}`); }, before: { ['d'.repeat(64)]: reading('read last month') } },
       );
       const read = await service.read('up-1', caller);
-      expect(reader.read).toHaveBeenCalledTimes(2);                      // the second was refused; the third was not tried
+      // The readings run two at once (the person's AI limit): the third starts only once a slot is free, after the second was refused,
+      // and is not tried; the fourth has an earlier reading and asks the AI nothing.
+      expect(reader.read).toHaveBeenCalledTimes(2)
       expect(table.map(r => [r.id, r.reading !== null, r.read_error])).toEqual([['d1', true, null], ['d2', false, null], ['d3', false, null], ['d4', true, null]]);
       expect(read.note).toBe(`Not every drawing was read: ${refusal.message}`);
     }
@@ -152,3 +154,25 @@ describe("PackDrawingReadingsService: a pack's drawings read for the person who 
     await expect(service.read('up-1', caller)).resolves.toMatchObject({ note: null });
   });
 });
+
+describe('PackDrawingReadingsService: many drawings', () => {
+  it('reads as many at once as the person may run AI requests, never more, and starts none after the AI budget stops it', async () => {
+    let running = 0, most = 0, asked = 0;
+    const rows = Array.from({ length: 12 }, (_, i) => row({ id: `d${i}`, path: `Pack/p${String(i).padStart(2, '0')}.pdf`, sha256: String(i % 10).repeat(64).slice(0, 64) }));
+    const { service, reader } = world(rows, {
+      read: async name => {
+        asked++;
+        running++; most = Math.max(most, running);
+        await new Promise<void>(r => setTimeout(r, 5));
+        running--;
+        if (asked === 6) throw new AiBudgetExceededException('month');
+        return reading(`material of ${name}`);
+      },
+    });
+    await service.read('up-1', caller);
+    expect(most).toBe(2);                                             // the person's AI limit (AI_MAX_CONCURRENT_PER_USER, 2)
+    expect(reader.read.mock.calls.length).toBeLessThanOrEqual(6 + 1);   // what was under way when the sixth was refused, and nothing after
+    expect(reader.read.mock.calls.length).toBeLessThan(12);
+  });
+});
+

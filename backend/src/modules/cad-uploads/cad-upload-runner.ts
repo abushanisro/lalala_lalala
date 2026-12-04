@@ -770,6 +770,10 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
   private async createItems(row: CadUploadRow, items: PlannedItem[], files: StepFile[], exported: Map<string, Buffer>, drawings: PackDrawing[] = []): Promise<PlacedItem[]> {
     const bytesOf = new Map(files.map((f) => [f.name, f.bytes]));
     const drawingOf = this.drawings.byLine(drawings, items);
+    // The drawings' parses run a few at once before the parts are made, so making each part does not wait on its drawing's parse.
+    const firstLine = new Map<PackDrawing, string>();
+    for (const item of items) { const d = drawingOf.get(item.key); if (d && !firstLine.has(d)) firstLine.set(d, item.partNumber); }
+    await this.drawings.parseAll(row, [...firstLine].map(([drawing, partNumber]) => ({ drawing, partNumber })));
     const idByKey = new Map<string, string>();
     const storedPaths = new Map<string, string>(); // one stored object per distinct part: every node of it points at the same file
     const created: string[] = [];
