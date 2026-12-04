@@ -1,0 +1,155 @@
+// A part's NC programs and their toolpaths, as the part page shows them. Pure.
+//
+// The shapes mirror the backend (services/nc-program.service.ts) and the CAD engine (cam/nc_time.py, cam/toolpath.py) AFTER the API's
+// response transform, which turns every snake_case key into camelCase (common/interceptors/transform.interceptor.ts): the engine's
+// `total_s` arrives as `totalS`, `t_start` as `tStart`. Times in seconds, lengths in mm.
+
+export interface NcOperation {
+  index: number;
+  tool: string | null;
+  label: string;
+  firstLine: number;
+  lastLine: number;
+  totalS: number;
+  cuttingS: number;
+  rapidS: number;
+  toolChangeS: number;
+  dwellS: number;
+  cuttingMm: number;
+}
+
+export interface NcWarning { code: string; count: number; firstLine: number | null; text: string }
+
+export interface NcTime {
+  version: string;
+  complete: boolean;
+  units: string;
+  totalS: number;
+  cuttingS: number;
+  rapidS: number;
+  toolChangeS: number;
+  dwellS: number;
+  spindleS: number;
+  nominalS: number;
+  cuttingMm: number;
+  rapidMm: number;
+  counts: { blocks: number; moves: number; arcs: number; toolChanges: number; holes: number };
+  operations: NcOperation[];
+  assumptions: string[];
+  warnings: NcWarning[];
+}
+
+export interface NcMachineValue { value: number | null; source: string; assumed: boolean }
+
+export interface NcProgram {
+  id: string;
+  fileName: string;
+  kind: 'mill' | 'lathe';
+  machine: { name: string; machineClass: string; location: string | null; sources: Record<string, NcMachineValue> };
+  result: NcTime;
+  totalSeconds: number;
+  createdAt: string;
+}
+
+export interface ToolpathRun {
+  kind: 'rapid' | 'cut';
+  op: number;
+  tStart: number;
+  tEnd: number;
+  /** x, y, z of each point, flat. */
+  points: number[];
+  /** The machine time the tool reaches each point after the first. */
+  times: number[];
+}
+
+export interface Toolpath {
+  version: string;
+  frame: 'xyz' | 'lathe_xz_radius';
+  totalS: number;
+  operations: { index: number; tool: string | null; label: string }[];
+  runs: ToolpathRun[];
+  points: number;
+  thinned: boolean;
+  bounds: { min: [number, number, number]; max: [number, number, number] } | null;
+}
+
+/** A time as minutes and seconds ("12 min 05 s"), or seconds under a minute ("8.4 s"), or hours over two ("3 h 12 min"). */
+export function formatSeconds(s: number): string {
+  if (!Number.isFinite(s) || s < 0) return '—';
+  if (s < 60) return `${(Math.round(s * 10) / 10).toString()} s`;
+  const whole = Math.round(s);
+  if (whole >= 7200) return `${Math.floor(whole / 3600).toString()} h ${String(Math.round((whole % 3600) / 60)).padStart(2, '0')} min`;
+  return `${Math.floor(whole / 60).toString()} min ${String(whole % 60).padStart(2, '0')} s`;
+}
+
+/** How much longer (positive) or shorter the machine takes than the CAM-style estimate, as a whole percentage; null without both. */
+export function machineOverCam(t: Pick<NcTime, 'totalS' | 'nominalS'>): number | null {
+  return t.nominalS > 0 ? Math.round(((t.totalS - t.nominalS) / t.nominalS) * 100) : null;
+}
+
+/** The machine values that are defaults, not the machine's own: what a person should check. */
+export function assumedValues(p: Pick<NcProgram, 'machine'>): string[] {
+  return Object.entries(p.machine.sources).filter(([, v]) => v.assumed).map(([k]) => k);
+}
+
+/** A colour per operation, cycling: the backplot draws each operation's cuts in its own. Rapids are drawn apart, grey and dashed. */
+export const OPERATION_COLOURS = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#dc2626', '#0891b2', '#65a30d', '#db2777'] as const;
+export const operationColour = (op: number): string => OPERATION_COLOURS[((op % OPERATION_COLOURS.length) + OPERATION_COLOURS.length) % OPERATION_COLOURS.length] ?? '#2563eb';
+
+/**
+ * Where the tool is at machine time `t`: the point on the path it has reached, interpolated between the two points around it, with the
+ * run it is on. Before the first run it is at the path's start; after the end, at its end. Null for an empty path.
+ */
+export function toolAt(tp: Pick<Toolpath, 'runs'>, t: number): { position: [number, number, number]; run: number } | null {
+  const runs = tp.runs;
+  if (runs.length === 0) return null;
+  const pointOf = (r: ToolpathRun, i: number): [number, number, number] => [r.points[3 * i] ?? 0, r.points[3 * i + 1] ?? 0, r.points[3 * i + 2] ?? 0];
+  // The run under t: the last one that has started by then.
+  let lo = 0, hi = runs.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if ((runs[mid]?.tStart ?? 0) <= t) lo = mid; else hi = mid - 1;
+  }
+  const r = runs[lo];
+  if (!r) return null;
+  if (t <= r.tStart || r.times.length === 0) return { position: pointOf(r, 0), run: lo };
+  const times = r.times;
+  if (t >= (times[times.length - 1] ?? r.tEnd)) return { position: pointOf(r, times.length), run: lo };
+  // The first point reached at or after t: times[k] is the time of point k + 1.
+  let a = 0, b = times.length - 1;
+  while (a < b) {
+    const m = (a + b) >> 1;
+    if ((times[m] ?? 0) < t) a = m + 1; else b = m;
+  }
+  const t1 = times[a] ?? t;
+  const t0 = a === 0 ? r.tStart : (times[a - 1] ?? r.tStart);
+  const f = t1 > t0 ? (t - t0) / (t1 - t0) : 1;
+  const p0 = pointOf(r, a), p1 = pointOf(r, a + 1);
+  return { position: [p0[0] + (p1[0] - p0[0]) * f, p0[1] + (p1[1] - p0[1]) * f, p0[2] + (p1[2] - p0[2]) * f], run: lo };
+}
+
+/**
+ * The toolpath's point in the viewer's frame. The viewer draws the part's model centred on its own box (edrawings-viewer: geometry.center),
+ * so a program written in the model's coordinates is moved by the same amount, then by the shift a person sets when the program's origin
+ * is not the model's. A lathe program's X is a radius in its XZ plane: it is drawn in the model's XZ plane about Z.
+ */
+export function toViewer(p: readonly [number, number, number], modelCentre: readonly [number, number, number], shift: readonly [number, number, number]): [number, number, number] {
+  return [p[0] - modelCentre[0] + shift[0], p[1] - modelCentre[1] + shift[1], p[2] - modelCentre[2] + shift[2]];
+}
+
+/** What the viewer draws: a program's toolpath, the moment shown, and the shift that lines the program's origin up with the model's. */
+export interface ToolpathOverlay {
+  toolpath: Toolpath;
+  /** Machine time shown (s): the path up to it is drawn bright, the rest faint, the tool at it. */
+  t: number;
+  shift: [number, number, number];
+}
+
+/**
+ * The calculators' time for the same machine: the quote's lines on the machine the program was timed on, summed. Null when the quote
+ * has no line on that machine (the program was timed on another), so the two are never compared across machines.
+ */
+export function calculatorSecondsOn(machineName: string, lines: readonly { machineName?: string | null; cycleTimeMin?: number | null }[]): number | null {
+  const on = lines.filter((l) => l.machineName === machineName && typeof l.cycleTimeMin === 'number');
+  return on.length > 0 ? on.reduce((s, l) => s + (l.cycleTimeMin ?? 0) * 60, 0) : null;
+}

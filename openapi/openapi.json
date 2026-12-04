@@ -20518,6 +20518,35 @@
         ]
       }
     },
+    "/api/v1/nc-programs/{programId}/toolpath": {
+      "get": {
+        "operationId": "NcProgramToolpathController_toolpath_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "programId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A kept NC program's toolpath for the 3D viewer: runs of rapid or cutting motion by operation, each point with the machine time the tool reaches it, in the program's own coordinates",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/organizations": {
       "post": {
         "operationId": "OrganizationsController_create_v1",

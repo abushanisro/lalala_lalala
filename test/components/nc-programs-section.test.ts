@@ -1,0 +1,62 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+
+import { NcProgramsSection } from '@/components/features/manufacturing-intelligence/NcProgramsSection';
+import type { NcProgram } from '@/lib/cam/nc-programs';
+
+// A made-up program timed on a made-up mill: 63 s on the machine, 54.4 s by length over feed, three operations.
+const PROGRAM: NcProgram = {
+  id: 'p1', fileName: 'part.nc', kind: 'mill', totalSeconds: 62.962, createdAt: '2026-12-04T06:00:00Z',
+  machine: { name: 'Test Mill', machineClass: '3_axis_mill', location: 'India', sources: {
+    rapidMmMin: { value: 40000, source: 'Machine record: Test Mill (rapid_traverse_mm_per_min)', assumed: false },
+    accelMmS2: { value: 2000, source: 'Assumption: about 0.2 g', assumed: true },
+    junctionDeviationMm: { value: 0.01, source: 'Assumption: 0.01 mm', assumed: true },
+  } },
+  result: {
+    version: 'nc-time-1', complete: true, units: 'mm', totalS: 62.962, cuttingS: 47.217, rapidS: 10.346, toolChangeS: 5.4, dwellS: 0, spindleS: 0,
+    nominalS: 54.434, cuttingMm: 900, rapidMm: 400, counts: { blocks: 30, moves: 40, arcs: 0, toolChanges: 3, holes: 6 },
+    operations: [
+      { index: 0, tool: '1', label: 'FACE MILL', firstLine: 3, lastLine: 12, totalS: 23.592, cuttingS: 20, rapidS: 2, toolChangeS: 1.8, dwellS: 0, cuttingMm: 700 },
+      { index: 1, tool: '2', label: 'DRILL 6.8 MM', firstLine: 13, lastLine: 20, totalS: 23.253, cuttingS: 18, rapidS: 4, toolChangeS: 1.8, dwellS: 0, cuttingMm: 150 },
+      { index: 2, tool: '3', label: 'TAP M8', firstLine: 21, lastLine: 28, totalS: 16.117, cuttingS: 9, rapidS: 4, toolChangeS: 1.8, dwellS: 0, cuttingMm: 50 },
+    ],
+    assumptions: [], warnings: [],
+  },
+};
+
+const state = vi.hoisted((): { programs: unknown } => ({ programs: [] }));
+vi.mock('@/lib/api/hooks/useNcPrograms', () => ({
+  useNcPrograms: () => ({ data: state.programs, isLoading: false, error: null }),
+  useAddNcProgram: () => ({ isPending: false, mutate: vi.fn() }),
+  useRemoveNcProgram: () => ({ isPending: false, mutate: vi.fn(), variables: undefined }),
+  useNcToolpath: () => ({ data: undefined, isLoading: false, error: null }),
+}));
+
+const text = (markup: string) => markup.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+const html = (programs: NcProgram[], quoteLines: { machineName: string; cycleTimeMin: number }[] = []) => {
+  state.programs = programs;
+  return text(renderToStaticMarkup(createElement(NcProgramsSection, { itemId: 'item', quoteLines })));
+};
+
+describe('the NC Programs section of the part page', () => {
+  it('shows each program\'s machine time, the CAM-style time beside it, and the calculators\' time on the same machine', () => {
+    const out = html([PROGRAM], [{ machineName: 'Test Mill', cycleTimeMin: 1.5 }, { machineName: 'Deburr bench', cycleTimeMin: 4 }]);
+    expect(out).toContain('|part.nc|Test Mill|');
+    expect(out).toContain('|Machine time (CAM)|1 min 03 s|');
+    expect(out).toContain('|Length / feed (CAM screen)|54.4 s (+16% on the machine)|');
+    expect(out).toContain('|Calculators, same machine|1 min 30 s|');
+    expect(out).toContain('2 machine values are defaults');
+    expect(out).toContain('3 operations');
+  });
+
+  it('says when the quote has no line on the program\'s machine, and offers the upload when there is no program', () => {
+    expect(html([PROGRAM])).toContain('no line of the quote on this machine');
+    expect(html([])).toContain('Upload NC program');
+  });
+
+  it('warns when the program has something it could not read', () => {
+    const incomplete = { ...PROGRAM, result: { ...PROGRAM.result, complete: false, warnings: [{ code: 'subprogram', count: 2, firstLine: 40, text: 'a subprogram call (M98 / G65): its motion is not in this file' }] } };
+    expect(html([incomplete])).toContain('Incomplete: a subprogram call (M98 / G65): its motion is not in this file (2×, from line 40).');
+  });
+});
