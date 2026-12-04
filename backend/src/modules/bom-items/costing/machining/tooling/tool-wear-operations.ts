@@ -48,6 +48,7 @@ const TURNING_INSERT = { toolType: 'Turning Insert', toolSeries: 'Virtual Turnin
 const END_MILL = { toolType: 'Flat End Mill', toolSeries: 'Virtual Flat End Mill, Carbide', construction: 'Solid', table: 'tblMilling', wearCalculator: wear('End Mill') } as const;
 const BALL_MILL = { toolType: 'Ball End Mill', toolSeries: 'Virtual Ball End Mill, Carbide', construction: 'Solid', table: 'tblMilling', sizeField: 'Cutter Diameter', wearCalculator: wear('Ball End Mill') } as const;
 const PER_TOOTH = '({Feed per Tooth} * {Teeth} * {Spindle Speed})';
+const BORING_CUT_MINUTES = '{Bores} * {Bore Length} / {Feed} * ({Rough Passes} / {Rough Spindle Speed} + 1 / {Finish Spindle Speed})';
 
 /** By timing calculator name. */
 export const TOOL_WEAR_OPERATIONS: Readonly<Record<string, ToolWearOperation>> = {
@@ -85,8 +86,9 @@ export const TOOL_WEAR_OPERATIONS: Readonly<Record<string, ToolWearOperation>> =
     ...TURNING_INSERT,
     cutMinutes: '{Faces} * {Length of Cut} * ({Rough Passes} / ({Rough Feed} * {Rough Spindle Speed}) + 1 / ({Finish Feed} * {Finish Spindle Speed}))',
   },
-  'Machining - Internal Boring': { ...TURNING_INSERT, cutMinutes: '{Bores} * {Bore Length} / ({Feed} * {Spindle Speed}) * {Passes}' },
-  'Machining - Boring': { ...TURNING_INSERT, cutMinutes: '{Bores} * {Bore Length} / ({Feed} * {Spindle Speed}) * {Passes}' },
+  // Each bore: its roughing passes at the roughing speed, and the one finishing pass.
+  'Machining - Internal Boring': { ...TURNING_INSERT, cutMinutes: BORING_CUT_MINUTES },
+  'Machining - Boring': { ...TURNING_INSERT, cutMinutes: BORING_CUT_MINUTES },
   'Machining - Parting': {
     toolType: 'Partoff Insert', toolSeries: 'Virtual Partoff Insert', table: 'tblVirtualPartoffInsertCutData', sizeField: null,
     cutMinutes: '{Cut Depth} / ({Feed} * {Spindle Speed})', wearCalculator: wear('Parting Insert'),
