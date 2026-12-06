@@ -16,7 +16,7 @@ import { FileStorageService } from '../bom-items/services/file-storage.service';
 import { parseAssemblyReport, type AssemblyNode, type AssemblyReport } from './assembly-report';
 import { CAD_BUCKET, rustCoreAnalyses, type CadUploadRow } from './cad-upload.types';
 import { type ConvertedFile, type ConvertibleFormat, FORMAT_NAMES, type FromConversion, convertToStep, convertedFile } from '../../common/cad-conversion/convert-to-step';
-import { convertibleFormatOf, drawingsBeforePartsMessage, isParasolidName, isStepName, noStepFilesMessage, skipReason } from './check-upload';
+import { convertibleFormatOf, drawingsBeforePartsMessage, isStepName, noStepFilesMessage, skipReason } from './check-upload';
 import { planItems, withPackRoot, type PlannedItem } from './plan-items';
 import { DEFAULT_CAD_ENGINE_URL } from '../../common/engine-urls';
 import { observeQueueDepth, recordCadUploadDuration, type CadUploadOutcome } from '../../telemetry/metrics';
