@@ -85,12 +85,20 @@ function minimalCostSummary(overrides: Partial<CostSummaryDto> = {}): CostSummar
   } as unknown as CostSummaryDto;
 }
 
+/** A part made in India whose person chose to see it in dollars: what the conversion tests convert with (1 USD = 83.5 INR). */
+const IN_DOLLARS = {
+  fxSnapshot: {
+    factoryCurrency: 'INR', scenarioCurrency: 'USD', provider: 'frankfurter', source: 'ECB reference rates', rate: 1 / 83.5,
+    rateDate: '2026-08-01', rateType: 'reference', retrievedAt: '2026-08-01T00:00:00Z',
+  },
+};
+
 describe('BOMItemsService.resolveDisplayCurrency', () => {
-  it('defaults to USD (pre-existing behavior) when no scenario FX snapshot is on file', () => {
+  it("defaults to the factory's own currency (rupees for India, never the dollar first) when no scenario FX snapshot is on file", () => {
     const service = buildService() as any;
     const rates = makeRates({ USD: 83.5 });
     const result = service.resolveDisplayCurrency(null, 'INR', rates);
-    expect(result).toEqual({ currency: 'USD', currencySymbol: '$', rate: 1 / 83.5, usdToDisplayRate: 1 });
+    expect(result).toEqual({ currency: 'INR', currencySymbol: '₹', rate: 1, usdToDisplayRate: 83.5 });
   });
 
   it('is a true identity (rate 1) when the local currency is already USD and there is no snapshot', () => {
@@ -124,7 +132,7 @@ describe('BOMItemsService.resolveDisplayCurrency', () => {
     expect(result.usdToDisplayRate).toBeCloseTo(83.5 * 0.011, 6);
   });
 
-  it('ignores a stale snapshot whose factoryCurrency no longer matches (Digital Factory changed since) and falls back to USD', () => {
+  it("ignores a stale snapshot whose factoryCurrency no longer matches (Digital Factory changed since) and falls back to the factory's own", () => {
     const service = buildService() as any;
     const rates = makeRates({ USD: 83.5 });
     const scenarioOverrides = {
@@ -136,15 +144,16 @@ describe('BOMItemsService.resolveDisplayCurrency', () => {
     };
     // Item's Digital Factory is now India (INR) — snapshot no longer applies.
     const result = service.resolveDisplayCurrency(scenarioOverrides, 'INR', rates);
-    expect(result).toEqual({ currency: 'USD', currencySymbol: '$', rate: 1 / 83.5, usdToDisplayRate: 1 });
+    expect(result).toEqual({ currency: 'INR', currencySymbol: '₹', rate: 1, usdToDisplayRate: 83.5 });
   });
 
   it('resolves each factory currency independently — no shared global assumption across locations', () => {
     const service = buildService() as any;
     const rates = makeRates({ USD: 83.5, EUR: 89.0, CNY: 11.52 });
-    expect(service.resolveDisplayCurrency(null, 'INR', rates).rate).toBeCloseTo(1 / 83.5, 6);
-    expect(service.resolveDisplayCurrency(null, 'EUR', rates).rate).toBeCloseTo(89.0 / 83.5, 6);
-    expect(service.resolveDisplayCurrency(null, 'CNY', rates).rate).toBeCloseTo(11.52 / 83.5, 6);
+    // Each shown in its own currency; what a dollar is in it comes from its own rate, not one shared figure.
+    expect(service.resolveDisplayCurrency(null, 'INR', rates).usdToDisplayRate).toBeCloseTo(83.5, 6);
+    expect(service.resolveDisplayCurrency(null, 'EUR', rates).usdToDisplayRate).toBeCloseTo(83.5 / 89.0, 6);
+    expect(service.resolveDisplayCurrency(null, 'CNY', rates).usdToDisplayRate).toBeCloseTo(83.5 / 11.52, 6);
   });
 
   // The exact live bug: Digital Factory = India, Scenario Currency = INR
@@ -190,11 +199,20 @@ describe('BOMItemsService.normalizeCostSummaryToCurrency', () => {
     expect(result.totalCost).toBe(150);
   });
 
-  it('converts every money field through the resolved rate for a non-USD local item with no scenario currency (old default-to-USD path)', () => {
+  it("keeps a non-USD local item with no scenario currency in its own currency: nothing converted, rupees shown", () => {
+    const service = buildService() as any;
+    const result = service.normalizeCostSummaryToCurrency(minimalCostSummary(), makeRates({ USD: 83.5 }), 'INR', null);
+    expect(result.currency).toBe('INR');
+    expect(result.currencySymbol).toBe('₹');
+    expect(result.materialCost).toBe(100);
+    expect(result.totalCost).toBe(150);
+  });
+
+  it('converts every money field through the resolved rate for a non-USD local item shown in dollars by choice', () => {
     const service = buildService() as any;
     const rates = makeRates({ USD: 83.5 });
     const dto = minimalCostSummary();
-    const result = service.normalizeCostSummaryToCurrency(dto, rates, 'INR', null);
+    const result = service.normalizeCostSummaryToCurrency(dto, rates, 'INR', IN_DOLLARS);
     const rate = 1 / 83.5;
     expect(result.currency).toBe('USD');
     expect(result.materialCost).toBeCloseTo(100 * rate, 6);
@@ -206,7 +224,7 @@ describe('BOMItemsService.normalizeCostSummaryToCurrency', () => {
     const service = buildService() as any;
     const rates = makeRates({ USD: 83.5 });
     const line = { process: 'Manual MIG Welding', setupCost: 0, runCost: 167, totalCost: 167, hourlyRate: 835, otherCostPerPart: 83.5, otherCostPerPartUsd: 1 };
-    const result = service.normalizeCostSummaryToCurrency(minimalCostSummary({ processLines: [line] } as never), rates, 'INR', null);
+    const result = service.normalizeCostSummaryToCurrency(minimalCostSummary({ processLines: [line] } as never), rates, 'INR', IN_DOLLARS);
     expect(result.processLines[0].otherCostPerPart).toBeCloseTo(1, 9);
     expect(result.processLines[0].otherCostPerPartUsd).toBe(1);
     expect(result.processLines[0].totalCost).toBeCloseTo(2, 9);
@@ -223,7 +241,7 @@ describe('BOMItemsService.normalizeCostSummaryToCurrency', () => {
       assembly: { options: [option('manual', 1670)], consumablesCost: 58.89, joints: [{ id: 'w1', consumablesCost: 58.89 }, { id: 's1', consumablesCost: null }] },
       partAssembly: { options: [option('manual', 14588), option('robotic', null)], wireCost: 12.525 },
     } as never);
-    const result = service.normalizeCostSummaryToCurrency(dto, rates, 'INR', null);
+    const result = service.normalizeCostSummaryToCurrency(dto, rates, 'INR', IN_DOLLARS);
     expect(result.additive.options.map((o: { totalCost: number | null }) => o.totalCost)).toEqual([10, null]);
     expect(result.composites.options[0].totalCost).toBeCloseTo(2, 9);
     expect(result.forging.options[0].totalCost).toBeCloseTo(1, 9);

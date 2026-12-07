@@ -459,6 +459,11 @@
             "example": 0,
             "type": "number"
           },
+          "totalCostCurrency": {
+            "description": "The currency totalCost is in: its parts' factory currency, USD where they differ.",
+            "example": "INR",
+            "type": "string"
+          },
           "totalItems": {
             "example": 0,
             "type": "number"
@@ -17444,7 +17449,7 @@
             "bearer": []
           }
         ],
-        "summary": "Upload a .zip of STEP and Parasolid files, or one STEP or Parasolid (.x_t / .x_b) file; it is processed in the background",
+        "summary": "Upload a .zip of STEP, Parasolid and STL files, or one STEP, Parasolid (.x_t / .x_b) or STL file; it is processed in the background",
         "tags": [
           "CAD uploads"
         ]

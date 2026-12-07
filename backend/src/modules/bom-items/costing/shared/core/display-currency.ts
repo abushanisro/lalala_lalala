@@ -31,7 +31,7 @@ export function factoryCurrencyOf(location: string): string {
  * The display currency for a costing response: the scenario's saved FX snapshot when one is on file AND its factoryCurrency still
  * matches the factory's actual currency, using its EXACT stored rate, never re-derived, so reopening a scenario reproduces the same
  * cost even if today's rate has since changed. A stale snapshot from a Digital Factory that has since changed is deliberately ignored
- * rather than misapplied to the wrong native currency. With no usable snapshot the cost is shown in USD, through the budget rate.
+ * rather than misapplied to the wrong native currency. With no usable snapshot the cost is shown in the factory's own currency.
  *
  * usdToDisplayRate is a SEPARATE concept from `rate`: it answers "how many units of the display currency is 1 USD worth?", for
  * converting fields that are ALWAYS stored in USD regardless of factory (raw material unit costs, packaging / procured / tooling
@@ -54,13 +54,16 @@ export function displayCurrencyOf(
       usdToDisplayRate: currency === 'USD' ? 1 : rates.convertStrict('USD', localCurrencyCode) * snapshot.rate,
     };
   }
+  // No currency chosen: the factory's own (rupees for a part made in India), never the dollar first (user rule, 2026-12-07). Its
+  // figures are already in it (rate 1); a stored USD field reaches it at the organization's budget rate.
   if (localCurrencyCode === 'USD') {
     return { currency: 'USD', currencySymbol: '$', rate: 1, usdToDisplayRate: 1 };
   }
   return {
-    currency: 'USD', currencySymbol: '$',
-    rate: rates.convertStrict(localCurrencyCode, 'USD'),
-    usdToDisplayRate: 1,
+    currency: localCurrencyCode,
+    currencySymbol: CURRENCY_SYMBOLS[localCurrencyCode] ?? localCurrencyCode,
+    rate: 1,
+    usdToDisplayRate: rates.convertStrict('USD', localCurrencyCode),
   };
 }
 
@@ -84,13 +87,20 @@ const placeOf = (scenarioOverrides: Record<string, unknown> | null | undefined):
   return typeof location === 'string' ? location.trim() : '';
 };
 
+/** The currency chosen for the factory the part is made in now; null when none is (or the one on file was taken for another factory). */
+const chosenCurrency = (scenarioOverrides: Record<string, unknown> | null | undefined, location: string): string | null => {
+  const snapshot = resolveScenarioFxSnapshot(scenarioOverrides);
+  return snapshot && snapshot.factoryCurrency === factoryCurrencyOf(location) ? snapshot.scenarioCurrency : null;
+};
+
 /**
- * True when the part's scenario shows its cost in a currency other than the dollar: it names one, with a rate taken for the factory
- * the part is made in now. Only then are the organization's rates needed to show the stored table.
+ * True when the part's stored cost is shown in a currency other than the dollar: the one chosen for the factory it is made in now, or,
+ * with none chosen, that factory's own currency. Only then are the organization's rates needed to show the stored table.
  */
 export function shownInAnotherCurrency(scenarioOverrides: Record<string, unknown> | null | undefined): boolean {
-  const location = placeOf(scenarioOverrides), snapshot = resolveScenarioFxSnapshot(scenarioOverrides);
-  return location !== '' && !!snapshot && snapshot.scenarioCurrency !== 'USD' && snapshot.factoryCurrency === factoryCurrencyOf(location);
+  const location = placeOf(scenarioOverrides);
+  if (location === '') return false;
+  return (chosenCurrency(scenarioOverrides, location) ?? factoryCurrencyOf(location)) !== 'USD';
 }
 
 /** A rate as it is said: two decimals from a hundred up, four below, so a rate under one keeps its figures. */
@@ -98,14 +108,18 @@ const rateText = (rate: number): string => rate.toLocaleString('en-US', { minimu
 
 /**
  * How the part's stored cost (USD) is shown, by the same rule as its cost summary: displayCurrencyOf. A part with no place it is made
- * in, or with no currency chosen for the factory it is made in now, is shown in dollars.
+ * in is shown in dollars; one with no currency chosen for the factory it is made in now, in that factory's own currency.
  */
 export function costDisplayOf(scenarioOverrides: Record<string, unknown> | null | undefined, rates: DisplayRates): CostDisplay {
   if (!shownInAnotherCurrency(scenarioOverrides)) return USD_DISPLAY;
-  const local = factoryCurrencyOf(placeOf(scenarioOverrides));
+  const location = placeOf(scenarioOverrides);
+  const local = factoryCurrencyOf(location);
   const shown = displayCurrencyOf(scenarioOverrides, local, rates);
-  const snapshot = resolveScenarioFxSnapshot(scenarioOverrides);
-  if (!snapshot || !(shown.usdToDisplayRate > 0) || !Number.isFinite(shown.usdToDisplayRate)) return USD_DISPLAY;
+  if (!(shown.usdToDisplayRate > 0) || !Number.isFinite(shown.usdToDisplayRate)) return USD_DISPLAY;
+  const snapshot = chosenCurrency(scenarioOverrides, location) !== null ? resolveScenarioFxSnapshot(scenarioOverrides) : null;
+  if (!snapshot) {
+    return { currency: shown.currency, symbol: shown.currencySymbol, fromUsd: shown.usdToDisplayRate, note: `1 USD = ${rateText(shown.usdToDisplayRate)} ${shown.currency}, the organization's budget rate` };
+  }
   const taken = snapshot.rateType === 'custom' ? 'a rate entered by hand'
     : snapshot.rateType === 'budget' ? "the organization's budget rate"
       : `the reference rate${snapshot.rateDate ? ` of ${snapshot.rateDate}` : ''}`;

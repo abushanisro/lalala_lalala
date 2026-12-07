@@ -28,6 +28,8 @@ export type BOM = {
   status: 'draft' | 'approved' | 'released' | 'obsolete';
   totalItems: number;
   totalCost?: number;
+  /** The currency totalCost is in: its parts' factory currency (INR for a BOM made in India), USD where they differ. */
+  totalCostCurrency?: string;
   createdBy: string;
   approvedBy?: string;
   approvedAt?: string;

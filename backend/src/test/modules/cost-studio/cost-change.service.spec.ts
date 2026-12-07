@@ -441,13 +441,23 @@ describe('the currency the cost is shown in', () => {
     expect(currency.settingsFor).not.toHaveBeenCalled();
   });
 
-  it('says so when no rate can be taken for the new factory: the change is made, and the cost is shown in dollars', async () => {
+  it('needs no rate when the currency chosen is the new factory\'s own: rupees chosen, made in India, shown in rupees', async () => {
     const { service, state } = world();
     await service.showIn('I1', 'INR', caller);
     state.noRate = true;
     const result = await service.change('I1', { reason: 'make it in India', scenario: { location: 'India' } }, caller);
-    expect(result.warnings).toEqual(['There is no exchange rate to INR for India: the cost is shown in USD.']);
-    expect(result.display.after.currency).toBe('USD');
+    expect(result.warnings).toEqual([]);
+    expect(result.display.after.currency).toBe('INR');
+    expect(state.item.scenarioOverrides['location']).toBe('India');
+  });
+
+  it('says so when no rate can be taken for the new factory: the change is made, and the cost is shown in that factory\'s currency', async () => {
+    const { service, state } = world();
+    await service.showIn('I1', 'EUR', caller);
+    state.noRate = true;
+    const result = await service.change('I1', { reason: 'make it in India', scenario: { location: 'India' } }, caller);
+    expect(result.warnings).toEqual(["There is no exchange rate to EUR for India: the cost is shown in INR, the factory's own currency."]);
+    expect(result.display.after.currency).toBe('INR');
     expect(state.item.scenarioOverrides['location']).toBe('India');
   });
 });

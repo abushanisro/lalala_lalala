@@ -57,11 +57,30 @@ function services(client: DbClient) {
   return { boms, projects, fx };
 }
 
+describe('the currency a BOM total is shown in', () => {
+  const placed = (location: string) => (row: ReturnType<typeof item>) => ({ ...row, scenario_overrides: { location } });
+
+  it("is the factory currency of its parts: a BOM made in India is totalled in rupees (never the dollar first)", async () => {
+    const tables = hierarchy();
+    const { client } = database({ ...tables, bom_items: tables.bom_items.map(placed('India')) });
+    const total = (await (services(client).boms as any).computeBomsCosts('fixture', ['bom'])).get('bom');
+    expect(total.currency).toBe('INR');
+    expect(total.total).toBeCloseTo(70 / 0.012, 6);
+  });
+
+  it('is the dollar where its parts are made in places of different currencies', async () => {
+    const tables = hierarchy();
+    const [first, second] = tables.bom_items;
+    const { client } = database({ ...tables, bom_items: [placed('India')(first!), placed('USA')(second!)] });
+    expect((await (services(client).boms as any).computeBomsCosts('fixture', ['bom'])).get('bom')).toEqual({ total: 70, currency: 'USD' });
+  });
+});
+
 describe('shared persisted BOM/project totals', () => {
   it('both services report 70 for the hierarchy, using complete own snapshots without double counting', async () => {
     const { client } = database(hierarchy());
     const { boms, projects } = services(client);
-    expect((await (boms as any).computeBomsCosts('fixture', ['bom'])).get('bom')).toBe(70);
+    expect((await (boms as any).computeBomsCosts('fixture', ['bom'])).get('bom')?.total).toBe(70);
     const project = (await (projects as any).computeProjectsAggregates(client, [PROJECT], 'fixture')).get(PROJECT);
     expect(project).toEqual({ actualCost: 70, bomCount: 1, bomItemCount: 2 });
   });
@@ -77,7 +96,7 @@ describe('shared persisted BOM/project totals', () => {
   it.each(['bom_items', 'bom_item_costs'])('fails closed when %s cannot be read', async failure => {
     const { client } = database(hierarchy(), failure);
     const { boms, projects } = services(client);
-    expect((await (boms as any).computeBomsCosts('fixture', ['bom'])).get('bom')).toBeNull();
+    expect((await (boms as any).computeBomsCosts('fixture', ['bom'])).get('bom')?.total).toBeNull();
     expect((await (projects as any).computeProjectsAggregates(client, [PROJECT], 'fixture')).get(PROJECT).actualCost).toBeNull();
   });
 
@@ -90,14 +109,14 @@ describe('shared persisted BOM/project totals', () => {
     const tables = hierarchy(); tables.bom_item_costs = [snapshot('assembly', 5)];
     const { client } = database(tables);
     const { boms, projects } = services(client);
-    expect((await (boms as any).computeBomsCosts('fixture', ['bom'])).get('bom')).toBeNull();
+    expect((await (boms as any).computeBomsCosts('fixture', ['bom'])).get('bom')?.total).toBeNull();
     expect((await (projects as any).computeProjectsAggregates(client, [PROJECT], 'fixture')).get(PROJECT).actualCost).toBeNull();
   });
 
   it.each([0, 99])('never falls back to entered money when snapshot own cost %s is stale', async amount => {
     const { client } = database({ bom_items: [{ ...item('part'), unit_cost: 99 }], bom_item_costs: [snapshot('part', amount, { is_stale: true })] });
     const { boms } = services(client);
-    expect((await (boms as any).computeBomsCosts('fixture', ['bom'])).get('bom')).toBeNull();
+    expect((await (boms as any).computeBomsCosts('fixture', ['bom'])).get('bom')?.total).toBeNull();
   });
 
   it('returns null variances for unresolved cost analysis instead of claiming savings', async () => {
@@ -121,7 +140,7 @@ describe('shared persisted BOM/project totals', () => {
     const items = Array.from({ length: 1001 }, (_, i) => item(String(i)));
     const { client, requests } = database({ bom_items: items, bom_item_costs: items.map(i => snapshot(i.id, 1)) }, undefined, 100);
     const fx = rates();
-    expect((await loadBomTotals(client, ['bom'], fx.getSnapshot, jest.fn())).get('bom')).toEqual({ totalCost: 1001, itemCount: 1001 });
+    expect((await loadBomTotals(client, ['bom'], fx.getSnapshot, jest.fn())).get('bom')).toEqual({ totalCost: 1001, currency: 'USD', itemCount: 1001 });
     expect(fx.getSnapshot).toHaveBeenCalledTimes(1);
     expect(requests.every(r => r.ids.length <= 200)).toBe(true);
   });
