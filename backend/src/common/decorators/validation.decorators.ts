@@ -61,6 +61,9 @@ export function IsOptionalBoolean(message?: string, options?: ValidationOptions)
 // Custom business validation
 export function IsProjectName(message?: string, options?: ValidationOptions) {
   return applyDecorators(
+    // Trimmed before the rules run and stored trimmed: a name of only spaces ("   ") used to pass MinLength(2) and was saved,
+    // showing a blank title (QA BUG-03).
+    Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value)),
     IsString({ message: 'Project name must be text' }),
     MinLength(2, { message: 'Project name must be at least 2 characters long' }),
     MaxLength(100, { message: 'Project name must be no more than 100 characters long' }),

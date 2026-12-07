@@ -223,7 +223,7 @@ export default function Projects() {
   const handleCreate = () => {
     createMutation.mutate(
       {
-        name,
+        name: name.trim(),
         status,
         targetBomCostCurrency,
         ...(description ? { description } : {}),
@@ -306,7 +306,7 @@ export default function Projects() {
       {
         id: projectToEdit.id,
         data: {
-          name,
+          name: name.trim(),
           status,
           ...(description ? { description } : {}),
           ...(industry ? { industry } : {}),
@@ -887,7 +887,7 @@ export default function Projects() {
                 <Button
                   type="submit"
                   onClick={handleCreate}
-                  disabled={!name || createMutation.isPending}
+                  disabled={!name.trim() || createMutation.isPending}
                   className="h-10 px-6 font-medium bg-foreground text-background hover:bg-foreground/90 transition-colors shadow-xs select-none"
                 >
                   {createMutation.isPending ? (
@@ -1084,7 +1084,7 @@ export default function Projects() {
                 <Button
                   type="submit"
                   onClick={handleUpdate}
-                  disabled={!name || updateMutation.isPending}
+                  disabled={!name.trim() || updateMutation.isPending}
                   className="h-10 px-6 font-medium bg-foreground text-background hover:bg-foreground/90 transition-colors shadow-xs select-none"
                 >
                   {updateMutation.isPending ? (
