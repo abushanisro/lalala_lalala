@@ -32,6 +32,7 @@ import { timeOperations } from '../operation/time-operations';
 import { runMachiningCalculator, runPlanned, type CalcRun, type CalcSeed, type MachiningCalculators, type PlannedRun } from '../calculators/machining-calculator';
 import { toolWearOf, toolWearTotal, type MachiningToolUse, type ToolWearContext, type ToolWearJob } from '../tooling/tool-wear';
 import { NO_TOOL_DATA } from '../tooling/tool-wear-operations';
+import { CURRENCY_SYMBOLS } from '../../shared/core/default-rates.constants';
 import { calculationRef, inputStep, resultStep, seedStep } from '../calculators/machining-source-refs';
 import { calculatorDefaultSeed, type ReferenceCalcRun } from '../../shared/calculators/reference-calculator';
 import { loadMachiningCalculatorSpec } from '../calculators/machining-calculator-spec';
@@ -1572,6 +1573,13 @@ export interface MachiningWorkbookInput {
   tooling?: MachiningToolingInput | null;
 }
 
+/** An amount in a currency as a person reads it beside a line's total: its symbol and two places (₹9,880.12), four under one (₹0.0123). */
+export function moneyIn(code: string, value: number): string {
+  const symbol = CURRENCY_SYMBOLS[code] ?? `${code} `;
+  const places = Math.abs(value) < 1 ? 4 : 2;
+  return `${symbol}${value.toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places })}`;
+}
+
 /**
  * What a machined route's tool wear is costed from, by the minutes each tool cuts (tooling/tool-wear.ts): the reference tool rows and
  * the researched prices, the Tool Wear calculators, the part's material key and the costing location. The machine is each line's own.
@@ -1579,6 +1587,8 @@ export interface MachiningWorkbookInput {
 export interface MachiningToolingInput extends Omit<ToolWearContext, 'machine'> {
   /** The line's currency per US dollar: tool wear is costed in USD. Null when the rate is not on file. */
   usdToLocal: number | null;
+  /** The line's currency (ISO code), the one its tool-wear note is written in. Absent: the note says US dollars. */
+  localCurrency?: string | null;
 }
 
 /**
@@ -1778,8 +1788,11 @@ function withToolCost(
       local += wear.totalUsd * tooling.usdToLocal;
       usd += wear.totalUsd;
       const costed = tools.filter((t) => !t.notCosted).length;
-      said.push(`tool wear ${wear.wearUsd.toFixed(4)} USD per part (${costed} tool${costed === 1 ? '' : 's'})`);
-      if (wear.changeUsd > 0) said.push(`worn-tool changes ${wear.changeUsd.toFixed(4)} USD`);
+      // Written in the line's own currency, the one its costs are shown in, to two places (a person reads it beside the line's total).
+      const rate = tooling.usdToLocal;
+      const inLocal = (v: number): string => moneyIn(tooling.localCurrency ?? 'USD', tooling.localCurrency ? v * rate : v);
+      said.push(`tool wear ${inLocal(wear.wearUsd)} per part (${costed} tool${costed === 1 ? '' : 's'})`);
+      if (wear.changeUsd > 0) said.push(`worn-tool changes ${inLocal(wear.changeUsd)}`);
     }
   }
   if (inr > 0) {
@@ -1787,7 +1800,7 @@ function withToolCost(
     else {
       local += inr * workbook.inrToLocal;
       usd += inr * workbook.inrToUsd;
-      said.push(`tool wear Rs ${inr.toFixed(2)} per part`);
+      said.push(`tool wear ${moneyIn(tooling?.localCurrency ?? 'INR', tooling?.localCurrency ? inr * workbook.inrToLocal : inr)} per part`);
     }
   }
   if (!(local > 0)) return out;

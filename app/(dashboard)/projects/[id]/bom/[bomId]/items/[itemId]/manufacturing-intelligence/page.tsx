@@ -1436,7 +1436,7 @@ function CostSummaryTab({
                   </div>
                 )}
                 {/* The cutting tools a machining line uses: what its tool wear (in the consumables above) is made of. */}
-                <MachiningToolList tools={matchedEngineLine?.tools} money={(usd) => fmtL(usd * fromUsd, 4)} />
+                <MachiningToolList tools={matchedEngineLine?.tools} money={(usd) => { const v = usd * fromUsd; return fmtL(v, Math.abs(v) < 1 ? 4 : 2); }} />
 
                 {/* Real clamp/shot tonnage math for this machine — same
                     formula and per-polymer-family clamp-factor table

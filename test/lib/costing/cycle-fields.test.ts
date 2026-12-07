@@ -153,3 +153,15 @@ describe('a line that adds up operations of their own (a mill line)', () => {
     expect(f.others).toHaveLength(before.length - 3);
   });
 });
+
+describe('a time field is shown as s / min / h by its size', () => {
+  it('writes seconds, minutes and hours', async () => {
+    const { formatFieldWithUnit, isTimeUnit } = await import('@/lib/costing/cycle-fields');
+    expect(formatFieldWithUnit(42.46, 's')).toBe('42.5 s');
+    expect(formatFieldWithUnit(527, 's')).toBe('8 min 47 s');
+    expect(formatFieldWithUnit(64936.04, 's')).toBe('18 h 02 min');
+    expect(formatFieldWithUnit(1088.5, 'min')).toBe('18 h 09 min');
+    expect(formatFieldWithUnit(1.2, 'mm')).toBe('1.2 mm');
+    expect(isTimeUnit('mm/min')).toBe(false);
+  });
+});

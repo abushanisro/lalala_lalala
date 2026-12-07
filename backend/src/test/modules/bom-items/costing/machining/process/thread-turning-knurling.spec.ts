@@ -118,7 +118,7 @@ describe('an M12 x 1.75 external thread on the Ø12 x 18.329 journal', () => {
     expect(tool?.minutesInCut).toBeCloseTo(inCut, 6);
     expect(line.otherCostPerPartUsd).toBeCloseTo(inCut / 15 * 6, 6);
     expect(line.totalCost).toBeCloseTo((24 * 900) / 3600 + inCut / 15 * 6, 6);
-    expect(line.otherCostDetail).toMatch(/^tool wear 0\.\d{4} USD per part \(1 tool\)$/);
+    expect(line.otherCostDetail).toMatch(/^tool wear \$0\.\d{4} per part \(1 tool\)$/);
   });
 
   it('every input says where it came from, and the thread\'s diameter and length open the journal\'s faces', () => {
