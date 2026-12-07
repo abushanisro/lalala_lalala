@@ -1019,6 +1019,16 @@ export interface ProcessLineCost {
   mhrId?: string | null;
   benchmarkMhrId?: string | null;
   featureBreakdown?: FeatureOp[];
+  /** A milled line timed by the part's CAM programs (backend cam-time.ts) in place of its calculators: the programs' operations, and the
+   *  calculators' minutes for comparison. */
+  camTime?: {
+    source: 'uploaded' | 'generated';
+    programs: string[];
+    machineName: string | null;
+    operations: { name: string; program: string; timeSec: number; holes: number }[];
+    calculatorMin: number | null;
+    unreachedPct: number;
+  };
   /** Casting: the catalog operation each feature receives (operation null = undetermined). */
   featureOperations?: Array<{
     operation: string | null;
