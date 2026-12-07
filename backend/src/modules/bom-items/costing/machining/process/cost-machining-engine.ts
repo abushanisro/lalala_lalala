@@ -1534,7 +1534,7 @@ function withRun(
 }
 
 /** The HR Rates record (mhr_records.id) a rate was read from: the machine the selector chose, else the record the rate names; null for none. */
-function machineRecordId(rate: MHRRateInput): string | null {
+export function machineRecordId(rate: MHRRateInput): string | null {
   return rate.selection?.balanced?.candidate?.machineId ?? rate.mhrRecordId ?? null;
 }
 

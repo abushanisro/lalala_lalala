@@ -118,11 +118,15 @@ class _State:
         self.cycle_p: float = 0.0
 
 
-def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping_reverse_s: float = 0.0) -> Program:
+def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping_reverse_s: float = 0.0,
+          spindle_limit_rpm: Optional[float] = None) -> Program:
     """
     The program's motion. `kind` is mill or lathe (a lathe reads X as a diameter and G98/G99 as feed modes). `peck_clearance_mm` is
     how far above the last depth a deep-drilling peck comes back down to at rapid (the control's own setting, Fanuc parameter 5115).
+    `spindle_limit_rpm` is the machine's top spindle speed: a program written for a faster spindle turns at it, and a feed per minute
+    falls with it (the same feed per tooth, or per revolution when tapping): what a machinist does to run the program on this machine.
     """
+    limit = spindle_limit_rpm if spindle_limit_rpm is not None and spindle_limit_rpm > 0 else None
     lathe = kind == "lathe"
     s = _State(lathe)
     prog = Program()
@@ -145,6 +149,10 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
             return None
         f = s.feed * s.scale
         if not s.per_rev:
+            # A spindle programmed above the machine's top speed turns at it: the feed per minute falls in proportion.
+            if limit is not None and not s.css and s.speed > limit:
+                prog.warn("spindle_limit", n, f"spindle speeds above this machine's {limit:g} rpm run at it, their feeds slowed in proportion")
+                return f * limit / s.speed
             return f
         rpm = spindle_rpm(x_radius)
         return None if rpm is None else f * rpm
@@ -157,7 +165,8 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
             rpm = s.speed * 1000.0 / (math.pi * d)
         else:
             rpm = s.speed
-        return min(rpm, s.max_rpm) if s.max_rpm else rpm
+        rpm = min(rpm, s.max_rpm) if s.max_rpm else rpm
+        return min(rpm, limit) if limit is not None else rpm
 
     def add_line(kind_: str, end: List[float], line: int, feed: Optional[float]) -> None:
         start = tuple(s.pos)

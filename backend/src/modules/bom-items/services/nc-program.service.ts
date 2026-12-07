@@ -6,9 +6,9 @@ import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { BOMItemsService } from '../bom-items.service';
 import { camThreadsOf, type CamThread } from '../costing/cam/cam-threads';
-import { GENERATED_PREFIX } from '../costing/cam/cam-time';
+import { GENERATED_PREFIX, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
 import { cuttingGroupOf, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
-import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineOf, type NcMachine } from '../costing/cam/nc-machine';
+import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, type NcMachine } from '../costing/cam/nc-machine';
 
 /** A long 3D finishing program is tens of megabytes of text: reading and timing it takes the engine a minute at most. */
 const ENGINE_TIMEOUT_MS = 180_000;
@@ -137,13 +137,19 @@ export class NcProgramService {
     ];
 
     // Each program is timed before anything is replaced: a failure leaves the part's earlier programs as they were.
-    const timed: { file: Express.Multer.File; result: Record<string, unknown> }[] = [];
-    for (const [i, program] of generation.programs.entries()) {
+    const files = generation.programs.map((program, i) => {
       const buffer = Buffer.from(program.gcode, 'utf8');
       const slug = program.name.toLowerCase().replace(/^setup \d+ - /, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       const name = `${GENERATED_PREFIX}${i + 1}-${slug || 'part'}.nc`;
-      const file = { fieldname: 'file', originalname: name, encoding: '7bit', mimetype: 'text/plain', size: buffer.length, buffer } as Express.Multer.File;
-      const result = await this.time(file, machine, kind);
+      return { fieldname: 'file', originalname: name, encoding: '7bit', mimetype: 'text/plain', size: buffer.length, buffer } as Express.Multer.File;
+    });
+    // Every setup timed in one call (the engine allows the backend a few calls a minute).
+    const times = await this.timeMany(files.map((f) => ({ name: f.originalname, bytes: f.buffer })), [{ key: 'own', machine }], kind);
+    const timed: { file: Express.Multer.File; result: Record<string, unknown> }[] = [];
+    for (const [i, program] of generation.programs.entries()) {
+      const file = files[i] as Express.Multer.File;
+      const result = times[i]?.own;
+      if (!result) throw new ServiceUnavailableException(`The CAD engine did not time ${file.originalname}.`);
       result.generated = {
         version: generation.version, setup: program.name, frame: program.frame, setupIndex: i + 1, setups: generation.programs.length,
         materialGroup: generation.material_group, tools: generation.tools, stockMm: generation.stock_mm, volumesMm3: generation.volumes_mm3,
@@ -159,6 +165,102 @@ export class NcProgramService {
       kept.push(await this.keep({ id, userId, organizationId, token, bomId: item.bomId }, file, machine, kind, result));
     }
     return kept;
+  }
+
+  /**
+   * The part's mill programs, each timed on every machine named (mhr_records ids): the mills its routes are priced on (the costing asks,
+   * user decision 2026-12-07 "CAM per machine"). A program's time on a machine is kept with it (result.byMachine) and asked of the engine
+   * only once, until the program or the machine's record changes. A machine whose record cannot time a program (no rapid traverse) or
+   * an engine that does not answer leaves that machine without a time: the costing then uses the programs' own machine and says so.
+   */
+  async timeOn(bomItemId: string, token: string, machineIds: readonly string[]): Promise<StoredNcProgram[]> {
+    const db = this.database.getUserClient(token);
+    const { data, error } = await db.from('bom_item_nc_programs')
+      .select('id, file_name, kind, result, machine, created_at, storage_path').eq('bom_item_id', bomItemId);
+    if (error) throw new InternalServerErrorException(`The part's NC programs could not be read: ${error.message}`);
+    const rows = data as (StoredNcProgram & { id: string; storage_path: string })[];
+    const mill = rows.filter((r) => r.kind === 'mill' && r.result && Number(r.result.total_s) > 0);
+    const ids = [...new Set(machineIds)];
+    if (mill.length === 0 || ids.length === 0) return rows;
+    const { data: records } = await db.from('mhr_records').select('id, machine_name, machine_class, location, specs').in('id', ids);
+    const machines = ((records ?? []) as { id: string; machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null }[])
+      .map((r) => ({ id: r.id, machine: ncMachineOf(r) }))
+      .filter((m): m is { id: string; machine: NcMachine } => m.machine != null);
+    // The programs without a time on some machine as it is now, and those machines: all timed in one call (the engine allows the backend
+    // a few calls a minute), each program read from the file store once.
+    const stale = (row: (typeof mill)[number]) =>
+      machines.filter(({ id, machine }) => row.result?.byMachine?.[id]?.fingerprint !== ncMachineFingerprint(machine));
+    const todo = mill.filter((row) => stale(row).length > 0);
+    if (todo.length === 0) return rows;
+    const on = machines.filter(({ id }) => todo.some((row) => stale(row).some((m) => m.id === id)));
+    const read: { row: (typeof mill)[number]; bytes: Buffer }[] = [];
+    for (const row of todo) {
+      try {
+        const bytes = await this.files.download(row.storage_path);
+        if (bytes) read.push({ row, bytes });
+      } catch (err: unknown) {
+        this.logger.warn(`NC program ${row.file_name} not read for re-timing: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (read.length === 0) return rows;
+    let times: Record<string, Record<string, unknown>>[];
+    try {
+      times = await this.timeMany(read.map(({ row, bytes }) => ({ name: row.file_name, bytes })), on.map(({ id, machine }) => ({ key: id, machine })), 'mill');
+    } catch (err: unknown) {
+      this.logger.warn(`NC programs of ${bomItemId} not timed on the route machines: ${err instanceof Error ? err.message : String(err)}`);
+      return rows;
+    }
+    for (const [i, { row }] of read.entries()) {
+      const byMachine: Partial<Record<string, MachineTiming>> = { ...(row.result?.byMachine ?? {}) };
+      for (const { id, machine } of on) {
+        const timed = times[i]?.[id];
+        if (!timed) continue;
+        const warnings = Array.isArray(timed.warnings) ? (timed.warnings as { code?: string }[]) : [];
+        byMachine[id] = {
+          fingerprint: ncMachineFingerprint(machine), machineName: machine.name, total_s: Number(timed.total_s) || 0,
+          complete: timed.complete !== false, spindleHeld: warnings.some((w) => w.code === 'spindle_limit'),
+          operations: (Array.isArray(timed.operations) ? timed.operations as MachineTiming['operations'] : [])
+            .map((o) => ({ label: o.label ?? null, tool: o.tool ?? null, total_s: o.total_s ?? null, holes: o.holes ?? null })),
+        };
+      }
+      row.result = { ...row.result, byMachine };
+      const { error: kept } = await this.writer().from('bom_item_nc_programs').update({ result: row.result }).eq('id', row.id).eq('bom_item_id', bomItemId);
+      if (kept) this.logger.warn(`NC program ${row.file_name}: its times on other machines were not kept (${kept.message}).`);
+    }
+    return rows;
+  }
+
+  /**
+   * Several programs, each timed on several machines, in one engine call (cad-engine POST /cam/nc-times): for each program in the order
+   * given, its time on each machine by key, as /cam/nc-time answers for one.
+   */
+  private async timeMany(
+    programs: readonly { name: string; bytes: Buffer }[], machines: readonly { key: string; machine: NcMachine }[], kind: 'mill' | 'lathe',
+  ): Promise<Record<string, Record<string, unknown>>[]> {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
+    const form = new FormData();
+    for (const p of programs) form.append('programs', p.bytes, { filename: p.name, contentType: 'text/plain' });
+    form.append('machines', JSON.stringify(machines.map(({ key, machine }) => ({ key, limits: machine.limits, spindle_limit_rpm: machine.spindleLimitRpm }))));
+    form.append('kind', kind);
+    try {
+      const response = await cadEngineHttp.post<{ programs: { name: string; times: Record<string, Record<string, unknown>> }[] }>(`${this.cadEngineUrl}/cam/nc-times`, form, {
+        headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
+        timeout: ENGINE_TIMEOUT_MS,
+        maxContentLength: 50 * 1024 * 1024,
+        maxBodyLength: 4 * NC_PROGRAM_MAX_BYTES,
+      });
+      return response.data.programs.map((p) => p.times);
+    } catch (e: unknown) {
+      const failure = e as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
+      const status = failure.response?.status;
+      const detail = typeof failure.response?.data?.detail === 'string' ? failure.response.data.detail : (failure.message ?? 'no answer');
+      if (!status || status === 429 || status >= 500) {
+        this.logger.warn(`NC programs: the engine did not time them: ${detail}`);
+        throw new ServiceUnavailableException(`The CAD engine did not answer, so it did not time the NC programs (${detail}).`);
+      }
+      throw new UnprocessableEntityException(`The CAD engine could not time the NC programs: ${detail}`);
+    }
   }
 
   private machineOf(record: { machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null }): NcMachine {
@@ -290,6 +392,8 @@ export class NcProgramService {
     form.append('program', program, { filename: fileName, contentType: 'text/plain' });
     form.append('machine', JSON.stringify(machine.limits));
     form.append('kind', kind);
+    // The machine's top spindle speed: a program written for a faster spindle is timed at it (the timing only; the toolpath ignores it).
+    if (path === '/cam/nc-time' && machine.spindleLimitRpm != null) form.append('spindle_limit_rpm', String(machine.spindleLimitRpm));
     try {
       const response = await cadEngineHttp.post<Record<string, unknown>>(`${this.cadEngineUrl}${path}`, form, {
         headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },

@@ -14,6 +14,21 @@
 /** The file-name prefix of programs generated from the 3D model (a new generation replaces them; an uploaded program is never touched). */
 export const GENERATED_PREFIX = 'model-setup-';
 
+/**
+ * One program's time on another mill (NcProgramService.timeOn), kept with the program as result.byMachine[machine record id]: the same
+ * program re-timed on that machine's rapids, tool change and top spindle speed. `fingerprint` is the machine's dynamics it was timed on:
+ * a machine record changed since is timed again.
+ */
+export interface MachineTiming {
+  fingerprint: string;
+  machineName: string;
+  total_s: number;
+  complete: boolean;
+  /** Spindle speeds above the machine's top speed ran at it, their feeds slowed in proportion. */
+  spindleHeld: boolean;
+  operations: { label?: string | null; tool?: string | null; total_s?: number | null; holes?: number | null }[];
+}
+
 /** One NC program as kept (bom_item_nc_programs): the engine's answer is snake case, the generation's own block camel case. */
 export interface StoredNcProgram {
   file_name: string;
@@ -25,6 +40,7 @@ export interface StoredNcProgram {
     complete?: boolean | null;
     operations?: { label?: string | null; tool?: string | null; total_s?: number | null; holes?: number | null }[] | null;
     generated?: { unreachedPct?: number | null; holes?: { drilled?: number; found?: number; tapped?: number } | null; warnings?: string[] | null } | null;
+    byMachine?: Partial<Record<string, MachineTiming>> | null;
   } | null;
 }
 
@@ -114,5 +130,32 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
     unreachedPct: source === 'generated' ? Math.max(0, ...generated.map((g) => Number(g.unreachedPct) || 0)) : 0,
     notes: source === 'generated' ? [...new Set(generated.flatMap((g) => g.warnings ?? []))] : [],
     skipped,
+  };
+}
+
+/**
+ * The part's time by its programs on one mill (machine record id): each program as re-timed on that machine (result.byMachine). Null when
+ * any of the programs the part is costed by has no time on it yet: the caller then costs by the programs' own machine and says so.
+ */
+export function camTimeOn(rows: readonly StoredNcProgram[], machineId: string): CamTime | null {
+  const base = camTimeOf(rows);
+  if (!base) return null;
+  const chosen = rows.filter((r) => r.kind === 'mill' && base.programs.includes(r.file_name));
+  const timed = chosen.flatMap((r) => {
+    const t = r.result?.byMachine?.[machineId];
+    return t && t.total_s > 0 ? [{ r, t }] : [];
+  });
+  if (timed.length !== chosen.length) return null;
+  const retimed: StoredNcProgram[] = timed.map(({ r, t }) => (
+    { ...r, machine: { name: t.machineName }, result: { ...r.result, total_s: t.total_s, complete: t.complete, operations: t.operations } }
+  ));
+  const on = camTimeOf(retimed);
+  // An uploaded program the machine does not read completely is not a time to cost by: the part stays on its own machine's time.
+  if (on?.programs.join('\n') !== base.programs.join('\n')) return null;
+  const held = timed.some(({ t }) => t.spindleHeld);
+  return {
+    ...on,
+    skipped: base.skipped,
+    notes: [...on.notes, ...(held ? [`spindle speeds above ${on.machineName ?? 'the machine'}'s top speed are run at it, their feeds slowed in proportion`] : [])],
   };
 }
