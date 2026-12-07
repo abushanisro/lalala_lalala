@@ -23,3 +23,9 @@ export function maxSpindleRpm(specs: Record<string, unknown> | null | undefined)
   const v = Number(specs?.spindle_speed_rpm);
   return Number.isFinite(v) && v >= 100 ? v : null;
 }
+
+/** The machine's spindle power in kW from its record (specs.spindle_power_kw), which caps the roughing removal rate; null when it states none. */
+export function spindlePowerKw(specs: Record<string, unknown> | null | undefined): number | null {
+  const v = Number(specs?.spindle_power_kw);
+  return Number.isFinite(v) && v >= 0.5 && v <= 500 ? v : null;
+}

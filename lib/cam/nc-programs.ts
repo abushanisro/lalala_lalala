@@ -50,7 +50,11 @@ export interface NcGenerated {
   setupIndex: number;
   setups: number;
   materialGroup: string;
-  tools: { number: number; kind: string; diameterMm: number; teeth: number; label: string; rpm: number; feedMmMin: number }[];
+  /**
+   * The cutters, with the cutting data they run at (cam-gen-2 on): vc m/min at the rpm used, fz the feed a tooth (a drill or a tap: a
+   * revolution) mm, ap the roughing depth and ae the stepover mm, a tap's pitch mm. A generation before cam-gen-2 has none of them.
+   */
+  tools: { number: number; kind: string; diameterMm: number; teeth: number; label: string; rpm: number; feedMmMin: number; vc?: number; fz?: number; ap?: number; ae?: number; pitch?: number }[];
   stockMm: number[];
   /** The share of the material to remove that no generated setup reaches (side pockets, undercuts, 3D surfaces). */
   unreachedPct: number;
@@ -317,6 +321,11 @@ export interface ToolSheetRow {
   teeth: number | null;
   rpm: number | null;
   feedMmMin: number | null;
+  /** Cutting speed m/min, feed a tooth (or a revolution) mm, depth of cut and stepover mm: null when the generation states none. */
+  vc: number | null;
+  fz: number | null;
+  ap: number | null;
+  ae: number | null;
   operations: number;
   cuttingMm: number;
   cuttingS: number;
@@ -328,7 +337,7 @@ export function toolSheet(result: Pick<NcTime, 'operations' | 'generated'>): Too
   const rows = new Map<string, ToolSheetRow>();
   for (const o of result.operations) {
     const key = o.tool ?? '—';
-    const row = rows.get(key) ?? { tool: key, label: null, kind: null, diameterMm: null, teeth: null, rpm: null, feedMmMin: null, operations: 0, cuttingMm: 0, cuttingS: 0, totalS: 0 };
+    const row = rows.get(key) ?? { tool: key, label: null, kind: null, diameterMm: null, teeth: null, rpm: null, feedMmMin: null, vc: null, fz: null, ap: null, ae: null, operations: 0, cuttingMm: 0, cuttingS: 0, totalS: 0 };
     row.operations += 1;
     row.cuttingMm += o.cuttingMm;
     row.cuttingS += o.cuttingS;
@@ -337,7 +346,12 @@ export function toolSheet(result: Pick<NcTime, 'operations' | 'generated'>): Too
   }
   for (const t of result.generated?.tools ?? []) {
     const row = rows.get(String(t.number));
-    if (row) Object.assign(row, { label: t.label, kind: t.kind, diameterMm: t.diameterMm, teeth: t.teeth, rpm: t.rpm, feedMmMin: t.feedMmMin });
+    if (row) {
+      Object.assign(row, { label: t.label, kind: t.kind, diameterMm: t.diameterMm, teeth: t.teeth, rpm: t.rpm, feedMmMin: t.feedMmMin });
+      // A drill or a tap states no depth or stepover (0): shown as none.
+      const positive = (v: number | undefined): number | null => (v != null && v > 0 ? v : null);
+      Object.assign(row, { vc: t.vc ?? null, fz: t.fz ?? null, ap: positive(t.ap), ae: positive(t.ae) });
+    }
   }
   return [...rows.values()].sort((a, b) => Number(a.tool) - Number(b.tool) || a.tool.localeCompare(b.tool));
 }

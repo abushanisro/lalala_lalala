@@ -5,7 +5,8 @@ import { DatabaseService } from '../../../common/database/database.service';
 import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { BOMItemsService } from '../bom-items.service';
-import { cuttingGroupOf, maxSpindleRpm } from '../costing/cam/cutting-group';
+import { camThreadsOf, type CamThread } from '../costing/cam/cam-threads';
+import { cuttingGroupOf, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
 import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineOf, type NcMachine } from '../costing/cam/nc-machine';
 
 /** A long 3D finishing program is tens of megabytes of text: reading and timing it takes the engine a minute at most. */
@@ -121,13 +122,18 @@ export class NcProgramService {
     const kind = ncKindOf(machine.machineClass);
     const group = cuttingGroupOf(item.materialGrade, item.material);
     const statedRpm = maxSpindleRpm(record.specs);
+    // Milling taps the drawing's threads (a model carries none) and holds roughing to the spindle's power; the lathe programs take neither.
+    const called = kind === 'mill' ? camThreadsOf(item.drawingIntelligence) : null;
+    const kw = kind === 'mill' ? spindlePowerKw(record.specs) : null;
     const model = await this.download(modelPath, "the part's 3D model");
-    const generation = await this.generateOnEngine(model, modelPath.split('/').pop() ?? 'model.step', group, statedRpm ?? ASSUMED_MAX_RPM, machine.limits.max_feed_mm_min, kind);
+    const generation = await this.generateOnEngine(model, modelPath.split('/').pop() ?? 'model.step', group, statedRpm ?? ASSUMED_MAX_RPM,
+      machine.limits.max_feed_mm_min, kind, called?.threads ?? null, kw);
     const assumptions = [
       ...generation.assumptions,
       statedRpm == null
         ? `${machine.name}'s record states no top spindle speed: ${ASSUMED_MAX_RPM.toLocaleString('en-US')} rpm assumed`
         : `spindle held to ${machine.name}'s ${statedRpm.toLocaleString('en-US')} rpm (machine record: spindle_speed_rpm)`,
+      ...(called?.unread.length ? [`threads on the drawing whose size could not be read, not tapped: ${called.unread.join(', ')}`] : []),
     ];
 
     // Each program is timed before anything is replaced: a failure leaves the part's earlier programs as they were.
@@ -222,7 +228,10 @@ export class NcProgramService {
     return bytes;
   }
 
-  private async generateOnEngine(model: Buffer, fileName: string, group: string, maxRpm: number, maxFeed: number, kind: 'mill' | 'lathe'): Promise<EngineGeneration> {
+  private async generateOnEngine(
+    model: Buffer, fileName: string, group: string, maxRpm: number, maxFeed: number, kind: 'mill' | 'lathe',
+    threads: CamThread[] | null = null, spindleKw: number | null = null,
+  ): Promise<EngineGeneration> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
     const form = new FormData();
@@ -231,6 +240,9 @@ export class NcProgramService {
     form.append('max_rpm', String(Math.min(100_000, Math.max(100, maxRpm))));
     form.append('max_feed_mm_min', String(Math.min(200_000, Math.max(100, maxFeed))));
     form.append('kind', kind);
+    // No threads field: no drawing was read, and the engine says tapping was not generated. An empty list: the drawing calls for none.
+    if (threads) form.append('threads', JSON.stringify(threads.slice(0, 200)));
+    if (spindleKw != null) form.append('spindle_kw', String(spindleKw));
     try {
       const response = await cadEngineHttp.post<EngineGeneration>(`${this.cadEngineUrl}/cam/generate`, form, {
         headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
