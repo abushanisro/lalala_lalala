@@ -6,6 +6,7 @@ import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { BOMItemsService } from '../bom-items.service';
 import { camThreadsOf, type CamThread } from '../costing/cam/cam-threads';
+import { GENERATED_PREFIX } from '../costing/cam/cam-time';
 import { cuttingGroupOf, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
 import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineOf, type NcMachine } from '../costing/cam/nc-machine';
 
@@ -16,8 +17,7 @@ export const NC_PROGRAM_MAX_BYTES = 50 * 1024 * 1024;
 
 /** Reading the model and planning every setup: a large part is a few minutes of the engine's time. */
 const GENERATE_TIMEOUT_MS = 300_000;
-/** The file names of programs generated from the 3D model: a new generation replaces them, an uploaded program is never touched. */
-export const GENERATED_PREFIX = 'model-setup-';
+export { GENERATED_PREFIX };
 /** The spindle speed generated programs are held to when the machine record states none. */
 const ASSUMED_MAX_RPM = 12_000;
 

@@ -92,6 +92,7 @@ import { DesignGuidanceTab as PartDesignGuidance } from '@/components/features/m
 import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features/manufacturing-intelligence/ExWorksQuoteSection';
 import { FacesInNoFeatureHint, FacesInNoFeatureToggle } from '@/components/features/manufacturing-intelligence/FacesInNoFeatureToggle';
 import { InspectionPlanSection } from '@/components/features/manufacturing-intelligence/InspectionPlanSection';
+import { CamTimePanel } from '@/components/features/manufacturing-intelligence/CamTimePanel';
 import { NcProgramsSection, type ToolpathOverlay } from '@/components/features/manufacturing-intelligence/NcProgramsSection';
 import { NearNetBlankSection } from '@/components/features/manufacturing-intelligence/NearNetBlankSection';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
@@ -1219,7 +1220,10 @@ function CostSummaryTab({
                 {/* The cycle: the live calculation, each field changeable for this part where the engine applies a part's own values; else the
                     calculation saved with the line (process_cost_records.calculator_run); else, on a line applied before that was kept, the
                     phases its calculator gave (process_cost_records.cycle_phases). */}
-                {matchedEngineLine?.calculationTrace && cycleFields(matchedEngineLine.calculationTrace) ? (
+                {matchedEngineLine?.camTime ? (
+                  // A milled line its CAM program times: the program's operations, in place of the cycle-time calculator.
+                  <CamTimePanel cam={matchedEngineLine.camTime} lineMin={matchedEngineLine.cycleTimeMin} />
+                ) : matchedEngineLine?.calculationTrace && cycleFields(matchedEngineLine.calculationTrace) ? (
                   <CycleCalculator trace={matchedEngineLine.calculationTrace} bomItemId={item.id} calculator={matchedEngineLine.calculatorName ?? null} />
                 ) : savedCalculation?.calculatorRun && cycleFields(savedCalculation.calculatorRun.trace) ? (
                   // No live line: the calculation the row was saved with, as it ran (a part's own values are set on the live calculation).
@@ -1252,7 +1256,7 @@ function CostSummaryTab({
                   </div>
                 )}
                 {/* eMithran-style feature-level sub-operations — same as the live engine rows */}
-                <FeatureBreakdown items={matchedEngineLine?.featureBreakdown} fg={fg} onSelectHighlight={onSelectHighlight} />
+                {!matchedEngineLine?.camTime && <FeatureBreakdown items={matchedEngineLine?.featureBreakdown} fg={fg} onSelectHighlight={onSelectHighlight} />}
                 {matchedEngineLine?.machineChoice && (
                   <MachineChoicePanel choice={matchedEngineLine.machineChoice} currencySymbol={sym} />
                 )}
@@ -1425,7 +1429,8 @@ function CostSummaryTab({
                   </div>
                 )}
                 {/* The cutting tools a machining line uses: what its tool wear (in the consumables above) is made of. */}
-                <MachiningToolList tools={matchedEngineLine?.tools} money={(usd) => { const v = usd * fromUsd; return fmtL(v, Math.abs(v) < 1 ? 4 : 2); }} />
+                {/* A CAM-timed line's tools are its program's (the NC programs' tool sheet), not the calculators'. */}
+                {!matchedEngineLine?.camTime && <MachiningToolList tools={matchedEngineLine?.tools} money={(usd) => { const v = usd * fromUsd; return fmtL(v, Math.abs(v) < 1 ? 4 : 2); }} />}
 
                 {/* Real clamp/shot tonnage math for this machine — same
                     formula and per-polymer-family clamp-factor table

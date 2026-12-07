@@ -545,6 +545,19 @@ export interface ProcessLineCost {
   // eMithran-style per-feature operation breakdown. Present on CNC Milling (per hole/pocket/tap),
   // Laser Cutting (cut path + pierces), and Press Brake (per bend group). Absent on Setup/Deburr/Inspect.
   featureBreakdown?: FeatureOp[];
+  /**
+   * Set when the line's time is the part's CAM programs' (costing/cam/cam-time.ts), not the cycle-time calculators': the programs, the
+   * machine they were timed on and each operation's machine time. Its calculation trace lists those operations.
+   */
+  camTime?: {
+    source: 'uploaded' | 'generated';
+    programs: string[];
+    machineName: string | null;
+    operations: Array<{ name: string; program: string; timeSec: number; holes: number }>;
+    /** The calculators' time for the same line, for comparison (min); null when they had none. */
+    calculatorMin: number | null;
+    unreachedPct: number;
+  };
   // Casting: the catalog operation each detected feature receives on this
   // line ("As Cast // SimpleHole", "No Coring // SimpleHole", ...), from
   // casting-feature-operations.ts. operation null = undetermined, with why.

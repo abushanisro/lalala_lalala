@@ -91,6 +91,7 @@ import { isWorkbookField, specLookupSeeds, type KeywayBroachReference, type Look
 
 /** Lookup tables read by the generic spec resolver (specLookupSeeds), not by a resolver of their own. */
 const SPEC_RESOLVED_TABLES: ReadonlySet<string> = new Set(['tblRotarySurfaceGrinding', 'tblStraightBevelGearCutting', 'tblSpiralBevelGearCutting', 'tblShaping', 'tblChamfering', 'tblCornerRoundingMill', 'tblChemicalMilling', 'tblChemicalMillingEtchingRates']);
+import { camTimeOf, type CamTime, type StoredNcProgram } from './costing/cam/cam-time';
 import { chemicalMillingCallout, splitChemicallyMilledPockets } from './costing/chemical-milling/chemical-milling-engine';
 import { resolveGearRoute } from './costing/machining/operation/gear-routing';
 import { polygonCallout, resolvePolygons, splitPolygonPockets } from './costing/machining/operation/polygon-routing';
@@ -1928,8 +1929,24 @@ export class BomItemCostingService {
     const drillBreakdown = this.buildMachiningFeatureBreakdown(timedOps.filter(isDrilling), cls, ctx.realOperationCategories, ctx.warnings);
     const millLine = lines.find((l) => l.machineClass === cls && !l.hostMachineClass);
     const drillLine = lines.find((l) => l.hostMachineClass === cls && l.process === 'Drilling');
-    if (millLine && millBreakdown.length > 0) millLine.featureBreakdown = millBreakdown;
-    if (drillLine && drillBreakdown.length > 0) drillLine.featureBreakdown = drillBreakdown;
+    // A line its CAM program times lists the program's operations (camTime), not the calculators' features.
+    if (millLine && !millLine.camTime && millBreakdown.length > 0) millLine.featureBreakdown = millBreakdown;
+    if (drillLine && !drillLine.camTime && drillBreakdown.length > 0) drillLine.featureBreakdown = drillBreakdown;
+  }
+
+  /**
+   * The part's machining time by its NC programs (camTimeOf), read for each costing: it sets the milling, drilling and (when the program
+   * taps) the tapping time on every mill that makes the whole part. Null when the part has no mill program to cost by; a read that fails
+   * is logged and the part is costed by its calculators, as before CAM.
+   */
+  private async camTimeFor(bomItemId: string, accessToken: string): Promise<CamTime | null> {
+    const { data, error } = await this.databaseService.getUserClient(accessToken).from('bom_item_nc_programs')
+      .select('file_name, kind, result, machine, created_at').eq('bom_item_id', bomItemId);
+    if (error) {
+      this.logger.warn(`CAM programs of ${bomItemId} not read (${error.message}): the part is timed by its calculators.`);
+      return null;
+    }
+    return camTimeOf((data ?? []) as StoredNcProgram[]);
   }
 
   private buildMachiningFeatureBreakdown(
@@ -2794,6 +2811,7 @@ export class BomItemCostingService {
       // What the tolerance engine decided of the part's features, read once: it prices their finer operations and, having judged the finish, stands in for the engine's own trigger.
       const toleranceNeed = await this.featureToleranceService.getMachiningNeed(id, accessToken, undefined, family);
       const baseCncInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
+        cam: await this.camTimeFor(id, accessToken),
         volume: (item.volume ?? 0) as number,
         surfaceArea: (item.surfaceArea ?? 0) as number,
         maxLength: bbox.length,
@@ -2988,13 +3006,14 @@ export class BomItemCostingService {
         const allSetups = baseCncInput.partSetup?.setups ?? null;
         const offer = split
           ? this.transferOffer(
-              { base: { ...baseCncInput, ...(stock ? stock.input('saw') : {}) }, classes: transferClasses, rateOf: rateOfClass, tapping: mhrRates.tapping },
+              { base: { ...baseCncInput, ...(stock ? stock.input('saw') : {}), cam: null }, classes: transferClasses, rateOf: rateOfClass, tapping: mhrRates.tapping },
               { ops: split.away, threads: [], setups: split.awaySetups, approaches: split.awayApproaches }, cls,
             )
           : null;
         const pair = split && offer ? (() => {
           const stays = computeMillingCostSummary({
-            ...input, featureOps: split.stay,
+            // The programs time the whole part on one machine: a route split over two mills is timed by its calculators.
+            ...input, featureOps: split.stay, cam: null,
             ...(baseCncInput.partSetup && allSetups !== null ? { partSetup: { ...baseCncInput.partSetup, setups: Math.max(1, allSetups - split.awaySetups), approaches: split.stayApproaches } } : {}),
           }, cls);
           const made = this.composedMilledRoute({
@@ -9717,6 +9736,7 @@ export class BomItemCostingService {
     // What the tolerance engine decided of the part's features, read once: it prices their finer operations and, having judged the finish, stands in for the engine's own trigger.
     const toleranceNeed = await this.featureToleranceService.getMachiningNeed(item.id, accessToken, undefined, 'milled');
     const baseInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
+      cam: await this.camTimeFor(item.id, accessToken),
       machinabilityRating:  featurePlan.machinabilityRating ?? undefined,
         millingRemovalRateMm3PerMin: await this.machiningLookup.getMillingRemovalRate(detectMaterialClass(grade)),
         rapidTransferDistanceFactor: await this.machiningRapidTransferFactor(),
@@ -9835,7 +9855,7 @@ export class BomItemCostingService {
       item, fg, grade, accessToken, asSuppliedFaceIds: stock.asSuppliedFaceIds, featureOps: featurePlan.featureOps,
       classes: machines.priced.map((m) => m.cls), canTransfer: transferClasses.length > 0,
     });
-    const transferFrom = { base: { ...baseInput, ...stock.input('saw') }, classes: transferClasses, rateOf: (cls: MachineClassId) => primaryRateByClass.get(cls)!, tapping: mhrRates.tapping };
+    const transferFrom = { base: { ...baseInput, ...stock.input('saw'), cam: null }, classes: transferClasses, rateOf: (cls: MachineClassId) => primaryRateByClass.get(cls)!, tapping: mhrRates.tapping };
     const finer = await this.finerOperations({ id: item.id, accessToken, family: 'milled', grade, mhrRates, batchSize, routeClasses: priceable.map((r) => r.cls), need: toleranceNeed });
     // What says of each route's lines how many of their machine's setups their features are reached in (attachLineSetups).
     const lineSetupsCtx = await this.lineSetupsContext(fg);
@@ -9849,6 +9869,8 @@ export class BomItemCostingService {
           ...baseInput,
           ...(makeable ? { threads: makeable.threads, ...(makeable.operations ? { featureOps: makeable.operations } : {}) } : {}),
           ...(split ? { featureOps: split.stay, ...(baseInput.partSetup && allSetups !== null ? { partSetup: { ...baseInput.partSetup, setups: Math.max(1, allSetups - split.awaySetups), approaches: split.stayApproaches } } : {}) } : {}),
+          // The programs time the whole part on one machine: a mill that makes only part of it (split, or ruled out) keeps its calculators.
+          ...(split || makeable ? { cam: null } : {}),
           ...stock.input('saw'), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate),
         },
         mc,

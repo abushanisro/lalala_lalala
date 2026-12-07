@@ -7,9 +7,16 @@ import { useAuthEnabledWith } from './useAuthEnabled';
 
 // A part's NC programs, each timed on the machine that cuts it (GET/POST/DELETE /bom-items/:id/nc-programs; generated from the 3D model:
 // POST /bom-items/:id/generated-nc-programs), and a program's toolpath
-// for the 3D viewer (GET /nc-programs/:programId/toolpath). Nothing here changes a cost.
+// for the 3D viewer (GET /nc-programs/:programId/toolpath). A milled part's programs set its machining time (cam-time.ts on the server):
+// a change to them is a change to the part's cost and routes.
 
 const programsKey = (itemId: string | undefined) => ['bom-items', itemId, 'nc-programs'] as const;
+
+/** The part's cost and routes are timed by its programs: asked again after any change to them. */
+function costsChanged(queryClient: ReturnType<typeof useQueryClient>, itemId: string): void {
+  void queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'cost-summary'] });
+  void queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'route-comparison'] });
+}
 
 export function useNcPrograms(itemId: string | undefined) {
   return useQuery({
@@ -32,6 +39,7 @@ export function useAddNcProgram(itemId: string) {
     },
     onSuccess: (program) => {
       queryClient.setQueryData<NcProgram[]>(programsKey(itemId), (list) => [program, ...(list ?? [])]);
+      costsChanged(queryClient, itemId);
     },
   });
 }
@@ -46,6 +54,7 @@ export function useGenerateNcPrograms(itemId: string) {
       queryClient.setQueryData<NcProgram[]>(programsKey(itemId), (list) => [
         ...generated, ...(list ?? []).filter((p) => !p.fileName.startsWith(GENERATED_PREFIX)),
       ]);
+      costsChanged(queryClient, itemId);
     },
   });
 }
@@ -56,6 +65,7 @@ export function useRemoveNcProgram(itemId: string) {
     mutationFn: (programId: string) => apiClient.delete<null>(`/bom-items/${itemId}/nc-programs/${programId}`),
     onSuccess: (_, programId) => {
       queryClient.setQueryData<NcProgram[]>(programsKey(itemId), (list) => (list ?? []).filter((p) => p.id !== programId));
+      costsChanged(queryClient, itemId);
     },
   });
 }
