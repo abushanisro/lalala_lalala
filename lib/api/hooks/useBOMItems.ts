@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tansta
 import type { SandGatingLayout } from '@/lib/casting/gating-layout';
 import type { CalculatorRun } from '@/lib/costing/sand-calculations';
 import { apiClient, ApiError } from '../client';
+import { analysisStatusKey } from './useAnalysisStatus';
 import type { ConvertedFile } from '../cad-uploads';
 import { useAuthEnabledWith } from './useAuthEnabled';
 import { toast } from 'sonner';
@@ -282,6 +283,8 @@ export function invalidateBOMItemUpdateQueries(queryClient: QueryClient, data: B
   queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'dfm-scores'] });
   queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'plastic-dfm'] });
   queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'part-summary'] });
+  // A saved file or process can leave the analysis out of date: the status is read again, and a run starts by itself when it is (useAutoAnalysis).
+  void queryClient.invalidateQueries({ queryKey: analysisStatusKey(data.id) });
 }
 
 // A re-analysis replaces the item's geometry (feature graph, flat-pattern outline), so on top of what any item update
@@ -354,6 +357,8 @@ export function usePatchScenarioOverrides() {
         queryClient.invalidateQueries({ queryKey: bomItemKeys.detail(data.id) });
         queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'cost-summary'] });
         queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'route-comparison'] });
+        // Another Process can need another analysis: the status is read again, and a run starts by itself when it does (useAutoAnalysis).
+        void queryClient.invalidateQueries({ queryKey: analysisStatusKey(data.id) });
       }
     },
     onError: () => {
@@ -1880,11 +1885,11 @@ export function useCostSummary(itemId: string | undefined, batchSize: number | u
     //
     // staleTime above already refetches once the data is 5 minutes old, which
     // covers the out-of-band edit case on any normal navigation. For the case it
-    // was really aimed at — a tab left open across an edit — the page has an
-    // explicit "Recalculate Cost" action, and every mutation that can change
-    // this result already invalidates the key by prefix
-    // (invalidateBOMItemUpdateQueries). Forcing a full recompute on every mount
-    // on top of all three was redundant.
+    // was really aimed at — a tab left open across an edit — every mutation
+    // that can change this result already invalidates the key by prefix
+    // (invalidateBOMItemUpdateQueries), a finished analysis does too
+    // (useAutoAnalysis), and reloading the page reads it again. Forcing a full
+    // recompute on every mount on top of those was redundant.
     refetchOnMount: false,
   });
 }
@@ -2230,9 +2235,9 @@ export function useRouteComparison(itemId: string | undefined, batchSize: number
     staleTime: 1000 * 60 * 5,
     retry: false,
     refetchOnWindowFocus: false,
-    // Same reasoning as useCostSummary above: staleTime, prefix invalidation on
-    // every relevant mutation, and the explicit Recalculate action already cover
-    // out-of-band edits. This is an 8-18s call; remounting should not re-run it.
+    // Same reasoning as useCostSummary above: staleTime and prefix invalidation on
+    // every relevant mutation and finished analysis already cover out-of-band
+    // edits. This is an 8-18s call; remounting should not re-run it.
     refetchOnMount: false,
   });
   // A failed refetch keeps the last good data in the cache. Those are the routes of the part as it was: after its Process changed to one the

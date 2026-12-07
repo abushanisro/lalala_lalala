@@ -48,7 +48,7 @@ describe('process groups with a cost model', () => {
   });
 
   // Lead Screw side shaft: uploaded with Process Machining it was analysed with the hint "milled" (the group's first family) and forced
-  // to a milled part, while the backend's Refresh analysis knows the geometry picks the machining family.
+  // to a milled part, while the backend's analysis knows the geometry picks the machining family.
   it('a Machining part is analysed as a machined part, the geometry picking the family; a process of one family still names it', () => {
     expect(processGroupToFamilyHint('Machining')).toBe('machined');
     // Stock Machining is costed as the three machining families: its upload is analysed the same way, never forced to milled.
@@ -62,7 +62,7 @@ describe('process groups with a cost model', () => {
     expect(familyToProcessGroupLabel(MACHINED_FAMILY_HINT)).toBeNull();
   });
 
-  it('the hint is the one the backend sends on Refresh analysis (no drift between upload and refresh)', () => {
+  it('the hint is the one the backend sends on a later analysis (no drift between upload and analysis)', () => {
     const backend = readFileSync(
       resolve(__dirname, '../../backend/src/modules/bom-items/costing/shared/core/part-family-process-group.ts'), 'utf-8',
     );

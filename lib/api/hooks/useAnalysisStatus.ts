@@ -1,14 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
 
-import type { AnalysisStatus } from '@/lib/analysis/analysis-status';
+import { analysisPhase, type AnalysisStatus } from '@/lib/analysis/analysis-status';
 
 import { apiClient } from '../client';
 
-const POLL_MS = 3000;
+const POLL_MS = 1500;
 
 export const analysisStatusKey = (bomItemId: string | undefined) => ['bom-items', bomItemId, 'analysis-status'] as const;
 
-/** Whether the part's required analyses are finished and current. Polled only while the casting analysis runs, so Apply unlocks when it ends. */
+/**
+ * Whether the part's required analyses are finished and current, whether a run is in progress, and why the last one failed. Read fresh each
+ * time the part is opened (an analysis is started from it), and polled only while something runs, so the page follows a run to its end.
+ */
 export function useAnalysisStatus(bomItemId: string | undefined) {
   return useQuery({
     queryKey: analysisStatusKey(bomItemId),
@@ -17,7 +20,9 @@ export function useAnalysisStatus(bomItemId: string | undefined) {
       return apiClient.get<AnalysisStatus>(`/bom-items/${bomItemId}/analysis-status`);
     },
     enabled: !!bomItemId,
-    refetchInterval: (q) => (q.state.data?.casting === 'running' ? POLL_MS : false),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchInterval: (q) => (analysisPhase(q.state.data) === 'running' ? POLL_MS : false),
     refetchOnWindowFocus: false,
   });
 }

@@ -54,9 +54,6 @@ import { buildPmiGraphicsBuffers } from '@/lib/features/pmi-graphics';
 import { fitCameraToBox } from '@/lib/geometry/camera-fit';
 import { centreGeometry } from '@/lib/geometry/centre-geometry';
 import { freshWorldBoundsOf } from '@/lib/geometry/scene-bounds';
-import { computeHeatmap } from '@/lib/heatmap/engine';
-import { MANUFACTURING_RISK_RAMP } from '@/lib/heatmap/ramps';
-import type { HeatmapSource, HeatmapNormalization } from '@/lib/heatmap/types';
 import type { FlatPatternBlank } from '@/lib/types/manufacturing';
 import { CLICK_MAX_DRAG_PX, MODEL_PICK_HOLD_MS, centreOf, zoomOnto } from '@/lib/viewer/feature-zoom';
 
@@ -156,11 +153,6 @@ interface EDrawingsViewerProps {
   sheetThickness?: number;
   /** Per-occurrence DFM risk scores — drives highlight color when provided */
   dfmOccurrenceScores?: Array<{ occurrenceIndex: number; riskLevel: string }>;
-  /** Heatmap sources — when non-empty, vertex color heatmap replaces flat feature highlights */
-  heatmapSources?: import('@/lib/heatmap/types').HeatmapSource[];
-  heatmapNormalization?: import('@/lib/heatmap/types').HeatmapNormalization;
-  /** Called when user clicks the model surface while heatmap is active */
-  onHeatmapInspect?: (worldPos: [number, number, number], triangleIndex: number, riskValue: number) => void;
   /** Called with the B-Rep face id (face_map) under a plain click on the model — requires faceMap. */
   onBrepFacePick?: (faceId: number) => void;
   /** A plain click on the empty space around the model (not a drag that turns the view): the host clears what it has selected. */
@@ -1558,11 +1550,6 @@ function STLModel({
   riskGroups = [],
   selectedOccurrenceColor = '#f97316',
   groupHighlightColor,
-  heatmapActive = false,
-  heatmapSources,
-  heatmapNormalization,
-  heatmapRiskValuesRef,
-  onHeatmapInspect,
   onTrianglePick,
   onLoadStatus,
 }: {
@@ -1605,17 +1592,7 @@ function STLModel({
   selectedOccurrenceColor: string;
   /** Override the fallback amber (#d97706) group-face color — used for operation-specific visualization */
   groupHighlightColor?: string | undefined;
-  /** When true, vertex color heatmap is active — material uses vertexColors */
-  heatmapActive?: boolean | undefined;
-  /** Heatmap sources — when provided, STLModel computes and applies vertex colors */
-  heatmapSources?: HeatmapSource[];
-  /** Normalization mode for heatmap engine */
-  heatmapNormalization?: HeatmapNormalization;
-  /** Ref holding per-triangle risk values (0–1) from heatmap engine — for inspector */
-  heatmapRiskValuesRef?: React.RefObject<Float32Array | null> | undefined;
-  /** Called when user clicks model surface while heatmap is active */
-  onHeatmapInspect?: ((worldPos: [number, number, number], triangleIndex: number, riskValue: number) => void) | undefined;
-  /** Called with the picked STL triangle index on a plain (non-heatmap, non-measure) click. */
+  /** Called with the picked STL triangle index on a plain (non-measure) click. */
   onTrianglePick?: ((triangleIndex: number) => void) | undefined;
   /** Load progress / failure, drawn by the viewer as a DOM overlay outside the Canvas. */
   onLoadStatus?: ((status: ModelLoadStatus) => void) | undefined;
@@ -2520,51 +2497,6 @@ function STLModel({
     adjRef.current = buildTriangleAdjacency(pos, triCount);
   }, [geometry]);
 
-  // ─── Heatmap vertex colour computation ────────────────────────────────────
-  // Runs inside STLModel so we have access to both geometry AND materialRef.
-  // After setting the colour attribute we MUST call material.needsUpdate = true;
-  // otherwise Three.js uses the already-compiled shader that omitted USE_COLOR
-  // because the attribute did not exist at first compile time.
-  useEffect(() => {
-    if (!geometry) return;
-    const posAttr = geometry.attributes.position as THREE.BufferAttribute | undefined;
-    if (!posAttr) return;
-
-    if (!heatmapSources?.length) {
-      if (geometry.hasAttribute('color')) {
-        geometry.deleteAttribute('color');
-        if (materialRef.current) materialRef.current.needsUpdate = true;
-      }
-      return;
-    }
-
-    const positions = posAttr.array as Float32Array;
-    geometry.computeBoundingBox();
-    const bboxCenter = new THREE.Vector3();
-    geometry.boundingBox?.getCenter(bboxCenter);
-
-    const offsetSources = heatmapSources.map((s) => ({
-      ...s,
-      centroid: [
-        s.centroid[0] + bboxCenter.x,
-        s.centroid[1] + bboxCenter.y,
-        s.centroid[2] + bboxCenter.z,
-      ] as [number, number, number],
-    }));
-
-    const { colors, riskValues } = computeHeatmap({
-      positions,
-      sources: offsetSources,
-      colorRamp: MANUFACTURING_RISK_RAMP,
-      normalization: heatmapNormalization ?? 'relative',
-    });
-
-    if (heatmapRiskValuesRef) heatmapRiskValuesRef.current = riskValues;
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geometry.attributes.color!.needsUpdate = true;
-    if (materialRef.current) materialRef.current.needsUpdate = true;
-  }, [heatmapSources, heatmapNormalization, geometry, heatmapRiskValuesRef]);
-
   // ─── Measurements ────────────────────────────────────────────────────────
 
   useEffect(() => {
@@ -2709,16 +2641,6 @@ function STLModel({
           onClick={(e) => {
             // A press that moved (rotating or panning the view) and ended on the part is not a click on it.
             if (e.delta > CLICK_MAX_DRAG_PX) return;
-            // Heatmap inspector — fires when heatmap is active (takes priority over measurement)
-            if (heatmapActive && onHeatmapInspect && e.intersections.length > 0) {
-              e.stopPropagation();
-              const hit = e.intersections[0]!;
-              const triIndex = hit.faceIndex ?? 0;
-              const riskValue = heatmapRiskValuesRef?.current?.[triIndex] ?? 0;
-              const wp = hit.point;
-              onHeatmapInspect([wp.x, wp.y, wp.z], triIndex, riskValue);
-              return;
-            }
             const isMeasuring = measureMode === 'PICKING_A' || measureMode === 'PICKING_B';
             if (isMeasuring && e.intersections.length > 0) {
               e.stopPropagation();
@@ -2751,16 +2673,15 @@ function STLModel({
         >
           <meshStandardMaterial
             ref={materialRef}
-            vertexColors={heatmapActive}
-            color={heatmapActive ? 'white' : isDimmed ? '#1a3050' : showFeatures ? '#8899aa' : color}
+            color={isDimmed ? '#1a3050' : showFeatures ? '#8899aa' : color}
             metalness={0.05}
             roughness={0.6}
             polygonOffset
             polygonOffsetFactor={1}
             polygonOffsetUnits={1}
             side={THREE.DoubleSide}
-            transparent={!heatmapActive && (isDimmed || isTransparent || !!showFeatures)}
-            opacity={heatmapActive ? 1 : isDimmed ? 0.50 : isTransparent ? 0.3 : showFeatures ? 0.22 : 1}
+            transparent={isDimmed || isTransparent || !!showFeatures}
+            opacity={isDimmed ? 0.50 : isTransparent ? 0.3 : showFeatures ? 0.22 : 1}
             wireframe={isWireframe}
           />
         </mesh>
@@ -2891,18 +2812,18 @@ function STLModel({
         />
       )}
 
-      {/* Group highlights — suppressed when heatmap is active (heatmap encodes risk spatially) */}
-      {!heatmapActive && riskGroups.length > 0 && geometry && riskGroups.map(({ level, indices }) =>
+      {/* Group highlights */}
+      {riskGroups.length > 0 && geometry && riskGroups.map(({ level, indices }) =>
         indices.length > 0 && (
           <FaceHighlight key={`risk-${level}`} triangleIndices={indices} geometry={geometry}
             color={RISK_HIGHLIGHT_COLORS[level] ?? '#d97706'} opacity={0.60}
           />
         )
       )}
-      {!heatmapActive && riskGroups.length === 0 && groupFaceIndices && groupFaceIndices.length > 0 && geometry && (
+      {riskGroups.length === 0 && groupFaceIndices && groupFaceIndices.length > 0 && geometry && (
         <FaceHighlight triangleIndices={groupFaceIndices} geometry={geometry} color={groupHighlightColor ?? '#d97706'} opacity={0.65} />
       )}
-      {!heatmapActive && !isWireframe && geometry && <BodyEdges geometry={geometry} />}
+      {!isWireframe && geometry && <BodyEdges geometry={geometry} />}
       {geometry && setupAxes.length > 0 && <SetupAxisArrows geometry={geometry} axes={setupAxes} />}
       {toolpathOverlay && <ToolpathLines overlay={toolpathOverlay} modelCentre={modelCentre} />}
 
@@ -2963,7 +2884,7 @@ function Scene({
   selectedOccurrenceIndex,
   occurrenceFaceIndices, groupFaceIndices,
   riskGroups, selectedOccurrenceColor, groupHighlightColor,
-  heatmapActive, heatmapSources, heatmapNormalization, heatmapRiskValuesRef, onHeatmapInspect, onTrianglePick,
+  onTrianglePick,
   onLoadStatus, modelPickAtRef,
 }: {
   fileUrl: string; modelColor: string; showGrid: boolean;
@@ -2995,11 +2916,6 @@ function Scene({
   riskGroups: Array<{ level: string; indices: number[] }>;
   selectedOccurrenceColor: string;
   groupHighlightColor?: string | undefined;
-  heatmapActive?: boolean | undefined;
-  heatmapSources?: HeatmapSource[] | undefined;
-  heatmapNormalization?: HeatmapNormalization | undefined;
-  heatmapRiskValuesRef?: React.RefObject<Float32Array | null> | undefined;
-  onHeatmapInspect?: ((worldPos: [number, number, number], triangleIndex: number, riskValue: number) => void) | undefined;
   /** When a feature was last picked on the model (performance.now()): the selection it causes does not move the camera. */
   modelPickAtRef?: React.MutableRefObject<number> | undefined;
   onTrianglePick?: ((triangleIndex: number) => void) | undefined;
@@ -3098,11 +3014,6 @@ function Scene({
             riskGroups={riskGroups}
             selectedOccurrenceColor={selectedOccurrenceColor}
             groupHighlightColor={groupHighlightColor}
-            heatmapActive={heatmapActive}
-            {...(heatmapSources !== undefined ? { heatmapSources } : {})}
-            {...(heatmapNormalization !== undefined ? { heatmapNormalization } : {})}
-            heatmapRiskValuesRef={heatmapRiskValuesRef}
-            onHeatmapInspect={onHeatmapInspect}
             onTrianglePick={onTrianglePick}
             onLoadStatus={onLoadStatus}
           />
@@ -3132,9 +3043,6 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
   highlightOccurrences, selectedOccurrenceIndex = null, selectionDetail, onModelPickWithoutFaces,
   faceMap, sheetThickness, annotationSource, pmiReview,
   dfmOccurrenceScores,
-  heatmapSources,
-  heatmapNormalization = 'absolute',
-  onHeatmapInspect,
   onBrepFacePick,
   onEmptySpaceClick,
   onModelSettled,
@@ -3356,13 +3264,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     if (!highlightOccurrences?.centroidFromFaces || !position || !faceMapIndex.size) return highlightOccurrences;
     return withFaceCentroids(highlightOccurrences, position.array as ArrayLike<number>, currentGeometry?.index?.array ?? null, faceMapIndex);
   }, [highlightOccurrences, currentGeometry, faceMapIndex]);
-
-  // ─── Heatmap Engine ───────────────────────────────────────────────────────────
-  const heatmapActive = !!heatmapSources?.length;
-  const heatmapRiskValuesRef = useRef<Float32Array | null>(null);
-
-  // Computation and colour attribute are now managed inside STLModel (where materialRef lives).
-  // EDrawingsViewer only needs to reset the ref when heatmap is off.
 
   // Group highlight: all occurrences EXCEPT the selected one (amber — secondary, fallback)
   const groupFaceIndices = useMemo((): number[] => {
@@ -4299,11 +4200,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
               riskGroups={riskGroups}
               selectedOccurrenceColor={selectedOccurrenceColor}
               groupHighlightColor={highlightColor}
-              heatmapActive={heatmapActive}
-              heatmapSources={heatmapSources}
-              heatmapNormalization={heatmapNormalization}
-              heatmapRiskValuesRef={heatmapRiskValuesRef}
-              {...(onHeatmapInspect ? { onHeatmapInspect } : {})}
               {...(pickTriangle ? { onTrianglePick: pickTriangle } : {})}
               modelPickAtRef={modelPickAtRef}
               onLoadStatus={reportModelLoadStatus}

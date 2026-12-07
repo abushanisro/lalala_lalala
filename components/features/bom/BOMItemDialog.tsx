@@ -1820,7 +1820,7 @@ export function BOMItemDialog({
                             </Badge>
                           ))}
                         </div>
-                        <p className="mt-1 text-xs text-muted-foreground">Kept with the part; the board is measured when the part is analysed (Refresh analysis).</p>
+                        <p className="mt-1 text-xs text-muted-foreground">Kept with the part; the board is measured when the part is analysed, which starts by itself.</p>
                       </div>
                     )}
                     <p className="text-xs text-muted-foreground pt-1 px-1">
