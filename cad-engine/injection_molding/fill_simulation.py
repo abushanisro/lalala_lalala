@@ -1,6 +1,6 @@
 """One fill simulation from a CAD shape: the mesh, the run when a gate is given, and the JSON the backend relays.
 
-Coordinates in and out are part-centred millimetres (CAD minus the bounding-box centre): the frame the 3D viewer and the heatmap already use.
+Coordinates in and out are part-centred millimetres (CAD minus the bounding-box centre): the frame the 3D viewer already uses.
 Without a gate the answer is the mesh alone, so the engineer can see it and click where the gate goes.
 """
 import logging

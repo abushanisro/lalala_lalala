@@ -137,12 +137,7 @@ class InjectionMoldedFeatureExtractor:
         draft.pop("_pull_axis_idx", None)  # extracted but only needed internally
         # DFM face groups with face_ids for 3D highlighting (populated when face_map supplied)
         im_dfm_groups = draft.pop("_dfm_face_groups", None)
-        # All draft face classifications for heatmap (includes drafted/overdrafted, not just DFM groups)
-        all_draft_faces_hm: List[Dict[str, Any]] = []
-        if im_dfm_groups:
-            all_draft_faces_hm = im_dfm_groups.pop("_all_draft_faces", [])
         ribs = self._detect_ribs(wall_planes, modal_thickness)
-        rib_data_hm = ribs.pop("rib_data", [])
 
         # Geometric recognition over every surface (plane, cylinder, cone, free-form): the census, the mold-opening direction and draft/undercut on
         # all faces. Additive: the legacy fields below are unchanged until the backend moves to it.
@@ -209,20 +204,11 @@ class InjectionMoldedFeatureExtractor:
             "parting_complexity": draft["parting_complexity"],
             "pull_axis": draft["pull_axis"],
             "draft_confidence": draft["draft_confidence"],
-            # feature_graph_v2: always built for IM so the frontend heatmap gate passes
-            # even for simple parts with no undercuts or undrafted faces.
+            # feature_graph_v2: always built for IM, even for simple parts with no undercuts or undrafted faces.
             "feature_graph_v2": self._build_im_feature_graph(
                 im_dfm_groups, face_map or [], face_map_tri_total,
                 inserts.get("insert_candidates", []),
                 measurements=self._evidence_measurements(shape, modal_thickness, modal_pairs, modal_pair_count, face_map or []),
-            ),
-            # Per-feature spatial data for localized heatmap blobs on the 3D viewer
-            "heatmap_features": self._build_heatmap_features(
-                all_draft_faces=all_draft_faces_hm,
-                blind_feature_data=blind_features.get("blind_feature_data", []),
-                rib_data=rib_data_hm,
-                wall_samples=self._collect_wall_samples(wall_planes, modal_thickness),
-                nominal_wall_mm=modal_thickness,
             ),
             "recognition_core": recognition_core,
             "extraction_version": "im_v6_recognition_core",
@@ -368,13 +354,12 @@ class InjectionMoldedFeatureExtractor:
         rib_separations: List[float] = []
         rib_heights: List[Optional[float]] = []
         rib_lengths: List[Optional[float]] = []
-        rib_data: List[Dict[str, Any]] = []  # per-rib centroid + dims for heatmap placement
         n_faces = len(wall_face_planes)
 
         for i in range(n_faces):
-            nx1, ny1, nz1, off1, _area1, cx1, cy1, cz1 = (*wall_face_planes[i], *([0.0]*3))[:8]
+            nx1, ny1, nz1, off1, _area1 = wall_face_planes[i][:5]
             for j in range(i + 1, n_faces):
-                nx2, ny2, nz2, off2, _area2, cx2, cy2, cz2 = (*wall_face_planes[j], *([0.0]*3))[:8]
+                nx2, ny2, nz2, off2, _area2 = wall_face_planes[j][:5]
 
                 # Must be antiparallel (facing each other)
                 dot_nn = nx1 * nx2 + ny1 * ny2 + nz1 * nz2
@@ -389,8 +374,7 @@ class InjectionMoldedFeatureExtractor:
                 rib_pairs += 1
                 rib_separations.append(round(sep, 2))
 
-                # Rib centroid = midpoint between the two face centroids. Height: the overlap of the two walls along
-                # the pull when the planes carry their extents; else area ≈ height × sep, so height ≈ sqrt(max_area).
+                # Height: the overlap of the two walls along the pull, when the planes carry their extents; not measured otherwise.
                 ext1, ext2 = wall_face_planes[i][8:10], wall_face_planes[j][8:10]
                 measured = None
                 if len(ext1) == 2 and len(ext2) == 2 and all(math.isfinite(v) for v in (*ext1, *ext2)):
@@ -398,17 +382,6 @@ class InjectionMoldedFeatureExtractor:
                 rib_heights.append(measured)
                 # A rib wall is about its length x its height: the smaller wall over the measured height is the rib's length.
                 rib_lengths.append(round(min(_area1, _area2) / measured, 2) if measured else None)
-                height_est = measured if measured is not None else round(math.sqrt(max(_area1, _area2, 1.0)), 2)
-                rib_data.append({
-                    "centroid": [
-                        round((cx1 + cx2) / 2, 2),
-                        round((cy1 + cy2) / 2, 2),
-                        round((cz1 + cz2) / 2, 2),
-                    ],
-                    "thickness_mm": round(sep, 2),
-                    "height_mm": height_est,
-                    "height_source": "measured_along_pull" if measured is not None else "estimated_from_area",
-                })
 
         # Bin into 0.5 mm groups for DFM reporting
         binned: Dict[float, int] = {}
@@ -436,7 +409,6 @@ class InjectionMoldedFeatureExtractor:
             "rib_count": rib_pairs,
             "rib_groups": rib_groups,
             "rib_confidence": confidence,
-            "rib_data": rib_data,
         }
 
     # ── Phase 2: blind feature detection ─────────────────────────────────────
@@ -516,7 +488,6 @@ class InjectionMoldedFeatureExtractor:
         through_count = 0
         blind_count = 0
         blind_diameters_mm: List[float] = []  # Phase 3: diameters for insert matching
-        blind_feature_data: List[Dict[str, Any]] = []  # per-boss centroid + dims for heatmap
 
         explorer = TopExp_Explorer(shape, TopAbs_FACE)
         while explorer.More():
@@ -579,27 +550,6 @@ class InjectionMoldedFeatureExtractor:
                 if has_cap:
                     blind_count += 1
                     blind_diameters_mm.append(round(radius * 2.0, 2))
-                    # Collect cylinder face centroid + dimensions for heatmap source placement.
-                    # height estimate: area ≈ 2π×r×h → h = area / (2π×r)
-                    try:
-                        cyl_props = GProp_GProps()
-                        brepgprop.SurfaceProperties(face, cyl_props)
-                        cyl_cog = cyl_props.CentreOfMass()
-                        cyl_area = cyl_props.Mass()
-                        h_est = cyl_area / (2 * math.pi * radius) if radius > 0 else 0
-                        slend = round(h_est / (radius * 2.0), 3) if radius > 0 else 0
-                        blind_feature_data.append({
-                            "centroid": [
-                                round(float(cyl_cog.X()), 2),
-                                round(float(cyl_cog.Y()), 2),
-                                round(float(cyl_cog.Z()), 2),
-                            ],
-                            "diameter_mm": round(radius * 2.0, 2),
-                            "height_mm": round(h_est, 2),
-                            "slenderness": slend,
-                        })
-                    except Exception:
-                        pass
                 else:
                     through_count += 1
             except Exception:
@@ -610,7 +560,6 @@ class InjectionMoldedFeatureExtractor:
             "through_hole_count": through_count,
             "blind_feature_count": blind_count,
             "blind_feature_diameters_mm": sorted(blind_diameters_mm),
-            "blind_feature_data": blind_feature_data,
             "confidence": 0.60,
         }
 
@@ -726,9 +675,7 @@ class InjectionMoldedFeatureExtractor:
                         ],
                     })
 
-            # Always return metadata for IM — enables frontend heatmap even when
-            # no undercuts or undrafted faces exist (simple uniform parts still
-            # benefit from boss/rib/wall-variation heatmaps).
+            # Always return metadata for IM, even when no undercuts or undrafted faces exist.
             return {
                 "metadata": {
                     "face_map": face_map,
@@ -795,126 +742,3 @@ class InjectionMoldedFeatureExtractor:
             except Exception as e:  # volume is evidence only: never fail the analysis for it
                 logger.warning(f"[InjectionMolded] part volume evidence failed: {e}")
         return out
-
-    # ── Heatmap feature extraction ────────────────────────────────────────────
-
-    def _collect_wall_samples(
-        self,
-        wall_face_planes: List[Tuple],
-        nominal_mm: float,
-    ) -> List[Dict[str, Any]]:
-        """
-        Extract per-location wall thickness samples from antiparallel face pairs
-        at wall-thickness separation using the enriched 8-tuple wall_face_planes
-        (already collected in _analyze_draft_angles).
-
-        Uses adaptive area-based sampling: 1 sample per 1000 mm² of wall area,
-        bounded [5, 300]. When more pairs are found than the target, a spatial
-        voxel grid in the XY plane keeps the highest-deviation sample per cell.
-        This gives coverage proportional to part size rather than a hard cap.
-        """
-        if not wall_face_planes or nominal_mm <= 0:
-            return []
-
-        wall_min = nominal_mm * 0.40
-        wall_max = nominal_mm * 1.80
-        ANTIPARALLEL_THRESHOLD = 0.95
-
-        samples: List[Dict[str, Any]] = []
-        total_area_mm2 = 0.0
-        n = len(wall_face_planes)
-
-        for i in range(n):
-            p1 = (*wall_face_planes[i], *([0.0] * 3))[:8]
-            nx1, ny1, nz1, off1, area1, cx1, cy1, cz1 = p1
-            for j in range(i + 1, n):
-                p2 = (*wall_face_planes[j], *([0.0] * 3))[:8]
-                nx2, ny2, nz2, off2, area2, cx2, cy2, cz2 = p2
-
-                dot_nn = nx1 * nx2 + ny1 * ny2 + nz1 * nz2
-                if dot_nn > -ANTIPARALLEL_THRESHOLD:
-                    continue
-
-                sep = abs(off1 + off2)
-                if not (wall_min <= sep <= wall_max):
-                    continue
-
-                pair_area = min(area1, area2) if area1 > 0 and area2 > 0 else 0.0
-                total_area_mm2 += pair_area
-                delta = round(abs(sep - nominal_mm) / nominal_mm, 3)
-                samples.append({
-                    "centroid": [
-                        round((cx1 + cx2) / 2, 2),
-                        round((cy1 + cy2) / 2, 2),
-                        round((cz1 + cz2) / 2, 2),
-                    ],
-                    "thickness_mm": round(sep, 2),
-                    "delta_from_nominal": delta,
-                })
-
-        if not samples:
-            return []
-
-        # Adaptive target: 1 sample per 1000 mm² of wall surface area, bounded [5, 300]
-        target = max(5, min(300, int(total_area_mm2 / 1000) if total_area_mm2 > 0 else len(samples)))
-
-        if len(samples) <= target:
-            return samples
-
-        # Spatial voxel-grid subsampling: keep highest-deviation sample per cell.
-        # Grid sized to approximate the target count, proportional to XY extents.
-        cx_vals = [s["centroid"][0] for s in samples]
-        cy_vals = [s["centroid"][1] for s in samples]
-        x_min, x_max = min(cx_vals), max(cx_vals)
-        y_min, y_max = min(cy_vals), max(cy_vals)
-        span_x = max(x_max - x_min, 1.0)
-        span_y = max(y_max - y_min, 1.0)
-
-        cells_side = max(1, int(math.sqrt(target)))
-        cells_x = max(1, round(cells_side * span_x / max(span_x, span_y)))
-        cells_y = max(1, round(cells_side * span_y / max(span_x, span_y)))
-
-        grid: Dict[Tuple[int, int], Dict[str, Any]] = {}
-        for s in samples:
-            ix = min(int((s["centroid"][0] - x_min) / span_x * cells_x), cells_x - 1)
-            iy = min(int((s["centroid"][1] - y_min) / span_y * cells_y), cells_y - 1)
-            key = (ix, iy)
-            existing = grid.get(key)
-            # Prefer the highest-deviation sample in each cell: it dominates heatmap amplitude
-            if existing is None or s["delta_from_nominal"] > existing["delta_from_nominal"]:
-                grid[key] = s
-
-        return list(grid.values())
-
-    def _build_heatmap_features(
-        self,
-        all_draft_faces: List[Dict[str, Any]],
-        blind_feature_data: List[Dict[str, Any]],
-        rib_data: List[Dict[str, Any]],
-        wall_samples: List[Dict[str, Any]],
-        nominal_wall_mm: float,
-    ) -> Dict[str, Any]:
-        """
-        Assemble per-feature spatial data for the frontend IM heatmap engine.
-        All centroids are in OCC global coordinates (same frame as STL export).
-
-        bosses:       blind cylindrical features (bosses + blind holes lumped)
-        ribs:         antiparallel wall-face pairs at rib-thickness separation
-        wall_samples: antiparallel face pairs at wall-thickness separation (up to 30)
-        draft_faces:  all classified wall faces (undrafted/drafted/overdrafted/undercut)
-        """
-        return {
-            "bosses": [
-                {
-                    "centroid": f["centroid"],
-                    "diameter_mm": f["diameter_mm"],
-                    "height_mm": f["height_mm"],
-                    "wall_mm": round(nominal_wall_mm, 2),
-                    "slenderness": f["slenderness"],
-                }
-                for f in blind_feature_data
-            ],
-            "ribs": rib_data,
-            "wall_samples": wall_samples,
-            "draft_faces": all_draft_faces,
-        }
