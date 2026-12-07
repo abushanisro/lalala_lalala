@@ -37,7 +37,7 @@ describe('plateOutlineOf', () => {
   });
 
   it('says what to do about a missing outline', () => {
-    expect(PLATE_OUTLINE_MISSING).toContain('press Refresh analysis to measure the plate outline');
+    expect(PLATE_OUTLINE_MISSING).toContain('the next analysis measures the plate outline, and it starts by itself');
   });
 });
 

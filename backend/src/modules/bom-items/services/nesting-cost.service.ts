@@ -568,7 +568,7 @@ export class NestingCostService {
       partSizesMm: [num(item.maxLength), num(item.maxWidth), num(item.maxHeight)],
       whyNoOutline,
     });
-    if (!choice) return { result: null, reason: `${whyNoOutline} The part has no measured size either, so there is nothing to nest: press Refresh analysis.` };
+    if (!choice) return { result: null, reason: `${whyNoOutline} The part has no measured size either, so there is nothing to nest: the next analysis measures it, and it starts by itself.` };
 
     const { outlinePointsMm, holesMm } = choice;
     const { result: cadResult, reason: cadReason } = await this.cadAnalysisService.computeTrueNest({

@@ -56,7 +56,7 @@ export function perimeterCutterMissing(cutter: PerimeterCutter, calculators: Rea
   if (!cutter.finishing) return `tblMillingFinishing lists no cutter for ${cutter.matClass}: the perimeter cut has no cutter to be sized and timed by`;
   if (!cutter.slotting) return 'the slotting rule of the cut is not in the database (Machining - Obround Slot Milling, migration 1118)';
   if (!(PERIMETER_CUT_CALC in calculators)) return `the calculator of the cut is not in the database (${PERIMETER_CUT_CALC}, migration 1119)`;
-  if (!cutter.sequenced) return 'the part\'s analysis holds no feature graph, so its milling operations are not sequenced: press Refresh analysis';
+  if (!cutter.sequenced) return 'the part\'s analysis holds no feature graph, so its milling operations are not sequenced: the next analysis builds it, and it starts by itself';
   return null;
 }
 

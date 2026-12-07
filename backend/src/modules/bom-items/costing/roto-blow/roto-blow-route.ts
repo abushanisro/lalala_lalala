@@ -128,7 +128,7 @@ export function buildRotoBlowRoutes(input: RotoBlowRouteInput): { routes: RotoBl
   if (material.densityKgM3 == null || !(material.densityKgM3 > 0)) return none(`${material.name}: its density`);
   if (material.costPerKgUsd == null || !(material.costPerKgUsd > 0)) return none(`${material.name}: its price per kg (cost_usa)`);
   if (!part.hollow || !(part.insideVolumeMm3 > 0)) return none('a hollow part: the analysis finds no air the shell closes in, so it is not blow or roto molded (choose Plastic Molding for a solid part)');
-  if (!(part.wallMm > 0)) return none('the wall thickness: press Refresh analysis so the shell is measured');
+  if (!(part.wallMm > 0)) return none('the wall thickness: the shell is measured by its analysis, which starts by itself');
 
   // ── Seeding: every input from its declared source; the key before a " (" note is the value's name ──────────────────────────────────
   const named = (values: Readonly<Record<string, CalcSeed | undefined>>): SeedProvider => (key) => values[key.split(' (')[0]!.trim()] ?? values[key] ?? null;

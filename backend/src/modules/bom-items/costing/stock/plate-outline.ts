@@ -6,7 +6,7 @@ import type { MachiningStockSummary } from './stock-envelope';
 export const PLATE_OUTLINE_VERSION = 'plt_v1';
 
 /** Said wherever a part's outline is not measured: the two drop-off techniques cut round it, and it is never estimated. */
-export const PLATE_OUTLINE_MISSING = 'the part\'s analysis holds no plate outline: press Refresh analysis to measure the plate outline';
+export const PLATE_OUTLINE_MISSING = 'the part\'s analysis holds no plate outline: the next analysis measures the plate outline, and it starts by itself';
 
 /** A closed outline: the length of its boundary, the area inside it, and the smallest rectangle round it (lengthMm >= widthMm). */
 export interface OutlineShape {

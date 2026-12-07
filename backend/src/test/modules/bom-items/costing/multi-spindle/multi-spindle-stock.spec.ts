@@ -78,8 +78,8 @@ describe('selectBar', () => {
   });
 
   it('says what is missing: an unmeasured part, or one larger than any preferred size', () => {
-    expect(selectBar({ outsideMm: 0, form: 'round', lengthMm: 10 }, ref(), 'US')).toEqual({ missing: 'the part\'s turned diameter (press Refresh analysis so the part is measured)' });
-    expect(selectBar({ outsideMm: 10, form: 'round', lengthMm: 0 }, ref(), 'US')).toEqual({ missing: 'the part\'s turned length (press Refresh analysis so the part is measured)' });
+    expect(selectBar({ outsideMm: 0, form: 'round', lengthMm: 10 }, ref(), 'US')).toEqual({ missing: 'the part\'s turned diameter (the part is measured by its analysis, which starts by itself)' });
+    expect(selectBar({ outsideMm: 10, form: 'round', lengthMm: 0 }, ref(), 'US')).toEqual({ missing: 'the part\'s turned length (the part is measured by its analysis, which starts by itself)' });
     expect(selectBar({ outsideMm: 8000, form: 'round', lengthMm: 10 }, ref(), 'US')).toEqual({ missing: expect.stringContaining('no inch preferred bar size of at least 8006.35 mm') });
   });
 });

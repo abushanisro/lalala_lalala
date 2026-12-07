@@ -182,7 +182,7 @@ export const STIFFNER_PLATE_CUT: StockMachiningSummary = {
   stockLabel: '1/2" plate, 163.7 x 46.2 mm cut blank, 45 per 914.4 x 457.2 mm plate, Waterjet Cut',
 };
 
-const NO_OUTLINE = "the part's analysis holds no plate outline: press Refresh analysis to measure the plate outline";
+const NO_OUTLINE = "the part's analysis holds no plate outline: the next analysis measures the plate outline, and it starts by itself";
 /** STIFFNER 2 analysed before the plate outline was measured, with Perimeter Milling asked for: All Bulk Milling is quoted, and says why. */
 export const STIFFNER_NO_OUTLINE: StockMachiningSummary = {
   ...STIFFNER_PLATE_ROUGHING,

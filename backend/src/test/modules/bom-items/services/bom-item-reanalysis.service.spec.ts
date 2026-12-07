@@ -9,7 +9,7 @@ import type { PartModelFileService } from '../../../../modules/bom-items/service
 import type { PlasticPullDirectionService } from '../../../../modules/bom-items/services/plastic-pull-direction.service';
 import type { PcbBoardAnalysisService } from '../../../../modules/bom-items/costing/pcb/board-graph/pcb-board-analysis.service';
 
-// Refresh analysis reads the part's file from storage. A row can name a file the environment never received (an item carried over
+// The analysis reads the part's file from storage. A row can name a file the environment never received (an item carried over
 // from another database): that is something the user can fix, so it is said plainly, with the name the file was uploaded with.
 // A storage outage is not the user's to fix.
 const ITEM = {

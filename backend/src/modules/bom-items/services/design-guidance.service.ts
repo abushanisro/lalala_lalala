@@ -356,7 +356,7 @@ export class DesignGuidanceService {
       recommendedMinMm: minWall?.recommendedMm ?? null,
       source: minWall ? `tblMachiningMinWall (${detectMaterialClass(req.grade)})` : null,
       reasons: {
-        measured: 'The analysis did not measure the wall beside the features (run Refresh analysis).',
+        measured: 'The analysis did not measure the wall beside the features.',
         min: 'The machining minimum wall table (tblMachiningMinWall) is not staged.',
         max: 'A machined part is cut from solid stock: there is no recommended maximum wall.',
       },

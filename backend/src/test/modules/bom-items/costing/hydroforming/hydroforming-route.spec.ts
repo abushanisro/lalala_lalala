@@ -220,12 +220,12 @@ describe('what cannot be made or measured', () => {
     expect(note).toMatch(/set in the Cost Guide/);
   });
 
-  it('a part not measured for hydroforming asks for Refresh analysis; a summary with no route is one named uncosted line', () => {
-    // Absent: an analysis from before the measurement, so Refresh analysis measures it. null: the current engine found no sheet to measure.
-    expect(hydroformPart(undefined).missing[0]).toMatch(/press Refresh analysis/);
+  it('a part not measured for hydroforming says its analysis measures it; a summary with no route is one named uncosted line', () => {
+    // Absent: an analysis from before the measurement, so the next analysis measures it. null: the current engine found no sheet to measure.
+    expect(hydroformPart(undefined).missing[0]).toMatch(/starts by itself/);
     expect(hydroformPart(null).missing).toEqual(['the hydroforming measurements: the cad-engine found no sheet (a thickness and a main face) to measure on this part']);
     expect(hydroformPart({ version: 'hf_v0' }).part).toBeNull();
-    const none: HydroformingCostResult = { route: null, routes: [], rule: null, part: null, nest: null, note: null, missing: ['the hydroforming measurements: press Refresh analysis'], warnings: [] };
+    const none: HydroformingCostResult = { route: null, routes: [], rule: null, part: null, nest: null, note: null, missing: ['the hydroforming measurements: the next analysis measures it, and it starts by itself'], warnings: [] };
     const s = buildHydroformingCostSummary({ hydroforming: none, materialGrade: 'X', materialCostPerKg: 1, materialSource: 'db', batchSize: 1, warnings: [], ratesSource: 't', scenario: { partsPerTray: null, intensifier: false } });
     expect(s.processLines).toHaveLength(1);
     expect(s.warnings.some((w) => w.startsWith(HYDROFORMING_NOT_COSTED))).toBe(true);
@@ -288,7 +288,7 @@ describe('the part as the cad-engine measures it (hf_v1)', () => {
     expect(part?.flanges).toHaveLength(1);
   });
 
-  it('is read from feature_graph.summary.hydroformGeometry as Refresh analysis writes it (top-level keys camelCase, the objects inside snake_case)', () => {
+  it('is read from feature_graph.summary.hydroformGeometry as the analysis writes it (top-level keys camelCase, the objects inside snake_case)', () => {
     const { part, missing } = hydroformPart({
       extractionVersion: 'hf_v1', normal: [0, 0, 1], formingDepthMm: 21.5, plan: { length_mm: 200, width_mm: 100, min_width_mm: 100 },
       projectedAreaMm2: 20000, developedAreaMm2: 28000, mainSurface: { area_mm2: 20000, perimeter_mm: 600 }, drawn: null,
@@ -304,7 +304,7 @@ describe('the part as the cad-engine measures it (hf_v1)', () => {
     expect(part?.blank.outlinePointsMm).toHaveLength(4);
   });
 
-  it('a value the current measurement left null is named as not measurable (analysing again gives the same), never as "press Refresh analysis"', () => {
+  it('a value the current measurement left null is named as not measurable (analysing again gives the same), never as something its next analysis would measure', () => {
     const base = {
       extractionVersion: 'hf_v1', formingDepthMm: 21.5, plan: { length_mm: 200, width_mm: 100 }, projectedAreaMm2: 20000, developedAreaMm2: 28000,
       mainSurface: { area_mm2: 20000, perimeter_mm: 600 }, drawn: null, flanges: [], holes: [],

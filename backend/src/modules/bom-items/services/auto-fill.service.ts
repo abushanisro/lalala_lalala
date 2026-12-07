@@ -533,10 +533,6 @@ export class AutoFillService {
       ?? (cadResult as any)?.machining_features?.feature_graph_v2
       ?? null;
     const machiningFeatures: any = (cadResult as any)?.machining_features ?? null;
-    const imHeatmapFeatures: any =
-      cadResult?.geometry_features?.manufacturing_features
-        ?.manufacturing_intelligence?.features?.heatmap_features
-      ?? null;
 
     // STL ordering verification: compare face_map triangle total to STL header count.
     // STL header count is logged by /convert-step as X-STL-Triangle-Count.
@@ -794,13 +790,13 @@ export class AutoFillService {
         // What every sheet-metal part is measured for hydroforming (cad-engine sheet_metal/features/hydroform.py): the press axis, forming
         // depth, plan, projected and developed area, the main surface, the drawn form, the blank, the straight and curved flanges and the
         // holes. The Sheet Metal - Hydroforming cost routes and prices from it; null until the part is analysed by an engine that measures
-        // it (press Refresh analysis). See hydroformGeometry().
+        // it (its next analysis). See hydroformGeometry().
         //
         // What every sheet-metal part is measured for roll forming (cad-engine sheet_metal/features/roll_form.py): the long axis and length,
         // whether it is one section along it, the section, the strip width, the cross-section bends in order across the strip with the flat
         // before each and their level, the curve along the length, the punched features at their stations and the end cuts. The Sheet Metal
-        // Roll Forming cost prices from it; null when the part is not a profile, or until it is analysed by an engine that measures it (press
-        // Refresh analysis). See rollFormGeometry().
+        // Roll Forming cost prices from it; null when the part is not a profile, or until it is analysed by an engine that measures it (its
+        // next analysis). See rollFormGeometry().
         ...(isSheetMetal ? {
           hydroformGeometry: hydroformGeometry((cadMI as { features?: { hydroform?: unknown } } | undefined)?.features?.hydroform),
           rollFormGeometry: rollFormGeometry((cadMI as { features?: { roll_form?: unknown } } | undefined)?.features?.roll_form),
@@ -808,7 +804,7 @@ export class AutoFillService {
         // What every machined part is measured for its raw stock (cad-engine machining/stock_envelope.py): the axis the stock runs along, its
         // length, the round, rectangle and hexagon around the part, a through bore, the end faces and the faces already on the stock's
         // surface; and, as a piece cut out of plate, its outline seen along its thinnest direction (plate). The Stock Machining cost
-        // chooses and prices the stock from it. Absent until the part is analysed by an engine that measures it (press Refresh analysis);
+        // chooses and prices the stock from it. Absent until the part is analysed by an engine that measures it (its next analysis);
         // null when that engine could not. See machiningStock().
         ...(machiningFeatures && 'stock' in machiningFeatures ? { machiningStock: machiningStock(machiningFeatures.stock) } : {}),
         // A bar, tube or profile (cad-engine bar_tube/feature_extractor.py): its stock form and section, the centreline's developed length, the
@@ -879,7 +875,6 @@ export class AutoFillService {
       ...(cadResult?.pmi ? { pmi: cadResult.pmi } : {}),
       // Per-face attributes + edge convexity (cad-engine shared/face_attributes.py)
       ...(cadResult?.face_graph ? { face_graph: cadResult.face_graph } : {}),
-      ...(imHeatmapFeatures ? { imHeatmapFeatures } : {}),
       ...(cadResult?.geometry_features?.manufacturing_features?.component_features
         ? { component_features: cadResult.geometry_features.manufacturing_features.component_features }
         : {}),

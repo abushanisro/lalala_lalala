@@ -13,27 +13,24 @@ export const FACES_IN_NO_FEATURE_HINT =
  * them one click at a time. It only says how many there are and asks for them to be shown: the page feeds the faces to the viewer's own
  * highlight. With no such face it says so and cannot be turned on.
  */
-export function FacesInNoFeatureToggle({ faces, checked, onCheckedChange, blockedBy }: {
+export function FacesInNoFeatureToggle({ faces, checked, onCheckedChange }: {
   faces: FacesInNoFeature;
   checked: boolean;
   onCheckedChange: (on: boolean) => void;
-  /** Why the faces cannot be coloured just now (the heatmap paints the whole model): the toggle is disabled and says this instead. */
-  blockedBy?: string | undefined;
 }) {
   const none = faces.count === 0;
-  const disabled = none || blockedBy !== undefined;
   return (
     <label
       data-testid="faces-in-no-feature-toggle"
-      title={none ? 'Every face of the model belongs to an extracted feature.' : (blockedBy ?? FACES_IN_NO_FEATURE_HINT)}
-      className={cn('flex min-w-0 items-center gap-1.5', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}
+      title={none ? 'Every face of the model belongs to an extracted feature.' : FACES_IN_NO_FEATURE_HINT}
+      className={cn('flex min-w-0 items-center gap-1.5', none ? 'cursor-not-allowed' : 'cursor-pointer')}
     >
       <Checkbox
-        checked={checked && !disabled}
-        disabled={disabled}
+        checked={checked && !none}
+        disabled={none}
         onCheckedChange={(value) => { onCheckedChange(value === true); }}
       />
-      <span className={cn('truncate text-[11px] font-medium text-muted-foreground', disabled && 'opacity-70')}>
+      <span className={cn('truncate text-[11px] font-medium text-muted-foreground', none && 'opacity-70')}>
         {none ? 'Every face is in a feature' : `Faces in no feature (${faces.count} of ${faces.total})`}
       </span>
     </label>

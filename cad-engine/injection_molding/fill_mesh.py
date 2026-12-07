@@ -26,7 +26,7 @@ class FillMesh:
     triangles: np.ndarray     # (M, 3) node ids, counter-clockwise seen from outside the material
     thickness_mm: np.ndarray  # (M,) local wall thickness at each triangle
     face_id: np.ndarray       # (M,) STEP face ordinal: the numbering the 3D viewer and every other detector use
-    centre_mm: np.ndarray = field(default_factory=lambda: np.zeros(3))  # bounding-box centre of the part; heatmap points are measured from it
+    centre_mm: np.ndarray = field(default_factory=lambda: np.zeros(3))  # bounding-box centre of the part; viewer points are measured from it
 
     def corners(self) -> np.ndarray:
         return self.nodes_mm[self.triangles]

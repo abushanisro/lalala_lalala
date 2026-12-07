@@ -162,7 +162,7 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
   if (!defaults && (material.costPerKgUsd == null || !(material.costPerKgUsd > 0))) return none(`${material.name}: its price per kg (cost_usa)`);
   const angle = selfSupportingAngle(ref, material.materialType);
   const build = chooseBuild(part, angle.deg, scenario.buildAxis);
-  if (!build) return none(`the build measurements at ${angle.deg} degrees: press Refresh analysis so the part is measured for its build`);
+  if (!build) return none(`the build measurements at ${angle.deg} degrees: the part is measured for its build by its analysis, which starts by itself`);
   const at = build.candidate.byAngle[String(Math.round(angle.deg))]!;
   const [footLong, footShort] = [Math.max(...build.candidate.footprintMm), Math.min(...build.candidate.footprintMm)];
   // The calculator dialog's eye highlights the faces a measurement was taken on; they are the cad-engine's own direction's, at 45 degrees.
@@ -313,7 +313,7 @@ export function buildAdditiveRoutes(input: AdditiveRouteInput): { routes: Additi
   const featureSeconds = cleaned.reduce((s, f) => s + f.timeSec, 0);
   const cleaningStep = (): CostedStep => step('Cleaning', domain.classes.cleaning, (m) => {
     if (domain.cleaning === 'surface') return timed(C.cleaning, m, {});
-    if (!part.cleaningFeatures) return fail('the holes and voids to clean: press Refresh analysis so the part is analysed for them');
+    if (!part.cleaningFeatures) return fail('the holes and voids to clean: the next analysis finds them, and it starts by itself');
     if (cleaningRuns.length) return fail(...cleaningRuns);
     // Each hole and void's own cleaning run (its size and depth bands), added up.
     const featureTime = derivedSeed(r2(featureSeconds), `${cleaned.length} hole(s) and void(s): ${C.featureCleaning} each`, `Feature cleaning: ${cleaned.length} hole(s) and void(s)`, [

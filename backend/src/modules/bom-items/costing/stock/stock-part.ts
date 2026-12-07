@@ -126,7 +126,7 @@ export function stockPartOf(input: StockPartInput): StockPartResult {
         : 'its stock measurement holds no size';
   return {
     part: fromBox(input), faces: NO_STOCK_FACES,
-    note: `The stock is sized from the part's bounding box (${why}): press Refresh analysis to measure the stock the part is cut from.`,
+    note: `The stock is sized from the part's bounding box (${why}): the next analysis measures the stock the part is cut from, and it starts by itself.`,
   };
 }
 

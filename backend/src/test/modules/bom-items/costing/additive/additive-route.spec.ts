@@ -118,7 +118,7 @@ describe('the build measurements as auto-fill promotes them', () => {
       candidates: { '+z': { buildHeightMm: 35, footprintMm: [50, 10], byAngle: { 45: { overhangAreaMm2: 400, supportVolumeMm3: 12000, plateContactAreaMm2: 500, overhangRegions: 2 } } } },
     });
     expect(part?.candidates['+z']?.byAngle['45']?.supportVolumeMm3).toBe(12000);
-    expect(additivePart(null).missing[0]).toContain('Refresh analysis');
+    expect(additivePart(null).missing[0]).toContain('starts by itself');
   });
 });
 

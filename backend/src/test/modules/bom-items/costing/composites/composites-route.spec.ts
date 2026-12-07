@@ -152,7 +152,7 @@ describe('the layup routes on the real memory/Composites data', () => {
 
 describe('the laminate as auto-fill promotes it', () => {
   it('a part not measured as a laminate asks for a refresh', () => {
-    expect(compositePart(null).missing[0]).toContain('Refresh analysis');
+    expect(compositePart(null).missing[0]).toContain('starts by itself');
     expect(compositePart({ toolAreaMm2: 60000, trimLengthMm: 1000, outerAreaMm2: 60000, footprintMm: [200, 300], levels: [] }).part).toBeNull();
   });
 

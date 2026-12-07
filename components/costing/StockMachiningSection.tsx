@@ -118,7 +118,7 @@ export function StockMachiningSection({ stockMachining: s, sawCosted, currencySy
       )}
       {s.fallback && <p className="text-amber-600 dark:text-amber-400 leading-snug">{s.fallback}</p>}
       {s.partSource === 'bounding box' && (
-        <p className="text-amber-600 dark:text-amber-400 leading-snug">Sized from the part&apos;s bounding box. Press Refresh analysis to measure its stock envelope.</p>
+        <p className="text-amber-600 dark:text-amber-400 leading-snug">Sized from the part&apos;s bounding box. Its next analysis measures the stock envelope, and it starts by itself.</p>
       )}
 
       <Field label="Band Saw" title="The saw that cuts the piece from the bar or plate: cut time = area cut / the material's cutting rate, plus feed, load and unload.">

@@ -362,7 +362,7 @@ describe('forging: what it refuses, the part and the summary', () => {
 
   it('names a missing density, and a part not measured as a forging', () => {
     expect(routesOf({ material: { ...forgingMaterial('Steel, AISI 4140, Medium-Carbon'), columns: {} } }).missing).toEqual(['Steel, AISI 4140, Medium-Carbon: density_kg_m3']);
-    expect(forgingPart({ volumeMm3: 1000, projectedAreaMm2: null, partingPerimeterMm: 100, dieDepthMm: null, planLengthMm: null, planWidthMm: null, holes: [] }).missing.join(' ')).toMatch(/Refresh analysis/);
+    expect(forgingPart({ volumeMm3: 1000, projectedAreaMm2: null, partingPerimeterMm: 100, dieDepthMm: null, planLengthMm: null, planWidthMm: null, holes: [] }).missing.join(' ')).toMatch(/starts by itself/);
   });
 
   it('the summary carries the quoted route, every option, the dies as tooling, and the route to apply', () => {

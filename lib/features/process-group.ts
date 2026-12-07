@@ -90,7 +90,7 @@ export const MACHINED_FAMILY_HINT = 'machined'
 /**
  * The forward direction: a chosen process group -> the cad-engine family_hint
  * that runs its extractor, by the backend's rule (familyHintOfProcessGroup) so
- * an upload and Refresh analysis analyse the part the same way. Derived from
+ * an upload and a later analysis analyse the part the same way. Derived from
  * FAMILY_HINT_TO_PROCESS_GROUP, so the two directions cannot drift: a group of
  * one family names it; a group of several families that are all machining
  * families (Machining) is "machined", so a shaft is analysed as the turned

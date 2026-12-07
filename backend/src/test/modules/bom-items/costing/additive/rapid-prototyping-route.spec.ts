@@ -131,10 +131,10 @@ describe('cleaning, timed per hole and void (memory/Rapid prototyping cleaning* 
     expect(r.lines.find((l) => l.process === 'Cleaning')!.cycleTimeMin * 60).toBeCloseTo(300, 6);
   });
 
-  it('a part analysed before its voids were measured asks for a Refresh analysis, never cleans it in the base time', () => {
+  it('a part analysed before its voids were measured says its next analysis finds them, never cleans it in the base time', () => {
     const r = only('Polyamide 12', { part: { ...TEE, cleaningFeatures: null } });
     expect(r.complete).toBe(false);
-    expect(gapsOf(r)[0]).toContain('Refresh analysis');
+    expect(gapsOf(r)[0]).toContain('starts by itself');
   });
 
   it('reads the holes and voids as auto-fill promotes them', () => {

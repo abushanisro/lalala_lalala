@@ -126,7 +126,7 @@ export function RollFormingSection({ rollForming: r, tooling, overrides, onChang
               {r.stations.panel && <span className="block text-muted-foreground">panel profile (8 or more bends): duplex mill, panel tooling</span>}
               {ribs.map((line) => <span key={line} className="block text-muted-foreground">{line}, as one unit</span>)}
               {r.stations.directionsMeasured === false && (r.stations.groups ?? []).length > 0 && (
-                <span className="block text-amber-600 dark:text-amber-400">bend directions not measured: close bends formed as flanges (Refresh analysis)</span>
+                <span className="block text-amber-600 dark:text-amber-400">bend directions not measured: close bends formed as flanges</span>
               )}
             </span>
           </div>

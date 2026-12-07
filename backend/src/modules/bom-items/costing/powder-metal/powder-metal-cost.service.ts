@@ -57,7 +57,7 @@ export function powderMetalPart(m: PowderMetalCostRequest['measurements']): { pa
   const missing = [
     ...(volume == null ? ['the part volume'] : []),
     ...(area == null || height == null || length == null || width == null
-      ? ['the outline, height and plan along the press direction: press Refresh analysis so the part is measured for pressing'] : []),
+      ? ['the outline, height and plan along the press direction: the part is measured for pressing by its analysis, which starts by itself'] : []),
   ];
   return missing.length ? { part: null, missing } : {
     part: { volumeMm3: volume!, projectedAreaMm2: area!, heightMm: height!, planLengthMm: Math.max(length!, width!), planWidthMm: Math.min(length!, width!), holes: m.holes },

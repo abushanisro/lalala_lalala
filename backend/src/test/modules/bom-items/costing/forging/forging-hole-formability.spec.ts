@@ -21,7 +21,7 @@ describe('a forging hole: pierced or drilled', () => {
   it('is not decided on a measurement it does not have, and says which', () => {
     expect(forgedHoleFormability(hole(30), null, Z)!.detail).toMatch(/minForgeableHoleDiameter is not staged/);
     expect(forgedHoleFormability(hole(null), 10, Z)!.formable).toBeNull();
-    expect(forgedHoleFormability(hole(30), 10, null)!.detail).toMatch(/Refresh analysis/);
+    expect(forgedHoleFormability(hole(30), 10, null)!.detail).toMatch(/is not measured: whether/);
   });
 
   it('a feature that is not a hole is judged by its tolerances alone', () => {

@@ -123,7 +123,7 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
     if (!enabled(rule)) { /* disabled by forging_adviceRules */ }
     else if (!staged) notEvaluated(rule, name, `${TABLE} is not staged.`);
     else if (!part.materialType) notEvaluated(rule, name, 'The material grade is not a forging material: its minimum section is kept by material type.');
-    else if (part.thicknessFaces == null || part.projectedAreaMm2 == null) notEvaluated(rule, name, 'The section behind each face is not measured on this analysis: use Refresh analysis.');
+    else if (part.thicknessFaces == null || part.projectedAreaMm2 == null) notEvaluated(rule, name, 'The section behind each face is not measured on this analysis.');
     else {
       const bands = rowsFor(ref, rule, part.materialType).filter((r) => num(r['Custom Value']) != null).sort((a, b) => num(a['Custom Value'])! - num(b['Custom Value'])!);
       const row = bands.find((r) => part.projectedAreaMm2! <= num(r['Custom Value'])!) ?? bands[bands.length - 1];
@@ -146,7 +146,7 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
     const rule = 'InsufficientDraftAngle';
     if (!enabled(rule)) return;
     if (!staged) return notEvaluated(rule, name, `${TABLE} is not staged.`);
-    if (part.draftFaces == null) return notEvaluated(rule, name, 'The draft of each face is not measured on this analysis: use Refresh analysis.');
+    if (part.draftFaces == null) return notEvaluated(rule, name, 'The draft of each face is not measured on this analysis.');
     const row = rowsFor(ref, rule, part.materialType, (r) => text(r['Custom Value']) === gcd)[0];
     if (!row) return notEvaluated(rule, name, `${TABLE} has no ${rule} row for ${gcd}.`);
     // A face covered from its own die half is a die lock (Inaccessible feature), not a draft question.
@@ -168,7 +168,7 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
   const radiusCheck = (rule: 'InsufficientFilletRadius' | 'InsufficientCornerRadius', kind: 'fillet' | 'corner', name: string) => {
     if (!enabled(rule)) return;
     if (!staged) return notEvaluated(rule, name, `${TABLE} is not staged.`);
-    if (part.radii == null || part.sharpEdges == null) return notEvaluated(rule, name, 'The radii and sharp edges are not measured on this analysis: use Refresh analysis.');
+    if (part.radii == null || part.sharpEdges == null) return notEvaluated(rule, name, 'The radii and sharp edges are not measured on this analysis.');
     const row = rowsFor(ref, rule, part.materialType)[0];
     if (!row) return notEvaluated(rule, name, `${TABLE} has no ${rule} row.`);
     const rounds: Hit[] = part.radii.filter((r) => r.kind === kind).flatMap((r) => {
@@ -236,7 +236,7 @@ export function evaluateForgingDfm(part: ForgingDfmPart, ref: ForgingDfmReferenc
     const rule = 'InaccessibleFeature'; const name = 'Die lock (undercuts and trapped volumes)';
     const row = rowsFor(ref, rule, part.materialType)[0];
     if (!enabled(rule)) { /* disabled */ }
-    else if (part.draftFaces == null || part.undercutAreaMm2 == null) notEvaluated(rule, name, 'The undercuts are not measured on this analysis: use Refresh analysis.');
+    else if (part.draftFaces == null || part.undercutAreaMm2 == null) notEvaluated(rule, name, 'The undercuts are not measured on this analysis.');
     else {
       const severity = (row && SEVERITIES.find((s) => text(row[COLUMN[s]]).toUpperCase() === 'TRUE')) ?? 'critical';
       const faces = part.draftFaces.filter((f) => f.undercutFraction >= 0.5).map((f) => f.faceId);

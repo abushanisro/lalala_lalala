@@ -225,7 +225,7 @@ export function buildHydroformingRoutes(input: HydroformingRouteInput): { routes
   const none = (...missing: string[]) => ({ routes: [] as HydroformingRoute[], missing });
   if (material.densityKgM3 == null || !(material.densityKgM3 > 0)) return none(`${material.name}: its density`);
   if (material.costPerKgUsd == null || !(material.costPerKgUsd > 0)) return none(`${material.name}: its price per kg`);
-  if (!(input.thicknessMm > 0)) return none('the sheet thickness: press Refresh analysis so the sheet is measured');
+  if (!(input.thicknessMm > 0)) return none('the sheet thickness: the sheet is measured by its analysis, which starts by itself');
   if (!input.nest) return none('the blank could not be nested on a sheet');
   const nest = input.nest;
 

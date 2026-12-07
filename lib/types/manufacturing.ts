@@ -212,8 +212,6 @@ export interface FeatureGraph {
   feature_graph_v2?: FeatureGraphV2;
   /** Per-face attributes + edge convexity for every domain (null when the part exceeded the engine's face limit). */
   face_graph?: FaceGraph;
-  /** Per-feature spatial data for injection molding heatmap (bosses, ribs, wall samples, draft faces) */
-  imHeatmapFeatures?: import('@/lib/heatmap/types').IMHeatmapFeatures;
   /** Machining feature extraction (cad-engine machining/feature_models.py). */
   machining_features?: MachiningFeaturesResult | null;
   /** Part bounding box (mm), when the engine reported one. */

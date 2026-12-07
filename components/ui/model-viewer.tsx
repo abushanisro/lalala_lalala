@@ -12,14 +12,12 @@ import { ApiError } from '@/lib/api/client';
 import { modelPreviewApi, modelPreviewKey, useModelPreview } from '@/lib/api/model-preview';
 import type { ToolpathOverlay } from '@/lib/cam/nc-programs';
 import type { AnnotationSource } from '@/lib/features/dimension-annotations';
-import type { HeatmapSource, HeatmapNormalization } from '@/lib/heatmap/types';
 import { modelFileKind } from '@/lib/models/model-view';
 import type { FlatPatternBlank } from '@/lib/types/manufacturing';
 import { isWebGLAvailable } from '@/lib/utils/webgl';
 
 import type { ReactNode } from 'react';
 
-export type { HeatmapSource, HeatmapNormalization, HeatmapLayerType } from '@/lib/heatmap/types';
 
 /**
  * Production-Ready 3D Model Viewer
@@ -177,10 +175,6 @@ interface ModelViewerProps {
   pmiReview?: PmiReviewProps | null;
   sheetThickness?: number;
   dfmOccurrenceScores?: Array<{ occurrenceIndex: number; riskLevel: string }>;
-  heatmapActive?: boolean;
-  heatmapSources?: HeatmapSource[];
-  heatmapNormalization?: HeatmapNormalization;
-  onHeatmapInspect?: (worldPos: [number, number, number], triangleIndex: number, riskValue: number) => void;
   /** B-Rep face id under a plain click (via faceMap) — forwarded to EDrawingsViewer. */
   onBrepFacePick?: (faceId: number) => void;
   /** Override the amber group-face highlight color — used for operation-specific visualization */
@@ -246,10 +240,6 @@ export function ModelViewer({
   pmiReview,
   sheetThickness,
   dfmOccurrenceScores,
-  heatmapActive,
-  heatmapSources,
-  heatmapNormalization,
-  onHeatmapInspect,
   onBrepFacePick,
   highlightColor,
   setupAxes,
@@ -412,10 +402,6 @@ export function ModelViewer({
               {...(pmiReview ? { pmiReview } : {})}
               {...(sheetThickness !== undefined ? { sheetThickness } : {})}
               {...(dfmOccurrenceScores !== undefined ? { dfmOccurrenceScores } : {})}
-              {...(heatmapActive !== undefined ? { heatmapActive } : {})}
-              {...(heatmapSources !== undefined ? { heatmapSources } : {})}
-              {...(heatmapNormalization !== undefined ? { heatmapNormalization } : {})}
-              {...(onHeatmapInspect ? { onHeatmapInspect } : {})}
               {...(onBrepFacePick ? { onBrepFacePick } : {})}
               {...(highlightColor !== undefined ? { highlightColor } : {})}
               {...(setupAxes !== undefined ? { setupAxes } : {})}
@@ -593,10 +579,6 @@ export function ModelViewer({
               {...(pmiReview ? { pmiReview } : {})}
               {...(sheetThickness !== undefined ? { sheetThickness } : {})}
               {...(dfmOccurrenceScores !== undefined ? { dfmOccurrenceScores } : {})}
-              {...(heatmapActive !== undefined ? { heatmapActive } : {})}
-              {...(heatmapSources !== undefined ? { heatmapSources } : {})}
-              {...(heatmapNormalization !== undefined ? { heatmapNormalization } : {})}
-              {...(onHeatmapInspect ? { onHeatmapInspect } : {})}
               {...(onBrepFacePick ? { onBrepFacePick } : {})}
               {...(highlightColor !== undefined ? { highlightColor } : {})}
               {...(setupAxes !== undefined ? { setupAxes } : {})}

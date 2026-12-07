@@ -53,8 +53,8 @@ describe('the findings of the machining and the forging checks', () => {
   });
 
   it('say why when the engine could not judge the part, and give no finding', () => {
-    expect(dfmOfChecks('forging', { status: 'no_analysis', result: null, reasons: ['The part has no forging analysis: set its Process to Forging and use Refresh analysis.'] }, GRAPH))
-      .toEqual({ engine: 'forging', judged: false, issues: [], passed: 0, notJudged: [], notes: ['The part has no forging analysis: set its Process to Forging and use Refresh analysis.'] });
+    expect(dfmOfChecks('forging', { status: 'no_analysis', result: null, reasons: ['The part has no forging analysis: set its Process to Forging and it is analysed as a forging by itself.'] }, GRAPH))
+      .toEqual({ engine: 'forging', judged: false, issues: [], passed: 0, notJudged: [], notes: ['The part has no forging analysis: set its Process to Forging and it is analysed as a forging by itself.'] });
   });
 
   it('list at most a page of findings and say how many are not listed', () => {

@@ -22,7 +22,6 @@ import { useCreateSupplierNomination, supplierNominationKeys } from "@/lib/api/h
 import { useVendorMatch, type RankedVendor, type RankedProcessGroup } from "@/lib/api/hooks/useVendors";
 import { createSupplierEvaluationGroup } from "@/lib/api/supplier-evaluation-groups";
 import { NominationType } from "@/lib/api/supplier-nominations";
-import { type HeatmapLayerType } from "@/lib/heatmap/types";
 import { cn } from "@/lib/utils";
 
 interface VendorNetworkPanelProps {
@@ -32,20 +31,7 @@ interface VendorNetworkPanelProps {
   batchSize?: number;
   processNames: string[];
   material?: string;
-  hotspotContext?: { layer: HeatmapLayerType; riskLevel: string } | null;
 }
-
-// Layers that map to specific process categories for hotspot filtering
-const LAYER_PROCESS_HINT: Partial<Record<HeatmapLayerType, string[]>> = {
-  manufacturing_risk: ['Sheet Metal Fabrication', 'CNC Machining', 'Casting', 'Forging', 'Injection Moulding'],
-  thermal:            ['Sheet Metal Fabrication', 'Injection Moulding', 'Heat Treatment'],
-  tool_wear:          ['CNC Machining', 'Sheet Metal Fabrication', 'Injection Moulding'],
-  cost_density:       ['Sheet Metal Fabrication', 'CNC Machining', 'Surface Treatment'],
-  tolerance_risk:     ['CNC Machining', 'Quality'],
-  sustainability:     ['Surface Treatment', 'Heat Treatment'],
-  sink_mark:          ['Injection Moulding'],
-  flow_analysis:      ['Injection Moulding'],
-};
 
 function confidenceDots(score: number): { filled: number; label: string } {
   if (score >= 70) return { filled: 3, label: 'High confidence' };
@@ -182,24 +168,20 @@ function ProcessGroup({
   group,
   selectedIds,
   onToggle,
-  hotspotCategories,
   totalCategories,
 }: {
   group: RankedProcessGroup;
   selectedIds: Set<string>;
   onToggle: (id: string) => void;
-  hotspotCategories: string[] | null;
   totalCategories: number;
 }) {
   const [showAll, setShowAll] = useState(false);
-  const highlighted = hotspotCategories?.includes(group.categoryLabel);
   const visible = showAll ? group.vendors : group.vendors.slice(0, 4);
 
   return (
-    <div className={cn('mb-3', highlighted && 'ring-1 ring-amber-500/30 rounded-md p-1.5 -mx-1')}>
+    <div className="mb-3">
       <div className="flex items-center justify-between mb-1 flex-wrap gap-1">
         <div className="flex items-center gap-1.5 min-w-0">
-          {highlighted && <span className="text-[8px] text-amber-400 font-semibold shrink-0">● hotspot</span>}
           <span className="text-[10px] font-semibold text-foreground shrink-0">{group.categoryLabel}</span>
           <span className="text-[9px] text-muted-foreground tabular-nums shrink-0">{group.totalFound} vendors</span>
         </div>
@@ -293,7 +275,6 @@ export function VendorNetworkPanel({
   batchSize,
   processNames,
   material,
-  hotspotContext,
 }: VendorNetworkPanelProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -312,10 +293,6 @@ export function VendorNetworkPanel({
   const createEvaluationGroup = useMutation({
     mutationFn: createSupplierEvaluationGroup,
   });
-
-  const hotspotCategories = hotspotContext
-    ? (LAYER_PROCESS_HINT[hotspotContext.layer] ?? null)
-    : null;
 
   const isSending = createEvaluationGroup.isPending || createNomination.isPending || createRfq.isPending;
 
@@ -432,17 +409,6 @@ export function VendorNetworkPanel({
 
   return (
     <div className="flex flex-col min-h-0">
-      {/* Hotspot banner */}
-      {hotspotContext && (
-        <div className="mx-2 mt-2 mb-1 rounded border border-amber-500/40 bg-amber-900/20 px-2 py-1 text-[9px] text-amber-300 flex items-center justify-between">
-          <span>
-            Vendors relevant to{' '}
-            <span className="font-semibold capitalize">{hotspotContext.layer.replace(/_/g, ' ')}</span>{' '}
-            {hotspotContext.riskLevel} risk are highlighted
-          </span>
-        </div>
-      )}
-
       {/* Process chips */}
       <div className="flex flex-wrap gap-1 px-2 pt-2 pb-1.5">
         {processChips.map((p) => (
@@ -484,7 +450,6 @@ export function VendorNetworkPanel({
             group={group}
             selectedIds={selectedIds}
             onToggle={toggleVendor}
-            hotspotCategories={hotspotCategories}
             totalCategories={groups.length}
           />
         ))}

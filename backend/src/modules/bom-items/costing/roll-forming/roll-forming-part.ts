@@ -1,7 +1,7 @@
 /**
  * The roll-forming measurement a Sheet Metal Roll Forming part is priced from: the cad-engine's "roll_form" result (sheet_metal/features/
  * roll_form.py), stored as feature_graph.summary.rollFormGeometry (auto-fill.service rollFormGeometry()). An analysis carrying another
- * version (or none) is measured again by Refresh analysis.
+ * version (or none) is measured again by the part's next analysis, which starts by itself.
  */
 import { NOT_A_SHEET_CAUSES, NOT_A_SHEET_RATIO, sheetShare } from '../shared/physics/sheet-share';
 
@@ -111,7 +111,7 @@ const nonNegative = (v: unknown): number | null => {
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const faceIds = (v: unknown): number[] => (Array.isArray(v) ? v.map(num).filter((n): n is number => n != null && n >= 0) : []);
 
-export const ROLL_FORM_REFRESH = 'press Refresh analysis so the part is measured for roll forming';
+export const ROLL_FORM_REFRESH = 'the part is measured for roll forming by its analysis, which starts by itself';
 export const NOT_A_PROFILE = 'the part is not a roll formed profile';
 
 /** What the sheet-metal measurement found of the part as a whole, which says why a part measured as no profile is not one. */

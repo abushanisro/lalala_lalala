@@ -149,7 +149,7 @@ describe('the Stock Machining section of the Cost Guide', () => {
 
   it('a technique that cannot be used is listed with why and no pick, and the quote says what it priced instead', () => {
     const out = panel(STIFFNER_NO_OUTLINE, { stockForm: 'plate', stockRoughingTechnique: 'perimeter_milling_dropoff' });
-    expect(out.match(/press Refresh analysis to measure the plate outline</g)).toHaveLength(2);
+    expect(out.match(/the next analysis measures the plate outline, and it starts by itself</g)).toHaveLength(2);
     expect(out).toContain('text-amber-600 dark:text-amber-400 leading-snug">The Cost Guide&#x27;s roughing technique, Perimeter Milling with Drop-off, is not available');
     // Only the three other stock forms can be picked: neither drop-off technique.
     expect(out.match(/>Use</g)).toHaveLength(3);
@@ -169,7 +169,7 @@ describe('the Stock Machining section of the Cost Guide', () => {
 
   it('says so when no side is as supplied, when the envelope is the bounding box, and when the stock is not chosen', () => {
     expect(panel(SHAFT_INDIA)).toContain('None as supplied: every side carries allowance');
-    expect(panel({ ...SHAFT_INDIA, partSource: 'bounding box' })).toContain('Press Refresh analysis to measure its stock envelope');
+    expect(panel({ ...SHAFT_INDIA, partSource: 'bounding box' })).toContain('Its next analysis measures the stock envelope, and it starts by itself.');
     expect(panel({ ...SHAFT_INDIA, stock: null, saw: null, sawMissing: 'no stock form holds the part' })).toContain('No stock form holds the part');
     expect(panel(null)).toContain('The stock is not chosen yet');
   });

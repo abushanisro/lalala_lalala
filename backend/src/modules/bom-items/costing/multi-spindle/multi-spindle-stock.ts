@@ -111,8 +111,8 @@ export function selectBar(
   ref: MultiSpindleStockReference,
   unitSystem: UnitSystem,
 ): SelectedBar | { missing: string } {
-  if (!(part.outsideMm > 0)) return { missing: 'the part\'s turned diameter (press Refresh analysis so the part is measured)' };
-  if (!(part.lengthMm > 0)) return { missing: 'the part\'s turned length (press Refresh analysis so the part is measured)' };
+  if (!(part.outsideMm > 0)) return { missing: 'the part\'s turned diameter (the part is measured by its analysis, which starts by itself)' };
+  if (!(part.lengthMm > 0)) return { missing: 'the part\'s turned length (the part is measured by its analysis, which starts by itself)' };
   const s = ref.sizing[part.form];
   const allowance = allowancePerSideMm(s, part.outsideMm);
   const requiredMm = part.outsideMm + 2 * allowance;

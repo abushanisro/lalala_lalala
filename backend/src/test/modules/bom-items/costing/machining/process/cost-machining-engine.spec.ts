@@ -492,7 +492,7 @@ describe('machining inputs light exactly the features they counted', () => {
     expect(deburr.featureBreakdown).toEqual([expect.objectContaining({ name: 'Sharp edges (1443 mm)', faceIds: [3, 5, 8] })]);
   });
 
-  it('an analysis without the sharp-edge faces still lists the Deburring row (no highlight until Refresh analysis)', () => {
+  it('an analysis without the sharp-edge faces still lists the Deburring row (no highlight until its next analysis)', () => {
     const r = computeMillingCostSummary(milledInput({ sharpEdgeLengthMm: 1442.7, deburrLinearSpeedMmPerSec: 20 }), mc('3_axis_mill'));
     const deburr = r.processLines.find((l) => l.process === 'Deburring')!;
     expect(deburr.featureBreakdown).toEqual([expect.objectContaining({ name: 'Sharp edges (1443 mm)' })]);

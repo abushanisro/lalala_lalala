@@ -307,7 +307,7 @@ describe('what a vacuum casting cannot be, and what is not on file', () => {
   });
 
   it('names what is missing: the measurements, the resin\'s price, the time standards', () => {
-    expect(refused(routeInput({ part: { ...FRONT_COVER, volumeMm3: 0 } }))).toContain('press Refresh analysis');
+    expect(refused(routeInput({ part: { ...FRONT_COVER, volumeMm3: 0 } }))).toContain('starts by itself');
     expect(refused(routeInput({ resin: { ...castingResin('SikaBiresin PX331'), costPerKgUsd: null } }))).toContain('its price per kg');
     expect(refused(routeInput({ machinesByClass: { ...routeInput().machinesByClass, [VACUUM_CASTING_CLASS.bench]: [] } }))).toContain('no vacuum casting bench');
   });
