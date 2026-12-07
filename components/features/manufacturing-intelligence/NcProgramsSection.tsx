@@ -292,8 +292,9 @@ function ProgramCard({ program: p, quoteLines, shown, focus, onPick, onShow, onR
       )}
       {r.generated && (
         <p className="mt-1 leading-snug text-muted-foreground" title={r.generated.assumptions.join("\n")}>
-          Cut as {r.generated.materialGroup.replace("_", " ")} with {r.generated.tools.length.toString()} tools; its cutting data are starting
-          values, not this shop&apos;s: hover to read what was assumed.
+          Cut as {r.generated.materialGroup.replace("_", " ")} with {r.generated.tools.length.toString()} tools; its cutting data are{" "}
+          {r.generated.version === "cam-gen-1" ? "starting values" : "tool makers' published values"}, not this shop&apos;s: hover to read what
+          was assumed.
         </p>
       )}
       <Collapsible open={open} onOpenChange={setOpen}>
@@ -376,13 +377,17 @@ function ToolSheet({ result: r }: { result: NcProgram["result"] }) {
   if (rows.length === 0) return null;
   return (
     <div className="mt-2.5 overflow-x-auto">
-      <table className="w-full min-w-[34rem] border-collapse text-[11px] tabular-nums">
+      <table className="w-full min-w-[44rem] border-collapse text-[11px] tabular-nums">
         <caption className="pb-1 text-left font-medium">Tools (setup sheet)</caption>
         <thead>
           <tr className="border-b border-border text-left text-muted-foreground">
             <th className="py-0.5 pr-2 font-normal">Tool</th><th className="pr-2 font-normal">Cutter</th><th className="pr-2 text-right font-normal">Ø mm</th>
             <th className="pr-2 text-right font-normal">Teeth</th><th className="pr-2 text-right font-normal">Spindle rpm</th>
-            <th className="pr-2 text-right font-normal">Feed mm/min</th><th className="pr-2 text-right font-normal">Ops</th>
+            <th className="pr-2 text-right font-normal">Feed mm/min</th>
+            <th className="pr-2 text-right font-normal" title="Cutting speed at the spindle speed used">vc m/min</th>
+            <th className="pr-2 text-right font-normal" title="Feed a tooth (end and face mills), a revolution (drills), or the pitch (taps)">fz mm</th>
+            <th className="pr-2 text-right font-normal" title="Roughing depth of cut × stepover">ap × ae mm</th>
+            <th className="pr-2 text-right font-normal">Ops</th>
             <th className="pr-2 text-right font-normal">Cutting</th><th className="text-right font-normal">Total</th>
           </tr>
         </thead>
@@ -395,6 +400,9 @@ function ToolSheet({ result: r }: { result: NcProgram["result"] }) {
               <td className="pr-2 text-right">{t.teeth ?? "—"}</td>
               <td className="pr-2 text-right">{t.rpm != null ? Math.round(t.rpm).toLocaleString() : "—"}</td>
               <td className="pr-2 text-right">{t.feedMmMin != null ? Math.round(t.feedMmMin).toLocaleString() : "—"}</td>
+              <td className="pr-2 text-right">{t.vc != null ? Math.round(t.vc).toLocaleString() : "—"}</td>
+              <td className="pr-2 text-right">{t.fz != null ? t.fz.toFixed(3) : "—"}</td>
+              <td className="pr-2 text-right">{t.ap != null && t.ae != null ? `${t.ap.toFixed(1)} × ${t.ae.toFixed(1)}` : t.ae != null ? `— × ${t.ae.toFixed(1)}` : "—"}</td>
               <td className="pr-2 text-right">{t.operations}</td>
               <td className="pr-2 text-right">{formatSeconds(t.cuttingS)}</td>
               <td className="text-right font-medium">{formatSeconds(t.totalS)}</td>

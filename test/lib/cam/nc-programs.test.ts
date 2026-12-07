@@ -121,6 +121,17 @@ describe('a setup sheet and a point readout', () => {
     expect(rows.map((r) => r.tool)).toEqual(['1', '2']);
     expect(rows[0]).toMatchObject({ diameterMm: 50, rpm: 6000, operations: 1, totalS: 35 });
     expect(rows[1]).toMatchObject({ diameterMm: null, operations: 2, cuttingMm: 200, totalS: 18 });
+    expect(rows[0]).toMatchObject({ vc: null, fz: null, ap: null, ae: null });       // a generation before cam-gen-2 states no cutting data
+  });
+
+  it('carries each tool\'s cutting data: speed, feed a tooth, depth and stepover', async () => {
+    const { toolSheet } = await import('@/lib/cam/nc-programs');
+    const op = { index: 0, tool: '2', label: 'ROUGH', firstLine: 1, lastLine: 2, totalS: 60, cuttingS: 50, rapidS: 0, toolChangeS: 0, dwellS: 0, cuttingMm: 100 };
+    const [row] = toolSheet({
+      operations: [op],
+      generated: { tools: [{ number: 2, kind: 'end', diameterMm: 20, teeth: 3, label: 'END MILL D20', rpm: 9708, feedMmMin: 5563, vc: 610, fz: 0.191, ap: 20, ae: 10 }] } as never,
+    });
+    expect(row).toMatchObject({ vc: 610, fz: 0.191, ap: 20, ae: 10 });
   });
 
   it('reads the position, operation and speed at a time', async () => {

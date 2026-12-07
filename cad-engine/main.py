@@ -1127,23 +1127,49 @@ def cam_generate(
     max_rpm: float = Form(12000.0),
     max_feed_mm_min: float = Form(10000.0),
     kind: str = Form("mill"),
+    threads: Optional[str] = Form(None),
+    spindle_kw: Optional[float] = Form(None),
     _auth: None = Security(require_api_key),
     _slot: None = Depends(analysis_slot),
 ) -> Dict[str, Any]:
     """
     `kind` lathe: the part's lathe programs instead (cam/turning.py), two ops about its turning axis.
 
+    `threads`: the tapped (internal) threads the part's drawing calls for, a JSON list of {size, nominal_mm, pitch_mm, count, length_mm?}
+    (a 3D model carries no thread); milling matches them to the model's holes and taps them. Absent: no drawing was read, no tapping.
+    `spindle_kw`: the machine's spindle power, which caps the roughing removal rate (absent: an assumed machining centre's).
+
     A part's NC programs generated from its 3D model (cam/generate.py): 3-axis milling in setups (top, flipped bottom, a side for each
     direction with holes), as Fanuc-style G-code carrying its setup frame, so /cam/nc-time and /cam/nc-toolpath time and draw it like an
     uploaded program. `material` is a cutting-data group (aluminium, steel, stainless, titanium, cast_iron); the machine's spindle and
     feed limits clamp the cutting data. Says what it assumed and what it does not generate.
     """
-    from cam.generate import CUTTING, generate  # type: ignore
+    from cam.generate import CUTTING, Thread, generate  # type: ignore
+
+    called: Optional[List[Thread]] = None
+    if threads is not None:
+        try:
+            raw = json.loads(threads)
+            if not isinstance(raw, list) or len(raw) > 200:
+                raise ValueError
+            called = []
+            for t in raw:
+                nominal, pitch, count = float(t["nominal_mm"]), float(t["pitch_mm"]), int(t["count"])
+                length = t.get("length_mm")
+                if not (0.5 <= nominal <= 200 and 0.1 <= pitch <= 10 and pitch < nominal and 1 <= count <= 1000):
+                    raise ValueError
+                if length is not None and not (0 < float(length) <= 2000):
+                    raise ValueError
+                called.append(Thread(str(t["size"])[:40], nominal, pitch, count, float(length) if length is not None else None))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise HTTPException(status_code=422, detail="threads must be a JSON list of {size, nominal_mm, pitch_mm, count, length_mm?}")
 
     if kind not in ("mill", "lathe"):
         raise HTTPException(status_code=422, detail="kind must be mill or lathe")
     if material not in CUTTING:
         raise HTTPException(status_code=422, detail=f"material must be one of {', '.join(sorted(CUTTING))}")
+    if spindle_kw is not None and not (0.5 <= spindle_kw <= 500.0):
+        raise HTTPException(status_code=422, detail="spindle_kw must be 0.5 to 500")
     if not (100.0 <= max_rpm <= 100_000.0) or not (100.0 <= max_feed_mm_min <= 200_000.0):
         raise HTTPException(status_code=422, detail="max_rpm must be 100 to 100000 and max_feed_mm_min 100 to 200000")
     file_validator: FileValidator = request.app.state.file_validator
@@ -1170,7 +1196,7 @@ def cam_generate(
             if kind == "lathe":
                 from cam.turning import generate_turning  # type: ignore
                 return generate_turning(shape, material, max_rpm, max_feed_mm_min)
-            return generate(shape, material, max_rpm, max_feed_mm_min)
+            return generate(shape, material, max_rpm, max_feed_mm_min, called, spindle_kw)
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e))
         except Exception:

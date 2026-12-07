@@ -111,6 +111,43 @@ describe('NC programs generated from a part\'s 3D model', () => {
     expect(writes.filter((w) => w.op === 'insert').every((w) => (w.value as { kind: string }).kind === 'lathe')).toBe(true);
   });
 
+  it('sends the drawing\'s tapped threads and the spindle\'s power to the mill, and leaves external threads out', async () => {
+    const forms: string[] = [];
+    post.mockImplementation((url: string, form: { getBuffer?: () => Buffer }) => {
+      forms.push(form.getBuffer ? form.getBuffer().toString('latin1') : '');
+      return Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : { data: { total_s: 10 } });
+    });
+    const drawingIntelligence = { threads: [
+      { size: 'M6', count: 4 },                                   // pitch not written: ISO 261 coarse, 1.0
+      { size: 'M10x1.25', pitch: 1.25, count: 2, lengthMm: 12 },
+      { size: '1/4-20', count: 1 },                               // unified: 25.4 / 20 = 1.27
+      { size: 'M20', count: 1, threadKind: 'external' },          // a thread on a shaft is not tapped
+      { size: 'G 1/4', count: 1 },                                // a pipe thread size this cannot read
+    ] };
+    const { svc, writes } = service({ item: { drawingIntelligence }, machine: { ...MILL, specs: { ...MILL.specs, spindle_power_kw: 11 } } });
+    await svc.generate(input);
+    const threads: unknown = JSON.parse(/name="threads"\r\n\r\n(.*)\r\n/.exec(forms[0])?.[1] ?? 'null');
+    expect(threads).toEqual([
+      { size: 'M6', nominal_mm: 6, pitch_mm: 1, count: 4 },
+      { size: 'M10x1.25', nominal_mm: 10, pitch_mm: 1.25, count: 2, length_mm: 12 },
+      { size: '1/4-20', nominal_mm: 6.35, pitch_mm: 1.27, count: 1 },
+    ]);
+    expect(forms[0]).toMatch(/name="spindle_kw"\r\n\r\n11\r\n/);
+    const kept = writes.find((w) => w.op === 'insert')?.value as { result: { generated: { assumptions: string[] } } } | undefined;
+    expect(kept?.result.generated.assumptions).toContain('threads on the drawing whose size could not be read, not tapped: G 1/4');
+  });
+
+  it('sends no threads when the part has no read drawing, so the engine says tapping was not generated', async () => {
+    const forms: string[] = [];
+    post.mockImplementation((url: string, form: { getBuffer?: () => Buffer }) => {
+      forms.push(form.getBuffer ? form.getBuffer().toString('latin1') : '');
+      return Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : { data: { total_s: 10 } });
+    });
+    await service({}).svc.generate(input);
+    expect(forms[0]).not.toMatch(/name="threads"/);
+    expect(forms[0]).not.toMatch(/name="spindle_kw"/);
+  });
+
   it('refuses a part with no 3D model, and says what the engine could not do', async () => {
     await expect(service({ item: { fileStepPath: undefined, file3dPath: undefined } }).svc.generate(input)).rejects.toThrow(/no 3D model/);
     post.mockRejectedValueOnce(Object.assign(new Error('x'), { response: { status: 422, data: { detail: 'the model has no volume' } } }));
