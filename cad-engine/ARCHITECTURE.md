@@ -40,6 +40,15 @@ STEP upload (backend runner, or the browser through the backend)
 - **Not done on purpose.** A shared topology index for the extractors: typical parts analyse in 0.02–0.8 s, so the
   rewrite of the 4,265-line sheet-metal extractor would risk costing inputs for no measured gain. Revisit only if
   profiling larger parts shows a hot spot.
+- **Mesh searches go through a grid** (2026-12-08). Profiling a 950-face part showed where the minutes went: the plastic
+  wall thickness tested every triangle for every ray and every ball, the undercut and parting-line readings sampled
+  triangles one point at a time in Python, and the casting wall search rebuilt its distance tool for every point.
+  `injection_molding/recognition/triangle_grid.py` (triangles binned by bounding box, several cell sizes) now narrows
+  each ray and ball to the triangles near it, `triangle_samples.py` samples triangles as arrays, and
+  `casting_geometry._thickest_wall_by_sphere` loads the boundary once. Each only narrows or batches the same
+  arithmetic: the exact tests are unchanged, and the analysis output was compared field by field with the previous
+  code on seven models (identical). Measured on that part: the full analysis of one family went from about 150-170 s
+  to about 40-55 s.
 - **Upload pipeline** (backend side): `backend/src/modules/cad-uploads`, queue table `cad_uploads` (migration 917).
 
 ## Layout

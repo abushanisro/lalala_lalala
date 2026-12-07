@@ -68,3 +68,19 @@ def test_every_face_of_a_part_is_sampled_at_several_points():
     meshes = tessellate_faces(tray, linear_deflection=0.1)
     out = measure_wall_thickness(meshes, 0.1)
     assert all(f["samples"] >= 3 for f in out["faces"])
+
+
+def test_searching_through_the_grid_gives_the_measurement_made_over_every_triangle():
+    # a ribbed tray with a boss and through holes, meshed finely: small triangles on the round walls beside the two triangles of each large flat
+    tray = BRepAlgoAPI_Cut(_box(-50, -30, 0, 100, 60, 15), _box(-47.5, -27.5, 2.5, 95, 55, 15)).Shape()
+    part = BRepAlgoAPI_Fuse(tray, _box(-47.5, -0.75, 2.5, 95, 1.5, 10)).Shape()
+    part = BRepAlgoAPI_Fuse(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 12, 2.5), gp_Dir(0, 0, 1)), 6.0, 10.0).Shape()).Shape()
+    for x in (-35, -20, 0, 20, 35):
+        part = BRepAlgoAPI_Cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, -15, -1), gp_Dir(0, 0, 1)), 2.0, 5.0).Shape()).Shape()
+    meshes = tessellate_faces(part, linear_deflection=0.01, angular_deflection=0.05)
+    assert sum(len(m.triangles) for m in meshes) > 2000
+    every = measure_wall_thickness(meshes, 0.01, indexed=False)
+    assert every["faces"] and measure_wall_thickness(meshes, 0.01, indexed=True) == every
+    # and a mesh this size is searched through the grid without being asked
+    assert measure_wall_thickness(meshes, 0.01) == every
+
