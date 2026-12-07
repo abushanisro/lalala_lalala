@@ -51,7 +51,7 @@ describe('CostTableService', () => {
   });
 
   it('reads a route kept in USD as it stands, without asking for exchange rates', async () => {
-    const { service, exchangeRates } = make({ processes: [operation('USD')] });
+    const { service, exchangeRates } = make({ processes: [operation('USD')], item: { ...ITEM, scenario_overrides: { location: 'USA' } } });
     expect((await service.forItem('i1', 'token')).rows[0]?.values.pieceCost).toBeCloseTo(81, 9);
     expect(exchangeRates.getSnapshot).not.toHaveBeenCalled();
   });
@@ -83,10 +83,17 @@ describe('CostTableService', () => {
     const snapshot = (factoryCurrency: string, rate: number) => ({ factoryCurrency, scenarioCurrency: 'INR', rate, rateType: 'reference', rateDate: '2026-12-02', provider: 'frankfurter', source: 'ECB', retrievedAt: 't' });
     const made = (location: string, more: object = {}) => ({ ...ITEM, scenario_overrides: { location, ...more } });
 
-    it('is in dollars where the scenario names no other currency, without asking for exchange rates', async () => {
-      const { service, exchangeRates } = make({ processes: [operation('USD')] });
+    it('is in dollars for a part made where the dollar is the currency, without asking for exchange rates', async () => {
+      const { service, exchangeRates } = make({ processes: [operation('USD')], item: made('USA') });
       expect((await service.forItem('i1', 'token')).display).toEqual({ currency: 'USD', symbol: '$', fromUsd: 1, note: null });
       expect(exchangeRates.getSnapshot).not.toHaveBeenCalled();
+    });
+
+    it("is in the factory's own currency where the scenario names none: rupees for a part made in India, the figures still in USD", async () => {
+      const { service } = make({ processes: [operation('USD')], item: made('India') });
+      const table = await service.forItem('i1', 'token');
+      expect(table.display).toEqual({ currency: 'INR', symbol: '₹', fromUsd: 80, note: "1 USD = 80.00 INR, the organization's budget rate" });
+      expect(table.currency).toBe('USD');
     });
 
     it('is in the currency the scenario names, at the rate it keeps for the factory the part is made in: the figures stay in USD', async () => {
@@ -102,9 +109,9 @@ describe('CostTableService', () => {
       expect((await service.forItem('i1', 'token')).display).toEqual({ currency: 'INR', symbol: '₹', fromUsd: 80, note: "1 USD = 80.00 INR, the organization's budget rate" });
     });
 
-    it('does not use a rate that was taken for another factory currency: the part moved since, and is shown in dollars', async () => {
+    it("does not use a rate that was taken for another factory currency: the part moved since, and is shown in its factory's own", async () => {
       const { service } = make({ processes: [operation('USD')], item: made('India', { scenarioCurrency: 'INR', fxSnapshot: snapshot('USD', 89.92) }) });
-      expect((await service.forItem('i1', 'token')).display.currency).toBe('USD');
+      expect((await service.forItem('i1', 'token')).display).toMatchObject({ currency: 'INR', fromUsd: 80 });
     });
 
     it('is never refused over how it is shown: without a rate from the dollar to the factory currency it is in dollars', async () => {

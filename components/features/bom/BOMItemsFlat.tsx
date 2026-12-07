@@ -56,6 +56,8 @@ interface BOMItemsFlatProps {
   onAddChildItem?: (parentId: string, childType: BOMItemType) => void;
   /** BOM totals exactly as the server reports them; shown in the fixed footer row. */
   totalCost?: number;
+  /** The currency totalCost is in, as the server reports it (default: the rollup's dollar). */
+  totalCostCurrency?: string;
   /** The page's own buttons (add an item), shown at the right of the list's toolbar, as Gmail keeps its actions above the list. */
   toolbarActions?: React.ReactNode;
 }
@@ -197,7 +199,7 @@ function getErrorMessage(error: unknown): string {
 const costOf = shownCostOf;
 const money = moneyOf;
 
-export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, totalCost, toolbarActions }: BOMItemsFlatProps) {
+export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, totalCost, totalCostCurrency, toolbarActions }: BOMItemsFlatProps) {
   const { data, isLoading, refetch } = useBOMItems(bomId);
   const queryClient = useQueryClient();
 
@@ -787,7 +789,7 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
   const actionsOnly  = toolbarActions
     ? <div className={toolbarClass}><div className="flex flex-wrap items-center gap-1">{toolbarActions}</div></div>
     : null;
-  const totalLabel   = formatCost(totalCost, BOM_TOTAL_CURRENCY);
+  const totalLabel   = formatCost(totalCost, totalCostCurrency ?? BOM_TOTAL_CURRENCY);
 
   if (isLoading) {
     return (

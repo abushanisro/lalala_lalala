@@ -27,5 +27,8 @@ export function moneyOf(amount: number | undefined, currency?: string): string |
   return amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/** The BOM total is reported in USD whatever its items' currencies (the backend's rollup reporting currency). */
+/** The currency a BOM total is reported in when the server does not say (an older server): the rollup's dollar. */
 export const BOM_TOTAL_CURRENCY = 'USD';
+
+/** The currency a BOM's total is in: the one the server reports with it (its parts' factory currency), else the rollup's dollar. */
+export const bomTotalCurrency = (bom: { totalCostCurrency?: string | undefined } | null | undefined): string => bom?.totalCostCurrency ?? BOM_TOTAL_CURRENCY;

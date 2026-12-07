@@ -188,19 +188,22 @@ export class CostChangeService {
   /**
    * What an Apply for `location` writes with its scenario so the cost stays in the currency the person chose: the exchange rate from
    * that factory's own currency, taken again when the rate on file is another factory currency's. Nothing when no other currency than
-   * the dollar was chosen, or the rate on file is this factory's. A rate that cannot be taken leaves the cost shown in dollars, and
-   * says so.
+   * the dollar was chosen, or the rate on file is this factory's. A rate that cannot be taken leaves the
+   * cost shown in the factory's own currency, and says so.
    */
   private async followFactory(overrides: Record<string, unknown> | null | undefined, location: string, caller: Caller): Promise<{ patch: Record<string, unknown>; warnings: string[] }> {
     const chosen = resolveScenarioCurrency(overrides), onFile = resolveScenarioFxSnapshot(overrides);
+    const factory = this.currency.factoryCurrency(location);
     if (!chosen || chosen === 'USD') return { patch: {}, warnings: [] };
-    if (onFile && onFile.scenarioCurrency === chosen && onFile.factoryCurrency === this.currency.factoryCurrency(location)) return { patch: {}, warnings: [] };
+    if (onFile && onFile.scenarioCurrency === chosen && onFile.factoryCurrency === factory) return { patch: {}, warnings: [] };
     try {
       const settings = await this.currency.settingsFor(location, chosen, { accessToken: caller.token, organizationId: caller.organizationId || null }, onFile?.rateType === 'budget' ? 'budget' : 'reference');
       return { patch: { fxSnapshot: settings.fxSnapshot }, warnings: onFile?.rateType === 'custom' ? [`The exchange rate entered by hand was for ${onFile.factoryCurrency}: ${settings.fxSnapshot.factoryCurrency} is converted to ${chosen} at the ${settings.fxSnapshot.rateType} rate.`] : [] };
     } catch (error) {
       this.logger.warn(`no exchange rate to keep ${chosen} for a part made in ${location}: ${error instanceof Error ? error.message : String(error)}`);
-      return { patch: {}, warnings: [`There is no exchange rate to ${chosen} for ${location}: the cost is shown in USD.`] };
+      // The factory's own currency chosen: it is shown in it without a rate, as a part with none chosen is.
+      if (chosen === factory) return { patch: {}, warnings: [] };
+      return { patch: {}, warnings: [`There is no exchange rate to ${chosen} for ${location}: the cost is shown in ${factory}, the factory's own currency.`] };
     }
   }
 

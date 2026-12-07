@@ -26,6 +26,9 @@ export class BOMResponseDto {
   @ApiProperty({ example: 0, required: false })
   totalCost?: number;
 
+  @ApiProperty({ example: 'INR', required: false, description: "The currency totalCost is in: its parts' factory currency, USD where they differ." })
+  totalCostCurrency?: string;
+
   @ApiProperty({ example: 'uuid' })
   createdBy: string;
 
@@ -58,6 +61,7 @@ export class BOMResponseDto {
     dto.status = row.status || 'draft';
     dto.totalItems = row.total_items || 0;
     dto.totalCost = row.total_cost || undefined;
+    dto.totalCostCurrency = row.total_cost_currency || undefined;
     dto.createdBy = row.user_id || row.created_by;
     dto.approvedBy = row.approved_by || undefined;
     dto.approvedAt = row.approved_at || undefined;

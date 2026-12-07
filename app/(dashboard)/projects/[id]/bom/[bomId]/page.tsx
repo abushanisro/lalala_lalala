@@ -38,6 +38,7 @@ import { useBOM } from '@/lib/api/hooks/useBOM';
 import { useBOMItems, deleteBOMItem, createBOMItem, type CreateBOMItemDto } from '@/lib/api/hooks/useBOMItems';
 import { type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { useProject } from '@/lib/api/hooks/useProjects';
+import { bomTotalCurrency } from '@/lib/bom/item-cost';
 import { BOMItemType } from '@/lib/types/bom.types';
 import { addAoaSheet, createWorkbook, downloadWorkbook, readWorkbookFile, worksheetToAoa } from '@/lib/utils/excel-browser';
 
@@ -1121,7 +1122,7 @@ export default function BOMDetailPage() {
             onEditItem={handleEditItem}
             onViewItem={handleViewItem}
             onAddChildItem={handleAddTreeItem}
-            {...(bomData?.totalCost !== undefined && { totalCost: bomData.totalCost })}
+            {...(bomData?.totalCost !== undefined && { totalCost: bomData.totalCost, totalCostCurrency: bomTotalCurrency(bomData) })}
             toolbarActions={
               <>
                 <Button size="sm" className="h-9 gap-2 rounded-full px-4" onClick={handleAddItem}>

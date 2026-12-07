@@ -59,7 +59,8 @@ export class BOMsService {
       return BOMResponseDto.fromDatabase({
         ...row,
         total_items: itemCount,
-        total_cost: costMap.get(row.id) || undefined,
+        total_cost: costMap.get(row.id)?.total || undefined,
+        total_cost_currency: costMap.get(row.id)?.currency,
       });
     });
 
@@ -109,20 +110,22 @@ export class BOMsService {
     return BOMResponseDto.fromDatabase({
       ...row,
       total_items: itemCount,
-      total_cost: totalCost,
+      total_cost: totalCost?.total,
+      total_cost_currency: totalCost?.currency,
     });
   }
 
   /**
-   * Each BOM's total in the reporting currency, or null when it cannot be
+   * Each BOM's total and its currency, or null when it cannot be
    * established (see bom-total.ts): cost rows are converted from the currency
    * they declare, never summed as if they shared one.
    */
-  private async computeBomsCosts(accessToken: string, bomIds: string[]): Promise<Map<string, number | null>> {
+  private async computeBomsCosts(accessToken: string, bomIds: string[]): Promise<Map<string, { total: number | null; currency: string }>> {
+    // Each BOM in its parts' factory currency (rupees for a BOM made in India), the dollar only where its factories differ.
     const totals = await loadBomTotals(this.databaseService.getClient(accessToken), bomIds,
       organizationId => this.exchangeRates.getSnapshot(accessToken, organizationId),
-      message => this.logger.warn(message, 'BOMsService'));
-    return new Map([...totals].map(([id, value]) => [id, value.totalCost]));
+      message => this.logger.warn(message, 'BOMsService'), undefined, true);
+    return new Map([...totals].map(([id, value]) => [id, { total: value.totalCost, currency: value.currency }]));
   }
 
   /**
