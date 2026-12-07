@@ -5,6 +5,17 @@
 export type AnalysisKindStatus = 'none' | 'running' | 'ready' | 'stale' | 'failed' | 'not_required';
 export type MissingAnalysis = 'cad_features' | 'casting_analysis';
 
+/**
+ * Where a run in progress is. The step is named by whoever is doing it; `percent` and `remainingSeconds` are the CAD engine's estimate from
+ * what an analysis of the same kind took last time, and null until it has timed one (nothing is made up meanwhile).
+ */
+export interface AnalysisProgress {
+  step: string;
+  percent: number | null;
+  elapsedSeconds: number;
+  remainingSeconds: number | null;
+}
+
 /** GET /bom-items/:id/analysis-status. */
 export interface AnalysisStatus {
   cad: AnalysisKindStatus;
@@ -14,6 +25,8 @@ export interface AnalysisStatus {
   missing: MissingAnalysis[];
   /** A run is in progress for the part (any tab, any person). Absent on the answer of a run that was waited for. */
   running?: boolean;
+  /** Where that run is; null when nothing runs. */
+  progress?: AnalysisProgress | null;
   /** Why the last run could not make the analysis current; null once the part has changed or a new run has started. */
   failure?: string | null;
 }
@@ -47,9 +60,34 @@ export function analysisFailure(status: AnalysisStatus | undefined): string | nu
 
 /** What is being done while the analysis is `needed` or `running`. */
 export function analysisActivity(status: AnalysisStatus | undefined): string {
+  if (status?.progress) return `${status.progress.step}…`;
   if (status?.missing.includes('cad_features')) return 'Analysing the model…';
   if (status?.missing.includes('casting_analysis')) return 'Casting analysis…';
   return 'Reading the drawing…';
+}
+
+/** A length of time as it is said: 45 s, 2 min, 1 min 20 s. */
+export function spokenDuration(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(whole / 60);
+  const rest = whole % 60;
+  if (!minutes) return `${rest} s`;
+  return rest ? `${minutes} min ${rest} s` : `${minutes} min`;
+}
+
+/** The time left, as rough as the estimate it is: to 5 s under a minute, to the half minute above. */
+export function timeLeft(seconds: number): string {
+  if (seconds <= 5) return 'almost done';
+  return `about ${spokenDuration(seconds < 60 ? Math.ceil(seconds / 5) * 5 : Math.round(seconds / 30) * 30)} left`;
+}
+
+/** A run's numbers in one line: the percent done and the time left when the engine can estimate them, the time taken always. */
+export function analysisProgressText(progress: AnalysisProgress): string {
+  return [
+    progress.percent === null ? null : `${progress.percent}%`,
+    `${spokenDuration(progress.elapsedSeconds)} so far`,
+    progress.remainingSeconds === null ? null : timeLeft(progress.remainingSeconds),
+  ].filter(Boolean).join(' · ');
 }
 
 /**

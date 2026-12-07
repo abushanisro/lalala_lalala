@@ -37,6 +37,7 @@ from OCC.Core.BRep import BRep_Tool  # type: ignore
 from OCC.Core.TopLoc import TopLoc_Location  # type: ignore
 from OCC.Core.Standard import Standard_Failure  # type: ignore
 
+from shared import analysis_progress
 from shared.component_feature_analyzer import SHEET_SHELL_MAX_FILL
 from shared.error_reporting import report_failure
 from shared.part_family import ADDITIVE, ALL_FAMILIES, BAR_TUBE, PCB, ROTO_BLOW, CASTING_FAMILY_DOMAIN, COMPOSITE, MACHINING_FAMILIES, MACHINED_HINT, MACHINED_HINTS, DIE_DIRECTION_FAMILIES, MILLED, PLASTIC_MOLDED, SHEET_METAL
@@ -792,6 +793,7 @@ class AdvancedCADMemoryOptimizer:
                 },
                 'classification_reason': classification_reasons,
             }
+            analysis_progress.step("Finding the process features")
             if detected_family == SHEET_METAL:
                 extractor = SheetMetalFeatureExtractor()
                 # Pass raw_cylinders from the already-completed face iteration so

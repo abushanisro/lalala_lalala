@@ -15,6 +15,8 @@ STEP upload (backend runner, or the browser through the backend)
               shared/assembly_report.py measures each distinct part and returns the contract JSON
         -> POST /assembly/parts   : a zip with one STEP per requested part id (same files, same order as /analyze/assembly)
         -> POST /analyze/geometry : shared/part_analysis.py analyze_part() (one part: features, DFM, PMI, component features)
+              a model already analysed the same way by this engine code is answered from the kept result (below)
+        -> GET  /analyze/progress/{run_id} : where the /analyze/geometry request sent with that run_id is (not gated)
         -> POST /measure/geometry : volume, area, bounding box only
         -> POST /analyze/near-net : near_net/compare.py compares a finished part with the blank it is machined from (a forging
               or casting, its own STEP, same coordinate frame): the volume machined off, and every face of the part as left as
@@ -35,6 +37,25 @@ STEP upload (backend runner, or the browser through the backend)
   `MAX_CONCURRENT_ANALYSES` and the container memory limit together; the compose files default to 1.
 - **Limits.** `MAX_FILE_SIZE_MB` (default 100) is the engine's per-file limit and matches the backend
   (`backend/src/common/upload-limits.ts`) and the upload UI.
+- **A model is analysed once per way of asking.** `/analyze/geometry` keeps each complete answer (`shared/kept_results.py`,
+  JSON files under `TEMP_DIR/analysis_results`) under the SHA-256 of the uploaded bytes, everything else the analysis
+  is given (file name, family hint, pull direction, strategy, the user's processes, the face-graph limit) and
+  `engine_digest()`: a digest of the engine's code, the reference data it reads (`.json`) and its pinned libraries
+  (`requirements.txt`). The
+  same model asked the same way again (Machining, then Forging, then Machining) is read back in milliseconds; any change
+  to any of those changes the key, so an answer of older code is never served and no version is bumped by hand. A
+  miss always computes in full (`force_reanalysis=True` inside), so the older hand-versioned caches never answer in its
+  place. A kept answer is a read: it takes no analysis slot, so it never waits behind another part's analysis. `force_reanalysis` from a caller skips the read and replaces the kept answer. `KEPT_ANALYSES` (default 300 files)
+  and `KEPT_ANALYSIS_DAYS` (default 30) bound it; the oldest go first. The files are a cache: losing them (a new
+  container, an emptied temp dir) only means the next request computes.
+- **Progress.** A caller that sends `run_id` can read `GET /analyze/progress/{run_id}` while the analysis runs:
+  `{step, elapsed_seconds, percent, remaining_seconds}` (`shared/analysis_progress.py`). The analysis names its steps
+  (`analysis_progress.step(...)`); the engine keeps what each step took the last time an analysis of that family
+  finished, and estimates from that, scaled by how much slower or faster the finished steps of this run were. Until a
+  family has finished once, `percent` and `remaining_seconds` are `null`, and a step that outruns what it took last
+  time has no `remaining_seconds`: no number is invented. Runs are in the
+  process's memory (one process), and the read is answered by another thread, so it waits while one long OpenCascade
+  call holds the interpreter; callers keep the last answer.
 - **Component-features cache.** `ComponentFeatureCache` (memory LRU + disk, 7 days) is keyed by geometry hash plus a
   digest of `component_feature_analyzer.py`, so a code change invalidates it without a hand-bumped version.
 - **Not done on purpose.** A shared topology index for the extractors: typical parts analyse in 0.02–0.8 s, so the

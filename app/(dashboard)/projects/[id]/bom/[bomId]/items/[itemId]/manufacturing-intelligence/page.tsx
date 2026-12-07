@@ -4268,10 +4268,11 @@ function CostGuidePanel({
             {(
               <Section title="Process Group">
                 {/* The user's choice, saved as scenario_overrides.processGroup.
-                    Apply Scenario analyses the part as this process (the
+                    The part is analysed as this process by itself (the
                     backend maps it to the CAD family hint), so picking Die
                     Casting here extracts die-casting features instead of
-                    machining ones. */}
+                    machining ones. A process analysed before is answered
+                    from the engine's kept result, not computed again. */}
                 <select
                   value={selectedProcessGroup ?? ''}
                   onChange={(e) => { patchScenarioOverrides.mutate({ id: item.id, patch: { processGroup: e.target.value || null } }); }}
@@ -4289,7 +4290,7 @@ function CostGuidePanel({
                 )}
                 {analysisStatus.data?.cad === 'stale' && (
                   <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-tight mt-1">
-                    The stored features do not match this process (or are out of date): Apply Scenario analyses the part again.
+                    The stored features are of another process (or out of date): the part is being analysed for this one. It starts by itself; the top of the page shows how far it is.
                   </p>
                 )}
 

@@ -27,7 +27,8 @@ export class BomItemReanalysisService {
     private readonly boards: PcbBoardAnalysisService,
   ) {}
 
-  async reanalyze(id: string, userId: string, token: string): Promise<BOMItemResponseDto> {
+  /** `runId` names the CAD analysis so a caller can follow it while it runs (AutoFillService.cadAnalysisProgress). */
+  async reanalyze(id: string, userId: string, token: string, runId?: string): Promise<BOMItemResponseDto> {
     const bomItem = await this.bomItemsService.findOne(id, userId, token);
 
     if (!bomItem.file3dPath && !bomItem.fileStepPath && !bomItem.fileBoardPath) {
@@ -68,7 +69,9 @@ export class BomItemReanalysisService {
     );
     // The engineer's pull direction, when it applies to this file: the analysis is run along it (the engine chooses otherwise).
     const pullDirection = (await this.pullDirections.get(id, token)).axis;
-    const result = await this.autoFillService.analyzeAndSuggest(fileBuffer, fileName, userId, token, undefined, true, familyHint, pullDirection ?? undefined);
+    // Not forced: the engine keeps each analysis under the model's bytes, the family, the pull axis and its own code, so the same question is
+    // answered from the kept result and anything that could change the answer is worked again (cad-engine shared/kept_results.py).
+    const result = await this.autoFillService.analyzeAndSuggest(fileBuffer, fileName, userId, token, undefined, false, familyHint, pullDirection ?? undefined, runId);
 
     // analyzeAndSuggest throws (503 engine unreachable / 422 file rejected)
     // when the CAD engine did not analyse the file, so nothing below ever

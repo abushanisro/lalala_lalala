@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { analysisActivity, analysisFailure, analysisPhase, applyGate, type AnalysisStatus } from '@/lib/analysis/analysis-status';
+import { analysisActivity, analysisFailure, analysisPhase, analysisProgressText, applyGate, spokenDuration, timeLeft, type AnalysisStatus } from '@/lib/analysis/analysis-status';
 
 const status = (over: Partial<AnalysisStatus> = {}): AnalysisStatus => ({
   cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [], running: false, failure: null, ...over,
@@ -82,5 +82,36 @@ describe('applyGate', () => {
     const c = applyGate(status({ ...needsCasting, casting: 'failed' }));
     expect(c).toMatchObject({ kind: 'blocked', reason: expect.stringMatching(/casting analysis failed/) as string });
     expect(JSON.stringify([g, c])).not.toMatch(/Refresh analysis/);
+  });
+});
+
+// While a run is going the chip says how far it is. The percent and the time left are the engine's estimate and may be absent (the first
+// analysis of a kind has nothing to estimate from): then only what is known is said.
+describe('the progress of a run', () => {
+  const progress = { step: 'Measuring the geometry', percent: 40, elapsedSeconds: 35, remainingSeconds: 52 };
+
+  it('names the step the run is at in place of the general wording', () => {
+    expect(analysisActivity(status({ ...needsCad, running: true, progress }))).toBe('Measuring the geometry…');
+    expect(analysisActivity(status({ ...needsCad, running: true, progress: null }))).toBe('Analysing the model…');
+  });
+
+  it('says a length of time as seconds, then minutes and seconds', () => {
+    expect(spokenDuration(0)).toBe('0 s');
+    expect(spokenDuration(45.4)).toBe('45 s');
+    expect(spokenDuration(60)).toBe('1 min');
+    expect(spokenDuration(80)).toBe('1 min 20 s');
+  });
+
+  it('says the time left as roughly as it is known: to 5 s under a minute, to the half minute above', () => {
+    expect(timeLeft(3)).toBe('almost done');
+    expect(timeLeft(12)).toBe('about 15 s left');
+    expect(timeLeft(58)).toBe('about 1 min left');
+    expect(timeLeft(100)).toBe('about 1 min 30 s left');
+    expect(timeLeft(170)).toBe('about 3 min left');
+  });
+
+  it('gives the percent, the time taken and the time left; without an estimate, only the time taken', () => {
+    expect(analysisProgressText(progress)).toBe('40% · 35 s so far · about 55 s left');
+    expect(analysisProgressText({ ...progress, percent: null, remainingSeconds: null })).toBe('35 s so far');
   });
 });
