@@ -114,6 +114,47 @@ wider than the source's own (or 0.1 mm), and the STEP read back as the same soli
 Not read yet: assemblies of placed parts, sheet and wire bodies. A conversion takes 0.2 to 15 s and up to about 550 MB for a
 5 MB file. Real files are not in the repository: run `PARASOLID_SAMPLES=/path pytest test/test_parasolid.py` on your own.
 
+### `POST /convert/mesh-to-step`
+Convert an STL mesh to the STEP file every other route reads
+
+An STL file is triangles only: no faces, no holes, no fillets, no unit. The engine finds the part's faces again and builds its
+solid (`mesh/`), so an STL part is analysed and costed exactly as a STEP part is:
+
+1. `mesh/triangles.py` joins the triangles' corners into a closed skin, turns triangles that face the wrong way, and closes the
+   slits a CAD system leaves where it cut two faces into triangles apart. A mesh that does not close has no volume and is refused.
+2. `mesh/regions.py` finds the surface each group of triangles was cut from: a plane, cylinder, cone, sphere or torus. A CAD
+   system places the triangles' corners on the true face, so a surface is believed only when every corner of at least three
+   facets lies on it to the file's own rounding (and, where two round faces cross, to the modelling tolerance, all the way round).
+   A hexagon stays six flats; a flat milled on a shaft stays a flat.
+3. `mesh/freeform.py` gathers what lies on none of those (a thread's flank, a styled cover) into free-form faces, each a smooth
+   surface laid through its triangles' corners; what no smooth surface passes through stays flat triangles.
+4. `mesh/solid_builder.py` builds the solid: each face on its surface, bounded by the lines, circles and curves it shares with
+   its neighbours. A face that comes out wrong is rebuilt more plainly, down to the flat triangles it was written as.
+
+The STEP is returned only when the checks in `mesh/convert.py` pass: valid closed solids, each face covering what its triangles
+cover, the solid's volume the mesh's own within what the triangles' flatness accounts for, and the STEP read back as the same solid.
+
+**Request:**
+- Content-Type: `multipart/form-data`
+- File field: `file` (`.stl`, binary or text)
+- Form field `unit` (optional): what one of the file's numbers is: `mm` (default), `cm`, `m`, `in`, `ft`. An STL file does not say.
+
+**Response:**
+- Content-Type: `model/step`
+- Header `X-Conversion-Report` (JSON): the unit read, triangles, faces by kind (`plane`, `cylinder`, `cone`, `sphere`, `torus`,
+  `free`), edges by kind (`line`, `circle`, `curve`, `chord`), bodies and cavities, the solid's volume and the mesh's own, the
+  largest tolerance, gaps and slits closed, faces made plainer, pieces left flat
+- `422` with `{"code", "message"}` where the file is not converted: `not_closed`, `free_form`, `too_many_triangles`, `too_slow`,
+  `not_a_solid`, `no_volume`, `unreadable`, `reread_differs`, `unknown_unit`
+
+A round part's solid has its true volume, not its triangles' (eight flat strips enclose 2.6 % less than the bar they were cut
+from). Not rebuilt, and refused with the reason: a scanned or sculpted skin (it has no faces), a part more than 150 of whose
+triangles are pieces of curved faces that cannot be rebuilt (a modelled thread: every such triangle would be counted as a face
+of the part), a mesh of more than 200,000 triangles, a mesh with holes in its skin. Fewer such pieces are let through and
+counted in the report (`pieces_left_flat`). A conversion takes under a second for a simple part and up to about a minute for
+a part of many small curved faces. Real files are not in the repository: run `MESH_SAMPLES=/path pytest test/test_mesh_to_step.py`
+on your own.
+
 ## Local Development
 
 The engine runs in a Linux container, not natively on the host, and the same
