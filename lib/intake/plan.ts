@@ -2,7 +2,7 @@
 // before the project can be created. Pure: the box renders this and lib/intake/run.ts carries it out.
 import type { DrawingHole, DrawingReading, DrawingShape, DrawingTolerance, ProcessFamily } from "@/lib/api/drawing-readings";
 import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
-import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, extensionOf, isPackedArchive, nativeCadFormat } from "@/lib/cad-uploads/upload-view";
+import { MESH_EXTENSIONS, NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, extensionOf, isPackedArchive, nativeCadFormat } from "@/lib/cad-uploads/upload-view";
 
 export type IntakeFileKind = "drawing" | "cad";
 
@@ -10,11 +10,11 @@ export type IntakeFileKind = "drawing" | "cad";
 export function intakeFileKind(fileName: string): IntakeFileKind | null {
   const extension = fileName.toLowerCase().split(".").pop() ?? "";
   if (["png", "jpg", "jpeg", "webp", "gif", "pdf"].includes(extension)) return "drawing";
-  if (["step", "stp", "zip", ...PARASOLID_EXTENSIONS].includes(extension)) return "cad";
+  if (["step", "stp", "zip", ...PARASOLID_EXTENSIONS, ...MESH_EXTENSIONS].includes(extension)) return "cad";
   return null;
 }
 /** What the box reads. */
-const INTAKE_READS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip", ...PARASOLID_EXTENSIONS.map(extension => `.${extension}`)];
+const INTAKE_READS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip", ...[...PARASOLID_EXTENSIONS, ...MESH_EXTENSIONS].map(extension => `.${extension}`)];
 /**
  * What the file picker lets a person choose: what the box reads, and the CAD files and archives it is known not to read. Those are
  * left choosable on purpose. A file the picker greys out says nothing, and a person looking at a folder of parts takes it for a

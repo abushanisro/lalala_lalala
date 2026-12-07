@@ -181,17 +181,19 @@ export class BOMItemsController {
     if (!file) {
       throw new BadRequestException('file is required');
     }
-    if (!this.stepConverterService.isStepFile(file.originalname ?? '')) {
+    if (!this.modelFiles.isAnalysable(file.originalname ?? '')) {
       const ext = path.extname(file.originalname ?? '').toLowerCase();
       throw new BadRequestException(
         `Unsupported file type: ${ext || '(none)'}. The CAD engine can analyse: ` +
-        `${this.stepConverterService.getSupportedExtensions().map((e) => '.' + e).join(', ')}`,
+        `${this.modelFiles.analysableExtensions().map((e) => '.' + e).join(', ')}`,
       );
     }
     if (!user?.id) {
       throw new BadRequestException('User authentication required');
     }
-    return this.autoFillService.analyzeAndSuggest(file.buffer, file.originalname, user.id, token, location, false, familyHint);
+    // A Parasolid file or an STL mesh is analysed as the STEP made from it (PartModelFileService.asStep).
+    const model = await this.modelFiles.asStep(file);
+    return this.autoFillService.analyzeAndSuggest(model.buffer, model.name, user.id, token, location, false, familyHint);
   }
 
   // ── Measurement only (no process yet): Name, Part Number, volume, surface
@@ -202,11 +204,14 @@ export class BOMItemsController {
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
   async measureForAutoFill(@UploadedFile() file: Express.Multer.File) {
     if (!file) throw new BadRequestException('file is required');
-    if (!this.stepConverterService.isStepFile(file.originalname ?? '')) {
+    if (!this.modelFiles.isAnalysable(file.originalname ?? '')) {
       const ext = path.extname(file.originalname ?? '').toLowerCase();
       throw new BadRequestException(`Unsupported file type: ${ext || '(none)'}.`);
     }
-    return this.autoFillService.measureForAutoFill(file.buffer, file.originalname);
+    const model = await this.modelFiles.asStep(file);
+    const measured = await this.autoFillService.measureForAutoFill(model.buffer, model.name);
+    // A converted file's measurement says what it was made from (an STL mesh has no unit: the form says what its numbers were read as).
+    return model.converted ? { ...measured, converted: model.converted } : measured;
   }
 
   // ── Background variant: for large/complex files where CAD analysis can take
@@ -233,14 +238,15 @@ export class BOMItemsController {
     if (!file) {
       throw new BadRequestException('file is required');
     }
-    if (!this.stepConverterService.isStepFile(file.originalname ?? '')) {
+    if (!this.modelFiles.isAnalysable(file.originalname ?? '')) {
       const ext = path.extname(file.originalname ?? '').toLowerCase();
       throw new BadRequestException(
         `Unsupported file type: ${ext || '(none)'}. The CAD engine can analyse: ` +
-        `${this.stepConverterService.getSupportedExtensions().map((e) => '.' + e).join(', ')}`,
+        `${this.modelFiles.analysableExtensions().map((e) => '.' + e).join(', ')}`,
       );
     }
-    const jobId = this.autoFillService.startAnalysis(file.buffer, file.originalname, user.id, token, location, familyHint);
+    // The conversion of a Parasolid file or an STL mesh is part of the background job: the request returns at once either way.
+    const jobId = this.autoFillService.startAnalysis(file.buffer, file.originalname, user.id, token, location, familyHint, (dropped) => this.modelFiles.asStep(dropped));
     return { jobId };
   }
 

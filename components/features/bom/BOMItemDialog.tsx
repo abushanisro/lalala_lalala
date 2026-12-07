@@ -57,6 +57,7 @@ import { createBOMItem, updateBOMItem, analyzeForAutoFill, measureForAutoFill, t
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
 import type { DrawingAnalysisResult } from '@/lib/api/vave';
 import { beginProtectedJob } from '@/lib/auth/session-idle/protected-jobs';
+import { convertedLine } from '@/lib/cad-uploads/upload-view';
 import { BOARD_SET_ACCEPT, describeRejection, isBoardSetFile } from '@/lib/features/board-files';
 import { familyToProcessGroupLabel, processGroupOptionLabel, processGroupOptionsFrom, processGroupToFamilyHint, processesForMaterialGroups } from '@/lib/features/process-group';
 import { BOMItemType, ITEM_TYPE_LABELS } from '@/lib/types/bom.types';
@@ -973,6 +974,8 @@ export function BOMItemDialog({
       if (isFirstBatch && modelFiles[0]) {
         const first = modelFiles[0];
         void measureForAutoFill(first).then((m) => {
+          // An STL mesh has no unit and no faces of its own: the person is told what was made of it before its figures fill the form.
+          if (m.converted) toast.info(convertedLine(m.converted), { duration: 12000 });
           const filled = new Set<string>();
           setFormData(prev => {
             const patch: Partial<typeof prev> = {};
@@ -1038,10 +1041,12 @@ export function BOMItemDialog({
     onDrop: handleFileDrop,
     onDropRejected: handleFileRejected,
     accept: {
-      // STEP/STP are analysed by the CAD engine (the only 3D formats it reads);
+      // STEP/STP are analysed by the CAD engine. An STL mesh and a Parasolid file are converted to STEP by it first
+      // (backend PartModelFileService.asStep), and then analysed the same way.
       // DXF/DWG are stored as the 2D drawing, not analysed.
       // A circuit board's Gerber set (layers, drill file, Pick Place, or one .zip of them) is kept as the item's board set.
-      'application/octet-stream': ['.step', '.stp', '.dxf', '.dwg', ...BOARD_SET_ACCEPT],
+      'application/octet-stream': ['.step', '.stp', '.stl', '.x_t', '.x_b', '.dxf', '.dwg', ...BOARD_SET_ACCEPT],
+      'model/stl': ['.stl'],
     },
     maxSize: 100 * 1024 * 1024,
     multiple: true,
@@ -1737,7 +1742,7 @@ export function BOMItemDialog({
                   <div className="flex flex-col items-center gap-2 text-muted-foreground py-2">
                     <Package className="h-7 w-7 opacity-50" />
                     <p className="text-sm font-medium">
-                      {isDragActive ? 'Drop files here…' : 'Drop STEP (.step / .stp) or DXF / DWG files, or click to browse'}
+                      {isDragActive ? 'Drop files here…' : 'Drop STEP (.step / .stp), STL or Parasolid models, DXF / DWG drawings, or click to browse'}
                     </p>
                     <p className="text-xs">Multiple files supported · 100 MB max each · STEP is analysed by the CAD engine and fills the form · DXF/DWG are stored as the drawing only (not analysed)</p>
                     <p className="text-xs">

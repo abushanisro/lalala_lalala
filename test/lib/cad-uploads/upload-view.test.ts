@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { AssemblyNode, CadUpload } from '@/lib/api/cad-uploads';
-import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, UPLOAD_CARD_ACCEPT, convertedLine, describeFailure, extensionOf, isInFlight, isPackedArchive, isParasolid, isReadUpload, madeLine, nativeCadFormat, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
+import { MESH_EXTENSIONS, NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, isMesh, UPLOAD_CARD_ACCEPT, convertedLine, describeFailure, extensionOf, isInFlight, isPackedArchive, isParasolid, isReadUpload, madeLine, nativeCadFormat, rejectedFileMessage, summarize, visibleRows } from '@/lib/cad-uploads/upload-view';
 
 const node = (name: string, kind: AssemblyNode['kind'], quantity = 1, children: AssemblyNode[] = []): AssemblyNode => ({
   definition: name, name, kind, quantity, file: 'a.step', children,
@@ -60,6 +60,9 @@ describe('the files that are not read', () => {
     // a Parasolid file is read (the engine converts it): it is on the server's own list of those, and on neither list of what is not read
     expect([...PARASOLID_EXTENSIONS].sort()).toEqual(listed('modules/cad-uploads/check-upload.ts', 'PARASOLID'));
     for (const extension of PARASOLID_EXTENSIONS) expect(NATIVE_CAD_FORMATS[extension]).toBeUndefined();
+    // so is an STL mesh (the engine rebuilds its solid)
+    expect([...MESH_EXTENSIONS].sort()).toEqual(listed('modules/cad-uploads/check-upload.ts', 'STL'));
+    for (const extension of MESH_EXTENSIONS) expect(NATIVE_CAD_FORMATS[extension]).toBeUndefined();
     // the server's list of archives has the zip in it, the one archive that is read
     expect([...PACKED_ARCHIVES, 'zip'].sort()).toEqual(listed('common/archive/expand-archive.ts', 'PACKED_ARCHIVE'));
   });
@@ -68,6 +71,9 @@ describe('the files that are not read', () => {
     expect(nativeCadFormat('Front Top Cover.x_t')).toBeNull();
     expect(isParasolid('Front Top Cover.X_T')).toBe(true);
     expect(isParasolid('Front Top Cover.step')).toBe(false);
+    expect(nativeCadFormat('Bracket.STL')).toBeNull();
+    expect(isMesh('Bracket.STL')).toBe(true);
+    expect(isMesh('Bracket.step')).toBe(false);
     expect(nativeCadFormat('Pack/Housing.SLDPRT')).toBe('SolidWorks');
     expect(nativeCadFormat('door.CATPart')).toBe('CATIA');
     expect(nativeCadFormat('Back cover.STEP')).toBeNull();
@@ -91,7 +97,7 @@ describe('rejectedFileMessage', () => {
     expect(rejectedFileMessage({ name: 'big.zip', size: 51 * 1024 * 1024 }, 50)).toBe('big.zip is larger than 50 MB.');
   });
   it('says what it accepts for anything else', () => {
-    expect(rejectedFileMessage({ name: 'notes.txt', size: 10 }, 50)).toBe('notes.txt: upload a .zip of STEP files, or a .step / .stp file (a Parasolid .x_t / .x_b file is read too).');
+    expect(rejectedFileMessage({ name: 'notes.txt', size: 10 }, 50)).toBe('notes.txt: upload a .zip of STEP files, or a .step / .stp file (a Parasolid .x_t / .x_b file and an .stl mesh are read too).');
   });
 });
 
@@ -197,11 +203,42 @@ describe('a file converted to STEP on the way in', () => {
   });
 });
 
+describe('an STL mesh rebuilt as a solid on the way in', () => {
+  const made = {
+    path: 'brackets/bracket.stl', from: 'stl' as const, writtenBy: '', faces: 43, maxToleranceMm: 0.0182, sourceToleranceMm: null, filletsApproximated: 0,
+    mesh: { triangles: 1760, unit: 'mm', exactFaces: 41, freeFormFaces: 2, piecesLeftFlat: 0, volumeMm3: 15209.03, meshVolumeMm3: 15208.89 },
+  };
+
+  it('is said with what the mesh held, the unit its numbers were read as, and the faces found', () => {
+    expect(convertedLine(made)).toBe('brackets/bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as millimetres): 43 faces, 2 of them free-form.');
+    expect(convertedLine({ ...made, faces: 1, mesh: { ...made.mesh, triangles: 1, freeFormFaces: 0 } })).toBe('brackets/bracket.stl was rebuilt from its STL mesh (1 triangle, read as millimetres): 1 face.');
+    expect(convertedLine({ ...made, mesh: { ...made.mesh, unit: 'in', freeFormFaces: 0 } })).toBe('brackets/bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as inches): 43 faces.');
+    // pieces of a curved face that stayed flat triangles are said, with what to do about them
+    expect(convertedLine({ ...made, mesh: { ...made.mesh, piecesLeftFlat: 121 } })).toBe(
+      'brackets/bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as millimetres): 43 faces, 2 of them free-form. '
+      + '121 small pieces of curved faces could not be rebuilt and stayed flat: check the features found there.',
+    );
+    // a report the server could not read still says the one thing a mesh never does: its unit
+    expect(convertedLine({ ...made, faces: null, mesh: { ...made.mesh, triangles: null } })).toBe('brackets/bracket.stl was rebuilt from its STL mesh (read as millimetres).');
+  });
+
+  it('is told of a finished upload, and a mesh that was not rebuilt is told with the reason', () => {
+    const result = { ...withResult(upload()), skipped: [{ path: 'scan.stl', reason: 'an STL mesh that could not be converted: The mesh is not a closed skin.' }], converted: [made] };
+    expect(summarize(upload({ result })).warnings).toEqual([
+      'scan.stl was skipped (an STL mesh that could not be converted: The mesh is not a closed skin.).',
+      'brackets/bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as millimetres): 43 faces, 2 of them free-form.',
+    ]);
+    expect(describeFailure({ errorCode: 'stl_not_converted', errorDetail: 'scan.stl could not be converted from STL: The mesh is a free-form shape.' }))
+      .toBe('The STL mesh could not be rebuilt as a solid. scan.stl could not be converted from STL: The mesh is a free-form shape.');
+    expect(describeFailure({ errorCode: 'stl_no_reader', errorDetail: null })).toBe('This installation cannot read STL meshes yet.');
+  });
+});
+
 describe('the upload card\'s file chooser', () => {
   it('offers native CAD files and other archives so they are not greyed out, and sends only what the import reads', () => {
     const offered = Object.values(UPLOAD_CARD_ACCEPT).flat();
-    for (const extension of ['.zip', '.step', '.stp', '.x_t', '.x_b', '.sldprt', '.catpart', '.rar', '.7z']) expect(offered).toContain(extension);
-    expect(['a.zip', 'B.STEP', 'c.stp', 'Back cover.x_t', 'BRACKET.X_B'].map(isReadUpload)).toEqual([true, true, true, true, true]);
+    for (const extension of ['.zip', '.step', '.stp', '.x_t', '.x_b', '.stl', '.sldprt', '.catpart', '.rar', '.7z']) expect(offered).toContain(extension);
+    expect(['a.zip', 'B.STEP', 'c.stp', 'Back cover.x_t', 'BRACKET.X_B', 'bracket.STL'].map(isReadUpload)).toEqual([true, true, true, true, true, true]);
     expect(['Housing.sldprt', 'pack.rar', 'notes.pdf'].map(isReadUpload)).toEqual([false, false, false]);
     expect(rejectedFileMessage({ name: 'Housing.sldprt', size: 10 }, 100)).toBe('Housing.sldprt is a native CAD file. Export it as STEP (AP242) and upload that.');
     expect(rejectedFileMessage({ name: 'Back cover.x_t', size: 101 * 1024 * 1024 }, 100)).toBe('Back cover.x_t is larger than 100 MB.');

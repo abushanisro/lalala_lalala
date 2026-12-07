@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tansta
 import type { SandGatingLayout } from '@/lib/casting/gating-layout';
 import type { CalculatorRun } from '@/lib/costing/sand-calculations';
 import { apiClient, ApiError } from '../client';
+import type { ConvertedFile } from '../cad-uploads';
 import { useAuthEnabledWith } from './useAuthEnabled';
 import { toast } from 'sonner';
 import { runProtectedJob } from '@/lib/auth/session-idle/protected-jobs';
@@ -422,6 +423,8 @@ function sleep(ms: number): Promise<void> {
 export interface MeasureResponse {
   suggestions: { name: string; partNumber: string };
   geometry: { volume: number; surfaceArea: number; boundingBox: { length: number; width: number; height: number } };
+  /** Present when the model was not STEP and was converted to it (a Parasolid file, an STL mesh): what it was made from. */
+  converted?: ConvertedFile;
 }
 
 /** Measure a 3D model (volume, surface area, bounding box) with no process: no classification, no features. */

@@ -334,6 +334,9 @@ export class AutoFillService {
     accessToken: string,
     location?: string,
     familyHint?: string,
+    // The dropped file as the STEP that is analysed: given by the caller for a file that is converted first (a Parasolid file, an
+    // STL mesh), so that the conversion is part of the job and not of the request that starts it.
+    asStep?: (file: { originalname: string; buffer: Buffer }) => Promise<{ name: string; buffer: Buffer }>,
   ): string {
     // Sweep stale jobs on each new start — bounds Map growth without a background timer.
     const now = Date.now();
@@ -344,7 +347,8 @@ export class AutoFillService {
     const jobId = crypto.randomUUID();
     this.jobs.set(jobId, { status: 'processing', createdAt: now });
 
-    this.analyzeAndSuggest(fileBuffer, fileName, userId, accessToken, location, false, familyHint)
+    (asStep ? asStep({ originalname: fileName, buffer: fileBuffer }) : Promise.resolve({ name: fileName, buffer: fileBuffer }))
+      .then((model) => this.analyzeAndSuggest(model.buffer, model.name, userId, accessToken, location, false, familyHint))
       .then((result) => this.jobs.set(jobId, { status: 'ready', result, createdAt: now }))
       .catch((e: any) => {
         // Background job: nothing else ever sees this error, so log it with
