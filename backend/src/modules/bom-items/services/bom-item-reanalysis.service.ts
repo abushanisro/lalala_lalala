@@ -3,7 +3,9 @@ import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnav
 import { BOMItemsService } from '../bom-items.service';
 import { AutoFillService } from './auto-fill.service';
 import { FileStorageService } from './file-storage.service';
+import { PartModelFileService } from './part-model-file.service';
 import { PlasticPullDirectionService } from './plastic-pull-direction.service';
+import { convertibleFormatOf } from '../../cad-uploads/check-upload';
 import { PcbBoardAnalysisService, type PcbGeometrySummary } from '../costing/pcb/board-graph/pcb-board-analysis.service';
 import { BOMItemResponseDto } from '../dto/bom-item-response.dto';
 import { UpdateBOMItemDto } from '../dto/bom-items.dto';
@@ -20,6 +22,7 @@ export class BomItemReanalysisService {
     private readonly bomItemsService: BOMItemsService,
     private readonly fileStorageService: FileStorageService,
     private readonly autoFillService: AutoFillService,
+    private readonly modelFiles: PartModelFileService,
     private readonly pullDirections: PlasticPullDirectionService,
     private readonly boards: PcbBoardAnalysisService,
   ) {}
@@ -39,8 +42,20 @@ export class BomItemReanalysisService {
     if (!bomItem.file3dPath && !bomItem.fileStepPath && board) return this.storeBoardOnly(id, board, userId, token);
 
     // Prefer the original STEP (full OCC topology) over the browser-viewable STL
-    const analysisPath = bomItem.fileStepPath ?? bomItem.file3dPath!;
-    const fileBuffer = await this.storedFile(analysisPath, '3D model');
+    let analysisPath = bomItem.fileStepPath ?? bomItem.file3dPath!;
+    let fileBuffer = await this.storedFile(analysisPath, '3D model');
+    // A part that holds only an STL mesh or a Parasolid file (put on it before such files were converted on the way in): the STEP
+    // is made from it now and kept as the part's model, so the part is analysed, shown and costed from the same solid from here on.
+    if (!bomItem.fileStepPath && convertibleFormatOf(uploadedName(analysisPath))) {
+      const projectId = await this.bomItemsService.getProjectIdForBOM(bomItem.bomId, token);
+      const kept = await this.modelFiles.store(
+        { fieldname: 'file3d', originalname: uploadedName(analysisPath), encoding: '7bit', mimetype: 'application/octet-stream', size: fileBuffer.length, buffer: fileBuffer },
+        userId, projectId, id,
+      );
+      await this.bomItemsService.update(id, kept, userId, token);
+      analysisPath = kept.fileStepPath ?? kept.file3dPath;
+      fileBuffer = await this.storedFile(analysisPath, '3D model');
+    }
 
     const fileName = analysisPath.split('/').pop() ?? 'model.stp';
     // Re-analyse as the process the user chose (Create/Edit BOM Item's

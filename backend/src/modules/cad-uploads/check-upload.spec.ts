@@ -1,6 +1,6 @@
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
 
-import { checkUpload, drawingsBeforePartsMessage, isParasolidName, looksLikeParasolid, noStepFilesMessage, skipReason } from './check-upload';
+import { checkUpload, convertibleFormatOf, drawingsBeforePartsMessage, isParasolidName, isStlName, looksLikeParasolid, looksLikeStl, noStepFilesMessage, skipReason } from './check-upload';
 
 const STEP = Buffer.from('ISO-10303-21;\nHEADER;');
 const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(30)]);
@@ -30,6 +30,24 @@ describe('checkUpload', () => {
   it('refuses a file named Parasolid that is not one inside', () => {
     expect(checkUpload('part.x_t', STEP)).toEqual({ ok: false, code: 'not_parasolid', message: 'part.x_t is not a Parasolid file.' });
     expect(checkUpload('part.x_b', Buffer.from('PS and nothing more'))).toMatchObject({ ok: false, code: 'not_parasolid' });
+  });
+
+  it('accepts an STL mesh, binary or text, by its content: the CAD engine rebuilds its solid and converts it to STEP', () => {
+    // binary: an 80 byte header, the triangle count, 50 bytes a triangle; it may begin with "solid" too, so the length decides
+    const binary = Buffer.concat([Buffer.from('solid exported by a CAD system'.padEnd(80, ' ')), Buffer.from([2, 0, 0, 0]), Buffer.alloc(100)]);
+    const text = Buffer.from('solid bracket\n  facet normal 0 0 1\n    outer loop\n      vertex 0 0 0\n      vertex 1 0 0\n      vertex 0 1 0\n    endloop\n  endfacet\nendsolid bracket\n');
+    expect(checkUpload('Bracket.STL', binary)).toEqual({ ok: true, kind: 'stl' });
+    expect(checkUpload('bracket.stl', text)).toEqual({ ok: true, kind: 'stl' });
+    expect(looksLikeStl(STEP)).toBe(false);
+    expect(isStlName('a/b/Bracket.STL')).toBe(true);
+    expect(isStlName('bracket.step')).toBe(false);
+    expect(['gear.x_t', 'gear.X_B', 'gear.stl', 'gear.step', 'gear.sldprt'].map(convertibleFormatOf)).toEqual(['parasolid', 'parasolid', 'stl', null, null]);
+  });
+
+  it('refuses a file named STL that is not one inside', () => {
+    expect(checkUpload('part.stl', STEP)).toEqual({ ok: false, code: 'not_stl', message: 'part.stl is not an STL file.' });
+    // a count that does not match the length, and no text facet
+    expect(checkUpload('part.stl', Buffer.concat([Buffer.alloc(80), Buffer.from([9, 0, 0, 0]), Buffer.alloc(100)]))).toMatchObject({ ok: false, code: 'not_stl' });
   });
 
   it('tells the user to export native CAD as STEP', () => {

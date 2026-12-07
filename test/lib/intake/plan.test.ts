@@ -18,7 +18,7 @@ const bracket: DrawingReading = {
 describe("intakeFileKind", () => {
   it("sends drawings to the reader and CAD files to the import, and takes nothing else", () => {
     expect(["bracket.PNG", "scan.jpeg", "shaft.pdf", "photo.webp"].map(intakeFileKind)).toEqual(["drawing", "drawing", "drawing", "drawing"]);
-    expect(["part.step", "PART.STP", "assembly.zip", "Front Top Cover.x_t", "BRACKET.X_B"].map(intakeFileKind)).toEqual(["cad", "cad", "cad", "cad", "cad"]);
+    expect(["part.step", "PART.STP", "assembly.zip", "Front Top Cover.x_t", "BRACKET.X_B", "bracket.STL"].map(intakeFileKind)).toEqual(["cad", "cad", "cad", "cad", "cad", "cad"]);
     expect(["notes.docx", "model.sldprt", "noextension"].map(intakeFileKind)).toEqual([null, null, null]);
   });
 });
@@ -27,12 +27,12 @@ describe("the files the picker offers and the box does not take", () => {
   const offered = INTAKE_ACCEPT.split(",");
 
   it("offers what the box reads, and the CAD files and archives it does not read, so none is greyed out without a word", () => {
-    for (const read of [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip", ".x_t", ".x_b"]) expect(offered).toContain(read);
+    for (const read of [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip", ".x_t", ".x_b", ".stl"]) expect(offered).toContain(read);
     // a folder of parts exported from a CAD system: every one of them can be chosen, and each is then answered
     for (const unread of [".sldprt", ".sldasm", ".catpart", ".prt", ".ipt", ".3dm", ".rar", ".7z"]) expect(offered).toContain(unread);
     expect(new Set(offered).size).toBe(offered.length);
     // offered is not taken: what is not read stays out of the files that are sent
-    expect(offered.filter(extension => intakeFileKind(`part${extension}`) !== null).sort()).toEqual([".gif", ".jpeg", ".jpg", ".pdf", ".png", ".step", ".stp", ".webp", ".x_b", ".x_t", ".zip"]);
+    expect(offered.filter(extension => intakeFileKind(`part${extension}`) !== null).sort()).toEqual([".gif", ".jpeg", ".jpg", ".pdf", ".png", ".step", ".stl", ".stp", ".webp", ".x_b", ".x_t", ".zip"]);
   });
 
   it("says of several native CAD files of one format what they are and what to add instead, in one line", () => {

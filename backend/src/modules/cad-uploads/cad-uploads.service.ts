@@ -43,10 +43,11 @@ function startOf(kind: UploadKind, bytes: Buffer): UploadStart {
 }
 
 // The API half of ZIP / STEP assembly upload: store the bytes, queue one row, never parse CAD. The runner does the rest.
-/** The extension the original is stored under: what it is, so the stored object is never a Parasolid file named .step. */
+/** The extension the original is stored under: what it is, so the stored object is never a Parasolid file or a mesh named .step. */
 function storedExtension(kind: UploadKind, fileName: string): string {
   if (kind === 'zip') return 'zip';
   if (kind === 'parasolid') return /\.x_b$/i.test(fileName) ? 'x_b' : 'x_t';
+  if (kind === 'stl') return 'stl';
   return 'step';
 }
 

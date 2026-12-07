@@ -5,6 +5,7 @@ import { BomItemReanalysisService } from '../../../../modules/bom-items/services
 import type { BOMItemsService } from '../../../../modules/bom-items/bom-items.service';
 import type { AutoFillService } from '../../../../modules/bom-items/services/auto-fill.service';
 import type { FileStorageService } from '../../../../modules/bom-items/services/file-storage.service';
+import type { PartModelFileService } from '../../../../modules/bom-items/services/part-model-file.service';
 import type { PlasticPullDirectionService } from '../../../../modules/bom-items/services/plastic-pull-direction.service';
 import type { PcbBoardAnalysisService } from '../../../../modules/bom-items/costing/pcb/board-graph/pcb-board-analysis.service';
 
@@ -23,7 +24,7 @@ function serviceReading(download: (path: string) => Promise<Buffer | null>) {
   const items = { findOne: () => Promise.resolve(ITEM), update: () => Promise.resolve({}) } as unknown as BOMItemsService;
   const files = { download: (path: string) => { asked.push(path); return download(path); } } as unknown as FileStorageService;
   const autoFill = { familyHintForProcessGroup: () => undefined, analyzeDrawing: () => Promise.resolve({}) } as unknown as AutoFillService;
-  const service = new BomItemReanalysisService(items, files, autoFill, {} as unknown as PlasticPullDirectionService, {} as unknown as PcbBoardAnalysisService);
+  const service = new BomItemReanalysisService(items, files, autoFill, {} as unknown as PartModelFileService, {} as unknown as PlasticPullDirectionService, {} as unknown as PcbBoardAnalysisService);
   return { service, asked };
 }
 const nothingStored = () => Promise.resolve(null);
@@ -72,7 +73,7 @@ describe('BomItemReanalysisService: the board files', () => {
     } as unknown as AutoFillService;
     const pull = { get: () => Promise.resolve({ axis: null }) } as unknown as PlasticPullDirectionService;
     const boards = { measure: (path: string) => (path === BOARD ? Promise.resolve(MEASURED) : Promise.reject(new Error(`no ${path}`))) } as unknown as PcbBoardAnalysisService;
-    return { service: new BomItemReanalysisService(items, files, autoFill, pull, boards), updates, analyzed };
+    return { service: new BomItemReanalysisService(items, files, autoFill, {} as unknown as PartModelFileService, pull, boards), updates, analyzed };
   }
 
   it('stores the measurement as the analysis of a part with board files and no 3D model, with the outline as its length and width', async () => {
@@ -92,5 +93,47 @@ describe('BomItemReanalysisService: the board files', () => {
   it('asks for a 3D model or the board files when the part has neither', async () => {
     const { service } = boardService({ id: 'item-3', partNumber: 'P-3', scenarioOverrides: {} });
     await expect(service.reanalyze('item-3', 'user-1', 'token')).rejects.toThrow("No 3D file or board files found for this item — upload a STEP/STL file or the board's Gerber set first");
+  });
+});
+
+// A part can hold only an STL mesh (put on it before meshes were converted on the way in). The engine analyses solids, so the STEP is
+// made from the mesh, kept as the part's model, and analysed: the part then shows, and is costed from, the solid its features were found on.
+describe('BomItemReanalysisService: a part that holds only an STL mesh', () => {
+  const MESH = 'u/p/bom-items/item-4/3d/1793473277903_bracket.stl';
+  const STEP = 'u/p/bom-items/item-4/3d/1796100038159_bracket.step';
+
+  it('keeps the STEP made from the mesh as the part\'s model, and analyses that', async () => {
+    const updates: Array<Record<string, unknown>> = [];
+    const asked: string[] = [];
+    const analyzed: string[] = [];
+    const stored: string[] = [];
+    const items = {
+      findOne: () => Promise.resolve({ id: 'item-4', bomId: 'bom-1', partNumber: 'P-4', scenarioOverrides: {}, file3dPath: MESH }),
+      getProjectIdForBOM: () => Promise.resolve('project-1'),
+      update: (_id: string, data: Record<string, unknown>) => { updates.push(data); return Promise.resolve(data); },
+    } as unknown as BOMItemsService;
+    const files = { download: (path: string) => { asked.push(path); return Promise.resolve(Buffer.from(path.endsWith('.step') ? 'ISO-10303-21;' : 'solid mesh')); } } as unknown as FileStorageService;
+    const autoFill = {
+      familyHintForProcessGroup: () => undefined,
+      analyzeAndSuggest: (bytes: Buffer, name: string) => {
+        analyzed.push(`${name}:${bytes.toString()}`);
+        return Promise.resolve({ geometry: { boundingBox: { length: 0, width: 0, height: 0 }, weight: 0, volume: 0, surfaceArea: 0 }, suggestions: {}, featureGraph: { summary: {} } });
+      },
+    } as unknown as AutoFillService;
+    const modelFiles = {
+      store: (file: { originalname: string }, userId: string, projectId: string, itemId: string) => {
+        stored.push(`${file.originalname} by ${userId} in ${projectId} on ${itemId}`);
+        return Promise.resolve({ file3dPath: STEP, fileStepPath: STEP });
+      },
+    } as unknown as PartModelFileService;
+    const pull = { get: () => Promise.resolve({ axis: null }) } as unknown as PlasticPullDirectionService;
+    const service = new BomItemReanalysisService(items, files, autoFill, modelFiles, pull, {} as unknown as PcbBoardAnalysisService);
+
+    await service.reanalyze('item-4', 'user-1', 'token');
+
+    expect(stored).toEqual(['bracket.stl by user-1 in project-1 on item-4']);
+    expect(updates[0]).toEqual({ file3dPath: STEP, fileStepPath: STEP });
+    expect(asked).toEqual([MESH, STEP]);
+    expect(analyzed).toEqual(['1796100038159_bracket.step:ISO-10303-21;']);
   });
 });

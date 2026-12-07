@@ -52,6 +52,8 @@ from shared import telemetry
 from shared.error_reporting import report_failure
 from shared import sldprt_converter
 from parasolid.convert import PARASOLID_EXTENSIONS, ParasolidRefused, ParasolidUnavailable, convert_to_step, looks_like_parasolid
+from mesh.convert import MESH_EXTENSIONS, UNITS as MESH_UNITS, MeshRefused, convert_to_step as convert_mesh_to_step
+from mesh.triangles import looks_like_stl
 from shared.drawing_analyzer import router as drawing_router
 from pcb.extraction.board import ExtractionError, extract_board
 from pcb.extraction.render import render_board
@@ -335,6 +337,8 @@ async def health() -> Dict[str, Any]:
         },
         # Parasolid transmit files are converted to STEP (POST /convert/parasolid-to-step); "unknown" where this build has no parser.
         "parasolid": {"extensions": sorted(PARASOLID_EXTENSIONS), "parser": _package_version("parasolid-kit")},
+        # STL meshes are rebuilt as solids and converted to STEP (POST /convert/mesh-to-step); an STL file has no unit, the caller names it.
+        "mesh": {"extensions": sorted(MESH_EXTENSIONS), "units": sorted(MESH_UNITS)},
         "performance_targets": {
             "analysis_time_large_files": "< 10 seconds",
             "memory_reduction": "50-80%",
@@ -524,6 +528,74 @@ def convert_parasolid_to_step(
     except Exception as e:
         cleanup_files(source_path, step_path)
         logger.error(f"Unexpected error in Parasolid conversion: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error during conversion")
+
+
+def mesh_refusal(refused: MeshRefused) -> HTTPException:
+    """The 422 for an STL mesh that is not converted: the refusal's own code and sentence."""
+    return HTTPException(status_code=422, detail={"code": refused.code, "message": refused.message})
+
+
+@app.post("/convert/mesh-to-step")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def convert_mesh_to_step_route(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    unit: str = Form("mm"),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> FileResponse:
+    """
+    Convert an STL mesh to the STEP file every other route reads.
+
+    An STL file is triangles only. The faces of the part they were cut from (planes, cylinders, cones, spheres, tori) are found
+    again and the solid is built from them (mesh/convert.py), so the part family, the features and the costs that follow are
+    worked out from an STL part exactly as from a STEP part. The STEP is returned only when the built solid passes every check
+    there and reads back as the same solid; otherwise 422 with the reason and its code (an open mesh, a free-form or scanned
+    skin, faces that do not close into a solid). The report of what was built goes in the X-Conversion-Report header (JSON).
+
+    `unit` is what one of the file's numbers is (mm, cm, m, in, ft): an STL file does not say. Millimetres when not given.
+
+    A plain `def` holding an analysis slot, like every heavy OpenCascade route.
+    """
+    file_validator: FileValidator = request.app.state.file_validator
+    file_ext, content = read_checked_upload(file, file_validator, MESH_EXTENSIONS)
+    if unit not in MESH_UNITS:
+        raise HTTPException(status_code=422, detail={"code": "unknown_unit", "message": f"unit must be one of {', '.join(sorted(MESH_UNITS))}"})
+    if not looks_like_stl(content):
+        raise HTTPException(status_code=400, detail="File content does not match the STL format. Please upload a valid .stl file.")
+
+    logger.info(f"Received mesh conversion request: {file.filename} from {get_remote_address(request)}")
+    source_path = None
+    step_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_source:
+            source_path = temp_source.name
+            temp_source.write(content)
+        step_path = str(Path(source_path).with_suffix(".step"))
+        stem = Path(file.filename or "part").stem
+        try:
+            made = convert_mesh_to_step(source_path, step_path, stem, unit)
+        except MeshRefused as refused:
+            # The engine's own refusal: its code and its sentence were written for the caller (mesh/convert.py), no library's text.
+            cleanup_files(source_path, step_path)
+            logger.warning(f"Mesh conversion refused ({refused.code}): {refused.message}")
+            raise mesh_refusal(refused)
+
+        logger.info(f"Mesh conversion successful: {file.filename} → STEP ({made.report.get('faces')} faces from {made.report.get('triangles')} triangles, {made.report.get('seconds')} s)")
+        background_tasks.add_task(cleanup_files, source_path, step_path)
+        return FileResponse(
+            step_path,
+            media_type="model/step",
+            filename=stem + ".step",
+            headers={"X-Conversion-Report": json.dumps(made.report, separators=(",", ":"))},
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        cleanup_files(source_path, step_path)
+        logger.error(f"Unexpected error in mesh conversion: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error during conversion")
 
 

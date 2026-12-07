@@ -28,5 +28,7 @@ describe("a file the BOM item form refuses", () => {
     const other = describeRejection([{ name: "photo.png", tooLarge: false }], 100);
     expect(other.title).toBe("File type not supported");
     expect(other.description).toMatch(/STEP .* DXF or DWG .* Gerber, drill and Pick Place files/);
+    // an STL mesh and a Parasolid file are 3D parts too: the CAD engine converts them to STEP
+    expect(other.description).toContain("STEP (.step, .stp), STL (.stl) or Parasolid (.x_t, .x_b) for 3D parts");
   });
 });
