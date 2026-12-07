@@ -18,22 +18,43 @@ cannot drift. The duplication was in **who decides and who runs it**.
 |---|---|
 | Is the analysis current? (CAD features, drawing, casting; stale by engine version **or by the chosen process**) | backend `deriveAnalysisStatus` (`bom-items/analysis-status.ts`), served by `GET /bom-items/:id/analysis-status` |
 | Make it current | backend `POST /bom-items/:id/analysis-runs` (`AnalysisRunService.ensureCurrent`): runs exactly what the status says is missing (CAD, then the drawing if there is a PDF, then the casting analysis once the family is known), nothing else |
-| When to run it | **Refresh analysis** (top bar, `RefreshAnalysisButton`), the only place that starts one. Apply Scenario and Apply Route never do: on a part that is not analysed they point at Refresh analysis (`applyGate`, the button is highlighted) and the backend refuses them (409 `analysis_not_ready`) |
+| When to run it | The page, by itself: `useAutoAnalysis` (mounted once, in the top bar's `AnalysisStatusChip`) starts a run whenever the status says the analysis is missing or out of date. Apply Scenario and Apply Route never do: while a run is going they wait (`applyGate`), and the backend refuses them on a part that is not analysed (409 `analysis_not_ready`) |
+| Is a run going, did the last one fail? | backend `AnalysisRunService.liveStatus`: the same status plus `running` and `failure` |
 
 `ensureCurrent` is **idempotent** (it does no work when everything is current), **single flight per item** (a double click or two tabs share one run), and
 fails the run only when the CAD analysis fails (nothing after it means anything without the features); a drawing that cannot be read or a casting worker
-that refuses leaves the geometry analysis standing and the returned status says what is still missing. The button words the returned status
-(`analysisRunMessage`). Both applies check the status with one rule (`RouteApplicationService.requireAnalysis`), so a client that skips the
-button is stopped there.
+that refuses leaves the geometry analysis standing and the returned status says what is still missing. Both applies check the status with one rule
+(`RouteApplicationService.requireAnalysis`), so a client that does not wait is stopped there.
 
 `/reanalyze` and `/drawing-analyses` remain: a changed pull direction re-analyses the part, and both are used by the run.
 
-## Decision 2026-11-13: an explicit Refresh analysis, Apply never analyses
+## Decision 2026-11-13 (replaced on 2026-12-08): an explicit Refresh analysis, Apply never analyses
 
 Running the analysis inside Apply hid a long job (the CAD engine, then the casting worker) behind a button that says it applies a scenario, and Apply
-then failed for analysis reasons. Now the user starts the analysis with **Refresh analysis** in the top bar, sees it run and finish, and Apply only
-applies. What #204 removed stays removed: the client-orchestrated sequence, the page-only rules and the stale badges. The button calls the same one
-backend run, and the status stays the backend's. `test/app/analysis-entry-point.test.ts` keeps the run to that one button.
+then failed for analysis reasons. The analysis became its own step, started from a **Refresh analysis** button in the top bar. The second half of this
+decision stands: Apply never runs an analysis. What #204 removed stays removed: the client-orchestrated sequence, the page-only rules and the stale badges.
+
+## Decision 2026-12-08: the analysis starts by itself
+
+The button was a step the app can take itself: the backend already knows when the analysis is missing or out of date, and already has one call that
+runs only what is missing. The press also held one HTTP request open for the whole CAD run, so a large model outlived the request (150 s in the browser)
+and the page reported a failure while the server was still working.
+
+- **Start**: `POST /bom-items/:id/analysis-runs?wait=false` (`AnalysisRunService.start`) begins the same `ensureCurrent` run and answers at once with the
+  status. Without the parameter the call waits, as the chat's Build and the chat's process change need.
+- **When**: the page opens on a part whose analysis is missing or out of date, the Process changes, or a file is saved (both invalidate the status
+  query). No queue and no table: nothing is analysed for a page nobody opened.
+- **Status**: `GET /bom-items/:id/analysis-status` adds `running` and `failure`. They live in the API process's memory beside the single-flight map.
+  A failure is kept with a fingerprint of the part's files, chosen process and engine version, so it stops counting the moment any of them changes;
+  that is what keeps a failed part from being started again in a loop. After a restart a lost run reads as out of date and the next page open starts it.
+- **Page**: one hook starts a run (`useAutoAnalysis`, once per need) and one chip shows it (`AnalysisStatusChip`: Analysed, Analysing the model…,
+  Could not analyse + Retry). The status is polled every 1.5 s only while a run is going. When a run finishes, the part and everything computed from it
+  are read again. `test/app/analysis-entry-point.test.ts` keeps the run to that one hook and that one chip.
+- **Top bar**: Refresh analysis, Recalculate Cost, Re-run DFM, Download Cost Report and the heatmap were removed with it. Recalculate Cost only read two
+  queries again, and costs are already recomputed on every change and after every finished analysis; Re-run DFM forced an analysis that now starts
+  whenever it is needed. The heatmap went end to end (the page, `lib/heatmap`, the
+  viewers' colour overlay, the vendor hotspot hint, `imHeatmapFeatures`, the CAD engine's `heatmap_features`). The Excel cost report stays on the
+  process-planning page.
 
 ## Apply Scenario as one backend operation (`POST /bom-items/:id/scenario-applications`)
 
