@@ -112,6 +112,16 @@ class TestOperations:
         assert r["operations"][1]["tool_change_s"] == approx(5.0)
         assert r["total_s"] == approx(sum(o["total_s"] for o in r["operations"]), abs_=1e-2)
         assert {t["tool"] for t in r["tools"]} == {"1", "2"}
+        assert [o["holes"] for o in r["operations"]] == [0, 1]
+
+    def test_each_operation_counts_the_holes_its_drilling_cycles_make(self):
+        prog = "\n".join([
+            "(SPOT)", "T1 M6", "G21 G90 G94 S3000 M3", "G0 X0 Y0 Z5", "G98 G81 X10 Y0 Z-1 R2 F100", "X20", "X30", "G80",
+            "(DRILL D4)", "T2 M6", "G0 X10 Y0 Z5", "G98 G83 X10 Y0 Z-12 R2 Q4 F100", "X20", "G80", "M30",
+        ])
+        r = nc_program_time(prog, MILL)
+        assert [o["holes"] for o in r["operations"]] == [3, 2]
+        assert r["counts"]["holes"] == 5
 
     def test_what_is_not_read_makes_the_time_incomplete_and_says_why(self):
         r = nc_program_time("G21\nG1 X10 F100\nM98 P1234\n#100=5\n", MILL)

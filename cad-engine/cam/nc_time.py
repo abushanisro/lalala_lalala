@@ -92,7 +92,8 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
     operations = []
     for op in prog.operations:
         b = finish(per_op.get(op.index, _bucket()))
-        operations.append({"index": op.index, "tool": op.tool, "label": op.label, "first_line": op.first_line, "last_line": op.last_line, **b})
+        operations.append({"index": op.index, "tool": op.tool, "label": op.label, "first_line": op.first_line, "last_line": op.last_line,
+                           "holes": op.holes, **b})
     tools: Dict[str, Dict[str, float]] = {}
     for op in operations:
         key = op["tool"] or "none"

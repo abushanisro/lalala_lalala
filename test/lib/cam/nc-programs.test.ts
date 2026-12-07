@@ -6,7 +6,8 @@ describe('an NC program on the part page', () => {
   it('times read as people read them', () => {
     expect(formatSeconds(8.44)).toBe('8.4 s');
     expect(formatSeconds(63)).toBe('1 min 03 s');
-    expect(formatSeconds(3725)).toBe('62 min 05 s');
+    expect(formatSeconds(3725)).toBe('1 h 02 min');
+    expect(formatSeconds(3599)).toBe('59 min 59 s');
     expect(formatSeconds(11520)).toBe('3 h 12 min');
     expect(formatSeconds(Number.NaN)).toBe('—');
   });
@@ -106,5 +107,33 @@ describe('the tool an operation is drawn with', () => {
     expect(toolShape('FACE', true).cutter).toBe('turn');
     expect(toolShape('FINISH BORE', true).cutter).toBe('bore');
     expect(toolShape('DRILL D32', true)).toEqual({ cutter: 'drill', diameterMm: 32 });
+  });
+});
+
+describe('a setup sheet and a point readout', () => {
+  it('lists each tool with what it cuts and its cutter data', async () => {
+    const { toolSheet } = await import('@/lib/cam/nc-programs');
+    const op = (index: number, tool: string, cuttingS: number, totalS: number) => ({ index, tool, label: 'x', firstLine: 1, lastLine: 2, totalS, cuttingS, rapidS: 0, toolChangeS: 0, dwellS: 0, cuttingMm: 100 });
+    const rows = toolSheet({
+      operations: [op(0, '2', 10, 12), op(1, '1', 30, 35), op(2, '2', 5, 6)],
+      generated: { tools: [{ number: 1, kind: 'face', diameterMm: 50, teeth: 5, label: '50 face mill', rpm: 6000, feedMmMin: 3000 }] } as never,
+    });
+    expect(rows.map((r) => r.tool)).toEqual(['1', '2']);
+    expect(rows[0]).toMatchObject({ diameterMm: 50, rpm: 6000, operations: 1, totalS: 35 });
+    expect(rows[1]).toMatchObject({ diameterMm: null, operations: 2, cuttingMm: 200, totalS: 18 });
+  });
+
+  it('reads the position, operation and speed at a time', async () => {
+    const { pointReadout } = await import('@/lib/cam/nc-programs');
+    const tp = {
+      operations: [{ index: 3, tool: '1', label: 'Rough' }],
+      runs: [{ kind: 'cut' as const, op: 3, tStart: 0, tEnd: 2, points: [0, 0, 0, 10, 0, 0, 20, 0, 0], times: [1, 2] }],
+    };
+    const r = pointReadout(tp, 0.5);
+    expect(r?.position).toEqual([5, 0, 0]);
+    expect(r?.kind).toBe('cut');
+    expect(r?.operation?.label).toBe('Rough');
+    expect(r?.speedMmMin).toBe(600);
+    expect(pointReadout({ operations: [], runs: [] }, 1)).toBeNull();
   });
 });

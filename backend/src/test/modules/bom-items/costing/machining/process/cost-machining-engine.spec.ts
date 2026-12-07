@@ -668,7 +668,7 @@ describe('a turned groove is plunged on the lathe (Plunging, tblGrooving)', () =
     })]);
     // the grooving insert by its minutes in cut: the reference table's 15 minutes an edge at 6 USD
     expect(line.tools?.map((t) => [t.toolType, t.toolLifeMin, t.toolLifeCostUsd])).toEqual([['Grooving Insert', 15, 6]]);
-    expect(line.otherCostDetail).toMatch(/^tool wear 0\.\d{4} USD per part \(1 tool\)/);
+    expect(line.otherCostDetail).toMatch(/^tool wear \$0\.\d{4} per part \(1 tool\)/);
     if (names.includes('Finish Turning')) expect(names.indexOf('Plunging')).toBeGreaterThan(names.indexOf('Finish Turning'));
     expect(result.warnings.some((w) => w.includes('Plunging not priced'))).toBe(false);
   });

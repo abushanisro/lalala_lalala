@@ -9,9 +9,8 @@ import { ChevronDown, ChevronRight, Eye, EyeOff, Loader2, Pause, Play, Trash2, U
 import { ApiError } from "@/lib/api/client";
 import { useAddNcProgram, useGenerateNcPrograms, useNcPrograms, useNcToolpath, useRemoveNcProgram } from "@/lib/api/hooks/useNcPrograms";
 import {
-  assumedValues, calculatorSecondsOn, formatSeconds, generatedTotal, machineOverCam, operationColour, type NcProgram, type ToolpathOverlay,
+  assumedValues, calculatorSecondsOn, formatSeconds, generatedTotal, machineOverCam, operationColour, operationName, operationStart, pointReadout, toolSheet, type NcProgram, type ToolpathOverlay,
 } from "@/lib/cam/nc-programs";
-import { cn } from "@/lib/utils";
 
 export type { ToolpathOverlay } from "@/lib/cam/nc-programs";
 
@@ -51,6 +50,8 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(60);
   const [shift, setShift] = useState<[number, number, number]>([0, 0, 0]);
+  // The operation picked in a table: lit on the model, the tool put where it starts.
+  const [focus, setFocus] = useState<number | null>(null);
   const total = toolpath.data?.totalS ?? 0;
 
   // Playback: machine time runs at `speed` times real time, and stops at the end. The time is kept in a ref too, so a frame reads the
@@ -80,8 +81,15 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
 
   // The viewer draws what is shown here, and nothing once it is hidden or this section goes.
   useEffect(() => {
-    onToolpath?.(toolpath.data && shown ? { toolpath: toolpath.data, clock, shift } : null);
-  }, [onToolpath, toolpath.data, shown, shift, clock]);
+    onToolpath?.(toolpath.data && shown ? { toolpath: toolpath.data, clock, shift, focus } : null);
+  }, [onToolpath, toolpath.data, shown, shift, clock, focus]);
+
+  // A picked operation: once its program's path is read, the tool goes to where the operation starts.
+  useEffect(() => {
+    if (focus == null || !toolpath.data) return;
+    const start = operationStart(toolpath.data, focus);
+    if (start != null) setT(start);
+  }, [focus, toolpath.data]);
   useEffect(() => () => onToolpath?.(null), [onToolpath]);
 
   const upload = (file: File | undefined) => {
@@ -98,7 +106,7 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
         // The first setup is shown on the model straight away: the simulation is what a person generates to see.
         if (list[0]) show(list[0].id);
         const total = list.reduce((sum, p) => sum + p.result.totalS, 0);
-        toast.success(`${list.length.toString()} setups generated from the 3D model: ${formatSeconds(total)} on ${list[0]?.machine.name ?? "the machine"}`);
+        toast.success(`${list.length.toString()} setup${list.length === 1 ? "" : "s"} generated from the 3D model: ${formatSeconds(total)} on ${list[0]?.machine.name ?? "the machine"}`);
       },
       onError: (e) => { toast.error(message(e, "Toolpaths could not be generated from the 3D model.")); },
     });
@@ -110,6 +118,14 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
     setShown(id);
     setT(0);
     setPlaying(false);
+    setFocus(null);
+  };
+
+  // A row of a program's operations table: that program is shown on the model with the operation lit; picked again, it is let go.
+  const pick = (id: string, op: number) => {
+    setPlaying(false);
+    if (shown !== id) { setShown(id); setFocus(op); return; }
+    setFocus(focus === op ? null : op);
   };
 
   // Opened on a part with nothing generated: generate from its own model, once. Opened with generated setups: play the first on the
@@ -152,7 +168,7 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
       {fromModel && (
         <p className="leading-snug">
           <span className="font-medium">Generated from the 3D model: </span>
-          {fromModel.setups.toString()} setups, <span className="font-semibold tabular-nums">{formatSeconds(fromModel.totalS)}</span> on the machine
+          {fromModel.setups.toString()} setup{fromModel.setups === 1 ? "" : "s"}, <span className="font-semibold tabular-nums">{formatSeconds(fromModel.totalS)}</span> on the machine
           {fromModel.unreachedPct >= 2 ? (
             <span className="text-amber-600 dark:text-amber-400">; about {fromModel.unreachedPct.toString()}% of the material to remove is not reached by these 3-axis setups</span>
           ) : null}.
@@ -194,6 +210,7 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
                   </label>
                 ))}
               </div>
+              <PointReadoutRow toolpath={toolpath.data} t={t} tools={shownProgram?.result.generated?.tools ?? []} />
               <p className="leading-snug text-muted-foreground">
                 {toolpath.data.frame === "model"
                   ? "Generated from the model: drawn where it cuts the part, its setup already applied."
@@ -208,6 +225,7 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
       {(programs.data ?? []).map((p) => (
         <ProgramCard
           key={p.id} program={p} quoteLines={quoteLines} shown={shown === p.id}
+          focus={shown === p.id ? focus : null} onPick={(op) => { pick(p.id, op); }}
           onShow={() => { show(shown === p.id ? null : p.id); }}
           onRemove={() => {
             if (shown === p.id) show(null);
@@ -221,8 +239,9 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
   );
 }
 
-function ProgramCard({ program: p, quoteLines, shown, onShow, onRemove, removing }: {
-  program: NcProgram; quoteLines: Props["quoteLines"]; shown: boolean; onShow: () => void; onRemove: () => void; removing: boolean;
+function ProgramCard({ program: p, quoteLines, shown, focus, onPick, onShow, onRemove, removing }: {
+  program: NcProgram; quoteLines: Props["quoteLines"]; shown: boolean; focus: number | null; onPick: (op: number) => void;
+  onShow: () => void; onRemove: () => void; removing: boolean;
 }) {
   const r = p.result;
   const over = machineOverCam(r);
@@ -252,7 +271,7 @@ function ProgramCard({ program: p, quoteLines, shown, onShow, onRemove, removing
         <dt className="text-muted-foreground">Machine time (CAM)</dt><dd className="text-right font-semibold">{formatSeconds(r.totalS)}</dd>
         <dt className="text-muted-foreground">Length / feed (CAM screen)</dt>
         <dd className="text-right">{formatSeconds(r.nominalS)}{over != null ? ` (${over >= 0 ? "+" : ""}${over.toString()}% on the machine)` : ""}</dd>
-        <dt className="text-muted-foreground">Calculators, same machine</dt><dd className="text-right">{calc != null ? formatSeconds(calc) : "no line of the quote on this machine"}</dd>
+        <dt className="text-muted-foreground">{r.generated ? "Calculators, same machine (whole part, all setups)" : "Calculators, same machine"}</dt><dd className="text-right">{calc != null ? formatSeconds(calc) : "no line of the quote on this machine"}</dd>
         <dt className="text-muted-foreground">Cutting · rapid · tool change</dt>
         <dd className="text-right">{formatSeconds(r.cuttingS)} · {formatSeconds(r.rapidS)} · {formatSeconds(r.toolChangeS)}</dd>
       </dl>
@@ -283,19 +302,124 @@ function ProgramCard({ program: p, quoteLines, shown, onShow, onRemove, removing
           {r.operations.length.toString()} operations
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <ul className="mt-1 space-y-0.5">
-            {r.operations.map((o) => (
-              <li key={o.index} className="flex items-baseline justify-between gap-3">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className={cn("inline-block h-2 w-2 shrink-0 rounded-full")} style={{ backgroundColor: operationColour(o.index) }} />
-                  <span className="truncate">{o.tool ? `T${o.tool} ` : ""}{o.label || `Operation ${(o.index + 1).toString()}`}</span>
-                </span>
-                <span className="shrink-0 tabular-nums">{formatSeconds(o.totalS)}</span>
-              </li>
-            ))}
-          </ul>
+          <OperationTable result={r} focus={focus} onPick={onPick} />
+          <ToolSheet result={r} />
         </CollapsibleContent>
       </Collapsible>
     </div>
+  );
+}
+
+const mm = (v: number) => (v >= 1000 ? `${(Math.round(v / 10) / 100).toString()} m` : `${Math.round(v).toString()} mm`);
+
+/**
+ * The operations of a setup as a toolpath manager lists them: in program order, each with its tool, cutting length, the holes a drilling
+ * operation makes, and where its time goes. A row picked lights that operation on the 3D model (picked again, it is let go).
+ */
+function OperationTable({ result: r, focus, onPick }: { result: NcProgram["result"]; focus: number | null; onPick: (op: number) => void }) {
+  const longest = Math.max(...r.operations.map((o) => o.totalS), 1);
+  return (
+    <div className="mt-1.5 overflow-x-auto">
+      <table className="w-full min-w-[34rem] border-collapse text-[11px] tabular-nums">
+        <caption className="pb-1 text-left font-medium">Operations <span className="font-normal text-muted-foreground">· pick one to see it on the model</span></caption>
+        <thead>
+          <tr className="border-b border-border text-left text-muted-foreground">
+            <th className="py-0.5 pr-2 font-normal">#</th><th className="pr-2 font-normal">Operation</th><th className="pr-2 font-normal">Tool</th>
+            <th className="pr-2 text-right font-normal">Cut length</th><th className="pr-2 text-right font-normal">Cutting</th>
+            <th className="pr-2 text-right font-normal">Rapid</th><th className="pr-2 text-right font-normal">Tool change</th>
+            <th className="pr-2 text-right font-normal">Total</th><th className="w-20 font-normal">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {r.operations.map((o, n) => (
+            <tr
+              key={o.index} aria-selected={focus === o.index} tabIndex={0} title="Show this operation on the 3D model"
+              className={`cursor-pointer border-b border-border/50 hover:bg-muted/50 ${focus === o.index ? "bg-primary/10 font-medium" : ""}`}
+              onClick={() => { onPick(o.index); }}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(o.index); } }}
+            >
+              <td className="py-0.5 pr-2 text-muted-foreground">{n + 1}</td>
+              <td className="max-w-[16rem] pr-2">
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: operationColour(o.index) }} />
+                  <span className="truncate" title={operationName(o)}>{operationName(o)}</span>
+                </span>
+              </td>
+              <td className="pr-2">{o.tool ? `T${o.tool}` : "—"}</td>
+              <td className="pr-2 text-right">{mm(o.cuttingMm)}</td>
+              <td className="pr-2 text-right">{formatSeconds(o.cuttingS)}</td>
+              <td className="pr-2 text-right">{formatSeconds(o.rapidS)}</td>
+              <td className="pr-2 text-right">{formatSeconds(o.toolChangeS)}</td>
+              <td className="pr-2 text-right font-medium">{formatSeconds(o.totalS)}</td>
+              <td>
+                <span className="block h-1.5 rounded bg-muted"><span className="block h-1.5 rounded" style={{ width: `${Math.max(2, (o.totalS / longest) * 100).toString()}%`, backgroundColor: operationColour(o.index) }} /></span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="font-medium">
+            <td colSpan={3} className="pt-1">Setup total</td>
+            <td className="pt-1 pr-2 text-right">{mm(r.cuttingMm)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.cuttingS)}</td>
+            <td className="pt-1 pr-2 text-right">{formatSeconds(r.rapidS)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.toolChangeS)}</td>
+            <td className="pt-1 pr-2 text-right">{formatSeconds(r.totalS)}</td><td />
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+/** The setup sheet's tool list: each tool with its cutter, speed and feed (a generated program has them), and the time it cuts. */
+function ToolSheet({ result: r }: { result: NcProgram["result"] }) {
+  const rows = toolSheet(r);
+  if (rows.length === 0) return null;
+  return (
+    <div className="mt-2.5 overflow-x-auto">
+      <table className="w-full min-w-[34rem] border-collapse text-[11px] tabular-nums">
+        <caption className="pb-1 text-left font-medium">Tools (setup sheet)</caption>
+        <thead>
+          <tr className="border-b border-border text-left text-muted-foreground">
+            <th className="py-0.5 pr-2 font-normal">Tool</th><th className="pr-2 font-normal">Cutter</th><th className="pr-2 text-right font-normal">Ø mm</th>
+            <th className="pr-2 text-right font-normal">Teeth</th><th className="pr-2 text-right font-normal">Spindle rpm</th>
+            <th className="pr-2 text-right font-normal">Feed mm/min</th><th className="pr-2 text-right font-normal">Ops</th>
+            <th className="pr-2 text-right font-normal">Cutting</th><th className="text-right font-normal">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((t) => (
+            <tr key={t.tool} className="border-b border-border/50">
+              <td className="py-0.5 pr-2 font-medium">{t.tool === "—" ? "—" : `T${t.tool}`}</td>
+              <td className="max-w-[12rem] truncate pr-2" title={t.label ?? ""}>{t.label ?? "—"}</td>
+              <td className="pr-2 text-right">{t.diameterMm ?? "—"}</td>
+              <td className="pr-2 text-right">{t.teeth ?? "—"}</td>
+              <td className="pr-2 text-right">{t.rpm != null ? Math.round(t.rpm).toLocaleString() : "—"}</td>
+              <td className="pr-2 text-right">{t.feedMmMin != null ? Math.round(t.feedMmMin).toLocaleString() : "—"}</td>
+              <td className="pr-2 text-right">{t.operations}</td>
+              <td className="pr-2 text-right">{formatSeconds(t.cuttingS)}</td>
+              <td className="text-right font-medium">{formatSeconds(t.totalS)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** What the tool is doing at the machine time shown: position, move, operation, tool and its speed, as a backplot's point inspector gives. */
+function PointReadoutRow({ toolpath, t, tools }: { toolpath: NonNullable<ReturnType<typeof useNcToolpath>["data"]>; t: number; tools: readonly { number: number; rpm: number; label: string }[] }) {
+  const r = pointReadout(toolpath, t);
+  if (!r) return null;
+  const tool = r.operation?.tool != null ? tools.find((x) => String(x.number) === r.operation?.tool) : undefined;
+  const [x, y, z] = r.position;
+  return (
+    <dl aria-label="Point on the toolpath" className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 rounded border border-border/60 bg-background/60 px-2 py-1.5 tabular-nums">
+      <dt className="text-muted-foreground">Point</dt>
+      <dd>X {x.toFixed(2)} · Y {y.toFixed(2)} · Z {z.toFixed(2)} mm</dd>
+      <dt className="text-muted-foreground">Move</dt>
+      <dd>{r.kind === "cut" ? "Cutting" : "Rapid"} · {r.speedMmMin.toLocaleString()} mm/min{tool && r.kind === "cut" ? ` · ${Math.round(tool.rpm).toLocaleString()} rpm` : ""}</dd>
+      <dt className="text-muted-foreground">Operation</dt>
+      <dd className="truncate">{r.operation ? `${r.operation.tool ? `T${r.operation.tool} ` : ""}${r.operation.label}` : "—"}{tool ? ` · ${tool.label}` : ""}</dd>
+    </dl>
   );
 }

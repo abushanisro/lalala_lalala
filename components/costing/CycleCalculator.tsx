@@ -6,11 +6,12 @@ import { useSourceRefEye } from '@/components/costing/SourceRefEye';
 import { ChevronDown, ChevronRight, Pencil } from '@/components/ui/icons';
 import type { CalculationTraceStep } from '@/lib/api/hooks/useBOMItems';
 import { useClearCalculatorFieldOverride, useSetCalculatorFieldOverride } from '@/lib/api/hooks/useCalculatorFieldOverrides';
-import { cycleFields, formatFieldValue, runsSetTogether, summedOperations, type OperationCalculation } from '@/lib/costing/cycle-fields';
+import { cycleFields, formatFieldValue, formatFieldWithUnit, isTimeUnit, runsSetTogether, summedOperations, type OperationCalculation } from '@/lib/costing/cycle-fields';
 
 const box = 'w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm tabular-nums focus:outline-hidden focus:ring-1 focus:ring-primary/40';
-const label = (s: CalculationTraceStep) => `${s.fieldName}${s.unit ? ` (${s.unit})` : ''}`;
-const valued = (s: CalculationTraceStep) => `${s.fieldName} ${formatFieldValue(s.value)}${s.unit ? ` ${s.unit}` : ''}`;
+// A time field's unit is not in its name: its value says it (42 s, 12 min 05 s, 3 h 12 min).
+const label = (s: CalculationTraceStep) => `${s.fieldName}${s.unit && !isTimeUnit(s.unit) ? ` (${s.unit})` : ''}`;
+const valued = (s: CalculationTraceStep) => `${s.fieldName} ${formatFieldWithUnit(s.value, s.unit)}`;
 
 /** The calculation on show, for every field of it: the whole trace, the part, and what is opened (kept here so a recalculation does not close it). */
 interface View {
@@ -48,6 +49,8 @@ function Disclosure({ part, className, children }: { part: string; className: st
 function Field({ step, children }: { step: CalculationTraceStep; children?: ReactNode }) {
   const { trace, bomItemId, calculator } = useView();
   const shown = formatFieldValue(step.value);
+  // What is read: a time as s / min / h; the editor still takes the field's own unit.
+  const read = isTimeUnit(step.unit) ? formatFieldWithUnit(step.value, step.unit) : shown;
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(shown);
   const [reason, setReason] = useState('');
@@ -73,7 +76,7 @@ function Field({ step, children }: { step: CalculationTraceStep; children?: Reac
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm font-medium">{label(step)}</span>
         <span className="flex shrink-0 items-center gap-1.5">
-          <span className={`text-sm font-semibold tabular-nums ${step.override ? 'text-amber-600 dark:text-amber-500' : ''}`}>{shown}</span>
+          <span className={`text-sm font-semibold tabular-nums ${step.override ? 'text-amber-600 dark:text-amber-500' : ''}`}>{read}</span>
           {step.kind === 'input' && eye.button}
           {own && !editing && (
             <button type="button" className="text-muted-foreground hover:text-foreground" aria-label={`Edit ${step.fieldName} for this part`} title="Set this part's own value" onClick={() => { setEditing(true); }}>
@@ -86,7 +89,7 @@ function Field({ step, children }: { step: CalculationTraceStep; children?: Reac
       {step.kind === 'input' && eye.panel}
       {step.override && (
         <p className="text-xs text-amber-600 dark:text-amber-500">
-          The calculator gives {formatFieldValue(step.override.original)}{step.unit ? ` ${step.unit}` : ''}.{' '}
+          The calculator gives {formatFieldWithUnit(step.override.original, step.unit)}.{' '}
           {own && (
             <button type="button" className="underline disabled:opacity-50" disabled={busy} onClick={() => { clear.mutate(own); }}>
               Back to the calculator&apos;s value
@@ -102,7 +105,7 @@ function Field({ step, children }: { step: CalculationTraceStep; children?: Reac
             set.mutate({ ...own, value: num, reason: reason.trim() }, { onSuccess: close });
           }}
         >
-          <input className={box} inputMode="decimal" aria-label={`${label(step)} for this part`} value={value} autoFocus onChange={(e) => { setValue(e.target.value); }} />
+          <input className={box} inputMode="decimal" aria-label={`${step.fieldName}${step.unit ? ` (${step.unit})` : ''} for this part`} value={value} autoFocus onChange={(e) => { setValue(e.target.value); }} />
           <input className={box} aria-label={`Why ${step.fieldName} differs for this part`} placeholder="Why this part differs (required)" value={reason} onChange={(e) => { setReason(e.target.value); }} />
           {together > 1 && (
             <p className="text-xs text-muted-foreground">Used by every {own.calculator} calculation of this part: {together} on this line.</p>
@@ -139,7 +142,7 @@ function Operation({ of: o }: { of: OperationCalculation }) {
           <span className="font-medium">{o.name}{o.count != null && o.count > 1 ? ` × ${o.count}` : ''}</span>
           {measured && <span className="block text-xs text-muted-foreground">{measured}</span>}
         </span>
-        <span className="shrink-0 font-semibold tabular-nums">{formatFieldValue(o.seconds)} s</span>
+        <span className="shrink-0 font-semibold tabular-nums">{formatFieldWithUnit(o.seconds, 's')}</span>
       </Disclosure>
       {isOpen(part) && (
         <div className="mt-1.5 space-y-2 rounded-md bg-muted/30 p-2">
@@ -149,7 +152,7 @@ function Operation({ of: o }: { of: OperationCalculation }) {
           {results.length > 0 && <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Calculated from them</div>}
           {results.map((s) => <Field key={fieldKey(s)} step={s} />)}
           {o.factor != null && (
-            <p className="text-xs text-muted-foreground">Its calculated time × {formatFieldValue(o.factor)}, for the surface finish the drawing asks for: {formatFieldValue(o.seconds)} s.</p>
+            <p className="text-xs text-muted-foreground">Its calculated time × {formatFieldValue(o.factor)}, for the surface finish the drawing asks for: {formatFieldWithUnit(o.seconds, 's')}.</p>
           )}
         </div>
       )}
@@ -172,7 +175,7 @@ function Operations({ step }: { step: CalculationTraceStep }) {
           {operations.map((o) => <Operation key={o.operation} of={o} />)}
           <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
             <span>{step.fieldName} = {operations.length === 1 ? 'this operation' : `the sum of these ${operations.length} operations`}</span>
-            <span className="shrink-0 font-semibold tabular-nums text-foreground">{formatFieldValue(step.value)}{step.unit ? ` ${step.unit}` : ''}</span>
+            <span className="shrink-0 font-semibold tabular-nums text-foreground">{formatFieldWithUnit(step.value, step.unit)}</span>
           </div>
         </div>
       )}
@@ -227,7 +230,7 @@ export function CycleCalculator({ trace, bomItemId, calculator, result, first }:
             <div className="text-sm font-semibold">{label(fields.cycle)}</div>
             <p className="mt-0.5 font-mono text-xs text-muted-foreground break-words">Why: {fields.cycle.fieldName} = {fields.cycle.formula}</p>
           </div>
-          <div className="shrink-0 text-lg font-bold tabular-nums text-primary">{formatFieldValue(fields.cycle.value)}</div>
+          <div className="shrink-0 text-lg font-bold tabular-nums text-primary">{formatFieldWithUnit(fields.cycle.value, fields.cycle.unit)}</div>
         </div>
         {settable && <p className="text-[11px] text-muted-foreground">A changed value is this part&apos;s own, kept with its reason; press Apply to put the recalculated cost in the quote.</p>}
       </div>

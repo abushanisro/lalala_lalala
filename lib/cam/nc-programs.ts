@@ -16,6 +16,8 @@ export interface NcOperation {
   toolChangeS: number;
   dwellS: number;
   cuttingMm: number;
+  /** The holes its drilling cycles make (one a cycle point); absent from a program timed before the engine counted them. */
+  holes?: number;
 }
 
 export interface NcWarning { code: string; count: number; firstLine: number | null; text: string }
@@ -110,12 +112,15 @@ export interface Toolpath {
   toolAxis?: [number, number, number];
 }
 
-/** A time as minutes and seconds ("12 min 05 s"), or seconds under a minute ("8.4 s"), or hours over two ("3 h 12 min"). */
+/** A time as a person reads it: seconds under a minute ("8.4 s"), minutes and seconds under an hour ("12 min 05 s"), else hours and minutes ("3 h 12 min"). */
 export function formatSeconds(s: number): string {
   if (!Number.isFinite(s) || s < 0) return '—';
   if (s < 60) return `${(Math.round(s * 10) / 10).toString()} s`;
   const whole = Math.round(s);
-  if (whole >= 7200) return `${Math.floor(whole / 3600).toString()} h ${String(Math.round((whole % 3600) / 60)).padStart(2, '0')} min`;
+  if (whole >= 3600) {
+    const minutes = Math.round(whole / 60);
+    return `${Math.floor(minutes / 60).toString()} h ${String(minutes % 60).padStart(2, '0')} min`;
+  }
   return `${Math.floor(whole / 60).toString()} min ${String(whole % 60).padStart(2, '0')} s`;
 }
 
@@ -183,6 +188,20 @@ export interface ToolpathOverlay {
    */
   clock: { t: number };
   shift: [number, number, number];
+  /** The operation picked in the operations table (its index): drawn bright and thick, every other one faint. Null or absent: none. */
+  focus?: number | null;
+}
+
+/** When an operation starts on the machine (s): the start of its first run of the toolpath. Null when the path has none of it. */
+export function operationStart(tp: Pick<Toolpath, 'runs'>, op: number): number | null {
+  const run = tp.runs.find((r) => r.op === op);
+  return run ? run.tStart : null;
+}
+
+/** An operation's name as the table lists it: a drilling operation with the holes it makes ("DRILL D4.04 · 6 holes"). */
+export function operationName(o: Pick<NcOperation, 'index' | 'label' | 'holes'>): string {
+  const name = o.label || `Operation ${(o.index + 1).toString()}`;
+  return o.holes != null && o.holes > 0 ? `${name} · ${o.holes.toString()} hole${o.holes === 1 ? '' : 's'}` : name;
 }
 
 /**
@@ -255,4 +274,70 @@ export function toolShape(label: string, lathe: boolean): ToolShape {
   if (lathe) return { cutter: /BORE|\bID\b/.test(text) ? 'bore' : 'turn', diameterMm };
   if (text.includes('FACE') && !text.includes('END')) return { cutter: 'face', diameterMm };
   return { cutter: 'end', diameterMm };
+}
+
+/** What the tool is doing at machine time `t`: the readout a CAM backplot's point inspector gives. */
+export interface PointReadout {
+  position: [number, number, number];
+  kind: 'rapid' | 'cut';
+  /** The operation the path is in, with its tool; null when the path names none. */
+  operation: { index: number; tool: string | null; label: string } | null;
+  /** How fast the tool moves here, in mm/min (a rapid's is the machine's own rapid speed along this move). */
+  speedMmMin: number;
+}
+
+/** The point the tool has reached at machine time `t`, with the operation it is in and the speed it moves at. Null for an empty path. */
+export function pointReadout(tp: Pick<Toolpath, 'runs' | 'operations'>, t: number): PointReadout | null {
+  const at = toolAt(tp, t);
+  if (!at) return null;
+  const run = tp.runs[at.run];
+  if (!run) return null;
+  // The speed is the distance covered over the next 50 ms of machine time (or back over it at the very end).
+  const dt = 0.05;
+  const ahead = toolAt(tp, t + dt);
+  const stuck = ahead?.position.every((v, i) => v === at.position[i]) ?? false;
+  const behind = stuck ? toolAt(tp, Math.max(0, t - dt)) : null;
+  const other = behind ?? ahead;
+  const span = behind ? Math.min(dt, t) : dt;
+  const dist = other ? Math.hypot(other.position[0] - at.position[0], other.position[1] - at.position[1], other.position[2] - at.position[2]) : 0;
+  return {
+    position: at.position,
+    kind: run.kind,
+    operation: tp.operations.find((o) => o.index === run.op) ?? null,
+    speedMmMin: span > 0 ? Math.round((dist / span) * 60) : 0,
+  };
+}
+
+/** One tool of a program, as a setup sheet lists it. */
+export interface ToolSheetRow {
+  tool: string;
+  label: string | null;
+  kind: string | null;
+  diameterMm: number | null;
+  teeth: number | null;
+  rpm: number | null;
+  feedMmMin: number | null;
+  operations: number;
+  cuttingMm: number;
+  cuttingS: number;
+  totalS: number;
+}
+
+/** The tools a program uses, in tool-number order, each with its cutter data (a generated program has them) and what it does in the program. */
+export function toolSheet(result: Pick<NcTime, 'operations' | 'generated'>): ToolSheetRow[] {
+  const rows = new Map<string, ToolSheetRow>();
+  for (const o of result.operations) {
+    const key = o.tool ?? '—';
+    const row = rows.get(key) ?? { tool: key, label: null, kind: null, diameterMm: null, teeth: null, rpm: null, feedMmMin: null, operations: 0, cuttingMm: 0, cuttingS: 0, totalS: 0 };
+    row.operations += 1;
+    row.cuttingMm += o.cuttingMm;
+    row.cuttingS += o.cuttingS;
+    row.totalS += o.totalS;
+    rows.set(key, row);
+  }
+  for (const t of result.generated?.tools ?? []) {
+    const row = rows.get(String(t.number));
+    if (row) Object.assign(row, { label: t.label, kind: t.kind, diameterMm: t.diameterMm, teeth: t.teeth, rpm: t.rpm, feedMmMin: t.feedMmMin });
+  }
+  return [...rows.values()].sort((a, b) => Number(a.tool) - Number(b.tool) || a.tool.localeCompare(b.tool));
 }

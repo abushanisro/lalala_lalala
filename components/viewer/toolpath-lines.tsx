@@ -14,6 +14,7 @@ const DONE_PX = 3;
 const TO_COME_PX = 1.5;
 const RAPID_PX = 1.5;
 const RING_PX = 2;
+const FOCUS_PX = 5;
 
 /**
  * An NC program's toolpath drawn over the part (a backplot): cuts coloured by operation, rapids dashed grey, as thick lines. The path up to
@@ -27,6 +28,7 @@ const RING_PX = 2;
  */
 export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverlay; modelCentre: readonly [number, number, number] }) {
   const { toolpath, clock, shift } = overlay;
+  const focus = overlay.focus ?? null;
   const size = useThree((s) => s.size);
   const lathe = toolpath.frame === "lathe_xz_radius" || toolpath.revolve != null;
 
@@ -63,6 +65,7 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
         transparent: (opts.opacity ?? 1) < 1, opacity: opts.opacity ?? 1, depthTest: false,
         dashed: !!opts.dashed, dashSize: Math.max(extent / 150, 0.6), gapSize: Math.max(extent / 250, 0.4),
       });
+      m.userData.opacity = opts.opacity ?? 1;
       const line = new LineSegments2(g, m);
       if (opts.dashed) line.computeLineDistances();
       return line;
@@ -90,6 +93,41 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
     return { lines: [cutAll, cutDone, rapidDone, ringAll, ringDone].filter((l): l is LineSegments2 => l != null),
       cutDone, rapidDone, ringDone, cutEnd, rapidEnd, ringEnd: swept.ends, extent };
   }, [toolpath, modelCentre, shift]);
+
+  // The operation picked in the table: its cuts and plunges drawn thick and bright over everything, every other cut faint.
+  const focused = useMemo(() => {
+    if (focus == null) return null;
+    const positions: number[] = [];
+    for (const run of toolpath.runs) {
+      if (run.op !== focus) continue;
+      const n = run.points.length / 3;
+      for (let i = 0; i < n - 1; i++) {
+        positions.push(
+          ...toViewer([run.points[3 * i] ?? 0, run.points[3 * i + 1] ?? 0, run.points[3 * i + 2] ?? 0], modelCentre, shift),
+          ...toViewer([run.points[3 * i + 3] ?? 0, run.points[3 * i + 4] ?? 0, run.points[3 * i + 5] ?? 0], modelCentre, shift),
+        );
+      }
+    }
+    if (positions.length === 0) return null;
+    const g = new LineSegmentsGeometry();
+    g.setPositions(positions);
+    const m = new LineMaterial({ linewidth: FOCUS_PX, color: new THREE.Color(operationColour(focus)).getHex(), depthTest: false });
+    const line = new LineSegments2(g, m);
+    line.renderOrder = 120;
+    return line;
+  }, [focus, toolpath, modelCentre, shift]);
+  useEffect(() => () => { focused?.geometry.dispose(); focused?.material.dispose(); }, [focused]);
+  useEffect(() => { focused?.material.resolution.set(size.width, size.height); }, [focused, size.width, size.height]);
+  useEffect(() => {
+    // With an operation picked the rest steps back.
+    const faint = focus != null;
+    for (const line of built.lines) {
+      if (line === built.rapidDone) { line.visible = !faint; continue; }
+      const own = (line.material.userData.opacity as number | undefined) ?? 1;
+      line.material.opacity = faint ? Math.min(own, 0.12) : own;
+      line.material.transparent = faint || line.material.opacity < 1;
+    }
+  }, [built, focus]);
 
   useEffect(() => () => {
     for (const line of built.lines) {
@@ -186,6 +224,7 @@ export function ToolpathLines({ overlay, modelCentre }: { overlay: ToolpathOverl
   return (
     <group>
       {built.lines.map((line) => <primitive key={line.uuid} object={line} />)}
+      {focused && <primitive object={focused} />}
       {/* The tool's parts, unit size, placed and scaled to the tool every frame. */}
       <mesh ref={bodyRef} visible={false} renderOrder={130}>
         <cylinderGeometry args={[1, 1, 1, 32]} />

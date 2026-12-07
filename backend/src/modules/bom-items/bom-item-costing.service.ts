@@ -9407,7 +9407,7 @@ export class BomItemCostingService {
       try { return rates.convertStrict(from, code); } catch { return null; }
     };
     const inrToUsd = to('INR', 'USD');
-    const tooling = wear ? await this.machiningToolingInput(wear, inrToUsd, to('USD', localCode)) : null;
+    const tooling = wear ? await this.machiningToolingInput(wear, inrToUsd, to('USD', localCode), localCode) : null;
     return { tables, inrToLocal: to('INR', localCode), inrToUsd, ...(tooling ? { tooling } : {}) };
   }
 
@@ -9485,6 +9485,7 @@ export class BomItemCostingService {
    */
   private async machiningToolingInput(
     wear: { accessToken: string; grade: string | null | undefined; family: string; location: string }, inrToUsd: number | null, usdToLocal: number | null,
+    localCurrency: string,
   ): Promise<MachiningToolingInput | null> {
     const matClass = detectMaterialClass(wear.grade ?? null);
     const [reference, calculators, record, classCutCode, endMill] = await Promise.all([
@@ -9495,7 +9496,7 @@ export class BomItemCostingService {
       this.machiningLookup.getMillingFinishing(matClass),
     ]);
     if (Object.keys(calculators).length === 0) return null;
-    return { reference, calculators, material: machiningMaterialKey(matClass, record, classCutCode), location: wear.location, inrToUsd, usdToLocal, standardEndMillMm: endMill?.toolDiameterMm ?? null };
+    return { reference, calculators, material: machiningMaterialKey(matClass, record, classCutCode), location: wear.location, inrToUsd, usdToLocal, localCurrency, standardEndMillMm: endMill?.toolDiameterMm ?? null };
   }
 
   /**

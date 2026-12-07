@@ -5,6 +5,9 @@ import { formatCycleMin, formatCycleSec, formatStoredCycleSec, storableCycleSec 
 describe('formatCycleMin', () => {
   it('minutes from a minute up, seconds below', () => {
     expect(formatCycleMin(2)).toBe('2.0 min');
+    expect(formatCycleMin(59.9)).toBe('59.9 min');
+    expect(formatCycleMin(1088.5)).toBe('18 h 09 min');
+    expect(formatCycleMin(60)).toBe('1 h 00 min');
     expect(formatCycleMin(22 / 60)).toBe('22.0 s');
     expect(formatCycleMin(0.5 / 60)).toBe('0.5 s');
   });

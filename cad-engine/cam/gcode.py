@@ -64,6 +64,7 @@ class Operation:
     label: str
     first_line: int
     last_line: int = 0
+    holes: int = 0          # holes its drilling cycles make (one a cycle point)
 
 
 @dataclass
@@ -229,6 +230,8 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
         r = s.cycle_r if s.cycle_r is not None else initial
         z = s.cycle_z
         prog.holes += 1
+        if prog.operations:
+            prog.operations[-1].holes += 1
         add_line("rapid", [x, y, initial], line, None)
         add_line("rapid", [x, y, r], line, None)
         if code in (83, 73) and s.cycle_q and s.cycle_q > 0:
