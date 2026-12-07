@@ -20,7 +20,7 @@ const DFM_VARIABLES = ['easyL2DRatio', 'maxMillingLToDRatio', 'difficultL2DRatio
 /**
  * Why a part's analysis has no tool access, corner or wall measurements. The machining analysis measures them (machining/feature_access.py), so a
  * machining analysis without them is older than the measurement. The analysis of another process measures what that process needs (a forging
- * or powder metal part along its die direction, a casting its walls for the casting checks) and never these: Refresh analysis would not add them.
+ * or powder metal part along its die direction, a casting its walls for the casting checks) and never these: analysing the part again would not add them.
  */
 export function unmeasuredReasonOf(family: unknown): string {
   const other: Record<string, string> = {
@@ -30,7 +30,7 @@ export function unmeasuredReasonOf(family: unknown): string {
   const process = typeof family === 'string' ? other[family] : undefined;
   return process
     ? `Not measured: the ${process} analysis does not measure tool access, inside corners or walls behind features (they are measured for machined parts).`
-    : 'This analysis is from before the measurement: use Refresh analysis.';
+    : 'This analysis is from before the measurement.';
 }
 
 @Injectable()

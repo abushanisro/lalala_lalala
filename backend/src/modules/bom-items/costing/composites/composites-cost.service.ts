@@ -43,7 +43,7 @@ export interface CompositeLaminateSummary {
 
 /** The part as the routes take it, or what the measurements lack (a part analysed before them, or as another process). */
 export function compositePart(m: CompositeLaminateSummary | null | undefined): { part: CompositePart | null; missing: string[] } {
-  const again = 'the laminate measurements: press Refresh analysis so the part is measured as a composite laminate';
+  const again = 'the laminate measurements: the part is measured as a composite laminate by its analysis, which starts by itself';
   if (!m) return { part: null, missing: [again] };
   const [tool, trim, outer] = [m.toolAreaMm2, m.trimLengthMm, m.outerAreaMm2].map(positive);
   const fp = Array.isArray(m.footprintMm) && m.footprintMm.length === 2 && m.footprintMm.every((x) => Number(x) > 0) ? [Number(m.footprintMm[0]), Number(m.footprintMm[1])] : null;

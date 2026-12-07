@@ -54,7 +54,7 @@ export const CLEANING_RULES: Readonly<Record<CleaningType, CleaningRule>> = {
 
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
-/** The holes and voids of an additiveBuild as cleaning reads them; null when the analysis predates the voids (Refresh analysis). */
+/** The holes and voids of an additiveBuild as cleaning reads them; null when the analysis predates the voids. */
 export function cleaningFeatures(build: { holes?: unknown; voids?: unknown } | null | undefined): CleaningFeature[] | null {
   if (!build || !Array.isArray(build.voids) || !Array.isArray(build.holes)) return null;
   const out: CleaningFeature[] = [];

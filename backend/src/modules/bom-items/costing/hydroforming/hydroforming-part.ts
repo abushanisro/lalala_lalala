@@ -77,9 +77,9 @@ export function formAreaMm2(part: HydroformPart): number {
   return drawn > 0 ? drawn : part.projectedAreaMm2;
 }
 
-/** The extraction this engine reads; an older one (or none) is measured again by Refresh analysis. */
+/** The extraction this engine reads; an older one (or none) is measured again by the part's next analysis, which starts by itself. */
 export const HYDROFORM_EXTRACTION_VERSION = 'hf_v1';
-const REFRESH = 'press Refresh analysis so the part is measured for hydroforming';
+const REFRESH = 'the part is measured for hydroforming by its analysis, which starts by itself';
 
 /**
  * The part, or what its measurement lacks, each named. A part analysed before the measurement existed is asked to be analysed again; a value a

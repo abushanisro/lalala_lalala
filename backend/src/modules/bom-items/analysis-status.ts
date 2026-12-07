@@ -19,9 +19,9 @@ export type AnalysisKindStatusOrNotRequired = AnalysisKindStatus | 'not_required
 
 export type MissingAnalysis = 'cad_features' | 'casting_analysis';
 
-/** What to tell the user to run, for each missing analysis. */
+/** What is still to finish, for each missing analysis. The analysis starts by itself (AnalysisRunService.start): nobody is told to run it. */
 export const MISSING_ANALYSIS_TEXT: Readonly<Record<MissingAnalysis, string>> = {
-  cad_features: 'the CAD features must be extracted (Refresh analysis does this)',
+  cad_features: 'the CAD features must be extracted',
   casting_analysis: 'the casting analysis must finish',
 };
 
@@ -36,6 +36,25 @@ export interface AnalysisStatus {
   ready: boolean;
   /** What to run, in order, when not ready. */
   missing: MissingAnalysis[];
+}
+
+/**
+ * The status with what only the running server knows (AnalysisRunService): whether a run is in progress for the item, and why the last one
+ * left the part as it still is unanalysed. The kinds above stay what the stored data says; these two say what is being done about it.
+ */
+export interface LiveAnalysisStatus extends AnalysisStatus {
+  running: boolean;
+  /** Why the last run could not make the part's analysis current; null when it did, when none ran, or when the part has changed since. */
+  failure: string | null;
+}
+
+/** What a run was given to analyse. A failure is remembered against it, so it stops counting once a file, the process or the engine changes. */
+export function analysisRunFingerprint(item: {
+  file3dPath?: string | null; fileStepPath?: string | null; fileBoardPath?: string | null; file2dPath?: string | null; scenarioOverrides?: unknown;
+}): string {
+  const group = (item.scenarioOverrides as Record<string, unknown> | null | undefined)?.['processGroup'];
+  return JSON.stringify([item.file3dPath ?? null, item.fileStepPath ?? null, item.fileBoardPath ?? null, item.file2dPath ?? null,
+    typeof group === 'string' ? group : null, currentFeatureGraphVersion()]);
 }
 
 /** The status of an item's casting analysis for its current file and draw direction, from the stored rows' statuses (any order). */
@@ -138,7 +157,7 @@ export function deriveAnalysisStatus(
     // A 2-Model Machining part (hint two_model) is stored as the machining family it was analysed as: that is its own analysis, not another's.
     if (cad === 'ready' && item.chosenFamilyHint && analysedFamily && !familiesAnalysedForHint(item.chosenFamilyHint).includes(analysedFamily)) cad = 'stale';
     // The chosen process is priced from a measurement this analysis predates (a part set to Sheet Metal - Hydroforming, analysed as sheet
-    // metal before the hydroform measurement existed): Refresh analysis measures it. Without this, Apply took the part as analysed.
+    // metal before the hydroform measurement existed): the next run measures it. Without this, Apply took the part as analysed.
     if (cad === 'ready' && predatesProcessMeasurement(item.featureGraph?.summary, item.chosenProcessGroup, analysedFamily)) cad = 'stale';
   }
 

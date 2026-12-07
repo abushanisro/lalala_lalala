@@ -35,7 +35,7 @@ describe('deriveAnalysisStatus', () => {
 
   it('features from another process\'s extractor are stale; a 2-Model Machining part analysed as machined is its own analysis', () => {
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'die_cast' }), 'none', CURRENT).cad).toBe('stale');
-    // Cannula Holder Left: Process 2-Model Machining (hint two_model), stored as milled. It was stale for ever: Refresh analysis said the
+    // Cannula Holder Left: Process 2-Model Machining (hint two_model), stored as milled. It was stale for ever: each run said the
     // features could not be extracted and Apply was blocked.
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'two_model' }), 'none', CURRENT)).toMatchObject({ cad: 'ready', ready: true });
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'two_model', featureGraph: analysed('turned') }), 'none', CURRENT).cad).toBe('ready');
@@ -54,9 +54,9 @@ describe('deriveAnalysisStatus', () => {
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'turned', featureGraph: analysed('milled') }), 'none', CURRENT).cad).toBe('stale');
   });
 
-  it('a part set to a process priced from a measurement its analysis predates is stale until Refresh analysis measures it', () => {
+  it('a part set to a process priced from a measurement its analysis predates is stale until its analysis measures it', () => {
     // Cannula Holder bottom: Process Sheet Metal - Hydroforming, analysed as sheet metal (feature graph v4) before the hydroform measurement
-    // existed. It was taken as analysed: Apply wrote $0 "press Refresh analysis" lines and the page never asked for the refresh.
+    // existed. It was taken as analysed: Apply wrote $0 "not measured" lines and nothing analysed the part again.
     const sheet = (summary: Record<string, unknown> | undefined) => ({ ...analysed('sheet_metal'), ...(summary ? { summary } : {}) });
     const hydro = (summary: Record<string, unknown> | undefined) => part({ featureGraph: sheet(summary), chosenFamilyHint: 'sheet_metal', chosenProcessGroup: 'Sheet Metal - Hydroforming' });
     expect(deriveAnalysisStatus(hydro({ bendCount: 6 }), 'none', CURRENT)).toMatchObject({ cad: 'stale', ready: false, missing: ['cad_features'] });
@@ -70,7 +70,7 @@ describe('deriveAnalysisStatus', () => {
     expect(deriveAnalysisStatus(part({ featureGraph: sheet({ bendCount: 6 }) }), 'none', CURRENT).cad).toBe('ready');
   });
 
-  it('a part set to Sheet Metal Roll Forming is stale until Refresh analysis measures it for roll forming (rf_v3)', () => {
+  it('a part set to Sheet Metal Roll Forming is stale until its analysis measures it for roll forming (rf_v3)', () => {
     const sheet = (summary: Record<string, unknown> | undefined) => ({ ...analysed('sheet_metal'), ...(summary ? { summary } : {}) });
     const rolled = (summary: Record<string, unknown> | undefined) => part({ featureGraph: sheet(summary), chosenFamilyHint: 'sheet_metal', chosenProcessGroup: 'Sheet Metal Roll Forming' });
     // Analysed as sheet metal before the roll-forming measurement existed (it has the hydroforming one, not this).
@@ -89,7 +89,7 @@ describe('deriveAnalysisStatus', () => {
     expect(deriveAnalysisStatus(hydro, 'none', CURRENT).cad).toBe('stale');
   });
 
-  it('a part set to Stock Machining is stale until Refresh analysis measures its stock (stk_v1)', () => {
+  it('a part set to Stock Machining is stale until its analysis measures its stock (stk_v1)', () => {
     const machined = (family: string, summary: Record<string, unknown> | undefined) => ({ ...analysed(family), ...(summary ? { summary } : {}) });
     const stock = (summary: Record<string, unknown> | undefined, family = 'milled') => part({ featureGraph: machined(family, summary), chosenProcessGroup: 'Stock Machining' });
     // Analysed as a machined part before the stock envelope existed.

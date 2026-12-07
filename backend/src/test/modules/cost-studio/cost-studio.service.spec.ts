@@ -890,10 +890,10 @@ describe('CostStudioService', () => {
 
   it('says so when the engine cannot judge the part, and states no finding', async () => {
     const { run, model, judged } = studio([use('t1', 'get_dfm_findings', {}), say('The part has no forging analysis yet.')]);
-    judged.dfm = { engine: 'forging', judged: false, issues: [], passed: 0, notJudged: [], notes: ['The part has no forging analysis: set its Process to Forging and use Refresh analysis.'] };
+    judged.dfm = { engine: 'forging', judged: false, issues: [], passed: 0, notJudged: [], notes: ['The part has no forging analysis: set its Process to Forging and it is analysed as a forging by itself.'] };
     const events = await run('any dfm issue?');
     expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual(['Checking the design for manufacturing: Not judged']);
-    expect(JSON.parse(answered(model, 't1').content)).toEqual({ checkedAs: 'forging', judged: false, why: 'The part has no forging analysis: set its Process to Forging and use Refresh analysis.', note: expect.stringContaining('as an observation, not as a finding') });
+    expect(JSON.parse(answered(model, 't1').content)).toEqual({ checkedAs: 'forging', judged: false, why: 'The part has no forging analysis: set its Process to Forging and it is analysed as a forging by itself.', note: expect.stringContaining('as an observation, not as a finding') });
   });
 
   it('keeps a view where the chat put it: a list with no place said is a card in the chat, a route is the panel\'s, and a change of route makes none', async () => {

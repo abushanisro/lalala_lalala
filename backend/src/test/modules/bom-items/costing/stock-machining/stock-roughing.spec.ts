@@ -319,9 +319,9 @@ describe('Plate Cutting with Drop-off, quoted', () => {
 });
 
 describe('a technique that cannot be used is listed with why, and All Bulk Milling is quoted', () => {
-  it('no plate outline in the analysis: both drop-off techniques wait for Refresh analysis', () => {
+  it('no plate outline in the analysis: both drop-off techniques wait for the analysis', () => {
     const p = plan({ stockRoughingTechnique: 'perimeter_milling_dropoff' }, { part: NO_OUTLINE, sawCosted: true });
-    const why = 'the part\'s analysis holds no plate outline: press Refresh analysis to measure the plate outline';
+    const why = 'the part\'s analysis holds no plate outline: the next analysis measures the plate outline, and it starts by itself';
     expect(option(p, 'perimeter_milling_dropoff')).toMatchObject({ unavailable: why, partsPerPlate: null, materialCost: null, separation: null });
     expect(option(p, 'plate_cutting_dropoff')).toMatchObject({ unavailable: why, processes: [] });
     expect(roughingOf(p)).toMatchObject({ technique: 'all_bulk_milling', source: 'cost_guide' });
@@ -338,7 +338,7 @@ describe('a technique that cannot be used is listed with why, and All Bulk Milli
 
   it('a plate block the cad-engine could not measure (plate: null) is no outline either', () => {
     const p = plan({}, { part: { ...STIFFNER, machiningStock: measured(null) } });
-    expect(option(p, 'perimeter_milling_dropoff').unavailable).toContain('press Refresh analysis to measure the plate outline');
+    expect(option(p, 'perimeter_milling_dropoff').unavailable).toContain('the next analysis measures the plate outline, and it starts by itself');
   });
 
   it('Perimeter Milling: no cutter for the material, no slotting rule, no calculator, no sequence', () => {

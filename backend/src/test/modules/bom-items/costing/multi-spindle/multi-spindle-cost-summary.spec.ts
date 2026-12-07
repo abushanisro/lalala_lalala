@@ -57,9 +57,9 @@ describe('buildMultiSpindleCostSummary', () => {
   });
 
   it('a part that cannot be priced is one named, uncosted Multi-Spindle Machining line', () => {
-    const s = summaryOf({ quote: null, bar: null, part: null, missing: ['the part\'s turned diameter and length (press Refresh analysis so the part is measured)'], warnings: [] });
+    const s = summaryOf({ quote: null, bar: null, part: null, missing: ['the part\'s turned diameter and length (the part is measured by its analysis, which starts by itself)'], warnings: [] });
     expect(s.processLines).toHaveLength(1);
-    expect(s.processLines[0]).toMatchObject({ process: 'Multi-Spindle Machining', totalCost: 0, physicsGap: { reason: expect.stringContaining('press Refresh analysis') } });
+    expect(s.processLines[0]).toMatchObject({ process: 'Multi-Spindle Machining', totalCost: 0, physicsGap: { reason: expect.stringContaining('starts by itself') } });
     expect(s.warnings).toEqual([expect.stringContaining('Multi-Spindle Machining cannot be costed')]);
     expect(s.multiSpindle).toBeUndefined();
   });

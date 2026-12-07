@@ -102,7 +102,7 @@ describe('the Sheet Metal Roll Forming calculators (migration 1113)', () => {
 });
 
 describe('the profile as the cad-engine measures it (rf_v1)', () => {
-  it('reads rollFormGeometry as Refresh analysis writes it, the strip at the neutral fibre when measured', () => {
+  it('reads rollFormGeometry as the analysis writes it, the strip at the neutral fibre when measured', () => {
     expect(CHANNEL).toMatchObject({
       lengthMm: 2000, stripWidthMm: 120, stripWidthSource: 'neutral fibre', stripWidthMidMm: 120.8, thicknessMm: 1.5,
       section: { heightMm: 36.5, widthMm: 53, closed: false }, lastFlangeMm: 33, curve: null,
@@ -116,9 +116,9 @@ describe('the profile as the cad-engine measures it (rf_v1)', () => {
     expect(branched.bends[1]).toMatchObject({ level: null, flangeBeforeMm: null });
   });
 
-  it('an analysis from before the measurement asks for Refresh analysis; a part that is not a profile says so', () => {
-    expect(rollFormPart(undefined).missing).toEqual(['the roll forming measurements: press Refresh analysis so the part is measured for roll forming']);
-    expect(rollFormPart({ extractionVersion: 'rf_v0' }).missing[0]).toMatch(/press Refresh analysis/);
+  it('an analysis from before the measurement says its analysis measures it; a part that is not a profile says so', () => {
+    expect(rollFormPart(undefined).missing).toEqual(['the roll forming measurements: the part is measured for roll forming by its analysis, which starts by itself']);
+    expect(rollFormPart({ extractionVersion: 'rf_v0' }).missing[0]).toMatch(/starts by itself/);
     expect(rollFormPart(null).missing[0]).toMatch(/^the part is not a roll formed profile: /);
     expect(rollFormPart({ ...CHANNEL_G, constantSection: false, stockFraction: 0.61 }).missing).toEqual(['the part is not a roll formed profile: its cross-section changes along its length (the section holds over 61 % of its length)']);
     expect(rollFormPart({ ...CHANNEL_G, stripWidthMm: null, stripWidthNeutralMm: null }).missing).toEqual(["the strip width (the section's stretch-out): the cad-engine could not measure it on this part"]);
@@ -694,9 +694,9 @@ describe('the summary and the route comparison', () => {
     const none: RollFormingCostResult = { route: null, routes: [], rule: null, part: null, material: null, note: null, missing: rollFormPart(undefined).missing, warnings: [] };
     const s = buildRollFormingCostSummary({ rollForming: none, materialGrade: 'x', materialCostPerKg: 0, materialSource: 'default', batchSize: 1, warnings: [], ratesSource: 't' }) as CostSummaryResponseDto;
     expect(s.processLines).toHaveLength(1);
-    expect(s.processLines[0]?.physicsGap).toMatchObject({ reason: `${ROLL_FORMING_NOT_COSTED}: the roll forming measurements: press Refresh analysis so the part is measured for roll forming` });
+    expect(s.processLines[0]?.physicsGap).toMatchObject({ reason: `${ROLL_FORMING_NOT_COSTED}: the roll forming measurements: the part is measured for roll forming by its analysis, which starts by itself` });
     expect(s.totalCost).toBe(0);
     expect(rollFormingRouteFor('scissor', s)).toMatchObject({ isFeasible: false, totalCost: null });
-    expect(rollFormingRouteFor('scissor', s).capability.warnings[0]).toMatch(/press Refresh analysis/);
+    expect(rollFormingRouteFor('scissor', s).capability.warnings[0]).toMatch(/starts by itself/);
   });
 });

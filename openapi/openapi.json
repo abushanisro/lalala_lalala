@@ -14326,11 +14326,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "false: start the run and answer at once (analysis-status then says when it has ended); otherwise answer when the run is done",
+            "in": "query",
+            "name": "wait",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "What ran, and the analysis status after it"
+            "description": "What ran, and the analysis status after it; with wait=false nothing has run yet and the status says a run is in progress"
           }
         },
         "security": [
@@ -14367,7 +14380,7 @@
             "bearer": []
           }
         ],
-        "summary": "Whether the item's required analyses (CAD features, and the casting analysis for a sand-cast part) are finished and current; what to run when not",
+        "summary": "Whether the item's required analyses (CAD features, and the casting analysis for a sand-cast part) are finished and current; what is missing when not; whether a run is in progress, and why the last one failed",
         "tags": [
           "BOM Items"
         ]

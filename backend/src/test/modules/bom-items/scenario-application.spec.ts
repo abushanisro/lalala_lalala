@@ -241,7 +241,7 @@ describe('ScenarioApplicationService.apply', () => {
     expect(b.patches[0]).not.toHaveProperty('batchSize');
   });
 
-  it('refuses a part that is not analysed, without running the analysis: nothing is written and no state moves (Refresh analysis runs it)', async () => {
+  it('refuses a part that is not analysed, without running the analysis: nothing is written and no state moves (it starts by itself)', async () => {
     const { svc, calls, patches } = build({ analysis: { ...READY, cad: 'none', ready: false, missing: ['cad_features'] } });
     await expect(svc.apply(input({}))).rejects.toMatchObject({ response: { code: 'analysis_not_ready' } });
     expect(calls).toEqual(['analysis']);

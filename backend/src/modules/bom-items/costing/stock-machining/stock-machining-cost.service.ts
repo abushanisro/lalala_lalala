@@ -94,7 +94,7 @@ export function chooseStockMachining(input: {
   overrides: Record<string, unknown> | null | undefined;
 }): { choice: StockMachiningChoice | null; missing: string[] } {
   const { part, faces, note } = stockPartOf(input.part);
-  if (!part) return { choice: null, missing: ['the part\'s size (its bounding box: press Refresh analysis so the part is measured)'] };
+  if (!part) return { choice: null, missing: ['the part\'s size (its bounding box: the part is measured by its analysis, which starts by itself)'] };
   const settings = stockMachiningSettings(input.overrides);
   const unitSystem = unitSystemFor(input.location);
   const remnant = settings.remnantMm != null

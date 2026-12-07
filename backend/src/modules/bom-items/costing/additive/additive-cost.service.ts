@@ -46,7 +46,7 @@ export interface AdditiveBuildSummary {
 
 /** The part as the routes take it, or what the measurements lack (a part analysed before them, or as another process). */
 export function additivePart(m: AdditiveBuildSummary | null | undefined): { part: AdditivePart | null; missing: string[] } {
-  const again = 'the build measurements: press Refresh analysis so the part is measured for its build';
+  const again = 'the build measurements: the part is measured for its build by its analysis, which starts by itself';
   if (!m) return { part: null, missing: [again] };
   const volume = positive(m.partVolumeMm3);
   const area = positive(m.surfaceAreaMm2);

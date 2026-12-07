@@ -94,7 +94,7 @@ export function forgingPart(m: ForgingCostRequest['measurements']): { part: Forg
   const missing = [
     ...(positive(m.volumeMm3) == null ? ['the part volume'] : []),
     ...(positive(m.projectedAreaMm2) == null || positive(m.partingPerimeterMm) == null
-      ? ['the outline along the die direction (projected area and parting line): press Refresh analysis so the part is measured as a forging'] : []),
+      ? ['the outline along the die direction (projected area and parting line): the part is measured as a forging by its analysis, which starts by itself'] : []),
   ];
   return missing.length ? { part: null, missing } : {
     part: {

@@ -113,7 +113,7 @@ describe('evaluateMachiningDfm', () => {
     expect(checkOf(run([cornered(undefined, 10)]), 'SharpInternalCorner')).toMatchObject({ status: 'passed', detail: 'No pocket has an inside corner between its walls.' });
     const stale = run([cornered(undefined, 10)], { ...PART, accessMeasured: false });
     for (const rule of ['SharpInternalCorner', 'CornerCutterReach', 'ThinWall', 'ToolAccess']) {
-      expect(checkOf(stale, rule)).toMatchObject({ status: 'not_evaluated', detail: expect.stringContaining('Refresh analysis') });
+      expect(checkOf(stale, rule)).toMatchObject({ status: 'not_evaluated', detail: expect.stringContaining('from before the measurement') });
     }
   });
 
@@ -136,17 +136,17 @@ describe('evaluateMachiningDfm', () => {
   });
 });
 
-// Parts analysed for forging or powder metal showed "This analysis is from before the measurement: use Refresh analysis" on the
-// corner, wall and tool-access checks; refreshing ran the same analysis and the message came back. Those analyses never measure them.
+// Parts analysed for forging or powder metal showed "This analysis is from before the measurement" on the
+// corner, wall and tool-access checks; analysing again ran the same analysis and the message came back. Those analyses never measure them.
 describe('why tool access, corners and walls are not measured', () => {
-  it("another process's analysis never measures them: it says so, not Refresh analysis", () => {
+  it("another process's analysis never measures them: it says so, not that the analysis is old", () => {
     expect(unmeasuredReasonOf('forged')).toMatch(/^Not measured: the forging analysis does not measure tool access/);
     expect(unmeasuredReasonOf('powder_metal')).toMatch(/the powder metal analysis/);
     expect(unmeasuredReasonOf('sand_cast')).toMatch(/the casting analysis/);
   });
 
-  it('a machining analysis without them is older than the measurement: Refresh analysis', () => {
-    expect(unmeasuredReasonOf('milled')).toBe('This analysis is from before the measurement: use Refresh analysis.');
-    expect(unmeasuredReasonOf(undefined)).toMatch(/use Refresh analysis/);
+  it('a machining analysis without them is older than the measurement', () => {
+    expect(unmeasuredReasonOf('milled')).toBe('This analysis is from before the measurement.');
+    expect(unmeasuredReasonOf(undefined)).toMatch(/from before the measurement/);
   });
 });

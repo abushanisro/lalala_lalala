@@ -40,8 +40,7 @@ import { NestingCostService } from './services/nesting-cost.service';
 import { GdtAnalysisService } from './services/gdt-analysis.service';
 import { CostOverridesService } from './services/cost-overrides.service';
 import { FeatureToleranceService } from './services/feature-tolerance.service';
-import { AnalysisStatusService } from './services/analysis-status.service';
-import { currentFeatureGraphVersion, type AnalysisStatus } from './analysis-status';
+import { currentFeatureGraphVersion, type LiveAnalysisStatus } from './analysis-status';
 import { CreateBOMItemDto, UpdateBOMItemDto, QueryBOMItemsDto, BOMItemType } from './dto/bom-items.dto';
 import { BOMItemResponseDto, BOMItemListResponseDto } from './dto/bom-item-response.dto';
 import { AutoFillResponseDto } from './dto/auto-fill.dto';
@@ -84,7 +83,7 @@ import type { DesignGuidance } from './costing/shared/design-guidance';
 import { PlasticDfmService, MOLDING_PROCESS_NAMES } from './costing/plastic-molding/dfm/plastic-dfm.service';
 import { MachiningDfmService } from './costing/machining/dfm/machining-dfm.service';
 import { ForgingDfmService } from './costing/forging/dfm/forging-dfm.service';
-import { AnalysisRunService, type AnalysisRunResult } from './services/analysis-run.service';
+import { AnalysisRunService, type AnalysisRunResult, type AnalysisRunStarted } from './services/analysis-run.service';
 import { BomItemReanalysisService } from './services/bom-item-reanalysis.service';
 import { CalculatorInputsRequestDto, MachiningCalculatorInputsRequestDto } from './dto/machining-calculator-inputs.dto';
 import { BlankModelService } from './services/blank-model.service';
@@ -145,7 +144,6 @@ export class BOMItemsController {
     private readonly pmiReviewService: PmiReviewService,
     private readonly materialResolutionService: MaterialResolutionService,
     private readonly audit: AuditService,
-    private readonly analysisStatusService: AnalysisStatusService,
     private readonly routeApplications: RouteApplicationService,
     private readonly scenarioApplications: ScenarioApplicationService,
     private readonly costTables: CostTableService,
@@ -313,10 +311,10 @@ export class BOMItemsController {
 
   @OrgRole('viewer')
   @Get(':id/analysis-status')
-  @ApiOperation({ summary: "Whether the item's required analyses (CAD features, and the casting analysis for a sand-cast part) are finished and current; what to run when not" })
+  @ApiOperation({ summary: "Whether the item's required analyses (CAD features, and the casting analysis for a sand-cast part) are finished and current; what is missing when not; whether a run is in progress, and why the last one failed" })
   @ApiResponse({ status: 200, description: 'Analysis status' })
-  async getAnalysisStatus(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<AnalysisStatus> {
-    return this.analysisStatusService.forItem(await this.bomItemsService.findOne(id, user.id, token), token);
+  async getAnalysisStatus(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<LiveAnalysisStatus> {
+    return this.analysisRuns.liveStatus(await this.bomItemsService.findOne(id, user.id, token), token);
   }
 
   @OrgRole('viewer')
@@ -369,14 +367,17 @@ export class BOMItemsController {
   @UseGuards(OrganizationContextGuard)
   @Post(':id/analysis-runs')
   @ApiOperation({ summary: "Make the item's analysis current: run what analysis-status says is missing (CAD features, drawing, casting analysis) and nothing else" })
-  @ApiResponse({ status: 200, description: 'What ran, and the analysis status after it' })
+  @ApiQuery({ name: 'wait', required: false, enum: ['true', 'false'], description: 'false: start the run and answer at once (analysis-status then says when it has ended); otherwise answer when the run is done' })
+  @ApiResponse({ status: 200, description: 'What ran, and the analysis status after it; with wait=false nothing has run yet and the status says a run is in progress' })
   async runAnalysis(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
     @CurrentOrganization() organizationId: string,
-  ): Promise<AnalysisRunResult> {
-    return this.analysisRuns.ensureCurrent({ bomItemId: id, userId: user.id, organizationId, token });
+    @Query('wait') wait?: string,
+  ): Promise<AnalysisRunResult | AnalysisRunStarted> {
+    const input = { bomItemId: id, userId: user.id, organizationId, token };
+    return wait === 'false' ? this.analysisRuns.start(input) : this.analysisRuns.ensureCurrent(input);
   }
 
   @OrgRole('viewer')

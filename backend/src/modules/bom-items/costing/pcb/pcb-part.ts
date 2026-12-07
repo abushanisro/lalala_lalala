@@ -150,7 +150,7 @@ const sides = (s: { top?: boolean; bottom?: boolean } | null | undefined) => (s 
 export function resolvePcbPart(measured: PcbMeasured | null, o: PcbOverrides, d: PcbDefaults): { part: PcbPart | null; missing: string[] } {
   const missing: string[] = [];
   if (!measured?.outline || !positive(measured.outline.lengthMm) || !positive(measured.outline.widthMm)) {
-    return { part: null, missing: ['the board outline: upload the board files (Gerber set with its outline layer) or a STEP model of the board, then press Refresh analysis'] };
+    return { part: null, missing: ['the board outline: upload the board files (Gerber set with its outline layer) or a STEP model of the board, and it is analysed by itself'] };
   }
   const from = measured.source;
   const src = measured.sourceName;

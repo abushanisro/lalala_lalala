@@ -169,14 +169,14 @@ describe('the tooling', () => {
 });
 
 describe('the shell measurements as auto-fill promotes them', () => {
-  it('reads the envelope, wall, inside and features; asks for a Refresh analysis before them', () => {
+  it('reads the envelope, wall, inside and features; says its analysis measures them', () => {
     const { part } = rotoBlowPart({
       extractionVersion: 'roto-blow-1', envelopeMm: { length: 120, width: 80, depth: 80 }, partVolumeMm3: 70000, wall: { nominal_mm: 2 }, hollow: true,
       inside: { volume_mm3: 435000 }, partingLineMm: 400, spouts: [{ id: 'spout-1', diameter_mm: 20, length_mm: 20 }],
       holes: [{ id: 'hole-1', feature_type: 'SimpleHole', variant: 'through', diameter_mm: 6, depth_mm: 2 }], voids: [],
     });
     expect(part).toMatchObject({ wallMm: 2, insideVolumeMm3: 435000, hollow: true, spouts: [{ diameterMm: 20 }] });
-    expect(rotoBlowPart(null).missing[0]).toContain('Refresh analysis');
+    expect(rotoBlowPart(null).missing[0]).toContain('starts by itself');
   });
 });
 

@@ -178,3 +178,115 @@ describe('AnalysisRunService.ensureCurrent', () => {
     await Promise.all([a, b]);
   });
 });
+
+describe('AnalysisRunService.start: the analysis starts by itself and the status says how it goes', () => {
+  const input = { bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't' };
+  const ready = { cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
+  const needsCad = { cad: 'stale', drawing: 'not_required', casting: 'not_required', ready: false, missing: ['cad_features'] };
+  const needsCasting = { cad: 'ready', drawing: 'not_required', casting: 'none', ready: false, missing: ['casting_analysis'] };
+  const castingRunning = { ...needsCasting, casting: 'running' };
+  const tick = () => new Promise((r) => setImmediate(r));
+
+  /** `statusNow` is what the stored data says at each read; `item` is the part as stored. */
+  function build(statusNow: () => object, item: { id: string; file3dPath?: string; file2dPath?: string | null } = { id: 'i1', file3dPath: 'a.step' }) {
+    const reanalysis = { reanalyze: jest.fn().mockResolvedValue({}), analyzeDrawing: jest.fn().mockResolvedValue({}) };
+    const casting = { request: jest.fn().mockResolvedValue({}) };
+    const svc = new AnalysisRunService(
+      { findOne: jest.fn().mockImplementation(() => Promise.resolve({ ...item })) } as never,
+      { forItem: jest.fn().mockImplementation(() => Promise.resolve(statusNow())) } as never,
+      reanalysis as never,
+      casting as never,
+    );
+    return { svc, reanalysis, casting, item };
+  }
+
+  it('answers at once with a run in progress, and the status is ready and idle when the run has ended', async () => {
+    let analysed = false;
+    const { svc, reanalysis, item } = build(() => (analysed ? ready : needsCad));
+    let release!: () => void;
+    reanalysis.reanalyze.mockReturnValue(new Promise((res) => { release = () => { analysed = true; res({}); }; }));
+
+    const started = await svc.start(input);
+    expect(started).toMatchObject({ ran: [], status: { ready: false, running: true, failure: null } });
+    await tick();
+    expect(await svc.liveStatus(item as never, 't')).toMatchObject({ running: true });
+
+    release();
+    await tick(); await tick();
+    expect(await svc.liveStatus(item as never, 't')).toMatchObject({ ready: true, running: false, failure: null });
+    expect(reanalysis.reanalyze).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts nothing for a part whose analysis is current', async () => {
+    const { svc, reanalysis } = build(() => ready);
+    expect(await svc.start(input)).toMatchObject({ ran: [], status: { ready: true, running: false, failure: null } });
+    await tick();
+    expect(reanalysis.reanalyze).not.toHaveBeenCalled();
+  });
+
+  it('a second start while one runs joins it: the CAD engine runs once', async () => {
+    let analysed = false;
+    const { svc, reanalysis } = build(() => (analysed ? ready : needsCad));
+    let release!: () => void;
+    reanalysis.reanalyze.mockReturnValue(new Promise((res) => { release = () => { analysed = true; res({}); }; }));
+    await svc.start(input);
+    await svc.start(input);
+    await tick();
+    release();
+    await tick(); await tick();
+    expect(reanalysis.reanalyze).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers why the CAD analysis failed, until a new run starts', async () => {
+    const { svc, reanalysis, item } = build(() => needsCad);
+    reanalysis.reanalyze.mockRejectedValue(new Error('CAD engine unreachable'));
+    await svc.start(input);
+    await tick(); await tick();
+    expect(await svc.liveStatus(item as never, 't')).toMatchObject({ running: false, failure: 'CAD engine unreachable' });
+
+    // Retry: the failure is cleared when the next run starts.
+    let release!: () => void;
+    reanalysis.reanalyze.mockReturnValue(new Promise((res) => { release = () => res({}); }));
+    expect((await svc.start(input)).status).toMatchObject({ running: true, failure: null });
+    release();
+    await tick(); await tick();
+  });
+
+  it('a failure stops counting once the part changes (a new file, another process)', async () => {
+    const { svc, reanalysis, item } = build(() => needsCad);
+    reanalysis.reanalyze.mockRejectedValue(new Error('the file could not be read'));
+    await svc.start(input);
+    await tick(); await tick();
+    expect((await svc.liveStatus(item as never, 't')).failure).toBe('the file could not be read');
+    expect((await svc.liveStatus({ ...item, file3dPath: 'b.step' } as never, 't')).failure).toBeNull();
+    expect((await svc.liveStatus({ ...item, scenarioOverrides: { processGroup: 'Forging' } } as never, 't')).failure).toBeNull();
+  });
+
+  it('a run that leaves the part unanalysed with nothing still running is a failure with its reason, so it is not asked for again', async () => {
+    const refused = build(() => needsCasting);
+    refused.casting.request.mockRejectedValue(new Error('no worker'));
+    await refused.svc.start(input);
+    await tick(); await tick();
+    expect((await refused.svc.liveStatus(refused.item as never, 't')).failure).toMatch(/casting analysis could not be started/);
+
+    const stillStale = build(() => needsCad);
+    await stillStale.svc.start(input);
+    await tick(); await tick();
+    expect((await stillStale.svc.liveStatus(stillStale.item as never, 't')).failure).toMatch(/still not analysed/);
+  });
+
+  it('a casting analysis left running by the run is not a failure: it finishes on its own', async () => {
+    let queued = false;
+    const { svc, casting, item } = build(() => (queued ? castingRunning : needsCasting));
+    casting.request.mockImplementation(() => { queued = true; return Promise.resolve({}); });
+    await svc.start(input);
+    await tick(); await tick();
+    expect(await svc.liveStatus(item as never, 't')).toMatchObject({ casting: 'running', running: false, failure: null });
+  });
+
+  it('refuses to start without an organization context', async () => {
+    const { svc, reanalysis } = build(() => needsCad);
+    await expect(svc.start({ ...input, organizationId: '' })).rejects.toThrow(/No organization context/);
+    expect(reanalysis.reanalyze).not.toHaveBeenCalled();
+  });
+});

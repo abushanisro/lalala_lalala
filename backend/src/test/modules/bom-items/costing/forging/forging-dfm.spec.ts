@@ -91,11 +91,11 @@ describe('forging DFM on the real reference rules', () => {
     expect(r.findings.find((x) => x.rule === 'TightToleranceDiamTolerance')).toMatchObject({ severity: 'major', occurrences: [{ featureId: 'hole-1', occurrenceIndex: 0 }] });
   });
 
-  it('an analysis without the per-face measurements is not judged: it says to refresh it, never passes', () => {
+  it('an analysis without the per-face measurements is not judged: it says what is not measured, never passes', () => {
     const r = run({ draftFaces: null, thicknessFaces: null, radii: null, sharpEdges: null });
     for (const name of ['Section thickness', 'Draft on walls', 'Fillet radius (inside edges)', 'Corner radius (outside edges)']) {
       expect(check(r, name)).toMatchObject({ status: 'not_evaluated' });
-      expect(check(r, name).detail).toMatch(/Refresh analysis/);
+      expect(check(r, name).detail).toMatch(/not measured on this analysis/);
     }
   });
 

@@ -31,7 +31,7 @@ const ERROR_MAX = 500;
 /**
  * Apply Scenario as ONE backend operation, and the only owner of the applied scenario's state.
  *
- *   1. the part must already be analysed (RouteApplicationService.requireAnalysis): an apply never starts an analysis (Refresh analysis does) and
+ *   1. the part must already be analysed (RouteApplicationService.requireAnalysis): an apply never starts an analysis (it starts by itself, AnalysisRunService.start) and
  *      writes nothing on a part that is not analysed;
  *   2. begin_scenario_application (migration 969): one apply at a time per item, against the revision the caller saw; the state becomes 'applying';
  *   3. the scenario fields: annual volume and material grade on the item, every scenario key in one atomic merge;

@@ -168,7 +168,7 @@ export class MultiSpindleCostService {
   async price(req: MultiSpindleCostRequest): Promise<MultiSpindleCostResult> {
     const none = (bar: SelectedBar | null, part: MultiSpindlePart | null, ...missing: string[]): MultiSpindleCostResult => ({ quote: null, bar, part, missing, warnings: [] });
     const turned = req.turning.turnedGeometry;
-    if (!turned) return none(null, null, 'the part\'s turned diameter and length (press Refresh analysis so the part is measured)');
+    if (!turned) return none(null, null, 'the part\'s turned diameter and length (the part is measured by its analysis, which starts by itself)');
     const part: MultiSpindlePart = { lengthMm: turned.lengthMm, volumeMm3: req.turning.volume };
     const [{ reference, missing: refMissing }, calculators, byClass, rules] = await Promise.all([
       this.reference(),
