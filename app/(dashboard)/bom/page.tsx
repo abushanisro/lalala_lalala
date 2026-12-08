@@ -61,6 +61,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { useBOMs, useCreateBOM, useUpdateBOM, useDeleteBOM } from '@/lib/api/hooks/useBOM';
 import { useProjects } from '@/lib/api/hooks/useProjects';
+import { bomsTotalLabel, bomTotalCurrency, moneyOf } from '@/lib/bom/item-cost';
 
 
 function BOMManagementContent() {
@@ -193,7 +194,7 @@ function BOMManagementContent() {
     totalBoms: boms.length,
     activeBoms: boms.filter((b) => b.status === 'approved' || b.status === 'released').length,
     draftBoms: boms.filter((b) => b.status === 'draft').length,
-    totalValue: boms.reduce((sum, b) => sum + (b.totalCost || 0), 0),
+    totalValue: bomsTotalLabel(boms),
   };
 
   return (
@@ -271,7 +272,7 @@ function BOMManagementContent() {
             <ArrowUpDown className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">${stats.totalValue.toLocaleString()}</div>
+            <div className="text-2xl font-bold">{stats.totalValue}</div>
             <p className="text-xs text-muted-foreground">Combined cost estimate</p>
           </CardContent>
         </Card>
@@ -365,7 +366,7 @@ function BOMManagementContent() {
                       </TableCell>
                       <TableCell className="text-right">{bom.totalItems}</TableCell>
                       <TableCell className="text-right">
-                        {bom.totalCost == null ? '—' : `$${bom.totalCost.toLocaleString()}`}
+                        {bom.totalCost == null ? '—' : moneyOf(bom.totalCost, bomTotalCurrency(bom))}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2 text-sm text-muted-foreground">
