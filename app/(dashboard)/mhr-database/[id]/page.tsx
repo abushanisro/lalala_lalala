@@ -202,8 +202,9 @@ export default function MHRDetailPage() {
 
   // Currency-aware formatter: uses record's actual currency symbol
   const currSym = record.currencySymbol ?? (record.currency === 'INR' ? '$' : '$');
-  const fmtLocal = (v: number) =>
-    `${currSym}${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  // A record may have no value for a field (e.g. no landed machine cost): show a dash rather than crash the page.
+  const fmtLocal = (v: number | null | undefined) =>
+    v == null ? '—' : `${currSym}${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
   const isPreCalc = record.isManualEntry && !!record.mhrUsdPerHour;
   const machineOnlyMHR = isPreCalc ? (record.manualMHRValue ?? calc.totalMachineHourRate) : calc.totalMachineHourRate;
   const headlineMHR = isPreCalc && record.fullyBurdenedLocalPerHr
