@@ -8,7 +8,7 @@ that will cut it). The result says what it assumed, what it could not read, and 
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Any, Dict, Iterator, List, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from cam.gcode import Event, Move, Program, UNREAD_MOTION, parse
 from cam.motion import MachineLimits, time_feed_chain, time_rapid
@@ -130,6 +130,21 @@ def time_program(prog: Program, m: MachineLimits) -> Dict[str, Any]:
 
 
 def nc_program_time(text: str, machine: MachineLimits, kind: str = "mill", peck_clearance_mm: float = 0.5,
-                    tapping_reverse_s: float = 0.0) -> Dict[str, Any]:
-    """Read and time an NC program (see gcode.parse for what is read)."""
-    return time_program(parse(text, kind, peck_clearance_mm, tapping_reverse_s), machine)
+                    tapping_reverse_s: float = 0.0, spindle_limit_rpm: Optional[float] = None) -> Dict[str, Any]:
+    """Read and time an NC program (see gcode.parse for what is read; `spindle_limit_rpm`, the machine's top spindle speed)."""
+    return time_program(parse(text, kind, peck_clearance_mm, tapping_reverse_s, spindle_limit_rpm), machine)
+
+
+def nc_program_times(text: str, machines: List[Tuple[str, MachineLimits, Optional[float]]], kind: str = "mill",
+                     peck_clearance_mm: float = 0.5, tapping_reverse_s: float = 0.0) -> Dict[str, Dict[str, Any]]:
+    """
+    One NC program timed on several machines, by key: (key, the machine's dynamics, its top spindle speed or None). The program is read
+    once for each top spindle speed among them (the speed changes the feeds it is read with, gcode.parse), then timed on each machine.
+    """
+    read: Dict[Optional[float], Program] = {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for key, limits, rpm in machines:
+        if rpm not in read:
+            read[rpm] = parse(text, kind, peck_clearance_mm, tapping_reverse_s, rpm)
+        out[key] = time_program(read[rpm], limits)
+    return out

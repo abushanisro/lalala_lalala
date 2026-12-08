@@ -5,6 +5,8 @@
 // time (index_time_s, migration 1216). It states no acceleration, jerk, cornering tolerance or block rate: the machine reference data
 // has none, and few makers publish them. Those are the defaults below until the machine's own are entered, and the time says so.
 
+import { maxSpindleRpm } from './cutting-group';
+
 /** One value of the machine, with where it came from. */
 export interface MachineValue { value: number | null; source: string; assumed: boolean }
 
@@ -23,6 +25,8 @@ export interface NcMachine {
     block_rate_per_s: number | null;
     spindle_start_s: number;
   };
+  /** The machine's top spindle speed (specs.spindle_speed_rpm): a program written for a faster spindle is timed at it. Null when unstated. */
+  spindleLimitRpm: number | null;
   sources: Record<string, MachineValue>;
 }
 
@@ -91,6 +95,7 @@ export function ncMachineOf(record: MachineRecordLike): NcMachine | null {
       block_rate_per_s: NC_MACHINE_DEFAULTS.block_rate_per_s.value,
       spindle_start_s: 0,
     },
+    spindleLimitRpm: maxSpindleRpm(specs),
     sources,
   };
 }
@@ -102,3 +107,8 @@ export function ncKindOf(machineClass: string): 'mill' | 'lathe' {
 
 /** The NC program file names taken: the extensions CAM posts write. */
 export const NC_PROGRAM_EXTENSIONS = ['.nc', '.tap', '.txt', '.mpf', '.min', '.eia', '.ngc', '.gcode', '.cnc', '.ptp', '.iso', '.h', '.spf'];
+
+/** What a program's time on a machine depends on: its dynamics and top spindle speed, and the engine's timing model (cam/nc_time.py). */
+export function ncMachineFingerprint(machine: Pick<NcMachine, 'limits' | 'spindleLimitRpm'>): string {
+  return JSON.stringify({ timing: 'nc-time-1', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm });
+}

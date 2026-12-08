@@ -1037,13 +1037,15 @@ async def cam_nc_time(
     kind: str = Form("mill"),
     peck_clearance_mm: float = Form(0.5),
     tapping_reverse_s: float = Form(0.0),
+    spindle_limit_rpm: Optional[float] = Form(None),
     _auth: None = Security(require_api_key),
 ) -> Dict[str, Any]:
     """
     An NC program's machining time on one machine (cam/nc_time.py): in total, by operation and by tool, with the CAM system's own
     estimate (length over programmed feed) beside it, what was assumed and what could not be read. `machine` is the machine's dynamics
     as JSON (NcMachine); `kind` is mill or lathe. A program with a part the model does not read is timed as far as it goes and says so
-    (`complete` false), never guessed.
+    (`complete` false), never guessed. `spindle_limit_rpm` is the machine's top spindle speed: a
+    program written for a faster spindle is timed at it, its feeds slowed in proportion (gcode.parse).
     """
     from cam.motion import MachineLimits  # type: ignore
     from cam.nc_time import nc_program_time  # type: ignore
@@ -1054,6 +1056,8 @@ async def cam_nc_time(
         limits = MachineLimits(**NcMachine.model_validate_json(machine).model_dump())
     except Exception:
         raise HTTPException(status_code=422, detail="machine: the machine's dynamics as JSON (rapid_mm_min, max_feed_mm_min, accel_mm_s2, junction_deviation_mm, tool_change_s)")
+    if spindle_limit_rpm is not None and not (0 < spindle_limit_rpm <= 200_000):
+        raise HTTPException(status_code=422, detail="spindle_limit_rpm: the machine's top spindle speed, above 0 and at most 200000 rpm")
     if min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0 or limits.junction_deviation_mm < 0 or limits.tool_change_s < 0:
         raise HTTPException(status_code=422, detail="machine: speeds and acceleration must be positive")
     content = await program.read(NC_PROGRAM_MAX_BYTES + 1)
@@ -1063,9 +1067,83 @@ async def cam_nc_time(
         raise HTTPException(status_code=422, detail="the file is not a text NC program")
     text = content.decode("utf-8", errors="replace")
     try:
-        return await run_in_threadpool(nc_program_time, text, limits, kind, peck_clearance_mm, tapping_reverse_s)
+        return await run_in_threadpool(nc_program_time, text, limits, kind, peck_clearance_mm, tapping_reverse_s, spindle_limit_rpm)
     except Exception:
         raise _internal_error("Timing the NC program")
+
+
+class NcMachineAt(BaseModel):
+    """A machine to time programs on (POST /cam/nc-times): the caller's key for it, its dynamics and its top spindle speed."""
+    key: str
+    limits: NcMachine
+    spindle_limit_rpm: Optional[float] = None
+
+
+# A part's programs on the machines its routes are priced on, in one call: the engine allows the backend a few calls a minute.
+NC_TIMES_MAX_PROGRAMS = 24
+NC_TIMES_MAX_MACHINES = 16
+NC_TIMES_MAX_BYTES = 4 * NC_PROGRAM_MAX_BYTES
+
+
+@app.post("/cam/nc-times")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_nc_times(
+    request: Request,
+    programs: List[UploadFile] = File(...),
+    machines: str = Form(...),
+    kind: str = Form("mill"),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    Several NC programs, each timed on several machines, in one call (cam/nc_time.py nc_program_times): `machines` is a JSON list of
+    {key, limits (NcMachine), spindle_limit_rpm}. The answer lists the programs in the order sent, each with its time on every machine
+    by key, as /cam/nc-time answers for one.
+    """
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.nc_time import nc_program_times  # type: ignore
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if not 1 <= len(programs) <= NC_TIMES_MAX_PROGRAMS:
+        raise HTTPException(status_code=422, detail=f"programs: 1 to {NC_TIMES_MAX_PROGRAMS} NC programs")
+    try:
+        import json as _json
+        raw = _json.loads(machines)
+        if not isinstance(raw, list):
+            raise ValueError("not a list")
+        at = [NcMachineAt.model_validate(m) for m in raw]
+    except Exception:
+        raise HTTPException(status_code=422, detail="machines: a JSON list of {key, limits, spindle_limit_rpm}")
+    if not 1 <= len(at) <= NC_TIMES_MAX_MACHINES or len({m.key for m in at}) != len(at):
+        raise HTTPException(status_code=422, detail=f"machines: 1 to {NC_TIMES_MAX_MACHINES}, each with its own key")
+    timed_on = []
+    for m in at:
+        limits = MachineLimits(**m.limits.model_dump())
+        if min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0 or limits.junction_deviation_mm < 0 or limits.tool_change_s < 0:
+            raise HTTPException(status_code=422, detail=f"machines[{m.key}]: speeds and acceleration must be positive")
+        if m.spindle_limit_rpm is not None and not (0 < m.spindle_limit_rpm <= 200_000):
+            raise HTTPException(status_code=422, detail=f"machines[{m.key}]: spindle_limit_rpm above 0 and at most 200000 rpm")
+        timed_on.append((m.key, limits, m.spindle_limit_rpm))
+    texts = []
+    total = 0
+    for upload in programs:
+        content = await upload.read(NC_PROGRAM_MAX_BYTES + 1)
+        total += len(content)
+        if len(content) > NC_PROGRAM_MAX_BYTES or total > NC_TIMES_MAX_BYTES:
+            raise HTTPException(status_code=413, detail=f"the NC programs are larger than this call takes ({NC_PROGRAM_MAX_BYTES // (1024 * 1024)} MB each, {NC_TIMES_MAX_BYTES // (1024 * 1024)} MB in all)")
+        if b"\x00" in content[:65536]:
+            raise HTTPException(status_code=422, detail=f"{upload.filename}: the file is not a text NC program")
+        texts.append((upload.filename, content.decode("utf-8", errors="replace")))
+
+    def run() -> List[Dict[str, Any]]:
+        return [{"name": name, "times": nc_program_times(text, timed_on, kind, peck_clearance_mm, tapping_reverse_s)} for name, text in texts]
+
+    try:
+        return {"programs": await run_in_threadpool(run)}
+    except Exception:
+        raise _internal_error("Timing the NC programs")
 
 
 @app.post("/cam/nc-toolpath")

@@ -1,6 +1,6 @@
 // A milled part's machining time by its CAM programs (cam-time.ts): the programs' operations set the milling, drilling and tapping lines
 // on every mill able to make the part, at each mill's own rate; the calculators' minutes stay on the line beside them.
-import { camTimeOf, lineOfOperation, type CamTime, type StoredNcProgram } from '../../../../../modules/bom-items/costing/cam/cam-time';
+import { camTimeOf, camTimeOn, lineOfOperation, type CamTime, type StoredNcProgram } from '../../../../../modules/bom-items/costing/cam/cam-time';
 import { specAsCalculators } from '../../../../../modules/bom-items/costing/machining/calculators/machining-calculator-spec';
 import {
   computeMillingCostSummary, type MachiningCostInput, type MachineClassId,
@@ -157,5 +157,32 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     resultOf(p).generated = { unreachedPct: 4.2 };
     const summary = computeMillingCostSummary(input(1000, camTimeOf([p])), '3_axis_mill' as MachineClassId);
     expect(summary.warnings.join('\n')).toContain('do not reach 4.2%');
+  });
+});
+
+describe('camTimeOn: the part timed on one mill', () => {
+  const ID = 'mill-2';
+  const timing = (total: number, ops: [string, number][], spindleHeld = false) => ({
+    fingerprint: 'f', machineName: 'Second Mill', total_s: total, complete: true, spindleHeld, operations: ops.map(([label, s]) => ({ label, total_s: s })),
+  });
+
+  it('every program re-timed on the mill: its times, operations and name', () => {
+    const a = program('model-setup-1.nc', 600, [['ROUGH', 540], ['DRILL D5', 60, 2]]);
+    const b = program('model-setup-2.nc', 120, [['ROUGH', 120]]);
+    resultOf(a).byMachine = { [ID]: timing(900, [['ROUGH', 800], ['DRILL D5', 100]], true) };
+    resultOf(b).byMachine = { [ID]: timing(150, [['ROUGH', 150]]) };
+    const on = must(camTimeOn([a, b], ID), 'the time on the mill');
+    expect(on.millMin).toBeCloseTo((800 + 150) / 60, 6);
+    expect(on.drillMin).toBeCloseTo(100 / 60, 6);
+    expect(on.machineName).toBe('Second Mill');
+    expect(on.notes.join(' ')).toContain('feeds slowed');
+  });
+
+  it('a program not yet timed on the mill: no time on it (the caller uses the programs\' own machine)', () => {
+    const a = program('model-setup-1.nc', 600, [['ROUGH', 600]]);
+    const b = program('model-setup-2.nc', 120, [['ROUGH', 120]]);
+    resultOf(a).byMachine = { [ID]: timing(900, [['ROUGH', 900]]) };
+    expect(camTimeOn([a, b], ID)).toBeNull();
+    expect(camTimeOn([], ID)).toBeNull();
   });
 });

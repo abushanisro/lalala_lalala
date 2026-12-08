@@ -144,6 +144,35 @@ class TestLathe:
         assert r["complete"] is False
 
 
+class TestSpindleLimit:
+    """A program written for a faster spindle, timed on this machine: it turns at the machine's top speed, the feed falls with it."""
+
+    PROG = "G21 G90 G94\nT1 M6\nS12000 M3\nG1 X100 F1200\nX200\n"
+
+    def test_no_limit_or_a_faster_machine_times_the_program_as_written(self):
+        written = nc_program_time(self.PROG, MILL)
+        assert nc_program_time(self.PROG, MILL, spindle_limit_rpm=15000)["cutting_s"] == approx(written["cutting_s"])
+        assert not any(w["code"] == "spindle_limit" for w in written["warnings"])
+
+    def test_a_slower_spindle_slows_the_feed_in_proportion_and_says_so(self):
+        # 12000 rpm programmed on an 8000 rpm machine: 1200 mm/min becomes 800, 200 mm in 15 s of cruise (plus the accelerations).
+        held = nc_program_time(self.PROG, MILL, spindle_limit_rpm=8000)
+        written = nc_program_time(self.PROG, MILL)
+        assert held["cutting_s"] > written["cutting_s"] * 1.45
+        assert held["cutting_s"] == approx(200 / 800 * 60, rel=0.01)
+        assert any(w["code"] == "spindle_limit" for w in held["warnings"])
+        assert held["complete"] is True
+
+    def test_tapping_keeps_its_pitch(self):
+        # G84 at 1000 rpm, F1250 (1.25 mm pitch) on a 500 rpm machine: fed at 625 mm/min, the same 1.25 mm a turn.
+        prog = "G21 G90 G94\nT1 M6\nS1000 M3\nG0 X0 Y0 Z5\nG84 X0 Y0 Z-20 R2 F1250\nG80\n"
+        written = parse(prog, "mill")
+        held = parse(prog, "mill", spindle_limit_rpm=500)
+        feeds = lambda p: sorted({round(m.feed, 3) for m in p.steps if getattr(m, "feed", None)})
+        assert feeds(written) == [1250.0]
+        assert feeds(held) == [625.0]
+
+
 class TestRoute:
     """POST /cam/nc-time: authentication, the machine's dynamics, limits and the answer's shape."""
 
@@ -184,6 +213,54 @@ class TestRoute:
 
     def test_refuses_a_binary_file(self, client):
         assert self.post(client, body=b"\x00\x01binary").status_code == 422
+
+    def test_takes_the_machines_spindle_limit(self, client):
+        body = b"G21 G90 G94\nS12000 M3\nG1 X100 F1200\nX200\n"
+        written = self.post(client, body=body).json()["cutting_s"]
+        held = self.post(client, body=body, spindle_limit_rpm="6000")
+        assert held.status_code == 200
+        assert held.json()["cutting_s"] > written * 1.9
+        assert self.post(client, body=body, spindle_limit_rpm="0").status_code == 422
+
+
+class TestTimesRoute:
+    """POST /cam/nc-times: a part's programs on several machines in one call."""
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def client(cls):
+        from fastapi.testclient import TestClient
+        import main
+        main.limiter.enabled = False
+        yield TestClient(main.app), main
+        main.limiter.enabled = True
+
+    LIMITS = {"rapid_mm_min": 6000, "max_feed_mm_min": 10000, "accel_mm_s2": 1000, "junction_deviation_mm": 0.01, "tool_change_s": 5}
+
+    def post(self, client, machines, bodies=(b"G21 G90 G94\nS12000 M3\nG1 X100 F1200\nX200\n", b"G21 G90 G94\nG1 X50 F600\n")):
+        import json as _json
+        test_client, main = client
+        files = [("programs", (f"p{i}.nc", b, "text/plain")) for i, b in enumerate(bodies)]
+        return test_client.post("/cam/nc-times", headers={"X-API-Key": main._CAD_API_KEY},
+                                data={"machines": machines if isinstance(machines, str) else _json.dumps(machines)}, files=files)
+
+    def test_every_program_on_every_machine_as_one_call_would_time_it(self, client):
+        r = self.post(client, [{"key": "fast", "limits": self.LIMITS}, {"key": "slow", "limits": self.LIMITS, "spindle_limit_rpm": 6000}])
+        assert r.status_code == 200
+        progs = r.json()["programs"]
+        assert [p["name"] for p in progs] == ["p0.nc", "p1.nc"]
+        first = progs[0]["times"]
+        assert first["slow"]["cutting_s"] > first["fast"]["cutting_s"] * 1.9
+        single = nc_program_time("G21 G90 G94\nS12000 M3\nG1 X100 F1200\nX200\n", MILL)
+        assert first["fast"]["cutting_s"] == approx(single["cutting_s"])
+        assert progs[1]["times"]["slow"]["cutting_s"] == approx(progs[1]["times"]["fast"]["cutting_s"])
+
+    def test_refuses_bad_machines(self, client):
+        assert self.post(client, "not json").status_code == 422
+        assert self.post(client, [{"key": "a", "limits": {"rapid_mm_min": 1}}]).status_code == 422
+        assert self.post(client, [{"key": "a", "limits": self.LIMITS}, {"key": "a", "limits": self.LIMITS}]).status_code == 422
+        assert self.post(client, [{"key": "a", "limits": self.LIMITS, "spindle_limit_rpm": 0}]).status_code == 422
+        assert self.post(client, []).status_code == 422
 
 
 class TestToolpath:
