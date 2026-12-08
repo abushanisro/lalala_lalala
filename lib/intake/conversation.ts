@@ -2,20 +2,22 @@
 // when a cost needs something only they can say. A question is a small form with one answer (an option, or their own words) that
 // the person submits or skips. Everything here is pure: lib/intake/build.ts carries the conversation out.
 import type { TurnCostChange, TurnCostRowChange, TurnCostTotals } from "@/lib/api/cost-studio-turns";
-import type { AskReport, DrawingReading, IntakeBrief, IntakePick, ProcessFamily, ProcessReview } from "@/lib/api/drawing-readings";
+import type { AskReport, DrawingReading, DrawingShape, IntakeBrief, IntakePick, ProcessFamily, ProcessReview } from "@/lib/api/drawing-readings";
 import type { AssemblyPartContext, PickedWork, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 import type { Place, ViewBlock } from "@/lib/workspace/view";
 
-import { processGroupFor, shapeSummary, sized, toleranceAsWritten, tolerancesSummary, type IntakePlan, type PlanPart } from "./plan";
+import { hasOwnCad, processGroupFor, shapeSummary, sized, toleranceAsWritten, tolerancesSummary, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeResult, StepState } from "./run";
 
 /**
- * "ask" is a question of Plan mode's planner (planner.ts): its answers are the planner's own, and any typed answer is taken. A
- * part's size or wall is never asked: a part is costed from its own CAD file, which has both.
+ * "ask" is a question of Plan mode's planner (planner.ts): its answers are the planner's own, and any typed answer is taken. "overall"
+ * is the overall size of a part that has only its drawing, asked when the drawing did not settle it: a part with its own CAD file has its
+ * size in the file, and one whose drawing states it is measured from that. It is not "size": a chat kept from an earlier version asked
+ * a "size" for a 3D model made from a picture, and such a question is closed when the chat comes back (draft.ts).
  */
-export type NeedKind = "process" | "grade" | "location" | "volume" | "life" | "ask";
-export const NEED_KINDS: readonly NeedKind[] = ["process", "grade", "location", "volume", "life", "ask"];
+export type NeedKind = "overall" | "process" | "grade" | "location" | "volume" | "life" | "ask";
+export const NEED_KINDS: readonly NeedKind[] = ["overall", "process", "grade", "location", "volume", "life", "ask"];
 /** Something a cost needs that only the person can say: about one part (its drawing's file name), or about the whole job (null). */
 export interface Need { kind: NeedKind; part: string | null }
 export const needKey = (need: Need): string => `${need.kind}:${need.part ?? ""}`;
@@ -97,16 +99,23 @@ export type Entry =
 const NEEDED_FOR_A_COST: readonly NeedKind[] = ["process", "grade"];
 
 /**
- * The next thing to ask, in the order a cost needs them: for each part that has its own CAD file, its process and its material grade
- * (its size and its walls are in the file); then where the parts are made. A part with no CAD file has no 3D model and so no cost:
- * nothing is asked about it, and it is created with its drawing. `closed` are the questions already skipped or settled without
+ * The next thing to ask, in the order a cost needs them: for each part, its overall size when it has only a drawing that did not settle
+ * it, then its process and its material grade (a CAD file has the size and the walls in it; a drawing that states the size is measured
+ * from it); then where the parts are made. A part whose size is skipped has nothing to be measured from and so no cost: nothing more
+ * is asked about it, and it is created with its drawing. `closed` are the questions already skipped or settled without
  * changing the plan: a part with a skipped process or grade is created without a cost, so nothing more is asked about it. Once a part
  * can be costed, the job's own questions follow: how many are made a year and for how many years, as the cost of one part follows
  * from both. Null: nothing left to ask.
  */
 export function nextNeed(plan: IntakePlan, closed: readonly string[]): Need | null {
   for (const part of plan.parts) {
-    if (!sized(part)) continue;
+    if (!sized(part)) {
+      // Only its drawing, and the drawing did not settle its overall size: the person is asked, as nothing can be measured without it.
+      // Skipped, the part is created with its drawing and no cost.
+      const size: Need = { kind: "overall", part: part.file };
+      if (!hasOwnCad(part) && !closed.includes(needKey(size))) return size;
+      continue;
+    }
     if (NEEDED_FOR_A_COST.some(kind => closed.includes(needKey({ kind, part: part.file })))) continue;
     if (!part.processGroup) return { kind: "process", part: part.file };
     if (!part.grade) return { kind: "grade", part: part.file };
@@ -145,6 +154,16 @@ export function questionFor(need: Need, plan: IntakePlan, lists: Lists, read?: {
   const part = plan.parts.find(p => p.file === need.part);
   const named = part?.name.trim() ?? "";
   const name = named !== "" ? named : need.part ?? "the part";
+  if (need.kind === "overall") {
+    // What the reading said of the size, in its own words: the sizes it found and why it could not settle them.
+    const notes = (part?.unsure ?? []).filter(line => SIZE_WORDS.test(line));
+    return {
+      need, text: `What is the overall size of ${name}?`,
+      hint: (notes.length > 0 ? `The drawing does not settle it: ${notes.join(" ")} ` : "The drawing does not state it. ")
+        + "Type the length, width and height of the block it is machined from, like 584 x 584 x 417 mm or 23 x 23 x 16.4 in; a turned part as its diameter and length, like Ø80 x 120 mm. It is measured and costed from that and the drawing's holes.",
+      options: [], pick: null, choices: [], skip: NO_COST,
+    };
+  }
   if (need.kind === "process") {
     const pattern = read?.family ? FAMILY_GROUPS[read.family] : undefined;
     const likely = pattern ? lists.groups.filter(g => pattern.test(g)) : [];
@@ -268,10 +287,41 @@ export function withBrief(plan: IntakePlan, brief: IntakeBrief, locations: reado
   };
 }
 
+/** The words of a reading's note about a part's overall size. */
+const SIZE_WORDS = /\b(overall|size|length|width|height|envelope|outline)\b/i;
+/** The longest side a part is taken to have, mm: a typed size past it is a mistake, not a part. */
+const SIZE_MAX_MM = 20_000;
+
+/**
+ * A part's overall size as a person types it: three sizes (a block, largest first: "584 x 584 x 417 mm", "23 x 23 x 16.4 in") or a
+ * diameter and a length ("Ø80 x 120", "dia 80 x 120 mm"). Millimetres unless inches or centimetres are written. Null when the words
+ * hold neither.
+ */
+export function sizeFrom(typed: string): DrawingShape | null {
+  const text = typed.trim();
+  const numbers = [...text.matchAll(/\d+(?:\.\d+)?|\.\d+/g)].map(m => Number(m[0]));
+  const scale = /\d\s*("|in\b|inch|inches)|\b(in|inch|inches)\b/i.test(text) ? 25.4 : /\bcm\b/i.test(text) ? 10 : 1;
+  const mm = numbers.map(n => Math.round(n * scale * 1000) / 1000);
+  if (mm.some(n => !(n > 0 && n <= SIZE_MAX_MM))) return null;
+  if (/[Øø⌀]|\bdia(meter)?\b|\bd\s*\d/i.test(text) && mm.length === 2) {
+    const [diameterMm = 0, lengthMm = 0] = mm;
+    return { kind: "turned", segments: [{ diameterMm, lengthMm }], boreDiameterMm: null, boreDepthMm: 0 };
+  }
+  if (mm.length !== 3) return null;
+  const [lengthMm = 0, widthMm = 0, heightMm = 0] = [...mm].sort((a, b) => b - a);
+  return { kind: "block", lengthMm, widthMm, heightMm };
+}
+
 /** The plan with the person's answer in it, or why the answer cannot be used. */
 export function applyAnswer(plan: IntakePlan, question: Question, value: string): { plan: IntakePlan; said: string } | { error: string } {
   const { need } = question;
   const setPart = (change: Partial<PlanPart>): IntakePlan => ({ ...plan, parts: plan.parts.map(p => (p.file === need.part ? { ...p, ...change } : p)) });
+  if (need.kind === "overall") {
+    const shape = sizeFrom(value);
+    if (!shape) return { error: "Type three sizes, like 584 x 584 x 417 mm or 23 x 23 x 16.4 in, or a turned part's diameter and length, like Ø80 x 120 mm." };
+    const part = plan.parts.find(p => p.file === need.part);
+    return { plan: setPart({ shape }), said: shapeSummary(shape, part?.holes ?? []) };
+  }
   if (need.kind === "volume") {
     const annualVolume = quantityFrom(value);
     if (annualVolume === null) return { error: "Type how many are made in a year as a number, like 10000, 10k or 1 lakh." };

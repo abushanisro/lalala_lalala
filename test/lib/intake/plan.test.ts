@@ -231,7 +231,7 @@ describe("what a plan still needs", () => {
     const sizeless = { ...drawnOnly(), shape: null };
     expect(sized(sizeless)).toBe(false);
     expect(costable(sizeless)).toEqual({ ok: false, why: NO_CAD_FILE });
-    expect(NO_CAD_FILE).toBe("It has no CAD file, and its drawing does not dimension the part's overall form, so its volume and surface area cannot be worked out and it has no cost. Add the part's STEP or Parasolid file, or a drawing that dimensions it.");
+    expect(NO_CAD_FILE).toBe("It has no CAD file, and its overall size was neither on its drawing nor given, so its volume and surface area cannot be worked out and it has no cost. Give its size in a new chat, or add the part's STEP or Parasolid file.");
   });
 
   it("is ready with names and, when anything is to be costed, a place of manufacture", () => {

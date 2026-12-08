@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { NO_BRIEF, type DrawingReading, type DrawingTolerance } from "@/lib/api/drawing-readings";
-import { answeredFromList, applyAnswer, matchChoice, matchesNone, narrative, narrativePoints, NEED_KINDS, needKey, nextNeed, quantityFrom, questionFor, withBrief, type Lists, type Need } from "@/lib/intake/conversation";
+import { answeredFromList, applyAnswer, matchChoice, matchesNone, narrative, narrativePoints, NEED_KINDS, needKey, nextNeed, quantityFrom, questionFor, sizeFrom, withBrief, type Lists, type Need } from "@/lib/intake/conversation";
 import type { IntakePlan, PlanPart } from "@/lib/intake/plan";
 
 const LISTS: Lists = {
@@ -32,21 +32,44 @@ describe("nextNeed", () => {
   });
 
   it("never asks the size or the wall of a part: both are in its CAD file, whatever the drawing states and however it is made", () => {
-    expect(NEED_KINDS).toEqual(["process", "grade", "location", "volume", "life", "ask"]);
+    expect(NEED_KINDS).toEqual(["overall", "process", "grade", "location", "volume", "life", "ask"]);
     for (const processGroup of ["Plastic Molding", "Die Casting", "Machining", "Sheet Metal"]) {
       for (const shape of [null, block]) expect(nextNeed(plan([part({ processGroup, shape })]), [])).toEqual({ kind: "grade", part: "mirror.png" });
     }
   });
 
-  it("asks nothing about a part that has no CAD file and no stated size: it has no 3D model, so no cost a question could serve", () => {
-    expect(nextNeed(plan([drawn()]), [])).toBeNull();
-    expect(nextNeed(plan([drawn({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), [])).toBeNull();   // not even where it is made
-    // A drawing that states the part's size is costed from an estimated model, so it is asked about like a part with a CAD file.
+  it("asks the overall size of a part that has only a drawing that does not settle it, and nothing more about it once that is skipped", () => {
+    expect(nextNeed(plan([drawn()]), [])).toEqual({ kind: "overall", part: "mirror.png" });
+    const skipped = [needKey({ kind: "overall", part: "mirror.png" })];
+    expect(nextNeed(plan([drawn({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), skipped)).toBeNull();   // not even where it is made
+    // A drawing that states the part's size is measured from it, so it is asked about like a part with a CAD file.
     expect(nextNeed(plan([drawn({ shape: block })]), [])).toEqual({ kind: "process", part: "mirror.png" });
     expect(nextNeed(plan([drawn({ shape: block, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), [])).toEqual({ kind: "location", part: null });
-    // Beside a part that has its CAD file, only that part is asked about.
+    // Beside a part that has its CAD file, the drawn part's size is asked first, in the order the parts came.
     const two = plan([drawn(), part({ file: "bracket.pdf", name: "Bracket", model: "bracket.step" })]);
-    expect(nextNeed(two, [])).toEqual({ kind: "process", part: "bracket.pdf" });
+    expect(nextNeed(two, [])).toEqual({ kind: "overall", part: "mirror.png" });
+    expect(nextNeed(two, skipped)).toEqual({ kind: "process", part: "bracket.pdf" });
+  });
+
+  it("takes the size as people type it, and measures the part from it", () => {
+    expect(sizeFrom("584 x 584 x 417 mm")).toEqual({ kind: "block", lengthMm: 584, widthMm: 584, heightMm: 417 });
+    expect(sizeFrom("16.4 × 23 × 23 in")).toEqual({ kind: "block", lengthMm: 584.2, widthMm: 584.2, heightMm: 416.56 });
+    expect(sizeFrom('23" x 23" x 16.40"')).toEqual({ kind: "block", lengthMm: 584.2, widthMm: 584.2, heightMm: 416.56 });
+    expect(sizeFrom("20 x 10 x 5 cm")).toEqual({ kind: "block", lengthMm: 200, widthMm: 100, heightMm: 50 });
+    expect(sizeFrom("Ø80 x 120 mm")).toEqual({ kind: "turned", segments: [{ diameterMm: 80, lengthMm: 120 }], boreDiameterMm: null, boreDepthMm: 0 });
+    expect(sizeFrom("dia 3 x 5 in")).toEqual({ kind: "turned", segments: [{ diameterMm: 76.2, lengthMm: 127 }], boreDiameterMm: null, boreDepthMm: 0 });
+    for (const wrong of ["", "about a foot", "584 x 584", "0 x 10 x 10", "1 x 2 x 3 x 4", "30000 x 10 x 10"]) expect(sizeFrom(wrong)).toBeNull();
+    const question = questionFor({ kind: "overall", part: "mirror.png" }, plan([drawn({ unsure: ["Overall size not clearly established: 23.00 in is the overall length.", "Ra 0.8 on the bores."] })]), { groups: [], grades: [], locations: [] });
+    expect(question.text).toBe("What is the overall size of Car side mirror cover?");
+    expect(question.hint).toContain("The drawing does not settle it: Overall size not clearly established: 23.00 in is the overall length.");
+    expect(question.hint).not.toContain("Ra 0.8");
+    expect(question.options).toEqual([]);
+    const answered = applyAnswer(plan([drawn()]), question, "23 x 23 x 16.4 in");
+    if ("error" in answered) throw new Error(answered.error);
+    expect(answered.said).toBe("Block 584.2 × 584.2 × 416.56 mm");
+    expect(answered.plan.parts[0]?.shape).toEqual({ kind: "block", lengthMm: 584.2, widthMm: 584.2, heightMm: 416.56 });
+    const refused = applyAnswer(plan([drawn()]), question, "big");
+    expect("error" in refused && refused.error.startsWith("Type three sizes")).toBe(true);
   });
 
   it("goes on to the production life when the yearly quantity is skipped, and asks neither once the place is skipped: there is then no cost", () => {
