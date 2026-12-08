@@ -87,6 +87,20 @@ state and progress are in one process's memory, as before. The percent and the t
 much larger or smaller part they start off wrong and are corrected as steps finish; reporting the real share of work done from inside the long
 measurements is the follow-up.
 
+## Decision 2026-12-08: a material chosen in the Material Database asks to apply
+
+Choosing a material in the Material Database only filled the Material Grade box. The part was costed with it after the person
+found Apply further down the Cost Guide and confirmed. Until then "Currently costed as" kept the old grade, which read as
+"my choice was not taken".
+
+Now the choice is staged as before and the Apply confirmation opens with it straight away: choose, confirm, costed. Cancel
+leaves the grade in the box, not applied. Choosing the grade the part is already costed as opens nothing.
+
+- One commit point still: the confirmation is the Apply button's own (`askToApply` in the Cost Guide), so the material goes
+  out in the same `scenario-applications` request as the factory, batch size and route that are staged with it.
+- The same gate: nothing opens while the part is being analysed, and after a failed analysis the reason is shown.
+- A grade typed in the box, or picked from its dropdown, is still only staged. Typing is not a decision yet.
+
 ## Apply Scenario as one backend operation (`POST /bom-items/:id/scenario-applications`)
 
 `ScenarioApplicationService` is the single orchestration boundary and the only owner of the applied scenario's state:

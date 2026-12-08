@@ -38,6 +38,15 @@ describe("the analysis has one entry point, and nobody presses it", () => {
     expect(removed.filter((text) => page.includes(text))).toEqual([]);
   });
 
+  // A material chosen in the Material Database is costed after one confirmation: the pick is staged and asks to apply through the Apply button's
+  // own gate (nothing while the part is analysed, the reason after a failed analysis). The confirmation is opened in that one place only.
+  it("a material chosen in the Material Database asks to apply the way the Apply button does", () => {
+    const page = readFileSync(join(ROOT, PAGE), "utf8");
+    expect(page.match(/setConfirmApplyOpen\(true\)/g)?.length).toBe(1);
+    expect(page).toContain("onClick={askToApply}");
+    expect(page).toMatch(/onSelect=\{\(grade\) => \{[\s\S]{0,800}?setMatInputValue\(grade\);[\s\S]{0,200}?if \(grade !== costedGrade\(item\)\) askToApply\(\);/);
+  });
+
   it("the top bar's buttons are gone: nothing asks to refresh the analysis, recalculate the cost, re-run DFM or show a heatmap", () => {
     expect(existsSync(join(ROOT, "components/features/analysis/RefreshAnalysisButton.tsx"))).toBe(false);
     expect(existsSync(join(ROOT, "lib/heatmap"))).toBe(false);

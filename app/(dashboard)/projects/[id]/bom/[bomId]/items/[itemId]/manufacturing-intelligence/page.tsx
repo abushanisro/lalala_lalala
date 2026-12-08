@@ -4225,6 +4225,13 @@ function CostGuidePanel({
   // and the guard is released whether the apply succeeds or fails.
   const applyGuard = useRef(createSingleFlight());
   const runApplyScenario = () => applyGuard.current(applyScenarioNow);
+  // Apply is asked for in one way, by its button and by a material chosen in the Material Database: nothing while the part is being analysed
+  // or an apply is running, the reason after a failed analysis, the confirmation otherwise.
+  const askToApply = () => {
+    if (isApplying || gate.kind === 'wait') return;
+    if (gate.kind === 'blocked') { cueAnalysisStatus(); toast.warning(gate.reason); return; }
+    setConfirmApplyOpen(true);
+  };
 
   return (
     <div className="flex flex-col h-full">
@@ -5026,10 +5033,7 @@ function CostGuidePanel({
         )}
         <div className="flex gap-1.5">
           <button
-            onClick={() => {
-              if (gate.kind === 'blocked') { cueAnalysisStatus(); toast.warning(gate.reason); return; }
-              setConfirmApplyOpen(true);
-            }}
+            onClick={askToApply}
             disabled={isApplying || gate.kind === 'wait'}
             title={gate.kind === 'ok' ? undefined : gate.reason}
             className="flex-1 text-xs bg-brand-600 hover:bg-brand-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded px-2 py-1 font-medium transition-colors flex items-center justify-center gap-1.5"
@@ -5192,9 +5196,12 @@ function CostGuidePanel({
         open={matPickerOpen}
         onClose={() => { setMatPickerOpen(false); }}
         onSelect={(grade) => {
-          // Stage only — committed by the main Apply flow, same as typing/picking above.
+          // Staged like a grade typed in the box, and still committed only by Apply. A material chosen in the database is a decision, so the
+          // Apply confirmation opens with it: one more press costs the part, and Cancel leaves the grade staged. The grade the part is
+          // already costed as needs no apply.
           setMatInputValue(grade);
           setMatPickerOpen(false);
+          if (grade !== costedGrade(item)) askToApply();
         }}
       />
     </div>
