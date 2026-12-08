@@ -29,6 +29,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Sequence, Tuple
 
+from shared import analysis_progress
 from shared.casting_geometry import _ensure_mesh, _face_triangles, _faces, _plane_basis, _dot
 
 # memory/Die Casting/Die casting_variables.csv: voxelCount = 100000.
@@ -51,6 +52,7 @@ def _crossings(intersector: Any, origin: Tuple[float, float, float], direction: 
     return out
 
 
+@analysis_progress.named("Looking for trapped volumes")
 def trapped_cores(shape: Any, pull_axis: Sequence[float], voxel_count: int = VOXEL_COUNT, linear_deflection: float = 0.1) -> Dict[str, Any]:
     from OCC.Core.IntCurvesFace import IntCurvesFace_ShapeIntersector  # type: ignore
 

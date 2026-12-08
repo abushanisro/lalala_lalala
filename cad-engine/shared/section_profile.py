@@ -15,11 +15,13 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Sequence
 
+from shared import analysis_progress
 from shared.casting_geometry import _dot, _ensure_mesh, _face_triangles, _faces
 
 DEFAULT_STATIONS = 24
 
 
+@analysis_progress.named("Cutting the cross sections")
 def section_area_profile(shape: Any, axis: Sequence[float], stations: int = DEFAULT_STATIONS, linear_deflection: float = 0.1) -> Dict[str, Any]:
     from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Common  # type: ignore
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace  # type: ignore
@@ -48,6 +50,7 @@ def section_area_profile(shape: Any, axis: Sequence[float], stations: int = DEFA
 
     areas: List[Optional[float]] = []
     for i in range(stations):
+        analysis_progress.share(i, stations)
         offset = lo + (i + 0.5) * slab
         shift = offset - _dot(centre, n)
         origin = gp_Pnt(centre[0] + n[0] * shift, centre[1] + n[1] * shift, centre[2] + n[2] * shift)

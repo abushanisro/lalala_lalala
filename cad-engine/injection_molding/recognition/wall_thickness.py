@@ -19,6 +19,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from shared import analysis_progress
+
 from .mesh import FaceMesh
 from .triangle_grid import TriangleGrid
 
@@ -165,6 +167,7 @@ def _samples(face: FaceMesh, k: int) -> List[int]:
     return chosen
 
 
+@analysis_progress.named("Measuring the wall thickness")
 def measure_wall_thickness(meshes: Sequence[FaceMesh], resolution_mm: float, indexed: Optional[bool] = None) -> Dict[str, Any]:
     """
     The wall thickness at every face (see the module text). `indexed` says whether the triangles are searched through a grid (True) or every
@@ -295,6 +298,7 @@ def measure_wall_thickness(meshes: Sequence[FaceMesh], resolution_mm: float, ind
     count: Dict[int, int] = {}
     missed = 0
     for k, (face_id, own) in enumerate(rays):
+        analysis_progress.share(k, len(rays))
         th = first_exit(P[k], -PN[k], own)
         if not np.isfinite(th):
             missed += 1

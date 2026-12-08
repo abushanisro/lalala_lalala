@@ -784,7 +784,7 @@ def analyze_geometry_advanced(
     with holding_analysis_slot():
         progress: AnalysisProgress = request.app.state.analysis_progress
         followed = run_id if _RUN_ID.fullmatch(run_id) else ""
-        following = progress.begin(followed, family_hint or "auto", "Reading the model") if followed else None
+        following = progress.begin(followed, family_hint or "auto", "Reading the model", len(content)) if followed else None
         completed = False
 
         try:

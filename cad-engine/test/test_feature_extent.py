@@ -62,3 +62,20 @@ def test_planar_face_sides_are_its_length_and_width():
     # 40x20, 50x20, 50x40 faces (two each), third side ~0.
     assert sides[0][:2] == (40.0, 20.0) and sides[-1][:2] == (50.0, 40.0)
     assert all(s[2] == pytest.approx(0.0, abs=1e-3) for s in sides)
+
+
+def test_a_face_named_by_several_occurrences_is_given_to_the_mesher_once(monkeypatch):
+    import shared.feature_extent as feature_extent
+
+    asked = []
+    mesh = feature_extent._mesh
+    monkeypatch.setattr(feature_extent, "_mesh", lambda shape: (asked.append(shape), mesh(shape))[1])
+    feats = [{"occurrences": [{"face_ids": [0]}, {"face_ids": [0, 1]}, {"face_ids": [1]}, {"face_ids": [0]}, {"face_ids": [1, 0]}]}]
+    annotate_occurrence_extents(_box(), feats)
+    # face 0, then face 1 with it: the occurrences after name only faces the mesher has had
+    assert len(asked) == 2
+    # and every box is the one its faces give measured on their own
+    alone = _faces_by_ordinal(_box())
+    for occ in feats[0]["occurrences"]:
+        assert occ["extents_mm"] == [round(x, 3) for x in faces_extents_mm([alone[i] for i in occ["face_ids"]])]
+
