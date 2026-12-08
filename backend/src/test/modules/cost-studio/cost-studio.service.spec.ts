@@ -1213,7 +1213,7 @@ describe('CostStudioService', () => {
       fromStock: { startsFrom: 'Round bar 110 mm x 150 mm', boughtKg: 5.1, machinedOffKg: 3.3, material: '$10.20', machiningAndWhatFollows: '$20.05', minutesOnTheMachines: 31.7, setups: 2, costPerPart: '$30.25' },
       theBlankAgainstStock: {
         costPerPart: '$12.95 less from the blank', material: '$5.40 less from the blank', machiningAndWhatFollows: '$7.55 less from the blank',
-        minutesOnTheMachines: '13.5 min less from the blank', machinedOffKg: '2.7 kg less from the blank',
+        timeOnTheMachines: '13.5 min less from the blank', machinedOffKg: '2.7 kg less from the blank',
       },
       blank: {
         file: 'forging.step', blankVolumeCm3: 305, partVolumeCm3: 229, machinedOffCm3: 76,

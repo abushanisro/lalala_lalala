@@ -8,6 +8,7 @@
  *
  * Pure: no service, no database.
  */
+import { timeInWords } from '../../common/ai/time-units';
 import type { BlankCostComparison, StartingPieceQuote } from '../bom-items/costing/near-net/near-net-blank';
 import type { TimeAccuracy, TimeAccuracyGroup } from '../bom-items/costing/shared/actuals/time-accuracy';
 import type { GaugeVerdict } from '../bom-items/costing/shared/inspection/gauge-selection';
@@ -108,12 +109,12 @@ export function blankComparisonForModel(comparison: BlankCostComparison, attache
   const written = (value: number): string => String(money(value));
   return {
     hasBlank: true, costedFromTheBlank: true, currency,
-    unit: 'every cost is per part, without tooling; kg and minutes are for one part',
+    unit: 'every cost is per part, without tooling; kg and times are for one part',
     fromBlank: pieceForModel(comparison.fromBlank, money), fromStock,
     ...(saving ? {
       theBlankAgainstStock: Object.fromEntries(Object.entries({
         costPerPart: fromTheBlank(saving.totalCost, written), material: fromTheBlank(saving.materialCost, written), machiningAndWhatFollows: fromTheBlank(saving.processCost, written),
-        minutesOnTheMachines: fromTheBlank(saving.cycleTimeMin, value => `${round(value, 1)} min`), machinedOffKg: fromTheBlank(saving.removedKg, value => `${round(value, 3)} kg`),
+        timeOnTheMachines: fromTheBlank(saving.cycleTimeMin, value => timeInWords(value * 60)), machinedOffKg: fromTheBlank(saving.removedKg, value => `${round(value, 3)} kg`),
       }).filter(([, value]) => value !== null)),
     } : {}),
     blank: {

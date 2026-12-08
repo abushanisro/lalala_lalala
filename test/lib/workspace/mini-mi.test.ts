@@ -103,8 +103,8 @@ describe("figures in words", () => {
     expect([1.912, 27500, 0.412, 0, null].map(money)).toEqual(["$1.91", "$27,500.00", "$0.412", "$0.00", "—"]);
   });
 
-  it("writes a cycle in seconds below two minutes, else in minutes", () => {
-    expect([38.4, 119, 150, null].map(cycle)).toEqual(["38.4 s", "119 s", "2.5 min", "—"]);
+  it("writes a cycle in seconds under a minute, minutes under an hour, else hours", () => {
+    expect([38.4, 119, 150, 10404, null].map(cycle)).toEqual(["38.4 s", "2 min", "2.5 min", "2.89 h", "—"]);
   });
 });
 

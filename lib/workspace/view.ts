@@ -3,6 +3,7 @@
 // carry the engines' own figures in the currency they name; blocks the chat wrote hold figures the server checked against what its
 // tools returned. Pure, so it is tested.
 import type { ShownFeatures } from "@/lib/api/cost-studio-turns";
+import { formatDuration } from "@/lib/costing/format-cycle";
 import type { Entry } from "@/lib/intake/conversation";
 
 /** One operation of a route: per part, its amortized setup, its run cost, and the two together. */
@@ -132,10 +133,9 @@ export function madeBefore(view: Pick<StudioView, "revision">, appliedRevision: 
   return appliedRevision > view.revision;
 }
 
-/** A cycle of a route in words: seconds below two minutes, else minutes. */
+/** A cycle of a route, given in minutes, in words: seconds under a minute, minutes under an hour, else hours (formatDuration). */
 export function minutes(value: number | null): string {
-  if (value === null) return "—";
-  return value < 2 ? `${(value * 60).toLocaleString("en-US", { maximumFractionDigits: 1 })} s` : `${value.toLocaleString("en-US", { maximumFractionDigits: 1 })} min`;
+  return value === null ? "—" : formatDuration(value * 60);
 }
 
 /** What a view holds, in a few words, for its card in the chat ("a route, 2 tables and a note"). */
