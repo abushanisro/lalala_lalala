@@ -109,12 +109,18 @@ export function runInWorker(task: HeavyTask, limits: Pick<HeavyWorkLimits, 'work
  * (verifyZip) passed. The only way uploaded workbook bytes reach ExcelJS. Takes a heavy-work slot for the request.
  */
 export function readWorkbook(bytes: Buffer, limits = xlsxZipLimits()): Promise<ExcelJS.Workbook> {
-  return withHeavyWorkSlot(async () => {
-    const result = await runInWorker({ kind: 'workbook', bytes, limits });
-    if (result.kind !== 'workbook') throw new Error('Heavy-work worker answered a workbook with something else.');
-    if (!result.ok) throw new BadRequestException(result.message);
-    return workbookFromData(result.sheets);
-  });
+  return withHeavyWorkSlot(() => readWorkbookInWorker(bytes, limits));
+}
+
+/**
+ * A workbook opened in a worker behind the same archive gate, with no slot taken: for a caller that holds one, and for a background
+ * job that serves no request (a slot is a tenant's share of the request-serving work).
+ */
+export async function readWorkbookInWorker(bytes: Buffer, limits = xlsxZipLimits()): Promise<ExcelJS.Workbook> {
+  const result = await runInWorker({ kind: 'workbook', bytes, limits });
+  if (result.kind !== 'workbook') throw new Error('Heavy-work worker answered a workbook with something else.');
+  if (!result.ok) throw new BadRequestException(result.message);
+  return workbookFromData(result.sheets);
 }
 
 /** An uploaded .zip unpacked in a worker (expand-archive.ts). The caller holds the heavy-work slot, if it serves a request. */
