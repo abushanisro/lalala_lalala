@@ -1,6 +1,41 @@
 # Reviewed exceptions to the Trivy scans in .github/workflows/security.yml. Every entry says why, and expires so it is
 # looked at again instead of being forgotten.
 vulnerabilities:
+  - id: CVE-2026-107494
+    purls:
+      - "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1?arch=amd64&distro=debian-13.8"
+      - "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1?arch=arm64&distro=debian-13.8"
+    statement: >-
+      OpenSSL libssl3t64 3.5.9-1~deb13u1 (QUIC frame-queueing DoS) in the Debian 13.8 distroless base of cloudflare/cloudflared 2026.12.0
+      (sha256:cfe98613..., pinned in docker-compose.prod.yml; the latest release on 2026-12-08). Debian fixes it in 3.5.10-1~deb13u1, but no
+      cloudflared release ships that build yet and the image has no package manager to upgrade it in. The library is present and never
+      loaded: /usr/local/bin/cloudflared is statically linked (file: "statically linked", checked on 2026-12-08) and does its TLS and QUIC
+      in Go, and it is the only program the image runs. Matched by the exact package build (3.5.9-1~deb13u1, Debian 13.8, amd64 and
+      arm64), not by CVE alone: any other OpenSSL build still fails the scan. Re-check when cloudflared ships a base with
+      libssl3t64 >= 3.5.10-1~deb13u1 (Dependabot will propose it).
+    expired_at: 2026-12-22
+  - id: CVE-2026-124709
+    purls:
+      - "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1?arch=amd64&distro=debian-13.8"
+      - "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1?arch=arm64&distro=debian-13.8"
+    statement: >-
+      OpenSSL libssl3t64 3.5.9-1~deb13u1 (QUIC stream memory-leak DoS) in the Debian 13.8 distroless base of cloudflare/cloudflared 2026.12.0
+      (sha256:cfe98613..., pinned in docker-compose.prod.yml; the latest release on 2026-12-08). Debian fixes it in 3.5.10-1~deb13u1, but no
+      cloudflared release ships that build yet and the image has no package manager to upgrade it in. The library is present and never
+      loaded: /usr/local/bin/cloudflared is statically linked (file: "statically linked", checked on 2026-12-08) and does its TLS and QUIC
+      in Go, and it is the only program the image runs. Matched by the exact package build (3.5.9-1~deb13u1, Debian 13.8, amd64 and
+      arm64), not by CVE alone: any other OpenSSL build still fails the scan. Re-check when cloudflared ships a base with
+      libssl3t64 >= 3.5.10-1~deb13u1 (Dependabot will propose it).
+    expired_at: 2026-12-22
+  - id: CVE-2026-140229
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: >-
+      tar 7.5.22 bundled inside npm in node:24-alpine (the pinned digest sha256:da569d43... is still the latest tag on 2026-12-08). The
+      fix is tar 8.0.0, and no npm release bundles it yet (the same reason as CVE-2026-140231 above). npm is only used in the build
+      stages; both runtime images (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship. Temporary: re-check when
+      node:24-alpine ships an npm with tar >= 8.0.0 (Dependabot will propose the digest), and remove this entry with that bump.
+    expired_at: 2026-12-22
   - id: CVE-2026-102276
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/brace-expansion/package.json"
