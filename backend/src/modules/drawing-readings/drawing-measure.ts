@@ -4,11 +4,16 @@
 //
 // The machined features the reading gives (pockets, slots, steps, keyways, flats, grooves) are taken out of the form; one the drawing
 // does not fully size is left out and said. Fillets and chamfers are not in the figures. Where a hole or feature sits does not change
-// its volume, so it is not needed.
+// its volume, so it is not needed; except where a feature cut through a hollow part breaks into its cavity (drawing-cavities.ts).
+import { throughWalls, type ThroughWall } from './drawing-cavities';
+
 import type { DrawingFeature, DrawingHole, DrawingShape } from './drawing-reading';
 
-/** The version of this measurement: a part measured by an earlier one is measured again (analysis-status.ts). dm_v2: machined features, a blind bore. */
-export const DRAWING_MEASURE_VERSION = 'dm_v2';
+/**
+ * The version of this measurement: a part measured by an earlier one is measured again (analysis-status.ts). dm_v2: machined features, a
+ * blind bore. dm_v3: a through feature that breaks into the part's cavity is cut through the wall to it, not through the whole block.
+ */
+export const DRAWING_MEASURE_VERSION = 'dm_v3';
 
 export interface DrawingHoleMeasure {
   diameterMm: number;
@@ -170,8 +175,9 @@ export function measureDrawing(shape: DrawingShape, holes: readonly DrawingHole[
   }
   const cut: DrawingFeature[] = [];
   const before = { volume, area, edges, working: working.length, edgeTerms: edgeTerms.length, assumptions: assumptions.length };
-  for (const feature of features) {
-    const taken = featureVolume(feature, shape);
+  const walls = throughWalls(shape, features);
+  for (const [index, feature] of features.entries()) {
+    const taken = featureVolume(feature, shape, walls.get(index));
     if (typeof taken === 'string') {
       assumptions.push(taken);
       continue;
@@ -222,12 +228,19 @@ function thicknessAcross(shape: DrawingShape, face: DrawingFeature['face']): num
  * pocket, keyway: length x width x depth, less what its four inside corners of radius r keep ((4 − π) r² x depth); slot: its ends rounded to
  * its width; step: open on an edge, so it adds no wall area; flat: length x width x depth; groove: round the largest diameter.
  */
-function featureVolume(f: DrawingFeature, shape: DrawingShape): { volume: number; formula: string; area: number; areaFormula: string; edges: number; depth: number; assumption: string | null } | string {
+function featureVolume(
+  f: DrawingFeature, shape: DrawingShape, wall?: ThroughWall,
+): { volume: number; formula: string; area: number; areaFormula: string; edges: number; depth: number; assumption: string | null } | string {
   const what = `${f.count > 1 ? `${f.count} ` : 'A '}${f.kind}${f.count > 1 ? 's' : ''}${f.stated ? ` (${f.stated})` : ''}`;
   if (f.kind === 'other') return `${what}: not measured, it is not a pocket, bore, slot, step, keyway, flat or groove.`;
   let depth = f.depthMm;
   let assumption: string | null = null;
-  if (f.through) {
+  if (f.through && wall) {
+    // Through the wall to the cavity: it opens both the face and the cavity's wall, as a through cut does.
+    if (!(wall.depthMm > 0)) return `${what} ${wall.reason}`;
+    depth = wall.depthMm;
+    assumption = `${what} ${wall.reason}`;
+  } else if (f.through) {
     const thick = thicknessAcross(shape, f.face);
     const thinnest = shape.kind === 'block' ? Math.min(shape.lengthMm, shape.widthMm, shape.heightMm) : null;
     depth = thick ?? thinnest;
