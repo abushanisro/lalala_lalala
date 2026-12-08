@@ -58,8 +58,8 @@ logs
 *.log
 /backend/logs
 
-# Vercel
-.vercel
+# Local drawings, not part of the app
+/PCBA Drawing/
 
 # TypeScript
 *.tsbuildinfo

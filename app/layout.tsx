@@ -3,7 +3,6 @@ import type { Metadata, Viewport } from 'next'
 import { Inter, Sora, JetBrains_Mono } from 'next/font/google'
 import './globals.css'
 import { Providers } from './providers'
-import { SpeedInsights } from "@vercel/speed-insights/next"
 
 // The brand's typefaces (ubaabu brand-identity): Inter for text, Sora for headings and the EMITHRAN wordmark.
 const inter = Inter({
@@ -266,8 +265,6 @@ export default async function RootLayout({
         <Providers nonce={nonce}>
           {children}
         </Providers>
-        {/* The script is served by Vercel at /_vercel/speed-insights: on any other host (the self-hosted production) it is a 404 on every page load. */}
-        {process.env.NODE_ENV === 'production' && process.env.VERCEL === '1' && <SpeedInsights debug={false} />}
       </body>
     </html>
   )
