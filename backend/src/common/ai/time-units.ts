@@ -16,3 +16,40 @@ export function timeInWords(seconds: number): string {
   if (Math.round(min * 10) / 10 < 60) return `${shown(min, 1)} min`;
   return `${shown(seconds / 3600, 2)} h`;
 }
+
+const UNIT_SECONDS: Record<string, number> = { second: 1, sec: 1, minute: 60, min: 60, hour: 3600, hr: 3600 };
+/** A key that names a time and its unit: `cycleSeconds`, `estimatedSecondsInAll`, `setupTimeMin`, `savedCycleSec`, `seconds`. */
+const TIME_KEY = /^(.*?)(Seconds?|Secs?|Minutes?|Mins?|Hours?|Hrs?)(InAll)?$/;
+const BARE_TIME_KEY = /^(seconds?|minutes?|hours?)$/;
+/** A short unit (Sec, Min, Hr) alone is not enough: `thicknessMin` is a minimum. It names a time only after one of these words. */
+const TIME_WORD = /(time|cycle|setup|run|load|handling|idle|labou?r|machine|process|cut|dwell|cure|cool)$/i;
+/** A rate is per a time, not a time: `machineRatePerHr`, `costPerMinute`. */
+const RATE = /(per|rate)/i;
+
+function timeKey(key: string): { key: string; seconds: number } | null {
+  const bare = BARE_TIME_KEY.exec(key);
+  if (bare) return { key: 'time', seconds: UNIT_SECONDS[bare[1].replace(/s$/, '')] };
+  const named = TIME_KEY.exec(key);
+  if (!named?.[1] || !/[a-z]$/i.test(named[1]) || RATE.test(key)) return null;
+  const [, before, unitWord, inAll = ''] = named;
+  const unit = unitWord.toLowerCase().replace(/s$/, '');
+  if (!['second', 'minute', 'hour'].includes(unit) && !TIME_WORD.test(before)) return null;
+  return { key: `${before}${inAll}`, seconds: UNIT_SECONDS[unit] };
+}
+
+/**
+ * A tool result with every time already written by the rule: `{ cycleSeconds: 2058.7 }` becomes `{ cycle: '34.3 min' }`.
+ * The prompts' rule alone did not hold: a model handed `54254.1` under a key that says seconds writes "54254.1 seconds".
+ * Given a time already written, it writes it as given. A key that would land on one the result already has keeps its own name.
+ */
+export function timesInWords(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(timesInWords);
+  if (!value || typeof value !== 'object' || value instanceof Date) return value;
+  const entries = Object.entries(value as Record<string, unknown>);
+  const taken = new Set(entries.map(([k]) => k));
+  return Object.fromEntries(entries.map(([k, v]) => {
+    const time = typeof v === 'number' && Number.isFinite(v) ? timeKey(k) : null;
+    if (!time) return [k, timesInWords(v)];
+    return [time.key !== k && taken.has(time.key) ? k : time.key, timeInWords((v as number) * time.seconds)];
+  }));
+}

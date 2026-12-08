@@ -179,7 +179,7 @@ function studio(turns: ScriptedTurn[]) {
     processLines: totalCost === null ? [] : [{ process: 'Injection Molding', operation: 'Injection Molding', processGroup: 'Plastic Molding', setupCost: 0.05, runCost: totalCost - 0.462, totalCost: totalCost - 0.412, cycleTimeMin: 0.64 }],
     tooling: { moldCostUsd: 27_500, moldCostPerPartUsd: 0.55 }, ...over });
   /** The part's near-net blank, measured times and inspection plan: none, until a test gives it some. */
-  const reads = { blankView: NO_BLANK_VIEW as unknown, blankComparison: NO_BLANK_COMPARISON as unknown, times: NO_TIMES as unknown, study: NO_STUDY as unknown, plan: NO_PLAN as unknown };
+  const reads = { blankView: NO_BLANK_VIEW as unknown, blankComparison: NO_BLANK_COMPARISON as unknown, times: NO_TIMES as unknown, study: NO_STUDY as unknown, plan: NO_PLAN as unknown, cam: [] as unknown };
   const costing = { blankCostComparison: jest.fn(() => Promise.resolve(reads.blankComparison)), getCostSummary: jest.fn((): Promise<{ drawingCadConsistency?: typeof DRAWING_FACTS }> => Promise.resolve({ drawingCadConsistency: DRAWING_FACTS })), getRouteComparison: jest.fn(() => Promise.resolve({ currency: 'USD', currencySymbol: '$', recommendedRouteId: 'im-small-50t', routes: [
     route('im-small-50t', 'Small press — 160 t', 1.5926), route('im-standard-200t', 'Standard press — 350 t', 1.5443, { cycleTimes: { totalMin: 0.23625 } }),
     route('im-large-500t', 'Large press — 1000 t', null, { isFeasible: false, capability: { overallCapable: false, warnings: ['The mold base does not pass between the tie bars.'] } }),
@@ -212,7 +212,7 @@ function studio(turns: ScriptedTurn[]) {
   const dfm = { forPart: jest.fn(() => Promise.resolve(judged.dfm)) };
   const tolerances = { getMachiningNeed: jest.fn(() => Promise.resolve(NEED)), get: jest.fn(() => Promise.resolve(DRAWING_VIEW)) };
   const blankModels = { get: jest.fn(() => Promise.resolve(reads.blankView)) };
-  const timeActuals = { forItem: jest.fn(() => Promise.resolve(reads.times)), study: jest.fn(() => Promise.resolve(reads.study)) };
+  const timeActuals = { forItem: jest.fn(() => Promise.resolve(reads.times)), study: jest.fn(() => Promise.resolve(reads.study)), camPrograms: jest.fn(() => Promise.resolve(reads.cam)) };
   const inspection = { plan: jest.fn(() => Promise.resolve(reads.plan)) };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockResolvedValue([{ calculator_name: 'Injection Cycle', field_name: 'coolingTime', value: 18, reason: 'measured', set_by: 'u', set_at: 't' }]);
   const service = new CostStudioService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), bomItems as never, costTables as never, changes as never,
@@ -240,6 +240,9 @@ describe('the numbers of a change come from the person or a record', () => {
   it('reads numbers as people and records write them', () => {
     expect(numbersIn('make it 50,000 a year for 7 years, cooling 12.5 s')).toEqual([50_000, 7, 12.5]);
     expect(numbersIn('50k a year, or 1.5 lakh')).toEqual([50, 50_000, 1.5, 150_000]);
+    // A time in minutes or hours is the same time in seconds, the unit a cycle is set in, only where it is asked for: a view's figure is as written.
+    expect(numbersIn('34.3 min, or 2.89 h and 1 hour', { seconds: true })).toEqual([34.3, 2058, 2.89, 10404, 1, 3600]);
+    expect(numbersIn('34.3 min, 2 mm')).toEqual([34.3, 2]);
     expect(numbersIn('double it')).toEqual([]);
     // Not a string (CodeQL alert 35): an object with a huge `length` is never looped over.
     expect(numbersIn({ length: 1e12 } as unknown as string)).toEqual([]);
@@ -324,7 +327,7 @@ describe('CostStudioService', () => {
       costPerPartBefore: { total: '$1.91', material: '$0.412', process: '$0.900', setup: '$0.050', tooling: '$0.550', quote: '$2.43' },
       costPerPartAfter: { total: '$1.47', material: '$0.412', process: '$0.900', setup: '$0.050', tooling: '$0.110', quote: '$1.88' },
       changedRows: [{ kind: 'tooling', name: 'Injection mold', before: '$0.550', after: '$0.110' }], warnings: [],
-      cyclesAfter: [{ operation: 'Injection Molding', cycleSeconds: 38.4, machineCycleSeconds: 76.8, phases: [{ phase: 'Cooling Time', seconds: 21 }] }, { operation: 'Visual Inspection', cycleSeconds: 58.9, phases: [] }] });
+      cyclesAfter: [{ operation: 'Injection Molding', cycle: '38.4 s', machineCycle: '1.3 min', phases: [{ phase: 'Cooling Time', time: '21 s' }] }, { operation: 'Visual Inspection', cycle: '58.9 s', phases: [] }] });
   });
 
   it('refuses a number nobody gave, and the person is asked', async () => {
@@ -427,9 +430,9 @@ describe('CostStudioService', () => {
     await run('what does it cost?');
     expect(JSON.parse(answered(model, 't1').content)).toEqual({ currency: 'USD', unit: 'every cost is per part unless it says investment or per hour or per kg', rows: [
       { kind: 'part', name: 'Mirror cover', costPerPart: '$1.91', material: '$0.412', process: '$0.900', toolingPerPart: '$0.550', toolingInvestment: '$27,500.00' },
-      { kind: 'process', name: 'Injection Molding', costPerPart: '$0.950', cycleSeconds: 38.4, machine: 'Injection press 350 t', machineCycleSeconds: 76.8, canSetTime: true },
-      { kind: 'phase', name: 'Cooling Time', cycleSeconds: 21, canSetTime: true },
-      { kind: 'process', name: 'Visual Inspection', costPerPart: '$0.400', cycleSeconds: 58.9 },
+      { kind: 'process', name: 'Injection Molding', costPerPart: '$0.950', cycle: '38.4 s', machine: 'Injection press 350 t', machineCycle: '1.3 min', canSetTime: true },
+      { kind: 'phase', name: 'Cooling Time', cycle: '21 s', canSetTime: true },
+      { kind: 'process', name: 'Visual Inspection', costPerPart: '$0.400', cycle: '58.9 s' },
     ],
     // The price the part is quoted at: each addition with its rate and the amount it is a percentage of, money as the preview writes it.
     exWorksQuote: {
@@ -618,9 +621,9 @@ describe('CostStudioService', () => {
     const events = await run('what other routes are there? use the small press');
     expect(costing.getRouteComparison).toHaveBeenCalledWith('I1', 'user-1', 'token', undefined, 'USA');
     expect(JSON.parse(answered(model, 't1').content)).toEqual({ currency: 'USD', appliedRouteId: 'im-standard-200t', recommendedRouteId: 'im-small-50t', routes: [
-      { id: 'im-small-50t', name: 'Small press — 160 t', costPerPartWithoutTooling: '$1.59', cycleMinutes: 0.64, setups: 1, canMakeThePart: true, fullyCosted: true, recommended: true },
-      { id: 'im-standard-200t', name: 'Standard press — 350 t', costPerPartWithoutTooling: '$1.54', cycleMinutes: 0.236, setups: 1, canMakeThePart: true, fullyCosted: true, applied: true },
-      { id: 'im-large-500t', name: 'Large press — 1000 t', costPerPartWithoutTooling: null, cycleMinutes: 0.64, setups: 1, canMakeThePart: false, fullyCosted: true, note: 'The mold base does not pass between the tie bars.' },
+      { id: 'im-small-50t', name: 'Small press — 160 t', costPerPartWithoutTooling: '$1.59', cycle: '38.4 s', setups: 1, canMakeThePart: true, fullyCosted: true, recommended: true },
+      { id: 'im-standard-200t', name: 'Standard press — 350 t', costPerPartWithoutTooling: '$1.54', cycle: '14.2 s', setups: 1, canMakeThePart: true, fullyCosted: true, applied: true },
+      { id: 'im-large-500t', name: 'Large press — 1000 t', costPerPartWithoutTooling: null, cycle: '38.4 s', setups: 1, canMakeThePart: false, fullyCosted: true, note: 'The mold base does not pass between the tie bars.' },
     ] });
     expect(changes.change).toHaveBeenCalledWith('I1', { reason: 'use the small press', routeId: 'im-small-50t' }, expect.anything());
     expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toContain("Reading the part's routes: 3 routes");
@@ -695,11 +698,11 @@ describe('CostStudioService', () => {
 
   it('tells the model that a cycle or a phase can be set where the cost says so, and to give the cycle in detail', () => {
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A cycle time, or one phase of it .* can be set where get_applied_cost marks the operation or the phase canSetTime/);
-    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Where an operation gives machineCycleSeconds, one cycle of its machine makes more than one part .* say both figures/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Where an operation gives machineCycle, one cycle of its machine makes more than one part .* say both figures/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/the number of parts one cycle makes changed .* instead of leaving the cost unexplained/);
-    expect(STUDIO_SYSTEM_PROMPT).toMatch(/go one to a line, as "Cooling Time: 12 seconds", with nothing in front of the name/);
-    expect(STUDIO_TOOLS.find(t => t.name === 'get_applied_cost')?.description).toMatch(/machineCycleSeconds, where an operation gives it, is one cycle of the machine/);
-    expect(STUDIO_SYSTEM_PROMPT).toMatch(/give the detail: each operation's cycle and each of its phases in seconds, as the tool returned them/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/go one to a line, as "Cooling Time: 12 s", with nothing in front of the name/);
+    expect(STUDIO_TOOLS.find(t => t.name === 'get_applied_cost')?.description).toMatch(/machineCycle, where an operation gives it, is one cycle of the machine/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/give the detail: each operation's cycle and each of its phases, as the tool wrote them/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/A tooling cost typed as a number is not kept by the application/);
   });
 
@@ -765,8 +768,8 @@ describe('CostStudioService', () => {
       id: 'im-large-500t', name: 'Large press — 1000 t', canMakeThePart: false, costPerPartWithoutTooling: null, theEnginesSay: ['The mold base does not pass between the tie bars.'] } });
     expect(JSON.parse(answered(model, 't2').content)).toEqual({ currency: 'USD', unit: 'every cost is per part unless it says investment; nothing was changed', route: {
       id: 'im-small-50t', name: 'Small press — 160 t', recommended: true, canMakeThePart: true, fullyCosted: true,
-      costPerPartWithoutTooling: '$1.59', costPerPartWithTooling: '$2.14', material: '$0.412', process: '$1.18', cycleMinutes: 0.64, setups: 1,
-      operations: [{ name: 'Injection Molding', group: 'Plastic Molding', cycleMinutes: 0.64, setup: '$0.050', run: '$1.13', costPerPart: '$1.18' }],
+      costPerPartWithoutTooling: '$1.59', costPerPartWithTooling: '$2.14', material: '$0.412', process: '$1.18', cycle: '38.4 s', setups: 1,
+      operations: [{ name: 'Injection Molding', group: 'Plastic Molding', cycle: '38.4 s', setup: '$0.050', run: '$1.13', costPerPart: '$1.18' }],
       tooling: { investment: '$27,500.00', perPart: '$0.550' },
     } });
   });
@@ -1209,8 +1212,8 @@ describe('CostStudioService', () => {
     expect(blankModels.get).toHaveBeenCalledTimes(1);
     expect(JSON.parse(answered(model, 't1').content)).toEqual({
       hasBlank: true, costedFromTheBlank: true, currency: 'USD', unit: expect.stringContaining('per part, without tooling'),
-      fromBlank: { startsFrom: 'Blank model forging.step', boughtKg: 2.4, machinedOffKg: 0.6, material: '$4.80', machiningAndWhatFollows: '$12.50', minutesOnTheMachines: 18.2, setups: 2, costPerPart: '$17.30' },
-      fromStock: { startsFrom: 'Round bar 110 mm x 150 mm', boughtKg: 5.1, machinedOffKg: 3.3, material: '$10.20', machiningAndWhatFollows: '$20.05', minutesOnTheMachines: 31.7, setups: 2, costPerPart: '$30.25' },
+      fromBlank: { startsFrom: 'Blank model forging.step', boughtKg: 2.4, machinedOffKg: 0.6, material: '$4.80', machiningAndWhatFollows: '$12.50', timeOnTheMachines: '18.2 min', setups: 2, costPerPart: '$17.30' },
+      fromStock: { startsFrom: 'Round bar 110 mm x 150 mm', boughtKg: 5.1, machinedOffKg: 3.3, material: '$10.20', machiningAndWhatFollows: '$20.05', timeOnTheMachines: '31.7 min', setups: 2, costPerPart: '$30.25' },
       theBlankAgainstStock: {
         costPerPart: '$12.95 less from the blank', material: '$5.40 less from the blank', machiningAndWhatFollows: '$7.55 less from the blank',
         timeOnTheMachines: '13.5 min less from the blank', machinedOffKg: '2.7 kg less from the blank',
@@ -1241,7 +1244,7 @@ describe('CostStudioService', () => {
     const events = await none.run('is this machined from a forging?');
     expect(JSON.parse(answered(none.model, 't1').content)).toEqual({
       hasBlank: false, costedFromTheBlank: false, currency: 'USD', why: 'The part has no blank model attached: it is costed from stock.',
-      fromStock: { startsFrom: 'Round bar 110 mm x 150 mm', boughtKg: 5.1, machinedOffKg: 3.3, material: '$10.20', machiningAndWhatFollows: '$20.05', minutesOnTheMachines: 31.7, setups: 2, costPerPart: '$30.25' },
+      fromStock: { startsFrom: 'Round bar 110 mm x 150 mm', boughtKg: 5.1, machinedOffKg: 3.3, material: '$10.20', machiningAndWhatFollows: '$20.05', timeOnTheMachines: '31.7 min', setups: 2, costPerPart: '$30.25' },
       note: expect.stringContaining('the section "Near-Net Blank"'),
     });
     // No kind of face is linked on a part with no blank.
@@ -1274,14 +1277,15 @@ describe('CostStudioService', () => {
     expect(JSON.parse(answered(timed.model, 't1').content)).toEqual({
       unit: expect.stringContaining('above zero the estimate is longer than the part took'),
       operations: [
-        { operation: 'Injection Molding', machine: 'Injection press 350 t', estimatedSeconds: 38.4, measured: { seconds: 41, from: 'a time study', on: '2026-12-01', shopMachine: 'Press 7', partsMeasured: 20 }, deviationPct: -6.3, measurements: 1 },
-        { operation: 'Visual Inspection', estimatedSeconds: 58.9, measured: null, measurements: 0 },
+        { operation: 'Injection Molding', machine: 'Injection press 350 t', estimated: '38.4 s', measured: { time: '41 s', from: 'a time study', on: '2026-12-01', shopMachine: 'Press 7', partsMeasured: 20 }, deviationPct: -6.3, measurements: 1 },
+        { operation: 'Visual Inspection', estimated: '58.9 s', measured: null, measurements: 0 },
       ],
-      thisPart: { measurements: 1, meanDeviationPct: -6.3, meanSizeOfADeviationPct: 6.3, estimatesWithin10Pct: 1, estimatesWithin20Pct: 1, estimatedSecondsInAll: 38.4, measuredSecondsInAll: 41 },
+      thisPart: { measurements: 1, meanDeviationPct: -6.3, meanSizeOfADeviationPct: 6.3, estimatesWithin10Pct: 1, estimatesWithin20Pct: 1, estimatedInAll: '38.4 s', measuredInAll: '41 s' },
       everyMeasuredPartOfTheOrganization: {
-        parts: 3, measurements: 7, meanDeviationPct: 4.2, meanSizeOfADeviationPct: 9.1, estimatesWithin10Pct: 5, estimatesWithin20Pct: 7, estimatedSecondsInAll: 900, measuredSecondsInAll: 864,
+        parts: 3, measurements: 7, meanDeviationPct: 4.2, meanSizeOfADeviationPct: 9.1, estimatesWithin10Pct: 5, estimatesWithin20Pct: 7, estimatedInAll: '15 min', measuredInAll: '14.4 min',
         byMachineClass: [expect.objectContaining({ of: 'injection_press', measurements: 7 })], byOperation: [expect.objectContaining({ of: 'Injection Molding', measurements: 7 })],
       },
+      camTimes: expect.stringContaining('The part has no NC program'),
       note: expect.stringContaining('say how many measurements it rests on'),
     });
     expect(events.filter(e => e.type === 'step' && e.state === 'done').map(e => (e.type === 'step' ? `${e.title}: ${e.detail}` : ''))).toEqual(['Reading the measured times: 1 of 2 operations measured']);
@@ -1290,7 +1294,7 @@ describe('CostStudioService', () => {
     const bare = studio([use('t1', 'get_measured_times', {}), say('Nothing has been measured yet.')]);
     await bare.run('are your cycle times 85% accurate?');
     const read = JSON.parse(answered(bare.model, 't1').content) as { operations: Record<string, unknown>[]; thisPart: unknown; everyMeasuredPartOfTheOrganization: unknown; note: string };
-    expect(read.operations.map(o => [o['operation'], o['estimatedSeconds'], o['measured']])).toEqual([['Injection Molding', 38.4, null], ['Visual Inspection', 58.9, null]]);
+    expect(read.operations.map(o => [o['operation'], o['estimated'], o['measured']])).toEqual([['Injection Molding', '38.4 s', null], ['Visual Inspection', '58.9 s', null]]);
     expect([read.thisPart, read.everyMeasuredPartOfTheOrganization]).toEqual([null, null]);
     expect(read.note).toMatch(/^No cycle time has been measured, of this part or of any other.*State no accuracy figure and no percentage\./);
 

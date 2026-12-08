@@ -2,6 +2,7 @@ import { HttpException } from '@nestjs/common';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import { modelData, modelText } from '../../common/ai/model-text';
+import { timesInWords } from '../../common/ai/time-units';
 import { MAX_PREFERENCE_CHARS, MAX_PROPOSAL_ENTRIES, type CopilotMemoryService, type MemoryProposal } from './copilot-memory.service';
 import {
   GET_BLANK_COMPARISON, GET_INSPECTION_PLAN, GET_MEASURED_TIMES, PART_READ_DESCRIPTIONS, blankComparisonForModel, inspectionGroups, inspectionPlanForModel, measuredTimesForModel, setupsOf,
@@ -135,7 +136,7 @@ export interface ToolContext {
 /** What the part's own page reads beside the cost, from the services that page asks: its near-net blank, its measured times, its inspection plan. */
 export interface PartReadServices {
   blankModels: Pick<BlankModelService, 'get'>;
-  timeActuals: Pick<TimeActualsService, 'forItem' | 'study'>;
+  timeActuals: Pick<TimeActualsService, 'forItem' | 'study' | 'camPrograms'>;
   inspection: Pick<InspectionPlanService, 'plan'>;
 }
 
@@ -166,11 +167,11 @@ function clipField(value: unknown, n = DETAIL_FIELD_MAX_CHARS): unknown {
  * Every tool result the model reads goes through here: database text (part
  * names, materials, machine names, warnings) is made plain one-line text
  * (common/ai/model-text), then the result is kept under TOOL_RESULT_MAX_CHARS
- * by halving the longest top-level list until it fits. The model is told
+ * by halving the longest top-level list until it fits. Every time in it is written by the time rule (common/ai/time-units). The model is told
  * (`truncated: true`) when that happened.
  */
 export function fitToBudget(result: Record<string, unknown>): string {
-  let out = modelData(result) as Record<string, unknown>;
+  let out = timesInWords(modelData(result)) as Record<string, unknown>;
   for (let i = 0; i < 20; i++) {
     const json = JSON.stringify(out);
     if (json.length <= TOOL_RESULT_MAX_CHARS) return json;
@@ -520,8 +521,12 @@ export class CopilotToolRunner {
       }
       case GET_MEASURED_TIMES: {
         // The study is of every measured part: when it cannot be read, the part's own times are still told.
-        const [part, study] = await Promise.all([this.reads.timeActuals.forItem(this.ctx.bomItemId, this.ctx.accessToken), this.reads.timeActuals.study(this.ctx.accessToken).catch(() => null)]);
-        return fitToBudget(measuredTimesForModel(part, study));
+        // So are its CAM programs' times: when those cannot be read, it is told as a part with none.
+        const [part, study, cam] = await Promise.all([
+          this.reads.timeActuals.forItem(this.ctx.bomItemId, this.ctx.accessToken), this.reads.timeActuals.study(this.ctx.accessToken).catch(() => null),
+          this.reads.timeActuals.camPrograms(this.ctx.bomItemId, this.ctx.accessToken).catch(() => []),
+        ]);
+        return fitToBudget(measuredTimesForModel(part, study, cam));
       }
       case GET_INSPECTION_PLAN: {
         const plan = await this.reads.inspection.plan(this.ctx.bomItemId, this.ctx.accessToken);

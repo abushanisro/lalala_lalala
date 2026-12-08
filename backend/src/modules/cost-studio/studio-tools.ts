@@ -17,6 +17,7 @@ import {
   GET_BLANK_COMPARISON, GET_INSPECTION_PLAN, GET_MEASURED_TIMES, PART_READ_DESCRIPTIONS, blankComparisonForModel, blankFaceGroups, inspectionGroups, inspectionPlanForModel,
   measuredTimesForModel, setupsOf, type BlankFaceGroup, type InspectionGroup,
 } from '../copilot/part-reads';
+import { timesInWords } from '../../common/ai/time-units';
 import { quoteForModel } from '../../common/quote-rates/ex-works-quote';
 import { INTAKE_TOOLS, type IntakeToolRunner } from '../drawing-readings/intake-tools';
 import { isReferenceDomain, referenceDomainList } from '../processes/reference-domains';
@@ -88,7 +89,7 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_applied_cost',
     description:
-      "The part's applied cost as the cost engines stored it, written in the currency the part is shown in (`currency`: the dollar unless another was set; `exchangeRate` then says the rate): the cost per part and what it is made of, each operation with its machine, cycle time in seconds and cost per part, the phases of its cycle, the material, and each tool with its investment and its cost per part. cycleSeconds is the time per part. machineCycleSeconds, where an operation gives it, is one cycle of the machine, which makes more than one part (one shot of a mold of several cavities): the phases are parts of that cycle. It ends with exWorksQuote, the price the part is quoted at: the cost per part plus the material overhead, process overhead, rejection, SG&A, profit and packing of the factory it is made in, each with its rate. The only source of cost figures you may state.",
+      "The part's applied cost as the cost engines stored it, written in the currency the part is shown in (`currency`: the dollar unless another was set; `exchangeRate` then says the rate): the cost per part and what it is made of, each operation with its machine, cycle time and cost per part, the phases of its cycle, the material, and each tool with its investment and its cost per part. Every time is written in its unit already (\"38.4 s\", \"12.5 min\", \"2.89 h\"). cycle is the time per part. machineCycle, where an operation gives it, is one cycle of the machine, which makes more than one part (one shot of a mold of several cavities): the phases are parts of that cycle. It ends with exWorksQuote, the price the part is quoted at: the cost per part plus the material overhead, process overhead, rejection, SG&A, profit and packing of the factory it is made in, each with its rate. The only source of cost figures you may state.",
     input_schema: object({}),
   },
   ...INTAKE_TOOLS.filter(tool => LOOKUPS.includes(tool.name)),
@@ -234,7 +235,7 @@ export interface StudioToolServices {
   /** The part's near-net blank as it is kept: its file, and the comparison with the part face by face. */
   blankModels: Pick<BlankModelService, 'get'>;
   /** The part's measured cycle times against their estimates, and the study over the organization's measured parts. */
-  timeActuals: Pick<TimeActualsService, 'forItem' | 'study'>;
+  timeActuals: Pick<TimeActualsService, 'forItem' | 'study' | 'camPrograms'>;
   /** The measuring instrument for every tolerance of the part. */
   inspection: Pick<InspectionPlanService, 'plan'>;
   /** The density of the part's material, matched as the costing matches it: the part's mass is its volume times it. */
@@ -337,7 +338,7 @@ export class StudioToolRunner {
   private inspectionRead: Promise<{ plan: Awaited<ReturnType<InspectionPlanService['plan']>>; groups: InspectionGroup[] }> | null = null;
 
   constructor(private readonly bomItemId: string, private readonly services: StudioToolServices, private readonly caller: StudioToolCaller, personSaid: string) {
-    this.given = numbersIn(personSaid);
+    this.given = numbersIn(personSaid, { seconds: true });
   }
 
   async run(name: string, rawInput: unknown): Promise<StudioToolOutcome> {
@@ -345,7 +346,7 @@ export class StudioToolRunner {
     const title = TOOL_TITLES[name] ?? name;
     try {
       const outcome = await this.call(name, input, title);
-      if (!outcome.isError && name !== 'change_cost_inputs' && name !== 'ask_person' && name !== 'set_display_currency') this.given.push(...numbersIn(outcome.content));
+      if (!outcome.isError && name !== 'change_cost_inputs' && name !== 'ask_person' && name !== 'set_display_currency') this.given.push(...numbersIn(outcome.content, { seconds: true }));
       if (!outcome.isError && (name === 'change_cost_inputs' || name === 'set_display_currency')) this.changed.push(...numbersIn(outcome.content));
       return outcome;
     } catch (error) {
@@ -791,11 +792,15 @@ export class StudioToolRunner {
   private async measuredTimes(title: string): Promise<StudioToolOutcome> {
     const { accessToken } = this.caller;
     // The study is of every measured part: when it cannot be read, the part's own times are still told.
-    const [part, study] = await Promise.all([this.services.timeActuals.forItem(this.bomItemId, accessToken), this.services.timeActuals.study(accessToken).catch(() => null)]);
+    // So are its CAM programs' times: when those cannot be read, it is told as a part with none.
+    const [part, study, cam] = await Promise.all([
+      this.services.timeActuals.forItem(this.bomItemId, accessToken), this.services.timeActuals.study(accessToken).catch(() => null),
+      this.services.timeActuals.camPrograms(this.bomItemId, accessToken).catch(() => []),
+    ]);
     const measured = part.lines.filter(line => line.measured !== null).length;
     return {
       title, detail: part.measurements.length === 0 ? 'Nothing measured yet' : `${measured} of ${part.lines.length} ${part.lines.length === 1 ? 'operation' : 'operations'} measured`,
-      content: fitToBudget(measuredTimesForModel(part, study)),
+      content: fitToBudget(measuredTimesForModel(part, study, cam)),
     };
   }
 
@@ -1022,7 +1027,7 @@ export class StudioToolRunner {
             verdict: group.verdict, ...(group.operations.length > 0 ? { operations: group.operations } : {}), why: group.why,
           })),
         } : {}),
-        cyclesAfter: await this.cycles(),
+        cyclesAfter: timesInWords(await this.cycles()),
       }),
       change: { ...result, summary: change.reason },
     };
