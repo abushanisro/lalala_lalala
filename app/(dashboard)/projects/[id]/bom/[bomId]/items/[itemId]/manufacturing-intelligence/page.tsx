@@ -129,7 +129,7 @@ import {
   isCostedProcessGroup, processGroupOptionLabel, processGroupOptionsFrom, isCastingProcessGroup, isCastingFamily, processChoiceConflict, routingFamilyOf,
 } from '@/lib/features/process-group';
 import { isCompleteRouteFamily as isCompleteRouteFamilyOf } from '@/lib/routing/complete-route-family';
-import { PROCESS_MATERIALS, initialMaterialGroup, materialPickerQuery } from '@/lib/features/material-picker-query';
+import { PROCESS_MATERIALS, catalogPricePerKg, currentMaterialIn, initialMaterialGroup, materialPickerQuery, type CatalogPriceDisplay } from '@/lib/features/material-picker-query';
 import { suggestMaterialCandidates, type MaterialSuggestion } from '@/lib/manufacturing-kb/material-candidates';
 import { featureCountSummary, featureTypeLabel, geometryFeatureGroups } from '@/lib/features/geometry-feature-rows';
 import { isMachiningTreeFamily } from '@/lib/features/process-tree-family';
@@ -3529,13 +3529,17 @@ function MatPropRow({ label, value }: { label: string; value: React.ReactNode })
 }
 
 function MaterialPickerDialog({
-  open, onClose, onSelect, processGroup,
+  open, onClose, onSelect, processGroup, current, prices,
 }: {
   open: boolean;
   onClose: () => void;
   onSelect: (grade: string) => void;
   /** The item's selected process: the group dropdown starts on "<process> materials" ("All Groups" shows every material). */
   processGroup: string | null;
+  /** The part's Material Grade (costed, or staged and not applied yet): its row opens selected, in view. */
+  current: string;
+  /** The currency the part's cost is shown in: every catalog price (kept in USD) is shown in it. Null: not costed yet, so dollars. */
+  prices: CatalogPriceDisplay | null;
 }) {
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState(() => initialMaterialGroup(processGroup));
@@ -3573,6 +3577,25 @@ function MaterialPickerDialog({
 
   const filtered = materials;
 
+  // The dialog opens on the part's own material: its row selected, its properties shown and the list scrolled to it. Looked for in the
+  // list first; a material outside the dropdown's group is found by the server's ranker, as a search for it would.
+  const { data: currentSearch } = useRawMaterials(
+    open && current.trim() ? materialPickerQuery({ processGroup, group: '', search: current.trim() }) : undefined,
+    { enabled: open && !!current.trim() && !currentMaterialIn(catalog?.items ?? [], current) },
+  );
+  const currentRow = currentMaterialIn(catalog?.items ?? [], current) ?? currentMaterialIn(currentSearch?.items ?? [], current);
+  // The current row heads the list when the dropdown's group does not hold it, so the selection is always on screen.
+  const listed = !isSearching && currentRow && !filtered.some((m) => m.id === currentRow.id) ? [currentRow, ...filtered] : filtered;
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) { opened.current = null; return; }
+    if (!currentRow || opened.current === currentRow.id) return;
+    opened.current = currentRow.id;
+    setSelected(currentRow);
+    requestAnimationFrame(() => document.querySelector(`[data-material-row="${currentRow.id}"]`)?.scrollIntoView({ block: 'center' }));
+  }, [open, currentRow]);
+  const priceLabel = prices ? `${prices.symbol}/kg` : '$/kg';
+
   const MATCH_TIER_LABEL: Record<string, string> = {
     exact: 'Exact',
     alias: 'Alias',
@@ -3588,7 +3611,7 @@ function MaterialPickerDialog({
   // selected a row leaves the OLD selection's details on screen, looking like
   // it belongs to the new search results even though nothing there was clicked.
   useEffect(() => {
-    if (selected && !filtered.some((m) => m.id === selected.id)) {
+    if (selected && !listed.some((m) => m.id === selected.id)) {
       setSelected(null);
     }
   }, [search, groupFilter]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -3614,20 +3637,23 @@ function MaterialPickerDialog({
     sel?.jisStandard  ? `JIS: ${sel.jisStandard}`   : null,
   ].filter(Boolean).join(' · ') || null;
 
-  // Each column is a real, distinct raw_materials price in THAT country's own
-  // native currency (cost_india is ₹, cost_china is ¥, ...) — never a single
-  // shared currency. Labeling every row '$' regardless of which column it
-  // came from silently mislabeled a ₹/¥/€ figure as dollars.
-  const regionalCosts: { label: string; value: number | undefined; symbol: string }[] = [
-    { label: 'India', value: sel?.costIndia, symbol: '₹' },
-    { label: 'China', value: sel?.costChina, symbol: '¥' },
-    { label: 'USA',   value: sel?.costUsa, symbol: '$' },
-    { label: 'Germany', value: sel?.costGermany, symbol: '€' },
-    { label: 'France',  value: sel?.costFrance, symbol: '€' },
-    { label: 'W. Europe', value: sel?.costWEurope, symbol: '€' },
-    { label: 'E. Europe', value: sel?.costEEurope, symbol: '€' },
-    { label: 'Mexico', value: sel?.costMexico, symbol: 'MX$' },
+  // Each column is the price at that Digital Factory location, and every one of them is kept in US dollars (backend
+  // material-location-price.ts: reading cost_india as rupees once priced a material at a hundredth of its cost). They are shown in the
+  // currency the part's cost is shown in, converted at the rate its cost uses: rupees for a part made in India.
+  const regionalCosts: { label: string; value: number | undefined }[] = [
+    { label: 'India', value: sel?.costIndia },
+    { label: 'China', value: sel?.costChina },
+    { label: 'USA',   value: sel?.costUsa },
+    { label: 'Germany', value: sel?.costGermany },
+    { label: 'France',  value: sel?.costFrance },
+    { label: 'W. Europe', value: sel?.costWEurope },
+    { label: 'E. Europe', value: sel?.costEEurope },
+    { label: 'Mexico', value: sel?.costMexico },
   ];
+  // The unit cost is in the currency its record names; a dollar figure is converted like the regional prices, any other is shown as kept.
+  const unitCost = sel ? (sel.unitCost ?? sel.cost) : undefined;
+  const unitCostShown = unitCost == null ? null
+    : !sel?.currency || sel.currency === 'USD' ? catalogPricePerKg(unitCost, prices) : `${sel.currency} ${unitCost.toFixed(2)}`;
   const hasAnyCost = regionalCosts.some((r) => r.value != null);
 
   return (
@@ -3683,12 +3709,12 @@ function MaterialPickerDialog({
           <div className="flex-1 overflow-auto border-r min-w-0">
             {isLoading ? (
               <div className="p-6 text-center text-xs text-muted-foreground">Loading materials…</div>
-            ) : filtered.length === 0 ? (
+            ) : listed.length === 0 ? (
               <div className="p-6 text-center text-xs text-muted-foreground">No materials match your search.</div>
             ) : (
               <table className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 z-10">
-                  <tr className="border-b bg-muted/60 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  <tr className="border-b bg-muted text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
                     <th className="px-2.5 py-2 text-left w-28">Group</th>
                     <th className="px-2.5 py-2 text-left w-24">Class</th>
                     <th className="px-2.5 py-2 text-left">Material</th>
@@ -3696,18 +3722,20 @@ function MaterialPickerDialog({
                     <th className="px-2.5 py-2 text-right w-20">Density</th>
                     <th className="px-2.5 py-2 text-right w-16">UTS</th>
                     <th className="px-2.5 py-2 text-right w-16">YS</th>
-                    <th className="px-2.5 py-2 text-right w-20">Cost India</th>
-                    <th className="px-2.5 py-2 text-right w-16">Cost USA</th>
+                    <th className="px-2.5 py-2 text-right w-24">India {priceLabel}</th>
+                    <th className="px-2.5 py-2 text-right w-24">USA {priceLabel}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((m) => {
+                  {listed.map((m) => {
                     const isActive = selected?.id === m.id;
+                    const isCurrent = currentRow?.id === m.id;
                     const dens = m.densityKgM3 ?? (m.density ? m.density * 1000 : undefined);
                     const disp = splitMaterialDisplay(m.material, m.materialGrade);
                     return (
                       <tr
                         key={m.id}
+                        data-material-row={m.id}
                         onClick={() => { setSelected(m); }}
                         title={isSearching ? m.matchReason : undefined}
                         className={cn(
@@ -3721,6 +3749,11 @@ function MaterialPickerDialog({
                         <td className="px-2.5 py-1.5 text-muted-foreground text-[10px]">{m.materialClass ?? '—'}</td>
                         <td className="px-2.5 py-1.5 font-medium">
                           {disp.material}
+                          {isCurrent && (
+                            <span className="ml-1.5 text-[9px] font-medium border border-primary/40 text-primary rounded px-1 py-0.5 align-middle">
+                              Current
+                            </span>
+                          )}
                           {isSearching && m.matchTier && (
                             <span className="ml-1.5 text-[9px] font-normal border border-border rounded px-1 py-0.5 text-muted-foreground align-middle">
                               {MATCH_TIER_LABEL[m.matchTier] ?? m.matchTier}
@@ -3738,10 +3771,10 @@ function MaterialPickerDialog({
                           {m.yieldTensileStrength != null ? m.yieldTensileStrength : '—'}
                         </td>
                         <td className="px-2.5 py-1.5 text-right text-muted-foreground">
-                          {m.costIndia != null ? `$${m.costIndia}` : '—'}
+                          {catalogPricePerKg(m.costIndia, prices) ?? '—'}
                         </td>
                         <td className="px-2.5 py-1.5 text-right text-muted-foreground">
-                          {m.costUsa != null ? `$${m.costUsa}` : '—'}
+                          {catalogPricePerKg(m.costUsa, prices) ?? '—'}
                         </td>
                       </tr>
                     );
@@ -3833,25 +3866,28 @@ function MaterialPickerDialog({
 
                 {/* Regional costs */}
                 <div className="border-t pt-3">
-                  <p className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Regional Cost (native currency/kg)</p>
+                  <p className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Regional Cost ({priceLabel})</p>
                   {hasAnyCost ? (
                     regionalCosts.map((r) => r.value != null ? (
                       <div key={r.label} className="flex items-center justify-between py-0.5">
                         <span className="text-[10px] text-muted-foreground">{r.label}</span>
-                        <span className="text-[10px] font-medium">{r.symbol}{r.value.toFixed(2)}/kg</span>
+                        <span className="text-[10px] font-medium">{catalogPricePerKg(r.value, prices)}/kg</span>
                       </div>
                     ) : null)
                   ) : (
                     <p className="text-[10px] text-muted-foreground/50">No cost data in database</p>
                   )}
-                  {(sel.cost != null || sel.unitCost != null) && (
+                  {unitCostShown && (
                     <div className="flex items-center justify-between py-0.5 border-t border-border/30 mt-1">
                       <span className="text-[10px] text-muted-foreground">Unit Cost</span>
-                      <span className="text-[10px] font-medium">
-                        {sel.currency ?? ''} {(sel.unitCost ?? sel.cost)!.toFixed(2)}/kg
-                      </span>
+                      <span className="text-[10px] font-medium">{unitCostShown}/kg</span>
                     </div>
                   )}
+                  <p className="text-[9px] text-muted-foreground/70 mt-1 leading-snug">
+                    {prices && prices.code !== 'USD'
+                      ? `Kept in USD, shown at 1 USD = ${prices.fromUsd.toFixed(2)} ${prices.code}, the rate this part's cost uses.`
+                      : 'Kept in USD.'}
+                  </p>
                 </div>
 
                 {/* Apply button */}
@@ -4060,7 +4096,10 @@ function CostGuidePanel({
   } | undefined;
   const savedAskPrice = item.scenarioOverrides?.askPrice as { amount: number; currency: string } | undefined;
 
-  const [scenarioCurrencyDraft, setScenarioCurrencyDraft] = useState(savedScenarioCurrency ?? 'USD');
+  // With no currency chosen the part's cost is shown in its factory's own (rupees for India: backend displayCurrencyOf, user rule
+  // 2026-12-07), so the selector starts there too, not on the dollar.
+  const defaultScenarioCurrency = savedScenarioCurrency ?? factoryCurrencyInfo?.code ?? 'USD';
+  const [scenarioCurrencyDraft, setScenarioCurrencyDraft] = useState(defaultScenarioCurrency);
   const [rateTypeDraft, setRateTypeDraft] = useState<FxRateType>(savedFxSnapshot?.rateType ?? 'reference');
   const [customRateDraft, setCustomRateDraft] = useState(savedFxSnapshot?.rateType === 'custom' ? String(savedFxSnapshot.rate) : '');
   const [customReasonDraft, setCustomReasonDraft] = useState(savedFxSnapshot?.customReason ?? '');
@@ -4071,7 +4110,7 @@ function CostGuidePanel({
   // today's rate, or clear and re-enter.
   const [askPriceConvertBanner, setAskPriceConvertBanner] = useState<{ from: string; to: string } | null>(null);
   useEffect(() => {
-    setScenarioCurrencyDraft(savedScenarioCurrency ?? 'USD');
+    setScenarioCurrencyDraft(defaultScenarioCurrency);
     setRateTypeDraft(savedFxSnapshot?.rateType ?? 'reference');
     setCustomRateDraft(savedFxSnapshot?.rateType === 'custom' ? String(savedFxSnapshot.rate) : '');
     setCustomReasonDraft(savedFxSnapshot?.customReason ?? '');
@@ -4079,6 +4118,10 @@ function CostGuidePanel({
     setAskPriceConvertBanner(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedScenarioCurrency, savedFxSnapshot?.rate, savedFxSnapshot?.rateType, savedFxSnapshot?.customReason, savedAskPrice?.amount, savedAskPrice?.currency]);
+  // The factory's currency arrives after the page: a part with no currency of its own follows it (and a changed Digital Factory's).
+  useEffect(() => {
+    if (!savedScenarioCurrency && factoryCurrencyInfo?.code) setScenarioCurrencyDraft(factoryCurrencyInfo.code);
+  }, [savedScenarioCurrency, factoryCurrencyInfo?.code]);
 
   const isIdentityCurrency = !!factoryCurrencyInfo && factoryCurrencyInfo.code === scenarioCurrencyDraft;
   const { data: liveFxRate, isFetching: isFxRateLoading, error: fxRateError } = useFxRate({
@@ -5193,6 +5236,10 @@ function CostGuidePanel({
 
       <MaterialPickerDialog
         processGroup={selectedProcessGroup}
+        current={matInputValue}
+        prices={cgpCostSummary?.usdToDisplayRate && cgpCostSummary.currency
+          ? { code: cgpCostSummary.currency, symbol: cgpCostSummary.currencySymbol ?? cgpCostSummary.currency, fromUsd: cgpCostSummary.usdToDisplayRate }
+          : null}
         open={matPickerOpen}
         onClose={() => { setMatPickerOpen(false); }}
         onSelect={(grade) => {
