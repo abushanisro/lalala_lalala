@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { useForm, Controller } from 'react-hook-form';
+import { useMemo, useState } from 'react';
+import { useForm, Controller, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   Dialog,
@@ -15,9 +15,19 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ComboboxWithPresets } from '@/components/ui/combobox-with-presets';
-import { useCreateMHR, useUpdateMHR, useMHRRecord, useMHRReferenceDetail, useMHRCategories, useMHRCategoriesWithClass, useMHRProcessGroups, useMHRLocations, useMHRManufacturerCountries, useMHRWageGrades } from '@/lib/api/hooks';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { useCreateMHR, useUpdateMHR, useMHRRecord, useMHRReferenceDetail, useMHRCategories, useMHRCategoriesWithClass, useMHRProcessGroups, useMHRLocations, useMHRManufacturerCountries, useMHRWageGrades, useMHRRegions, useMHRRegionRates } from '@/lib/api/hooks';
+import type { MHRRecord } from '@/lib/api/mhr';
 import { toast } from 'sonner';
 import { mhrFormSchema, type MHRFormData } from '@/lib/validations/mhrValidation';
+import { componentsLine, formatPrice, formatRate, regionToShow, storedLocalPerUsd } from '@/lib/mhr/hr-rates-display';
+import { calculatorFieldsForSave } from '@/lib/mhr/mhr-form-save';
 import { getCurrencyForLocation as getCurrencyInfo } from '@/lib/utils/currency-locale';
 import { useFxRate } from '@/lib/api/hooks/useFx';
 import { groupMachineLibraryDetail, specsReferenceDetail } from '@/lib/utils/machineLibraryDetail';
@@ -27,6 +37,8 @@ interface MHRFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingId?: string | null;
+  /** The state (region) chosen on the page: the dialog opens on its rates where the machine's location is rated by state. */
+  region?: string | null;
 }
 
 
@@ -68,8 +80,111 @@ function EconomicsSourceNote({ source, benchmarkValue }: { source?: string | und
   return null;
 }
 
-export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogProps) {
-  const { data: existingRecord } = useMHRRecord(editingId || '', { enabled: !!editingId });
+/** A stored machine as the form's values. The Category shows the derived human category, never the raw machine_class slug. */
+function formValuesOf(existingRecord: MHRRecord): Partial<MHRFormData> {
+  // MHR is not a field: it is Direct OH + Indirect OH, shown read-only below.
+  // The capacity, financing, rent and power figures of the removed calculator are not form values: the form does not show them and
+  // saving sends fixed placeholders for them, so a stored blank or out-of-range one must not be able to fail the form's check.
+  return {
+    location: existingRecord.location,
+    // The process is the commodity code (choosing a process sets it): a reference machine stores no code of its own, and an
+    // empty one failed the form's check without a word, so Update did nothing.
+    commodityCode: [existingRecord.commodityCode, existingRecord.processGroup].find(Boolean) ?? '',
+    machineName: existingRecord.machineName,
+    machineDescription: existingRecord.machineDescription || '',
+    manufacturer: existingRecord.manufacturer || '',
+    model: existingRecord.model || '',
+    specification: existingRecord.specification || '',
+    // Show the real, human category ("3 Roll Bender") derived the same
+    // way the Rate Table does, not the raw internal machine_class slug
+    // ("roll_forming") — that slug is a cost-engine classification code,
+    // not a display name. onSubmit below detects an untouched value and
+    // writes the original canonical machineClass back unchanged so this
+    // never corrupts machine selection.
+    machineClass: (() => { const c = mhrCategoryOf(existingRecord); return c === '-' ? '' : c; })(),
+    automationLevel: existingRecord.automationLevel || '',
+    wageGrade: existingRecord.wageGrade || '',
+    operators: existingRecord.operators ?? undefined,
+    machinePriceUsd: existingRecord.machinePriceUsd ?? undefined,
+    manufacturerCountry: existingRecord.manufacturerCountry || '',
+    setupTimeHr: existingRecord.setupTimeHr ?? undefined,
+    lhrInrPerHr: existingRecord.lhrInrPerHr ?? undefined,
+    usdLaborRatePerHr: existingRecord.usdLaborRatePerHr ?? undefined,
+    usdLhrBase: existingRecord.usdLhrBase ?? undefined,
+    usdLhrBurden: existingRecord.usdLhrBurden ?? undefined,
+    usdLhrTotal: existingRecord.usdLhrTotal ?? undefined,
+    directOverheadRate: existingRecord.directOverheadRate ?? undefined,
+    indirectOverheadRate: existingRecord.indirectOverheadRate ?? undefined,
+    maxXMm: existingRecord.maxXMm ?? undefined,
+    maxYMm: existingRecord.maxYMm ?? undefined,
+    maxZMm: existingRecord.maxZMm ?? undefined,
+    maxDiameterMm: existingRecord.maxDiameterMm ?? undefined,
+    maxLengthMm: existingRecord.maxLengthMm ?? undefined,
+    maxTonnage: existingRecord.maxTonnage ?? undefined,
+    maxThicknessMm: existingRecord.maxThicknessMm ?? undefined,
+    maxWorkpieceWeightKg: existingRecord.maxWorkpieceWeightKg ?? undefined,
+    powerKw: existingRecord.powerKw ?? undefined,
+    maxThicknessMsMm: existingRecord.maxThicknessMsMm ?? undefined,
+    maxThicknessSsMm: existingRecord.maxThicknessSsMm ?? undefined,
+    maxThicknessAlMm: existingRecord.maxThicknessAlMm ?? undefined,
+    maxThicknessCuMm: existingRecord.maxThicknessCuMm ?? undefined,
+    cuttableMaterials: existingRecord.cuttableMaterials?.join(', ') ?? '',
+  };
+}
+
+export function MHRFormDialog({ open, onOpenChange, editingId, region }: MHRFormDialogProps) {
+  // The form lives for one opening of one record. It used to be one long-lived form that an effect refilled when the loaded
+  // record changed: closing cleared it, and opening the same machine again changed nothing the effect watched, so the dialog
+  // showed an empty form (location back at the default) over that machine's id, ready to be saved over it. A new key on every
+  // opening gives every opening its own form, filled once from the record as it is read then.
+  const [wasOpen, setWasOpen] = useState(open);
+  const [opening, setOpening] = useState(0);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpening((n) => n + 1);
+  }
+  const close = () => { onOpenChange(false); };
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
+      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        {editingId
+          ? <EditMHRForm key={`${editingId}:${String(opening)}`} id={editingId} region={region ?? null} onClose={close} />
+          : <MHRForm key={`new:${String(opening)}`} editingId={null} region={region ?? null} onClose={close} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Reads the machine afresh, then shows its form. Until it is read, or when it cannot be, there is no form to save. */
+function EditMHRForm({ id, region, onClose }: { id: string; region: string | null; onClose: () => void }) {
+  const { data: existingRecord, isFetchedAfterMount, isError } = useMHRRecord(id);
+  if (existingRecord && isFetchedAfterMount && !isError) {
+    return <MHRForm existingRecord={existingRecord} editingId={id} region={region} onClose={onClose} />;
+  }
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Edit MHR Record</DialogTitle>
+        <DialogDescription>
+          {isError ? 'This machine could not be loaded, so it cannot be edited now. Close and try again.' : 'Loading the machine…'}
+        </DialogDescription>
+      </DialogHeader>
+      <div className="flex justify-end pt-4 border-t">
+        <Button type="button" variant="outline" onClick={onClose}>Close</Button>
+      </div>
+    </>
+  );
+}
+
+interface MHRFormProps {
+  existingRecord?: MHRRecord | undefined;
+  editingId: string | null;
+  region: string | null;
+  onClose: () => void;
+}
+
+function MHRForm({ existingRecord, editingId, region, onClose }: MHRFormProps) {
   const { data: libraryDetail } = useMHRReferenceDetail(editingId);
   // A machine with no machine_library-style reference row (Die Casting,
   // Forging, ... seeded from memory/ csvs) shows its own specs instead.
@@ -91,7 +206,8 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
   const { data: knownManufacturerCountries = [] } = useMHRManufacturerCountries();
   const { data: knownWageGrades = [] } = useMHRWageGrades();
 
-  const [selectedGroup, setSelectedGroup] = useState('');
+  // Use processGroup first (set by Combined-format import); fall back to commodityCode
+  const [selectedGroup, setSelectedGroup] = useState(existingRecord ? (existingRecord.processGroup || existingRecord.commodityCode || '') : '');
   // Scoped to the selected Process — without this, Category listed every
   // domain's categories regardless of Process (281 of ~294 rows are Sheet
   // Metal, drowning out e.g. Machining's few).
@@ -111,11 +227,11 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
   );
 
   const {
-    register, handleSubmit, reset, setValue, control, watch,
+    register, handleSubmit, setValue, control, watch,
     formState: { errors, isSubmitting },
   } = useForm<MHRFormData>({
     resolver: zodResolver(mhrFormSchema),
-    defaultValues: getDefaultValues(),
+    defaultValues: existingRecord ? formValuesOf(existingRecord) : getDefaultValues(),
     mode: 'onBlur',
   });
 
@@ -124,79 +240,6 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
     setValue('commodityCode', group);
   };
 
-  useEffect(() => {
-    if (existingRecord) {
-      reset({
-        location: existingRecord.location,
-        commodityCode: existingRecord.commodityCode,
-        machineName: existingRecord.machineName,
-        machineDescription: existingRecord.machineDescription || '',
-        manufacturer: existingRecord.manufacturer || '',
-        model: existingRecord.model || '',
-        specification: existingRecord.specification || '',
-        shiftsPerDay: existingRecord.shiftsPerDay,
-        hoursPerShift: existingRecord.hoursPerShift,
-        workingDaysPerYear: existingRecord.workingDaysPerYear,
-        plannedMaintenanceHoursPerYear: existingRecord.plannedMaintenanceHoursPerYear,
-        capacityUtilizationRate: existingRecord.capacityUtilizationRate,
-        landedMachineCost: existingRecord.landedMachineCost,
-        accessoriesCostPercentage: existingRecord.accessoriesCostPercentage,
-        installationCostPercentage: existingRecord.installationCostPercentage,
-        paybackPeriodYears: existingRecord.paybackPeriodYears,
-        interestRatePercentage: existingRecord.interestRatePercentage,
-        insuranceRatePercentage: existingRecord.insuranceRatePercentage,
-        machineFootprintSqm: existingRecord.machineFootprintSqm,
-        rentPerSqmPerMonth: existingRecord.rentPerSqmPerMonth,
-        maintenanceCostPercentage: existingRecord.maintenanceCostPercentage,
-        powerKwhPerHour: existingRecord.powerKwhPerHour,
-        electricityCostPerKwh: existingRecord.electricityCostPerKwh,
-        adminOverheadPercentage: existingRecord.adminOverheadPercentage,
-        profitMarginPercentage: existingRecord.profitMarginPercentage,
-        // Show the real, human category ("3 Roll Bender") derived the same
-        // way the Rate Table does, not the raw internal machine_class slug
-        // ("roll_forming") — that slug is a cost-engine classification code,
-        // not a display name. onSubmit below detects an untouched value and
-        // writes the original canonical machineClass back unchanged so this
-        // never corrupts machine selection.
-        machineClass: (() => { const c = mhrCategoryOf(existingRecord); return c === '-' ? '' : c; })(),
-        automationLevel: existingRecord.automationLevel || '',
-        wageGrade: existingRecord.wageGrade || '',
-        operators: existingRecord.operators ?? undefined,
-        machinePriceUsd: existingRecord.machinePriceUsd ?? undefined,
-        manufacturerCountry: existingRecord.manufacturerCountry || '',
-        setupTimeHr: existingRecord.setupTimeHr ?? undefined,
-        lhrInrPerHr: existingRecord.lhrInrPerHr ?? undefined,
-        usdLaborRatePerHr: existingRecord.usdLaborRatePerHr ?? undefined,
-        usdLhrBase: existingRecord.usdLhrBase ?? undefined,
-        usdLhrBurden: existingRecord.usdLhrBurden ?? undefined,
-        usdLhrTotal: existingRecord.usdLhrTotal ?? undefined,
-        directOverheadRate: existingRecord.directOverheadRate ?? undefined,
-        indirectOverheadRate: existingRecord.indirectOverheadRate ?? undefined,
-        maxXMm: existingRecord.maxXMm ?? undefined,
-        maxYMm: existingRecord.maxYMm ?? undefined,
-        maxZMm: existingRecord.maxZMm ?? undefined,
-        maxDiameterMm: existingRecord.maxDiameterMm ?? undefined,
-        maxLengthMm: existingRecord.maxLengthMm ?? undefined,
-        maxTonnage: existingRecord.maxTonnage ?? undefined,
-        maxThicknessMm: existingRecord.maxThicknessMm ?? undefined,
-        maxWorkpieceWeightKg: existingRecord.maxWorkpieceWeightKg ?? undefined,
-        powerKw: existingRecord.powerKw ?? undefined,
-        maxThicknessMsMm: existingRecord.maxThicknessMsMm ?? undefined,
-        maxThicknessSsMm: existingRecord.maxThicknessSsMm ?? undefined,
-        maxThicknessAlMm: existingRecord.maxThicknessAlMm ?? undefined,
-        maxThicknessCuMm: existingRecord.maxThicknessCuMm ?? undefined,
-        cuttableMaterials: existingRecord.cuttableMaterials?.join(', ') ?? '',
-      });
-      // MHR is no longer prefilled/edited independently — it is Direct OH +
-      // Indirect OH (both already set into the form above), always. See the
-      // read-only MHR display below.
-      // Use processGroup first (set by Combined-format import); fall back to commodityCode
-      setSelectedGroup(existingRecord.processGroup || existingRecord.commodityCode || '');
-    } else {
-      reset(getDefaultValues());
-      setSelectedGroup('');
-    }
-  }, [existingRecord, reset]);
 
   // ── Watched values for live USD hints ─────────────────────────────────────
   const locationWatched      = watch('location');
@@ -216,8 +259,21 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
   // by fxRate — the inverse of the (local / fxRate) -> USD conversion used
   // elsewhere in this file.
   const { symbol: currSym, currency: currCode } = getCurrencyInfo(locationWatched || 'USA');
-  const { data: liveFxForForm } = useFxRate({ base: 'USD', quote: currCode, rateType: 'reference', enabled: currCode !== 'USD' });
-  const fxRate = currCode === 'USD' ? 1 : (liveFxForForm?.rate ?? 1);
+  // A machine rated by state says at what rate its stored dollars were worked out (specs.rate_fx): at that rate the local figure
+  // here is the one the HR Rates table shows for the default state. Any other machine, and a location just changed, uses the
+  // live reference rate.
+  const storedPerUsd = storedLocalPerUsd(existingRecord?.location === locationWatched ? existingRecord.specs : null, currCode);
+  const { data: liveFxForForm } = useFxRate({ base: 'USD', quote: currCode, rateType: 'reference', enabled: currCode !== 'USD' && storedPerUsd == null });
+  const fxRate = currCode === 'USD' ? 1 : (storedPerUsd ?? liveFxForForm?.rate ?? 1);
+
+  // The states of the machine's location (India), and this machine's rates in the one chosen: read-only, for a stored machine.
+  const { data: regions = [] } = useMHRRegions(editingId ? (locationWatched || '') : '');
+  const [askedRegion, setAskedRegion] = useState(region ?? '');
+  const shownRegion = editingId ? regionToShow(regions, askedRegion) : null;
+  const defaultRegion = regions.find((r) => r.isDefault) ?? null;
+  const { data: regionRates = [], isLoading: regionRatesLoading } = useMHRRegionRates(locationWatched || '', shownRegion?.region);
+  const regionRate = editingId ? regionRates.find((r) => r.machineId === editingId) : undefined;
+  const regionParts = regionRate ? componentsLine(regionRate.components, regionRate.currency) : null;
   const totalOhLocalWatched  = totalOhUsdWatched * fxRate;
 
   const onSubmit = async (data: MHRFormData) => {
@@ -273,13 +329,9 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
         lhrInrPerHr: data.lhrInrPerHr, usdLaborRatePerHr: data.usdLaborRatePerHr,
         usdLhrBase: data.usdLhrBase, usdLhrBurden: data.usdLhrBurden, usdLhrTotal: data.usdLhrTotal,
         directOverheadRate: data.directOverheadRate, indirectOverheadRate: data.indirectOverheadRate,
-        shiftsPerDay: 1, hoursPerShift: 8, workingDaysPerYear: 250,
-        plannedMaintenanceHoursPerYear: 0, capacityUtilizationRate: 85,
-        landedMachineCost: totalOhLocalWatched || 1, accessoriesCostPercentage: 0,
-        installationCostPercentage: 10, paybackPeriodYears: 10, interestRatePercentage: 0,
-        insuranceRatePercentage: 0, maintenanceCostPercentage: 0, machineFootprintSqm: 0,
-        rentPerSqmPerMonth: 0, powerKwhPerHour: 0, electricityCostPerKwh: 0,
-        adminOverheadPercentage: 0, profitMarginPercentage: 0, isManualEntry: true,
+        // The removed calculator's figures: a new record needs them filled, a stored one keeps its own (see calculatorFieldsForSave).
+        ...calculatorFieldsForSave(!editingId, totalOhLocalWatched),
+        isManualEntry: true,
         manualMHRValue: totalOhLocalWatched,
         // Capability — the same real fields machine-selection/selector.ts
         // reads for ranking, independent of how the machine rate is entered.
@@ -305,8 +357,7 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
       } else {
         await createMutation.mutateAsync(submitData);
       }
-      onOpenChange(false);
-      reset(getDefaultValues());
+      onClose();
     } catch {
       if (!createMutation.error && !updateMutation.error) {
         toast.error(editingId ? 'Failed to update MHR record.' : 'Failed to create MHR record.', { duration: 6000 });
@@ -314,14 +365,16 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
     }
   };
 
-  const handleClose = () => {
-    onOpenChange(false); reset(getDefaultValues());
-    setSelectedGroup('');
+  // A save the form's check refuses says why: some checked values have no field on the form to show their error beside.
+  const onInvalid = (invalid: FieldErrors<MHRFormData>) => {
+    const reasons = Object.entries(invalid).map(([field, error]) => (typeof error.message === 'string' && error.message ? error.message : `${field} is not valid`));
+    toast.error(`Not saved: ${reasons.slice(0, 3).join('; ')}${reasons.length > 3 ? `; and ${String(reasons.length - 3)} more` : ''}.`, { duration: 8000 });
   };
 
+  const handleClose = onClose;
+
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+    <>
         <DialogHeader>
           <DialogTitle>{editingId ? 'Edit MHR Record' : 'Create MHR Record'}</DialogTitle>
           <DialogDescription>
@@ -334,7 +387,7 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+        <form onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-6">
           <Tabs defaultValue="basic" className="w-full">
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="basic">Basic Info</TabsTrigger>
@@ -368,6 +421,24 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
                     </p>
                   )}
                 </div>
+                {shownRegion && (
+                  <div className="space-y-2">
+                    <Label>State</Label>
+                    <Select value={shownRegion.region} onValueChange={setAskedRegion}>
+                      <SelectTrigger aria-label="State" className="h-9">
+                        <SelectValue placeholder="Select state" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {regions.map((r) => (
+                          <SelectItem key={r.region} value={r.region}>{r.name}{r.isDefault ? ' (default)' : ''}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      {shownRegion.cluster}. Chooses the state whose rates are shown below; part costing uses {defaultRegion?.name ?? 'the default state'}&apos;s.
+                    </p>
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label>Process *</Label>
                   <ComboboxWithPresets
@@ -415,7 +486,7 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="machinePriceUsd">Machine Price (USD)</Label>
-                  <Input id="machinePriceUsd" type="number" step="0.01" min="0"
+                  <Input id="machinePriceUsd" type="number" step="any" min="0"
                     {...register('machinePriceUsd', { valueAsNumber: true })} placeholder="e.g., 50000" />
                   <p className="text-xs text-muted-foreground">Always in USD — used for cost benchmarking</p>
                 </div>
@@ -424,19 +495,59 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
                   <Input id="machineDescription" {...register('machineDescription')} placeholder="Brief description" />
                 </div>
 
+                {shownRegion && (
+                  <div className="col-span-2 border-t pt-4 space-y-2" data-testid="mhr-region-rates">
+                    <Label className="text-sm font-medium">Rates in {shownRegion.name}</Label>
+                    {regionRate ? (
+                      <>
+                        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border bg-muted/40 px-3 py-2 sm:grid-cols-5">
+                          {([
+                            ['Direct OH / hr', formatRate(regionRate.directRate, regionRate.currency)],
+                            ['Indirect OH / hr', formatRate(regionRate.indirectRate, regionRate.currency)],
+                            ['MHR / hr', formatRate(regionRate.machineRate, regionRate.currency)],
+                            ['LHR / hr', formatRate(regionRate.labourRate, regionRate.currency)],
+                            ['Machine price', formatPrice(regionRate.machinePrice, regionRate.currency)],
+                          ] as const).map(([label, value]) => (
+                            <div key={label}>
+                              <dt className="text-[11px] text-muted-foreground">{label}</dt>
+                              <dd className={`text-sm tabular-nums ${label === 'MHR / hr' ? 'font-semibold text-primary' : 'font-medium'}`}>{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                        {regionParts && <p className="text-[11px] text-muted-foreground">Direct OH is {regionParts}.</p>}
+                        <p className="text-xs text-muted-foreground">
+                          Calculated from {shownRegion.name}&apos;s inputs
+                          {shownRegion.electricityPerKwh != null && shownRegion.currency ? ` (power ${formatRate(shownRegion.electricityPerKwh, shownRegion.currency)}/kWh` : ''}
+                          {shownRegion.rentPerM2Month != null && shownRegion.currency ? `${shownRegion.electricityPerKwh != null ? ', ' : ' ('}factory rent ${formatPrice(shownRegion.rentPerM2Month, shownRegion.currency)}/m² a month)` : shownRegion.electricityPerKwh != null ? ')' : ''}
+                          , its wages and the machine&apos;s price there.{' '}
+                          {shownRegion.isDefault
+                            ? 'The dollar figures below are these, in dollars: they are what part costing reads.'
+                            : `Shown to compare: part costing reads the dollar figures below, which are ${defaultRegion?.name ?? 'the default state'}'s.`}
+                        </p>
+                      </>
+                    ) : regionRatesLoading ? (
+                      <p className="text-xs text-muted-foreground">Loading the state&apos;s rates…</p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">This machine is not rated by state: it has the stored rates below in every state.</p>
+                    )}
+                  </div>
+                )}
+
                 <div className="col-span-2 border-t pt-4 space-y-2">
+                  {/* step="any": a stored rate has four decimals (the rates worked out per state do), and with a step of 0.01 the browser
+                      refused to submit the form at all, so Update did nothing on such a machine. */}
                   <Label className="text-sm font-medium">Overhead Rates (USD)</Label>
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1">
                       <Label htmlFor="directOverheadRate">Direct Overhead Rate ($/hr)</Label>
-                      <Input id="directOverheadRate" type="number" step="0.01" min="0"
+                      <Input id="directOverheadRate" type="number" step="any" min="0"
                         {...register('directOverheadRate', { valueAsNumber: true })}
                         placeholder="e.g., 19.60" />
                       <EconomicsSourceNote source={existingRecord?.directOverheadSource} benchmarkValue={existingRecord?.benchmarkDirectOverheadRateUsdHr} />
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="indirectOverheadRate">Indirect Overhead Rate ($/hr)</Label>
-                      <Input id="indirectOverheadRate" type="number" step="0.01" min="0"
+                      <Input id="indirectOverheadRate" type="number" step="any" min="0"
                         {...register('indirectOverheadRate', { valueAsNumber: true })}
                         placeholder="e.g., 8.40" />
                       <EconomicsSourceNote source={existingRecord?.indirectOverheadSource} benchmarkValue={existingRecord?.benchmarkIndirectOverheadRateUsdHr} />
@@ -477,7 +588,7 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
 
                     <div className="space-y-1">
                       <Label htmlFor="usdLhrTotal">Labor Rate — LHR ($/hr)</Label>
-                      <Input id="usdLhrTotal" type="number" step="0.01" min="0"
+                      <Input id="usdLhrTotal" type="number" step="any" min="0"
                         {...register('usdLhrTotal', { valueAsNumber: true })}
                         placeholder="e.g., 36.30" />
                       <EconomicsSourceNote source={existingRecord?.laborRateSource} benchmarkValue={existingRecord?.benchmarkLaborRateUsdHr} />
@@ -548,7 +659,6 @@ export function MHRFormDialog({ open, onOpenChange, editingId }: MHRFormDialogPr
             </Button>
           </div>
         </form>
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }

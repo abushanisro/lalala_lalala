@@ -454,7 +454,7 @@ export default function HRRatesPage() {
           </CardContent>
         </Card>
 
-        <MHRFormDialog open={isMhrFormOpen} onOpenChange={setIsMhrFormOpen} editingId={editingMhrId} />
+        <MHRFormDialog open={isMhrFormOpen} onOpenChange={setIsMhrFormOpen} editingId={editingMhrId} region={region?.region ?? null} />
       </div>
     </div>
   );
