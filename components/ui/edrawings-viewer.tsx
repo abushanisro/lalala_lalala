@@ -2503,7 +2503,8 @@ function STLModel({
           errorMessage = `Loading failed: ${msg}`;
         }
         setLoadingError(errorMessage);
-        console.error('Error loading STL:', error);
+        // A missing or forbidden file is already explained in the viewer; log only what is not.
+        if (!msg.includes('404') && !msg.includes('403')) console.error('Error loading STL:', error);
       },
     );
 
