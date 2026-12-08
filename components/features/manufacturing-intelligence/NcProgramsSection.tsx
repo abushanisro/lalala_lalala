@@ -385,7 +385,7 @@ function ToolSheet({ result: r }: { result: NcProgram["result"] }) {
             <th className="pr-2 text-right font-normal">Teeth</th><th className="pr-2 text-right font-normal">Spindle rpm</th>
             <th className="pr-2 text-right font-normal">Feed mm/min</th>
             <th className="pr-2 text-right font-normal" title="Cutting speed at the spindle speed used">vc m/min</th>
-            <th className="pr-2 text-right font-normal" title="Feed a tooth (end and face mills), a revolution (drills), or the pitch (taps)">fz mm</th>
+            <th className="pr-2 text-right font-normal" title="Feed a tooth (end and face mills), a revolution (drills), or the pitch (taps)">fz / f mm</th>
             <th className="pr-2 text-right font-normal" title="Roughing depth of cut × stepover">ap × ae mm</th>
             <th className="pr-2 text-right font-normal">Ops</th>
             <th className="pr-2 text-right font-normal">Cutting</th><th className="text-right font-normal">Total</th>
