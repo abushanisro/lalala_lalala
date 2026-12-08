@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, HttpCode, Post, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, HttpCode, Param, Post, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -11,6 +11,7 @@ import { IntakePicksService, type IntakePicks } from './intake-picks.service';
 import { IntakePlansService } from './intake-plans.service';
 import { IntakeProcessOptionsService, type IntakeProcessOptions } from './intake-process-options.service';
 import { IntakeTitlesService, type IntakeTitle } from './intake-titles.service';
+import { PartDrawingReadService } from './part-drawing-read.service';
 import { SpentOn } from '../../common/ai/ai-subject.decorator';
 import { OrgRole } from '../../common/authz/authz-policy';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
@@ -35,7 +36,22 @@ import type { Response } from 'express';
 @UseGuards(OrganizationContextGuard)
 @Controller({ path: 'drawing-readings', version: '1' })
 export class DrawingReadingsController {
-  constructor(private readonly readings: DrawingReadingsService) {}
+  constructor(private readonly readings: DrawingReadingsService, private readonly partReads: PartDrawingReadService) {}
+
+  /** Reads the stored drawing of a part that has no 3D model, keeps the reading with it and measures the part from it. */
+  @Post('parts/:id/readings')
+  @HttpCode(200)
+  @SpendsAi()
+  @ApiOperation({ summary: "Read a 3D-less part's stored drawing, keep the reading with the part and measure its volume, area and size from it." })
+  readPart(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
+  ) {
+    return this.partReads.readAndMeasure(id, { userId: user.id, organizationId, accessToken: token, spentOn });
+  }
 
   @Post()
   @HttpCode(200) // a reading, answered in full: nothing is created

@@ -3,7 +3,7 @@
 // the process they approved. Pure rules: build.ts and planner.ts carry them out.
 import type { ProcessReview, ProcessSuggestion } from "@/lib/api/drawing-readings";
 
-import { modelled, type IntakePlan, type PlanPart } from "./plan";
+import { sized, type IntakePlan, type PlanPart } from "./plan";
 
 import type { Entry } from "./conversation";
 
@@ -37,10 +37,10 @@ export function suggestionFor(review: ProcessReview, part: Pick<PlanPart, "file"
  * cost. A part the review does not speak of is as it was.
  */
 export function withApproved(plan: IntakePlan, review: ProcessReview, approved: readonly (string | null)[]): { plan: IntakePlan; left: PlanPart[] } {
-  const costed = plan.parts.filter(modelled).length;
+  const costed = plan.parts.filter(sized).length;
   const left: PlanPart[] = [];
   const parts = plan.parts.map(part => {
-    if (!modelled(part)) return part;
+    if (!sized(part)) return part;
     const at = suggestionFor(review, part, costed);
     const suggestion = review.suggestions[at];
     if (!suggestion) return part;

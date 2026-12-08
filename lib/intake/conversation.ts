@@ -6,7 +6,7 @@ import type { AskReport, DrawingReading, IntakeBrief, IntakePick, ProcessFamily,
 import type { AssemblyPartContext, PickedWork, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 import type { Place, ViewBlock } from "@/lib/workspace/view";
 
-import { modelled, processGroupFor, shapeSummary, toleranceAsWritten, tolerancesSummary, type IntakePlan, type PlanPart } from "./plan";
+import { processGroupFor, shapeSummary, sized, toleranceAsWritten, tolerancesSummary, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeResult, StepState } from "./run";
 
@@ -106,12 +106,12 @@ const NEEDED_FOR_A_COST: readonly NeedKind[] = ["process", "grade"];
  */
 export function nextNeed(plan: IntakePlan, closed: readonly string[]): Need | null {
   for (const part of plan.parts) {
-    if (!modelled(part)) continue;
+    if (!sized(part)) continue;
     if (NEEDED_FOR_A_COST.some(kind => closed.includes(needKey({ kind, part: part.file })))) continue;
     if (!part.processGroup) return { kind: "process", part: part.file };
     if (!part.grade) return { kind: "grade", part: part.file };
   }
-  if (!plan.parts.some(p => modelled(p) && p.processGroup && p.grade)) return null;
+  if (!plan.parts.some(p => sized(p) && p.processGroup && p.grade)) return null;
   const job = (kind: NeedKind): Need => ({ kind, part: null });
   const left = (kind: NeedKind): boolean => !closed.includes(needKey(job(kind)));
   // With no place there is no cost at all, so a skipped place ends the questions.

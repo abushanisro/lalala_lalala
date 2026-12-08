@@ -36,6 +36,7 @@ import type { BlankModelService } from '../bom-items/services/blank-model.servic
 import type { FeatureToleranceService, MachiningNeedView } from '../bom-items/services/feature-tolerance.service';
 import type { CostRow } from '../bom-items/costing/shared/cost-table';
 import type { CostTableService } from '../bom-items/services/cost-table.service';
+import type { MaterialResolutionService } from '../bom-items/services/material-resolution.service';
 import type { TimeActualsService } from '../bom-items/services/time-actuals.service';
 import type { InspectionPlanService } from '../inspection-plan/inspection-plan.service';
 import type { ProcessesService } from '../processes/processes.service';
@@ -81,7 +82,7 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_part',
     description:
-      "The part as it is costed now: its name, process, material grade, where it is made, the quantity a year, the production life, the batch size, the revision of its applied cost, the settings that can be changed with their values, and the part's own calculator values. Call it before any change, and to answer what the part is costed with.",
+      "The part as it is costed now: its name, process, material grade, where it is made, the quantity a year, the production life, the batch size, the revision of its applied cost, the settings that can be changed with their values, and the part's own calculator values. Its measurement: the volume (mm³), surface area (mm²) and size it is costed from, and what they come from (its CAD file, or its 2D drawing's stated sizes, with the working), its material's density (kg/m³) and its mass (kg), the volume times the density. Call it before any change, to answer what the part is costed with, and for its volume, surface area, density or mass.",
     input_schema: object({}),
   },
   {
@@ -236,6 +237,8 @@ export interface StudioToolServices {
   timeActuals: Pick<TimeActualsService, 'forItem' | 'study'>;
   /** The measuring instrument for every tolerance of the part. */
   inspection: Pick<InspectionPlanService, 'plan'>;
+  /** The density of the part's material, matched as the costing matches it: the part's mass is its volume times it. */
+  densities: Pick<MaterialResolutionService, 'resolveDensityKgM3'>;
 }
 export interface StudioToolCaller { userId: string; organizationId: string; accessToken: string }
 
@@ -351,6 +354,30 @@ export class StudioToolRunner {
     }
   }
 
+  /**
+   * What the part is measured as: its volume, surface area and size, from its own CAD file or, with none, worked out from the sizes its
+   * drawing states (with the working); its material's density, and its mass, the volume times that density. Null where it is not known.
+   */
+  private async measurement(item: Row): Promise<Row> {
+    const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+    const summary = ((item['featureGraph'] as Row | null)?.['summary'] ?? null) as Row | null;
+    const drawn = (summary?.['drawingMeasure'] ?? null) as { working?: unknown; assumptions?: unknown } | null;
+    const volumeMm3 = num(item['volume']);
+    const grade = typeof item['materialGrade'] === 'string' && item['materialGrade'] ? item['materialGrade'] : typeof item['material'] === 'string' ? item['material'] : '';
+    const family = typeof item['familyClassification'] === 'string' ? item['familyClassification'] : 'unknown';
+    const densityKgM3 = grade ? await this.services.densities.resolveDensityKgM3(this.caller.accessToken, grade, family) : null;
+    const source = drawn ? 'its 2D drawing: worked out by hand from the sizes the drawing states (no 3D model is made)'
+      : item['file3dPath'] ? "its own CAD file, as the analysis measured it" : volumeMm3 ? 'values entered for it' : 'nothing: it has no CAD file and no measured drawing';
+    return {
+      source,
+      volumeMm3, surfaceAreaMm2: num(item['surfaceArea']),
+      sizeMm: { length: num(item['maxLength']), width: num(item['maxWidth']), height: num(item['maxHeight']) },
+      densityKgM3, densityOf: grade || null,
+      massKg: volumeMm3 && densityKgM3 ? Number(((volumeMm3 / 1e9) * densityKgM3).toFixed(4)) : null,
+      ...(drawn ? { working: drawn.working, assumptions: drawn.assumptions } : {}),
+    };
+  }
+
   private async call(name: string, input: Row, title: string): Promise<StudioToolOutcome> {
     const { userId, accessToken } = this.caller;
     if (name === 'get_part') {
@@ -365,8 +392,7 @@ export class StudioToolRunner {
           appliedRevision: appliedRevision(set),
           settings: Object.fromEntries(CHANGE_SETTINGS.map(key => [key, set[key] ?? null])),
           ownCalculatorValues: own.map(r => ({ calculator: r.calculator_name, field: r.field_name, value: Number(r.value), reason: r.reason })),
-          // Its 3D model is the person's own CAD file: the size the analysis measured from it.
-          model: { measuredSizeMm: { length: item['maxLength'] ?? null, width: item['maxWidth'] ?? null, height: item['maxHeight'] ?? null } },
+          measurement: await this.measurement(item),
         }),
       };
     }

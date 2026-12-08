@@ -1,3 +1,4 @@
+import { DRAWING_MEASURE_VERSION } from '../drawing-readings/drawing-measure';
 import { castingProcessOfFamily } from './costing/casting/casting-cost-summary';
 import { HYDROFORM_EXTRACTION_VERSION } from './costing/hydroforming/hydroforming-part';
 import { PCB_GEOMETRY_VERSION } from './costing/pcb/board-graph/pcb-geometry';
@@ -129,6 +130,8 @@ export interface AnalysisStatusInput {
     summary?: Readonly<Record<string, unknown>> | null;
   } | null;
   drawingIntelligence?: unknown;
+  /** The part's volume as stored: with no 3D model and no drawing measurement, one entered by hand is what it is costed from. */
+  volume?: number | null;
   familyClassification?: string | null;
   manufacturingFamilyOverride?: string | null;
   /**
@@ -181,6 +184,19 @@ export function deriveAnalysisStatus(
     const board: AnalysisKindStatus = !measured ? 'none' : measured.extractionVersion === PCB_GEOMETRY_VERSION ? 'ready' : 'stale';
     if (!hasModel) cad = board;
     else if (cad === 'ready' && board !== 'ready') cad = 'stale';
+  }
+
+  // A part with only its 2D drawing is measured from the sizes the drawing states (feature_graph.summary.drawingMeasure): that measurement is
+  // its analysis. Not measured yet, it is not analysed, unless a volume was entered for it by hand: it is never priced from no size at all.
+  if (!hasModel && !item.fileBoardPath && item.file2dPath) {
+    const measured = item.featureGraph?.summary?.drawingMeasure as { extractionVersion?: unknown } | null | undefined;
+    if (measured) {
+      cad = measured.extractionVersion === DRAWING_MEASURE_VERSION ? 'ready' : 'stale';
+      const analysedFamily = item.featureGraph?.classification?.family;
+      if (cad === 'ready' && item.chosenFamilyHint && analysedFamily && !familiesAnalysedForHint(item.chosenFamilyHint).includes(analysedFamily)) cad = 'stale';
+    } else if (!((item.volume ?? 0) > 0)) {
+      cad = 'none';
+    }
   }
 
   const needsCasting = castingWorker && hasModel && !!family && castingProcessOfFamily(family) === 'sand_casting';

@@ -13,7 +13,7 @@ import { assemblyContext, assemblyWords, drawingWords } from "./assembly";
 import { answeredFromList, applyAnswer, LIVES, matchesNone, narrative, narrativePoints, needKey, nextNeed, questionFor, VOLUMES, withBrief, type Answer, type Entry } from "./conversation";
 import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
 import { onePack, zipsToJoin } from "./one-pack";
-import { intakeFileKind, modelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { fromDrawing, intakeFileKind, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, sized, type IntakePlan, type PlanPart } from "./plan";
 import { answerPlanner, approvePlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
 import { approvedFrom, approvedInWords, withApproved } from "./process-review";
 
@@ -262,12 +262,17 @@ export async function startBuild(note: string, sent: File[], deps: BuildDeps, mo
     intakeDraft.setWorking(false);
     return;
   }
-  // A part that has only a drawing or a picture has no 3D model, so no cost: it is said before anything is asked or created.
-  const drawn = parts.filter(part => !modelled(part));
+  // A part with only a drawing is costed from the drawing itself: its volume and surface area are worked out from the sizes it states, and
+  // no 3D model is made. One whose drawing does not dimension its overall form has no cost.
+  const measured = parts.filter(part => fromDrawing(part));
+  if (measured.length > 0) {
+    say(`${measured.length === 1 ? `${measured[0]?.name ?? "The part"} has` : `${measured.length} parts have`} no CAD file, so ${measured.length === 1 ? "it is" : "they are"} costed from the drawing: the volume and surface area are worked out from the sizes and holes it states, and the mass from the material's density. No 3D model is made. A pocket, slot, fillet or chamfer that is not part of the overall form is not in them: add the STEP file for a firmer cost.`);
+  }
+  const drawn = parts.filter(part => !sized(part));
   if (drawn.length === 1) {
-    say(`${drawn[0]?.name ?? "The part"} has no CAD file. No 3D model is made from a picture or a drawing, so it is created with its drawing and what was read from it, and has no 3D model and no cost. To cost it, add its CAD file (STEP or Parasolid).`);
+    say(`${drawn[0]?.name ?? "The part"} has no CAD file and its drawing does not dimension its overall form, so it is created with its drawing and what was read from it, and has no cost. To cost it, add its CAD file (STEP or Parasolid).`);
   } else if (drawn.length > 1) {
-    say(`${drawn.length} parts have no CAD file (${drawn.map(part => part.name).join(", ")}). No 3D model is made from a picture or a drawing, so they are created with their drawings and what was read from them, and have no 3D model and no cost. To cost them, add their CAD files (STEP or Parasolid).`);
+    say(`${drawn.length} parts have no CAD file and no overall form dimensioned on their drawings (${drawn.map(part => part.name).join(", ")}), so they are created with their drawings and what was read from them, and have no cost. To cost them, add their CAD files (STEP or Parasolid).`);
   }
   // Plan mode plans a CAD file from its own parts: it is read first (held: nothing is created), and the planner is told what it holds.
   let cad: BuildState["cad"];
@@ -291,7 +296,7 @@ export async function startBuild(note: string, sent: File[], deps: BuildDeps, mo
   // What the person's own words state (how many a year, for how long, where, how it is made) is taken, so it is not asked again.
   // Only when something can be costed: nothing is asked about a part with no CAD file.
   let stated: IntakeBrief = NO_BRIEF;
-  if ((parts.some(modelled) || cad) && note.trim() !== "") {
+  if ((parts.some(sized) || cad) && note.trim() !== "") {
     const key = `brief:${run}`;
     step(key, "Reading what you wrote", "running", "");
     stated = await deps.brief(note.trim(), [...deps.locations]).catch((): IntakeBrief => NO_BRIEF);
@@ -487,7 +492,7 @@ export async function createPlanned(deps: BuildDeps): Promise<void> {
  * be made): the build then asks about each part's process as it did before.
  */
 async function reviewProcesses(deps: BuildDeps, build: BuildState): Promise<boolean> {
-  const parts = build.plan.parts.filter(modelled);
+  const parts = build.plan.parts.filter(sized);
   if (!deps.processOptions || parts.length === 0) return false;
   const run = newId(), key = `review:${run}`, mine = stops;
   const names = new Set(parts.flatMap(part => [part.file, ...(part.model ? [part.model] : [])]));
@@ -585,7 +590,7 @@ async function advance(deps: BuildDeps): Promise<void> {
     }
     if (need.kind === "volume" || need.kind === "life") {
       // Asked of the first part that can be costed: what it is says how many are likely made, and for how long.
-      const subject = build.plan.parts.find(p => modelled(p) && p.processGroup && p.grade);
+      const subject = build.plan.parts.find(p => sized(p) && p.processGroup && p.grade);
       if (subject) {
         const seen = `${build.reads[subject.file]?.reason ?? ""} Material: ${subject.grade ?? ""}.${build.plan.location ? ` Made in ${build.plan.location}.` : ""}`.trim();
         suggested = need.kind === "volume"
