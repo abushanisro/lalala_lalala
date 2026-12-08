@@ -27,6 +27,7 @@ import type { MHRRecord } from '@/lib/api/mhr';
 import { toast } from 'sonner';
 import { mhrFormSchema, type MHRFormData } from '@/lib/validations/mhrValidation';
 import { componentsLine, formatPrice, formatRate, regionToShow, storedLocalPerUsd } from '@/lib/mhr/hr-rates-display';
+import { calculatorFieldsForSave } from '@/lib/mhr/mhr-form-save';
 import { getCurrencyForLocation as getCurrencyInfo } from '@/lib/utils/currency-locale';
 import { useFxRate } from '@/lib/api/hooks/useFx';
 import { groupMachineLibraryDetail, specsReferenceDetail } from '@/lib/utils/machineLibraryDetail';
@@ -328,13 +329,9 @@ function MHRForm({ existingRecord, editingId, region, onClose }: MHRFormProps) {
         lhrInrPerHr: data.lhrInrPerHr, usdLaborRatePerHr: data.usdLaborRatePerHr,
         usdLhrBase: data.usdLhrBase, usdLhrBurden: data.usdLhrBurden, usdLhrTotal: data.usdLhrTotal,
         directOverheadRate: data.directOverheadRate, indirectOverheadRate: data.indirectOverheadRate,
-        shiftsPerDay: 1, hoursPerShift: 8, workingDaysPerYear: 250,
-        plannedMaintenanceHoursPerYear: 0, capacityUtilizationRate: 85,
-        landedMachineCost: totalOhLocalWatched || 1, accessoriesCostPercentage: 0,
-        installationCostPercentage: 10, paybackPeriodYears: 10, interestRatePercentage: 0,
-        insuranceRatePercentage: 0, maintenanceCostPercentage: 0, machineFootprintSqm: 0,
-        rentPerSqmPerMonth: 0, powerKwhPerHour: 0, electricityCostPerKwh: 0,
-        adminOverheadPercentage: 0, profitMarginPercentage: 0, isManualEntry: true,
+        // The removed calculator's figures: a new record needs them filled, a stored one keeps its own (see calculatorFieldsForSave).
+        ...calculatorFieldsForSave(!editingId, totalOhLocalWatched),
+        isManualEntry: true,
         manualMHRValue: totalOhLocalWatched,
         // Capability — the same real fields machine-selection/selector.ts
         // reads for ranking, independent of how the machine rate is entered.
