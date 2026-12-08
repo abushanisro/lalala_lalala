@@ -309,7 +309,7 @@ export class BOMItemsController {
   @Get(':id/analysis-status')
   @ApiOperation({ summary: "Whether the item's required analyses (CAD features, and the casting analysis for a sand-cast part) are finished and current; what to run when not" })
   @ApiResponse({ status: 200, description: 'Analysis status' })
-  async getAnalysisStatus(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<AnalysisStatus> {
+  async getAnalysisStatus(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<AnalysisStatus> {
     return this.analysisStatusService.forItem(await this.bomItemsService.findOne(id, user.id, token), token);
   }
 
@@ -378,7 +378,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Get BOM item by ID' })
   @ApiResponse({ status: 200, description: 'BOM item retrieved successfully', type: BOMItemResponseDto })
   @ApiResponse({ status: 404, description: 'BOM item not found' })
-  async findOne(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<BOMItemResponseDto> {
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<BOMItemResponseDto> {
     return this.bomItemsService.findOne(id, user.id, token);
   }
 
@@ -387,7 +387,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Return top-3 material candidates scored against geometry and family' })
   @ApiResponse({ status: 200, description: 'Material candidates returned' })
   async getMaterialIntelligence(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ): Promise<MaterialCandidate[]> {
@@ -433,7 +433,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Resolve a machining calculator inputs for this part from CAD and the machining lookup tables' })
   @ApiResponse({ status: 200, description: 'Inputs, their sources, lookup rows, and anything unresolved' })
   async resolveMachiningCalculatorInputs(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() body: MachiningCalculatorInputsRequestDto,
     @CurrentUser() user: User,
     @AccessToken() token: string,
@@ -451,7 +451,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Resolve a reference calculator inputs for this part from the cost engine run' })
   @ApiResponse({ status: 200, description: 'Inputs, their sources, lookup rows, and anything unresolved' })
   async resolveCalculatorInputs(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() body: CalculatorInputsRequestDto,
     @CurrentUser() user: User,
     @AccessToken() token: string,
@@ -467,7 +467,7 @@ export class BOMItemsController {
   @OrgRole('viewer')
   @Get(':id/feature-tolerances')
   @ApiOperation({ summary: 'Every detected feature instance with its required tolerances (Manual values, then the Tolerance Policy), each with its source' })
-  async getFeatureTolerances(@Param('id') id: string, @AccessToken() token: string) {
+  async getFeatureTolerances(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string) {
     return this.featureToleranceService.get(id, token);
   }
 
@@ -476,7 +476,7 @@ export class BOMItemsController {
   @OrgRole('viewer')
   @Get(':id/blank-model')
   @ApiOperation({ summary: "The model of the blank this part is machined from, and its comparison with the part's own model (null fields when the part has none)" })
-  async getBlankModel(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
+  async getBlankModel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     return this.blankModelService.get(id, user.id, token);
   }
 
@@ -484,7 +484,7 @@ export class BOMItemsController {
   @Get(':id/blank-model/cost-comparison')
   @ApiOperation({ summary: 'The same part machined from its near-net blank and from stock, side by side: the piece each starts from, the metal bought and removed, machining time, setups and cost' })
   async getBlankCostComparison(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('batchSize') batchSize: string,
     @Query('location') location: string | undefined,
     @Query('productionLifeYears') productionLifeYears: string,
@@ -505,7 +505,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: "Keep a STEP file as the blank this part is machined from and compare it with the part's own model (multipart field `file`)" })
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_CAD_FILE_BYTES } }))
-  async putBlankModel(@Param('id') id: string, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() user: User, @AccessToken() token: string) {
+  async putBlankModel(@Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() user: User, @AccessToken() token: string) {
     if (!file) throw new BadRequestException('file is required');
     return this.blankModelService.attach(id, file, user.id, token);
   }
@@ -513,20 +513,20 @@ export class BOMItemsController {
   @Delete(':id/blank-model')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Take the blank's model away from the part, with its comparison and its file" })
-  async removeBlankModel(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<void> {
+  async removeBlankModel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string): Promise<void> {
     await this.blankModelService.remove(id, user.id, token);
   }
 
   @Put(':id/drawing-reading')
   @ApiOperation({ summary: "Keep what the reading of the part's drawing states of its tolerances with the part: { tolerances: DrawingTolerance[], generalTolerance: string | null }" })
-  async keepDrawingReading(@Param('id') id: string, @Body() body: Record<string, unknown>, @AccessToken() token: string) {
+  async keepDrawingReading(@Param('id', ParseUUIDPipe) id: string, @Body() body: Record<string, unknown>, @AccessToken() token: string) {
     return this.featureToleranceService.keepDrawingReading(id, body, token);
   }
 
   @Put(':id/feature-tolerances/:featureKey')
   @ApiOperation({ summary: 'Set Manual tolerances of one feature instance: { values: { category: number | null } }, null returns the category to Auto' })
   async setFeatureTolerances(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Param('featureKey') featureKey: string,
     @Body('values') values: Record<string, unknown>,
     @AccessToken() token: string,
@@ -538,20 +538,20 @@ export class BOMItemsController {
   @OrgRole('viewer')
   @Get(':id/pmi-records')
   @ApiOperation({ summary: 'The part PMI engineering records with their review state, and whether the caller may approve or reject' })
-  async getPmiRecords(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
+  async getPmiRecords(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     return this.pmiReviewService.get(id, user.id, token);
   }
 
   @Post(':id/pmi-records/review')
   @ApiOperation({ summary: 'Approve or reject one decoded PMI record or a frame datum references (organization owners only; stale or ineligible records are refused)' })
-  async reviewPmiRecord(@Param('id') id: string, @Body() body: PmiReviewRequest, @CurrentUser() user: User, @AccessToken() token: string) {
+  async reviewPmiRecord(@Param('id', ParseUUIDPipe) id: string, @Body() body: PmiReviewRequest, @CurrentUser() user: User, @AccessToken() token: string) {
     return this.pmiReviewService.review(id, user.id, token, body);
   }
 
   // ── Machining allowance decisions on a cast part (migration 1002; shown on the cost summary, never costed) ──
   @Post(':id/machining-allowances')
   @ApiOperation({ summary: 'Record whether one feature is machined and its allowance with its source and reason (members; append-only, bound to the current file)' })
-  async decideMachiningAllowance(@Param('id') id: string, @Body() body: AllowanceDecisionRequest, @AccessToken() token: string) {
+  async decideMachiningAllowance(@Param('id', ParseUUIDPipe) id: string, @Body() body: AllowanceDecisionRequest, @AccessToken() token: string) {
     await this.machiningAllowance.decide(id, token, body);
     return { ok: true };
   }
@@ -560,20 +560,20 @@ export class BOMItemsController {
   @OrgRole('viewer')
   @Get(':id/machining-need')
   @ApiOperation({ summary: 'Features the primary process leaves short of their required tolerances (or cannot form), with the machining operations able to finish each' })
-  async getMachiningNeed(@Param('id') id: string, @AccessToken() token: string) {
+  async getMachiningNeed(@Param('id', ParseUUIDPipe) id: string, @AccessToken() token: string) {
     return this.featureToleranceService.getMachiningNeed(id, token);
   }
 
   @OrgRole('viewer')
   @Get(':id/sand-dfm')
   @ApiOperation({ summary: "Design-for-casting checks of the item's sand casting analysis (severity, measured value, threshold, the rule's note, the faces); rules the analysis cannot measure are listed as not evaluated" })
-  async getSandDfm(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
+  async getSandDfm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     return this.costing.getSandDfm(id, user.id, token);
   }
 
   @Put(':id/tolerance-policy')
   @ApiOperation({ summary: 'Set the Tolerance Policy for Auto categories: assume_achieved | uniform {values} | cad {replaceBelow}' })
-  async setTolerancePolicy(@Param('id') id: string, @Body() policy: unknown, @AccessToken() token: string) {
+  async setTolerancePolicy(@Param('id', ParseUUIDPipe) id: string, @Body() policy: unknown, @AccessToken() token: string) {
     return this.featureToleranceService.setPolicy(id, policy, token);
   }
 
@@ -582,7 +582,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Design-for-molding checks of a plastic part against the staged rule data, for its material; findings carry the faces to highlight' })
   @ApiQuery({ name: 'process', required: false, enum: MOLDING_PROCESS_NAMES })
   @ApiResponse({ status: 200, description: 'The findings, the rules that passed and the rules that could not be judged (with why)' })
-  async getPlasticDfm(@Param('id') id: string, @Query('process') process: string | undefined, @CurrentUser() user: User, @AccessToken() token: string) {
+  async getPlasticDfm(@Param('id', ParseUUIDPipe) id: string, @Query('process') process: string | undefined, @CurrentUser() user: User, @AccessToken() token: string) {
     const chosen = MOLDING_PROCESS_NAMES.find((p) => p === process) ?? 'Injection Molding';
     if (process && chosen !== process) throw new BadRequestException(`process must be one of: ${MOLDING_PROCESS_NAMES.join(', ')}`);
     const item = await this.bomItemsService.findOne(id, user.id, token);
@@ -593,7 +593,7 @@ export class BOMItemsController {
   @Get(':id/machining-dfm')
   @ApiOperation({ summary: 'Design-for-machining checks of a part against the machining reference limits; findings carry the features and faces to highlight' })
   @ApiResponse({ status: 200, description: 'The findings, and every check with its limit, source and status (passed, failed, or not evaluated with why)' })
-  async getMachiningDfm(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
+  async getMachiningDfm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     const item = await this.bomItemsService.findOne(id, user.id, token);
     return this.machiningDfm.evaluate({
       featureGraph: item.featureGraph, grade: item.materialGrade ?? null,
@@ -605,7 +605,7 @@ export class BOMItemsController {
   @Get(':id/forging-dfm')
   @ApiOperation({ summary: 'Design-for-forging checks of a forged part against the forging reference rules (forging_manufacturabilitySeverity); findings carry the faces to highlight' })
   @ApiResponse({ status: 200, description: 'The findings, and every check with its limit, source and status (passed, failed, or not evaluated with why)' })
-  async getForgingDfm(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
+  async getForgingDfm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     const item = await this.bomItemsService.findOne(id, user.id, token);
     const threads = ((item.drawingIntelligence as { threads?: Array<{ count?: unknown }> } | null)?.threads ?? []).reduce((n, t) => n + (Number(t.count) || 1), 0);
     return this.forgingDfm.evaluate({
@@ -618,7 +618,7 @@ export class BOMItemsController {
   @Get(':id/dfm-scores')
   @ApiOperation({ summary: 'Compute per-occurrence DFM risk scores from stored feature_graph_v2 metrics' })
   @ApiResponse({ status: 200, description: 'DFM scores returned' })
-  async getDFMScores(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
+  async getDFMScores(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     const item = await this.bomItemsService.findOne(id, user.id, token);
     const fg = item.featureGraph as any;
     const v2features: any[] = fg?.feature_graph_v2?.features ?? [];
@@ -652,7 +652,7 @@ export class BOMItemsController {
   @OrgRole('viewer')
   @Get(':id/material-strengths')
   @ApiOperation({ summary: 'Tensile, shear and yield strength of the part material, from the row its quote uses' })
-  async getMaterialStrengths(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
+  async getMaterialStrengths(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     const item = await this.bomItemsService.findOne(id, user.id, token);
     return this.resolveMaterialStrengths(item, token);
   }
@@ -681,7 +681,7 @@ export class BOMItemsController {
   @Put(':id')
   @ApiOperation({ summary: 'Update BOM item' })
   @ApiResponse({ status: 200, description: 'BOM item updated successfully', type: BOMItemResponseDto })
-  async update(@Param('id') id: string, @Body() updateBOMItemDto: UpdateBOMItemDto, @CurrentUser() user: User, @AccessToken() token: string): Promise<BOMItemResponseDto> {
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() updateBOMItemDto: UpdateBOMItemDto, @CurrentUser() user: User, @AccessToken() token: string): Promise<BOMItemResponseDto> {
     return this.bomItemsService.update(id, updateBOMItemDto, user.id, token);
   }
 
@@ -690,7 +690,7 @@ export class BOMItemsController {
   @ApiResponse({ status: 200, description: 'Re-analysis complete', type: BOMItemResponseDto })
   @ApiResponse({ status: 400, description: 'No 3D file found for this item' })
   async reanalyze(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ): Promise<BOMItemResponseDto> {
@@ -706,7 +706,7 @@ export class BOMItemsController {
   @ApiResponse({ status: 200, description: 'Drawing analysis complete', type: BOMItemResponseDto })
   @ApiResponse({ status: 400, description: 'No 2D file found for this item, or it is not a PDF' })
   async analyzeDrawing(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ): Promise<BOMItemResponseDto> {
@@ -717,7 +717,7 @@ export class BOMItemsController {
   @Get(':id/dependencies')
   @ApiOperation({ summary: 'Check BOM item delete dependencies' })
   @ApiResponse({ status: 200, description: 'Dependencies checked successfully' })
-  async checkDeleteDependencies(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
+  async checkDeleteDependencies(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     return this.bomItemsService.checkDeleteDependencies(id, user.id, token);
   }
 
@@ -740,7 +740,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Delete BOM item' })
   @ApiResponse({ status: 200, description: 'BOM item deleted successfully' })
   @ApiResponse({ status: 400, description: 'Cannot delete - item has dependencies' })
-  async remove(@Param('id') id: string, @CurrentUser() user: User, @AccessToken() token: string) {
+  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @AccessToken() token: string) {
     return this.audit.auditedRowChange('bom_items', id, 'bom_item.deleted', async () => {
     return this.bomItemsService.remove(id, user.id, token);
   });
@@ -750,7 +750,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Persist thumbnail URL for a BOM item (captured from 3D viewer)' })
   @ApiResponse({ status: 200, description: 'Thumbnail URL saved' })
   async updateThumbnail(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { thumbnailUrl: string },
     @AccessToken() token: string,
   ): Promise<{ ok: boolean }> {
@@ -761,7 +761,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Merge Cost Guide manual overrides (e.g. sheetThicknessMm) — a null value clears that key, reverting to the CAD/auto-detected value' })
   @ApiResponse({ status: 200, description: 'Scenario overrides updated successfully', type: BOMItemResponseDto })
   async patchScenarioOverrides(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() patch: Record<string, unknown>,
     @AccessToken() token: string,
   ): Promise<BOMItemResponseDto> {
@@ -785,7 +785,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Get signed URL for BOM item DXF drawing' })
   @ApiResponse({ status: 200, description: 'Signed URL generated successfully' })
   async getDxfFileUrl(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ): Promise<{ url: string }> {
@@ -802,7 +802,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Get signed URL for BOM item file' })
   @ApiResponse({ status: 200, description: 'Signed URL generated successfully' })
   async getFileUrl(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Param('fileType', new ParseEnumPipe(SIGNED_FILE_TYPES)) fileType: '2d' | '3d',
     @CurrentUser() user: User,
     @AccessToken() token: string,
@@ -848,7 +848,7 @@ export class BOMItemsController {
     ),
   )
   async uploadFiles(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @UploadedFiles() files: { file2d?: any[]; file3d?: any[]; fileDxf?: any[]; fileBoard?: any[] },
     @CurrentUser() user: User,
     @AccessToken() token: string,
@@ -957,7 +957,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Download decompressed DXF content for browser rendering' })
   @ApiResponse({ status: 200, description: 'Raw DXF content' })
   async getDxfContent(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
     @Res() res: Response,
@@ -993,7 +993,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Download decompressed DXF from legacy file2dPath (migration helper)' })
   @ApiResponse({ status: 200, description: 'Raw DXF content' })
   async getDxfContentLegacy(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
     @Res() res: Response,
@@ -1035,7 +1035,7 @@ export class BOMItemsController {
   @ApiResponse({ status: 400, description: 'No 3D file found or invalid request' })
   @ApiResponse({ status: 500, description: 'CAD analysis failed' })
   async analyzeBOMItemCAD(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { 
       strategy?: 'aggressive' | 'balanced' | 'conservative';
       forceReanalysis?: boolean;
@@ -1081,7 +1081,7 @@ export class BOMItemsController {
   @ApiResponse({ status: 200, description: 'CAD analysis results retrieved successfully' })
   @ApiResponse({ status: 404, description: 'BOM item or analysis not found' })
   async getBOMItemCADAnalysis(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ) {
@@ -1152,7 +1152,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Get CAD analysis history for BOM item' })
   @ApiResponse({ status: 200, description: 'Analysis history retrieved successfully' })
   async getBOMItemAnalysisHistory(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('limit') limit: number = 10,
     @CurrentUser() user: User,
     @AccessToken() token: string,
@@ -1439,7 +1439,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Get deterministic manufacturing implications from drawing intelligence' })
   @ApiResponse({ status: 200, description: 'Implications derived from drawing-confirmed data' })
   async getManufacturingImplications(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
     @AccessToken() token: string,
   ) {
@@ -1479,7 +1479,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'Deterministic cost breakdown — material + process lines, no LLM' })
   @ApiResponse({ status: 200, description: 'Cost summary returned' })
   async getCostSummary(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('batchSize') batchSize: string,
     @Query('location') location: string,
     @Query('productionLifeYears') productionLifeYears: string,
@@ -1504,7 +1504,7 @@ export class BOMItemsController {
   @Get(':id/secondary-processes')
   @ApiOperation({ summary: 'Every secondary process (inspection, NDT, cleaning, packaging) for this part: applicability, machine, cycle time and cost from the reference data and CAD facts' })
   async getSecondaryProcesses(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('batchSize') batchSize: string,
     @Query('location') location: string,
     @CurrentUser() user: User,
@@ -1531,7 +1531,7 @@ export class BOMItemsController {
   @Get(':id/nre')
   @ApiOperation({ summary: 'One-time investment (NC programming, fixture, CMM programming) from reference data, with amortization' })
   async getNre(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('batchSize') batchSize: string,
     @Query('location') location: string,
     @Query('productionLifeYears') productionLifeYears: string,
@@ -1555,7 +1555,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'True (real polygon) 2D nesting placement — visualization only, not a cost source. On-demand; call only when the Nest view opens.' })
   @ApiResponse({ status: 200, description: 'True nest computed' })
   async getTrueNest(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('quantity') quantity: string,
     @Query('sheetWidthMm') sheetWidthMm: string,
     @Query('sheetLengthMm') sheetLengthMm: string,
@@ -1593,7 +1593,7 @@ export class BOMItemsController {
   })
   @ApiResponse({ status: 200, description: 'Route comparison returned' })
   async getRouteComparison(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('batchSize') batchSize: string,
     @Query('location') location: string,
     @Query('productionLifeYears') productionLifeYears: string,
@@ -1621,7 +1621,7 @@ export class BOMItemsController {
   })
   @ApiResponse({ status: 200, description: 'Candidate route comparison returned' })
   async getCandidateRoutes(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('batchSize') batchSize: string,
     @Query('location') location: string,
     @Query('productionLifeYears') productionLifeYears: string,
@@ -1647,7 +1647,7 @@ export class BOMItemsController {
   @ApiOperation({ summary: 'GD&T severity analysis derived from drawing intelligence' })
   @ApiResponse({ status: 200, description: 'GD&T analysis returned' })
   async getGdtAnalysis(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @AccessToken() token: string,
   ) {
     return this.gdt.getGdtAnalysis(id, token);
@@ -1659,7 +1659,7 @@ export class BOMItemsController {
   })
   @ApiResponse({ status: 201, description: 'Override saved (or cleared) — next cost summary uses it' })
   async setMachineOverride(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: MachineOverrideDto,
     @CurrentUser() user: User,
     @AccessToken() token: string,
@@ -1681,7 +1681,7 @@ export class BOMItemsController {
   })
   @ApiResponse({ status: 201, description: 'Override saved (or cleared) — next cost summary uses it' })
   async setCostOverride(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CostOverrideDto,
     @CurrentUser() user: User,
     @AccessToken() token: string,
@@ -1727,7 +1727,7 @@ export class BOMItemsController {
   })
   @ApiResponse({ status: 201, description: 'Process cost records written for the selected route' })
   async applyRoute(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ApplyRouteDto,
     @CurrentUser() user: User,
     @AccessToken() token: string,
@@ -1747,7 +1747,7 @@ export class BOMItemsController {
   })
   @ApiResponse({ status: 201, description: 'Process cost records written for the custom route' })
   async applyCustomRoute(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ApplyCustomRouteDto,
     @CurrentUser() user: User,
     @AccessToken() token: string,
