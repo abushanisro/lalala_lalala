@@ -67,6 +67,15 @@ describe('production CSP', () => {
     expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https:");
   });
 
+  it('in development, shows images from a local http file store, as the 3D viewer loads its posters from it', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('TRUSTED_STORAGE_HOSTS', '127.0.0.1');
+    const csp = await cspOf();
+    expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https: http://127.0.0.1:* https://127.0.0.1");
+    vi.stubEnv('TRUSTED_STORAGE_HOSTS', '');
+    expect(directive(await cspOf(), 'img-src')).toBe("img-src 'self' data: blob: https:");
+  });
+
   it('names no outside host at all where the file store has no host of its own', async () => {
     vi.stubEnv('TRUSTED_STORAGE_HOSTS', '');
     const csp = await cspOf();
