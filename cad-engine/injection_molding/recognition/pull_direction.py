@@ -18,6 +18,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from shared import analysis_progress
+
 from .mesh import FaceMesh, Triangle
 from .triangle_samples import Points, spread_points
 from .vec import Vec, angle_between_axes_deg, canonical, cross, dot, unit
@@ -168,6 +170,7 @@ class PullDirection:
         return None
 
 
+@analysis_progress.named("Choosing the tool direction")
 def choose_pull_direction(
     meshes: Sequence[FaceMesh], undrafted_deg: float, override: Optional[Vec] = None, tie_area_mm2: float = 1.0,
 ) -> PullDirection:

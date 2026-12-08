@@ -17,6 +17,45 @@ from shared.part_family import MILLED, MILL_TURN, PLASTIC_MOLDED, SHEET_METAL, T
 
 logger = logging.getLogger(__name__)
 
+# The relations of a part that are returned: about nine types, each with its own data per feature.
+_MOST_RELATIONS = 300
+
+
+def _clusters_of_midpoints(face_edges: List[tuple], tolerance: float) -> List[List[tuple]]:
+    """
+    The (face, edge midpoint) pairs grouped by where the midpoint is: each joins the first cluster made whose first midpoint is within
+    `tolerance` of it, or starts a cluster.
+
+    The clusters are found by the cell their first midpoint is in, so a midpoint is measured against the clusters around it and not against
+    every cluster of the part. The cells are twice the tolerance wide and two points within the tolerance are at most one cell apart, so
+    the first cluster found is the first there is.
+    """
+    clusters: List[List[tuple]] = []
+    cell = 2.0 * tolerance
+    clusters_in_cell: Dict[Tuple[int, int, int], List[int]] = {}
+    for fi, mid in face_edges:
+        at = (mid.X(), mid.Y(), mid.Z())
+        # A midpoint that is not a number is within the tolerance of nothing: it is a cluster of its own that nothing joins.
+        home = tuple(math.floor(c / cell) for c in at) if all(math.isfinite(c) for c in at) else None
+        first: Optional[int] = None
+        if home is not None:
+            for x in (home[0] - 1, home[0], home[0] + 1):
+                for y in (home[1] - 1, home[1], home[1] + 1):
+                    for z in (home[2] - 1, home[2], home[2] + 1):
+                        for k in clusters_in_cell.get((x, y, z), ()):       # in the order the clusters were made
+                            if first is not None and k > first:
+                                break
+                            if clusters[k][0][1].Distance(mid) < tolerance:
+                                first = k
+                                break
+        if first is not None:
+            clusters[first].append((fi, mid))
+            continue
+        if home is not None:
+            clusters_in_cell.setdefault(home, []).append(len(clusters))
+        clusters.append([(fi, mid)])
+    return clusters
+
 # A part filling less of its bounding box than this is hollow enough to be formed from sheet (a box, a rolled or drawn shell); one filling
 # more is not. The milled -> sheet-metal cross-check (memory_optimizer.smf_override_verdict) and the round-bar evidence below share it.
 SHEET_SHELL_MAX_FILL = 0.15
@@ -996,17 +1035,7 @@ class ComponentFeatureAnalyzer:
                         pass
                     _ee.Next()
 
-            # Cluster edge midpoints by physical location (greedy O(N×G))
-            edge_clusters: List[List[tuple]] = []
-            for fi, mid in all_face_edges:
-                placed = False
-                for cluster in edge_clusters:
-                    if cluster[0][1].Distance(mid) < _EDGE_TOL:
-                        cluster.append((fi, mid))
-                        placed = True
-                        break
-                if not placed:
-                    edge_clusters.append([(fi, mid)])
+            edge_clusters = _clusters_of_midpoints(all_face_edges, _EDGE_TOL)
 
             # Emit one entity-pair adjacency per unique cluster.
             # Skip clusters where all faces belong to the same entity (internal
@@ -1222,11 +1251,16 @@ class ComponentFeatureAnalyzer:
                     "source_id": "blank_1",
                     "target_id": inst["id"],
                 })
-        # Feature-to-feature volume overlap (sphere proxy)
+        # Feature-to-feature volume overlap (sphere proxy). Every pair gives one relation and only the first _MOST_RELATIONS relations
+        # are returned, so the pairs are gone through until that many are written: a part of thousands of features has millions of pairs.
         n = len(instances)
         for i in range(n):
+            if len(relations) >= _MOST_RELATIONS:
+                break
             a = instances[i]
             for j in range(i + 1, n):
+                if len(relations) >= _MOST_RELATIONS:
+                    break
                 b = instances[j]
                 dist = math.sqrt(
                     (a["cx"] - b["cx"]) ** 2
@@ -1342,4 +1376,4 @@ class ComponentFeatureAnalyzer:
                     "area_mm2": round(math.pi * inst["radius"] ** 2, 1),
                 })
 
-        return relations[:300]  # 300 entries: ~9 types × richer per-feature data
+        return relations[:_MOST_RELATIONS]
