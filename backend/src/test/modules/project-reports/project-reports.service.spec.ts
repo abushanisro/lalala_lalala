@@ -85,6 +85,7 @@ describe('ProjectReportsService.generateInspectionReport', () => {
     const client = clientWith({
       projects: { data: { id: ID, name: 'Pump housing' }, error: null },
       quality_inspections: { data: inspections, error: null },
+      balloon_diagrams: { data: [], error: null },
     });
     const db = { getUserClient: (): FakeClient => client };
     return new ProjectReportsService(db as unknown as DatabaseService);
@@ -94,6 +95,7 @@ describe('ProjectReportsService.generateInspectionReport', () => {
     const report = await serviceWith([]).generateInspectionReport(ID, USER_ID);
 
     expect(report.inspection_details).toEqual([]);
+    expect(report.general_notes).toEqual([]);
     expect(report.inspected_by).toBe('');
     expect(report.approved_by).toBe('');
     expect(report.part_name).toBe('Pump housing');
@@ -125,5 +127,11 @@ describe('ProjectReportsService.generateInspectionReport', () => {
       ['Bore', [], '', 'OK'],
       ['Flatness', [], '', 'Rework'],
     ]);
+  });
+
+  it('prints no sample notes or section view on the complete report', async () => {
+    const complete = (await serviceWith([]).generateCompleteReport(ID, USER_ID)) as { balloon_drawing: { general_notes: string[]; section: string } };
+    expect(complete.balloon_drawing.general_notes).toEqual([]);
+    expect(complete.balloon_drawing.section).toBe('');
   });
 });
