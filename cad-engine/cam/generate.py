@@ -576,11 +576,17 @@ def _fmt(v: float) -> str:
     return s + "0" if s.endswith(".") else s
 
 
-def _emit(number: int, title: str, frame: Frame, ops: List[Op], to_setup) -> str:
-    """Fanuc-style G-code of one setup. `to_setup` maps a planning point (x, y, z) to the setup's own coordinates."""
+MODEL_BANNER = "(GENERATED FROM THE 3D MODEL - CHECK BEFORE RUNNING ON A MACHINE)"
+
+
+def _emit(number: int, title: str, frame: Optional[Frame], ops: List[Op], to_setup, banner: str = MODEL_BANNER) -> str:
+    """
+    Fanuc-style G-code of one setup. `to_setup` maps a planning point (x, y, z) to the setup's own coordinates. `frame` None: the program
+    is tied to no model (planned from a drawing), so it carries no model frame.
+    """
     # The title, the frame and the warning ride on the program-number line: a reader does not take them for an operation's name.
-    lines = ["%", f"O{number:04d} ({title}) {frame.comment()} (GENERATED FROM THE 3D MODEL - CHECK BEFORE RUNNING ON A MACHINE)",
-             "G21 G90 G17 G40 G49 G80 G94"]
+    head = f"O{number:04d} ({title})" + (f" {frame.comment()}" if frame is not None else "") + f" {banner}"
+    lines = ["%", head, "G21 G90 G17 G40 G49 G80 G94"]
     for op in ops:
         if not op.moves:
             continue
@@ -606,7 +612,9 @@ def _emit(number: int, title: str, frame: Frame, ops: List[Op], to_setup) -> str
                     lines.append(f"G43 H{t.number} Z{_fmt(ss)} M08")
                 # Rigid tapping (G84) feeds exactly the pitch a revolution: its F is written to the decimal, not rounded to a whole mm/min.
                 tap = bool(how) and how[0] == "tap"
-                cyc = "G98 G84" if tap else f"G98 G83 Q{_fmt(peck)}" if peck else "G98 G81"
+                # A reamer feeds in and back out (G85): pulled out at rapid it would mark the finished bore.
+                ream = bool(how) and how[0] == "ream"
+                cyc = "G98 G84" if tap else "G98 G85" if ream else f"G98 G83 Q{_fmt(peck)}" if peck else "G98 G81"
                 feed = _fmt(t.rpm * t.pitch) if tap else str(int(t.feed))
                 lines.append(f"{cyc} X{_fmt(sx)} Y{_fmt(sy)} Z{_fmt(sz)} R{_fmt(sr + 2.0)} F{feed}")
                 in_cycle = True
