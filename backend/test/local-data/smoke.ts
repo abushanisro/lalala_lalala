@@ -228,6 +228,19 @@ async function main(): Promise<void> {
     const states = await (await api(`/machine_region_rates?machine_id=eq.${cmm?.id}&select=region,machine_rate,currency&order=region`, minter.forService())).json() as { region: string; machine_rate: number | string; currency: string }[];
     must(states.length === 10 && states.every((x) => x.currency === 'INR' && Number(x.machine_rate) > 500) && Number(states.find((x) => x.region === 'Maharashtra')?.machine_rate) === 543.13
       && Number(states.find((x) => x.region === 'Punjab')?.machine_rate) < 543.13, `the machine in each state and in Hosur, cheaper where power is ${JSON.stringify(states)}`);
+    // What the HR Rates page reads, as a signed-in person: the regions with their inputs, and one region's machines with the rupees
+    // in a dollar their stored figures were worked out at (the request the backend's region lookups send).
+    const person = minter.forUser('11111111-1111-4111-8111-111111111111');
+    const regions = await (await api('/cost_regions?select=location,region,name,state,cluster,is_default&location=eq.India', person)).json() as { region: string; is_default: boolean }[];
+    must(regions.length === 10 && regions.filter((x) => x.is_default).map((x) => x.region).join() === 'Maharashtra', `the regions a person reads ${JSON.stringify(regions)}`);
+    const inputs = await (await api('/region_cost_inputs?select=region,currency,electricity_per_kwh,rent_per_m2_month,as_of&location=eq.India', person)).json() as { region: string }[];
+    must(inputs.length === 10, `the inputs a person reads ${JSON.stringify(inputs)}`);
+    const inRegion = await (await api('/machine_region_rates?select=machine_id,region,currency,machine_price,direct_rate,indirect_rate,machine_rate,labour_rate,components,machine:mhr_records!inner(location,rate_fx:specs->>rate_fx)'
+      + '&region=eq.Karnataka&machine.location=eq.India&order=machine_id.asc', person)).json() as { machine_id: string; machine_rate: number | string; machine: { location: string; rate_fx: string | null } }[];
+    const cmmThere = Array.isArray(inRegion) ? inRegion.find((x) => x.machine_id === cmm?.id) : undefined;
+    must(!!cmmThere && Number(cmmThere.machine_rate) > 500 && cmmThere.machine.location === 'India' && Number(cmmThere.machine.rate_fx) === 93.93, `one region's machines ${JSON.stringify(inRegion).slice(0, 400)}`);
+    const elsewhere = await (await api('/machine_region_rates?select=machine_id,machine:mhr_records!inner(location)&region=eq.Karnataka&machine.location=eq.USA', person)).json() as unknown[];
+    must(Array.isArray(elsewhere) && elsewhere.length === 0, `no other location's machines ${JSON.stringify(elsewhere).slice(0, 200)}`);
   });
   await check('migration 1181 seeded the vacuum casting machine, oven and bench in USA and India at their built rates and staged the 12 estimates, and 1182 bound the four operations', async () => {
     const rows = await (await api('/mhr_records?machine_class=like.vacuum_casting_*&select=location,machine_class,mhr_usd_per_hour,usd_labor_rate_per_hr,operators,specs', minter.forService())).json() as

@@ -22,6 +22,8 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { MHRService } from './mhr.service';
 import { CreateMHRDto, UpdateMHRDto, QueryMHRDto } from './dto/mhr.dto';
 import { MHRResponseDto, MHRListResponseDto, MHRReferenceDetailDto, MHRPickerRowDto } from './dto/mhr-response.dto';
+import { CostRegionDto, MachineRegionRateDto } from './dto/region-rates.dto';
+import { MhrRegionRatesService } from './mhr-region-rates.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { AuditService } from '../../common/audit/audit.service';
@@ -36,7 +38,11 @@ import { CurrentOrganization } from '../../common/decorators/current-organizatio
 export class MHRController {
   private readonly logger = new Logger(MHRController.name);
 
-  constructor(private readonly mhrService: MHRService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly mhrService: MHRService,
+    private readonly audit: AuditService,
+    private readonly regionRates: MhrRegionRatesService,
+  ) {}
 
   @OrgRole('viewer')
   @Get()
@@ -103,6 +109,28 @@ export class MHRController {
   @ApiOperation({ summary: 'Get distinct real wage grades from MHR records' })
   async getWageGrades(@AccessToken() token: string): Promise<string[]> {
     return this.mhrService.getDistinctWageGrades(token);
+  }
+
+  @OrgRole('viewer')
+  @Get('regions')
+  @ApiOperation({ summary: 'The regions of a location whose machines have their own cost (India: its states and Hosur), with power price and rent' })
+  @ApiResponse({ status: 200, type: [CostRegionDto] })
+  async getRegions(@Query('location') location: string | undefined, @AccessToken() token: string): Promise<CostRegionDto[]> {
+    if (!location?.trim()) throw new BadRequestException('location is required');
+    return this.regionRates.regions(location.trim(), token);
+  }
+
+  @OrgRole('viewer')
+  @Get('region-rates')
+  @ApiOperation({ summary: 'Every machine\'s hour rate, labour rate and price in one region of a location, in the region currency' })
+  @ApiResponse({ status: 200, type: [MachineRegionRateDto] })
+  async getRegionRates(
+    @Query('location') location: string | undefined,
+    @Query('region') region: string | undefined,
+    @AccessToken() token: string,
+  ): Promise<MachineRegionRateDto[]> {
+    if (!location?.trim() || !region?.trim()) throw new BadRequestException('location and region are required');
+    return this.regionRates.machineRates(location.trim(), region.trim(), token);
   }
 
   @OrgRole('viewer')
