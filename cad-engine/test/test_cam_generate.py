@@ -306,6 +306,10 @@ def test_cutting_data_are_the_tool_makers_metric_values_held_to_the_spindle(bloc
     drill = by_label["DRILL D8"]
     assert drill["fz"] == pytest.approx(0.18 + (0.28 - 0.18) * 2 / 4, abs=1e-3)     # D8 between the table's D6 0.18 and D10 0.28
     assert drill["rpm"] == round(min(12000, 200 * 1000 / (math.pi * 8)))
+    # A drill's table value is a feed a revolution: its two lips are not counted again (that doubled every drill's and spot drill's feed).
+    assert abs(drill["feed_mm_min"] - drill["rpm"] * drill["fz"]) <= 1
+    spot = next(t for t in out["tools"] if t["kind"] == "spot")
+    assert abs(spot["feed_mm_min"] - spot["rpm"] * spot["fz"]) <= 1
 
 
 def test_every_material_group_has_the_whole_table():

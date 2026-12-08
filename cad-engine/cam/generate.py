@@ -508,7 +508,10 @@ class Planner:
             fz = pitch
         else:
             fz = _by_diameter(c["drill_f"], diameter) * (0.6 if kind == "spot" else 1.0)
-        feed = min(self.max_feed, rpm * teeth * fz) if kind != "tap" else rpm * pitch     # a tap's feed is locked to its pitch
+        # A drill's and a spot drill's cutting data are a feed a revolution (fz holds it, as tool makers publish it): its two lips are not
+        # counted again. A mill's feed is a tooth's chip times its teeth; a tap's is locked to its pitch.
+        per_rev = kind in ("spot", "drill")
+        feed = rpm * pitch if kind == "tap" else min(self.max_feed, rpm * fz * (1 if per_rev else teeth))
         if kind in ("end", "face") and ap * ae > 0:
             feed = min(feed, self.max_mrr * 1000.0 / (ap * ae))     # the spindle's power holds the removal rate down
         name = label or {"face": f"FACE MILL D{diameter:g}", "end": f"END MILL D{diameter:g}", "finish": f"FINISH END MILL D{diameter:g}",
