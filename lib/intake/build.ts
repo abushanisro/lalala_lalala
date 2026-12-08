@@ -263,16 +263,16 @@ export async function startBuild(note: string, sent: File[], deps: BuildDeps, mo
     return;
   }
   // A part with only a drawing is costed from the drawing itself: its volume and surface area are worked out from the sizes it states, and
-  // no 3D model is made. One whose drawing does not dimension its overall form has no cost.
+  // no 3D model is made. One whose drawing does not settle its overall size is asked it: skipped, it has no cost.
   const measured = parts.filter(part => fromDrawing(part));
   if (measured.length > 0) {
     say(`${measured.length === 1 ? `${measured[0]?.name ?? "The part"} has` : `${measured.length} parts have`} no CAD file, so ${measured.length === 1 ? "it is" : "they are"} costed from the drawing: the volume and surface area are worked out from the sizes and holes it states, and the mass from the material's density. No 3D model is made. The pockets, slots and steps the drawing sizes are taken out; fillets, chamfers and anything it does not size are not: add the STEP file for a firmer cost.`);
   }
   const drawn = parts.filter(part => !sized(part));
   if (drawn.length === 1) {
-    say(`${drawn[0]?.name ?? "The part"} has no CAD file and its drawing does not dimension its overall form, so it is created with its drawing and what was read from it, and has no cost. To cost it, add its CAD file (STEP or Parasolid).`);
+    say(`${drawn[0]?.name ?? "The part"} has no CAD file and its drawing does not settle its overall size, so you are asked it below: it is then costed from the drawing like a part whose drawing states it. Skip it, and the part is created with its drawing and no cost.`);
   } else if (drawn.length > 1) {
-    say(`${drawn.length} parts have no CAD file and no overall form dimensioned on their drawings (${drawn.map(part => part.name).join(", ")}), so they are created with their drawings and what was read from them, and have no cost. To cost them, add their CAD files (STEP or Parasolid).`);
+    say(`${drawn.length} parts have no CAD file and drawings that do not settle their overall size (${drawn.map(part => part.name).join(", ")}), so you are asked each size below: each is then costed from its drawing. A part whose size is skipped is created with its drawing and no cost.`);
   }
   // Plan mode plans a CAD file from its own parts: it is read first (held: nothing is created), and the planner is told what it holds.
   let cad: BuildState["cad"];
@@ -294,9 +294,9 @@ export async function startBuild(note: string, sent: File[], deps: BuildDeps, mo
     if (first) ({ cad, made } = first);
   }
   // What the person's own words state (how many a year, for how long, where, how it is made) is taken, so it is not asked again.
-  // Only when something can be costed: nothing is asked about a part with no CAD file.
+  // Only when something can be costed: a part with only its drawing can be, once its size is known (asked when the drawing does not settle it).
   let stated: IntakeBrief = NO_BRIEF;
-  if ((parts.some(sized) || cad) && note.trim() !== "") {
+  if ((parts.length > 0 || cad) && note.trim() !== "") {
     const key = `brief:${run}`;
     step(key, "Reading what you wrote", "running", "");
     stated = await deps.brief(note.trim(), [...deps.locations]).catch((): IntakeBrief => NO_BRIEF);

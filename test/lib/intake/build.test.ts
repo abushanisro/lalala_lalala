@@ -24,7 +24,7 @@ const made: IntakeResult = { projectId: "P1", bomId: "B1", parts: [{ file: "a.pn
 const cover = () => [file("mirror.png"), file("mirror.step")];
 /** The drawing with its STEP file. */
 const bracket = () => [file("a.png"), file("a.step")];
-const NO_CAD = "Car side mirror cover has no CAD file and its drawing does not dimension its overall form, so it is created with its drawing and what was read from it, and has no cost. To cost it, add its CAD file (STEP or Parasolid).";
+const NO_CAD = "Car side mirror cover has no CAD file and its drawing does not settle its overall size, so you are asked it below: it is then costed from the drawing like a part whose drawing states it. Skip it, and the part is created with its drawing and no cost.";
 
 function deps(over: Partial<BuildDeps> = {}) {
   const created: IntakePlan[] = [];
@@ -107,20 +107,34 @@ describe("a build as a conversation", () => {
     expect(intakeDraft.get()).toMatchObject({ build: null, working: false });
   });
 
-  it("creates a part that has only a picture at once, asking nothing: it has no CAD file and no stated size, so no 3D model and no cost", async () => {
-    const brief = vi.fn((): Promise<IntakeBrief> => Promise.resolve(NO_BRIEF)), pick = vi.fn((): Promise<IntakePick[]> => Promise.resolve([]));
-    const { all, created } = deps({ brief, pick });
+  it("asks the overall size of a part whose picture does not settle it; skipped, the part is created with its picture and no cost", async () => {
+    const pick = vi.fn((): Promise<IntakePick[]> => Promise.resolve([]));
+    const { all, created } = deps({ pick });
     await startBuild("cost this cover, 50k a year in India", [file("mirror.png")], all);
-    expect(kinds()).toEqual(["user", "step", "say", "say", "step", "result"]);
+    expect(kinds()).toEqual(["user", "step", "say", "say", "question"]);
     expect(thread()[3]).toMatchObject({ kind: "say", text: NO_CAD });
-    expect(questions()).toHaveLength(0);
-    // Nothing is read out of the words and nothing is suggested for a cost that cannot be made.
-    expect(brief).not.toHaveBeenCalled();
+    expect(openQuestion().question).toMatchObject({ need: { kind: "overall", part: "mirror.png" }, text: "What is the overall size of Car side mirror cover?", options: [], pick: null });
+    expect(created).toHaveLength(0);
+    await answerQuestion(openQuestion().id, { action: "skip" }, all);
+    // Nothing more is asked of a part that cannot be measured, and nothing is suggested for it.
+    expect(questions()).toHaveLength(1);
     expect(pick).not.toHaveBeenCalled();
     expect(created).toHaveLength(1);
-    expect(created[0]).toMatchObject({ projectName: "Mirror Cover", location: "", parts: [{ file: "mirror.png", name: "Car side mirror cover", processGroup: "Plastic Molding", grade: null, shape: null }] });
+    expect(created[0]?.parts[0]).toMatchObject({ file: "mirror.png", name: "Car side mirror cover", processGroup: "Plastic Molding", grade: null, shape: null });
     expect(created[0]?.parts[0]).not.toHaveProperty("model");
     expect(intakeDraft.get()).toMatchObject({ build: null, working: false });
+  });
+
+  it("measures a part from the overall size the person gives, then asks what its cost still needs", async () => {
+    const { all, created } = deps();
+    await startBuild("", [file("mirror.png")], all);
+    expect(await answerQuestion(openQuestion().id, { action: "accept", value: "about a foot" }, all)).toMatch(/^Type three sizes/);
+    expect(openQuestion().question.need.kind).toBe("overall");                       // still open after an answer that cannot be used
+    await answerQuestion(openQuestion().id, { action: "accept", value: "300 x 120 x 2.5 mm" }, all);
+    expect(intakeDraft.get().build?.plan.parts[0]).toMatchObject({ shape: { kind: "block", lengthMm: 300, widthMm: 120, heightMm: 2.5 } });
+    expect(questions()[0]?.answer).toEqual({ action: "accept", value: "Block 300 × 120 × 2.5 mm" });
+    expect(openQuestion().question.need).toEqual({ kind: "grade", part: "mirror.png" });
+    expect(created).toHaveLength(0);
   });
 
   it("costs a dimensioned drawing with no CAD file from the drawing's own sizes, makes no 3D model, and says so", async () => {
@@ -139,12 +153,16 @@ describe("a build as a conversation", () => {
     let read = 0;
     const { all, created } = deps({ read: () => Promise.resolve(readings[read++] ?? photo), madeIn: "USA" });
     await startBuild("", [file("left.png"), file("right.png"), file("bracket.png"), file("MOUNTING BRACKET.step")], all);
-    expect(says("2 parts have no CAD file and no overall form dimensioned on their drawings (Left cover, Right cover), so they are created with their drawings and what was read from them, and have no cost. To cost them, add their CAD files (STEP or Parasolid).")).toBe(true);
+    expect(says("2 parts have no CAD file and drawings that do not settle their overall size (Left cover, Right cover), so you are asked each size below: each is then costed from its drawing. A part whose size is skipped is created with its drawing and no cost.")).toBe(true);
+    for (const cover of ["left.png", "right.png"]) {
+      expect(openQuestion().question.need).toEqual({ kind: "overall", part: cover });
+      await answerQuestion(openQuestion().id, { action: "skip" }, all);
+    }
     expect(openQuestion().question.need).toEqual({ kind: "location", part: null });      // the bracket has its model, its process and its material: only the job is asked
     await answerQuestion(openQuestion().id, { action: "accept", value: "USA" }, all);
     await skipJob(all);
     expect(created[0]?.parts.map(part => [part.name, part.model])).toEqual([["Left cover", undefined], ["Right cover", undefined], ["MOUNTING BRACKET", "MOUNTING BRACKET.step"]]);
-    expect(questions().map(e => e.question.need.part)).toEqual([null, null, null]);        // nothing was asked about the two covers
+    expect(questions().map(e => e.question.need.part)).toEqual(["left.png", "right.png", null, null, null]);   // only their sizes were asked about the two covers
   });
 
   it("offers the database's closest grades when it holds the drawing's material for another process only, without asking the model", async () => {
@@ -614,11 +632,12 @@ describe("Plan: the same questions, and nothing created until the plan is checke
     expect(created).toHaveLength(0);
   });
 
-  it("shows the plan at once for a part that has only a picture too: nothing is asked, and it waits to be created with no cost", async () => {
+  it("asks the size of a part that has only a picture, and with it skipped shows the plan, which waits to be created with no cost", async () => {
     const { all, created } = deps();
     await startBuild("cost this cover", [file("mirror.png")], all, "plan");
-    expect(questions()).toHaveLength(0);
-    expect(says("Car side mirror cover has no CAD file and its drawing does not dimension its overall form")).toBe(true);
+    expect(questions().map(e => e.question.need)).toEqual([{ kind: "overall", part: "mirror.png" }]);
+    expect(says("Car side mirror cover has no CAD file and its drawing does not settle its overall size")).toBe(true);
+    await answerQuestion(openQuestion().id, { action: "skip" }, all);
     expect(intakeDraft.get().build).toMatchObject({ review: "ready", plan: { parts: [{ file: "mirror.png" }], cadFiles: [] } });
     expect(created).toHaveLength(0);
     await createPlanned(all);
@@ -721,14 +740,16 @@ describe("a drawing sent with the STEP of the same part", () => {
     expect(created[0]).toMatchObject({ cadFiles: [], parts: [{ file: "mirror.png", model: "Car side mirror cover.step" }, { file: "Hinge bracket.step", model: "Hinge bracket.step", name: "Hinge bracket", processGroup: "Machining", grade: "Aluminum, ANSI 6061" }] });
   });
 
-  it("leaves an assembly's STEP to the import, and a page that cannot tell pairs nothing: the drawn part then has no CAD file, and is created with no cost", async () => {
+  it("leaves an assembly's STEP to the import, and a page that cannot tell pairs nothing: the drawn part then has no CAD file, and with its size skipped is created with no cost", async () => {
     for (const onePartStep of [() => Promise.resolve(false), () => Promise.reject(new Error("unreadable")), undefined]) {
       intakeDraft.clear();
       const { all, created } = deps({ onePartStep });
       await startBuild("cost this cover", both(), all);
       expect(says("Car side mirror cover.step is the 3D model")).toBe(false);
       expect(thread().some(e => e.kind === "say" && e.text === NO_CAD)).toBe(true);
-      expect(questions()).toHaveLength(0);                 // nothing is built from the picture in the model's place, so nothing is asked for it
+      // Nothing is built from the picture in the model's place: only its overall size is asked, and skipped it has no cost.
+      expect(questions().map(e => e.question.need)).toEqual([{ kind: "overall", part: "mirror.png" }]);
+      await answerQuestion(openQuestion().id, { action: "skip" }, all);
       expect(created[0]).toMatchObject({ cadFiles: ["Car side mirror cover.step"] });
       expect(created[0]?.parts[0]).not.toHaveProperty("model");
     }

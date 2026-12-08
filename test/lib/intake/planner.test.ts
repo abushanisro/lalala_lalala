@@ -364,13 +364,15 @@ describe("Plan mode with the planner", () => {
     expect(openQuestion().question.need.kind).toBe("grade");
   });
 
-  it("does not plan a part that has only a picture: it has no CAD file, so no 3D model and no cost, and the planner is never asked", async () => {
+  it("does not plan a part that has only a picture: it has no CAD file, so the planner is never asked; its size is, and skipped it has no cost", async () => {
     const { all, sent, created } = deps([[{ type: "question", question }]]);
     await startBuild("What would this part cost? It is machined.", [file("Pasted image 1.png")], all, "plan");
     expect(sent).toHaveLength(0);
     expect(draft().build).not.toHaveProperty("planner");
-    expect(thread().some(e => e.kind === "question")).toBe(false);          // nothing is asked for a cost that cannot be made
-    expect(thread().some(e => e.kind === "say" && e.text.includes('has no CAD file and its drawing does not dimension its overall form'))).toBe(true);
+    // Only its overall size is asked (the planner plans parts with a CAD file); skipped, there is no cost to plan.
+    expect(thread().flatMap(e => (e.kind === "question" ? [e.question.need.kind] : []))).toEqual(["overall"]);
+    expect(thread().some(e => e.kind === "say" && e.text.includes("has no CAD file and its drawing does not settle its overall size"))).toBe(true);
+    await answerQuestion(openQuestion().id, { action: "skip" }, all);
     // Plan mode still waits for the person before anything is created: the part is then created with its picture, and no cost.
     expect(draft().build?.review).toBe("ready");
     expect(created).toHaveLength(0);

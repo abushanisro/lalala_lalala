@@ -247,7 +247,7 @@ export const fromDrawing = (part: Pick<PlanPart, "model" | "shape">): boolean =>
 export const sized = (part: Pick<PlanPart, "model" | "shape">): boolean => hasOwnCad(part) || fromDrawing(part);
 
 /** Why a part with no CAD file and no stated overall size has no cost, and what to do about it. */
-export const NO_CAD_FILE = "It has no CAD file, and its drawing does not dimension the part's overall form, so its volume and surface area cannot be worked out and it has no cost. Add the part's STEP or Parasolid file, or a drawing that dimensions it.";
+export const NO_CAD_FILE = "It has no CAD file, and its overall size was neither on its drawing nor given, so its volume and surface area cannot be worked out and it has no cost. Give its size in a new chat, or add the part's STEP or Parasolid file.";
 
 const stemOfFile = (name: string): string => name.replace(/\.[^.]+$/, "");
 /** A name with everything but its letters and figures taken out, in small letters: "Back cover" and "BACK-COVER" are the same name. */
