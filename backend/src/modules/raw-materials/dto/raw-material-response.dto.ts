@@ -56,6 +56,21 @@ export class RawMaterialResponseDto {
   @ApiProperty({ required: false })
   costIndia?: number;
 
+  @ApiProperty({ required: false, nullable: true, enum: ['market_benchmark', 'estimated_regional', 'supplier_quote', 'customer_approved'], description: 'What kind of price costIndia is. estimated_regional: a researched Indian price moved by public price indices. Null: entered by hand, nothing recorded.' })
+  costIndiaKind?: 'market_benchmark' | 'estimated_regional' | 'supplier_quote' | 'customer_approved' | null;
+
+  @ApiProperty({ required: false, nullable: true, enum: ['listed', 'derived', 'estimate'], description: 'How the researched price behind costIndia was found: listed (a dated Indian price list or listing), derived (from metal content or a foreign price), estimate (no price found).' })
+  costIndiaConfidence?: 'listed' | 'derived' | 'estimate' | null;
+
+  @ApiProperty({ required: false, nullable: true, description: 'The month of the oldest index value in costIndia (YYYY-MM-DD), or the research date when no index moves it.' })
+  costIndiaAsOf?: string | null;
+
+  @ApiProperty({ required: false, nullable: true, description: 'Where costIndia comes from, in words: the research date and the indices that moved it.' })
+  costIndiaSource?: string | null;
+
+  @ApiProperty({ required: false, nullable: true, description: 'Set (YYYY-MM-DD) when an index behind costIndia stopped being published on time, or a hand-refreshed price is over a year old: the price is the last known one.' })
+  costIndiaStaleSince?: string | null;
+
   @ApiProperty({ required: false })
   costEEurope?: number;
 
@@ -221,6 +236,11 @@ export class RawMaterialResponseDto {
       costWEurope: row.cost_w_europe ? parseFloat(row.cost_w_europe) : undefined,
       costUsa: row.cost_usa ? parseFloat(row.cost_usa) : undefined,
       costIndia: row.cost_india ? parseFloat(row.cost_india) : undefined,
+      costIndiaKind: row.cost_india_kind ?? null,
+      costIndiaConfidence: row.cost_india_confidence ?? null,
+      costIndiaAsOf: row.cost_india_as_of ?? null,
+      costIndiaSource: row.cost_india_source ?? null,
+      costIndiaStaleSince: row.cost_india_stale_since ?? null,
       costEEurope: row.cost_e_europe ? parseFloat(row.cost_e_europe) : undefined,
       costChina: row.cost_china ? parseFloat(row.cost_china) : undefined,
       costMexico: row.cost_mexico ? parseFloat(row.cost_mexico) : undefined,

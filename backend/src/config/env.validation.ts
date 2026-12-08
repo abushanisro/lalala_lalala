@@ -264,6 +264,20 @@ class EnvironmentVariables {
   @IsOptional()
   MODEL_PREVIEW_CONCURRENCY: number = 1;
 
+  // The material price runner (modules/material-prices) reads the public price indices the catalog's material prices follow
+  // (World Bank, BLS) about once a day and reprices the catalog. Set to 'off' on replicas that should only serve the API, and
+  // on an installation with no way out to the internet (its prices then keep their last value and say since when they are stale).
+  @IsString()
+  @IsOptional()
+  @IsIn(['on', 'off'])
+  MATERIAL_PRICE_RUNNER: string = 'on';
+
+  // Optional BLS registration key (free, bls.gov/developers): 500 queries a day instead of the 25 an address gets without one.
+  // The runner makes one query a day, so it works without.
+  @IsString()
+  @IsOptional()
+  BLS_API_KEY?: string;
+
   // True-shape nesting: 'python' (cad-engine /nest) or 'rust' (the `nester` binary, docs/ASSEMBLY_CORE.md). With 'rust' an unavailable
   // binary falls back to the Python engine until the Rust nester has run in production.
   @IsString()

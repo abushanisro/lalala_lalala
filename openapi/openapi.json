@@ -7557,6 +7557,42 @@
           "costIndia": {
             "type": "number"
           },
+          "costIndiaAsOf": {
+            "description": "The month of the oldest index value in costIndia (YYYY-MM-DD), or the research date when no index moves it.",
+            "nullable": true,
+            "type": "object"
+          },
+          "costIndiaConfidence": {
+            "description": "How the researched price behind costIndia was found: listed (a dated Indian price list or listing), derived (from metal content or a foreign price), estimate (no price found).",
+            "enum": [
+              "listed",
+              "derived",
+              "estimate"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "costIndiaKind": {
+            "description": "What kind of price costIndia is. estimated_regional: a researched Indian price moved by public price indices. Null: entered by hand, nothing recorded.",
+            "enum": [
+              "market_benchmark",
+              "estimated_regional",
+              "supplier_quote",
+              "customer_approved"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "costIndiaSource": {
+            "description": "Where costIndia comes from, in words: the research date and the indices that moved it.",
+            "nullable": true,
+            "type": "object"
+          },
+          "costIndiaStaleSince": {
+            "description": "Set (YYYY-MM-DD) when an index behind costIndia stopped being published on time, or a hand-refreshed price is over a year old: the price is the last known one.",
+            "nullable": true,
+            "type": "object"
+          },
           "costMexico": {
             "type": "number"
           },
