@@ -74,18 +74,6 @@ vulnerabilities:
       stages; both runtime images (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship. Temporary: re-check when
       node:24-alpine ships an npm with tar >= 8.0.0 (Dependabot will propose the digest), and remove this entry with that bump.
     expired_at: 2026-12-22
-  - id: CVE-2026-59972
-    purls:
-      - "pkg:npm/unzipper@0.10.14"
-    statement: >-
-      unzipper 0.10.14 (Zip Slip in its extract-to-disk function, lib/extract.js) in the frontend's package-lock.json, under exceljs
-      4.4.0, the newest release, which asks for ^0.10.11. The fix is 0.12.4, and the backend overrides to it, but the frontend
-      cannot: unzipper 0.12 requires @aws-sdk/client-s3, which the frontend bundle (lib/utils/excel-browser.ts) cannot resolve,
-      so `next build` fails. The flaw is unreachable here: exceljs calls only unzipper.Parse (stream/xlsx/workbook-reader.js),
-      which reads entries in memory and writes no file, and the app does not use that reader either. Matched by this exact
-      version only, so a different unzipper version still fails the scan. Re-check when exceljs ships with unzipper >= 0.12.4,
-      or move the frontend override over once its build can resolve unzipper 0.12.
-    expired_at: 2026-12-22
   - id: CVE-2026-102276
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/brace-expansion/package.json"
