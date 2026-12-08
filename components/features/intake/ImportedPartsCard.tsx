@@ -15,14 +15,15 @@ const BOMItemThumbnail = dynamic(() => import('@/components/features/bom/BOMItem
 const TILES_AT_ONCE = 8;
 
 /** Where a part stands, in a few words: its cost once it has one, else what is being done with it. */
-export function standing(item: Pick<BOMItem, 'computedCost' | 'computedCostCurrency' | 'file3dPath'>, working: boolean): { text: string; busy: boolean } {
+export function standing(item: Pick<BOMItem, 'computedCost' | 'computedCostCurrency' | 'file3dPath' | 'file2dPath'>, working: boolean): { text: string; busy: boolean } {
   if (typeof item.computedCost === 'number' && item.computedCost > 0) return { text: formatProjectMoney(item.computedCost, item.computedCostCurrency ?? 'USD'), busy: false };
-  if (!item.file3dPath) return { text: working ? 'Importing' : 'No 3D model', busy: working };
+  // A part with only its 2D drawing is costed from the drawing: it has something to be costed from.
+  if (!item.file3dPath && !item.file2dPath) return { text: working ? 'Importing' : 'No 3D model', busy: working };
   return { text: working ? 'Costing' : 'Not costed', busy: working };
 }
 
 /**
- * A CAD file's parts in the chat, as they arrive: a small box per part with its 3D model's picture (the BOM page's own thumbnail),
+ * A build's parts in the chat, as they arrive (a CAD file's, or the parts costed from their 2D drawings): a small box per part with its 3D model's picture (the BOM page's own thumbnail),
  * a drawing badge when a 2D drawing is attached, its whole name, and its cost once the cost engines have one, then the list of every
  * part with its quantity and cost. Read from the BOM's rows, which the page reads again while the work goes on. A part opens beside the
  * chat (`onOpen`); its own page opens in a new tab.
