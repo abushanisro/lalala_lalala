@@ -171,7 +171,7 @@ export class ForgingCostService {
       this.catalog.loadForgingCalculators(req.accessToken),
       this.machines.getMachinesByClass(req.client, FORGING_ROUTE_CLASSES, req.location),
       this.getMaterial(req.client, req.grade),
-      this.castingReference.getDieToolingReference(),
+      this.castingReference.getDieToolingReference(req.location),
     ]);
     if (!reference) return none(...refMissing);
     // The stock the machined faces are cut from: finishAllowance (the depth of cut of a finishing pass, memory/Forging forging_variables) over their area is
@@ -196,6 +196,7 @@ export class ForgingCostService {
     const { routes, gaps, missing } = buildForgingRoutes({
       ref: reference, spec, calculators, material, part: stocked, machinesByClass: machines, costContext: req.costContext,
       toolShopMachiningUsdPerHr: machiningRate != null && Number.isFinite(machiningRate) ? machiningRate : null,
+      ...(tooling.reference ? { toolShopLocation: tooling.reference.toolShop.location } : {}),
       scenario: {
         batchSize: req.batchSize, lifetimeVolume: lifetime,
         complexity: complexity != null && Number.isInteger(complexity) && complexity >= 1 && complexity <= 12 ? complexity : null,

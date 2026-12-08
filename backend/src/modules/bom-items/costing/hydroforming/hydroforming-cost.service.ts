@@ -194,7 +194,7 @@ export class HydroformingCostService {
       this.reference(),
       this.catalog.loadHydroformingCalculators(req.accessToken),
       this.machines.getMachinesByClass(req.client, HYDROFORMING_ROUTE_CLASSES, req.location),
-      this.castingReference.getToolShop(),
+      this.castingReference.getToolShop(req.location),
       this.operationCatalog(req.client),
     ]);
     if (!reference) return none(part, ...refMissing);

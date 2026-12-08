@@ -39,6 +39,7 @@
 import type { RibInsertReference } from './process/rib-inserts';
 import MANIFEST from '../../../processes/memory-reference-domains.json';
 import { fingerprintRows } from './reference-fingerprint';
+import { REFERENCE_TOOL_SHOP_LOCATION, toolShopLocationSlug } from '../casting/tool-shop';
 
 /** The reference-data domain of memory/Plastic Modeling (processes/memory-reference-domains.json): the Process page and the calculator dialog open it by this key. */
 export const PLASTIC_REFERENCE_DOMAIN = 'injection_molding';
@@ -227,8 +228,13 @@ export interface PlasticReference {
   toolLifeShotsByType: Array<{ materialType: string; shots: number }>;
   /** variables defaultToolLife: for a material type with no tblToolLife row. */
   defaultToolLifeShots: number;
-  /** digital_factory_settings_usa, Default profile. USA only: no other location is on file. */
+  /** digital_factory_settings_usa, Default profile: the reference's tool room. */
   toolroomRatesUsa: ToolroomRates;
+  /**
+   * The Default tool room of every location that has one staged (digital_factory_settings_<location>, migration 1227 for India), by the
+   * location as its key writes it ("india"); the reference's is under "usa". A location not in it has no tool room on file.
+   */
+  toolroomRatesByLocation: Readonly<Record<string, ToolroomRates>>;
   /** The mold assembly extras: the ejector pins, sprue bushing, locating ring and try-out, and the default cavity texture (F-27). */
   moldExtras: MoldExtrasReference;
   /** The mold base: standard sizes, borders, the plate stack and the default tool steel (mold-base.ts). */
@@ -240,7 +246,12 @@ export interface PlasticReference {
   featureRules: FeatureRules;
 }
 
-/** digital_factory_settings_usa toolroom rates, USD per hour. */
+/** The tool room a mould made at `location` is priced at: the location's own where one is on file, else none (never another location's). */
+export function toolroomRatesFor(reference: Pick<PlasticReference, 'toolroomRatesByLocation'>, location: string | null | undefined): ToolroomRates | null {
+  return location ? reference.toolroomRatesByLocation[toolShopLocationSlug(location)] ?? null : null;
+}
+
+/** A tool room's rates (digital_factory_settings_<location>), USD per hour. */
 export interface ToolroomRates {
   designUsdPerHr: number; machiningUsdPerHr: number; assemblyUsdPerHr: number; tryoutUsdPerHr: number;
   /** edmRateUsdPerHr: the EDM burn (F-31). */
@@ -455,6 +466,21 @@ export function resolvePlasticReference(rows: PlasticReferenceRows): { reference
     stressReliefUsdPerKg: rate('stressReliefRateUsdPerKg'),
     edmUsdPerHr: rate('edmRateUsdPerHr'),
   };
+  // A location's own tool room, staged under a key of its own. One with a figure missing is not offered: a mould is never priced at
+  // a tool room that is half another's.
+  const toolroomRatesByLocation: Record<string, ToolroomRates> = { [toolShopLocationSlug(REFERENCE_TOOL_SHOP_LOCATION)]: toolroomRatesUsa };
+  for (const [key, staged] of Object.entries(rows.lookups)) {
+    const location = /^digital_factory_settings_([a-z0-9_]+)$/.exec(key)?.[1];
+    const own = staged?.find((r) => r['name'] === 'Default');
+    if (!location || key === 'digital_factory_settings_usa' || !own) continue;
+    const figure = (field: string) => num(own[field]) ?? NaN;
+    const rates: ToolroomRates = {
+      designUsdPerHr: figure('designRateUsdPerHr'), machiningUsdPerHr: figure('machiningRateUsdPerHr'), assemblyUsdPerHr: figure('assemblyRateUsdPerHr'),
+      tryoutUsdPerHr: figure('tryoutRateUsdPerHr'), heatTreatUsdPerKg: figure('heatTreatRateUsdPerKg'), stressReliefUsdPerKg: figure('stressReliefRateUsdPerKg'),
+      edmUsdPerHr: figure('edmRateUsdPerHr'),
+    };
+    if (Object.values(rates).every((v) => Number.isFinite(v) && v > 0)) toolroomRatesByLocation[location] = rates;
+  }
   const ribInsertAssemblyHours = assemblyTimes.find((a) => componentNameKey(a.name) === componentNameKey('Rib Insert'))?.hours;
   if (!(ribInsertAssemblyHours != null && ribInsertAssemblyHours > 0)) missing.push('cmToolAssemblyTimes: Rib Insert assembly_time_hr');
   const byClass = (small: string, medium: string, large: string) => ({ small: variable(small), medium: variable(medium), large: variable(large) });
@@ -625,6 +651,7 @@ export function resolvePlasticReference(rows: PlasticReferenceRows): { reference
       toolLifeShotsByType,
       defaultToolLifeShots,
       toolroomRatesUsa,
+      toolroomRatesByLocation,
       moldExtras,
       moldBase,
       featureRules: {

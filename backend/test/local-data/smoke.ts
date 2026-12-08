@@ -208,6 +208,24 @@ async function main(): Promise<void> {
     // whose machine has no reference price is not rated by migration 1225, so the twin keeps them.
     must(rates('jig_bore', 'Virtual CNC Jig Bore') === '19.51 1.09 20.6 1.65', `jig bore ${rates('jig_bore', 'Virtual CNC Jig Bore')}`);
   });
+  await check('migration 1227 staged India\'s tool room beside the reference\'s where the reference\'s is staged, under keys of its own', async () => {
+    type Staged = { key: string; source_region: string; raw: { rows: Record<string, unknown>[] } };
+    const staged = await (await api('/machining_reference_data?source_version=eq.2026-Plastic&category=eq.lookup_table&key=like.digital_factory_*&select=key,source_region,raw&order=key', minter.forService())).json() as Staged[];
+    // India's tables are made from the reference's: a database without the reference's tool shop (this stack stages none of the
+    // plastic reference) gets none, never a half-made one. Where the reference's are staged, India's stand beside them.
+    if (staged.length === 0) return;
+    must(staged.map((x) => `${x.key}:${x.source_region}`).join() === 'digital_factory_settings_india:India,digital_factory_settings_usa:USA,digital_factory_tool_materials_india:India,digital_factory_tool_materials_usa:USA',
+      `the four tables ${JSON.stringify(staged.map((x) => [x.key, x.source_region]))}`);
+    const profile = (key: string) => staged.find((x) => x.key === key)?.raw.rows.find((r) => r.name === 'Default');
+    const india = profile('digital_factory_settings_india');
+    const usa = profile('digital_factory_settings_usa');
+    // Rs 750 and Rs 600 an hour at 92.6882; a field with no researched figure is the reference's.
+    must(Number(india?.machiningRateUsdPerHr) === 8.0916 && Number(india?.designRateUsdPerHr) === 6.4733 && india?.markUpRate === usa?.markUpRate && Number(usa?.machiningRateUsdPerHr) === 100.55,
+      `the rates ${JSON.stringify({ india, usa }).slice(0, 400)}`);
+    const steel = (key: string, name: string) => Number(staged.find((x) => x.key === key)?.raw.rows.find((r) => r.name === name)?.materialCostUsdPerKg);
+    must(steel('digital_factory_tool_materials_india', 'AISI P20') === 1.942 && steel('digital_factory_tool_materials_usa', 'AISI P20') === 1.86 && steel('digital_factory_tool_materials_india', 'AISI 4140') === steel('digital_factory_tool_materials_usa', 'AISI 4140'),
+      'the steel prices');
+  });
   await check('migration 1225 rated India\'s Machining machines from Indian inputs for the default state (Maharashtra), in USD at the budget rate, and kept every state\'s figures', async () => {
     const classes = 'special_inspection,stock_prep_mill,4_axis_mill';
     const rows = await (await api(`/mhr_records?process_group=eq.Machining&location=eq.India&machine_class=in.(${classes})&select=id,machine_class,machine_name,direct_overhead_rate,indirect_overhead_rate,mhr_usd_per_hour,usd_labor_rate_per_hr,mhr_source,specs`, minter.forService())).json() as

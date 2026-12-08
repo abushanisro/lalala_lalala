@@ -46,6 +46,7 @@ import { computeMoldToolingCost, toolingGapIds } from './mold-tooling-engine';
 import { planRibInserts } from './rib-inserts';
 import { dryerModels, dryingConditionFor, equipmentEconomics, gateWidthConstant, insertPullTestReference, steelTreatment, weightCheckReference } from '../reference/im-reference';
 import type { MoldClass, PlasticReference } from '../plastic-reference';
+import { toolroomRatesFor } from '../plastic-reference';
 import { requiredClampForce, type ClampForceResult, type MaterialClampProperties, type RunnerSystem } from '../clamp-force';
 import { shotGppsGramsPerCavity, shotWeightKgPerPart } from '../shot-size';
 import { buildInjectionMoldingRoute, NO_SECONDARY_CHECKS, type MoldingSecondaryChecks } from './routing-engine';
@@ -1037,7 +1038,7 @@ function computeAtCavities(input: InjectionMoldingCostInput, sizing: CavitySizin
     const tooling = runMoldTooling({
       components: moldTooling.items, componentsSubtotalUsd: moldTooling.bomSubtotalUsd, moldBaseAreaMm2,
       designHours: moldTooling.estimatedDesignHrs * (msMold?.designHoursFactor ?? 1), designHoursRowAreaMm2: moldTooling.designHoursRowAreaMm2, assemblyHours: moldTooling.estimatedAssemblyHrs, tables: plasticRef.tooling,
-      toolroomRates: input.location === 'USA' ? plasticRef.toolroomRatesUsa : null, location: input.location ?? '(unknown location)',
+      toolroomRates: toolroomRatesFor(plasticRef, input.location), location: input.location ?? '(unknown location)',
       annualVolume: annualVol, productionLifeYears: prodLife, cavityCount, toolLifeShots, toolLifeMaterialType: lifeRow?.materialType ?? null,
       toolLifeSource: lifeRow ? `memory/Plastic Modeling/lookup/tblToolLife: ${input.materialType}` : `memory/Plastic Modeling/variables: defaultToolLife (no tblToolLife row for ${input.materialType ?? 'the material type'})`,
       moldBase: selectMoldBase({

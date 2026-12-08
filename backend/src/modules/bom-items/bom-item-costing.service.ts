@@ -3719,7 +3719,7 @@ export class BomItemCostingService {
           this.castingReferenceService.getMaterial(client, grade),
           this.castingReferenceService.getDieCastingMachines(client, location, HPDC_MACHINE_CLASS_ID),
           this.castingReferenceService.getDieCastingMachines(client, location, GDC_MACHINE_CLASS_ID),
-          this.castingReferenceService.getDieToolingReference(),
+          this.castingReferenceService.getDieToolingReference(location),
           this.castingReferenceService.getCoreReference(),
           readFinishingMachines(client, 'die_casting_coremaking', location),
           readFinishingMachines(client, 'die_casting_core_refractory_coat', location),

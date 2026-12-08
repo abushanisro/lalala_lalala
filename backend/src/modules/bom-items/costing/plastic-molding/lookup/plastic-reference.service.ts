@@ -57,7 +57,7 @@ export class PlasticReferenceService {
   async getReference(): Promise<{ reference: PlasticReference | null; missing: string[] }> {
     if (this.cached) return this.cached;
     const db = this.database.getPrivilegedClient('reference-data: machining_reference_data, public-read');
-    const [vars, secondaryVars, componentVars, lookups, secondaryLookups, gpps] = await Promise.all([
+    const [vars, secondaryVars, componentVars, lookups, secondaryLookups, gpps, toolRooms] = await Promise.all([
       db.from('machining_reference_data').select('key, value')
         .eq('category', 'variable').eq('source_version', PLASTIC_REFERENCE_SOURCE_VERSION)
         .in('key', [...PLASTIC_VARIABLE_KEYS]),
@@ -74,12 +74,17 @@ export class PlasticReferenceService {
         .eq('category', 'lookup_table').eq('source_version', SECONDARY_PROCESS_SOURCE_VERSION)
         .in('key', [...SECONDARY_LOOKUP_KEYS]),
       this.loadGpps(db),
+      // The tool rooms of locations that have one of their own, each under its own key (digital_factory_settings_india): beside the
+      // reference's, never in its place.
+      db.from('machining_reference_data').select('key, raw')
+        .eq('category', 'lookup_table').eq('source_version', PLASTIC_REFERENCE_SOURCE_VERSION)
+        .like('key', 'digital\\_factory\\_settings\\_%'),
     ]);
-    const error = vars.error ?? secondaryVars.error ?? componentVars.error ?? lookups.error ?? secondaryLookups.error ?? gpps.error;
+    const error = vars.error ?? secondaryVars.error ?? componentVars.error ?? lookups.error ?? secondaryLookups.error ?? gpps.error ?? toolRooms.error;
     if (error) return { reference: null, missing: [`Plastic reference data (${error.message})`] };
     const rows = {
       variables: [...(vars.data ?? []), ...(secondaryVars.data ?? []), ...(componentVars.data ?? [])],
-      lookups: Object.fromEntries([...(lookups.data ?? []), ...(secondaryLookups.data ?? [])].map((r: any) => [r.key, Array.isArray(r.raw?.rows) ? r.raw.rows : undefined])),
+      lookups: Object.fromEntries([...(toolRooms.data ?? []), ...(lookups.data ?? []), ...(secondaryLookups.data ?? [])].map((r: any) => [r.key, Array.isArray(r.raw?.rows) ? r.raw.rows : undefined])),
       gppsMaterial: gpps.data ?? undefined,
     };
     this.cached = resolvePlasticReference(rows);
