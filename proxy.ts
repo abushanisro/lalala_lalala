@@ -122,7 +122,9 @@ function contentSecurityPolicy(nonce: string): string {
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https:",
+      // A local file store is plain http (e.g. http://127.0.0.1:8333), which https: does not cover: the 3D viewer's poster images
+      // come from it with signed links, so its hosts are named here as in connect-src (QA ENV-05).
+      `img-src 'self' data: blob: https: ${fileStore}`.trim(),
       `connect-src 'self' ws://localhost:* http://localhost:* http://localhost:4000 http://localhost:5055 ${fileStore}`.trim(),
       "font-src 'self' 'unsafe-inline' data: blob:",
       // 'self' covers /api/file-proxy; blob: covers Chrome PDF plugin internals
