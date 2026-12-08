@@ -271,6 +271,7 @@ import {
 } from './costing/sheet-metal/lookup/sheet-metal-source-refs';
 import { realBendLengthsMm } from './costing/shared/bend-lengths';
 import { cachedRead, runWithRequestCache } from './costing/shared/core/request-cache';
+import { loadCostRegions, namedCostRegion, regionToCostIn, runWithCostRegion } from './costing/shared/region/cost-region';
 import { machiningClassOfRecord, rememberMaterialClass, standInNote } from './costing/machining/material-class';
 import { ReferenceMemo } from '../../common/cache/reference-memo';
 import { Traced } from '../../telemetry/traced';
@@ -2426,11 +2427,30 @@ export class BomItemCostingService {
   }
 
   /**
+   * Runs one costing of a part in the region its scenario names (scenario_overrides.costRegion, cost-region.ts): the machine and labour rates
+   * the costing reads are then that region's. A part that names none, the default region, an unknown name, or a costing asked for another
+   * location than the region's: the stored rates, as before.
+   */
+  private async inCostRegion<T>(id: string, accessToken: string, requestedLocation: string | undefined, fn: () => Promise<T>): Promise<T> {
+    const client = this.databaseService.getClient(accessToken);
+    // Read for every costing, never from the request cache: an apply writes the scenario and costs the part in one request.
+    const { data } = await client.from('bom_items').select('scenario_overrides').eq('id', id).maybeSingle();
+    const scenario = (data as { scenario_overrides?: Record<string, unknown> | null } | null)?.scenario_overrides ?? null;
+    const named = namedCostRegion(scenario);
+    if (!named) return fn();
+    // The location the costing resolves: the one asked for, else the scenario's (costing-inputs.ts).
+    const savedLocation = typeof scenario?.['location'] === 'string' ? scenario['location'] : null;
+    const location = requestedLocation || savedLocation;
+    if (!location) return fn();
+    return runWithCostRegion(regionToCostIn(location, named, await loadCostRegions(client, location)), fn);
+  }
+
+  /**
    * The family route's quote, before the shared secondary operations. One costing is one scope: what it resolves of its material holds
    * for all of it, whoever called (a request has a scope already; a job outside a request gets its own).
    */
   private computeCostSummary(...args: Parameters<BomItemCostingService['computeCostSummaryInScope']>): Promise<CostSummaryResponseDto> {
-    return runWithRequestCache(() => this.computeCostSummaryInScope(...args));
+    return runWithRequestCache(() => this.inCostRegion(args[0], args[2], args[4], () => this.computeCostSummaryInScope(...args)));
   }
 
   private async computeCostSummaryInScope(
@@ -6402,7 +6422,7 @@ export class BomItemCostingService {
 
   /** Every candidate route of the part, in one scope, as computeCostSummary is. */
   private computeRouteComparison(...args: Parameters<BomItemCostingService['computeRouteComparisonInScope']>): ReturnType<BomItemCostingService['computeRouteComparisonInScope']> {
-    return runWithRequestCache(() => this.computeRouteComparisonInScope(...args));
+    return runWithRequestCache(() => this.inCostRegion(args[0], args[2], args[4], () => this.computeRouteComparisonInScope(...args)));
   }
 
   private async computeRouteComparisonInScope(

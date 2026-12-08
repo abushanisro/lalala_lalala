@@ -5,6 +5,7 @@ import { DatabaseService } from '../../../common/database/database.service';
 import { currentFeatureGraphVersion, MISSING_ANALYSIS_TEXT } from '../analysis-status';
 import { BOMItemsService } from '../bom-items.service';
 import { BomItemCostingService } from '../bom-item-costing.service';
+import { COST_REGION_KEY, loadCostRegions } from '../costing/shared/region/cost-region';
 import { NO_COST_FEATURE } from '../costing/shared/core/engine-kernel';
 import { CostOverridesService } from './cost-overrides.service';
 import { AUTO_ROUTE_ID } from '../dto/apply-route.dto';
@@ -81,6 +82,14 @@ export class ScenarioApplicationService {
     const { bomItemId: id, userId, organizationId, token, request } = input;
     if (request.scenarioPatch && APPLIED_SCENARIO_KEY in request.scenarioPatch) {
       throw new BadRequestException(`scenarioPatch cannot set ${APPLIED_SCENARIO_KEY}: the apply owns it`);
+    }
+    // A region the part is to be costed in must be a region of its Digital Factory; null or blank clears it (the default region).
+    const namedRegion: unknown = request.scenarioPatch?.[COST_REGION_KEY];
+    if (namedRegion !== undefined && namedRegion !== null && namedRegion !== '') {
+      const regions = await loadCostRegions(this.database.getClient(token), request.location);
+      if (typeof namedRegion !== 'string' || !regions.some((r) => r.region === namedRegion)) {
+        throw new BadRequestException(`'${String(namedRegion)}' is not a region of ${request.location}.`);
+      }
     }
     // Resolved by OrganizationContextGuard on the route. A record written without it is invisible to its own organization (row-level security).
     if (!organizationId) throw new BadRequestException('No organization context: the apply cannot write records for the part.');

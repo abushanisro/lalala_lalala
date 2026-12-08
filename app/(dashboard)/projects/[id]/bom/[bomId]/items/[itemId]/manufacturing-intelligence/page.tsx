@@ -34,6 +34,7 @@ import { MachineChoicePanel } from '@/components/features/manufacturing-intellig
 import { MachineSelector } from '@/components/features/manufacturing-intelligence/MachineSelector';
 import { MachineSpecPanel } from '@/components/features/manufacturing-intelligence/MachineSpecPanel';
 import { MachiningDfmCheckRows, MachiningDfmFindings, type DfmProcess } from '@/components/features/manufacturing-intelligence/MachiningDfmFindings';
+import { ScenarioRegionField } from '@/components/features/manufacturing-intelligence/ScenarioRegionField';
 import { SecondaryOperationsPicker } from '@/components/features/manufacturing-intelligence/SecondaryOperationsPicker';
 import { SelectedFeatureCard, SelectionNotice } from '@/components/features/manufacturing-intelligence/SelectedFeatureCard';
 import { VendorNetworkPanel } from '@/components/features/manufacturing-intelligence/VendorNetworkPanel';
@@ -58,6 +59,7 @@ import { formatCycleMin, storableCycleSec } from '@/lib/costing/format-cycle';
 import { featureInstances, machiningCostDrivers, operationCosts, type FeatureInstance, type PricedLine } from '@/lib/features/machining-feature-detail';
 import { buildFaceCard, buildSelectedFeatureCard, shownPickedInstance } from '@/lib/features/selected-feature-card';
 import { buildApplyScenarioRequest } from '@/lib/scenario/build-apply-request';
+import { costRegionPatch, regionInScenario, savedCostRegion, type FactoryRegion } from '@/lib/scenario/cost-region';
 import { useAnalysisStatus } from '@/lib/api/hooks/useAnalysisStatus';
 import { beginProtectedJob } from '@/lib/auth/session-idle/protected-jobs';
 import {
@@ -168,7 +170,7 @@ import { type FeatureMetadata, severityClass, buildFeatureMetadata } from '@/lib
 import { Mark } from '@/components/ui/status-mark';
 import { useApplyScenario, type ScenarioApplicationResult } from '@/lib/api/hooks/useApplyScenario';
 import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
-import { useMHRPickerRows, useMHRRecord } from '@/lib/api/hooks/useMHR';
+import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { routeMachineDrift } from '@/lib/costing/applied-route';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
 import { isRollFormingItem } from '@/lib/costing/roll-forming-view';
@@ -3918,6 +3920,7 @@ function CostGuidePanel({
   item, fg, summary, batchSize, productionLife, setProductionLife,
   processRouting, setProcessRouting, factory,
   factoryDraft, setFactoryDraft, batchSizeDraft, setBatchSizeDraft, effectiveBatchSize,
+  factoryRegions, shownRegion, setRegionDraft,
   batchSizeAuto, setBatchSizeAuto, resolvedInputs,
   applyScenario,
   onManualClick, selectedManualRoute, onSelectHighlight,
@@ -3940,6 +3943,9 @@ function CostGuidePanel({
   // typing a new batch size doesn't refetch the whole scenario on every change.
   // Only committing both together via "Apply Scenario" updates factory/batchSize.
   factoryDraft: string; setFactoryDraft: (v: string) => void;
+  // The regions of the staged Digital Factory (India's cities), the one the part is staged to be costed in, and its setter. A factory
+  // not rated by region has none.
+  factoryRegions: FactoryRegion[]; shownRegion: FactoryRegion | null; setRegionDraft: (region: string | null) => void;
   // null = no explicit override; the resolver's own value (derived from annual
   // volume, or the canonical default) is what prices the part.
   batchSizeDraft: number | null; setBatchSizeDraft: (v: number | null) => void;
@@ -4250,7 +4256,7 @@ function CostGuidePanel({
       const appliedParts: string[] = [result.route.routeLabel || 'Auto-recommended route'];
       if (result.material) appliedParts.push(`Material: ${result.material.grade}`);
       if (batchSizeDraft !== null) appliedParts.push(`Batch: ${batchSizeDraft.toLocaleString()}`);
-      appliedParts.push(`Location: ${factoryDraft}`);
+      appliedParts.push(`Location: ${factoryDraft}${shownRegion ? `, ${shownRegion.name}` : ''}`);
       // The ex-works quote of what was applied, as the backend states it (USD as stored), in the currency the Cost tab shows.
       if (result.quote && cgpCostSummary?.usdToDisplayRate) {
         const quoted = result.quote.total * cgpCostSummary.usdToDisplayRate;
@@ -4311,6 +4317,9 @@ function CostGuidePanel({
                   Native factory currency: <span className="font-medium text-foreground">{factoryCurrencyInfo.code}</span> ({factoryCurrencyInfo.symbol})
                 </p>
               )}
+              {/* The region of the factory the part is costed in: its machine and labour rates are that region's. Only a factory rated
+                  by region has the choice; the chosen region's inputs are shown under it. */}
+              {shownRegion && <ScenarioRegionField regions={factoryRegions} shown={shownRegion} onPick={setRegionDraft} />}
             </Section>
 
             {/* The Process the user picked in Create/Edit BOM Item (persisted
@@ -5114,7 +5123,7 @@ function CostGuidePanel({
                   {processRouting === 'manual' && selectedManualRoute ? selectedManualRoute.label : 'Auto-recommended'}
                 </span>
               </li>
-              <li>Location: <span className="text-foreground font-medium">{factoryDraft}</span></li>
+              <li>Location: <span className="text-foreground font-medium">{factoryDraft}{shownRegion ? `, ${shownRegion.name}` : ''}</span></li>
               <li>Process group: <span className="text-foreground font-medium">{selectedProcessGroup ?? '—'}</span></li>
               {isCastingProcess && (
                 <li>
@@ -8310,6 +8319,15 @@ export default function ManufacturingIntelligencePage() {
   // Workflow Builder can also see scenarioDirty and refuse to apply a route
   // against a scenario that isn't actually the one committed yet.
   const [factoryDraft, setFactoryDraft] = useState(factory);
+  // The region of the Digital Factory the part is costed in (scenario_overrides.costRegion; none saved = the factory's default region).
+  // regionDraft is the user's unapplied pick; null = not touched. Changing the factory drops it: a region belongs to its factory.
+  const [regionDraft, setRegionDraft] = useState<string | null>(null);
+  const { data: factoryRegions = [] } = useMHRRegions(factoryDraft);
+  const savedRegion = savedCostRegion(item?.scenarioOverrides);
+  const shownRegion = regionInScenario(factoryRegions, regionDraft, factoryDraft === factory ? savedRegion : null);
+  const stageFactory = (location: string) => { setFactoryDraft(location); setRegionDraft(null); };
+  // No regions read for the factory the part is saved at says nothing (a failed read looks the same): the saved region is kept.
+  const regionPatch = factoryRegions.length === 0 && factoryDraft === factory ? null : costRegionPatch(shownRegion, savedRegion);
   const [batchSizeDraft, setBatchSizeDraft] = useState<number | null>(null);
   // The machine list and calculator list of the Edit Process Cost dialog, read before it is opened.
   usePrefetchProcessDialogData(factory);
@@ -8440,6 +8458,7 @@ export default function ManufacturingIntelligencePage() {
   // change and leave the Apply banner showing forever.
   const scenarioDirty =
     factoryDraft !== factory
+    || regionPatch !== null
     || (batchSizeDraft !== null && batchSizeDraft !== effectiveBatchSize)
     || batchSizeAuto
     // Production Life now reaches the costing engine (tooling amortisation), so
@@ -8468,7 +8487,8 @@ export default function ManufacturingIntelligencePage() {
       processRouting,
       manualRoute: selectedManualRoute,
       routePickKey: routePickKeyOf(item, item.familyClassification ?? fg?.classification.family),
-      ...(staged.scenarioPatch ? { scenarioPatch: staged.scenarioPatch } : {}),
+      // The region rides with the scenario's own patch: written only when it differs from the saved one.
+      ...(staged.scenarioPatch || regionPatch ? { scenarioPatch: { ...(regionPatch ?? {}), ...(staged.scenarioPatch ?? {}) } } : {}),
       ...(appliedRevision !== undefined ? { expectedRevision: appliedRevision } : {}),
     });
     if (!built.ok) {
@@ -8481,6 +8501,7 @@ export default function ManufacturingIntelligencePage() {
       const result = await applyScenarioRequest.mutateAsync(built.request);
       // Applied: what was staged is now the committed scenario.
       setFactory(factoryDraft);
+      setRegionDraft(null);
       if (batchSizeDraft !== null) setBatchSize(batchSizeDraft);
       else if (batchSizeAuto) setBatchSize(undefined);
       setBatchSizeAuto(false);
@@ -9217,7 +9238,8 @@ export default function ManufacturingIntelligencePage() {
   const costGuideProps = {
     item, fg, summary, batchSize, setBatchSize, productionLife, setProductionLife,
     processRouting, setProcessRouting, factory, setFactory,
-    factoryDraft, setFactoryDraft, batchSizeDraft, setBatchSizeDraft, effectiveBatchSize,
+    factoryDraft, setFactoryDraft: stageFactory, batchSizeDraft, setBatchSizeDraft, effectiveBatchSize,
+    factoryRegions, shownRegion, setRegionDraft,
     batchSizeAuto, setBatchSizeAuto, resolvedInputs,
     applyScenario,
     onManualClick: () => { setRouteDialogOpen(true); },

@@ -48,6 +48,7 @@ import {
   type MachineSelectionResult,
 } from '../../../../dto/machine-selection.dto';
 import { getCachedMachinePool, setCachedMachinePool } from './pool-cache';
+import { regionRateOverlay, type RegionRate } from '../../region/cost-region';
 import { NO_SELECTION_POLICY, narrowByPolicy, type SelectionPolicyOf, type SelectionStep } from './selection-policy';
 
 // Fit floor: any physically capable machine keeps a meaningful score even when
@@ -437,12 +438,24 @@ export async function fetchMachinePool(
   location: string,
 ): Promise<MachineCandidate[]> {
   const own = await readMachines(client, location, 'own');
+  // A part costed in a region other than the default (cost-region.ts): the reference machines at that region's rates. The cached
+  // pool holds the stored (default region) rates and is never changed: the region's are laid over a copy.
+  const overlay = await regionRateOverlay(client, location);
   const cached = getCachedMachinePool(location);
-  if (cached) return [...own, ...cached];
+  if (cached) return [...own, ...candidatesAtRegionRates(cached, overlay)];
   const reference = await readMachines(client, location, 'reference');
   if (reference === null) return own;
   setCachedMachinePool(location, reference);
-  return [...own, ...reference];
+  return [...own, ...candidatesAtRegionRates(reference, overlay)];
+}
+
+/** The candidates with the region's machine and labour rates where a machine is rated there; the list itself when there is no overlay. */
+export function candidatesAtRegionRates(candidates: MachineCandidate[], overlay: Map<string, RegionRate> | null): MachineCandidate[] {
+  if (!overlay) return candidates;
+  return candidates.map((c) => {
+    const rate = c.machineId == null ? undefined : overlay.get(c.machineId);
+    return rate ? { ...c, hourlyRate: rate.machineRateUsd, laborRateUsdHr: rate.labourRateUsd ?? c.laborRateUsdHr } : c;
+  });
 }
 
 /** The machines of one kind at a location as candidates; null when the read failed (a failed read is not cached as "no machines"). */

@@ -29,6 +29,7 @@ import { PLASTIC_REFERENCE_SOURCE_VERSION } from '../plastic-molding/plastic-ref
 import { CORE_LOOKUP_KEYS, CORE_TEXT_VARIABLE_KEYS, CORE_VARIABLE_KEYS, resolveCoreReference, type CoreReference } from './coremaking';
 import type { FinishingMachine } from './casting-finishing';
 import { escapeLikePattern, quoteFilterValue } from '../../../../common/db/postgrest-filter';
+import { regionRateOverlay, rowAtRegionRates } from '../shared/region/cost-region';
 import { REFERENCE_TOOL_SHOP_LOCATION, resolveToolShop, toolShopKeysOf, toolShopRowsFor, type StagedToolShopRow, type ToolShop } from './tool-shop';
 
 /** HR Rates machine class of the High Pressure Die Casting machines (migration 845). */
@@ -225,7 +226,8 @@ export class CastingReferenceService {
       .order('id');
     if (error) return [];
     const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-    return (data ?? []).map((r: any) => ({
+    const overlay = await regionRateOverlay(client, location);
+    return (data ?? []).map((row: any) => rowAtRegionRates(row, overlay)).map((r: any) => ({
       id: String(r.id),
       name: String(r.machine_name),
       machineRatePerHr: num(r.mhr_usd_per_hour),
@@ -250,7 +252,8 @@ export async function readFinishingMachines(client: DbClient, machineClass: stri
     .eq('machine_class', machineClass).eq('location', location).order('id');
   if (error) return [];
   const n = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-  return (data ?? []).map((r: any) => ({
+  const overlay = await regionRateOverlay(client, location);
+  return (data ?? []).map((row: any) => rowAtRegionRates(row, overlay)).map((r: any) => ({
     id: String(r.id), name: String(r.machine_name),
     machineRatePerHr: n(r.mhr_usd_per_hour), labourRatePerHr: n(r.usd_labor_rate_per_hr),
     operators: n(r.operators), setupTimeHr: n(r.setup_time_hr), specs: (r.specs ?? {}) as Record<string, unknown>,
