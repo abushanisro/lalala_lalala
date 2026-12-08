@@ -356,12 +356,9 @@ export class ProjectReportsService {
         material: projectData.material || '',
         surface_treatment: projectData.surface_treatment || '',
         inspection_date: (inspectedOn ? new Date(inspectedOn) : new Date()).toLocaleDateString('en-GB'),
-        general_notes: [
-          'Dimensions and tolerances mentioned are final.',
-          'Check all dimensions before manufacturing.',
-          'Follow drawing for reference.',
-          'Do not scale the drawing.',
-        ],
+        // No notes are recorded for a project: the same four sample notes were printed on every report as if they were the
+        // drawing's. A part's own drawing notes belong to that part, not to a project-wide report, so none are filled in.
+        general_notes: [],
         inspection_details: inspectionDetails,
         raw_material: projectData.material || '',
         inspected_by: latestInspection?.inspector || '',
@@ -389,7 +386,8 @@ export class ProjectReportsService {
           part_name: inspectionReport.part_name,
           drawing_no: inspectionReport.drawing_no,
           general_notes: inspectionReport.general_notes,
-          section: 'A–A',
+          // No section view is recorded; "A–A" was printed on every report.
+          section: '',
         },
         final_inspection_report: inspectionReport,
         balloon_diagrams: balloonDiagrams,
