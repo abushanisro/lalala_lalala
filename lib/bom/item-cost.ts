@@ -32,3 +32,19 @@ export const BOM_TOTAL_CURRENCY = 'USD';
 
 /** The currency a BOM's total is in: the one the server reports with it (its parts' factory currency), else the rollup's dollar. */
 export const bomTotalCurrency = (bom: { totalCostCurrency?: string | undefined } | null | undefined): string => bom?.totalCostCurrency ?? BOM_TOTAL_CURRENCY;
+
+/**
+ * The BOM list's combined total: one sum per currency, never rupees added to dollars. "$1,200.00", or "$1,200.00 + ₹496.72" when the BOMs'
+ * totals are in more than one currency (no conversion here: each BOM reports its total in its parts' factory currency). A BOM with no total
+ * adds nothing; with none at all, the dollar zero the card always showed.
+ */
+export function bomsTotalLabel(boms: readonly { totalCost?: number | null | undefined; totalCostCurrency?: string | undefined }[]): string {
+  const sums = new Map<string, number>();
+  for (const bom of boms) {
+    if (bom.totalCost == null) continue;
+    const currency = bomTotalCurrency(bom);
+    sums.set(currency, (sums.get(currency) ?? 0) + bom.totalCost);
+  }
+  if (sums.size === 0) return moneyOf(0, BOM_TOTAL_CURRENCY) ?? '';
+  return [...sums].map(([currency, amount]) => moneyOf(amount, currency) ?? '').join(' + ');
+}
