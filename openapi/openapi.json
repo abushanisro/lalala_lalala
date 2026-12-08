@@ -1253,6 +1253,61 @@
         "properties": {},
         "type": "object"
       },
+      "CostRegionDto": {
+        "properties": {
+          "asOf": {
+            "description": "The date the inputs are of (YYYY-MM-DD)",
+            "nullable": true,
+            "type": "object"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "currency": {
+            "nullable": true,
+            "type": "object"
+          },
+          "electricityPerKwh": {
+            "description": "All-in price per kWh, in the region currency",
+            "nullable": true,
+            "type": "object"
+          },
+          "isDefault": {
+            "description": "The region whose rates machine costing uses for the location",
+            "type": "boolean"
+          },
+          "location": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "rentPerM2Month": {
+            "description": "Factory rent per square metre a month, in the region currency",
+            "nullable": true,
+            "type": "object"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "region",
+          "name",
+          "state",
+          "cluster",
+          "isDefault",
+          "currency",
+          "electricityPerKwh",
+          "rentPerM2Month",
+          "asOf"
+        ],
+        "type": "object"
+      },
       "CostVendorValueDto": {
         "properties": {
           "id": {
@@ -5898,6 +5953,60 @@
       },
       "MachineOverrideDto": {
         "properties": {},
+        "type": "object"
+      },
+      "MachineRegionRateDto": {
+        "properties": {
+          "components": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "The parts of the direct rate: depreciation, interest, maintenance, insurance, space, energy, consumables",
+            "type": "object"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "directRate": {
+            "type": "number"
+          },
+          "indirectRate": {
+            "type": "number"
+          },
+          "labourRate": {
+            "nullable": true,
+            "type": "object"
+          },
+          "localPerUsd": {
+            "description": "Units of the region currency in one US dollar, as used for the figures machine costing reads",
+            "nullable": true,
+            "type": "object"
+          },
+          "machineId": {
+            "type": "string"
+          },
+          "machinePrice": {
+            "type": "number"
+          },
+          "machineRate": {
+            "type": "number"
+          },
+          "region": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "machineId",
+          "region",
+          "currency",
+          "machinePrice",
+          "directRate",
+          "indirectRate",
+          "machineRate",
+          "labourRate",
+          "components",
+          "localPerUsd"
+        ],
         "type": "object"
       },
       "MachiningCalculatorInputsRequestDto": {
@@ -20453,6 +20562,66 @@
           }
         ],
         "summary": "Get distinct real process_group values on file in MHR records",
+        "tags": [
+          "MHR"
+        ]
+      }
+    },
+    "/api/v1/machine-rates/region-rates": {
+      "get": {
+        "operationId": "MHRController_getRegionRates_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MachineRegionRateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every machine's hour rate, labour rate and price in one region of a location, in the region currency",
+        "tags": [
+          "MHR"
+        ]
+      }
+    },
+    "/api/v1/machine-rates/regions": {
+      "get": {
+        "operationId": "MHRController_getRegions_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CostRegionDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The regions of a location whose machines have their own cost (India: its states and Hosur), with power price and rent",
         "tags": [
           "MHR"
         ]

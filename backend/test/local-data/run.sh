@@ -316,6 +316,16 @@ ALTER TABLE public.mhr_records ADD COLUMN IF NOT EXISTS currency text DEFAULT 'U
   ADD COLUMN IF NOT EXISTS labor_rate_source varchar(24),
   -- the machine hour rate a manual entry carries and the fully burdened local rate (migrations 1205 and 1214 write both)
   ADD COLUMN IF NOT EXISTS manual_mhr_value numeric, ADD COLUMN IF NOT EXISTS fully_burdened_local_per_hr numeric;
+-- the machine table's economics columns as the real database has them (the reference's machine price, power, footprint and life,
+-- and every column that holds the rate): migration 1225 rates India's machining machines from them; IF NOT EXISTS keeps the ones above
+ALTER TABLE public.mhr_records ADD COLUMN IF NOT EXISTS commodity_code varchar(255), ADD COLUMN IF NOT EXISTS organization_id uuid,
+  ADD COLUMN IF NOT EXISTS machine_price_usd numeric(12,2), ADD COLUMN IF NOT EXISTS machine_power_kw numeric,
+  ADD COLUMN IF NOT EXISTS machine_length_mm numeric, ADD COLUMN IF NOT EXISTS machine_width_mm numeric, ADD COLUMN IF NOT EXISTS machine_life_yr numeric,
+  ADD COLUMN IF NOT EXISTS footprint_allowance_factor numeric, ADD COLUMN IF NOT EXISTS wage_grade varchar(20),
+  ADD COLUMN IF NOT EXISTS benchmark_direct_overhead_rate_usd_hr numeric(10,4), ADD COLUMN IF NOT EXISTS benchmark_indirect_overhead_rate_usd_hr numeric(10,4),
+  ADD COLUMN IF NOT EXISTS benchmark_labor_rate_usd_hr numeric(10,4), ADD COLUMN IF NOT EXISTS total_machine_hour_rate numeric(15,2),
+  ADD COLUMN IF NOT EXISTS mhr_usd_per_hour numeric, ADD COLUMN IF NOT EXISTS manual_mhr_value numeric,
+  ADD COLUMN IF NOT EXISTS fully_burdened_local_per_hr numeric, ADD COLUMN IF NOT EXISTS specs jsonb, ADD COLUMN IF NOT EXISTS updated_at timestamptz;
 -- the tooling cost record columns as the real database has them (migrations 035 and 708): migration 1172 declares the currency of
 -- the records the cost engines wrote, which it finds by their notes
 ALTER TABLE public.tooling_cost_records ADD COLUMN IF NOT EXISTS notes text, ADD COLUMN IF NOT EXISTS currency varchar(3) DEFAULT 'USD',

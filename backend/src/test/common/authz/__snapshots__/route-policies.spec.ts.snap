@@ -177,6 +177,8 @@ org:viewer      GET /api/v1/machine-rates/locations  MHRController.getLocations
 org:viewer      GET /api/v1/machine-rates/manufacturer-countries  MHRController.getManufacturerCountries
 org:viewer      GET /api/v1/machine-rates/picker  MHRController.findPickerRows
 org:viewer      GET /api/v1/machine-rates/process-groups  MHRController.getProcessGroups
+org:viewer      GET /api/v1/machine-rates/region-rates  MHRController.getRegionRates
+org:viewer      GET /api/v1/machine-rates/regions  MHRController.getRegions
 org:viewer      GET /api/v1/machine-rates/wage-grades  MHRController.getWageGrades
 org:viewer      GET /api/v1/model-views  ModelViewsController.list
 org:viewer      GET /api/v1/nc-programs/:programId/toolpath  NcProgramToolpathController.toolpath
