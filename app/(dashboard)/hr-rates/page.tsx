@@ -270,7 +270,7 @@ export default function HRRatesPage() {
               </SelectTrigger>
               <SelectContent>
                 {regions.map(r => (
-                  <SelectItem key={r.region} value={r.region}>{r.name}{r.isDefault ? ' (default)' : ''}</SelectItem>
+                  <SelectItem key={r.region} value={r.region}>{r.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
