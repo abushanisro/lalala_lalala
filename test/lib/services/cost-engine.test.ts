@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { aggregateBomCosts, costResultFromAnalysis } from '@/lib/services/cost-engine';
+import { aggregateBomCosts, costResultFromAnalysis, isCosted } from '@/lib/services/cost-engine';
 
 const analysis = {
   rawMaterialCost: 40,
@@ -74,5 +74,21 @@ describe('aggregateBomCosts', () => {
   it('gives no percentage for a zero total', () => {
     const agg = aggregateBomCosts([costResultFromAnalysis('a', { ...analysis, manufacturingCost: 0 })]);
     expect(agg.averageSgaPercentage).toBeNull();
+  });
+});
+
+// BUG-09 (QA 2026-12-03): the BOM cost report said '1/1 Costed' for a part that was never analysed and costs $0.00.
+describe('isCosted', () => {
+  it('is false for a part that was never analysed: the analysis answers every amount 0', () => {
+    const neverAnalysed = { rawMaterialCost: 0, processCost: 0, toolingCost: 0, packagingCost: 0, procuredPartCost: 0, manufacturingCost: 0, sgaCost: 0, profitCost: 0, sellingPrice: 0 };
+    expect(isCosted(costResultFromAnalysis('a', neverAnalysed))).toBe(false);
+  });
+
+  it('is false when there is no cost at all', () => {
+    expect(isCosted(costResultFromAnalysis('a', {}))).toBe(false);
+  });
+
+  it('is true for a part with a computed cost', () => {
+    expect(isCosted(costResultFromAnalysis('a', { rawMaterialCost: 4.2, processCost: 6.1, manufacturingCost: 10.3 }))).toBe(true);
   });
 });

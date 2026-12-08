@@ -21,6 +21,9 @@ export class CustomValidationPipe extends NestValidationPipe implements PipeTran
           message: formattedErrors,
           error: 'Validation Failed',
           statusCode: 400,
+          // The same messages keyed by the field's own path ("name", "address.city"), so a form can show each one under its field
+          // (QA BUG-07). GlobalExceptionFilter sends this as the error's validationErrors / problem `errors`.
+          fieldErrors: this.fieldErrors(errors),
         });
       },
       ...options,
@@ -35,6 +38,19 @@ export class CustomValidationPipe extends NestValidationPipe implements PipeTran
     }
     
     return messages;
+  }
+
+  private fieldErrors(errors: ValidationError[], parentPath = '', into: Record<string, string[]> = {}): Record<string, string[]> {
+    for (const error of errors) {
+      const propertyPath = parentPath ? `${parentPath}.${error.property}` : error.property;
+      if (error.children && error.children.length > 0) this.fieldErrors(error.children, propertyPath, into);
+      if (error.constraints) {
+        into[propertyPath] = Object.keys(error.constraints).map((key) =>
+          this.humanizeValidationMessage(propertyPath, error.constraints![key], key),
+        );
+      }
+    }
+    return into;
   }
 
   private extractErrorMessages(error: ValidationError, parentPath = ''): string[] {
@@ -61,6 +77,13 @@ export class CustomValidationPipe extends NestValidationPipe implements PipeTran
 
   private humanizeValidationMessage(property: string, message: string, constraintType: string): string {
     const fieldName = this.humanizePropertyName(property);
+
+    // A message the DTO wrote itself is kept: it says the actual rule ("Project name can only contain letters, numbers, ...") where
+    // the generic text below says only "Name format is invalid" (QA BUG-07). class-validator's own defaults name the property
+    // first ("name must match ...", "each value in tags ..."), so anything else was written for the user.
+    const leaf = property.split('.').pop() ?? property;
+    const isDefault = message.startsWith(`${leaf} `) || message.startsWith('each value in ');
+    if (!isDefault) return message;
     
     // Remove the property name from the beginning of the message if it exists
     const cleanMessage = message.replace(new RegExp(`^${property}\\s+`, 'i'), '');

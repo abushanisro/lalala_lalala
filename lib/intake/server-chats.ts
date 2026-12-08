@@ -2,15 +2,15 @@
 // does not lose them. The browser's copy (draft-storage.ts) stays the one a chat is opened from where it has it: it holds the files
 // that were sent. The server's copy holds the conversation as text, with each file by its name, type and size, and is what a chat
 // is opened from anywhere else; its files are then empty stand-ins under their names. Signing out removes the browser's copy only.
-import type { ServerChat, ServerChatLabel, ServerChatSummary } from "@/lib/api/intake-chats";
+import { NOT_KEPT, type ServerChat, type ServerChatLabel, type ServerChatSummary } from "@/lib/api/intake-chats";
 
 import type { Entry } from "./conversation";
 import type { BuildState, ChatLabel, ChatSummary, DraftStorage, SavedDraft } from "./draft";
 
-/** What the server is asked (lib/api/intake-chats.ts): null where it did not answer. */
+/** What the server is asked (lib/api/intake-chats.ts): null where it did not answer, NOT_KEPT where it answered that it has no such chat. */
 export interface ChatServer {
   list(): Promise<ServerChatSummary[] | null>;
-  get(id: string): Promise<ServerChat | null>;
+  get(id: string): Promise<ServerChat | null | typeof NOT_KEPT>;
   keep(id: string, chat: ServerChatLabel & { title: string; chat: Record<string, unknown> }): Promise<ServerChatSummary | null>;
   label(id: string, change: ServerChatLabel): Promise<ServerChatSummary | null>;
   remove(id: string): Promise<unknown>;
@@ -52,11 +52,33 @@ const labelOf = (draft: ChatLabel): ServerChatLabel & { title: string } => ({
   title: draft.title.trim() === "" ? "New chat" : draft.title.slice(0, 200), named: draft.named === true, pinned: draft.pinned === true, ...(draft.made ? { made: draft.made } : {}),
 });
 
+/** Chat ids the server answered it does not keep. */
+export interface NotKept { has(id: string): boolean; add(id: string): void; delete(id: string): void }
+
+/**
+ * The ids the server said it does not keep, remembered for the tab's session (sessionStorage under `key`). The chat a tab has open
+ * is usually one nothing was sent in, which the server never has: without this it was asked for, and answered 404, on every page
+ * (QA BUG-08). Where sessionStorage can't be used, they are remembered for as long as the page is open.
+ */
+export function sessionNotKept(key: string, storage: Pick<Storage, "getItem" | "setItem"> | null = typeof window !== "undefined" ? window.sessionStorage : null): NotKept {
+  let ids = new Set<string>();
+  try {
+    const stored: unknown = JSON.parse(storage?.getItem(key) ?? "[]");
+    if (Array.isArray(stored)) ids = new Set(stored.filter((id): id is string => typeof id === "string"));
+  } catch { /* nothing usable stored: start empty */ }
+  const write = (): void => { try { storage?.setItem(key, JSON.stringify([...ids])); } catch { /* full or blocked: kept in memory */ } };
+  return {
+    has: id => ids.has(id),
+    add: id => { if (!ids.has(id)) { ids.add(id); write(); } },
+    delete: id => { if (ids.delete(id)) write(); },
+  };
+}
+
 /**
  * The person's chats kept in `browser` (null where the browser keeps nothing) and on `server`. A chat is written to the server once
  * something was sent in it; one the browser had from before this is written there the first time the list is read.
  */
-export function keptWithAccount(browser: DraftStorage | null, server: ChatServer): DraftStorage {
+export function keptWithAccount(browser: DraftStorage | null, server: ChatServer, notKept: NotKept = sessionNotKept("intake-chats-not-kept", null)): DraftStorage {
   let ownOpen = crypto.randomUUID();
   const openNow = (): string => browser?.open ?? ownOpen;
   /** The chats the server is known to have: a chat emptied out is removed there only if it is one of them. */
@@ -70,7 +92,7 @@ export function keptWithAccount(browser: DraftStorage | null, server: ChatServer
       if (draft.note === "" && draft.files.length === 0 && onServer.has(id)) { onServer.delete(id); await server.remove(id); }
       return;
     }
-    if (await server.keep(id, { ...labelOf(draft), chat: toServer(draft) })) onServer.add(id);
+    if (await server.keep(id, { ...labelOf(draft), chat: toServer(draft) })) { onServer.add(id); notKept.delete(id); }
   };
   const flush = async (): Promise<void> => {
     if (timer) clearTimeout(timer);
@@ -83,7 +105,10 @@ export function keptWithAccount(browser: DraftStorage | null, server: ChatServer
 
   /** The browser's copy, unless the server's is newer by more than a moment (the chat went on elsewhere); either where only one has it. */
   const newer = async (id: string, local: SavedDraft | null): Promise<SavedDraft | null> => {
+    // Already answered "not kept" in this tab: until this browser writes it there, the server still does not have it.
+    if (notKept.has(id)) return local;
     const kept = await server.get(id);
+    if (kept === NOT_KEPT) { notKept.add(id); return local; }
     if (kept) onServer.add(id);
     if (!kept) return local;
     const remote = fromServer(kept);
@@ -102,7 +127,7 @@ export function keptWithAccount(browser: DraftStorage | null, server: ChatServer
     chats: async () => {
       const [local, remote] = await Promise.all([browser ? browser.chats() : Promise.resolve([]), server.list()]);
       if (!remote) return local;
-      for (const kept of remote) onServer.add(kept.id);
+      for (const kept of remote) { onServer.add(kept.id); notKept.delete(kept.id); }
       const byId = new Map<string, ChatSummary>(remote.map(kept => [kept.id, summaryOf(kept)]));
       for (const chat of local) {
         const there = byId.get(chat.id);

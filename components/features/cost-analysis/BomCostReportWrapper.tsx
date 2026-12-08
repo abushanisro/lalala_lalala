@@ -10,7 +10,7 @@ import { Mark } from '@/components/ui/status-mark';
 import { apiClient } from '@/lib/api/client';
 import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { useCostData } from '@/lib/providers/cost-data-provider';
-import type { CostBreakdown } from '@/lib/services/cost-engine';
+import { isCosted, type CostBreakdown } from '@/lib/services/cost-engine';
 import { exportService } from '@/lib/services/export-service';
 
 const UNKNOWN_COST_BREAKDOWN: CostBreakdown = {
@@ -157,7 +157,7 @@ export const BomCostReportWrapper: React.FC<BomCostReportWrapperProps> = ({
           </h6>
           <div className="flex items-center gap-2">
             <Badge variant="secondary" className="text-xs">
-              {costData.length}/{bomItems.length > 0 ? bomItems.length : costData.length} Costed
+              {costData.filter(isCosted).length}/{bomItems.length > 0 ? bomItems.length : costData.length} Costed
             </Badge>
             <Button
               variant="secondary"

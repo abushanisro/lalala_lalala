@@ -12,6 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Download, Edit, FileText, Printer } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -25,6 +26,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import type { InspectionReport, InspectionDetail } from '@/lib/api/project-reports';
+
+/** A field the report has no recorded value for shows a dash, not a blank or a sample value. */
+function orDash(value: string | undefined | null): string {
+  return value && value.trim() !== '' ? value : '—';
+}
 
 interface InspectionReportTableProps {
   report: InspectionReport;
@@ -44,19 +50,19 @@ function BalloonDrawingSection({ report }: { report: InspectionReport }) {
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
             <span className="text-muted-foreground">Material:</span>
-            <span className="text-primary font-semibold">{report.material}</span>
+            <span className="text-primary font-semibold">{orDash(report.material)}</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <span className="text-muted-foreground">Surface Treatment:</span>
-            <span className="text-primary font-semibold">{report.surface_treatment}</span>
+            <span className="text-primary font-semibold">{orDash(report.surface_treatment)}</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <span className="text-muted-foreground">Part Name:</span>
-            <span className="text-primary font-semibold">{report.part_name}</span>
+            <span className="text-primary font-semibold">{orDash(report.part_name)}</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <span className="text-muted-foreground">Drawing No.:</span>
-            <span className="text-primary font-semibold">{report.drawing_no}</span>
+            <span className="text-primary font-semibold">{orDash(report.drawing_no)}</span>
           </div>
         </div>
         
@@ -340,38 +346,38 @@ export default function InspectionReportTable({
           <div className="space-y-3">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Company Name:</span>
-              <span className="text-primary font-semibold">{report.company_name}</span>
+              <span className="text-primary font-semibold">{orDash(report.company_name)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Part Name:</span>
-              <span>{report.part_name}</span>
+              <span>{orDash(report.part_name)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Part Number:</span>
-              <span>{report.part_number}</span>
+              <span>{orDash(report.part_number)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Revision:</span>
-              <span>{report.revision}</span>
+              <span>{orDash(report.revision)}</span>
             </div>
           </div>
           
           <div className="space-y-3">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Inspection Date:</span>
-              <span className="text-success font-semibold">{report.inspection_date}</span>
+              <span className="text-success font-semibold">{orDash(report.inspection_date)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Raw Material:</span>
-              <span>{report.raw_material}</span>
+              <span>{orDash(report.raw_material)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Inspected by:</span>
-              <span className="text-primary font-semibold">{report.inspected_by}</span>
+              <span className="text-primary font-semibold">{orDash(report.inspected_by)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Approved by:</span>
-              <span className="text-success font-semibold">{report.approved_by}</span>
+              <span className="text-success font-semibold">{orDash(report.approved_by)}</span>
             </div>
           </div>
         </div>
@@ -380,20 +386,32 @@ export default function InspectionReportTable({
         
         <div className="mb-4">
           <h3 className="mb-3 text-base font-semibold">Inspection Details Table</h3>
-          <InspectionDetailsTable
-            inspectionDetails={report.inspection_details}
-            {...(isEditable ? { onUpdateDetail: handleUpdateDetail } : {})}
-            isEditable={isEditable}
-          />
+          {report.inspection_details.length > 0 ? (
+            <InspectionDetailsTable
+              inspectionDetails={report.inspection_details}
+              {...(isEditable ? { onUpdateDetail: handleUpdateDetail } : {})}
+              isEditable={isEditable}
+            />
+          ) : (
+            <div className="border rounded-lg">
+              <EmptyState
+                icon={FileText}
+                title="No inspection measurements yet"
+                description="Complete a quality inspection for this project and its results will appear here."
+              />
+            </div>
+          )}
         </div>
         
         <div className="mt-6 p-4 bg-muted rounded-lg">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
-              <Badge variant="outline" className="border-success/30 bg-success/10 text-success">
-                <FileText className="h-3 w-3 mr-1" />
-                Approved
-              </Badge>
+              {report.approved_by.trim() !== '' && (
+                <Badge variant="outline" className="border-success/30 bg-success/10 text-success">
+                  <FileText className="h-3 w-3 mr-1" />
+                  Approved
+                </Badge>
+              )}
               <span className="text-sm text-muted-foreground">
                 Report generated on {report.inspection_date}
               </span>

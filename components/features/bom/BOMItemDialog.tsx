@@ -639,6 +639,12 @@ export function BOMItemDialog({
       errors.annualVolume = 'Annual volume seems extremely high. Please verify.';
     }
 
+    // Type decides the BOM level and parent, and the server refuses an item without it ("Invalid BOM Data"). The Add Item button
+    // starts with it empty, so it is checked here like the other required fields (QA BUG-04).
+    if ((formData.itemType as string) === '') {
+      errors.itemType = 'Type is required';
+    }
+
     if (formData.weight && formData.weight < 0) {
       errors.weight = 'Weight cannot be negative';
     } else if (formData.weight && formData.weight > 10000) {
@@ -2305,13 +2311,25 @@ export function BOMItemDialog({
                   )}
                 </div>
                 <Select value={formData.itemType} onValueChange={(value) => setFormData({ ...formData, itemType: value as BOMItemType })}>
-                  <SelectTrigger id="itemType"><SelectValue placeholder="Select type" /></SelectTrigger>
+                  <SelectTrigger
+                    id="itemType"
+                    className={validationErrors.itemType ? 'border-red-500 focus:border-red-500' : ''}
+                    aria-invalid={validationErrors.itemType ? true : undefined}
+                  >
+                    <SelectValue placeholder="Select type" />
+                  </SelectTrigger>
                   <SelectContent>
                     {([BOMItemType.CHILD_PART, BOMItemType.SUB_ASSEMBLY, BOMItemType.ASSEMBLY] as BOMItemType[]).map((type) => (
                       <SelectItem key={type} value={type}>{ITEM_TYPE_LABELS[type]}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                {validationErrors.itemType && (
+                  <div className="flex items-center gap-1 text-xs text-red-600">
+                    <XCircle className="h-3 w-3" />
+                    <span>{validationErrors.itemType}</span>
+                  </div>
+                )}
                 <div className="space-y-1">
                   {!item && autoParentId && formData.itemType !== BOMItemType.ASSEMBLY && (
                     <p className="text-xs text-muted-foreground">
