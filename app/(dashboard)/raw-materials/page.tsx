@@ -24,6 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useExchangeRates } from '@/lib/api/hooks/useExchangeRates';
 import {
   useRawMaterials,
   useRawMaterialFilterOptions,
@@ -44,6 +45,7 @@ import {
   getCurrencyForCountry
 } from '@/lib/constants/materials';
 import { useMaterialFilters } from '@/lib/hooks/useMaterialFilters';
+import { COST_REGION_LABELS, indiaPriceProvenance, shownPrice, stockLocationOf, type CostRegion } from '@/lib/raw-materials/price-display';
 
 export default function RawMaterialsPage() {
   // Enhanced filter system
@@ -68,12 +70,12 @@ export default function RawMaterialsPage() {
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [propertiesMaterial, setPropertiesMaterial] = useState<{ id: string; name: string } | null>(null);
+  const [propertiesMaterial, setPropertiesMaterial] = useState<{ id: string; name: string; material: RawMaterial } | null>(null);
   const [deleteAllDialogOpen, setDeleteAllDialogOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [editingMaterial, setEditingMaterial] = useState<RawMaterial | null>(null);
-  const [costRegion, setCostRegion] = useState<'india' | 'usa' | 'china' | 'mexico' | 'france' | 'germany' | 'w_europe' | 'e_europe'>('usa');
+  const [costRegion, setCostRegion] = useState<CostRegion>('usa');
   const [newMaterial, setNewMaterial] = useState({
     materialGroup: '',
     material: '',
@@ -112,20 +114,16 @@ export default function RawMaterialsPage() {
 
   const CONFIRM_DELETE_TEXT = 'delete';
 
-  const COST_REGION_LABELS: Record<string, string> = {
-    india:    'India',
-    usa:      'USA',
-    china:    'China',
-    mexico:   'Mexico',
-    france:   'France',
-    germany:  'Germany',
-    w_europe: 'W. Europe',
-    e_europe: 'E. Europe',
-  };
+  // Rupees per dollar at the organization's budget rate: an India price is shown in rupees first (the costs are stored in USD).
+  const { data: exchangeRates } = useExchangeRates();
+  const inrPerUsd = exchangeRates?.USD ?? null;
+  // Stock-form prices are kept for India and the USA; the other regions have none.
+  const stockLocation = stockLocationOf(costRegion);
 
-  // Helper functions for display
-  const renderCostDisplay = (material: RawMaterial) => {
-    const costMap: Record<string, number | undefined> = {
+  // The selected region's cost of a material, in USD per kg as stored. No fallback to the legacy cost columns,
+  // which are a different source and made the column mix values from two sources.
+  const regionCostUsd = (material: RawMaterial): number | undefined => {
+    const costMap: Record<CostRegion, number | undefined> = {
       india:    material.costIndia,
       usa:      material.costUsa,
       china:    material.costChina,
@@ -135,11 +133,27 @@ export default function RawMaterialsPage() {
       w_europe: material.costWEurope,
       e_europe: material.costEEurope,
     };
-    // Every row shows the selected region's cost field. No fallback to the legacy cost columns,
-    // which are a different source and made the column mix values from two sources.
-    const cost = costMap[costRegion];
-    if (!cost || cost === 0) return '-';
-    return `$${cost.toFixed(2)}`;
+    return costMap[costRegion];
+  };
+
+  // The Cost cell: the region's currency first, the stored dollars beside it, and under an India price what it says about
+  // itself (its kind and month, the whole source on hover, and since when it is stale).
+  const renderCostDisplay = (material: RawMaterial) => {
+    const shown = shownPrice(regionCostUsd(material), costRegion, inrPerUsd);
+    if (!shown) return '-';
+    const provenance = costRegion === 'india' ? indiaPriceProvenance(material) : null;
+    return (
+      <div className="flex flex-col items-end gap-0.5" title={provenance?.detail}>
+        <span>
+          {shown.primary}
+          {shown.secondary && <span className="ml-1.5 font-normal text-muted-foreground">{shown.secondary}</span>}
+        </span>
+        {provenance && <span className="font-sans text-[10px] font-normal text-muted-foreground">{provenance.line}</span>}
+        {provenance?.stale && (
+          <span className="rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-900">{provenance.stale}</span>
+        )}
+      </div>
+    );
   };
 
 
@@ -156,7 +170,8 @@ export default function RawMaterialsPage() {
     return supportedQuery;
   };
 
-  const { data: rawMaterialsData, isLoading } = useRawMaterials(getEnhancedQuery());
+  // Each row counts the stock forms priced at the region's location (the USA's when the region keeps none).
+  const { data: rawMaterialsData, isLoading } = useRawMaterials({ ...getEnhancedQuery(), ...(stockLocation ? { stockLocation } : {}) });
   const { data: filterOptions } = useRawMaterialFilterOptions();
   const { data: stockForms } = useStockForms();
   const uploadMutation = useUploadRawMaterialsExcel();
@@ -433,6 +448,9 @@ export default function RawMaterialsPage() {
       <RawMaterialPropertiesDialog
         materialId={propertiesMaterial?.id ?? null}
         materialName={propertiesMaterial?.name ?? null}
+        region={costRegion}
+        inrPerUsd={inrPerUsd}
+        ownPrice={propertiesMaterial ? shownPrice(regionCostUsd(propertiesMaterial.material), costRegion, inrPerUsd) : null}
         onClose={() => setPropertiesMaterial(null)}
       />
 
@@ -965,7 +983,7 @@ export default function RawMaterialsPage() {
         {/* Cost region selector */}
         <div className="flex items-center gap-1.5">
           <span className="text-xs text-muted-foreground whitespace-nowrap">Cost region:</span>
-          <Select value={costRegion} onValueChange={(v) => setCostRegion(v as any)}>
+          <Select value={costRegion} onValueChange={(v) => setCostRegion(v as CostRegion)}>
             <SelectTrigger className="h-9 w-[110px] text-xs">
               <SelectValue />
             </SelectTrigger>
@@ -992,7 +1010,7 @@ export default function RawMaterialsPage() {
       </div>
 
       {/* Stock-form prices by location (material_stock_prices) */}
-      <StockPricesCard />
+      <StockPricesCard region={costRegion} inrPerUsd={inrPerUsd} />
 
       {/* ── Data Table ─────────────────────────────────────────── */}
       <Card>
@@ -1009,8 +1027,8 @@ export default function RawMaterialsPage() {
               <TableHead className="h-10 px-2 text-xs">Grade</TableHead>
               <TableHead className="h-10 px-2 text-xs">Class</TableHead>
               <TableHead className="h-10 px-2 text-xs">Process group</TableHead>
-              <TableHead className="h-10 px-2 text-xs text-right">Stock prices (USA)</TableHead>
-              <TableHead className="h-10 px-2 text-xs text-right">Cost</TableHead>
+              <TableHead className="h-10 px-2 text-xs text-right">Stock prices ({COST_REGION_LABELS[costRegion]})</TableHead>
+              <TableHead className="h-10 px-2 text-xs text-right">Cost per kg ({COST_REGION_LABELS[costRegion]})</TableHead>
               <TableHead className="h-10 px-2 text-xs text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
@@ -1049,8 +1067,11 @@ export default function RawMaterialsPage() {
                   <TableCell className="px-2 py-2 text-xs">
                     <Badge variant="outline" className="text-[10px] px-1.5 py-0">{material.materialGroup ?? '—'}</Badge>
                   </TableCell>
-                  <TableCell className="px-2 py-2 text-right text-xs font-mono whitespace-nowrap">
-                    {material.stockFormsPriced ?? 0} of {stockForms?.forms.length ?? '—'}
+                  <TableCell
+                    className="px-2 py-2 text-right text-xs font-mono whitespace-nowrap"
+                    title={stockLocation ? undefined : `Stock-form prices are kept for India and the USA only; a part made in ${COST_REGION_LABELS[costRegion]} is costed on the material's own price.`}
+                  >
+                    {stockLocation ? <>{material.stockFormsPriced ?? 0} of {stockForms?.forms.length ?? '—'}</> : '—'}
                   </TableCell>
                   <TableCell className="px-2 py-2 text-right text-xs font-mono font-semibold whitespace-nowrap">
                     {renderCostDisplay(material)}
@@ -1061,7 +1082,7 @@ export default function RawMaterialsPage() {
                         variant="outline"
                         size="sm"
                         className="h-7 px-2 text-xs"
-                        onClick={() => setPropertiesMaterial({ id: material.id, name: material.material })}
+                        onClick={() => setPropertiesMaterial({ id: material.id, name: material.material, material })}
                       >
                         Properties
                       </Button>

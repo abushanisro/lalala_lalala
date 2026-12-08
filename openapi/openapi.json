@@ -26245,6 +26245,20 @@
             }
           },
           {
+            "description": "The location whose stock-form prices each row counts in stockFormsPriced.",
+            "in": "query",
+            "name": "stockLocation",
+            "required": false,
+            "schema": {
+              "default": "USA",
+              "enum": [
+                "USA",
+                "India"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "materialGroup",
             "required": false,

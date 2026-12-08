@@ -185,7 +185,7 @@ export class RawMaterialsService {
         matchIsBest: isBest,
       }));
       return {
-        items: await this.withStockCoverage(items.slice(offset, offset + limit), accessToken), total: count || 0,
+        items: await this.withStockCoverage(items.slice(offset, offset + limit), accessToken, query.stockLocation), total: count || 0,
         ...(processMaterialGroups ? { processMaterialGroups } : {}),
       };
     }
@@ -193,7 +193,7 @@ export class RawMaterialsService {
     const items = rows.map(row => RawMaterialResponseDto.fromDatabase(row));
 
     return {
-      items: await this.withStockCoverage(items, accessToken), total: count || 0,
+      items: await this.withStockCoverage(items, accessToken, query.stockLocation), total: count || 0,
       ...(processMaterialGroups ? { processMaterialGroups } : {}),
     };
   }
@@ -242,17 +242,18 @@ export class RawMaterialsService {
     return (data ?? []).map((r: { material_group: string }) => r.material_group);
   }
 
-  // Adds how many USA stock forms each listed material has priced (migration 864). The key is the
-  // one the costing uses: grade, falling back to the name.
+  // Adds how many stock forms each listed material has priced at a location (migration 864; USA unless the caller names
+  // another). The key is the one the costing uses: grade, falling back to the name.
   private async withStockCoverage<T extends { materialGrade?: string; material: string; stockFormsPriced?: number }>(
     items: T[],
     accessToken?: string,
+    location: 'USA' | 'India' = 'USA',
   ): Promise<T[]> {
     const keys = [...new Set(items.map((i) => i.materialGrade || i.material))];
     if (keys.length === 0) return items;
     const { data, error } = await this.databaseService
       .getUserClient(accessToken)
-      .rpc('material_stock_coverage', { p_keys: keys, p_location: 'USA' });
+      .rpc('material_stock_coverage', { p_keys: keys, p_location: location });
     if (error) throw new InternalServerErrorException(`Failed to read stock coverage: ${error.message}`);
     const counts = new Map((data ?? []).map((r: { reference_material: string; priced_forms: number }) => [r.reference_material, r.priced_forms]));
     return items.map((i) => ({ ...i, stockFormsPriced: counts.get(i.materialGrade || i.material) ?? 0 }));
