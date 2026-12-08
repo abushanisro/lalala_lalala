@@ -26,6 +26,10 @@ const nextConfig: NextConfig = {
   // Turbopack configuration (moved from experimental in Next.js 16)
   turbopack: {
     root: process.cwd(),
+    // unzipper 0.12 (under exceljs) require()s @aws-sdk/client-s3 for a helper exceljs never calls; see lib/shims/aws-sdk-client-s3.ts.
+    resolveAlias: {
+      '@aws-sdk/client-s3': './lib/shims/aws-sdk-client-s3.ts',
+    },
   },
 
   // Experimental features for better performance
