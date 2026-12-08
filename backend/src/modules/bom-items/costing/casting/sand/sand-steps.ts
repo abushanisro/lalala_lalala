@@ -34,7 +34,15 @@ export interface SandMaterial {
   materialType: string | null;
   /** raw_materials columns the calculators read (density_kg_m3, heat_of_fusion_j_kg, ...). */
   columns: Readonly<Record<string, number | null>>;
+  /**
+   * The raw_materials column the metal's price is read from: the costing location's own (cost_india for India) where the
+   * material has a price there, else cost_usa. Absent: cost_usa. Every one of these columns is in USD per kg.
+   */
+  priceColumn?: string;
 }
+
+/** The column the calculator spec names for the metal's price: the USA price, which the costing location's own price stands in for. */
+export const SAND_PRICE_COLUMN = 'cost_usa';
 
 export interface SandPart {
   netKg: number;
@@ -107,10 +115,12 @@ export function runStep(
   const calc = ctx.spec.calculators.find((c) => c.name === calculator);
   if (!calc) return { reasons: [`${calculator} is not in the calculator spec`] };
   const materialProvider: SeedProvider = (key) => {
-    const value = ctx.material.columns[key];
+    // The price is the costing location's: a casting made in India is not poured from metal bought at the USA price.
+    const column = key === SAND_PRICE_COLUMN ? (ctx.material.priceColumn ?? key) : key;
+    const value = ctx.material.columns[column];
     return value == null ? null : {
-      value, source: `${ctx.material.name}: ${key}`,
-      ref: { kind: 'material', materialId: ctx.material.id, materialName: ctx.material.name, column: key },
+      value, source: `${ctx.material.name}: ${column}`,
+      ref: { kind: 'material', materialId: ctx.material.id, materialName: ctx.material.name, column },
     };
   };
   const machineProvider: SeedProvider = (key) => {
