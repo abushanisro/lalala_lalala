@@ -61,19 +61,26 @@ export interface NcGenerated {
   holes: { drilled: number; found: number };
   assumptions: string[];
   warnings: string[];
+  /** "drawing": planned from the 2D drawing of a part with no 3D model, an estimate whose feature positions are assumed. Absent: from the model. */
+  source?: 'drawing';
 }
 
 /** The file-name prefix of programs generated from the model (backend GENERATED_PREFIX). */
 export const GENERATED_PREFIX = 'model-setup-';
+/** The file-name prefix of programs planned from the 2D drawing of a part with no 3D model (backend DRAWING_PREFIX). */
+export const DRAWING_PREFIX = 'drawing-setup-';
+/** Whether a program was generated (from the 3D model or the drawing), not uploaded. */
+export const isGeneratedProgram = (fileName: string): boolean => fileName.startsWith(GENERATED_PREFIX) || fileName.startsWith(DRAWING_PREFIX);
 
 /** The generated setups' programs and their time together: the part's cycle time by the generated CAM, or null when none is generated. */
-export function generatedTotal(programs: readonly NcProgram[]): { setups: number; totalS: number; unreachedPct: number } | null {
+export function generatedTotal(programs: readonly NcProgram[]): { setups: number; totalS: number; unreachedPct: number; fromDrawing: boolean } | null {
   const generated = programs.filter((p) => p.result.generated);
   if (generated.length === 0) return null;
   return {
     setups: generated.length,
     totalS: generated.reduce((sum, p) => sum + p.result.totalS, 0),
     unreachedPct: generated[0]?.result.generated?.unreachedPct ?? 0,
+    fromDrawing: generated[0]?.result.generated?.source === 'drawing',
   };
 }
 

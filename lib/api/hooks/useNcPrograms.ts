@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { GENERATED_PREFIX, type NcProgram, type Toolpath } from '@/lib/cam/nc-programs';
+import { isGeneratedProgram, type NcProgram, type Toolpath } from '@/lib/cam/nc-programs';
 
 import { apiClient } from '../client';
 import { useAuthEnabledWith } from './useAuthEnabled';
@@ -44,7 +44,7 @@ export function useAddNcProgram(itemId: string) {
   });
 }
 
-/** Generates the part's NC programs from its 3D model, one per setup, timed on its machine; they replace earlier generated ones. */
+/** Generates the part's NC programs from its 3D model (or, with none, from its 2D drawing), one per setup, timed on its machine; they replace earlier generated ones. */
 export function useGenerateNcPrograms(itemId: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -52,7 +52,7 @@ export function useGenerateNcPrograms(itemId: string) {
     mutationFn: async () => (await apiClient.post<{ programs: NcProgram[] }>(`/bom-items/${itemId}/generated-nc-programs`, {}, { timeout: 330_000 })).programs,
     onSuccess: (generated) => {
       queryClient.setQueryData<NcProgram[]>(programsKey(itemId), (list) => [
-        ...generated, ...(list ?? []).filter((p) => !p.fileName.startsWith(GENERATED_PREFIX)),
+        ...generated, ...(list ?? []).filter((p) => !isGeneratedProgram(p.fileName)),
       ]);
       costsChanged(queryClient, itemId);
     },

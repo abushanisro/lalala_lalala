@@ -1,12 +1,14 @@
 import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 
+import { FeatureToleranceService } from './feature-tolerance.service';
 import { FileStorageService } from './file-storage.service';
 import { DatabaseService } from '../../../common/database/database.service';
 import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { BOMItemsService } from '../bom-items.service';
 import { camThreadsOf, type CamThread } from '../costing/cam/cam-threads';
-import { GENERATED_PREFIX, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
+import { DRAWING_PREFIX, GENERATED_PREFIX, isGeneratedProgram, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
+import { drawingCamRequest, type DrawingCamFeature, type DrawingCamForm } from '../costing/cam/drawing-cam-request';
 import { cuttingGroupOf, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
 import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, type NcMachine } from '../costing/cam/nc-machine';
 
@@ -17,7 +19,7 @@ export const NC_PROGRAM_MAX_BYTES = 50 * 1024 * 1024;
 
 /** Reading the model and planning every setup: a large part is a few minutes of the engine's time. */
 const GENERATE_TIMEOUT_MS = 300_000;
-export { GENERATED_PREFIX };
+export { DRAWING_PREFIX, GENERATED_PREFIX };
 /** The spindle speed generated programs are held to when the machine record states none. */
 const ASSUMED_MAX_RPM = 12_000;
 
@@ -33,6 +35,8 @@ interface EngineGeneration {
   holes: Record<string, number>;
   assumptions: string[];
   warnings: string[];
+  /** "drawing": planned from the part's 2D drawing (cam/drawing_cam.py). */
+  source?: string;
 }
 
 /** The machining lines whose machine an NC program runs on; not a bench, a deburr station or an inspection. */
@@ -75,6 +79,7 @@ export class NcProgramService {
     private readonly bomItems: BOMItemsService,
     private readonly files: FileStorageService,
     private readonly database: DatabaseService,
+    private readonly drawings: FeatureToleranceService,
   ) {}
 
   async list(id: string, userId: string, token: string): Promise<NcProgramView[]> {
@@ -109,13 +114,14 @@ export class NcProgramService {
    * NC programs generated from the part's 3D model (cad-engine POST /cam/generate): one per setup, each timed on the part's machine (or
    * `machineId`) and kept like an uploaded program, with what the generation assumed and did not do in its result (`generated`). A new
    * generation replaces the part's earlier generated programs; uploaded ones are kept. On a milling machine the part is milled in setups
-   * (cam/generate.py); on a lathe it is turned in two ops about its axis (cam/turning.py).
+   * (cam/generate.py); on a lathe it is turned in two ops about its axis (cam/turning.py). A part with no 3D model is planned from its 2D
+   * drawing instead (generateFromDrawing): an estimate, kept under its own name prefix.
    */
   async generate(input: { id: string; userId: string; organizationId: string; token: string }, machineId?: string): Promise<NcProgramView[]> {
     const { id, userId, organizationId, token } = input;
     const item = await this.bomItems.findOne(id, userId, token);
     const modelPath = item.fileStepPath ?? item.file3dPath;
-    if (!modelPath) throw new BadRequestException('This part has no 3D model. Upload a STEP file first.');
+    if (!modelPath) return this.generateFromDrawing(input, item, machineId);
 
     const record = await this.machineRecord(id, token, machineId);
     const machine = this.machineOf(record);
@@ -137,12 +143,7 @@ export class NcProgramService {
     ];
 
     // Each program is timed before anything is replaced: a failure leaves the part's earlier programs as they were.
-    const files = generation.programs.map((program, i) => {
-      const buffer = Buffer.from(program.gcode, 'utf8');
-      const slug = program.name.toLowerCase().replace(/^setup \d+ - /, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      const name = `${GENERATED_PREFIX}${i + 1}-${slug || 'part'}.nc`;
-      return { fieldname: 'file', originalname: name, encoding: '7bit', mimetype: 'text/plain', size: buffer.length, buffer } as Express.Multer.File;
-    });
+    const files = generation.programs.map((program, i) => this.programFile(program, i, GENERATED_PREFIX));
     // Every setup timed in one call (the engine allows the backend a few calls a minute).
     const times = await this.timeMany(files.map((f) => ({ name: f.originalname, bytes: f.buffer })), [{ key: 'own', machine }], kind);
     const timed: { file: Express.Multer.File; result: Record<string, unknown> }[] = [];
@@ -157,13 +158,79 @@ export class NcProgramService {
       };
       timed.push({ file, result });
     }
-    const { data: earlier } = await this.database.getUserClient(token).from('bom_item_nc_programs').select('id')
-      .eq('bom_item_id', id).like('file_name', `${GENERATED_PREFIX}%`);
-    for (const row of (earlier ?? []) as { id: string }[]) await this.remove({ id, userId, token }, row.id);
-    const kept: NcProgramView[] = [];
-    for (const { file, result } of timed) {
-      kept.push(await this.keep({ id, userId, organizationId, token, bomId: item.bomId }, file, machine, kind, result));
+    return this.replaceGenerated({ id, userId, organizationId, token, bomId: item.bomId }, timed, machine, kind);
+  }
+
+  /**
+   * A part with no 3D model: its NC programs planned from what its drawing reading kept (cad-engine POST /cam/generate-from-drawing):
+   * the overall form, the holes and the machined features, each setup timed on the part's machine like a generated program. The result
+   * says it is an estimate (generated.source "drawing") and every assumption made, the drawing's open questions among them.
+   */
+  private async generateFromDrawing(
+    input: { id: string; userId: string; organizationId: string; token: string },
+    item: { bomId: string; materialGrade?: string | null; material?: string | null },
+    machineId?: string,
+  ): Promise<NcProgramView[]> {
+    const { id, userId, organizationId, token } = input;
+    const reading = await this.drawings.drawingReadingView(id, token);
+    if (!reading) throw new BadRequestException('This part has no 3D model and no read drawing. Upload its STEP file, or its drawing to be read.');
+    const request = drawingCamRequest(reading);
+    if (!request.ok) throw new BadRequestException(request.why);
+
+    const record = await this.machineRecord(id, token, machineId);
+    const machine = this.machineOf(record);
+    const kind = ncKindOf(machine.machineClass);
+    const wanted = request.form.kind === 'turned' ? 'lathe' : 'mill';
+    if (kind !== wanted) {
+      throw new BadRequestException(`The drawing shows a ${request.form.kind === 'turned' ? 'turned' : 'prismatic'} part, but ${machine.name} is a ${kind === 'lathe' ? 'lathe' : 'milling machine'}: choose a ${wanted === 'lathe' ? 'lathe' : 'mill'} to plan it on.`);
     }
+    const group = cuttingGroupOf(item.materialGrade ?? null, item.material ?? null);
+    const statedRpm = maxSpindleRpm(record.specs);
+    const kw = kind === 'mill' ? spindlePowerKw(record.specs) : null;
+    const generation = await this.generateFromDrawingOnEngine(request.form, request.features, group, statedRpm ?? ASSUMED_MAX_RPM, machine.limits.max_feed_mm_min, kw);
+    const assumptions = [
+      ...request.assumptions,
+      ...generation.assumptions,
+      statedRpm == null
+        ? `${machine.name}'s record states no top spindle speed: ${ASSUMED_MAX_RPM.toLocaleString('en-US')} rpm assumed`
+        : `spindle held to ${machine.name}'s ${statedRpm.toLocaleString('en-US')} rpm (machine record: spindle_speed_rpm)`,
+    ];
+    const files = generation.programs.map((program, i) => this.programFile(program, i, DRAWING_PREFIX));
+    const times = await this.timeMany(files.map((f) => ({ name: f.originalname, bytes: f.buffer })), [{ key: 'own', machine }], kind);
+    const timed = generation.programs.map((program, i) => {
+      const file = files[i] as Express.Multer.File;
+      const result = times[i]?.own;
+      if (!result) throw new ServiceUnavailableException(`The CAD engine did not time ${file.originalname}.`);
+      result.generated = {
+        version: generation.version, setup: program.name, frame: program.frame, setupIndex: i + 1, setups: generation.programs.length,
+        materialGroup: generation.material_group, tools: generation.tools, stockMm: generation.stock_mm, volumesMm3: generation.volumes_mm3,
+        unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings, source: 'drawing',
+      };
+      return { file, result };
+    });
+    return this.replaceGenerated({ id, userId, organizationId, token, bomId: item.bomId }, timed, machine, kind);
+  }
+
+  /** A generated program as a file to keep: the prefix, its setup's number and the setup's name ("model-setup-1-top.nc"). */
+  private programFile(program: { name: string; gcode: string }, i: number, prefix: string): Express.Multer.File {
+    const buffer = Buffer.from(program.gcode, 'utf8');
+    const slug = program.name.toLowerCase().replace(/^setup \d+ - /, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const name = `${prefix}${i + 1}-${slug || 'part'}.nc`;
+    return { fieldname: 'file', originalname: name, encoding: '7bit', mimetype: 'text/plain', size: buffer.length, buffer } as Express.Multer.File;
+  }
+
+  /** Keeps a new generation's timed programs in place of every earlier generated one (from the model or the drawing); uploaded ones stay. */
+  private async replaceGenerated(
+    ctx: { id: string; userId: string; organizationId: string; token: string; bomId: string },
+    timed: readonly { file: Express.Multer.File; result: Record<string, unknown> }[], machine: NcMachine, kind: 'mill' | 'lathe',
+  ): Promise<NcProgramView[]> {
+    const { id, userId, token } = ctx;
+    const { data: earlier } = await this.database.getUserClient(token).from('bom_item_nc_programs').select('id, file_name').eq('bom_item_id', id);
+    for (const row of (earlier ?? []) as { id: string; file_name: string }[]) {
+      if (isGeneratedProgram(row.file_name)) await this.remove({ id, userId, token }, row.id);
+    }
+    const kept: NcProgramView[] = [];
+    for (const { file, result } of timed) kept.push(await this.keep(ctx, file, machine, kind, result));
     return kept;
   }
 
@@ -361,6 +428,33 @@ export class NcProgramService {
         throw new ServiceUnavailableException(`The CAD engine did not answer, so no toolpaths were generated (${detail}).`);
       }
       throw new UnprocessableEntityException(`Toolpaths could not be generated from this model: ${detail}`);
+    }
+  }
+
+  private async generateFromDrawingOnEngine(
+    form: DrawingCamForm, features: DrawingCamFeature[], group: string, maxRpm: number, maxFeed: number, spindleKw: number | null,
+  ): Promise<EngineGeneration> {
+    const body = {
+      form, features, material: group,
+      max_rpm: Math.min(100_000, Math.max(100, maxRpm)), max_feed_mm_min: Math.min(200_000, Math.max(100, maxFeed)),
+      ...(spindleKw != null ? { spindle_kw: spindleKw } : {}),
+    };
+    try {
+      const response = await cadEngineHttp.post<EngineGeneration>(`${this.cadEngineUrl}/cam/generate-from-drawing`, body, {
+        headers: { 'Content-Type': 'application/json', ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },
+        timeout: GENERATE_TIMEOUT_MS,
+        maxContentLength: 200 * 1024 * 1024,
+      });
+      return response.data;
+    } catch (e: unknown) {
+      const failure = e as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
+      const status = failure.response?.status;
+      const detail = typeof failure.response?.data?.detail === 'string' ? failure.response.data.detail : (failure.message ?? 'no answer');
+      if (!status || status === 429 || status >= 500) {
+        this.logger.warn(`NC programs from the drawing: the engine did not answer: ${detail}`);
+        throw new ServiceUnavailableException(`The CAD engine did not answer, so no toolpaths were planned from the drawing (${detail}).`);
+      }
+      throw new UnprocessableEntityException(`Toolpaths could not be planned from this drawing: ${detail}`);
     }
   }
 
