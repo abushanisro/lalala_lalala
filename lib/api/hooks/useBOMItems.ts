@@ -300,7 +300,17 @@ export function useReanalyzeBOMItem(itemId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     // The engine can take minutes on a large STEP file; the backend allows the same.
-    mutationFn: () => apiClient.post<BOMItem>(`/bom-items/${itemId}/reanalyze`, undefined, { timeout: 180_000 }),
+    mutationFn: async () => {
+      try {
+        return await apiClient.post<BOMItem>(`/bom-items/${itemId}/reanalyze`, undefined, { timeout: 180_000 });
+      } catch (error: unknown) {
+        // A part with only a drawing whose reading holds no overall size: the drawing is read again (one AI reading), kept, and measured.
+        if (error instanceof ApiError && error.code === 'drawing_not_read') {
+          return apiClient.post<BOMItem>(`/drawing-readings/parts/${itemId}/readings`, undefined, { timeout: 240_000 });
+        }
+        throw error;
+      }
+    },
     onSuccess: (data) => {
       invalidateBOMItemReanalysisQueries(queryClient, data);
       toast.success('CAD analysis re-run');

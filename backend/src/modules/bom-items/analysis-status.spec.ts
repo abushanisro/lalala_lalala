@@ -179,6 +179,27 @@ describe('deriveAnalysisStatus: a part with board files', () => {
   });
 });
 
+// A part with only its 2D drawing is measured from the sizes the drawing states (drawing-measure.ts): that is its analysis.
+describe('deriveAnalysisStatus: a part with only its drawing', () => {
+  const drawing = 'u/p/bom-items/item/2d/1_ring.pdf';
+  const measured = (extractionVersion: string, family = 'turned') => ({ classification: { family }, summary: { drawingMeasure: { extractionVersion } } });
+
+  it('is analysed once its drawing is measured at the current version; before, it is not, so it is never priced from no size', () => {
+    expect(deriveAnalysisStatus({ file2dPath: drawing }, 'none', 4)).toMatchObject({ cad: 'none', ready: false, missing: ['cad_features'] });
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v1') }, 'none', 4)).toMatchObject({ cad: 'ready', ready: true });
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v0') }, 'none', 4).cad).toBe('stale');
+  });
+
+  it('is measured again when the chosen process is costed as another family', () => {
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v1'), chosenFamilyHint: 'machined' }, 'none', 4).cad).toBe('ready');
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v1'), chosenFamilyHint: 'forged' }, 'none', 4).cad).toBe('stale');
+  });
+
+  it('is costed from a volume entered by hand when its drawing was never measured', () => {
+    expect(deriveAnalysisStatus({ file2dPath: drawing, volume: 1200 }, 'none', 4)).toMatchObject({ cad: 'not_required', ready: true });
+  });
+});
+
 describe('castingStatusOf', () => {
   it('no rows is not requested, never ready', () => {
     expect(castingStatusOf([])).toBe('none');

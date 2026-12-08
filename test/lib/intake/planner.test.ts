@@ -370,7 +370,7 @@ describe("Plan mode with the planner", () => {
     expect(sent).toHaveLength(0);
     expect(draft().build).not.toHaveProperty("planner");
     expect(thread().some(e => e.kind === "question")).toBe(false);          // nothing is asked for a cost that cannot be made
-    expect(thread().some(e => e.kind === "say" && e.text.includes('has no CAD file. No 3D model is made from a picture or a drawing'))).toBe(true);
+    expect(thread().some(e => e.kind === "say" && e.text.includes('has no CAD file and its drawing does not dimension its overall form'))).toBe(true);
     // Plan mode still waits for the person before anything is created: the part is then created with its picture, and no cost.
     expect(draft().build?.review).toBe("ready");
     expect(created).toHaveLength(0);

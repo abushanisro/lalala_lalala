@@ -28,7 +28,7 @@ function server(fail?: (call: string) => string | null, analysis: boolean[] = [t
     createBom: (projectId, name) => say(`bom ${projectId} ${name}`, { id: "B" }),
     createItem: dto => say(`item ${dto.partNumber} qty ${dto.quantity} vol ${dto.annualVolume ?? "-"} grade ${dto.materialGrade ?? "-"}`, { id: `I${++item}` }),
     uploadFiles: (id, files) => say(`upload ${id} ${[files.file2d?.name, files.file3d?.name].filter(Boolean).join(" + ")}`, null),
-    keepDrawingReading: (id, reading) => say(`reading ${id} ${reading.tolerances.map(t => t.stated).join(" | ")}${reading.generalTolerance ? ` general ${reading.generalTolerance}` : ""}`, null),
+    keepDrawingReading: (id, reading) => say(`reading ${id} ${reading.tolerances.map(t => t.stated).join(" | ")}${reading.generalTolerance ? ` general ${reading.generalTolerance}` : ""}${reading.holes.length > 0 ? ` holes ${reading.holes.length}` : ""}${reading.shape ? ` form ${reading.shape.kind}` : ""}`, null),
     setProcessGroup: (id, group) => say(`group ${id} ${group}`, null),
     analyse: id => say(`analyse ${id}`, { status: { ready: analysis[Math.min(checks++, analysis.length - 1)] ?? true, missing: ["cad_features"] } }),
     applyScenario: (id, request) => say(`apply ${id} ${request.location} ${request.route.mode} ${request.materialGrade} vol ${request.annualVolume ?? "-"} batch ${request.batchSize ?? "-"}${request.productionLifeYears != null ? ` life ${request.productionLifeYears}` : ""}`, null),
@@ -63,7 +63,7 @@ describe("runIntake", () => {
     stated.parts[0] = { ...stated.parts[0]!, tolerances: [tolerance], generalTolerance: "ISO 2768-mK" };
     const s = server();
     await run(stated, s);
-    expect(s.calls.slice(2, 5)).toEqual(["item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "reading I1 2X Ø8 ±0.01 general ISO 2768-mK", "upload I1 a.png + a.step"]);
+    expect(s.calls.slice(2, 5)).toEqual(["item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "reading I1 2X Ø8 ±0.01 general ISO 2768-mK form block", "upload I1 a.png + a.step"]);
     // The first test's part states none: nothing was sent for it.
     const silent = server();
     await run(plan(), silent);
@@ -80,15 +80,15 @@ describe("runIntake", () => {
     expect(events.map(e => e.detail)).toContain("The drawing's tolerances could not be kept with the part: enter them in its Tolerance Editor");
   });
 
-  it("creates a part that has only a drawing or a picture with that file kept, and makes no 3D model and no cost for it, whatever size it states", async () => {
+  it("creates a part that has only a drawing or a picture that does not dimension its form with that file kept, and no cost", async () => {
     const s = server();
-    const { result, events } = await run(plan({ parts: [drawn("a.png"), drawn("sheet.pdf", { shape: null })] }), s, ["a.png", "sheet.pdf"]);
+    const { result, events } = await run(plan({ parts: [drawn("a.png", { shape: null }), drawn("sheet.pdf", { shape: null })] }), s, ["a.png", "sheet.pdf"]);
     expect(s.calls).toEqual([
       "project Bracket job", "bom P From drawings",
       "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 a.png",
       "item PN-sheet.pdf qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I2 sheet.pdf",
     ]);
-    // nothing is built, generated, analysed or costed: there is no model to do it from
+    // nothing is measured, analysed or costed: there is no size to do it from
     expect(s.calls.some(call => /^(group|analyse|apply|import)/.test(call))).toBe(false);
     expect(result.parts).toEqual([
       { file: "a.png", itemId: "I1", costed: false, detail: NO_CAD_FILE },
@@ -96,6 +96,29 @@ describe("runIntake", () => {
     ]);
     expect(events.at(-1)).toEqual({ key: "part:sheet.pdf", title: "sheet.pdf", state: "done", detail: `Created without a cost. ${NO_CAD_FILE}` });
     expect(events.every(e => e.state !== "failed")).toBe(true);
+  });
+
+  it("costs a part whose drawing dimensions its form from the drawing: the reading is kept with its form, only the drawing is attached, and no 3D model is made", async () => {
+    const s = server();
+    const { result, events } = await run(plan({ parts: [drawn("a.png", { holes: [{ diameterMm: 6, depthMm: null, count: 4, thread: null }] })] }), s, ["a.png"]);
+    expect(s.calls).toEqual([
+      "project Bracket job", "bom P From drawings",
+      "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061",
+      // The form and holes the analysis measures the part from go with the part.
+      "reading I1  holes 1 form block",
+      "upload I1 a.png",
+      "group I1 Machining", "analyse I1", "apply I1 India auto Aluminum, ANSI 6061 vol 5000 batch -",
+    ]);
+    const detail = "Costed from a.png: its volume and surface area are worked out from the sizes it states, holes taken out, and no 3D model is made. A pocket, slot, fillet or chamfer that is not part of the overall form is not in them: add the part's STEP file for a firmer cost.";
+    expect(result.parts).toEqual([{ file: "a.png", itemId: "I1", costed: true, detail }]);
+    expect(events.map(e => e.detail)).toContain("Measuring the part from its drawing's sizes for Machining");
+  });
+
+  it("stops the part uncosted when its drawing's reading cannot be kept: the measurement is made from it", async () => {
+    const s = server(call => (call.startsWith("reading") ? "The server refused" : null));
+    const { result } = await run(plan({ parts: [drawn("a.png")] }), s, ["a.png"]);
+    expect(s.calls.some(call => /^(upload|group|analyse|apply)/.test(call))).toBe(false);
+    expect(result.parts[0]).toMatchObject({ itemId: "I1", costed: false, detail: "Stopped while creating the part: The server refused" });
   });
 
   it("sends the cost request no recipe of a model: the model is the person's own file, and nothing is ever built again from settings", async () => {

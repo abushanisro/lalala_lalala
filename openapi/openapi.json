@@ -15228,7 +15228,7 @@
             "bearer": []
           }
         ],
-        "summary": "Keep what the reading of the part's drawing states of its tolerances with the part: { tolerances: DrawingTolerance[], generalTolerance: string | null }",
+        "summary": "Keep what the reading of the part's drawing states with the part: { tolerances, generalTolerance, holes, unsure, material, shape }",
         "tags": [
           "BOM Items"
         ]
@@ -19104,6 +19104,35 @@
           }
         ],
         "summary": "Read one drawing (PNG, JPEG, WebP, GIF or PDF): part, material, overall shape, holes, tolerances, and what could not be read.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/drawing-readings/parts/{id}/readings": {
+      "post": {
+        "operationId": "DrawingReadingsController_readPart_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a 3D-less part's stored drawing, keep the reading with the part and measure its volume, area and size from it.",
         "tags": [
           "Drawing readings"
         ]

@@ -525,7 +525,7 @@ export class BOMItemsController {
   }
 
   @Put(':id/drawing-reading')
-  @ApiOperation({ summary: "Keep what the reading of the part's drawing states of its tolerances with the part: { tolerances: DrawingTolerance[], generalTolerance: string | null }" })
+  @ApiOperation({ summary: "Keep what the reading of the part's drawing states with the part: { tolerances, generalTolerance, holes, unsure, material, shape }" })
   async keepDrawingReading(@Param('id') id: string, @Body() body: Record<string, unknown>, @AccessToken() token: string) {
     return this.featureToleranceService.keepDrawingReading(id, body, token);
   }

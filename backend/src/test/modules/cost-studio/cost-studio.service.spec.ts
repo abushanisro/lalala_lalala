@@ -217,7 +217,7 @@ function studio(turns: ScriptedTurn[]) {
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockResolvedValue([{ calculator_name: 'Injection Cycle', field_name: 'coolingTime', value: 18, reason: 'measured', set_by: 'u', set_at: 't' }]);
   const service = new CostStudioService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), bomItems as never, costTables as never, changes as never,
     { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, processes as never, {} as never, costing as never, routes as never, quoteRates as never, dfm as never, tolerances as never,
-    blankModels as never, timeActuals as never, inspection as never);
+    blankModels as never, timeActuals as never, inspection as never, { resolveDensityKgM3: () => Promise.resolve(4430) } as never);
   const run = async (said: string, signal = new AbortController().signal) => {
     const dto = { bomItemId: 'I1', messages: [{ role: 'user' as const, content: said }] };
     const events: StudioEvent[] = [];
@@ -569,6 +569,21 @@ describe('CostStudioService', () => {
     bare.mockRestore();
   });
 
+  it('gives the volume, surface area, density and mass of a part measured from its drawing, with the working, and no 3D model', async () => {
+    const { run, model, service } = studio([use('t1', 'get_part', {}), say('About 45 g.')]);
+    const working = [{ label: 'Ø74 step', formula: 'π/4 × 74² × 8', value: 34406.7, unit: 'mm³' }];
+    jest.spyOn(service['bomItems' as never] as { findOne: jest.Mock }, 'findOne').mockResolvedValue({
+      ...item, file3dPath: null, file2dPath: 'u/p/bom-items/I1/2d/1_ring.pdf', materialGrade: 'Generic Titanium, Ti-6Al-4V', volume: 10254.16, surfaceArea: 6098.9,
+      maxLength: 8, maxWidth: 74, maxHeight: 74, featureGraph: { summary: { drawingMeasure: { working, assumptions: [] } } },
+    });
+    await run('what is the volume and the mass');
+    expect(JSON.parse(answered(model, 't1').content).measurement).toEqual({
+      source: 'its 2D drawing: worked out by hand from the sizes the drawing states (no 3D model is made)',
+      volumeMm3: 10254.16, surfaceAreaMm2: 6098.9, sizeMm: { length: 8, width: 74, height: 74 },
+      densityKgM3: 4430, densityOf: 'Generic Titanium, Ti-6Al-4V', massKg: 0.0454, working, assumptions: [],
+    });
+  });
+
   it('has no tool that builds or changes the 3D model: the model is the person\'s own CAD file, and a call to rebuild one is no tool', async () => {
     expect(STUDIO_TOOLS.map(t => t.name)).not.toContain('rebuild_model');
     const { run, changes, model, service } = studio([
@@ -583,7 +598,7 @@ describe('CostStudioService', () => {
     });
     await run('the top is domed and the wall is 3 mm');
     // get_part gives the size the analysis measured from the model, and nothing a model could be built from.
-    expect(JSON.parse(answered(model, 't1').content).model).toEqual({ measuredSizeMm: { length: 200, width: 150, height: 100 } });
+    expect(JSON.parse(answered(model, 't1').content).measurement).toMatchObject({ source: "its own CAD file, as the analysis measured it", sizeMm: { length: 200, width: 150, height: 100 } });
     expect(errorOf(model, 't2')).toBe('There is no tool called rebuild_model.');
     expect(changes.change).not.toHaveBeenCalled();
   });

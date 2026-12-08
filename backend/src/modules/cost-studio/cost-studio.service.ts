@@ -9,6 +9,7 @@ import { BOMItemsService } from '../bom-items/bom-items.service';
 import { BlankModelService } from '../bom-items/services/blank-model.service';
 import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
 import { CostTableService } from '../bom-items/services/cost-table.service';
+import { MaterialResolutionService } from '../bom-items/services/material-resolution.service';
 import { ScenarioApplicationService } from '../bom-items/services/scenario-application.service';
 import { TimeActualsService } from '../bom-items/services/time-actuals.service';
 import { CalculatorsServiceV2 } from '../calculators/calculators.service';
@@ -66,6 +67,7 @@ export class CostStudioService {
     private readonly blankModels: BlankModelService,
     private readonly timeActuals: TimeActualsService,
     private readonly inspection: InspectionPlanService,
+    private readonly densities: MaterialResolutionService,
   ) {
     this.model = config.get<string>('COPILOT_MODEL') || DEFAULT_MODEL;
   }
@@ -95,7 +97,7 @@ export class CostStudioService {
     const tools = new StudioToolRunner(dto.bomItemId, {
       bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials, costing: this.costing, routes: this.scenarios,
       quoteRates: this.quoteRates, processes: this.processes, dfm: this.dfm, tolerances: this.tolerances,
-      blankModels: this.blankModels, timeActuals: this.timeActuals, inspection: this.inspection,
+      blankModels: this.blankModels, timeActuals: this.timeActuals, inspection: this.inspection, densities: this.densities,
       lookups: new IntakeToolRunner({ materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators }, { userId, accessToken }),
     }, { userId, organizationId: organizationId ?? '', accessToken }, said);
     // What the person has selected in the 3D model, read from the part's own analysis: the ids are theirs, the words are the server's.

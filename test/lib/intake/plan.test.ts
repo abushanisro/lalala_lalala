@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DrawingReading } from "@/lib/api/drawing-readings";
 import {
-  carriesFiles, costable, modelOnly, modelOnlyParts, fileFacts, INTAKE_ACCEPT, intakeFileKind, isPicture, modelled, namedAfter, namelessFile, pairWithModels, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, type IntakePlan,
+  carriesFiles, costable, fromDrawing, hasOwnCad, modelOnly, modelOnlyParts, fileFacts, INTAKE_ACCEPT, intakeFileKind, isPicture, namedAfter, namelessFile, pairWithModels, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, sized, type IntakePlan,
   NO_CAD_FILE, type PlanPart,
 } from "@/lib/intake/plan";
 
@@ -96,7 +96,7 @@ describe("a drawing and the STEP of the same part", () => {
     const alone = modelOnlyParts(["Bracket.step", "pack.zip", "frame.stp"], name => name !== "frame.stp");
     expect(alone.parts).toEqual([{ file: "Bracket.step", model: "Bracket.step", name: "Bracket", partNumber: "Bracket", quantity: 1, materialRead: null, grade: null, processGroup: null, processReason: null, shape: null, holes: [], unsure: [] }]);
     expect(alone.cadFiles).toEqual(["pack.zip", "frame.stp"]);
-    expect(modelled(alone.parts[0] ?? drawn("x"))).toBe(true);
+    expect(hasOwnCad(alone.parts[0] ?? drawn("x"))).toBe(true);
     expect(modelOnly(alone.parts[0] ?? drawn("x"))).toBe(true);
     expect(modelOnly(drawn("a.pdf", { model: "a.step" }))).toBe(false);
   });
@@ -111,8 +111,8 @@ describe("a drawing and the STEP of the same part", () => {
 
   it("is costed from its model: a part with its own model needs no stated size, only its process and its grade", () => {
     const own = drawn("Back cover.pdf", { model: "Back cover.STEP" });
-    expect(modelled(own)).toBe(true);
-    expect(modelled(drawn("Back cover.pdf"))).toBe(false);
+    expect(hasOwnCad(own)).toBe(true);
+    expect(sized(drawn("Back cover.pdf"))).toBe(false);
     expect(costable(own)).toEqual({ ok: false, why: "Choose the process to cost this part." });
     expect(costable({ ...own, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })).toEqual({ ok: true });
     expect(costable(drawn("Back cover.pdf", { processGroup: "Plastic Molding", grade: "ABS, General Purpose" }))).toMatchObject({ ok: false });   // no model at all
@@ -222,17 +222,23 @@ describe("what a plan still needs", () => {
     expect(costable(part({ grade: null }))).toEqual({ ok: false, why: "Choose the material grade to cost this part." });
   });
 
-  it("never costs a part that has only a drawing or a picture, whatever size it states: no 3D model is made from one", () => {
-    expect(modelled(part())).toBe(true);
-    expect(modelled(drawnOnly())).toBe(false);
-    expect(costable(drawnOnly())).toEqual({ ok: false, why: NO_CAD_FILE });
-    expect(NO_CAD_FILE).toBe("It has no CAD file, so it has no 3D model and no cost: no model is made from a picture or a drawing. Add the part's STEP or Parasolid file to cost it.");
+  it("costs a part with no CAD file from its drawing only when the drawing dimensions its overall form", () => {
+    expect(sized(part())).toBe(true);
+    expect(hasOwnCad(drawnOnly())).toBe(false);
+    expect(fromDrawing(drawnOnly())).toBe(true);
+    expect(sized(drawnOnly())).toBe(true);
+    expect(costable(drawnOnly())).toEqual({ ok: true });
+    const sizeless = { ...drawnOnly(), shape: null };
+    expect(sized(sizeless)).toBe(false);
+    expect(costable(sizeless)).toEqual({ ok: false, why: NO_CAD_FILE });
+    expect(NO_CAD_FILE).toBe("It has no CAD file, and its drawing does not dimension the part's overall form, so its volume and surface area cannot be worked out and it has no cost. Add the part's STEP or Parasolid file, or a drawing that dimensions it.");
   });
 
   it("is ready with names and, when anything is to be costed, a place of manufacture", () => {
     expect(planBlockers(plan())).toEqual([]);
     expect(planBlockers(plan({ projectName: " ", location: "" }))).toEqual(["Give the project a name.", "Choose where the parts are made."]);
-    expect(planBlockers(plan({ location: "", parts: [drawnOnly()] }))).toEqual([]);                        // nothing to cost: no location needed
+    expect(planBlockers(plan({ location: "", parts: [{ ...drawnOnly(), shape: null }] }))).toEqual([]);   // nothing to cost: no location needed
+    expect(planBlockers(plan({ location: "", parts: [drawnOnly()] }))).toEqual(["Choose where the parts are made."]);   // an estimated model is costed
     expect(planBlockers(plan({ parts: [], cadFiles: [] }))).toEqual(["Nothing to create: no part was read and no CAD file was added."]);
     expect(planBlockers(plan({ parts: [], cadFiles: ["a.step"], location: "" }))).toEqual([]);
     expect(planBlockers(plan({ parts: [part({ name: "" })] }))).toEqual(["Every part needs a name and a part number."]);

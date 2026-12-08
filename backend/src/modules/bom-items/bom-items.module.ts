@@ -120,6 +120,8 @@ import { BoardExtractionClient } from './costing/pcb/board-graph/board-extractio
     BlankModelService,
     // The chats read a part's measured cycle times against their estimates from the service the part's own page asks.
     TimeActualsService,
+    // The chat says a part's mass from its volume and its material's density, matched as the costing matches it.
+    MaterialResolutionService,
   ],
 })
 export class BOMItemsModule {}

@@ -16,7 +16,7 @@ import { evaluateMachiningNeed, type MachiningNeedResult } from '../costing/shar
 import { evaluateToleranceDecisions, toleranceProfileOf, type ToleranceDecision, type ToleranceProcessProfile } from '../costing/shared/tolerance/process-profile';
 import { ToleranceReferenceService } from '../costing/shared/tolerance/tolerance-reference.service';
 import { GTOL_CATEGORIES, itBandMm, type GtolCategory } from '../costing/shared/tolerance/process-capability';
-import { DRAWING_READER_VERSION, DrawingReadingError, readingFromAi, tolerancesFrom } from '../../drawing-readings/drawing-reading';
+import { DRAWING_READER_VERSION, DrawingReadingError, holesFrom, readingFromAi, shapeFrom, tolerancesFrom, words, type DrawingHole, type DrawingShape } from '../../drawing-readings/drawing-reading';
 import {
   featureInstances,
   parseTolerancePolicy,
@@ -45,6 +45,32 @@ const locationOf = (item: { scenario_overrides: Record<string, unknown> | null }
   const location = item.scenario_overrides?.['location'];
   return typeof location === 'string' ? location : null;
 };
+
+/** What is kept in bom_items.drawing_reading. A reading kept before holes, unsure, material and shape were has none of them. */
+interface KeptDrawingReading {
+  reader: string; tolerances: ReadTolerance[]; generalTolerance: string | null; holes: DrawingHole[]; unsure: string[]; material: string | null;
+  /** The part's overall form as the drawing dimensions it: what a part with no 3D model is measured from (drawing-measure.ts). */
+  shape: DrawingShape | null;
+  keptAt: string;
+}
+
+/**
+ * What the reading of a part's drawing states, as the part's Drawing tab shows it. `source`: kept with the part ('part'), or with a pack's
+ * drawing paired with it ('drawing'). `unsure` is every value the reader could not read clearly or had to interpret.
+ */
+export interface DrawingReadingView {
+  source: 'part' | 'drawing';
+  tolerances: ReadTolerance[];
+  generalTolerance: string | null;
+  holes: DrawingHole[];
+  /** The part's overall form as the drawing dimensions it; null when it does not, or the reading was kept before forms were. */
+  shape: DrawingShape | null;
+  unsure: string[];
+  notes: string[];
+  material: string | null;
+  finish: string | null;
+  readAt: string | null;
+}
 
 @Injectable()
 export class FeatureToleranceService {
@@ -122,39 +148,68 @@ export class FeatureToleranceService {
   }
 
   /**
-   * Keeps what the reading of the part's drawing states of its tolerances with the part (migration 1197): what the New page read off a drawing
-   * sent beside the part's 3D model. Each tolerance is checked as a reading's own are (tolerancesFrom): one that cannot be a tolerance is left
-   * out and counted. Nothing is costed here: the tolerances are judged when the part's are read.
+   * Keeps what the reading of the part's drawing states with the part (migration 1197): what the New page read off a drawing sent beside the
+   * part's 3D model, or alone. Its tolerances, hole callouts, overall form and what the reader could not read clearly are kept, and the material
+   * as written: a part with no 3D model is measured from the form and holes (BomItemReanalysisService). Each
+   * tolerance and hole is checked as a reading's own are (tolerancesFrom, holesFrom): one that cannot be one is left out and counted. Nothing
+   * is costed here: the tolerances are judged when the part's are read.
    */
   async keepDrawingReading(id: string, raw: unknown, accessToken: string): Promise<{ kept: number; leftOut: number }> {
     await this.loadItem(id, accessToken);
-    const given = (typeof raw === 'object' && raw !== null ? raw : {}) as { tolerances?: unknown; generalTolerance?: unknown };
+    const given = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
     const { tolerances, dropped } = tolerancesFrom(given.tolerances);
-    const generalTolerance = typeof given.generalTolerance === 'string' && given.generalTolerance.trim() !== '' ? given.generalTolerance.trim().slice(0, 120) : null;
-    const { error } = await this.database.getUserClient(accessToken).from('bom_items')
-      .update({ drawing_reading: { reader: DRAWING_READER_VERSION, tolerances, generalTolerance, keptAt: new Date().toISOString() } }).eq('id', id);
+    const { holes, dropped: holesDropped } = holesFrom(given.holes);
+    const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, max) : null);
+    const kept: KeptDrawingReading = {
+      reader: DRAWING_READER_VERSION, tolerances, generalTolerance: text(given.generalTolerance, 120), holes, unsure: words(given.unsure),
+      material: text(given.material, 200), shape: shapeFrom(given.shape), keptAt: new Date().toISOString(),
+    };
+    const { error } = await this.database.getUserClient(accessToken).from('bom_items').update({ drawing_reading: kept }).eq('id', id);
     if (error) throw new InternalServerErrorException(`Failed to keep the drawing's reading: ${error.message}`);
-    return { kept: tolerances.length, leftOut: dropped };
+    return { kept: tolerances.length + holes.length, leftOut: dropped + holesDropped };
   }
 
   /**
-   * What the reading of the part's drawing states of its tolerances: what was kept with the part itself (a part made from loose files), else
-   * the latest reading kept with a drawing of the part (cad_upload_drawings, a pack's drawing paired with it). Null when the part has no read
-   * drawing. A reading made before tolerances were read states none.
+   * What the reading of the part's drawing states, for the part's Drawing tab: what was kept with the part itself (a part made from loose
+   * files), else the latest reading kept with a drawing of the part (a pack's drawing paired with it). Null when the part has no read drawing.
    */
+  async drawingReadingView(id: string, accessToken: string): Promise<DrawingReadingView | null> {
+    return this.latestReading(await this.loadItem(id, accessToken), accessToken);
+  }
+
+  /** What the reading of the part's drawing states of its tolerances (drawingReadingView). A reading made before tolerances were read states none. */
   private async drawingReadingOf(item: { id: string; drawing_reading: unknown }, accessToken: string): Promise<{ tolerances: ReadTolerance[]; generalTolerance: string | null } | null> {
-    const own = item.drawing_reading as { tolerances?: unknown; generalTolerance?: unknown } | null;
+    const reading = await this.latestReading(item, accessToken);
+    return reading ? { tolerances: reading.tolerances, generalTolerance: reading.generalTolerance } : null;
+  }
+
+  private async latestReading(item: { id: string; drawing_reading: unknown }, accessToken: string): Promise<DrawingReadingView | null> {
+    const own = item.drawing_reading as Record<string, unknown> | null;
     if (own && typeof own === 'object') {
-      return { tolerances: tolerancesFrom(own.tolerances).tolerances, generalTolerance: typeof own.generalTolerance === 'string' ? own.generalTolerance : null };
+      return {
+        source: 'part',
+        tolerances: tolerancesFrom(own.tolerances).tolerances,
+        generalTolerance: typeof own.generalTolerance === 'string' ? own.generalTolerance : null,
+        holes: holesFrom(own.holes).holes,
+        shape: shapeFrom(own.shape),
+        unsure: words(own.unsure),
+        notes: [],
+        material: typeof own.material === 'string' ? own.material : null,
+        finish: null,
+        readAt: typeof own.keptAt === 'string' ? own.keptAt : null,
+      };
     }
     const { data, error } = await this.database.getUserClient(accessToken).from('cad_upload_drawings')
-      .select('reading').eq('bom_item_id', item.id).not('reading', 'is', null).order('read_at', { ascending: false }).limit(1);
+      .select('reading, read_at').eq('bom_item_id', item.id).not('reading', 'is', null).order('read_at', { ascending: false }).limit(1);
     if (error) throw new InternalServerErrorException(`Failed to read the drawing's reading: ${error.message}`);
-    const kept = (data as Array<{ reading: unknown }> | null)?.[0]?.reading;
-    if (kept == null) return null;
+    const row = (data as { reading: unknown; read_at: string | null }[] | null)?.[0];
+    if (row?.reading == null) return null;
     try {
-      const reading = readingFromAi(kept);
-      return { tolerances: reading.tolerances, generalTolerance: reading.generalTolerance };
+      const reading = readingFromAi(row.reading);
+      return {
+        source: 'drawing', tolerances: reading.tolerances, generalTolerance: reading.generalTolerance, holes: reading.holes, shape: reading.shape, unsure: reading.unsure,
+        notes: reading.notes, material: reading.material, finish: reading.finish ?? null, readAt: row.read_at,
+      };
     } catch (failure) {
       if (failure instanceof DrawingReadingError) return null;                    // what was kept is not a reading: it states nothing
       throw failure;

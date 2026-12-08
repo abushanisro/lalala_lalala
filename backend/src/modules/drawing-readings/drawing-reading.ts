@@ -195,7 +195,8 @@ const MAX_WEIGHT_G = 5_000_000;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const word = (v: unknown, max = 200): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, max) : null);
 const size = (v: unknown, max = MAX_MM): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= max ? v : null);
-const words = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap(entry => word(entry, 300) ?? []).slice(0, 30) : []);
+/** The plain-text entries of a list, each trimmed and capped; at most 30. */
+export const words = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap(entry => word(entry, 300) ?? []).slice(0, 30) : []);
 
 /** A shape as a drawing gives one, or null when any of its sizes is not a size. */
 export function shapeFrom(raw: unknown): DrawingShape | null {

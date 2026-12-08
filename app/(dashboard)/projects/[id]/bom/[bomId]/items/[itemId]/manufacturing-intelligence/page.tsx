@@ -93,6 +93,7 @@ import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features
 import { FacesInNoFeatureHint, FacesInNoFeatureToggle } from '@/components/features/manufacturing-intelligence/FacesInNoFeatureToggle';
 import { InspectionPlanSection } from '@/components/features/manufacturing-intelligence/InspectionPlanSection';
 import { CamTimePanel } from '@/components/features/manufacturing-intelligence/CamTimePanel';
+import { DrawingMeasureCard } from '@/components/features/manufacturing-intelligence/DrawingMeasureCard';
 import { NcProgramsSection, type ToolpathOverlay } from '@/components/features/manufacturing-intelligence/NcProgramsSection';
 import { NearNetBlankSection } from '@/components/features/manufacturing-intelligence/NearNetBlankSection';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
@@ -8196,7 +8197,11 @@ export default function ManufacturingIntelligencePage() {
   const [file3dUrlError, setFile3dUrlError] = useState<string | null>(null);
   const [file3dUrlRetryToken, setFile3dUrlRetryToken] = useState(0);
   const [file2dUrl, setFile2dUrl] = useState<string | null>(null);
-  const [viewerTab, setViewerTab] = useState<'3d' | '2d'>('3d');
+  const [chosenViewerTab, setViewerTab] = useState<'3d' | '2d'>('3d');
+  // A part with only its 2D drawing has no 3D model to show (none is made from a drawing): the viewer shows the drawing alone.
+  const drawingOnly = !!item && !item.file3dPath && !!item.file2dPath && item.itemType === 'child_part';
+  const viewerTab: '3d' | '2d' = drawingOnly ? '2d' : chosenViewerTab;
+  const drawingMeasure = drawingOnly ? item.featureGraph?.summary?.drawingMeasure : undefined;
   const [file2dFailed, setFile2dFailed] = useState(false);
   // The drawing is downloaded only once someone looks at it (the 2D tab, or at
   // once when there is no 3D model to show instead), then kept for this item
@@ -9344,8 +9349,8 @@ export default function ManufacturingIntelligencePage() {
                             : (item.file2dPath?.split('/').pop() ?? '').replace(/^\d+_/, '').replace(/_/g, ' ')}
                         </span>
                         {facesInNoFeatureToggle}
-                        {/* 3D / 2D tab pills — right-aligned, only shown when 2D drawing exists */}
-                        {item.file2dPath && (
+                        {/* 3D / 2D tab pills — right-aligned, only shown when the part has both a 3D model and a 2D drawing */}
+                        {item.file2dPath && !drawingOnly && (
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
                               type="button"
@@ -9374,7 +9379,12 @@ export default function ManufacturingIntelligencePage() {
                       </div>
                     </PanelHeader>
                     {facesInNoFeatureHint}
-                    <div className="flex-1 overflow-hidden min-h-0 bg-muted/10 [&>div]:min-h-0">
+                    <div className="relative flex-1 overflow-hidden min-h-0 bg-muted/10 [&>div]:min-h-0">
+                      {drawingMeasure && file2dUrl && (
+                        <div className="absolute bottom-3 right-3 top-3 z-10 flex items-end">
+                          <DrawingMeasureCard measure={drawingMeasure} densityKgM3={partCost?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null} />
+                        </div>
+                      )}
                       {viewerTab === '3d' ? (
                         file3dUrl ? (
                           <ModelViewer key={file3dUrl} fileUrl={file3dUrl}

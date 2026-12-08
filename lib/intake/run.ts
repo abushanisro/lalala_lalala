@@ -1,14 +1,15 @@
 // Carries an intake plan out: the project, its BOM, then each part (the record, its drawing and its own CAD file, the analysis, the
-// cost), then the CAD files. A part is shown and costed from its own CAD file only: no 3D model is made from a picture or a drawing,
-// so a part with no CAD file is created with its drawing and has no cost. Every step goes through an existing endpoint, given here
+// cost), then the CAD files. A part is costed from its own CAD file, or, with none, from the sizes its drawing states: the analysis
+// works its volume and surface area out from them, and no 3D model is made from a picture or a drawing. A part with neither is
+// created with its drawing and has no cost. Every step goes through an existing endpoint, given here
 // as `api` so the order can be tested without a server. One part failing does not stop the others; the project or the BOM failing
 // stops everything.
-import type { DrawingTolerance } from "@/lib/api/drawing-readings";
+import type { DrawingHole, DrawingShape, DrawingTolerance } from "@/lib/api/drawing-readings";
 import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
 import { moldingRoutePatch } from "@/lib/routing/molding-route-of-process";
 
 import { planForPart } from "./assembly";
-import { costable, modelOnly, NO_CAD_FILE, type IntakePlan, type PlanPart } from "./plan";
+import { costable, fromDrawing, modelOnly, NO_CAD_FILE, type IntakePlan, type PlanPart } from "./plan";
 
 export interface IntakeApi {
   createProject(name: string, description?: string): Promise<{ id: string }>;
@@ -16,7 +17,9 @@ export interface IntakeApi {
   createItem(item: { bomId: string; name: string; partNumber: string; quantity: number; annualVolume?: number; material?: string; materialGrade?: string }): Promise<{ id: string }>;
   uploadFiles(itemId: string, files: { file2d?: File; file3d?: File }): Promise<unknown>;
   /** Keeps what the drawing's reading states of the part's tolerances with the part. Absent: nothing is kept (an older server). */
-  keepDrawingReading?(itemId: string, reading: { tolerances: DrawingTolerance[]; generalTolerance: string | null }): Promise<unknown>;
+  keepDrawingReading?(itemId: string, reading: {
+    tolerances: DrawingTolerance[]; generalTolerance: string | null; holes: DrawingHole[]; unsure: string[]; material: string | null; shape: DrawingShape | null;
+  }): Promise<unknown>;
   setProcessGroup(itemId: string, processGroup: string): Promise<unknown>;
   /** Makes the part's analysis current; ready is false while something is still missing. */
   analyse(itemId: string): Promise<{ status: { ready: boolean; missing: string[] } }>;
@@ -113,8 +116,9 @@ async function patiently<T>(work: () => Promise<T>, wait: (ms: number) => Promis
 
 /**
  * `own` is the part's own 3D model, a CAD file the person gave (beside its drawing, or by itself): it is attached as the part's model
- * as it is, and the part is analysed and costed from it. Without one the part is created with its drawing and what was read from it,
- * and has no 3D model and no cost: nothing is built from a drawing's reading, and nothing is generated from a picture.
+ * as it is, and the part is analysed and costed from it. Without one, a part whose drawing dimensions its overall form is analysed
+ * from the drawing itself (its volume and surface area worked out from the stated sizes) and costed from that; it has no 3D model.
+ * Any other part is created with its drawing and what was read from it, and has no cost. Nothing is generated from a picture.
  */
 async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawing: File | undefined, api: IntakeApi,
   say: (state: StepState, detail: string) => void, wait: (ms: number) => Promise<void>, stopped: () => boolean, own?: File): Promise<PartOutcome> {
@@ -130,12 +134,19 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       ...(part.materialRead ? { material: part.materialRead } : {}),
       ...(part.grade ? { materialGrade: part.grade } : {}),
     })).id;
-    // What the drawing states of the part's tolerances goes with the part: they are judged there, against what makes each feature. A part
-    // is not held up for it: a reading that could not be kept is said, and the part goes on.
-    if ((part.tolerances?.length ?? 0) > 0 || part.generalTolerance) {
+    // What the drawing states goes with the part: its tolerances are judged there, against what makes each feature, and the part's Drawing
+    // tab shows the whole reading. A part is not held up for it: a reading that could not be kept is said, and the part goes on.
+    // A part costed from its drawing is measured from the form and holes kept here, so a part with none of its own CAD must keep them.
+    const measured = !own && drawing !== undefined && fromDrawing(part) && api.keepDrawingReading !== undefined;
+    if ((part.tolerances?.length ?? 0) > 0 || part.generalTolerance || part.holes.length > 0 || part.unsure.length > 0 || measured) {
       const made = itemId;
-      await api.keepDrawingReading?.(made, { tolerances: part.tolerances ?? [], generalTolerance: part.generalTolerance ?? null })
-        .catch(() => { say("running", "The drawing's tolerances could not be kept with the part: enter them in its Tolerance Editor"); });
+      const kept = api.keepDrawingReading?.(made, {
+        tolerances: part.tolerances ?? [], generalTolerance: part.generalTolerance ?? null, holes: part.holes, unsure: part.unsure, material: part.materialRead,
+        shape: part.shape,
+      });
+      // The measurement needs it: a reading that could not be kept stops this part. Otherwise it is said, and the part goes on.
+      if (measured) await kept;
+      else await kept?.catch(() => { say("running", "The drawing's tolerances could not be kept with the part: enter them in its Tolerance Editor"); });
     }
     if (drawing || own) {
       goOn();
@@ -144,7 +155,7 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       const made = itemId;
       await patiently(() => api.uploadFiles(made, { ...(drawing ? { file2d: drawing } : {}), ...(own ? { file3d: own } : {}) }), wait);
     }
-    if (!own) {
+    if (!own && !measured) {
       // No CAD file, so no 3D model and no cost. A model that was named but whose file is not here any more (a chat kept from before,
       // without the file's bytes) is said as that.
       const why = part.model !== undefined ? `Its 3D model (${part.model}) is not with this chat any more, so it has no cost. Add the file on the part's own page to cost it.` : NO_CAD_FILE;
@@ -158,8 +169,8 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       return { file: part.file, itemId, costed: false, detail: why };
     }
     goOn();
-    doing = "analysing the model";
-    say("running", `Analysing your 3D model for ${part.processGroup}`);
+    doing = measured ? "measuring the drawing" : "analysing the model";
+    say("running", measured ? `Measuring the part from its drawing's sizes for ${part.processGroup}` : `Analysing your 3D model for ${part.processGroup}`);
     const item = itemId, { grade, processGroup } = part;
     await api.setProcessGroup(item, processGroup);          // before the analysis: it extracts the features of the chosen process
     for (let attempt = 1; ; attempt++) {
@@ -180,7 +191,9 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
     }), wait);
     // The drawing says what the model cannot (its material, its notes), and is kept with the part as its reference.
-    const source = `Costed from your 3D model (${own.name})${drawing ? `, with ${drawing.name} kept as its drawing` : ""}.`;
+    const source = !own
+      ? `Costed from ${drawing?.name ?? "the drawing"}: its volume and surface area are worked out from the sizes it states${part.holes.length > 0 ? ", holes taken out" : ""}, and no 3D model is made. A pocket, slot, fillet or chamfer that is not part of the overall form is not in them: add the part's STEP file for a firmer cost.`
+      : `Costed from your 3D model (${own.name})${drawing ? `, with ${drawing.name} kept as its drawing` : ""}.`;
     say("done", source);
     return { file: part.file, itemId, costed: true, detail: source };
   } catch (error) {

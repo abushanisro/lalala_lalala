@@ -38,9 +38,12 @@ describe("nextNeed", () => {
     }
   });
 
-  it("asks nothing about a part that has only a drawing or a picture: it has no 3D model, so no cost a question could serve", () => {
+  it("asks nothing about a part that has no CAD file and no stated size: it has no 3D model, so no cost a question could serve", () => {
     expect(nextNeed(plan([drawn()]), [])).toBeNull();
-    expect(nextNeed(plan([drawn({ shape: block, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), [])).toBeNull();   // not even where it is made
+    expect(nextNeed(plan([drawn({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), [])).toBeNull();   // not even where it is made
+    // A drawing that states the part's size is costed from an estimated model, so it is asked about like a part with a CAD file.
+    expect(nextNeed(plan([drawn({ shape: block })]), [])).toEqual({ kind: "process", part: "mirror.png" });
+    expect(nextNeed(plan([drawn({ shape: block, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), [])).toEqual({ kind: "location", part: null });
     // Beside a part that has its CAD file, only that part is asked about.
     const two = plan([drawn(), part({ file: "bracket.pdf", name: "Bracket", model: "bracket.step" })]);
     expect(nextNeed(two, [])).toEqual({ kind: "process", part: "bracket.pdf" });

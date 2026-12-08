@@ -234,14 +234,20 @@ export interface IntakePlan {
   assembly?: { file: string; uploadId: string; plan: WrittenAssemblyPlan | null };
 }
 
-/**
- * Whether a part has a 3D model to be shown and costed from: its own CAD file. A drawing or a picture is never one, whatever size
- * it states: no model is built from a reading.
- */
-export const modelled = (part: Pick<PlanPart, "model">): boolean => part.model !== undefined;
+/** Whether a part has its own CAD file (STEP or Parasolid): the 3D model it is shown and costed from. */
+export const hasOwnCad = (part: Pick<PlanPart, "model">): boolean => part.model !== undefined;
 
-/** Why a part with no CAD file has no cost, and what to do about it. */
-export const NO_CAD_FILE = "It has no CAD file, so it has no 3D model and no cost: no model is made from a picture or a drawing. Add the part's STEP or Parasolid file to cost it.";
+/**
+ * Whether a part with no CAD file is costed from its drawing: the drawing dimensions its overall form, so the analysis works its
+ * volume and surface area out from the stated sizes and holes. No 3D model is made from a drawing.
+ */
+export const fromDrawing = (part: Pick<PlanPart, "model" | "shape">): boolean => part.model === undefined && part.shape != null;
+
+/** Whether a part has the sizes it is costed from: its own CAD file, or a drawing that dimensions its form (`fromDrawing`). */
+export const sized = (part: Pick<PlanPart, "model" | "shape">): boolean => hasOwnCad(part) || fromDrawing(part);
+
+/** Why a part with no CAD file and no stated overall size has no cost, and what to do about it. */
+export const NO_CAD_FILE = "It has no CAD file, and its drawing does not dimension the part's overall form, so its volume and surface area cannot be worked out and it has no cost. Add the part's STEP or Parasolid file, or a drawing that dimensions it.";
 
 const stemOfFile = (name: string): string => name.replace(/\.[^.]+$/, "");
 /** A name with everything but its letters and figures taken out, in small letters: "Back cover" and "BACK-COVER" are the same name. */
@@ -297,7 +303,7 @@ export const modelOnly = (part: Pick<PlanPart, "file" | "model">): boolean => pa
 
 /** Whether a part of the plan will be costed, and if not, why. A part with no CAD file is still created, with its drawing. */
 export function costable(part: PlanPart): { ok: true } | { ok: false; why: string } {
-  if (!modelled(part)) return { ok: false, why: NO_CAD_FILE };
+  if (!sized(part)) return { ok: false, why: NO_CAD_FILE };
   if (!part.processGroup) return { ok: false, why: "Choose the process to cost this part." };
   if (!part.grade) return { ok: false, why: "Choose the material grade to cost this part." };
   return { ok: true };
@@ -310,6 +316,6 @@ export function planBlockers(plan: IntakePlan): string[] {
   if (!plan.bomName.trim()) blockers.push("Give the BOM a name.");
   if (plan.parts.length === 0 && plan.cadFiles.length === 0) blockers.push("Nothing to create: no part was read and no CAD file was added.");
   if (plan.parts.some(p => !p.name.trim() || !p.partNumber.trim())) blockers.push("Every part needs a name and a part number.");
-  if (plan.parts.some(p => modelled(p) && p.processGroup && p.grade) && !plan.location) blockers.push("Choose where the parts are made.");
+  if (plan.parts.some(p => sized(p) && p.processGroup && p.grade) && !plan.location) blockers.push("Choose where the parts are made.");
   return blockers;
 }
