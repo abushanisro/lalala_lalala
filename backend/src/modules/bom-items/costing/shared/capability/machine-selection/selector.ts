@@ -30,6 +30,7 @@ import {
   deburrCycleSec,
   deburrSecPerMm,
 } from './physics';
+import { machineRateUsd } from './machine-rate-usd';
 import { checkPress, SHOT_NOT_DERIVABLE_REASON } from './press-checks';
 import {
   EMPTY_CAPABILITY,
@@ -66,7 +67,8 @@ const CAPABILITY_COLUMNS =
 
 const BASE_COLUMNS =
   'id, machine_name, commodity_code, process_group, machine_class, ' +
-  'total_machine_hour_rate, manual_mhr_value, fully_burdened_local_per_hr, ' +
+  // The rate is read in USD through machineRateUsd, which needs the row's currency and its dollar figure (machine-rate-usd.ts).
+  'total_machine_hour_rate, manual_mhr_value, is_manual_entry, mhr_usd_per_hour, currency, fully_burdened_local_per_hr, ' +
   'capacity_utilization_rate, operators, usd_lhr_total, ' +
   'press_cycle_time_s, handling_time_const_s, handling_time_mass_coeff_s_per_kg, setup_time_hr, machine_power_kw, ' +
   'cut_to_length_cycle_const_s, cut_to_length_cycle_mass_coeff_s_per_kg, cut_to_length_cut_speed_s, ' +
@@ -127,6 +129,9 @@ interface RawMachineRow {
   machine_class: string | null;
   total_machine_hour_rate: number | string | null;
   manual_mhr_value: number | string | null;
+  is_manual_entry?: boolean | null;
+  mhr_usd_per_hour?: number | string | null;
+  currency?: string | null;
   fully_burdened_local_per_hr: number | string | null;
   capacity_utilization_rate: number | string | null;
   operators: number | string | null;
@@ -204,10 +209,10 @@ function num(v: number | string | null | undefined): number | null {
 // burdened figure double-counts labour: once inside the "machine" rate, once again
 // as its own line item. total_machine_hour_rate / manual_mhr_value are pure machine
 // cost — the only values this function may return.
+//
+// In USD: a machine saved for a location with another currency holds its total in that currency (machine-rate-usd.ts).
 function pickRate(row: RawMachineRow): number {
-  const mhr = num(row.total_machine_hour_rate) ?? 0;
-  const man = num(row.manual_mhr_value) ?? 0;
-  return mhr > 0 ? mhr : man;
+  return machineRateUsd(row, 'total_then_manual');
 }
 
 const ALL_CLASSES_SET = new Set<string>(ALL_CLASSES);
