@@ -73,8 +73,8 @@ export function CadEvidencePanel({
       {!highlight ? (
         <div className="flex flex-col items-start gap-3 p-4 text-sm">
           <p>
-            This part was analysed before the CAD engine recorded the faces behind this value. Apply Scenario analyses it
-            again and records them; then click the eye again.
+            This part was analysed before the CAD engine recorded the faces behind this value. An out-of-date analysis is
+            run again by itself when the part is opened; once the top of the page says Analysed, click the eye again.
           </p>
         </div>
       ) : !fileUrl ? (

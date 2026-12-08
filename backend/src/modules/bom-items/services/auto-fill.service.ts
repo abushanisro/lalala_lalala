@@ -30,6 +30,16 @@ import { plasticCostDrivers } from '../costing/plastic-molding/plastic-cost-driv
 import { parseFlatPatternBlanks, type FlatPatternBlank } from '../costing/sheet-metal/machine/flat-pattern-blanks';
 import type { MachiningStockSummary } from '../costing/stock/stock-envelope';
 
+/** The engine answers a progress read in milliseconds unless one long geometry call holds it; then this read is skipped, not waited for. */
+const CAD_PROGRESS_TIMEOUT_MS = 1_500;
+
+/** The CAD engine's own account of an analysis in progress. */
+export interface CadAnalysisProgress {
+  step: string;
+  percent: number | null;
+  remainingSeconds: number | null;
+}
+
 export interface RawGeometry {
   volume: number;
   surfaceArea: number;
@@ -378,6 +388,8 @@ export class AutoFillService {
     familyHint?: string,
     // The engineer's mold-opening axis (x | y | z) for a plastic part; absent, the engine chooses it.
     pullDirection?: string,
+    // The caller's id for this analysis, to follow it while it runs (cadAnalysisProgress).
+    runId?: string,
   ): Promise<AutoFillResponseDto> {
     // 1. The CAD engine is the only source of geometry and features. When it
     // cannot analyse the file there is nothing real to return, so the request
@@ -390,7 +402,7 @@ export class AutoFillService {
     // itself from that, and a re-analysis wrote it over a real analysis.
     let cadResult: any;
     try {
-      cadResult = await this.callCADEngineStateless(fileBuffer, fileName, forceReanalysis, familyHint, pullDirection);
+      cadResult = await this.callCADEngineStateless(fileBuffer, fileName, forceReanalysis, familyHint, pullDirection, runId);
     } catch (e) {
       const reason = (e.response?.data?.detail as string | undefined) || e.message;
       this.logger.warn(`CAD engine could not analyse ${fileName} (${reason})`);
@@ -1238,12 +1250,35 @@ export class AutoFillService {
     };
   }
 
+  /**
+   * Where the CAD analysis started with this run id is (cad-engine GET /analyze/progress/:id); null when the engine has no such run (not
+   * started yet, over, or answered from a kept result) or does not answer in time. A plain request, outside the circuit breaker: the
+   * engine is busy by definition while this is asked, and a slow answer here says nothing about its health.
+   */
+  async cadAnalysisProgress(runId: string): Promise<CadAnalysisProgress | null> {
+    try {
+      const { data } = await axios.get<{ step?: unknown; percent?: unknown; elapsed_seconds?: unknown; remaining_seconds?: unknown }>(
+        `${this.cadEngineUrl}/analyze/progress/${encodeURIComponent(runId)}`,
+        { headers: { ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) }, timeout: CAD_PROGRESS_TIMEOUT_MS },
+      );
+      if (typeof data?.step !== 'string') return null;
+      return {
+        step: data.step,
+        percent: typeof data.percent === 'number' ? data.percent : null,
+        remainingSeconds: typeof data.remaining_seconds === 'number' ? data.remaining_seconds : null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   private async callCADEngineStateless(
     fileBuffer: Buffer,
     fileName: string,
     forceReanalysis = false,
     familyHint?: string,
     pullDirection?: string,
+    runId?: string,
   ): Promise<any> {
     const ext = path.extname(fileName).toLowerCase().replace('.', '') || 'step';
     const contentTypeMap: Record<string, string> = {
@@ -1273,6 +1308,9 @@ export class AutoFillService {
     // The engineer's pull axis: the engine analyses the part along it instead of choosing one (cad-engine main.py pull_direction).
     if (pullDirection) {
       form.append('pull_direction', pullDirection);
+    }
+    if (runId) {
+      form.append('run_id', runId);
     }
 
     const response = await cadEngineHttp.post(

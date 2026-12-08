@@ -80,6 +80,7 @@ describe('AnalysisRunService.ensureCurrent', () => {
       { forItem: jest.fn().mockImplementation(() => Promise.resolve(queue.length > 1 ? queue.shift() : queue[0])) } as never,
       reanalysis as never,
       casting as never,
+      { cadAnalysisProgress: jest.fn().mockResolvedValue(null) } as never,
     );
     return { svc, reanalysis, casting };
   }
@@ -169,6 +170,7 @@ describe('AnalysisRunService.ensureCurrent', () => {
       { forItem: jest.fn().mockImplementation((item: { id: string }) => Promise.resolve(done.has(item.id) ? ready : needsCad)) } as never,
       { reanalyze, analyzeDrawing: jest.fn() } as never,
       { request: jest.fn() } as never,
+      { cadAnalysisProgress: jest.fn().mockResolvedValue(null) } as never,
     );
     const a = svc.ensureCurrent(input);
     const b = svc.ensureCurrent({ ...input, bomItemId: 'i2' });
@@ -188,16 +190,18 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
   const tick = () => new Promise((r) => setImmediate(r));
 
   /** `statusNow` is what the stored data says at each read; `item` is the part as stored. */
-  function build(statusNow: () => object, item: { id: string; file3dPath?: string; file2dPath?: string | null } = { id: 'i1', file3dPath: 'a.step' }) {
+  function build(statusNow: () => object, item: { id: string; file3dPath?: string; file2dPath?: string | null; scenarioOverrides?: object } = { id: 'i1', file3dPath: 'a.step' }) {
     const reanalysis = { reanalyze: jest.fn().mockResolvedValue({}), analyzeDrawing: jest.fn().mockResolvedValue({}) };
     const casting = { request: jest.fn().mockResolvedValue({}) };
+    const engine = { cadAnalysisProgress: jest.fn().mockResolvedValue(null) };
     const svc = new AnalysisRunService(
       { findOne: jest.fn().mockImplementation(() => Promise.resolve({ ...item })) } as never,
       { forItem: jest.fn().mockImplementation(() => Promise.resolve(statusNow())) } as never,
       reanalysis as never,
       casting as never,
+      engine as never,
     );
-    return { svc, reanalysis, casting, item };
+    return { svc, reanalysis, casting, engine, item };
   }
 
   it('answers at once with a run in progress, and the status is ready and idle when the run has ended', async () => {
@@ -215,6 +219,66 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
     await tick(); await tick();
     expect(await svc.liveStatus(item as never, 't')).toMatchObject({ ready: true, running: false, failure: null });
     expect(reanalysis.reanalyze).toHaveBeenCalledTimes(1);
+  });
+
+  it('says where a run is: the engine\'s step, percent and time left for the run it was given, and nothing once the run has ended', async () => {
+    let analysed = false;
+    const { svc, reanalysis, engine, item } = build(() => (analysed ? ready : needsCad));
+    let release!: () => void;
+    reanalysis.reanalyze.mockReturnValue(new Promise((res) => { release = () => { analysed = true; res({}); }; }));
+
+    // Before the engine has named a step, the run still says it has started and for how long.
+    expect((await svc.start(input)).status.progress).toEqual({ step: 'Starting the analysis', percent: null, elapsedSeconds: 0, remainingSeconds: null });
+    await tick();
+
+    engine.cadAnalysisProgress.mockResolvedValue({ step: 'Measuring the geometry', percent: 40, remainingSeconds: 12 });
+    expect((await svc.liveStatus(item as never, 't')).progress).toEqual({ step: 'Measuring the geometry', percent: 40, elapsedSeconds: 0, remainingSeconds: 12 });
+    // The engine is asked about the very run the analysis was started with.
+    const runId = reanalysis.reanalyze.mock.calls[0][3];
+    expect(runId).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    expect(engine.cadAnalysisProgress).toHaveBeenLastCalledWith(runId);
+
+    release();
+    await tick(); await tick();
+    expect((await svc.liveStatus(item as never, 't')).progress).toBeNull();
+  });
+
+  it('keeps the engine\'s last account when it does not answer one read, the time left counted down by the time since and not said once it has run out', async () => {
+    const { svc, reanalysis, engine, item } = build(() => needsCad);
+    let release!: () => void;
+    reanalysis.reanalyze.mockReturnValue(new Promise((res) => { release = () => res({}); }));
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      await svc.start(input);
+      await tick();
+      engine.cadAnalysisProgress.mockResolvedValue({ step: 'Measuring the geometry', percent: 40, remainingSeconds: 12 });
+      await svc.liveStatus(item as never, 't');
+
+      engine.cadAnalysisProgress.mockResolvedValue(null); // busy inside one long geometry call
+      now.mockReturnValue(1_005_000);
+      expect((await svc.liveStatus(item as never, 't')).progress).toEqual({ step: 'Measuring the geometry', percent: 40, elapsedSeconds: 5, remainingSeconds: 7 });
+      now.mockReturnValue(1_030_000);
+      expect((await svc.liveStatus(item as never, 't')).progress).toMatchObject({ elapsedSeconds: 30, remainingSeconds: null });
+    } finally {
+      now.mockRestore();
+      release();
+      await tick(); await tick();
+    }
+  });
+
+  it('names the drawing while it is being read: the engine\'s analysis has ended by then, so it is not asked', async () => {
+    let analysed = false;
+    const { svc, reanalysis, engine, item } = build(() => (analysed ? ready : needsCad), { id: 'i1', file3dPath: 'a.step', file2dPath: 'd.pdf' });
+    reanalysis.reanalyze.mockImplementation(() => { analysed = true; return Promise.resolve({}); });
+    let release!: () => void;
+    reanalysis.analyzeDrawing.mockReturnValue(new Promise((res) => { release = () => res({}); }));
+    await svc.start(input);
+    await tick(); await tick();
+    engine.cadAnalysisProgress.mockClear();
+    expect((await svc.liveStatus(item as never, 't')).progress).toMatchObject({ step: 'Reading the drawing', percent: null, remainingSeconds: null });
+    expect(engine.cadAnalysisProgress).not.toHaveBeenCalled();
+    release();
+    await tick(); await tick();
   });
 
   it('starts nothing for a part whose analysis is current', async () => {
@@ -273,6 +337,25 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
     await stillStale.svc.start(input);
     await tick(); await tick();
     expect((await stillStale.svc.liveStatus(stillStale.item as never, 't')).failure).toMatch(/still not analysed/);
+  });
+
+  it('a process changed while the run was going is not a failure: the part is simply not analysed for it yet, and the next run is its own', async () => {
+    const part: { id: string; file3dPath: string; scenarioOverrides?: object } = { id: 'i1', file3dPath: 'a.step', scenarioOverrides: { processGroup: 'Forging' } };
+    const { svc, reanalysis } = build(() => needsCad, part);
+    let release!: () => void;
+    reanalysis.reanalyze.mockReturnValueOnce(new Promise((res) => { release = () => res({}); }));
+    await svc.start(input);
+    await tick();
+    // Machining is chosen while the part is analysed as a forging; the features that come back are the forging's.
+    part.scenarioOverrides = { processGroup: 'Machining' };
+    release();
+    await tick(); await tick();
+    expect(await svc.liveStatus({ ...part } as never, 't')).toMatchObject({ ready: false, running: false, failure: null });
+    // The page starts the next run by itself, and that one is the analysis of the part as it is now.
+    await svc.start(input);
+    await tick(); await tick();
+    expect(reanalysis.reanalyze).toHaveBeenCalledTimes(2);
+    expect((await svc.liveStatus({ ...part } as never, 't')).failure).toMatch(/still not analysed/);
   });
 
   it('a casting analysis left running by the run is not a failure: it finishes on its own', async () => {

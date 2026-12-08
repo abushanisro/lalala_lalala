@@ -39,11 +39,24 @@ export interface AnalysisStatus {
 }
 
 /**
+ * Where a run in progress is. `step` and `elapsedSeconds` are always known. `percent` and `remainingSeconds` are the CAD engine's estimate,
+ * measured against what an analysis of the same kind took before; null until one has been timed, and for the steps after the CAD analysis.
+ */
+export interface AnalysisProgress {
+  step: string;
+  percent: number | null;
+  elapsedSeconds: number;
+  remainingSeconds: number | null;
+}
+
+/**
  * The status with what only the running server knows (AnalysisRunService): whether a run is in progress for the item, and why the last one
  * left the part as it still is unanalysed. The kinds above stay what the stored data says; these two say what is being done about it.
  */
 export interface LiveAnalysisStatus extends AnalysisStatus {
   running: boolean;
+  /** Where the run in progress is; null when none is running. */
+  progress: AnalysisProgress | null;
   /** Why the last run could not make the part's analysis current; null when it did, when none ran, or when the part has changed since. */
   failure: string | null;
 }

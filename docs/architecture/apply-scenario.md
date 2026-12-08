@@ -56,6 +56,37 @@ and the page reported a failure while the server was still working.
   viewers' colour overlay, the vendor hotspot hint, `imHeatmapFeatures`, the CAD engine's `heatmap_features`). The Excel cost report stays on the
   process-planning page.
 
+## Decision 2026-12-08: a model is analysed once per process, and a run says how far it is
+
+**What people saw.** A part analysed as Machining, switched to Forging, then back to Machining was analysed in full each time, minutes per switch,
+behind a spinner with no number.
+
+**Root cause, three parts.** (1) A part stores one analysis, the one of its current process, so every process change makes it out of date; that is
+correct, since a forging and a machined part have different features. (2) `BomItemReanalysisService.reanalyze` always sent `force_reanalysis=true`,
+so the CAD engine computed again even for a model and a process it had already answered. (3) It had to: the engine's cache key could not tell one
+version of the engine's code from the next, so reading it could have served an answer of older code.
+
+**Fix, at the root.** The engine keeps each complete answer under what fully decides it: the model's bytes, the way it was asked (process family,
+pull direction) and a digest of the engine's own code (`cad-engine/ARCHITECTURE.md`, "A model is analysed once per way of asking"). The backend no
+longer forces. Coming back to a process already analysed is a read; the first analysis of each process is still computed, and with exactly the same
+result as before. Nothing is stored per process in the database: the part keeps one current analysis, the engine keeps the answers.
+
+**A process changed while the part is being analysed.** The run in progress analysed what the part was. It used to end as "Could not analyse"
+(the part was still not analysed and nothing was running), which needed a press on Retry. A run now remembers what it was given: when the part has
+changed meanwhile, its end is no failure, the status reads as out of date, and the page starts the run for the process now chosen.
+
+**Progress.** Each run has an id (`AnalysisRunService`), sent to the engine with the model. `GET /bom-items/:id/analysis-status` adds
+`progress: { step, percent, elapsedSeconds, remainingSeconds } | null`. The time taken is the API's own; the step, percent and time left of the CAD
+analysis are the engine's estimate from the last finished analysis of the same family, so they are `null` (and the page shows only the step and the
+time taken) until one has finished. When the engine cannot answer a read, its last answer stands and the time left counts down. The chip shows the
+step, a bar with the percent, the time taken and "about N left".
+
+**Limits.** The kept answers live on the engine's disk (`TEMP_DIR`: a volume in the production compose file, so they survive a restart; where it
+is not a volume, a new container computes once more). At most `KEPT_ANALYSES` files (300, about 1 MB each for a part of a thousand faces). Run
+state and progress are in one process's memory, as before. The percent and the time left come from the last analysis of the same family, so on a
+much larger or smaller part they start off wrong and are corrected as steps finish; reporting the real share of work done from inside the long
+measurements is the follow-up.
+
 ## Apply Scenario as one backend operation (`POST /bom-items/:id/scenario-applications`)
 
 `ScenarioApplicationService` is the single orchestration boundary and the only owner of the applied scenario's state:

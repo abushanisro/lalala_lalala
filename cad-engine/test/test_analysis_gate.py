@@ -50,3 +50,27 @@ def test_health_reports_the_real_limits_and_current_load():
         body = client.get("/health").json()
     assert body["limits"]["max_concurrent_analyses"] == 1
     assert body["load"] == {"analyses_running": 0, "oldest_analysis_seconds": 0.0}
+
+
+def test_a_kept_answer_is_given_while_every_analysis_slot_is_taken(monkeypatch, tmp_path):
+    monkeypatch.setattr(main.config, "temp_dir", str(tmp_path))
+    monkeypatch.setattr(main.limiter, "enabled", False)
+    monkeypatch.setattr(main.StepReader, "read", lambda self, path: object())
+    monkeypatch.setattr(main, "analyze_part", lambda **kwargs: {"success": True, "family": kwargs["family_hint"]})
+    with TestClient(main.app) as client:
+        monkeypatch.setattr(client.app.state.file_validator, "validate_file", lambda *a: (".step", 1))
+
+        def ask(hint):
+            return client.post("/analyze/geometry", files=STEP, data={"family_hint": hint}, headers=AUTH)
+
+        machined = ask("machined").json()
+        assert main.analysis_gate._slots.acquire(timeout=1)
+        try:
+            again = ask("machined")
+            assert again.status_code == 200 and again.json() == machined
+            # a model not analysed yet does need a slot, and is asked to come back
+            assert ask("forged").status_code == 429
+        finally:
+            main.analysis_gate._slots.release()
+        assert ask("forged").status_code == 200
+

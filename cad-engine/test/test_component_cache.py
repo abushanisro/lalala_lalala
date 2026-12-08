@@ -26,7 +26,7 @@ def test_memory_keeps_only_the_most_recently_used_entries(tmp_path, monkeypatch)
 
 def test_an_expired_disk_entry_is_a_miss_and_is_removed(tmp_path, monkeypatch):
     cache = ComponentFeatureCache(tmp_path)
-    (tmp_path / "old.json").write_text(json.dumps({"ts": time.time() - 8 * 24 * 3600, "cf": {"x": 1}}))
+    (tmp_path / "old.json").write_text(json.dumps({"ts": time.time() - 8 * 24 * 3600, "value": {"x": 1}}))
     assert cache.get("old") is None
     assert not (tmp_path / "old.json").exists()
 

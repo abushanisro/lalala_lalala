@@ -6,16 +6,13 @@ The full single-part analysis behind POST /analyze/geometry, callable without HT
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
-import threading
-import time
-from collections import OrderedDict
 from pathlib import Path
 from typing import Tuple, Any, Dict, List, Optional
 
-from shared import telemetry
+from shared import analysis_progress, telemetry
 from shared.error_reporting import report_failure
+from shared.kept_results import KeptResults
 from shared.memory_optimizer import AdvancedCADMemoryOptimizer
 from shared.part_family import MACHINING_FAMILIES
 
@@ -23,62 +20,23 @@ logger = logging.getLogger(__name__)
 
 _CF_TTL_SECONDS = 7 * 24 * 3600
 _CF_MAX_ENTRIES = 50
+_CF_MAX_FILES = 2000
 
 
-class ComponentFeatureCache:
+class ComponentFeatureCache(KeptResults):
     """
-    Component features take 30-70 s on a complex part, so they are kept: LRU in memory, JSON files on disk (survive
-    a restart). The key carries a digest of the analyzer's own source, so a code change invalidates old entries
-    without anyone remembering to bump a version.
+    Component features take 30-70 s on a complex part, so they are kept (kept_results.py: in memory and on disk). The key carries a digest of
+    the analyzer's own source, so a code change invalidates old entries without anyone remembering to bump a version.
     """
 
     def __init__(self, directory: Path):
-        self._dir = directory
-        self._dir.mkdir(parents=True, exist_ok=True)
-        self._memory: "OrderedDict[str, Any]" = OrderedDict()
-        self._lock = threading.Lock()
+        super().__init__(directory, ttl_seconds=_CF_TTL_SECONDS, max_files=_CF_MAX_FILES, in_memory=_CF_MAX_ENTRIES)
         self._digest = hashlib.sha256(
             (Path(__file__).parent / "component_feature_analyzer.py").read_bytes()
         ).hexdigest()[:10]
-        for path in self._dir.glob("*.json"):  # drop expired files left by earlier runs
-            try:
-                if time.time() - json.loads(path.read_text(encoding="utf-8")).get("ts", 0) > _CF_TTL_SECONDS:
-                    path.unlink(missing_ok=True)
-            except Exception:
-                path.unlink(missing_ok=True)
 
     def key(self, geometry_hash: str) -> str:
         return f"{geometry_hash}-{self._digest}"
-
-    def get(self, key: str) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            if key in self._memory:
-                self._memory.move_to_end(key)
-                return self._memory[key]
-        path = self._dir / f"{key}.json"
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-        if time.time() - data.get("ts", 0) > _CF_TTL_SECONDS:
-            path.unlink(missing_ok=True)
-            return None
-        self._remember(key, data["cf"])
-        return data["cf"]
-
-    def put(self, key: str, value: Dict[str, Any]) -> None:
-        self._remember(key, value)
-        try:
-            (self._dir / f"{key}.json").write_text(json.dumps({"ts": time.time(), "cf": value}), encoding="utf-8")
-        except Exception as exc:
-            logger.warning(f"[component_features] disk cache write failed for {key[:12]}: {exc}")
-
-    def _remember(self, key: str, value: Any) -> None:
-        with self._lock:
-            self._memory[key] = value
-            self._memory.move_to_end(key)
-            while len(self._memory) > _CF_MAX_ENTRIES:
-                self._memory.popitem(last=False)
 
 
 def analyze_part(
@@ -97,6 +55,7 @@ def analyze_part(
     pull_direction: Optional[Tuple[float, float, float]] = None,
 ) -> Dict[str, Any]:
     parsed_processes = user_processes or []
+    analysis_progress.step("Measuring the geometry")
     with telemetry.stage("geometry_analysis"):
         optimization_result = memory_optimizer.analyze_and_optimize(
             shape=shape,
@@ -129,6 +88,7 @@ def analyze_part(
         )
         detected_family = mfg_intel.get("detected_family", "")
         if detected_family in MACHINING_FAMILIES:
+            analysis_progress.step("Recognising the machined features")
             from machining.machining_feature_recognizer import MachiningFeatureRecognizer  # type: ignore
             machining_features_result = MachiningFeatureRecognizer().recognize(shape, detected_family).to_dict()
             # Real sharp-edge length (deburring path) measured from the
@@ -279,6 +239,7 @@ def analyze_part(
     # Semantic GD&T carried in the STEP model itself (AP242 PMI) — the
     # one 3D-model source of GD&T; all families. See shared/step_pmi.py.
     from shared.step_pmi import read_step_gdt  # type: ignore
+    analysis_progress.step("Reading the model's tolerances")
     response["pmi"] = read_step_gdt(step_path)
     # The PMI graphics are in STEP model coordinates; the viewer's mesh is centred on its
     # bounding box, so it needs that centre (same one feature_graph_v2 is centred on).
@@ -317,6 +278,7 @@ def analyze_part(
         else:
             mfg = optimization_result.geometry_features.manufacturing_features
             bbox = optimization_result.geometry_features.bounding_box
+            analysis_progress.step("Relating the features to each other")
             with telemetry.stage("component_features"):
                 cf = ComponentFeatureAnalyzer().analyze(shape, mfg, bbox)
             component_cache.put(key, cf)

@@ -13,16 +13,18 @@ import os
 import logging
 import tempfile
 import hashlib
+import re
 import hmac
 import importlib.metadata
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Request, Security, Form, Depends
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
@@ -39,6 +41,8 @@ from shared.services import StepReader, ShapeMesher, StlWriter, ConversionServic
 from shared.validators import CONVERTIBLE_EXTENSIONS, FileValidator
 from shared.analysis_gate import AnalysisGate
 from shared.assembly_report import build_report, export_parts
+from shared.analysis_progress import AnalysisProgress
+from shared.kept_results import KeptResults, analysis_key
 from shared.part_analysis import ComponentFeatureCache, analyze_part
 from shared.memory_optimizer import AdvancedCADMemoryOptimizer
 from shared.exceptions import (
@@ -120,6 +124,14 @@ async def lifespan(app: FastAPI):
     logger.info(f"Temp directory: {config.temp_dir}")
 
     app.state.component_cache = ComponentFeatureCache(Path(config.temp_dir) / "cf_disk_cache")
+    # A finished analysis is kept under what it was made from (kept_results.analysis_key), so the same model asked the same way is answered
+    # from the file. What each step of an analysis took is kept beside it: the next one's progress is measured against it.
+    app.state.analysis_results = KeptResults(
+        Path(config.temp_dir) / "analysis_results", ttl_seconds=config.kept_analysis_days * 24 * 3600, max_files=config.kept_analyses,
+    )
+    app.state.analysis_progress = AnalysisProgress(
+        KeptResults(Path(config.temp_dir) / "analysis_steps", ttl_seconds=365 * 24 * 3600, max_files=200, in_memory=50),
+    )
     analysis_gate.start_watchdog()
 
     # Initialize services with dependency injection
@@ -269,6 +281,8 @@ async def root() -> Dict[str, Any]:
 # restarts the process if one hangs (see shared/analysis_gate.py).
 analysis_gate = AnalysisGate(config.max_concurrent_analyses, config.queue_wait_seconds, config.analysis_hard_limit_seconds)
 analysis_slot = analysis_gate.slot
+# The same slot for a handler that takes it part way through, not for its whole request.
+holding_analysis_slot = contextmanager(analysis_gate.slot)
 MAX_ASSEMBLY_FILES = 500
 
 
@@ -704,11 +718,16 @@ def analyze_geometry_advanced(
     user_processes: str = Form(""),
     family_hint: str = Form(""),
     pull_direction: str = Form(""),
+    run_id: str = Form(""),
     _auth: None = Security(require_api_key),
-    _slot: None = Depends(analysis_slot),
-) -> Dict[str, Any]:
+) -> JSONResponse:
     """
     Advanced geometry analysis with DFM insights and memory optimization.
+
+    The same model asked the same way (family_hint, pull_direction, strategy, user_processes) by the same engine code is analysed once: the
+    answer is kept and given again (shared/kept_results.py). `force_reanalysis` works it again and keeps the new answer.
+
+    With a `run_id` (letters, digits and dashes, the caller's own) the analysis can be followed while it runs: GET /analyze/progress/{run_id}.
 
     Accepts optional `user_processes` as a JSON string — array of process objects
     from the calling application's process database. When provided, the AI DFM
@@ -748,59 +767,101 @@ def analyze_geometry_advanced(
 
     step_path = None
     file_ext, content = read_checked_upload(file, file_validator)
+    file_hash = hashlib.sha256(content).hexdigest()
 
-    try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
-            step_path = temp_step.name
-            file_hash = hashlib.sha256(content).hexdigest()
-            temp_step.write(content)
-            temp_step.flush()
+    results: KeptResults = request.app.state.analysis_results
+    result_key = analysis_key(
+        file_hash, filename=file.filename, family_hint=family_hint, pull_direction=pull_axis_vector, strategy=strategy,
+        user_processes=parsed_processes, face_graph_max_faces=config.face_graph_max_faces,
+    )
+    if not force_reanalysis:
+        kept = results.get(result_key)
+        if kept is not None:
+            logger.info(f"Analysis of {file.filename} answered from the kept result {result_key[:12]}")
+            return JSONResponse(content=kept)
+
+    # Only an analysis holds a slot (analysis_gate): the kept answer above is a read, and never waits behind another part's analysis.
+    with holding_analysis_slot():
+        progress: AnalysisProgress = request.app.state.analysis_progress
+        followed = run_id if _RUN_ID.fullmatch(run_id) else ""
+        following = progress.begin(followed, family_hint or "auto", "Reading the model") if followed else None
+        completed = False
 
         try:
-            validated_ext, file_size = file_validator.validate_file(step_path, file.filename)
-            logger.info(f"File validated for analysis: {file.filename} ({file_size} bytes)")
-        except FileValidationError as e:
-            cleanup_files(step_path)
-            raise HTTPException(status_code=400, detail=str(e))
+            with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
+                step_path = temp_step.name
+                temp_step.write(content)
+                temp_step.flush()
 
-        # SolidWorks files need FreeCAD conversion to STEP before OpenCascade can read them
-        converted_path = None
-        if file_ext == '.sldprt':
             try:
-                converted_path = sldprt_converter.convert(step_path, config.temp_dir)
+                validated_ext, file_size = file_validator.validate_file(step_path, file.filename)
+                logger.info(f"File validated for analysis: {file.filename} ({file_size} bytes)")
+            except FileValidationError as e:
                 cleanup_files(step_path)
-                step_path = converted_path
-                converted_path = None  # ownership transferred to step_path
-            except RuntimeError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+
+            # SolidWorks files need FreeCAD conversion to STEP before OpenCascade can read them
+            converted_path = None
+            if file_ext == '.sldprt':
+                try:
+                    converted_path = sldprt_converter.convert(step_path, config.temp_dir)
+                    cleanup_files(step_path)
+                    step_path = converted_path
+                    converted_path = None  # ownership transferred to step_path
+                except RuntimeError as e:
+                    cleanup_files(step_path)
+                    raise HTTPException(status_code=422, detail=str(e))
+
+            try:
+                step_reader = StepReader()
+                with telemetry.stage("step_load", expected=(StepReadError,)):
+                    shape = step_reader.read(step_path)
+                logger.info("STEP file successfully read for analysis")
+            except Exception as e:
                 cleanup_files(step_path)
-                raise HTTPException(status_code=422, detail=str(e))
+                raise _internal_error("Reading the STEP file", status_code=422)
 
-        try:
-            step_reader = StepReader()
-            with telemetry.stage("step_load", expected=(StepReadError,)):
-                shape = step_reader.read(step_path)
-            logger.info("STEP file successfully read for analysis")
-        except Exception as e:
+            try:
+                response = analyze_part(
+                    pull_direction=pull_axis_vector,
+                    shape=shape, step_path=step_path, filename=file.filename, file_hash=file_hash,
+                    memory_optimizer=memory_optimizer, component_cache=request.app.state.component_cache,
+                    face_graph_max_faces=config.face_graph_max_faces, strategy=strategy,
+                    # Worked afresh, always: the kept result above is the one answer that is reused, and its key names the engine's code. The
+                    # caches further in are keyed by hand-kept versions and must not answer for code that has changed since they were written.
+                    force_reanalysis=True, user_processes=parsed_processes, family_hint=family_hint,
+                )
+                logger.info(f"Advanced analysis completed for {file.filename}")
+                # Encoded once: what is kept is exactly what is sent, now and every time it is asked for again.
+                answer = jsonable_encoder(response)
+                results.put(result_key, answer)
+                completed = True
+                return JSONResponse(content=answer)
+
+            except Exception:
+                cleanup_files(step_path)
+                raise _internal_error("Analysis")
+
+        finally:
+            if following is not None:
+                progress.end(followed, following, completed)
             cleanup_files(step_path)
-            raise _internal_error("Reading the STEP file", status_code=422)
 
-        try:
-            response = analyze_part(
-                pull_direction=pull_axis_vector,
-                shape=shape, step_path=step_path, filename=file.filename, file_hash=file_hash,
-                memory_optimizer=memory_optimizer, component_cache=request.app.state.component_cache,
-                face_graph_max_faces=config.face_graph_max_faces, strategy=strategy,
-                force_reanalysis=force_reanalysis, user_processes=parsed_processes, family_hint=family_hint,
-            )
-            logger.info(f"Advanced analysis completed for {file.filename}")
-            return response
 
-        except Exception:
-            cleanup_files(step_path)
-            raise _internal_error("Analysis")
+@app.get("/analyze/progress/{run_id}")
+def read_analysis_progress(run_id: str, request: Request, _auth: None = Security(require_api_key)) -> Dict[str, Any]:
+    """
+    Where the analysis started with this run_id is: its step, the seconds it has taken, and, once an analysis of its kind has been timed
+    before, the percent done and the seconds left (both null until then). 404 when no analysis is running under the id: it has not started,
+    it is over, or it was answered from a kept result.
+    """
+    state = request.app.state.analysis_progress.read(run_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="No analysis is running under this id")
+    return state
 
-    finally:
-        cleanup_files(step_path)
+
+_RUN_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 
 def _pull_axis_vector(axis: str) -> Optional[Tuple[float, float, float]]:
