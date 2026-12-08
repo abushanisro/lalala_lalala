@@ -229,7 +229,7 @@ export const PLASTIC_FORMULAS: readonly FormulaEntry[] = [
     outputUnit: 'USD per mold',
     inputs: [
       { name: 'components, assembly times, design hours, machining rates and setups', unit: 'USD, h', source: `${MEM}/lookup: cmStandardToolingComponents, cmToolAssemblyTimes, cmMoldBaseDesignHours, cmToolMachiningRates, cmToolMachiningSetups` },
-      { name: 'toolroom rates', unit: 'USD/h', source: `${MEM}/process/digital_factory_settings_usa.csv (USA only)` },
+      { name: 'toolroom rates', unit: 'USD/h', source: `${MEM}/process/digital_factory_settings_usa.csv; a location with a tool room of its own staged (India: digital_factory_settings_india, migration 1227) is priced at it, any other location is not priced` },
       { name: 'mold window area', unit: 'mm2', source: 'projected area x cavities, no margin' },
     ],
     dependsOn: ['F-10'], referenceSource: `${MEM}/lookup (cm* tables)`,

@@ -148,6 +148,8 @@ export interface ForgingRouteInput {
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
   /** The tool shop's machining rate (USD/hr), which the finishing die's cavity is machined at; null when not on file (dies not costed). */
   toolShopMachiningUsdPerHr: number | null;
+  /** Whose tool shop that rate is: the costing location's own where one is staged, else the reference's (USA). Absent: the reference's. */
+  toolShopLocation?: string;
   scenario: ForgingScenario;
   costContext: CostContext;
 }
@@ -445,7 +447,7 @@ export function buildForgingRoutes(input: ForgingRouteInput): { routes: ForgingR
           forged_volume_mm3: withSeedRef({ value: args.dies.forgedVolumeMm3, source: 'forged volume: the cavity of the finishing die (Forged volume)' }, runRef(FORGED_VOLUME, args.mult.metalRun)),
           // The Digital Factory tool shop's machining rate (digital_factory_settings_usa, staged with the injection molding reference).
           tool_shop_machining_usd_per_hr: {
-            value: input.toolShopMachiningUsdPerHr, source: 'tool shop machining rate (digital factory settings, USA)',
+            value: input.toolShopMachiningUsdPerHr, source: `tool shop machining rate (digital factory settings, ${input.toolShopLocation ?? 'USA'})`,
             ref: { kind: 'lookup', domain: TOOL_SHOP_DOMAIN, table: 'digital_factory_settings_usa', column: 'machiningRateUsdPerHr', row: { name: TOOL_SHOP_NAME } },
           },
         }, 'Cost per Part');

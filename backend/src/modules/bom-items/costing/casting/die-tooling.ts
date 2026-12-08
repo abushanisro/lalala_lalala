@@ -136,13 +136,16 @@ export interface DieToolingReference {
   /** componentStandardCosts guidePinAssy, the smallest catalogued size. */
   guidePin: { model: string; sizeMm: number; costUsd: number };
   /** Default tool shop, USD. */
-  toolShop: { designUsdPerHr: number; machiningUsdPerHr: number; assemblyUsdPerHr: number; h13UsdPerKg: number };
+  /** `location`: whose tool shop the rates are (the costing location's own where one is staged, else the reference's, USA). */
+  toolShop: { designUsdPerHr: number; machiningUsdPerHr: number; assemblyUsdPerHr: number; h13UsdPerKg: number; location: string };
 }
 
 export interface DieToolingRows {
   variables: ReadonlyArray<{ key: string; value: string | number | null }>;
   lookups: Readonly<Record<string, ReadonlyArray<Record<string, unknown>> | undefined>>;
   toolShop: Readonly<Record<string, ReadonlyArray<Record<string, unknown>> | undefined>>;
+  /** Whose tool shop `toolShop` is (toolShopRowsFor); absent: the reference's (USA). */
+  toolShopLocation?: string;
 }
 
 const num = (v: unknown): number | null => {
@@ -215,6 +218,7 @@ export function resolveDieToolingReference(rows: DieToolingRows): { reference: D
     machiningUsdPerHr: shopNum(settings, 'machiningRateUsdPerHr', `tool shop ${TOOL_SHOP_NAME}`),
     assemblyUsdPerHr: shopNum(settings, 'assemblyRateUsdPerHr', `tool shop ${TOOL_SHOP_NAME}`),
     h13UsdPerKg: shopNum(steel, 'materialCostUsdPerKg', DIE_STEEL),
+    location: rows.toolShopLocation ?? 'USA',
   };
 
   const reference: DieToolingReference = {
@@ -492,9 +496,14 @@ export function computeDieTooling(input: DieToolingInput): DieToolingResult {
   };
   trace.push({ label: 'Die build', value: `design ${r2(o['Design Hours']!)} h, machining ${r2(o['Machining Hours']!)} h, assembly ${r2(o['Assembly Hours']!)} h, components $${r2(o['Component Cost']!)} (Die Build calculator)` });
   warnings.push('Die tooling excludes cooling baffles, hoses, manifolds and fittings (die-casting memory gives their piece cost and assembly time but no count).');
-  if (input.location !== 'USA') {
-    warnings.push(`Die tooling: ${r2(o['Design Hours']! + o['Machining Hours']! + o['Assembly Hours']!)} toolmaker hours are not priced: the tool shop rates in memory are USA only, none for ${input.location}.`);
+  // Priced at the costing location's own tool shop, or at the reference's for a part made there. A location with no tool shop of its
+  // own is not priced at another's rates.
+  if (input.location !== ref.toolShop.location) {
+    warnings.push(`Die tooling: ${r2(o['Design Hours']! + o['Machining Hours']! + o['Assembly Hours']!)} toolmaker hours are not priced: the tool shop rates on file are ${ref.toolShop.location}'s, none for ${input.location}.`);
     return result;
+  }
+  if (ref.toolShop.location !== 'USA') {
+    trace.push({ label: 'Tool shop', value: `${ref.toolShop.location}'s tool room: its researched rates and tool steel prices; a figure it has none for is the reference tool shop's (USA)` });
   }
 
   // ── Die Cost ────────────────────────────────────────────────────────────

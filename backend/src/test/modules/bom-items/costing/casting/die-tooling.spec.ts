@@ -10,6 +10,7 @@ import {
   type DieToolingInput,
   type DieToolingRows,
 } from '../../../../../modules/bom-items/costing/casting/die-tooling';
+import { toolShopRowsFor } from '../../../../../modules/bom-items/costing/casting/tool-shop';
 import { castingTableQuery, castingVariablesAsTable } from '../../../../../modules/bom-items/costing/casting/casting-lookup-tables';
 import { engineRunsOf, inputsOfRun } from '../../../../../modules/bom-items/costing/shared/calculators/calculator-inputs';
 import { dieCastingSpecAsCalculators } from '../../../../../modules/bom-items/costing/casting/calculators/die-casting-calculator-spec';
@@ -160,12 +161,44 @@ describe('die tooling cost (HPDC die)', () => {
     expect(four.diesRequired!).toBeLessThanOrEqual(one.diesRequired!);
   });
 
-  it('outside USA the toolmaker hours are reported, not priced', () => {
+  it('a location with no tool shop of its own: the toolmaker hours are reported, not priced at another\'s rates', () => {
     const r = computeDieTooling({ ...input, location: 'India' });
     expect(r.ok).toBe(true);
     expect(r.labourUsd).toBeNull();
     expect(r.dieCostUsd).toBeNull();
-    expect(r.warnings.join(' ')).toMatch(/USA only/);
+    expect(r.warnings.join(' ')).toMatch(/the tool shop rates on file are USA's, none for India/);
+  });
+
+  it('a location with a tool shop of its own is priced at it', () => {
+    // India's tool room as migration 1227 stages it: the reference's rows with the researched figures in their place.
+    const indiaSettings = rows.toolShop['digital_factory_settings_usa']!.map((r) => (r['name'] === 'Default'
+      ? { ...r, designRateUsdPerHr: 6.4733, machiningRateUsdPerHr: 8.0916, assemblyRateUsdPerHr: 3.7761 } : r));
+    const indiaSteel = rows.toolShop['digital_factory_tool_materials_usa']!.map((r) => (r['name'] === 'AISI H13' ? { ...r, materialCostUsdPerKg: 2.4275 } : r));
+    const staged = [
+      { key: 'digital_factory_settings_usa', raw: { rows: rows.toolShop['digital_factory_settings_usa'] } },
+      { key: 'digital_factory_tool_materials_usa', raw: { rows: rows.toolShop['digital_factory_tool_materials_usa'] } },
+      { key: 'digital_factory_settings_india', raw: { rows: indiaSettings } },
+      { key: 'digital_factory_tool_materials_india', raw: { rows: indiaSteel } },
+    ];
+    const own = toolShopRowsFor(staged, 'India');
+    const { reference: india } = resolveDieToolingReference({ ...rows, toolShop: own.rows, toolShopLocation: own.location });
+    expect(india!.toolShop).toMatchObject({ location: 'India', designUsdPerHr: 6.4733, machiningUsdPerHr: 8.0916, assemblyUsdPerHr: 3.7761, h13UsdPerKg: 2.4275 });
+
+    const usa = computeDieTooling(input);
+    const made = computeDieTooling({ ...input, reference: india!, location: 'India' });
+    expect(made.ok).toBe(true);
+    // The same die, the same hours: only the rates and the steel price differ.
+    expect([made.designHr, made.machiningHr, made.assemblyHr, made.steelKg]).toEqual([usa.designHr, usa.machiningHr, usa.assemblyHr, usa.steelKg]);
+    expect(made.labourUsd).toBeCloseTo(made.designHr! * 6.4733 + made.machiningHr! * 8.0916 + made.assemblyHr! * 3.7761, 1);
+    expect(made.labourUsd!).toBeLessThan(usa.labourUsd! * 0.12);
+    expect(made.dieCostUsd!).toBeGreaterThan(0);
+    expect(made.dieCostUsd!).toBeLessThan(usa.dieCostUsd!);
+    expect(made.warnings.join(' ')).not.toMatch(/not priced/);
+    expect(made.trace.find((t) => t.label === 'Tool shop')?.value).toMatch(/India's tool room/);
+    expect(usa.trace.some((t) => t.label === 'Tool shop')).toBe(false);
+    // A part made in the USA is not priced at India's tool room, nor one made elsewhere.
+    expect(computeDieTooling({ ...input, reference: india!, location: 'USA' }).dieCostUsd).toBeNull();
+    expect(computeDieTooling({ ...input, reference: india!, location: 'China' }).warnings.join(' ')).toMatch(/on file are India's, none for China/);
   });
 
   it('a press beyond the border tables is a named gap', () => {
