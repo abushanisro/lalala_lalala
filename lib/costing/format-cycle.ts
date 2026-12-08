@@ -33,3 +33,17 @@ export function formatStoredCycleSec(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0 sec';
   return `${storableCycleSec(sec).toLocaleString('en-US', { maximumFractionDigits: 4, useGrouping: false })} sec`;
 }
+
+/**
+ * A time as the chat and the New page say it (user rule 2026-12-08): seconds under a minute ("45 s", "8.4 s"), minutes from a minute
+ * to under an hour ("12.5 min"), hours from an hour up ("2.89 h"). The unit is chosen on the value as it is shown, so 59.97 s reads
+ * "1 min", never "60 s". The same rule is given to the AI (TIME_UNITS_RULE in the backend).
+ */
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return '—';
+  const shown = (value: number, digits: number) => value.toLocaleString('en-US', { maximumFractionDigits: digits });
+  if (Math.round(seconds * 10) / 10 < 60) return `${shown(seconds, 1)} s`;
+  const min = seconds / 60;
+  if (Math.round(min * 10) / 10 < 60) return `${shown(min, 1)} min`;
+  return `${shown(seconds / 3600, 2)} h`;
+}

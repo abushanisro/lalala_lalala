@@ -40,8 +40,8 @@ describe("the views a conversation holds", () => {
 });
 
 describe("a view in words", () => {
-  it("writes a cycle in seconds below two minutes, else in minutes", () => {
-    expect([0.64, 1.99, 2, 12.3456, null].map(minutes)).toEqual(["38.4 s", "119.4 s", "2 min", "12.3 min", "—"]);
+  it("writes a cycle in seconds under a minute, minutes under an hour, else hours", () => {
+    expect([0.64, 1.99, 2, 12.3456, 90, 173.4, null].map(minutes)).toEqual(["38.4 s", "2 min", "2 min", "12.3 min", "1.5 h", "2.89 h", "—"]);
   });
 
   it("says what a view holds for its card in the chat", () => {

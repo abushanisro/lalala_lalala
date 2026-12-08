@@ -72,14 +72,14 @@ describe('what a chat reads of a part beside its cost', () => {
   it('says how the blank compares in words, so a blank that costs more is never read as a saving', () => {
     const read = blankComparisonForModel(COMPARISON, VIEW, value => value);
     expect(read).toMatchObject({ hasBlank: true, costedFromTheBlank: true, currency: 'INR', fromBlank: { material: 4.8, machiningAndWhatFollows: 12.5, costPerPart: 17.3 }, fromStock: { costPerPart: 30.25 } });
-    expect(read).toHaveProperty('theBlankAgainstStock', { costPerPart: '12.95 less from the blank', material: '5.4 less from the blank', machiningAndWhatFollows: '7.55 less from the blank', minutesOnTheMachines: '13.5 min less from the blank', machinedOffKg: '2.7 kg less from the blank' });
+    expect(read).toHaveProperty('theBlankAgainstStock', { costPerPart: '12.95 less from the blank', material: '5.4 less from the blank', machiningAndWhatFollows: '7.55 less from the blank', timeOnTheMachines: '13.5 min less from the blank', machinedOffKg: '2.7 kg less from the blank' });
     // The kinds the part has no face of are left out; a mean the comparison does not give is not made up.
     expect(read).toMatchObject({ blank: { faces: [{ id: 'b1', faces: 1 }, { id: 'b2', faces: 3 }, { id: 'b4', faces: 2 }], blankVolumeCm3: 305, machinedOffCm3: 76 } });
     expect(read).toHaveProperty('blank.stockOnTheMachinedFacesMm', { least: 1.5, greatest: 3 });
 
     // A forging dearer in material than the bar it replaces, with no weight on file for what is removed.
     const dearer = blankComparisonForModel({ ...COMPARISON, saving: { totalCost: -1.25, materialCost: -4, processCost: 2.75, cycleTimeMin: 0, removedKg: null } }, VIEW, value => `Rs ${value.toFixed(2)}`);
-    expect(dearer).toHaveProperty('theBlankAgainstStock', { costPerPart: 'Rs 1.25 more from the blank', material: 'Rs 4.00 more from the blank', machiningAndWhatFollows: 'Rs 2.75 less from the blank', minutesOnTheMachines: 'the same' });
+    expect(dearer).toHaveProperty('theBlankAgainstStock', { costPerPart: 'Rs 1.25 more from the blank', material: 'Rs 4.00 more from the blank', machiningAndWhatFollows: 'Rs 2.75 less from the blank', timeOnTheMachines: 'the same' });
   });
 
   it('gives the cost from stock and the reason when the part has no blank or its blank could not be used', () => {

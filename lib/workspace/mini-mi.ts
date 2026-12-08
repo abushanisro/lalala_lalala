@@ -6,6 +6,7 @@
 // the full page uses). Money is written in that currency, the way the chat's own tools write it, so the panel and the chat agree.
 import type { CostDisplay, CostRow, CostTable } from "@/lib/costing/cost-table";
 import { QUOTE_BASE_LABELS, formatPct } from "@/lib/costing/ex-works-quote";
+import { formatDuration } from "@/lib/costing/format-cycle";
 
 type Value = number | string | null | undefined;
 const num = (value: Value): number | null => {
@@ -187,8 +188,7 @@ export function currencyNote(display: CostDisplay): string | null {
   return display.note ? `Shown in ${display.currency}. ${display.note}.` : `Shown in ${display.currency}.`;
 }
 
-/** A cycle time in words: seconds below two minutes, else minutes. */
+/** A cycle time in words: seconds under a minute, minutes under an hour, else hours (formatDuration). */
 export function cycle(seconds: number | null): string {
-  if (seconds === null) return "—";
-  return seconds < 120 ? `${seconds.toLocaleString("en-US", { maximumFractionDigits: 1 })} s` : `${(seconds / 60).toLocaleString("en-US", { maximumFractionDigits: 1 })} min`;
+  return seconds === null ? "—" : formatDuration(seconds);
 }
