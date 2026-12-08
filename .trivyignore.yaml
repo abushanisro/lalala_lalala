@@ -36,6 +36,24 @@ vulnerabilities:
       stages; both runtime images (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship. Temporary: re-check when
       node:24-alpine ships an npm with tar >= 8.0.0 (Dependabot will propose the digest), and remove this entry with that bump.
     expired_at: 2026-12-22
+  - id: CVE-2026-140118
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: >-
+      tar 7.5.22 bundled inside npm in node:24-alpine (the pinned digest sha256:da569d43... is still the latest tag on 2026-12-08). The
+      fix is tar 8.0.0, and no npm release bundles it yet (the same reason as CVE-2026-140231 above). npm is only used in the build
+      stages; both runtime images (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship. Temporary: re-check when
+      node:24-alpine ships an npm with tar >= 8.0.0 (Dependabot will propose the digest), and remove this entry with that bump.
+    expired_at: 2026-12-22
+  - id: CVE-2026-140119
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: >-
+      tar 7.5.22 bundled inside npm in node:24-alpine (the pinned digest sha256:da569d43... is still the latest tag on 2026-12-08). The
+      fix is tar 8.0.0, and no npm release bundles it yet (the same reason as CVE-2026-140231 above). npm is only used in the build
+      stages; both runtime images (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship. Temporary: re-check when
+      node:24-alpine ships an npm with tar >= 8.0.0 (Dependabot will propose the digest), and remove this entry with that bump.
+    expired_at: 2026-12-22
   - id: CVE-2026-102276
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/brace-expansion/package.json"
