@@ -1,7 +1,8 @@
 import { COPILOT_SYSTEM_PROMPT } from '../../../modules/copilot/copilot.prompt';
-import { COPILOT_TOOLS, CopilotToolRunner, ResultCache, copilotTools, type ToolContext } from '../../../modules/copilot/copilot.tools';
-import { blankComparisonForModel, blankFaceGroups, inspectionGroups, inspectionPlanForModel, measuredTimesForModel, setupsOf } from '../../../modules/copilot/part-reads';
+import { COPILOT_TOOLS, CopilotToolRunner, ResultCache, copilotTools, fitToBudget, type ToolContext } from '../../../modules/copilot/copilot.tools';
+import { blankComparisonForModel, blankFaceGroups, camTimesForModel, inspectionGroups, inspectionPlanForModel, measuredTimesForModel, setupsOf } from '../../../modules/copilot/part-reads';
 
+import type { StoredNcProgram } from '../../../modules/bom-items/costing/cam/cam-time';
 import type { BlankCostComparison } from '../../../modules/bom-items/costing/near-net/near-net-blank';
 import type { BlankModelView } from '../../../modules/bom-items/services/blank-model.service';
 import type { ItemTimeActuals, TimeAccuracyReport } from '../../../modules/bom-items/services/time-actuals.service';
@@ -35,6 +36,11 @@ const TIMES = {
   measurements: [measured, { ...measured, id: 'n' }], accuracy: ACCURACY,
 } as unknown as ItemTimeActuals;
 const NO_TIMES = { lines: [{ operation: 'Rough Milling', machineClass: '3_axis_mill', machineName: 'Mill A', estimatedSec: 120, measured: null, deviationPct: null, measurements: 0 }], measurements: [], accuracy: null } as unknown as ItemTimeActuals;
+/** Two setups planned from a part's 2D drawing, timed on a 3 axis mill. */
+const CAM: StoredNcProgram[] = [
+  { file_name: 'drawing-setup-2.nc', kind: 'mill', machine: { name: '3 Axis Mill' }, result: { total_s: 750, complete: true, operations: [{ label: 'DRILL D10', total_s: 90, holes: 4 }] } },
+  { file_name: 'drawing-setup-1.nc', kind: 'mill', machine: { name: '3 Axis Mill' }, result: { total_s: 10404, complete: true, operations: [{ label: 'ROUGH POCKET', total_s: 10000 }], generated: { unreachedPct: 2.5 } } },
+];
 const STUDY = { parts: 4, overall: ACCURACY, byMachineClass: [{ key: '3_axis_mill', ...ACCURACY }], byOperation: [{ key: 'Rough Milling', ...ACCURACY }] } as TimeAccuracyReport;
 const NO_STUDY = { parts: 0, overall: null, byMachineClass: [], byOperation: [] } as TimeAccuracyReport;
 
@@ -149,7 +155,7 @@ describe("the copilot of the part's page reads them with the inputs being viewed
     };
     const reads = {
       blankModels: { get: jest.fn(() => Promise.resolve(VIEW)) },
-      timeActuals: { forItem: jest.fn(() => Promise.resolve(TIMES)), study: jest.fn(() => Promise.resolve(STUDY)) },
+      timeActuals: { forItem: jest.fn(() => Promise.resolve(TIMES)), study: jest.fn(() => Promise.resolve(STUDY)), camPrograms: jest.fn(() => Promise.resolve(CAM)) },
       inspection: { plan: jest.fn(() => Promise.resolve(PLAN)) },
     };
     const run = new CopilotToolRunner(ctx, costing as never, {} as never, {} as never, new ResultCache(), {} as never, reads as never);
@@ -174,8 +180,12 @@ describe("the copilot of the part's page reads them with the inputs being viewed
 
   it('reads the measured times and the inspection plan as the user, and still gives the part\'s times when the study cannot be read', async () => {
     const { read, reads } = runner();
-    expect(await read('get_measured_times')).toMatchObject({ thisPart: { measurements: 2 }, everyMeasuredPartOfTheOrganization: { parts: 4 } });
+    expect(await read('get_measured_times')).toMatchObject({ thisPart: { measurements: 2 }, everyMeasuredPartOfTheOrganization: { parts: 4 }, camTimes: { programs: [{ program: 'drawing-setup-1.nc' }, { program: 'drawing-setup-2.nc' }] } });
     expect(reads.timeActuals.forItem).toHaveBeenCalledWith('I1', 't');
+    expect(reads.timeActuals.camPrograms).toHaveBeenCalledWith('I1', 't');
+    // Programs that cannot be read leave the measured times standing: the part is told as one with no program.
+    reads.timeActuals.camPrograms.mockRejectedValueOnce(new Error('down'));
+    expect(await read('get_measured_times')).toMatchObject({ thisPart: { measurements: 2 }, camTimes: expect.stringContaining('no NC program') });
     reads.timeActuals.study.mockRejectedValue(new Error('down'));
     expect(await read('get_measured_times')).toMatchObject({ thisPart: { measurements: 2 }, everyMeasuredPartOfTheOrganization: null });
     expect(await read('get_inspection_plan')).toMatchObject({ checks: [{ id: 'i1', instrument: 'Air gauge' }, { id: 'i2', instrument: 'Coordinate measuring machine' }, { id: 'i3', instrument: null }] });
@@ -207,5 +217,21 @@ describe("the copilot of the part's page reads them with the inputs being viewed
     expect(COPILOT_SYSTEM_PROMPT).toMatch(/never state a saving, a stock or an allowance no tool returned/);
     expect(COPILOT_SYSTEM_PROMPT).toMatch(/never state an accuracy or a percentage of your own, whatever figure the user quotes/);
     expect(COPILOT_SYSTEM_PROMPT).toMatch(/Never name an instrument, an accuracy or a rule no tool returned\./);
+  });
+
+  it('gives the CAM times: each program with where it came from and its simulated time, written as the chat writes a time', () => {
+    const cam = fitToBudget({ camTimes: camTimesForModel(CAM) });
+    expect(JSON.parse(cam)).toEqual({
+      camTimes: {
+        programs: [
+          { program: 'drawing-setup-1.nc', kind: 'mill', from: expect.stringContaining("planned from the part's 2D drawing"), timedOn: '3 Axis Mill', time: '2.89 h', materialNotReachedPct: 2.5 },
+          { program: 'drawing-setup-2.nc', kind: 'mill', from: expect.stringContaining("planned from the part's 2D drawing"), timedOn: '3 Axis Mill', time: '12.5 min' },
+        ],
+        setsTheMachiningCost: expect.stringMatching(/^Yes: the mill programs drawing-setup-1\.nc, drawing-setup-2\.nc time/),
+      },
+    });
+    expect(camTimesForModel([])).toBeNull();
+    const uploaded = camTimesForModel([{ file_name: 'OP10.nc', kind: 'mill', result: { total_s: 45, complete: false } }]);
+    expect(uploaded).toMatchObject({ programs: [{ program: 'OP10.nc', from: "the shop's own program, uploaded", seconds: 45, complete: false }], setsTheMachiningCost: expect.stringMatching(/^No:/) });
   });
 });

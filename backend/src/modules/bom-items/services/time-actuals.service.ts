@@ -7,6 +7,7 @@ import {
   type AppliedLine, type TimeAccuracy, type TimeAccuracyStudy, type TimeMeasurement, type TimeSource,
 } from '../costing/shared/actuals/time-accuracy';
 
+import type { StoredNcProgram } from '../costing/cam/cam-time';
 import type { RecordTimeActualDto } from '../dto/time-actuals.dto';
 
 /** One measured cycle time as it is shown: the measurement, the estimate it was compared with when recorded, and how far apart they are. */
@@ -87,6 +88,17 @@ const asMeasurement = (m: MeasuredTime): TimeMeasurement => ({ operation: m.oper
 @Injectable()
 export class TimeActualsService {
   constructor(private readonly database: DatabaseService) {}
+
+  /**
+   * The part's NC programs as kept (the shop's own, generated from its 3D model, or planned from its 2D drawing), each with the time the
+   * CAD engine's motion model gave it: what a chat answers "the CAM times" from. Read as the person; none is an empty list.
+   */
+  async camPrograms(id: string, accessToken: string): Promise<StoredNcProgram[]> {
+    const { data, error } = await this.database.getUserClient(accessToken).from('bom_item_nc_programs')
+      .select('file_name, kind, result, machine, created_at').eq('bom_item_id', id);
+    if (error) throw new InternalServerErrorException(`The part's NC programs could not be read: ${error.message}`);
+    return (data as StoredNcProgram[] | null) ?? [];
+  }
 
   /** The part's applied lines with their latest measurement, every measurement of the part, and the accuracy over them. */
   async forItem(id: string, accessToken: string): Promise<ItemTimeActuals> {

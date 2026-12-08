@@ -48,10 +48,18 @@ export const MAX_CHANGES_PER_TURN = 2;
 export const MAX_MESSAGES = 12;
 export const MAX_MESSAGE_CHARS = 4000;
 
-const TIMES: Record<string, number> = { k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, million: 1e6, mn: 1e6, crore: 1e7, crores: 1e7 };
+const TIMES: Record<string, number> = {
+  k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, million: 1e6, mn: 1e6, crore: 1e7, crores: 1e7,
+  min: 60, mins: 60, minute: 60, minutes: 60, h: 3600, hr: 3600, hrs: 3600, hour: 3600, hours: 3600,
+};
 
 /** The words that scale a number, in the order they are tried ("lakhs" before "lakh", as a greedy `s?` would). */
 const SCALES = ['k', 'thousand', 'lakhs', 'lakh', 'lacs', 'lac', 'million', 'mn', 'crores', 'crore'];
+/**
+ * With `seconds`, a time in minutes or hours is also the same time in seconds, the unit a cycle time is set in: the chat writes times by
+ * the rule (common/ai/time-units), so "34.3 min" read from a tool, or said by the person, gives 2058 seconds as well.
+ */
+const TIME_SCALES = ['minutes', 'minute', 'mins', 'min', 'hours', 'hour', 'hrs', 'hr', 'h'];
 /** The units of length written against a number without a space ("0.01mm", "10um"): the number is whole, and its unit is not part of a name. */
 const LENGTH_UNITS = ['mm', 'um', 'microns', 'micron'];
 const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
@@ -72,7 +80,7 @@ const isSpace = (c: string | undefined): boolean => c !== undefined && (ASCII_SP
  * last comma, and is none when it has neither ("12.5x" is 12, "50,000x" is 50, "50x" is nothing). A unit of length is no such letter:
  * "0.01mm" is 0.01, as a tolerance is written.
  */
-export function numbersIn(text: string): number[] {
+export function numbersIn(text: string, options: { seconds?: boolean } = {}): number[] {
   // The text comes from a request body and a tool's answer: only a string's length is what it says, so anything else holds no number.
   if (typeof text !== 'string') return [];
   const found: number[] = [];
@@ -85,8 +93,8 @@ export function numbersIn(text: string): number[] {
   };
   const scaleAt = (at: number): string | null => {
     const first = text[at]?.toLowerCase();
-    if (first !== 'k' && first !== 't' && first !== 'l' && first !== 'm' && first !== 'c') return null;
-    return SCALES.find(w => text.slice(at, at + w.length).toLowerCase() === w && !isWordChar(text[at + w.length])) ?? null;
+    if (first !== 'k' && first !== 't' && first !== 'l' && first !== 'm' && first !== 'c' && first !== 'h') return null;
+    return (options.seconds ? [...SCALES, ...TIME_SCALES] : SCALES).find(w => text.slice(at, at + w.length).toLowerCase() === w && !isWordChar(text[at + w.length])) ?? null;
   };
 
   const unitAt = (at: number): boolean => LENGTH_UNITS.some(unit => text.slice(at, at + unit.length).toLowerCase() === unit && !isWordChar(text[at + unit.length]));

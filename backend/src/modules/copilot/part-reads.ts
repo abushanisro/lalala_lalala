@@ -9,6 +9,8 @@
  * Pure: no service, no database.
  */
 import { timeInWords } from '../../common/ai/time-units';
+
+import { camTimeOf, DRAWING_PREFIX, isGeneratedProgram, type StoredNcProgram } from '../bom-items/costing/cam/cam-time';
 import type { BlankCostComparison, StartingPieceQuote } from '../bom-items/costing/near-net/near-net-blank';
 import type { TimeAccuracy, TimeAccuracyGroup } from '../bom-items/costing/shared/actuals/time-accuracy';
 import type { GaugeVerdict } from '../bom-items/costing/shared/inspection/gauge-selection';
@@ -30,7 +32,7 @@ export const PART_READ_DESCRIPTIONS = {
   [GET_BLANK_COMPARISON]:
     "The part machined from its near-net blank (a forging or a casting whose own CAD model is attached to the part) against the same part machined from stock, both priced by the cost engines now: the piece each starts from, the metal bought and machined off in kg, the material cost, the cost of the machining and what follows it, the minutes on the machines, the setups and the cost per part, and how the blank compares on each. `blank` says what the blank leaves on the part: how many of its faces are as the blank made them (not machined), carry stock to machine off, or bound a cut the blank does not have, each kind with an id (b1, b2, b3), the least, mean and greatest stock in mm, and how the blank's material is priced. When the part has no blank attached, or its blank could not be compared, it says so and gives the cost from stock. Call it when asked about a forging, a casting, a near-net blank, machining stock or allowance, how much metal is removed, or what machining from the forging saves.",
   [GET_MEASURED_TIMES]:
-    "The measured cycle times of the part's operations against their estimates: each applied operation with its estimate in seconds, its latest measurement (the seconds, where it came from: a time study, the machine's log, an operator's report or a CAM simulation, the date and the shop machine) and how far the estimate is from it in percent (above zero: the estimate is longer than the part took); how close the estimates of this part were over all its measurements; and the same over every measured part of the organization, by machine class and by operation. Call it when asked about estimated against actual times, how accurate the cycle times are, or what was measured on the shop floor. An accuracy is only what measurements show: where none is recorded it says so, and no accuracy figure may then be stated.",
+    "The measured cycle times of the part's operations against their estimates: each applied operation with its estimate, its latest measurement (the time, where it came from: a time study, the machine's log, an operator's report or a CAM simulation, the date and the shop machine) and how far the estimate is from it in percent (above zero: the estimate is longer than the part took); how close the estimates of this part were over all its measurements; and the same over every measured part of the organization, by machine class and by operation; and the part's CAM times (camTimes): each NC program, the shop's own, generated from the 3D model or planned from the 2D drawing, with the time the CAM simulation gave it and whether those programs set the machining cost. Every time is written in its unit already. Call it when asked about estimated against actual times, how accurate the cycle times are, what was measured on the shop floor, or the CAM or simulated times. An accuracy is only what measurements show: where none is recorded it says so, and no accuracy figure may then be stated.",
   [GET_INSPECTION_PLAN]:
     "The part's inspection plan: for every tolerance its features carry (entered by a person, set by the tolerance policy, or read from the model or the drawing), the measuring instrument that checks it, chosen from the instrument catalogue by the gauge rule (an instrument ten times finer than the tolerance; four times finer with a gauge study). The checks are grouped, each group with an id (i1, i2, ...): the features, what is required of them, the instrument, its accuracy in micrometres at the feature's size, the ratio of the tolerance to that accuracy, the verdict (recommended; review: to be proven by a gauge study; none: no instrument on file is fine enough; not_covered: no instrument measures this kind) and the reason; then the instruments the plan needs and the rule with its source. Call it when asked about gauges, inspection, measuring instruments, a CMM, or how a tolerance is checked. It chooses and explains an instrument; it prices nothing.",
 } as const;
@@ -73,7 +75,7 @@ const cm3 = (mm3: number): number => round(mm3 / 1000, 2);
 function pieceForModel(piece: StartingPieceQuote, money: WriteMoney): Row {
   return {
     startsFrom: piece.startsFrom, boughtKg: piece.boughtKg, machinedOffKg: piece.removedKg, material: money(piece.materialCost),
-    machiningAndWhatFollows: money(piece.processCost), minutesOnTheMachines: piece.cycleTimeMin, ...(piece.setups !== null ? { setups: piece.setups } : {}), costPerPart: money(piece.totalCost),
+    machiningAndWhatFollows: money(piece.processCost), timeOnTheMachines: timeInWords(piece.cycleTimeMin * 60), ...(piece.setups !== null ? { setups: piece.setups } : {}), costPerPart: money(piece.totalCost),
   };
 }
 
@@ -140,12 +142,37 @@ const MAX_ACCURACY_GROUPS = 12;
 
 const WHERE_A_TIME_IS_RECORDED = "A measured time is recorded on the part's own page (Manufacturing Intelligence, the section \"Measured Times\"), against the operation it was measured on.";
 
+const programFrom = (fileName: string): string => (fileName.startsWith(DRAWING_PREFIX)
+  ? "planned from the part's 2D drawing (the part has no 3D model: an estimate from the drawing's sizes)"
+  : isGeneratedProgram(fileName) ? "generated from the part's 3D model" : "the shop's own program, uploaded");
+
+/**
+ * The part's CAM times as a chat reads them: each NC program with where it came from and the time the CAD engine's motion model gave it
+ * on its machine, and whether the machining cost is set by them. A CAM time is a simulation of the program, not a time measured on the
+ * shop floor. Null when the part has no program.
+ */
+export function camTimesForModel(rows: readonly StoredNcProgram[]): Row | null {
+  if (rows.length === 0) return null;
+  const costedBy = camTimeOf(rows);
+  return {
+    programs: [...rows].sort((a, b) => a.file_name.localeCompare(b.file_name)).map(row => ({
+      program: row.file_name, kind: row.kind, from: programFrom(row.file_name), ...(row.machine?.name ? { timedOn: row.machine.name } : {}),
+      ...(typeof row.result?.total_s === 'number' && row.result.total_s > 0 ? { seconds: round(row.result.total_s, 1) } : { time: 'not timed' }),
+      ...(row.result?.complete === false ? { complete: false } : {}),
+      ...(typeof row.result?.generated?.unreachedPct === 'number' && row.result.generated.unreachedPct > 0 ? { materialNotReachedPct: round(row.result.generated.unreachedPct, 1) } : {}),
+    })),
+    setsTheMachiningCost: costedBy
+      ? `Yes: the mill programs ${costedBy.programs.join(', ')} time the part's milling, drilling and tapping lines once its cost is applied (Apply on the part's page) after they were made.`
+      : 'No: no complete, timed mill program, so the calculators time the machining.',
+  };
+}
+
 /** The part's measured times as a chat reads them, with the study over every measured part of the organization (null when it was not read). */
-export function measuredTimesForModel(part: ItemTimeActuals, study: TimeAccuracyReport | null): Row {
+export function measuredTimesForModel(part: ItemTimeActuals, study: TimeAccuracyReport | null, camPrograms: readonly StoredNcProgram[] = []): Row {
   const measuredHere = part.measurements.length;
   const measuredAnywhere = study?.overall?.measurements ?? 0;
   return {
-    unit: 'seconds are for one part; deviationPct is (estimate - measured) / measured x 100: above zero the estimate is longer than the part took',
+    unit: 'times are for one part; deviationPct is (estimate - measured) / measured x 100: above zero the estimate is longer than the part took',
     operations: part.lines.map(line => ({
       operation: line.operation, ...(line.machineName ? { machine: line.machineName } : {}), estimatedSeconds: round(line.estimatedSec, 1),
       measured: line.measured
@@ -158,6 +185,7 @@ export function measuredTimesForModel(part: ItemTimeActuals, study: TimeAccuracy
       ...(line.deviationPct !== null ? { deviationPct: line.deviationPct } : {}), measurements: line.measurements,
     })),
     thisPart: part.accuracy ? accuracyForModel(part.accuracy) : null,
+    camTimes: camTimesForModel(camPrograms) ?? "The part has no NC program: none uploaded, and none generated in its CAM tab (from the 3D model, or from the 2D drawing when there is no model). Opening the part's CAM tab generates them.",
     everyMeasuredPartOfTheOrganization: study?.overall
       ? {
         parts: study.parts, ...accuracyForModel(study.overall),
