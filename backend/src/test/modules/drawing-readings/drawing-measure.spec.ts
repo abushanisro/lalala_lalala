@@ -52,7 +52,7 @@ describe('measureDrawing', () => {
 
   it('takes a pocket out of a block: its volume, and its four walls added to the area (its floor replaces what it opens)', () => {
     const m = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ count: 2 })])!;
-    expect(m.extractionVersion).toBe('dm_v2');
+    expect(m.extractionVersion).toBe('dm_v3');
     expect(m.volumeMm3).toBeCloseTo(100 * 80 * 30 - 2 * 40 * 30 * 10, 1);
     expect(m.surfaceAreaMm2).toBeCloseTo(2 * (8000 + 3000 + 2400) + 2 * 140 * 10, 1);
     expect(m.features).toEqual([feature({ count: 2 })]);
@@ -86,6 +86,34 @@ describe('measureDrawing', () => {
     expect(m.volumeMm3).toBeCloseTo(240000, 1);
     expect(m.features).toEqual([]);
     expect(m.assumptions.at(-1)).toMatch(/would take out nearly all of the part: they overlap or are misread/);
+  });
+
+  // A hollow block as a housing's drawing gives it: a Ø80 bore 40 deep from the top of a 100 x 100 x 60 block, a window "through" its
+  // front wall into the bore and an opening "through" the floor under it.
+  const HOLLOW = { kind: 'block' as const, lengthMm: 100, widthMm: 100, heightMm: 60 };
+  const bore = feature({ kind: 'bore', lengthMm: 80, widthMm: 80, depthMm: 40, stated: 'main bore' });
+
+  it('cuts a through feature that breaks into the cavity through the wall to it, not a second time through the cavity, and says so', () => {
+    const window = feature({ face: 'front', lengthMm: 40, widthMm: 20, depthMm: null, through: true, stated: 'window' });
+    const floor = feature({ kind: 'bore', face: 'bottom', lengthMm: 30, widthMm: 30, depthMm: null, through: true, stated: 'opening' });
+    const m = measureDrawing(HOLLOW, [], [bore, window, floor]);
+    if (!m) throw new Error('not measured');
+    // the bore, the window through the 10 mm wall ((100 - 80) / 2), the opening through the 20 mm floor (60 - 40)
+    expect(m.volumeMm3).toBeCloseTo(600000 - QUARTER_PI * 6400 * 40 - 800 * 10 - QUARTER_PI * 900 * 20, 1);
+    expect(m.features.map(f => f.depthMm)).toEqual([40, 10, 20]);
+    expect(m.assumptions).toEqual([
+      'A pocket (window) is cut through the 10 mm wall to the Ø80 bore 40 deep from the top, not through the whole 100 mm block: a through cut on a hollow part breaks into its cavity (the cavity and the feature taken centred on their faces).',
+      'A bore (opening) is cut through the 20 mm floor under the Ø80 bore 40 deep from the top, not through the whole 60 mm block: a through cut on a hollow part breaks into its cavity (the cavity and the feature taken centred on their faces).',
+    ]);
+  });
+
+  it('cuts a through feature through the whole block when it does not fit within the cavity, whichever way it is turned', () => {
+    // Seen from the front the bore is 80 wide and 40 deep: 90 is wider, and 50 x 42 fits neither way.
+    const wide = feature({ face: 'front', lengthMm: 90, widthMm: 5, depthMm: null, through: true });
+    const tall = feature({ face: 'front', lengthMm: 50, widthMm: 42, depthMm: null, through: true });
+    const m = measureDrawing(HOLLOW, [], [bore, wide, tall]);
+    if (!m) throw new Error('not measured');
+    expect(m.features.map(f => f.depthMm)).toEqual([40, 100, 100]);
   });
 
   it('takes a bore round, its diameter both ways', () => {

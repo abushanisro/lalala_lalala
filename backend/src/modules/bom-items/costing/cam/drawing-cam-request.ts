@@ -6,11 +6,14 @@
  *
  * What the engine cannot take is left out and said, never guessed into a size: a feature with no size, a groove or a flat (a turned
  * part's), anything "other". Where the drawing does not show the face a hole or a feature is machined from, the top is taken and said.
+ * A through feature that breaks into the part's cavity is cut through the wall to it, as the measurement takes it (drawing-cavities.ts).
  * The reader's open questions are not answered here: the estimate is made from what the drawing states, and each open question is said.
  */
-import type { DrawingFeature, DrawingHole, DrawingQuestion, DrawingShape } from '../../../drawing-readings/drawing-reading';
+import { throughWalls } from '../../../drawing-readings/drawing-cavities';
 import { nominalThreadDiameterMm, unifiedThreadSize } from '../machining/thread-size';
 import { isoCoarsePitchMm } from '../shared/core/default-rates.constants';
+
+import type { DrawingFeature, DrawingHole, DrawingQuestion, DrawingShape } from '../../../drawing-readings/drawing-reading';
 
 /** The faces the engine plans (cam/drawing_cam.py FACES). */
 const ENGINE_FACES = ['top', 'bottom', 'front', 'back', 'left', 'right'] as const;
@@ -99,21 +102,27 @@ export function drawingCamRequest(reading: { shape: DrawingShape | null; holes: 
 
   // Machined features: a pocket, a step and a slot as they are; a keyway as a slot; a bore as a round pocket.
   const leftOut: string[] = [];
-  for (const f of reading.features) {
+  const walls = throughWalls(shape, reading.features);
+  const intoCavity: string[] = [];
+  for (const [index, f] of reading.features.entries()) {
     const size = (v: number | null): v is number => inRange(v, SIZE_MM.min, SIZE_MM.max);
-    const depth = f.through ? undefined : inRange(f.depthMm, 0.05, SIZE_MM.max) ? f.depthMm : undefined;
+    const wall = f.through ? walls.get(index) : undefined;
+    if (wall && !(wall.depthMm > 0)) { intoCavity.push(`${f.stated || f.kind} ${wall.reason}`); continue; }
+    if (wall) intoCavity.push(`${f.stated || f.kind} ${wall.reason}`);
+    // Cut through the wall to the cavity: as deep as the wall, and no further.
+    const depth = wall ? wall.depthMm : f.through ? undefined : inRange(f.depthMm, 0.05, SIZE_MM.max) ? f.depthMm : undefined;
     const count = Math.max(1, Math.round(f.count));
     if (f.kind === 'bore') {
       // A round recess: milled as a round pocket (its corner radius half its diameter), whatever its size: a main bore can be wider than
       // any hole the engine drills.
       const d = f.lengthMm ?? f.widthMm;
-      if (!size(d) || (!f.through && depth === undefined)) { leftOut.push(f.stated || 'a bore without its diameter or depth'); continue; }
+      if (!size(d) || ((!f.through || wall) && depth === undefined)) { leftOut.push(f.stated || 'a bore without its diameter or depth'); continue; }
       features.push({ kind: 'pocket', face: faceOf(f.face), count, length_mm: d, width_mm: d, corner_radius_mm: d / 2, ...(depth !== undefined ? { depth_mm: depth } : {}) });
       continue;
     }
     const kind = f.kind === 'keyway' ? 'slot' : f.kind;
     if (kind !== 'pocket' && kind !== 'slot' && kind !== 'step') { leftOut.push(f.stated || f.kind); continue; }
-    if (!size(f.lengthMm) || !size(f.widthMm) || (kind === 'step' && depth === undefined) || (!f.through && depth === undefined)) {
+    if (!size(f.lengthMm) || !size(f.widthMm) || (kind === 'step' && depth === undefined) || ((!f.through || wall) && depth === undefined)) {
       leftOut.push(f.stated || `a ${f.kind} without its sizes`);
       continue;
     }
@@ -132,6 +141,7 @@ export function drawingCamRequest(reading: { shape: DrawingShape | null; holes: 
   if (holesOut > 0) assumptions.push(`${plural(holesOut, 'hole')} with a diameter outside ${HOLE_DIAMETER_MM.min.toString()}-${HOLE_DIAMETER_MM.max.toString()} mm not drilled`);
   if (unreadThreads.length > 0) assumptions.push(`threads whose size could not be read, drilled and not tapped: ${unreadThreads.join(', ')}`);
   if (leftOut.length > 0) assumptions.push(`machined features the estimate cannot plan (no size, or a groove, flat or other): ${leftOut.join('; ')}`);
+  for (const said of intoCavity) assumptions.push(said);
   if (features.length > MAX_FEATURES) assumptions.push(`only the first ${MAX_FEATURES.toString()} of ${features.length.toString()} hole and feature specifications are planned`);
   const open = reading.questions ?? [];
   if (open.length > 0) {

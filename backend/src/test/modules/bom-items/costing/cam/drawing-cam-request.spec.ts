@@ -43,6 +43,26 @@ describe('the drawing CAM request from a kept drawing reading', () => {
     ]);
   });
 
+  it('cuts a through feature that breaks into the cavity through the wall to it, and says so', () => {
+    const request = drawingCamRequest({
+      shape: { kind: 'block', lengthMm: 100, widthMm: 100, heightMm: 60 }, holes: [],
+      features: [
+        feature({ kind: 'bore', lengthMm: 80, widthMm: 80, depthMm: 40, stated: 'main bore' }),
+        feature({ face: 'front', lengthMm: 40, widthMm: 20, depthMm: null, through: true, stated: 'window' }),
+        feature({ kind: 'slot', face: 'back', lengthMm: 90, widthMm: 10, depthMm: null, through: true, stated: 'long slot' }),
+      ],
+    });
+    if (!request.ok) throw new Error(request.why);
+    expect(request.features).toEqual([
+      { kind: 'pocket', face: 'top', count: 1, length_mm: 80, width_mm: 80, corner_radius_mm: 40, depth_mm: 40 },
+      { kind: 'pocket', face: 'front', count: 1, length_mm: 40, width_mm: 20, depth_mm: 10 },
+      { kind: 'slot', face: 'back', count: 1, length_mm: 90, width_mm: 10 },
+    ]);
+    expect(request.assumptions).toEqual([
+      'window is cut through the 10 mm wall to the Ø80 bore 40 deep from the top, not through the whole 100 mm block: a through cut on a hollow part breaks into its cavity (the cavity and the feature taken centred on their faces).',
+    ]);
+  });
+
   it('plans nothing without an overall form or for a sheet part, and says why', () => {
     expect(drawingCamRequest({ shape: null, holes: [], features: [] })).toEqual({ ok: false, why: expect.stringContaining('does not give its overall size') as string });
     expect(drawingCamRequest({ shape: { kind: 'sheet', lengthMm: 100, widthMm: 80, thicknessMm: 2 }, holes: [], features: [] })).toEqual({ ok: false, why: expect.stringContaining('sheet part') as string });
