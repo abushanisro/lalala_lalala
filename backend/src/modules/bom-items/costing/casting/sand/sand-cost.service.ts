@@ -9,7 +9,7 @@ import { loadSandCastingCalculatorSpec } from './calculators/sand-casting-calcul
 import { measurementsFromCastingResult } from '../../../../sand-casting/casting-measurements';
 import { evaluateSandDfm, type DfmResult } from '../../../../sand-casting/sand-dfm';
 import { SandCastingService } from '../../../../sand-casting/sand-casting.service';
-import { SAND_MATERIAL_COLUMNS, sandMaterialFromRow, sandPart, sandRouteToLocal, sandScenario, type LocationElectricity, type SandMeasurements } from './sand-cost';
+import { SAND_MATERIAL_COLUMNS, sandLocationPriceColumn, sandMaterialFromRow, sandPart, sandRouteToLocal, sandScenario, type LocationElectricity, type SandMeasurements } from './sand-cost';
 import { SandMachineService } from './sand-machine.service';
 import { SandReferenceService } from './sand-reference.service';
 import { SAND_CASTING_SOURCE_VERSION } from './sand-reference';
@@ -89,18 +89,22 @@ export class SandCostService {
     return loadLocationElectricity(client, location);
   }
 
-  /** The sand material whose name or grade equals the BOM item's material grade, case-insensitively; null when the grade is not a sand material. */
-  async getMaterial(client: DbClient, grade: string | null): Promise<SandMaterial | null> {
+  /**
+   * The sand material whose name or grade equals the BOM item's material grade, case-insensitively; null when the grade is not a sand
+   * material. With a costing location, the material's price there is read too (cost_india for India) and is what the metal is priced at.
+   */
+  async getMaterial(client: DbClient, grade: string | null, location?: string | null): Promise<SandMaterial | null> {
     const g = (grade ?? '').trim();
     if (!g) return null;
+    const localPrice = sandLocationPriceColumn(location);
     const { data, error } = await client
       .from('raw_materials')
-      .select(['id', 'name', 'grade', 'material_type', ...SAND_MATERIAL_COLUMNS].join(', '))
+      .select(['id', 'name', 'grade', 'material_type', ...SAND_MATERIAL_COLUMNS, ...(localPrice ? [localPrice] : [])].join(', '))
       .eq('material_group', SAND_MATERIAL_GROUP)
       .or(`name.ilike.${quoteFilterValue(escapeLikePattern(g))},grade.ilike.${quoteFilterValue(escapeLikePattern(g))}`)
       .limit(2);
     if (error || !data || data.length !== 1) return null;
-    return sandMaterialFromRow(data[0] as Record<string, any>);
+    return sandMaterialFromRow(data[0] as Record<string, any>, localPrice);
   }
 
   /**
@@ -154,7 +158,7 @@ export class SandCostService {
       this.reference.get(),
       this.catalog.loadSandCastingCalculators(req.accessToken),
       this.machines.getMachinesByClass(req.client, ROUTE_CLASSES, req.location),
-      this.getMaterial(req.client, req.grade),
+      this.getMaterial(req.client, req.grade, req.location),
     ]);
     if (!reference) return none(...refMissing);
     // The part's own values for plant variables, laid over the shared reference for this one calculation.
@@ -164,6 +168,9 @@ export class SandCostService {
       warnings.push(`Calculated with ${partOverrides.size} plant variable${partOverrides.size === 1 ? '' : 's'} set for this part: ${[...partOverrides.keys()].join(', ')}.`);
     }
     if (!material) return none(`"${req.grade ?? '(no material)'}" is not a sand-casting material in Raw Materials (material group ${SAND_MATERIAL_GROUP})`);
+    if (sandLocationPriceColumn(req.location) && !material.priceColumn) {
+      warnings.push(`${material.name} has no ${req.location} price in Raw Materials: the metal is priced at its USA price.`);
+    }
     const spec = loadSandCastingCalculatorSpec();
     const absent = spec.calculators.filter((c) => !calculators[c.name]).map((c) => c.name);
     if (absent.length) return none(`the sand calculators are not in the database (run migration 956): ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? ', ...' : ''}`);

@@ -1,5 +1,5 @@
 import { loadSandCastingCalculatorSpec, sandCastingCalculatorsByName } from '../../../../../modules/bom-items/costing/casting/sand/calculators/sand-casting-calculator-spec';
-import { sandMaterialFromRow, sandPart, sandRouteToLocal, sandScenario } from '../../../../../modules/bom-items/costing/casting/sand/sand-cost';
+import { sandLocationPriceColumn, sandMaterialFromRow, sandPart, sandRouteToLocal, sandScenario } from '../../../../../modules/bom-items/costing/casting/sand/sand-cost';
 import { SandCostService, type SandCostRequest } from '../../../../../modules/bom-items/costing/casting/sand/sand-cost.service';
 import { SandMachineService } from '../../../../../modules/bom-items/costing/casting/sand/sand-machine.service';
 import { buildSandRoute } from '../../../../../modules/bom-items/costing/casting/sand/sand-route';
@@ -218,6 +218,40 @@ describe('SandCostService.dfm: the design-for-casting checks of the item\'s anal
     expect(v.reasons[0]).toMatch(/"Mystery" is not a sand-casting material/);
     expect(v.result!.materialType).toBeNull();
     expect(v.result!.notEvaluated).toContainEqual({ rule: 'ThinSection', reason: 'the rule has no row for a part with no material type' });
+  });
+});
+
+describe('the metal of a sand casting is priced where it is made', () => {
+  const part = { volumeMm3: volume, surfaceAreaMm2: 250000, dimsMm: [300, 200, 100] as [number, number, number], wallNominalMm: 12, partingLineMm: 900, abovePartingMm: null, cores: [] };
+  const scenario = { batchSize: 250, cavities: null, mouldingClass: 'sand_casting_manual_std_moldmaking', chosenCoreProcess: null, energyPricePerKwh: 0.1, hotBox: HOT_BOX, lifetimeVolume: 1e4 };
+  const routeOf = (material: typeof iron) => buildSandRoute({ ref: realSandReference(), spec: loadSandCastingCalculatorSpec(), calculators, material, part, machinesByClass: machines, scenario, costContext }).route!;
+
+  it('names the price column of a location other than the USA', () => {
+    expect(sandLocationPriceColumn('India')).toBe('cost_india');
+    expect([sandLocationPriceColumn('USA'), sandLocationPriceColumn('Atlantis'), sandLocationPriceColumn(null), sandLocationPriceColumn(undefined)]).toEqual([null, null, null, null]);
+  });
+
+  it('reads the location\'s price with the row, and keeps the USA price where the location has none', () => {
+    const row = { name: 'Iron', material_type: 'Gray Iron', density_kg_m3: 7100, cost_usa: 0.6, cost_india: '0.45' };
+    expect(sandMaterialFromRow(row, 'cost_india')).toMatchObject({ priceColumn: 'cost_india', columns: { cost_usa: 0.6, cost_india: 0.45 } });
+    for (const blank of [null, 0, '', undefined]) {
+      const m = sandMaterialFromRow({ ...row, cost_india: blank }, 'cost_india');
+      expect(m.priceColumn).toBeUndefined();
+      expect(m.columns['cost_india']).toBeUndefined();
+    }
+    expect(sandMaterialFromRow(row).priceColumn).toBeUndefined();
+    expect(sandMaterialFromRow(row, null).priceColumn).toBeUndefined();
+  });
+
+  it('costs the metal at the location\'s price, and says which column it read', () => {
+    const usa = routeOf(iron);
+    const half = iron.columns['cost_usa']! / 2;
+    const india = routeOf({ ...iron, columns: { ...iron.columns, cost_india: half }, priceColumn: 'cost_india' });
+    expect(usa.material.costUsd).toBeGreaterThan(0);
+    expect(india.material.costUsd).toBeCloseTo(usa.material.costUsd! / 2, 1);
+    const priceOf = (route: typeof usa) => JSON.stringify(route).match(/"column":"cost_[a-z_]+"/g) ?? [];
+    expect(new Set(priceOf(usa))).toEqual(new Set(['"column":"cost_usa"']));
+    expect(new Set(priceOf(india))).toEqual(new Set(['"column":"cost_india"']));
   });
 });
 
