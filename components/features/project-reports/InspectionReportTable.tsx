@@ -68,16 +68,21 @@ function BalloonDrawingSection({ report }: { report: InspectionReport }) {
         
         <div className="space-y-3">
           <h4 className="font-medium text-foreground">General Notes:</h4>
-          <ul className="space-y-1 text-sm">
-            {report.general_notes.map((note, index) => (
-              <li key={index} className="flex items-start">
-                <span className="w-2 h-2 bg-primary rounded-full mt-2 mr-2 shrink-0"></span>
-                {note}
-              </li>
-            ))}
-          </ul>
+          {report.general_notes.length > 0 ? (
+            <ul className="space-y-1 text-sm">
+              {report.general_notes.map((note, index) => (
+                <li key={index} className="flex items-start">
+                  <span className="w-2 h-2 bg-primary rounded-full mt-2 mr-2 shrink-0"></span>
+                  {note}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">No general notes recorded.</p>
+          )}
+          {/* No section view is recorded for a report: "A–A" used to be printed on every one. */}
           <div className="mt-4 p-3 bg-muted rounded">
-            <strong>Section:</strong> A–A
+            <strong>Section:</strong> —
           </div>
         </div>
       </div>

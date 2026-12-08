@@ -54,4 +54,16 @@ describe('InspectionReportTable', () => {
     expect(html).toContain('Approved<');
     expect(html).not.toContain('No inspection measurements yet');
   });
+
+  it('says no general notes are recorded instead of printing sample ones, and shows no made-up section', () => {
+    const html = render({ ...emptyReport, general_notes: [] });
+    expect(html).toContain('No general notes recorded.');
+    expect(html).not.toContain('A–A');
+  });
+
+  it('lists the notes a report does have', () => {
+    const html = render(emptyReport);
+    expect(html).toContain('Do not scale the drawing.');
+    expect(html).not.toContain('No general notes recorded.');
+  });
 });
