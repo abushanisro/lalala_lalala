@@ -277,7 +277,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       if (typeof response === 'object' && response !== null && 'message' in response) {
         const message = (response as any).message;
         if (Array.isArray(message)) {
-          // Class-validator errors - join them into a readable format
+          // Class-validator errors - join them into a readable format. CustomValidationPipe's messages (it sends fieldErrors) are
+          // already whole sentences that name their field, so they are not reworded.
+          if (this.pipeFieldErrors(response)) return message.length === 1 ? String(message[0]) : `Please check the following: ${message.join('; ')}`;
           return this.formatValidationMessages(message);
         }
         return typeof message === 'string' ? message : 'An error occurred';
@@ -416,9 +418,19 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     return statusCodeMap[status] || 'UNKNOWN_ERROR';
   }
 
+  /** CustomValidationPipe's messages keyed by the field's own path, if this response came from it. */
+  private pipeFieldErrors(response: unknown): Record<string, string[]> | null {
+    if (typeof response !== 'object' || response === null || !('fieldErrors' in response)) return null;
+    const fieldErrors = (response as { fieldErrors: unknown }).fieldErrors;
+    return typeof fieldErrors === 'object' && fieldErrors !== null && !Array.isArray(fieldErrors) ? (fieldErrors as Record<string, string[]>) : null;
+  }
+
   private extractValidationErrors(exception: unknown): Record<string, string[]> | null {
     if (exception instanceof HttpException) {
       const response = exception.getResponse();
+      // Keyed by the real field ("name"), not by a message's first word ("Project" from "Project name must be ..."): QA BUG-07.
+      const fromPipe = this.pipeFieldErrors(response);
+      if (fromPipe) return fromPipe;
       if (typeof response === 'object' && response !== null && 'message' in response) {
         const message = (response as any).message;
         if (Array.isArray(message)) {

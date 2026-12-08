@@ -37,6 +37,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { serverFieldError } from '@/lib/api/field-errors';
 import { useProfile } from '@/lib/api/hooks/useProfile';
 import { useProjects, useCreateProject, useUpdateProject, useDeleteProject } from '@/lib/api/hooks/useProjects';
 import { formatProjectMoney, projectCostCurrency, projectSavings } from '@/lib/costing/project-costs';
@@ -219,6 +220,10 @@ export default function Projects() {
       </div>
     </div>
   );
+
+  // The server's rule for the name, if it refused the last save (QA BUG-07). Typing a new name clears it.
+  const createNameError = serverFieldError(createMutation.error, 'name');
+  const editNameError = serverFieldError(updateMutation.error, 'name');
 
   const handleCreate = () => {
     createMutation.mutate(
@@ -749,10 +754,22 @@ export default function Projects() {
                     <Input
                       id="name"
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        if (createNameError) {
+                          createMutation.reset();
+                        }
+                      }}
                       placeholder="e.g., Engine Block Manufacturing"
-                      className="mt-2 h-11"
+                      className={cn('mt-2 h-11', createNameError && 'border-destructive focus-visible:ring-destructive')}
+                      aria-invalid={createNameError ? true : undefined}
+                      aria-describedby={createNameError ? 'name-error' : undefined}
                     />
+                    {createNameError && (
+                      <p id="name-error" className="mt-1.5 text-xs text-destructive">
+                        {createNameError}
+                      </p>
+                    )}
                   </div>
                   
                   <div className="md:col-span-2">
@@ -930,10 +947,22 @@ export default function Projects() {
                     <Input
                       id="edit-name"
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        if (editNameError) {
+                          updateMutation.reset();
+                        }
+                      }}
                       placeholder="e.g., Engine Block Manufacturing"
-                      className="mt-2 h-11"
+                      className={cn('mt-2 h-11', editNameError && 'border-destructive focus-visible:ring-destructive')}
+                      aria-invalid={editNameError ? true : undefined}
+                      aria-describedby={editNameError ? 'edit-name-error' : undefined}
                     />
+                    {editNameError && (
+                      <p id="edit-name-error" className="mt-1.5 text-xs text-destructive">
+                        {editNameError}
+                      </p>
+                    )}
                   </div>
                   
                   <div className="md:col-span-2">
