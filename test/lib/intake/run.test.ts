@@ -109,9 +109,26 @@ describe("runIntake", () => {
       "upload I1 a.png",
       "group I1 Machining", "analyse I1", "apply I1 India auto Aluminum, ANSI 6061 vol 5000 batch -",
     ]);
-    const detail = "Costed from a.png: its volume and surface area are worked out from the sizes it states, holes taken out, and no 3D model is made. A pocket, slot, fillet or chamfer that is not part of the overall form is not in them: add the part's STEP file for a firmer cost.";
+    const detail = "Costed from a.png: its volume and surface area are worked out from the sizes it states, holes taken out, and no 3D model is made. Fillets, chamfers and any feature the drawing does not size are not in them: add the part's STEP file for a firmer cost.";
     expect(result.parts).toEqual([{ file: "a.png", itemId: "I1", costed: true, detail }]);
     expect(events.map(e => e.detail)).toContain("Measuring the part from its drawing's sizes for Machining");
+  });
+
+  it("reads the drawing's machined features for a part measured from it, before it is measured, and says what was taken out and asked", async () => {
+    const s = server();
+    s.api.readMachining = id => { s.calls.push(`machining ${id}`); return Promise.resolve({ features: 3, questions: 2 }); };
+    const { result } = await run(plan({ parts: [drawn("a.png")] }), s, ["a.png"]);
+    expect(s.calls.slice(s.calls.indexOf("group I1 Machining"), s.calls.indexOf("group I1 Machining") + 3)).toEqual(["group I1 Machining", "machining I1", "analyse I1"]);
+    expect(result.parts[0]?.detail).toContain("3 machined features taken out");
+    expect(result.parts[0]?.detail).toContain("2 questions on the drawing are open");
+  });
+
+  it("measures the part from its form and holes when its machined features cannot be read, and says so", async () => {
+    const s = server();
+    s.api.readMachining = () => Promise.reject(new Error("The AI service declined"));
+    const { result, events } = await run(plan({ parts: [drawn("a.png")] }), s, ["a.png"]);
+    expect(result.parts[0]).toMatchObject({ costed: true });
+    expect(events.map(e => e.detail)).toContain("The drawing's pockets, slots and steps could not be read: the part is measured from its form and holes");
   });
 
   it("stops the part uncosted when its drawing's reading cannot be kept: the measurement is made from it", async () => {

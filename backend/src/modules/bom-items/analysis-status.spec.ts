@@ -186,13 +186,13 @@ describe('deriveAnalysisStatus: a part with only its drawing', () => {
 
   it('is analysed once its drawing is measured at the current version; before, it is not, so it is never priced from no size', () => {
     expect(deriveAnalysisStatus({ file2dPath: drawing }, 'none', 4)).toMatchObject({ cad: 'none', ready: false, missing: ['cad_features'] });
-    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v1') }, 'none', 4)).toMatchObject({ cad: 'ready', ready: true });
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v2') }, 'none', 4)).toMatchObject({ cad: 'ready', ready: true });
     expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v0') }, 'none', 4).cad).toBe('stale');
   });
 
   it('is measured again when the chosen process is costed as another family', () => {
-    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v1'), chosenFamilyHint: 'machined' }, 'none', 4).cad).toBe('ready');
-    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v1'), chosenFamilyHint: 'forged' }, 'none', 4).cad).toBe('stale');
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v2'), chosenFamilyHint: 'machined' }, 'none', 4).cad).toBe('ready');
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v2'), chosenFamilyHint: 'forged' }, 'none', 4).cad).toBe('stale');
   });
 
   it('is costed from a volume entered by hand when its drawing was never measured', () => {

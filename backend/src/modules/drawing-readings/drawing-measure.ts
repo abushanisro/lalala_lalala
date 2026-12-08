@@ -2,12 +2,13 @@
 // overall form and the holes its reading gives), the way a cost engineer measures a drawing. No 3D model is made: the figures are
 // formulas on the drawing's own numbers, and each is kept with its working so the person can check it. Pure: no I/O.
 //
-// What the reading does not give is not in the figures: a pocket, slot, notch, fillet or chamfer that is not part of the overall form
-// is left out, and the reading names it in its `unsure` list. Where a hole sits does not change its volume, so it is not needed.
-import type { DrawingHole, DrawingShape } from './drawing-reading';
+// The machined features the reading gives (pockets, slots, steps, keyways, flats, grooves) are taken out of the form; one the drawing
+// does not fully size is left out and said. Fillets and chamfers are not in the figures. Where a hole or feature sits does not change
+// its volume, so it is not needed.
+import type { DrawingFeature, DrawingHole, DrawingShape } from './drawing-reading';
 
-/** The version of this measurement: a part measured by an earlier one is measured again (analysis-status.ts). */
-export const DRAWING_MEASURE_VERSION = 'dm_v1';
+/** The version of this measurement: a part measured by an earlier one is measured again (analysis-status.ts). dm_v2: machined features, a blind bore. */
+export const DRAWING_MEASURE_VERSION = 'dm_v2';
 
 export interface DrawingHoleMeasure {
   diameterMm: number;
@@ -36,6 +37,8 @@ export interface DrawingMeasure {
   /** The overall size: length along the part (a turned part's axis), then the two sides across it, largest first. */
   box: { lengthMm: number; widthMm: number; heightMm: number };
   holes: DrawingHoleMeasure[];
+  /** The machined features taken out of the form, each at the depth it was measured to (a through one: the part's thickness there). */
+  features: DrawingFeature[];
   working: DrawingWorking[];
   /** What was taken where the drawing does not say (a through hole's length). */
   assumptions: string[];
@@ -76,6 +79,8 @@ function formOf(shape: DrawingShape): { volume: number; area: number; edges: num
   const steps = shape.segments;
   const bore = shape.boreDiameterMm ?? 0;
   const length = steps.reduce((sum, s) => sum + s.lengthMm, 0);
+  // A blind bore goes its stated depth from the first step's end; else through.
+  const boreLength = shape.boreDepthMm != null && shape.boreDepthMm < length ? shape.boreDepthMm : length;
   const largest = Math.max(...steps.map(s => s.diameterMm));
   const working: DrawingWorking[] = [];
   let volume = 0;
@@ -86,9 +91,9 @@ function formOf(shape: DrawingShape): { volume: number; area: number; edges: num
     working.push({ label: `Ø${n(s.diameterMm)} step`, formula: `π/4 × ${n(s.diameterMm)}² × ${n(s.lengthMm)}`, value: round(v), unit: 'mm³' });
   }
   if (bore > 0) {
-    const v = disc(bore) * length;
+    const v = disc(bore) * boreLength;
     volume -= v;
-    working.push({ label: `Ø${n(bore)} bore`, formula: `− π/4 × ${n(bore)}² × ${n(length)}`, value: round(-v), unit: 'mm³' });
+    working.push({ label: `Ø${n(bore)} bore${boreLength < length ? `, ${n(boreLength)} deep` : ''}`, formula: `− π/4 × ${n(bore)}² × ${n(boreLength)}`, value: round(-v), unit: 'mm³' });
   }
   // Outside: each step's cylinder; the two end faces (each less the bore); a shoulder where one step meets the next; the bore's wall.
   const sides = steps.reduce((sum, s) => sum + Math.PI * s.diameterMm * s.lengthMm, 0);
@@ -96,9 +101,11 @@ function formOf(shape: DrawingShape): { volume: number; area: number; edges: num
   area += sides;
   const first = steps[0]!.diameterMm;
   const last = steps[steps.length - 1]!.diameterMm;
-  const ends = disc(first) + disc(last) - 2 * disc(bore);
+  // A through bore opens both end faces; a blind one only the first, and has a floor (its disc) instead.
+  const boreDiscs = bore > 0 ? (boreLength < length ? 0 : 2) : 0;
+  const ends = disc(first) + disc(last) - boreDiscs * disc(bore);
   working.push({
-    label: 'End faces', formula: `π/4 × (${n(first)}² + ${n(last)}²${bore > 0 ? ` − 2 × ${n(bore)}²` : ''})`, value: round(ends), unit: 'mm²',
+    label: 'End faces', formula: `π/4 × (${n(first)}² + ${n(last)}²${boreDiscs ? ` − 2 × ${n(bore)}²` : ''})`, value: round(ends), unit: 'mm²',
   });
   area += ends;
   let shoulders = 0;
@@ -114,12 +121,14 @@ function formOf(shape: DrawingShape): { volume: number; area: number; edges: num
     area += shoulders;
   }
   if (bore > 0) {
-    const wall = Math.PI * bore * length;
-    working.push({ label: 'Bore wall', formula: `π × ${n(bore)} × ${n(length)}`, value: round(wall), unit: 'mm²' });
+    const wall = Math.PI * bore * boreLength;
+    working.push({ label: 'Bore wall', formula: `π × ${n(bore)} × ${n(boreLength)}`, value: round(wall), unit: 'mm²' });
     area += wall;
   }
   // Edges: the rim of each end face, both circles of each shoulder, and both ends of the bore.
   const circles = [first, last, ...steps.slice(1).flatMap((s, i) => (s.diameterMm === steps[i]!.diameterMm ? [] : [steps[i]!.diameterMm, s.diameterMm])), ...(bore > 0 ? [bore, bore] : [])];
+  if (bore > 0 && boreLength < length) working.push({ label: 'Bore floor', formula: `π/4 × ${n(bore)}²`, value: round(disc(bore)), unit: 'mm²' });
+  if (bore > 0 && boreLength < length) area += disc(bore);
   const edges = Math.PI * circles.reduce((sum, d) => sum + d, 0);
   return { volume, area, edges, edgeFormula: `π × (${circles.map(n).join(' + ')})`, box: { lengthMm: length, widthMm: largest, heightMm: largest }, working };
 }
@@ -128,7 +137,7 @@ function formOf(shape: DrawingShape): { volume: number; area: number; edges: num
  * The part's volume, surface area and size, worked from the drawing's overall form and holes. Null when the form leaves nothing (a
  * bore as large as the part).
  */
-export function measureDrawing(shape: DrawingShape, holes: readonly DrawingHole[]): DrawingMeasure | null {
+export function measureDrawing(shape: DrawingShape, holes: readonly DrawingHole[], features: readonly DrawingFeature[] = []): DrawingMeasure | null {
   const form = formOf(shape);
   if (!(form.volume > 0)) return null;
   const working = [...form.working];
@@ -159,11 +168,98 @@ export function measureDrawing(shape: DrawingShape, holes: readonly DrawingHole[
     edgeTerms.push(`${hole.count > 1 ? `${hole.count} × ` : ''}2 × π × ${n(hole.diameterMm)}`);
     measured.push({ diameterMm: hole.diameterMm, count: hole.count, depthMm: depth, through: isThrough, thread: hole.thread });
   }
+  const cut: DrawingFeature[] = [];
+  const before = { volume, area, edges, working: working.length, edgeTerms: edgeTerms.length, assumptions: assumptions.length };
+  for (const feature of features) {
+    const taken = featureVolume(feature, shape);
+    if (typeof taken === 'string') {
+      assumptions.push(taken);
+      continue;
+    }
+    const label = `${feature.count > 1 ? `${feature.count} × ` : ''}${feature.kind}${feature.count > 1 ? 's' : ''}${feature.stated ? ` (${feature.stated})` : ''}`;
+    working.push({ label, formula: `− ${feature.count > 1 ? `${feature.count} × ` : ''}${taken.formula}`, value: round(-taken.volume * feature.count), unit: 'mm³' });
+    if (taken.area !== 0) working.push({ label: `${label} walls`, formula: `${feature.count > 1 ? `${feature.count} × ` : ''}${taken.areaFormula}`, value: round(taken.area * feature.count), unit: 'mm²' });
+    volume -= taken.volume * feature.count;
+    area += taken.area * feature.count;
+    edges += taken.edges * feature.count;
+    edgeTerms.push(`${feature.count > 1 ? `${feature.count} × ` : ''}${n(round(taken.edges))}`);
+    if (taken.assumption) assumptions.push(taken.assumption);
+    cut.push({ ...feature, depthMm: taken.depth });
+  }
+  // Features that take out more than a tenth of what the form and holes leave are misread or overlap (a window into a bore counted twice):
+  // the part is measured without them, and that is said, rather than not at all.
+  if (cut.length > 0 && !(volume > 0.1 * before.volume)) {
+    volume = before.volume;
+    area = before.area;
+    edges = before.edges;
+    working.splice(before.working);
+    edgeTerms.splice(before.edgeTerms);
+    assumptions.splice(before.assumptions);
+    assumptions.push(`The ${cut.length} machined features read off the drawing would take out ${before.volume > 0 ? 'nearly all' : 'more than all'} of the part: they overlap or are misread, so the part is measured without them. Check them on the drawing.`);
+    cut.length = 0;
+  }
   if (!(volume > 0)) return null;
   working.push({ label: 'Sharp edges', formula: edgeTerms.join(' + '), value: round(edges), unit: 'mm' });
   return {
     extractionVersion: DRAWING_MEASURE_VERSION, shape, volumeMm3: round(volume, 2), surfaceAreaMm2: round(area, 2), sharpEdgeLengthMm: round(edges, 2), box: form.box, holes: measured,
-    working, assumptions,
+    features: cut, working, assumptions,
+  };
+}
+
+/** How thick a block is across a face: what a through feature on it is cut through. null: the face is not known. */
+function thicknessAcross(shape: DrawingShape, face: DrawingFeature['face']): number | null {
+  if (shape.kind === 'sheet') return shape.thicknessMm;
+  if (shape.kind === 'turned') return null;
+  if (face === 'top' || face === 'bottom') return shape.heightMm;
+  if (face === 'front' || face === 'back') return shape.widthMm;
+  if (face === 'left' || face === 'right') return shape.lengthMm;
+  return null;
+}
+
+/**
+ * The material one feature takes out, its walls' area added to the part (what it opens less what it removes of the faces), and its edges.
+ * A text when it cannot be measured: what the drawing does not size, said.
+ * pocket, keyway: length x width x depth, less what its four inside corners of radius r keep ((4 − π) r² x depth); slot: its ends rounded to
+ * its width; step: open on an edge, so it adds no wall area; flat: length x width x depth; groove: round the largest diameter.
+ */
+function featureVolume(f: DrawingFeature, shape: DrawingShape): { volume: number; formula: string; area: number; areaFormula: string; edges: number; depth: number; assumption: string | null } | string {
+  const what = `${f.count > 1 ? `${f.count} ` : 'A '}${f.kind}${f.count > 1 ? 's' : ''}${f.stated ? ` (${f.stated})` : ''}`;
+  if (f.kind === 'other') return `${what}: not measured, it is not a pocket, bore, slot, step, keyway, flat or groove.`;
+  let depth = f.depthMm;
+  let assumption: string | null = null;
+  if (f.through) {
+    const thick = thicknessAcross(shape, f.face);
+    const thinnest = shape.kind === 'block' ? Math.min(shape.lengthMm, shape.widthMm, shape.heightMm) : null;
+    depth = thick ?? thinnest;
+    if (thick == null && thinnest != null) assumption = `${what} is taken through the block's ${n(thinnest)} mm thickness: the drawing does not show its face.`;
+  }
+  if (f.kind === 'groove') {
+    if (shape.kind !== 'turned' || f.widthMm == null || depth == null) return `${what}: not measured, its width or depth is not dimensioned.`;
+    const d = Math.max(...shape.segments.map(s => s.diameterMm));
+    const volume = Math.PI * (d - depth) * depth * f.widthMm;
+    return {
+      volume, formula: `π × (${n(d)} − ${n(depth)}) × ${n(depth)} × ${n(f.widthMm)}`, area: 2 * Math.PI * (d - depth) * depth,
+      areaFormula: `2 × π × (${n(d)} − ${n(depth)}) × ${n(depth)}`, edges: 2 * Math.PI * d + 2 * Math.PI * (d - 2 * depth), depth,
+      assumption: `${what} is taken round the largest diameter, Ø${n(d)}.`,
+    };
+  }
+  if (f.lengthMm == null || f.widthMm == null || depth == null) return `${what}: not measured, its ${[f.lengthMm == null ? 'length' : '', f.widthMm == null ? 'width' : '', depth == null ? 'depth' : ''].filter(Boolean).join(' and ')} ${depth == null && (f.lengthMm == null || f.widthMm == null) ? 'are' : 'is'} not dimensioned.`;
+  const [a, b] = [Math.max(f.lengthMm, f.widthMm), Math.min(f.lengthMm, f.widthMm)];
+  // A slot's ends are rounded to its width, a bore is round (its diameter both ways).
+  const r = f.kind === 'slot' || f.kind === 'bore' ? b / 2 : Math.min(f.cornerRadiusMm ?? 0, b / 2);
+  const corners = (4 - Math.PI) * r * r;
+  const plan = a * b - corners;
+  const perimeter = 2 * (a + b) - 8 * r + 2 * Math.PI * r;
+  const volume = plan * depth;
+  const formula = r > 0 ? `(${n(a)} × ${n(b)} − (4 − π) × ${n(r)}²) × ${n(depth)}` : `${n(a)} × ${n(b)} × ${n(depth)}`;
+  if (f.kind === 'step' || f.kind === 'flat') {
+    // Open on an edge (a flat: on the round): the floor and the wall it leaves replace the faces it cuts away.
+    return { volume, formula, area: 0, areaFormula: '', edges: 2 * a, depth, assumption };
+  }
+  // A closed recess adds its walls; cut through, it also takes its opening out of both faces.
+  const area = perimeter * depth - (f.through ? 2 * plan : 0);
+  return {
+    volume, formula, area, areaFormula: `${n(round(perimeter, 2))} × ${n(depth)}${f.through ? ` − 2 × ${n(round(plan, 2))}` : ''}`, edges: 2 * perimeter, depth, assumption,
   };
 }
 
@@ -181,7 +277,8 @@ export function drawingAnalysis(m: DrawingMeasure, family: string): { featureGra
   const { shape, box } = m;
   const bore = shape.kind === 'turned' ? shape.boreDiameterMm : null;
   // A turned part's bore is a hole through it, as the CAD analysis counts it: it is bored with the others.
-  const holes = [...m.holes, ...(bore ? [{ diameterMm: bore, count: 1, depthMm: box.lengthMm, through: true, thread: null }] : [])];
+  const boreDepth = shape.kind === 'turned' && shape.boreDepthMm != null && shape.boreDepthMm < box.lengthMm ? shape.boreDepthMm : box.lengthMm;
+  const holes = [...m.holes, ...(bore ? [{ diameterMm: bore, count: 1, depthMm: boreDepth, through: boreDepth >= box.lengthMm, thread: null }] : [])];
   const holeCount = holes.reduce((sum, h) => sum + h.count, 0);
   const holeGroups = holes.map(h => ({ id: `hole_d${h.diameterMm}_c${h.count}`, diameter_mm: h.diameterMm, count: h.count, depth_mm: h.depthMm }));
   // The outline a die closes on, seen along the part's shortest side (a turned part: along its axis).

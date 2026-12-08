@@ -1,7 +1,8 @@
 import { BadGatewayException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 
 import {
-  DRAWING_READER_VERSION, DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, drawingStates, readingFromAi, shapeFrom, tolerancesFrom,
+  DRAWING_MACHINING_SCHEMA, DRAWING_MACHINING_SYSTEM, DRAWING_READER_VERSION, DRAWING_READING_SCHEMA, DRAWING_READING_SYSTEM, DrawingReadingError, drawingFileKind, drawingStates,
+  featuresFrom, machiningFromAi, questionsFrom, readingFromAi, shapeFrom, tolerancesFrom,
 } from '../../../modules/drawing-readings/drawing-reading';
 import { DRAWING_READING_MODEL, DrawingReadingsService } from '../../../modules/drawing-readings/drawing-readings.service';
 
@@ -52,6 +53,13 @@ describe('the schema the model answers in', () => {
     expect(unions).toBe(15);          // 13, and the weight and the finish the drawing states. A tolerance adds none: its "not stated" is 0, "" or "none".
     expect(unions).toBeLessThanOrEqual(16);
   });
+
+  it('holds no machined features or questions: with them the answer form\'s grammar is larger than the model\'s API takes, so they are a reading of their own', () => {
+    expect(DRAWING_READING_SCHEMA.properties).not.toHaveProperty('features');
+    expect(DRAWING_READING_SCHEMA.properties).not.toHaveProperty('questions');
+    expect(Object.keys(DRAWING_MACHINING_SCHEMA.properties)).toEqual(['features', 'questions']);
+    expect(JSON.stringify(DRAWING_MACHINING_SCHEMA)).not.toMatch(/anyOf/);
+  });
 });
 
 describe('drawingFileKind', () => {
@@ -74,7 +82,7 @@ describe('readingFromAi', () => {
       process: { family: 'machining' }, shape: { kind: 'block', lengthMm: 120, widthMm: 60, heightMm: 12 },
       tightestToleranceMm: 0.1, surfaceFinishRaUm: 3.2, weightG: 412, finish: 'Anodise clear, 10 µm', notes: ['ANODISE CLEAR'], unsure: [],
     });
-    expect(reading.holes).toEqual([{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }, { diameterMm: 5, depthMm: 10, count: 2, thread: 'M6x1' }]);
+    expect(reading.holes).toEqual([{ diameterMm: 6.6, depthMm: null, count: 4, thread: null, face: null }, { diameterMm: 5, depthMm: 10, count: 2, thread: 'M6x1', face: null }]);
   });
 
   it('leaves out a size that cannot be a size, and says so, so no number nobody read reaches the part', () => {
@@ -86,13 +94,13 @@ describe('readingFromAi', () => {
   it('leaves out hole callouts that cannot be holes, and counts them', () => {
     const reading = readingFromAi(bracket({ holes: [{ diameterMm: 6, depthMm: null, count: 4, thread: null }, { diameterMm: 0, depthMm: null, count: 1, thread: null },
       { diameterMm: 5, depthMm: null, count: 2.5, thread: null }, 'four holes'] }));
-    expect(reading.holes).toEqual([{ diameterMm: 6, depthMm: null, count: 4, thread: null }]);
+    expect(reading.holes).toEqual([{ diameterMm: 6, depthMm: null, count: 4, thread: null, face: null }]);
     expect(reading.unsure).toEqual(['3 hole callouts were not usable, so they are left out.']);
   });
 
   it('reads a turned part as its diameter steps, and keeps a bore only when it fits inside the smallest of them', () => {
     const turned = (bore: number | null) => readingFromAi(bracket({ shape: { kind: 'turned', segments: [{ diameterMm: 40, lengthMm: 25 }, { diameterMm: 25, lengthMm: 60 }], boreDiameterMm: bore } })).shape;
-    expect(turned(10)).toEqual({ kind: 'turned', segments: [{ diameterMm: 40, lengthMm: 25 }, { diameterMm: 25, lengthMm: 60 }], boreDiameterMm: 10 });
+    expect(turned(10)).toEqual({ kind: 'turned', segments: [{ diameterMm: 40, lengthMm: 25 }, { diameterMm: 25, lengthMm: 60 }], boreDiameterMm: 10, boreDepthMm: null });
     expect(turned(30)).toMatchObject({ boreDiameterMm: null });
     expect(readingFromAi(bracket({ shape: { kind: 'turned', segments: [], boreDiameterMm: null } })).shape).toBeNull();
   });
@@ -106,7 +114,8 @@ describe('readingFromAi', () => {
   it('reads nothing off a file that is not a drawing', () => {
     expect(readingFromAi(bracket({ isDrawing: false, unsure: ['A photograph of a cat.'] }))).toEqual({
       isDrawing: false, partName: null, partNumber: null, revision: null, material: null, units: null, quantity: null, process: null, shape: null,
-      holes: [], tightestToleranceMm: null, tolerances: [], generalTolerance: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [], unsure: ['A photograph of a cat.'],
+      holes: [], features: [], tightestToleranceMm: null, tolerances: [], generalTolerance: null, surfaceFinishRaUm: null, weightG: null, finish: null, notes: [],
+      unsure: ['A photograph of a cat.'], questions: [],
     });
   });
 
@@ -196,9 +205,76 @@ describe('the tolerances a drawing states (reader version 3)', () => {
     expect(tolerancesFrom(undefined)).toEqual({ tolerances: [], dropped: 0 });
   });
 
-  it('is what makes this reader version 3: a drawing read by an earlier reader is read again, once', () => {
-    expect(DRAWING_READER_VERSION).toBe('3');
+  it('are still read by reader 4', () => {
     expect(DRAWING_READING_SYSTEM).toContain('Do not list a dimension that has no tolerance of its own, and do not list the general tolerance here.');
+  });
+});
+
+describe('the machined features, hole faces and open questions a drawing gives (reader version 4)', () => {
+  /** A feature as the model answers it: no field absent, "not stated" written 0, "unknown" or "". */
+  const feature = (over: Record<string, unknown> = {}) => ({
+    kind: 'pocket', face: 'top', lengthMm: 40, widthMm: 30, depthMm: 8, through: false, cornerRadiusMm: 5, count: 2, stated: ' 40 x 30 x 8 DP ', unsure: false, ...over,
+  });
+
+  it('is what makes this reader version 4: a drawing read by an earlier reader is read again, once', () => {
+    expect(DRAWING_READER_VERSION).toBe('4');
+  });
+
+  it('keeps a feature as read, a size not stated as none, and a through feature with no depth of its own', () => {
+    const reading = machiningFromAi({ questions: [], features: [
+      feature(),
+      feature({ kind: 'slot', face: 'unknown', depthMm: 0, cornerRadiusMm: 0, count: 1, stated: 'SLOT 12 WIDE' }),
+      feature({ kind: 'step', face: 'front', through: true, depthMm: 99 }),
+    ] });
+    expect(reading.features).toEqual([
+      { kind: 'pocket', face: 'top', lengthMm: 40, widthMm: 30, depthMm: 8, through: false, cornerRadiusMm: 5, count: 2, stated: '40 x 30 x 8 DP', unsure: false },
+      { kind: 'slot', face: null, lengthMm: 40, widthMm: 30, depthMm: null, through: false, cornerRadiusMm: null, count: 1, stated: 'SLOT 12 WIDE', unsure: false },
+      { kind: 'step', face: 'front', lengthMm: 40, widthMm: 30, depthMm: null, through: true, cornerRadiusMm: 5, count: 2, stated: '40 x 30 x 8 DP', unsure: false },
+    ]);
+  });
+
+  it('leaves out a feature that cannot be one, and counts it', () => {
+    const { features, dropped } = featuresFrom([feature({ kind: 'dragon' }), feature({ count: 0 }), feature({ lengthMm: 0, widthMm: 0, depthMm: 0, stated: '' }), 'a pocket', feature()]);
+    expect(features).toHaveLength(1);
+    expect(dropped).toBe(4);
+    expect(machiningFromAi({ features: [feature({ count: 1.5 })], questions: [] }).dropped).toBe(1);
+    expect(() => machiningFromAi({ features: 'a pocket' })).toThrow(DrawingReadingError);
+  });
+
+  it('takes the face each hole is made from, unknown as none', () => {
+    const reading = readingFromAi(bracket({ holes: [{ diameterMm: 6, depthMm: null, count: 4, thread: null, face: 'bottom' }, { diameterMm: 5, depthMm: 8, count: 1, thread: null, face: 'unknown' }] }));
+    expect(reading.holes.map(h => h.face)).toEqual(['bottom', null]);
+  });
+
+  it('keeps a blind bore\'s depth, and takes a depth of 0 or the whole length as through', () => {
+    const turned = (boreDepthMm: number) => shapeFrom({ kind: 'turned', segments: [{ diameterMm: 40, lengthMm: 25 }, { diameterMm: 25, lengthMm: 60 }], boreDiameterMm: 12, boreDepthMm });
+    expect(turned(30)).toMatchObject({ boreDiameterMm: 12, boreDepthMm: 30 });
+    expect(turned(0)).toMatchObject({ boreDepthMm: null });
+    expect(turned(85)).toMatchObject({ boreDepthMm: null });
+  });
+
+  it('keeps questions with 2 to 4 options and a recommended one among them, at most 8', () => {
+    const option = (label: string) => ({ label, reason: `because ${label}` });
+    const questions = questionsFrom([
+      { question: ' How deep is the pocket on the top face? ', options: [option('8 mm'), option('12 mm'), option('through')], recommended: 1 },
+      { question: 'Which face is the slot on?', options: [option('top')], recommended: 0 },
+      { question: 'Is the bore through?', options: [option('yes'), option('no')], recommended: 7 },
+      ...Array.from({ length: 10 }, (_, i) => ({ question: `q${i}`, options: [option('a'), option('b')], recommended: 0 })),
+    ]);
+    expect(questions[0]).toEqual({ question: 'How deep is the pocket on the top face?', options: [option('8 mm'), option('12 mm'), option('through')], recommended: 1 });
+    expect(questions[1]).toMatchObject({ question: 'Is the bore through?', recommended: 0 });
+    expect(questions).toHaveLength(8);
+  });
+
+  it('asks only what the drawing leaves open, each option a value the estimate can be made with, one recommended', () => {
+    expect(DRAWING_MACHINING_SYSTEM).toContain('Never ask what the drawing states.');
+    expect(DRAWING_MACHINING_SYSTEM).toContain('recommended the index');
+    expect(DRAWING_MACHINING_SYSTEM).toContain('never "ask the customer"');
+    expect(DRAWING_MACHINING_SYSTEM).toContain('Never fill a gap with a typical or likely value');
+  });
+
+  it('reads a round recess as a bore, its diameter both ways', () => {
+    expect(machiningFromAi({ questions: [], features: [feature({ kind: 'bore', lengthMm: 50, widthMm: 50 })] }).features[0]).toMatchObject({ kind: 'bore', lengthMm: 50 });
   });
 });
 
@@ -245,6 +321,28 @@ describe('DrawingReadingsService', () => {
     const open = jest.fn().mockResolvedValue({ create, close });
     return { readings: new DrawingReadingsService({ open, filesMaySend: () => true } as unknown as AiBudgetService), open, create, close };
   }
+
+  it('reads the machined features in a call of their own, given the form and holes already read, and gives them back checked', async () => {
+    const answer = { features: [{ kind: 'slot', face: 'top', lengthMm: 50, widthMm: 10, depthMm: 6, through: false, cornerRadiusMm: 0, count: 2, stated: '', unsure: false }],
+      questions: [{ question: 'Which face?', options: [{ label: 'top', reason: 'plan view' }, { label: 'bottom', reason: 'section' }], recommended: 0 }] };
+    const { readings, open, create, close } = service({ text: JSON.stringify(answer) });
+    const result = await readings.readMachining({ buffer: PNG }, caller, { shape: { kind: 'block', lengthMm: 120, widthMm: 60, heightMm: 12 }, holes: [] });
+    expect(result).toMatchObject({ features: [{ kind: 'slot', count: 2, cornerRadiusMm: null }], questions: [{ question: 'Which face?' }], dropped: 0 });
+    expect(open).toHaveBeenCalledWith(caller, 'drawing_extraction');
+    const params = (create.mock.calls[0] as [Sent])[0];
+    expect(params.system).toBe(DRAWING_MACHINING_SYSTEM);
+    expect(params.output_config).toEqual({ effort: 'high', format: { type: 'json_schema', schema: DRAWING_MACHINING_SCHEMA } });
+    expect(params.messages[0]?.content[1].text).toContain('"lengthMm":120');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a machining answer that is not one, and reads nothing on a server that sends no files', async () => {
+    await expect(service({ text: '{"features": 3}' }).readings.readMachining({ buffer: PNG }, caller, { shape: null, holes: [] })).rejects.toThrow('did not return a machining reading');
+    const open = jest.fn();
+    await expect(new DrawingReadingsService({ open, filesMaySend: () => false } as unknown as AiBudgetService).readMachining({ buffer: PNG }, caller, { shape: null, holes: [] }))
+      .rejects.toMatchObject({ status: 403 });
+    expect(open).not.toHaveBeenCalled();
+  });
 
   it('on a server that sends no files to the AI service the drawing is not read: refused before anything is opened, with what to do instead', async () => {
     const open = jest.fn();

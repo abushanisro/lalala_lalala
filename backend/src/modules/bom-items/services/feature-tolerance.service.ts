@@ -16,7 +16,7 @@ import { evaluateMachiningNeed, type MachiningNeedResult } from '../costing/shar
 import { evaluateToleranceDecisions, toleranceProfileOf, type ToleranceDecision, type ToleranceProcessProfile } from '../costing/shared/tolerance/process-profile';
 import { ToleranceReferenceService } from '../costing/shared/tolerance/tolerance-reference.service';
 import { GTOL_CATEGORIES, itBandMm, type GtolCategory } from '../costing/shared/tolerance/process-capability';
-import { DRAWING_READER_VERSION, DrawingReadingError, holesFrom, readingFromAi, shapeFrom, tolerancesFrom, words, type DrawingHole, type DrawingShape } from '../../drawing-readings/drawing-reading';
+import { DRAWING_MACHINING_VERSION, DRAWING_READER_VERSION, DrawingReadingError, featuresFrom, holesFrom, questionsFrom, readingFromAi, shapeFrom, tolerancesFrom, words, type DrawingFeature, type DrawingHole, type DrawingQuestion, type DrawingShape } from '../../drawing-readings/drawing-reading';
 import {
   featureInstances,
   parseTolerancePolicy,
@@ -51,6 +51,11 @@ interface KeptDrawingReading {
   reader: string; tolerances: ReadTolerance[]; generalTolerance: string | null; holes: DrawingHole[]; unsure: string[]; material: string | null;
   /** The part's overall form as the drawing dimensions it: what a part with no 3D model is measured from (drawing-measure.ts). */
   shape: DrawingShape | null;
+  /** The machined features beyond the form, and what the drawing leaves open put to the person: the machining reading's (absent before it). */
+  features: DrawingFeature[];
+  questions: DrawingQuestion[];
+  /** The machining reading's version (DRAWING_MACHINING_VERSION), null when the part has none. */
+  machining?: string | null;
   keptAt: string;
 }
 
@@ -65,6 +70,14 @@ export interface DrawingReadingView {
   holes: DrawingHole[];
   /** The part's overall form as the drawing dimensions it; null when it does not, or the reading was kept before forms were. */
   shape: DrawingShape | null;
+  /** The machined features beyond the form (reader 4); empty for an earlier reading. */
+  features: DrawingFeature[];
+  /** What the drawing leaves open that changes the machining, with the reader's options (reader 4); empty for an earlier reading. */
+  questions: DrawingQuestion[];
+  /** The reader version the reading was made by. */
+  reader: string | null;
+  /** The machining reading's version, null when the part has had none (its features and questions are then empty). */
+  machining: string | null;
   unsure: string[];
   notes: string[];
   material: string | null;
@@ -159,14 +172,34 @@ export class FeatureToleranceService {
     const given = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
     const { tolerances, dropped } = tolerancesFrom(given.tolerances);
     const { holes, dropped: holesDropped } = holesFrom(given.holes);
+    const { features, dropped: featuresDropped } = featuresFrom(given.features);
     const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, max) : null);
     const kept: KeptDrawingReading = {
       reader: DRAWING_READER_VERSION, tolerances, generalTolerance: text(given.generalTolerance, 120), holes, unsure: words(given.unsure),
-      material: text(given.material, 200), shape: shapeFrom(given.shape), keptAt: new Date().toISOString(),
+      material: text(given.material, 200), shape: shapeFrom(given.shape), features, questions: questionsFrom(given.questions), keptAt: new Date().toISOString(),
     };
     const { error } = await this.database.getUserClient(accessToken).from('bom_items').update({ drawing_reading: kept }).eq('id', id);
     if (error) throw new InternalServerErrorException(`Failed to keep the drawing's reading: ${error.message}`);
-    return { kept: tolerances.length + holes.length, leftOut: dropped + holesDropped };
+    return { kept: tolerances.length + holes.length + features.length, leftOut: dropped + holesDropped + featuresDropped };
+  }
+
+  /**
+   * Keeps the machining reading of a part's drawing (DrawingReadingsService.readMachining) with what is kept of its first reading: its
+   * machined features and open questions, each checked again. A part whose reading was kept with a pack's drawing has it copied onto the
+   * part first. Refused when the part has no read drawing.
+   */
+  async keepMachiningReading(id: string, raw: { features: unknown; questions: unknown }, accessToken: string): Promise<{ features: number; questions: number; leftOut: number }> {
+    const view = await this.latestReading(await this.loadItem(id, accessToken), accessToken);
+    if (!view) throw new BadRequestException({ code: 'drawing_not_read', message: "The part's drawing has not been read: read it before its machined features." });
+    const { features, dropped } = featuresFrom(raw.features);
+    const questions = questionsFrom(raw.questions);
+    const kept: KeptDrawingReading = {
+      reader: view.reader ?? DRAWING_READER_VERSION, tolerances: view.tolerances, generalTolerance: view.generalTolerance, holes: view.holes, unsure: view.unsure,
+      material: view.material, shape: view.shape, features, questions, machining: DRAWING_MACHINING_VERSION, keptAt: new Date().toISOString(),
+    };
+    const { error } = await this.database.getUserClient(accessToken).from('bom_items').update({ drawing_reading: kept }).eq('id', id);
+    if (error) throw new InternalServerErrorException(`Failed to keep the drawing's machining reading: ${error.message}`);
+    return { features: features.length, questions: questions.length, leftOut: dropped };
   }
 
   /**
@@ -192,6 +225,10 @@ export class FeatureToleranceService {
         generalTolerance: typeof own.generalTolerance === 'string' ? own.generalTolerance : null,
         holes: holesFrom(own.holes).holes,
         shape: shapeFrom(own.shape),
+        features: featuresFrom(own.features).features,
+        questions: questionsFrom(own.questions),
+        reader: typeof own.reader === 'string' ? own.reader : null,
+        machining: typeof own.machining === 'string' ? own.machining : null,
         unsure: words(own.unsure),
         notes: [],
         material: typeof own.material === 'string' ? own.material : null,
@@ -200,14 +237,15 @@ export class FeatureToleranceService {
       };
     }
     const { data, error } = await this.database.getUserClient(accessToken).from('cad_upload_drawings')
-      .select('reading, read_at').eq('bom_item_id', item.id).not('reading', 'is', null).order('read_at', { ascending: false }).limit(1);
+      .select('reading, read_at, reader').eq('bom_item_id', item.id).not('reading', 'is', null).order('read_at', { ascending: false }).limit(1);
     if (error) throw new InternalServerErrorException(`Failed to read the drawing's reading: ${error.message}`);
-    const row = (data as { reading: unknown; read_at: string | null }[] | null)?.[0];
+    const row = (data as { reading: unknown; read_at: string | null; reader?: string | null }[] | null)?.[0];
     if (row?.reading == null) return null;
     try {
       const reading = readingFromAi(row.reading);
       return {
-        source: 'drawing', tolerances: reading.tolerances, generalTolerance: reading.generalTolerance, holes: reading.holes, shape: reading.shape, unsure: reading.unsure,
+        source: 'drawing', tolerances: reading.tolerances, generalTolerance: reading.generalTolerance, holes: reading.holes, shape: reading.shape,
+        features: reading.features, questions: reading.questions, reader: row.reader?.split(':').pop() ?? null, machining: null, unsure: reading.unsure,
         notes: reading.notes, material: reading.material, finish: reading.finish ?? null, readAt: row.read_at,
       };
     } catch (failure) {

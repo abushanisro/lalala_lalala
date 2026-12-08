@@ -156,7 +156,7 @@ export class BomItemReanalysisService {
     if (!reading) {
       throw new BadRequestException({ code: 'drawing_not_read', message: "The part has no 3D model and its drawing has not been read, so it cannot be measured. Read the drawing on the New page, or upload the part's STEP file." });
     }
-    const measure = reading.shape ? measureDrawing(reading.shape, reading.holes) : null;
+    const measure = reading.shape ? measureDrawing(reading.shape, reading.holes, reading.features) : null;
     if (!measure) {
       throw new BadRequestException({ code: 'drawing_not_read', message: "The part has no 3D model and its drawing does not dimension the part's overall form, so its volume and surface area cannot be worked out. Upload the part's STEP file, or a drawing that dimensions it." });
     }
