@@ -13,7 +13,10 @@ import math
 from collections import defaultdict
 from typing import Any, Dict, Sequence, Tuple
 
+import numpy as np
+
 from .mesh import FaceMesh
+from .triangle_samples import spread_points
 from .vec import Vec, cross, dot, unit
 
 READING = "parting_line_reading_v1"
@@ -38,15 +41,12 @@ def _outline_cells(meshes: Sequence[FaceMesh], p: Vec) -> Tuple[set, Any]:
         return (math.floor((dot(point, e1) - u0) / cell), math.floor((dot(point, e2) - v0) / cell))
 
     occupied = set()
-    for f in meshes:
-        for t in f.triangles:
-            a, b, c = t.vertices
-            n = max(1, int(math.ceil(max(math.dist(a, b), math.dist(b, c), math.dist(c, a)) / cell)))
-            for i in range(n + 1):
-                for j in range(n + 1 - i):
-                    wb, wc = i / n, j / n
-                    wa = 1.0 - wb - wc
-                    occupied.add(cell_of((wa * a[0] + wb * b[0] + wc * c[0], wa * a[1] + wb * b[1] + wc * c[1], wa * a[2] + wb * b[2] + wc * c[2])))
+    for x, y, z in spread_points([t for f in meshes for t in f.triangles], cell):
+        i = np.floor((x * e1[0] + y * e1[1] + z * e1[2] - u0) / cell).astype(np.int64).ravel()
+        j = np.floor((x * e2[0] + y * e2[1] + z * e2[2] - v0) / cell).astype(np.int64).ravel()
+        i0, j0 = int(i.min()), int(j.min())
+        width = int(j.max()) - j0 + 1
+        occupied.update((i0 + k // width, j0 + k % width) for k in np.unique((i - i0) * width + (j - j0)).tolist())
     outline = {(i, j) for (i, j) in occupied if any((i + di, j + dj) not in occupied for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)))}
     return outline, cell_of
 

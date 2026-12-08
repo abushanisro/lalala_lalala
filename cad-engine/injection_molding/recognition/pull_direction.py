@@ -16,7 +16,10 @@ import math
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
+
 from .mesh import FaceMesh, Triangle
+from .triangle_samples import Points, spread_points
 from .vec import Vec, angle_between_axes_deg, canonical, cross, dot, unit
 
 GRID = 96
@@ -54,6 +57,47 @@ def _basis(d: Vec) -> Tuple[Vec, Vec]:
     return e1, _cross(d, e1)
 
 
+def _depth_buffer(
+    triangles: Sequence[Triangle], d: Vec, e1: Vec, e2: Vec, u_min: float, v_min: float, cell: float,
+) -> Tuple[Dict[Tuple[int, int], float], Dict[Tuple[int, int], float]]:
+    """
+    The highest and the lowest point along d over every cell of the plane (e1, e2): from points spread over every triangle about one cell apart
+    (triangle_samples.py) and from every triangle's centroid, the point it is judged at.
+    """
+    top: Dict[Tuple[int, int], float] = {}
+    bottom: Dict[Tuple[int, int], float] = {}
+
+    def add(points: Points) -> None:
+        x, y, z = points
+        u = x * e1[0] + y * e1[1] + z * e1[2]
+        v = x * e2[0] + y * e2[1] + z * e2[2]
+        h = (x * d[0] + y * d[1] + z * d[2]).ravel()
+        ku = np.floor((u - u_min) / cell).astype(np.int64).ravel()
+        kv = np.floor((v - v_min) / cell).astype(np.int64).ravel()
+        # the cells these points fall in, as one small table: its highest and lowest point per cell, then into the buffer
+        ku0, kv0 = int(ku.min()), int(kv.min())
+        width = int(kv.max()) - kv0 + 1
+        at = (ku - ku0) * width + (kv - kv0)
+        size = (int(ku.max()) - ku0 + 1) * width
+        high = np.full(size, -np.inf)
+        low = np.full(size, np.inf)
+        np.maximum.at(high, at, h)
+        np.minimum.at(low, at, h)
+        filled = np.nonzero(high != -np.inf)[0]
+        for i, hi, lo in zip(filled.tolist(), high[filled].tolist(), low[filled].tolist()):
+            k = (ku0 + i // width, kv0 + i % width)
+            if k not in top or hi > top[k]:
+                top[k] = hi
+            if k not in bottom or lo < bottom[k]:
+                bottom[k] = lo
+
+    centroids = np.asarray([t.centroid for t in triangles], dtype=np.float64).reshape(-1, 3)
+    add((centroids[:, 0], centroids[:, 1], centroids[:, 2]))
+    for points in spread_points(triangles, cell):
+        add(points)
+    return top, bottom
+
+
 def undercut_flags(meshes: Sequence[FaceMesh], d: Vec, undrafted_deg: float, grid: int = GRID) -> Dict[int, List[bool]]:
     """
     For each face index, one flag per triangle: True when that triangle is an undercut along axis d (covered from the side it faces).
@@ -68,35 +112,10 @@ def undercut_flags(meshes: Sequence[FaceMesh], d: Vec, undrafted_deg: float, gri
     cv = [_dot(t.centroid, e2) for _, t in tris]
     u_min, u_max, v_min, v_max = min(cu), max(cu), min(cv), max(cv)
     cell = max(u_max - u_min, v_max - v_min, 1e-6) / grid
-    top: Dict[Tuple[int, int], float] = {}
-    bottom: Dict[Tuple[int, int], float] = {}
+    top, bottom = _depth_buffer([t for _, t in tris], d, e1, e2, u_min, v_min, cell)
 
     def key(u: float, v: float) -> Tuple[int, int]:
         return (math.floor((u - u_min) / cell), math.floor((v - v_min) / cell))
-
-    # Fill the buffer from points spread over every triangle, spaced about one cell apart (a vertex, an edge point and an interior point all count).
-    for _, t in tris:
-        p, q, r = t.vertices
-        longest = max(math.dist(p, q), math.dist(q, r), math.dist(r, p))
-        n = max(1, int(math.ceil(longest / cell)))
-        # The centroid is always sampled: it is the point each triangle is judged at.
-        k = key(_dot(t.centroid, e1), _dot(t.centroid, e2))
-        hc = _dot(t.centroid, d)
-        if k not in top or hc > top[k]:
-            top[k] = hc
-        if k not in bottom or hc < bottom[k]:
-            bottom[k] = hc
-        for i in range(n + 1):
-            for j in range(n + 1 - i):
-                wq, wr = i / n, j / n
-                wp = 1.0 - wq - wr
-                point = (wp * p[0] + wq * q[0] + wr * r[0], wp * p[1] + wq * q[1] + wr * r[1], wp * p[2] + wq * q[2] + wr * r[2])
-                u, v, h = _dot(point, e1), _dot(point, e2), _dot(point, d)
-                k = key(u, v)
-                if k not in top or h > top[k]:
-                    top[k] = h
-                if k not in bottom or h < bottom[k]:
-                    bottom[k] = h
 
     eps = math.sin(math.radians(undrafted_deg))
     out: Dict[int, List[bool]] = {f.index: [] for f in meshes}

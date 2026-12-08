@@ -402,8 +402,14 @@ def _thickest_wall_by_sphere(shape: Any, rays) -> Tuple[float, str]:
     for f in _faces(shape):
         builder.Add(boundary, f)
 
+    # One distance tool for every point: the boundary is loaded (taken apart, its bounding boxes computed) once, and only the point changes.
+    # A new tool per point did that work on every face again each time, which was most of the time this measurement took.
+    d = BRepExtrema_DistShapeShape()
+    d.LoadS2(boundary)
+
     def nearest(c):
-        d = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*c)).Vertex(), boundary)
+        d.LoadS1(BRepBuilderAPI_MakeVertex(gp_Pnt(*c)).Vertex())
+        d.Perform()
         if not d.IsDone() or d.NbSolution() == 0:
             return None
         q = d.PointOnShape2(1)
