@@ -8,6 +8,7 @@ import {
   median,
   regionToShow,
   shownRates,
+  storedLocalPerUsd,
   symbolOf,
   typicalHourWithOperator,
   type CostRegion,
@@ -164,5 +165,18 @@ describe('median', () => {
   it('is null for no numbers', () => {
     expect(median([])).toBeNull();
     expect(median([3, 1, 2])).toBe(2);
+  });
+});
+
+describe('the rate a machine\'s stored figures were worked out at', () => {
+  it('is the one its specs name, for that currency only', () => {
+    expect(storedLocalPerUsd({ rate_fx: 93.93, rate_currency: 'INR' }, 'INR')).toBe(93.93);
+    expect(storedLocalPerUsd({ rate_fx: '93.930000', rate_currency: 'INR' }, 'INR')).toBe(93.93);
+    expect(storedLocalPerUsd({ rate_fx: 93.93, rate_currency: 'INR' }, 'CNY')).toBeNull();
+  });
+
+  it('is nothing for a machine that names none, or an unusable one', () => {
+    expect([storedLocalPerUsd(null, 'INR'), storedLocalPerUsd(undefined, 'INR'), storedLocalPerUsd({}, 'INR'), storedLocalPerUsd({ rate_fx: 93.93 }, 'INR'),
+      storedLocalPerUsd({ rate_fx: 0, rate_currency: 'INR' }, 'INR'), storedLocalPerUsd({ rate_fx: 'x', rate_currency: 'INR' }, 'INR')]).toEqual([null, null, null, null, null, null]);
   });
 });

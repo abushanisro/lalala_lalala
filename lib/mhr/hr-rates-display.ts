@@ -186,6 +186,16 @@ export function componentsLine(components: Record<string, number> | null, code: 
   return parts.map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)} ${formatRate(components[part] ?? null, code, symbol)}`).join(' · ');
 }
 
+/**
+ * Units of a currency in one US dollar that a machine's stored figures were worked out at, where the machine says so (one rated by
+ * state keeps `rate_fx` and `rate_currency` in its specs). Null for any other machine, and for another currency than the one asked.
+ */
+export function storedLocalPerUsd(specs: Record<string, unknown> | null | undefined, code: string): number | null {
+  if (specs?.rate_currency !== code) return null;
+  const rate = typeof specs.rate_fx === 'number' ? specs.rate_fx : typeof specs.rate_fx === 'string' ? Number(specs.rate_fx) : NaN;
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
 /** The region the page opens on: the one asked for when the location has it, else the location's default, else the first. */
 export function regionToShow(regions: readonly CostRegion[], asked: string): CostRegion | null {
   return regions.find((r) => r.region === asked) ?? regions.find((r) => r.isDefault) ?? regions[0] ?? null;
