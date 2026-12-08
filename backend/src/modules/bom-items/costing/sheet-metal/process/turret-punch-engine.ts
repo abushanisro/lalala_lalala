@@ -34,7 +34,8 @@ export interface TurretPunchInput {
   // Real part weight (kg) and handling-allowance rate — see
   // manufacturing-process-engine.ts's CuttingProcessContext for sourcing.
   partWeightKg?: number;
-  handlingAllowance?: { allowanceUsd: number; dataFound: boolean };
+  /** `usdToLocal`: the allowance is on file in USD and the engine's lines are in the factory's currency; absent, the factory's currency is USD. */
+  handlingAllowance?: { allowanceUsd: number; dataFound: boolean; usdToLocal?: number };
   // eMithranTerms() inputs — see CuttingProcessContext's own doc comment for
   // sourcing.
   dlrPerHr?: number;
@@ -163,7 +164,9 @@ export function computeTurretPunchCost(input: TurretPunchInput): TurretPunchResu
   // folded into runCost/setupCost — never charged when no rate is seeded
   // for this machine class (never guessed) or when part weight is unknown.
   if (input.handlingAllowance?.dataFound && input.partWeightKg != null && input.partWeightKg >= 0) {
-    const handlingCost = r2(input.handlingAllowance.allowanceUsd);
+    // In the factory's currency, like every other line: the allowance was added in USD as it is on file, so a part made in India
+    // was charged a dollar figure as rupees.
+    const handlingCost = r2(input.handlingAllowance.allowanceUsd * (input.handlingAllowance.usdToLocal ?? 1));
     processLines.push({
       process: "Material Handling",
       setupCost: 0,

@@ -128,6 +128,17 @@ describe('computeTurretPunchCost — material handling allowance (closeout Plan 
     expect(handlingLine!.setupCost).toBe(0);
   });
 
+  it('charges the handling allowance in the factory\'s currency: the USD figure on file times the exchange rate', () => {
+    const line = (usdToLocal?: number) => computeTurretPunchCost(baseInput({
+      partWeightKg: 15, handlingAllowance: { allowanceUsd: 9, dataFound: true, ...(usdToLocal === undefined ? {} : { usdToLocal }) },
+    })).processLines.find((l) => l.process === 'Material Handling')!;
+    // A part made in India was charged 9 as rupees.
+    expect(line(93.93).totalCost).toBe(845.37);
+    expect(line(93.93).runCost).toBe(845.37);
+    expect(line(1).totalCost).toBe(9);
+    expect(line().totalCost).toBe(9);
+  });
+
   it('does not add a handling line, and warns, when no rate is seeded for this machine class', () => {
     const result = computeTurretPunchCost(baseInput({ partWeightKg: 15, handlingAllowance: { allowanceUsd: 0, dataFound: false } }));
 

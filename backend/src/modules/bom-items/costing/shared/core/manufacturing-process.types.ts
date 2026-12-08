@@ -190,7 +190,8 @@ export interface CuttingProcessContext {
   // for this engine's own machineClass. dataFound: false means no rate is
   // seeded for this machine class — the engine must NOT charge a guessed
   // allowance in that case.
-  handlingAllowance?: { allowanceUsd: number; dataFound: boolean };
+  /** `usdToLocal`: the allowance is on file in USD and the engine's lines are in the factory's currency; absent, the factory's currency is USD. */
+  handlingAllowance?: { allowanceUsd: number; dataFound: boolean; usdToLocal?: number };
   // Real nozzle-wear cost an hour, in the quote's currency: resolved by the caller from the staged
   // tblWaterjetAbrasiveNozzle rows (SheetMetalLookupService.getWaterjetNozzleCostPerHr, which states
   // it in USD) and converted. Only WaterjetEngine reads this.
