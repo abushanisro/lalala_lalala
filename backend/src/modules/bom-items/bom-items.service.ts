@@ -25,6 +25,18 @@ export interface LotBlockers {
   hiddenLotCount: number;
 }
 
+/**
+ * Whether an update must work the part's weight out again, and from what it gives: when it sets a material grade (the density changes)
+ * or a volume (the size changes) without a weight of its own. What it does not give is read from the part. Null: the weight stays.
+ */
+export function weightRecalcNeeds(dto: Pick<UpdateBOMItemDto, 'weight' | 'materialGrade' | 'volume' | 'familyClassification'>): { grade: string; volumeMm3: number | undefined; family: string | null } | null {
+  if (dto.weight !== undefined) return null;
+  const grade = (dto.materialGrade ?? '').trim();
+  const volumeSet = typeof dto.volume === 'number' && dto.volume > 0;
+  if (!grade && !volumeSet) return null;
+  return { grade, volumeMm3: volumeSet ? dto.volume : undefined, family: dto.familyClassification ?? null };
+}
+
 @Injectable()
 export class BOMItemsService {
   private readonly logger = new Logger(BOMItemsService.name);
@@ -458,22 +470,25 @@ export class BOMItemsService {
     // committed and persist the real weight in the SAME write, rather than
     // leaving the column permanently stale and recomputing a display-only
     // number wherever it's read.
-    const gradeBeingSet = (updateBOMItemDto.materialGrade ?? '').trim();
-    if (gradeBeingSet && updateBOMItemDto.weight === undefined) {
-      let volumeMm3 = updateBOMItemDto.volume;
-      let family: string | null = null;
-      if (volumeMm3 == null) {
+    // ...and the weight follows the volume too: a part measured again (a drawing-only part re-measured, a model analysed again without a
+    // weight of its own) kept the weight of its old volume, and the material cost went on pricing the old mass (2026-12-08: a hollow
+    // housing re-measured from 137 to 59 thousand cm3 still costed 370 kg).
+    const needs = weightRecalcNeeds(updateBOMItemDto);
+    if (needs) {
+      let { volumeMm3, grade, family } = needs;
+      if (volumeMm3 == null || !grade) {
         const { data: existing } = await client
           .from('bom_items')
-          .select('volume, family_classification')
+          .select('volume, family_classification, material_grade')
           .eq('id', id)
           .maybeSingle();
-        volumeMm3 = (existing?.volume as number | null) ?? undefined;
-        family = (existing?.family_classification as string | null) ?? null;
+        volumeMm3 ??= (existing?.volume as number | null) ?? undefined;
+        family ??= (existing?.family_classification as string | null) ?? null;
+        grade ||= ((existing?.material_grade as string | null) ?? '').trim();
       }
-      if (volumeMm3 != null && volumeMm3 > 0) {
+      if (grade && volumeMm3 != null && volumeMm3 > 0) {
         const densityKgM3 = await this.materialResolutionService.resolveDensityKgM3(
-          accessToken ?? '', gradeBeingSet, family ?? undefined,
+          accessToken ?? '', grade, family ?? undefined,
         );
         if (densityKgM3 != null && densityKgM3 > 0) {
           dbData.weight = Math.round((volumeMm3 / 1e9) * densityKgM3 * 1000) / 1000;
