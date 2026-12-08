@@ -35,7 +35,7 @@ import {
 } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ListSkeleton } from '@/components/ui/loading-skeleton';
+import { ListSkeleton, PageSkeleton } from '@/components/ui/loading-skeleton';
 import {
   Select,
   SelectContent,
@@ -54,7 +54,7 @@ import {
   useUpdateAnnotation,
   useDeleteAnnotation,
 } from '@/lib/api/hooks/useProjectReports';
-import { useProjects } from '@/lib/api/hooks/useProjects';
+import { useProject } from '@/lib/api/hooks/useProjects';
 
 interface CreateDiagramFormData {
   name: string;
@@ -256,7 +256,9 @@ export default function ProjectReportPage() {
   const [selectedDiagramId, setSelectedDiagramId] = useState<string | null>(null);
   const [isEditingDiagram, setIsEditingDiagram] = useState(false);
 
-  const { data: projectData } = useProjects();
+  // This one project, not the first page of the project list: the page used to say "Project Not Found" while that list loaded,
+  // and for good for a project past its first page.
+  const { data: currentProject, isLoading: isLoadingProject } = useProject(projectId);
   const { data: balloonDiagrams, refetch: refetchDiagrams } = useBalloonDiagrams(projectId);
   const { data: inspectionReport, isLoading: isLoadingReport } = useInspectionReport(projectId);
   const { data: completeReport, isLoading: isLoadingComplete } = useCompleteReport(projectId);
@@ -265,9 +267,6 @@ export default function ProjectReportPage() {
   const updateAnnotation = useUpdateAnnotation();
   const deleteAnnotation = useDeleteAnnotation();
 
-  const currentProject = Array.isArray(projectData) 
-    ? projectData.find((p: any) => p.id === projectId) 
-    : (projectData as any)?.projects?.find((p: any) => p.id === projectId);
   const selectedDiagram = balloonDiagrams?.find((d: any) => d.id === selectedDiagramId) || balloonDiagrams?.[0];
 
   useEffect(() => {
@@ -303,6 +302,10 @@ export default function ProjectReportPage() {
       annotationId,
     });
   };
+
+  if (isLoadingProject) {
+    return <PageSkeleton label="Loading project…" />;
+  }
 
   if (!currentProject) {
     return (
