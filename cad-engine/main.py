@@ -1344,6 +1344,48 @@ def cam_generate(
         cleanup_files(*paths)
 
 
+class DrawingCamRequest(BaseModel):
+    form: Dict[str, Any]
+    features: List[Dict[str, Any]] = []
+    material: str = "steel"
+    max_rpm: float = 12000.0
+    max_feed_mm_min: float = 10000.0
+    spindle_kw: Optional[float] = None
+
+
+@app.post("/cam/generate-from-drawing")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def cam_generate_from_drawing(
+    request: Request,
+    body: DrawingCamRequest,
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    A part's NC programs planned from its 2D drawing alone (cam/drawing_cam.py), to estimate its cycle time when it has no 3D model:
+    `form` a block {kind: block, length_mm, width_mm, height_mm} or a turned part {kind: turned, segments: [{diameter_mm, length_mm}]
+    from the front end, bore_diameter_mm?, bore_depth_mm?}; `features` [{kind: pocket|slot|step|hole, face: top|bottom|front|back|left|
+    right, count?, length_mm?, width_mm?, depth_mm? (absent: through), corner_radius_mm?, diameter_mm?, thread?: {size, nominal_mm,
+    pitch_mm, length_mm?}, ream?}]. The same planner, cutting data and G-code writer as /cam/generate, so /cam/nc-time and /cam/nc-times
+    time the programs on any machine. The programs carry no model frame and say they are an estimate; feature positions are assumed.
+    """
+    from cam.drawing_cam import generate_from_drawing  # type: ignore
+    from cam.generate import CUTTING  # type: ignore
+
+    if body.material not in CUTTING:
+        raise HTTPException(status_code=422, detail=f"material must be one of {', '.join(sorted(CUTTING))}")
+    if body.spindle_kw is not None and not (0.5 <= body.spindle_kw <= 500.0):
+        raise HTTPException(status_code=422, detail="spindle_kw must be 0.5 to 500")
+    if not (100.0 <= body.max_rpm <= 100_000.0) or not (100.0 <= body.max_feed_mm_min <= 200_000.0):
+        raise HTTPException(status_code=422, detail="max_rpm must be 100 to 100000 and max_feed_mm_min 100 to 200000")
+    try:
+        return generate_from_drawing(body.form, body.features, body.material, body.max_rpm, body.max_feed_mm_min, body.spindle_kw)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception:
+        raise _internal_error("Planning the NC programs from the drawing")
+
+
 @app.post("/analyze/assembly")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 def analyze_assembly(

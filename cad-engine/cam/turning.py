@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from cam.generate import Frame, _frame_from, _mesh, _Outside, _uv_bounds
+from cam.generate import MODEL_BANNER, Frame, _frame_from, _mesh, _Outside, _uv_bounds
 
 VERSION = "cam-turn-1"
 
@@ -110,9 +110,10 @@ def _profile(tris: np.ndarray, outside: _Outside, frame: Frame, z_lo: float, z_h
 class _Emitter:
     """Lathe G-code of one op, in the op's own coordinates: X a diameter, Z0 the finished face, the part at negative Z."""
 
-    def __init__(self, title: str, frame: Frame, max_rpm: float):
-        self.lines = ["%", f"O{1 if 'OP 1' in title else 2:04d} ({title}) {frame.comment()} (GENERATED FROM THE 3D MODEL - CHECK BEFORE RUNNING ON A MACHINE)",
-                      "G21 G18 G40 G80 G99", f"G50 S{int(max_rpm)}"]
+    def __init__(self, title: str, frame: Optional[Frame], max_rpm: float, banner: str = MODEL_BANNER):
+        # `frame` None: planned from a drawing, tied to no model.
+        head = f"O{1 if 'OP 1' in title else 2:04d} ({title})" + (f" {frame.comment()}" if frame is not None else "") + f" {banner}"
+        self.lines = ["%", head, "G21 G18 G40 G80 G99", f"G50 S{int(max_rpm)}"]
         self.tool = 0
         self.labels: List[str] = []
 
