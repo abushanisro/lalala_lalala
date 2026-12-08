@@ -1,9 +1,19 @@
 // Regression (2026-10-27, found by the smoke test): a request rejected with a
 // session token in its query string (?token=, accepted for SSE) had the full URL
 // -- token included -- written to the log by this filter. Only the path is kept.
-import { ArgumentsHost, ConflictException, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  BadRequestException,
+  ConflictException,
+  HttpStatus,
+  InternalServerErrorException,
+  Logger,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 
 import { GlobalExceptionFilter } from '../../../common/filters/global-exception.filter';
+import { TryAgainLaterException } from '../../../common/http/try-again-later.exception';
 
 describe('GlobalExceptionFilter', () => {
   it('never logs or echoes the query string', () => {
@@ -69,6 +79,63 @@ describe('GlobalExceptionFilter', () => {
     expect(json.mock.calls[0][0]).toMatchObject({
       type: 'about:blank', title: 'Conflict', status: 409, detail: 'in use', instance: '/api/v1/bom-items/1',
       code: 'BOM_ITEM_IN_PRODUCTION_LOTS', details: { visibleLotIds: ['l1'], hiddenLotCount: 2 }, requestId: 'r1',
+    });
+  });
+
+  // BUG-06 (QA 2026-12-03): a 5xx's detail carried the database's own words, naming tables and columns.
+  describe('server errors', () => {
+    const DB_MESSAGE = "Quote rates unavailable: failed to read factory_quote_rates: Could not find the table 'public.factory_quote_rates' in the schema cache";
+
+    function send(exception: unknown, headers: Record<string, string> = {}) {
+      const lines: string[] = [];
+      jest.spyOn(Logger.prototype, 'error').mockImplementation((...args: unknown[]) => { lines.push(JSON.stringify(args)); });
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation((...args: unknown[]) => { lines.push(JSON.stringify(args)); });
+      const json = jest.fn();
+      const type = jest.fn().mockReturnValue({ json });
+      const response = { status: jest.fn().mockReturnValue({ type, json }), setHeader: jest.fn(), headersSent: false };
+      const request = { url: '/api/v1/quote-rates', originalUrl: '/api/v1/quote-rates', method: 'GET', headers, ip: '127.0.0.1', get: () => 'jest', connection: {} };
+      const host = { switchToHttp: () => ({ getResponse: () => response, getRequest: () => request }) } as unknown as ArgumentsHost;
+      new GlobalExceptionFilter().catch(exception, host);
+      return { body: json.mock.calls[0][0] as Record<string, unknown>, status: response.status.mock.calls[0][0] as number, log: lines.join('\n') };
+    }
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('hides the database message from the client, gives a reference, and logs the message under it', () => {
+      const { body, status, log } = send(new ServiceUnavailableException(DB_MESSAGE), { 'x-request-id': 'req-42' });
+
+      expect(status).toBe(503);
+      expect(JSON.stringify(body)).not.toMatch(/factory_quote_rates|schema cache/);
+      expect(body.detail).toContain('reference req-42');
+      expect(body.requestId).toBe('req-42');
+      expect(log).toContain('schema cache');
+      expect(log).toContain('req-42');
+    });
+
+    it('makes a reference when the request has none, the same in the reply and the log', () => {
+      const { body, log } = send(new Error('column bom_items.blank_model_path does not exist'));
+
+      expect(body.status).toBe(500);
+      expect(JSON.stringify(body)).not.toContain('blank_model_path');
+      expect(typeof body.requestId).toBe('string');
+      expect(body.detail).toContain(`reference ${body.requestId as string}`);
+      expect(log).toContain(body.requestId as string);
+    });
+
+    it('also hides it on a plain InternalServerErrorException', () => {
+      const { body } = send(new InternalServerErrorException('Failed to save the PMI review: permission denied for table pmi_reviews'));
+      expect(JSON.stringify(body)).not.toContain('pmi_reviews');
+    });
+
+    it("keeps a 5xx message written for the user: one with a code, and 'try again later'", () => {
+      expect(send(new ServiceUnavailableException({ code: 'AI_DISABLED', message: 'AI features are switched off by the operator.' })).body)
+        .toMatchObject({ status: 503, code: 'AI_DISABLED', detail: 'AI features are switched off by the operator.' });
+      expect(send(new TryAgainLaterException(HttpStatus.SERVICE_UNAVAILABLE, 'The server is busy. Try again in a minute.', 60)).body)
+        .toMatchObject({ status: 503, detail: 'The server is busy. Try again in a minute.' });
+    });
+
+    it('leaves client errors (4xx) as they are', () => {
+      expect(send(new BadRequestException('Name is required')).body).toMatchObject({ status: 400, detail: 'Name is required' });
     });
   });
 });
