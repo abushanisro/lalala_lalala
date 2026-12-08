@@ -5,7 +5,7 @@ import { intakeChatsApi } from "@/lib/api/intake-chats";
 
 import { intakeDraft } from "./draft";
 import { browserDraftStorage } from "./draft-storage";
-import { keptWithAccount } from "./server-chats";
+import { keptWithAccount, sessionNotKept } from "./server-chats";
 
 /**
  * Has the browser and the person's account keep the signed-in person's chats (server-chats.ts), and brings back the one the tab had open: once the person is known, whichever
@@ -15,7 +15,7 @@ export function useKeptChats(): boolean {
   const owner = useProfile().data?.userId;
   const [read, setRead] = useState(false);
   useEffect(() => {
-    const kept = owner ? keptWithAccount(browserDraftStorage(owner), intakeChatsApi) : null;
+    const kept = owner ? keptWithAccount(browserDraftStorage(owner), intakeChatsApi, sessionNotKept(`intake-chats-not-kept:${owner}`)) : null;
     if (!kept) return;
     let gone = false;
     void intakeDraft.keepIn(kept).then(() => { if (!gone) setRead(true); });
