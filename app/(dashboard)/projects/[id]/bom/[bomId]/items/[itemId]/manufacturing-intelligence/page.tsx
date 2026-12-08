@@ -7452,7 +7452,7 @@ function AnalysisTabsPanel({
         {tab === 'cam' && (
           ['milled', 'turned', 'mill_turn', 'forged'].includes(summaryForPartTab?.family ?? item.familyClassification ?? '') ? (
             <div className="p-3">
-              <NcProgramsSection itemId={item.id} quoteLines={summaryForPartTab?.processLines ?? []} onToolpath={onToolpath} autoGenerate />
+              <NcProgramsSection itemId={item.id} quoteLines={summaryForPartTab?.processLines ?? []} onToolpath={onToolpath} autoGenerate fromDrawing={!item.file3dPath && !item.fileStepPath && !!item.file2dPath} />
             </div>
           ) : (
             <p className="p-3 text-xs text-muted-foreground">CAM toolpaths are for machined parts: this part&apos;s process is not machining.</p>

@@ -25,6 +25,11 @@ interface Props {
    * plays the first generated setup on the model: nothing to press, nothing to upload.
    */
   autoGenerate?: boolean;
+  /**
+   * The part has no 3D model, only its 2D drawing: its toolpaths are planned from what the drawing states (an estimate, feature positions
+   * assumed), and there is no model to show them on.
+   */
+  fromDrawing?: boolean;
 }
 
 const ACCEPT = ".nc,.tap,.txt,.mpf,.min,.eia,.ngc,.gcode,.cnc,.ptp,.iso,.h,.spf";
@@ -36,7 +41,8 @@ const message = (error: unknown, fallback: string) => (error instanceof ApiError
  * finding its cycle time, beside the calculators' time on the same machine. A program's toolpath can be shown on the 3D model and played
  * back in machine time. Nothing here changes a cost.
  */
-export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate = false }: Props) {
+export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate = false, fromDrawing = false }: Props) {
+  const source = fromDrawing ? "2D drawing" : "3D model";
   const programs = useNcPrograms(itemId);
   const add = useAddNcProgram(itemId);
   const generate = useGenerateNcPrograms(itemId);
@@ -106,9 +112,9 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
         // The first setup is shown on the model straight away: the simulation is what a person generates to see.
         if (list[0]) show(list[0].id);
         const total = list.reduce((sum, p) => sum + p.result.totalS, 0);
-        toast.success(`${list.length.toString()} setup${list.length === 1 ? "" : "s"} generated from the 3D model: ${formatSeconds(total)} on ${list[0]?.machine.name ?? "the machine"}`);
+        toast.success(`${list.length.toString()} setup${list.length === 1 ? "" : "s"} ${fromDrawing ? "planned from the 2D drawing" : "generated from the 3D model"}: ${formatSeconds(total)} on ${list[0]?.machine.name ?? "the machine"}`);
       },
-      onError: (e) => { toast.error(message(e, "Toolpaths could not be generated from the 3D model.")); },
+      onError: (e) => { toast.error(message(e, `Toolpaths could not be generated from the ${source}.`)); },
     });
   };
 
@@ -151,14 +157,16 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
     <div className="space-y-2 text-xs">
       <input ref={picker} type="file" accept={ACCEPT} className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
       <p className="leading-snug text-muted-foreground">
-        Generate the part&apos;s toolpaths from its 3D model, or upload its NC program (a Mastercam post, or any Fanuc-style G-code). Each
+        {fromDrawing
+          ? "This part has no 3D model: its toolpaths are planned from what its 2D drawing states (its size, holes and machined features), an estimate whose feature positions are assumed. Or upload its NC program (a Mastercam post, or any Fanuc-style G-code)."
+          : "Generate the part's toolpaths from its 3D model, or upload its NC program (a Mastercam post, or any Fanuc-style G-code)."} Each
         is timed as the machine runs it: acceleration, corners, arcs, rapids and tool changes, beside the calculators&apos; time on the same
         machine. It changes no cost.
       </p>
       <div className="flex flex-wrap gap-1.5">
         <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" disabled={generate.isPending} onClick={generateFromModel}>
           {generate.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />}
-          {generate.isPending ? "Planning the setups…" : fromModel ? "Generate again from 3D model" : "Generate from 3D model"}
+          {generate.isPending ? "Planning the setups…" : fromModel ? `Generate again from ${source}` : `Generate from ${source}`}
         </Button>
         <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" disabled={add.isPending} onClick={() => picker.current?.click()}>
           {add.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
@@ -167,7 +175,7 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
       </div>
       {fromModel && (
         <p className="leading-snug">
-          <span className="font-medium">Generated from the 3D model: </span>
+          <span className="font-medium">{fromModel.fromDrawing ? "Estimated from the 2D drawing" : "Generated from the 3D model"}: </span>
           {fromModel.setups.toString()} setup{fromModel.setups === 1 ? "" : "s"}, <span className="font-semibold tabular-nums">{formatSeconds(fromModel.totalS)}</span> on the machine
           {fromModel.unreachedPct >= 2 ? (
             <span className="text-amber-600 dark:text-amber-400">; about {fromModel.unreachedPct.toString()}% of the material to remove is not reached by these 3-axis setups</span>
@@ -175,14 +183,14 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
         </p>
       )}
 
-      {generate.isPending && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Generating the toolpaths from the part&apos;s 3D model and timing each setup on its machine…</p>}
-      {generate.error && <p className="text-destructive">{message(generate.error, "Toolpaths could not be generated from the 3D model.")}</p>}
+      {generate.isPending && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> {fromDrawing ? "Planning the toolpaths from the part's drawing" : "Generating the toolpaths from the part's 3D model"} and timing each setup on its machine…</p>}
+      {generate.error && <p className="text-destructive">{message(generate.error, `Toolpaths could not be generated from the ${source}.`)}</p>}
       {programs.isLoading && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Reading the part&apos;s programs…</p>}
       {programs.error && <p className="text-destructive">{message(programs.error, "The part's NC programs could not be read.")}</p>}
 
       {shown && (
         <section aria-label="Toolpath playback" className="space-y-1.5 rounded-md border border-border bg-muted/20 px-2.5 py-2">
-          <p className="font-medium">On the model: {shownProgram ? (shownProgram.result.generated?.setup ?? shownProgram.fileName) : "the program"}</p>
+          <p className="font-medium">{fromDrawing ? "Playback" : "On the model"}: {shownProgram ? (shownProgram.result.generated?.setup ?? shownProgram.fileName) : "the program"}</p>
           {toolpath.isLoading && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Reading the toolpath…</p>}
           {toolpath.error && <p className="text-destructive">{message(toolpath.error, "The toolpath could not be read.")}</p>}
           {toolpath.data && (
@@ -212,7 +220,9 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
               </div>
               <PointReadoutRow toolpath={toolpath.data} t={t} tools={shownProgram?.result.generated?.tools ?? []} />
               <p className="leading-snug text-muted-foreground">
-                {toolpath.data.frame === "model"
+                {shownProgram?.result.generated?.source === "drawing"
+                  ? "Planned from the drawing: the part has no 3D model to draw it on, and its features' positions are assumed, so only the time and the moves are shown."
+                  : toolpath.data.frame === "model"
                   ? "Generated from the model: drawn where it cuts the part, its setup already applied."
                   : "Drawn in the program's own coordinates, placed on the model's origin; set the shift when the program's origin (G54) is elsewhere."} Cuts are coloured by operation, rapids dashed grey.{toolpath.data.thinned ? ` Thinned to ${toolpath.data.points.toLocaleString()} points for the viewer.` : ""}
                 {toolpath.data.frame === "lathe_xz_radius" ? " A lathe program: X is a radius, drawn in the XZ plane." : ""}
@@ -254,7 +264,7 @@ function ProgramCard({ program: p, quoteLines, shown, focus, onPick, onShow, onR
         <div className="min-w-0">
           <p className="break-all font-medium">{r.generated ? r.generated.setup : p.fileName}</p>
           <p className="text-muted-foreground">
-            {r.generated ? `From the 3D model, setup ${r.generated.setupIndex.toString()} of ${r.generated.setups.toString()} · ` : ""}
+            {r.generated ? `${r.generated.source === "drawing" ? "Estimated from the 2D drawing" : "From the 3D model"}, setup ${r.generated.setupIndex.toString()} of ${r.generated.setups.toString()} · ` : ""}
             {p.machine.name}{p.kind === "lathe" ? " (read as a lathe program)" : ""}
           </p>
         </div>

@@ -13,6 +13,10 @@
  */
 /** The file-name prefix of programs generated from the 3D model (a new generation replaces them; an uploaded program is never touched). */
 export const GENERATED_PREFIX = 'model-setup-';
+/** The file-name prefix of programs planned from the 2D drawing of a part with no 3D model (cad-engine cam/drawing_cam.py): an estimate. */
+export const DRAWING_PREFIX = 'drawing-setup-';
+/** Whether a program was generated (from the 3D model or the drawing), not uploaded by the shop. */
+export const isGeneratedProgram = (fileName: string): boolean => fileName.startsWith(GENERATED_PREFIX) || fileName.startsWith(DRAWING_PREFIX);
 
 /**
  * One program's time on another mill (NcProgramService.timeOn), kept with the program as result.byMachine[machine record id]: the same
@@ -90,10 +94,10 @@ const seconds = (v: unknown): number => (typeof v === 'number' && Number.isFinit
 /** The part's time by its mill programs, or null when it has none to cost by. */
 export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
   const mill = rows.filter((r) => r.kind === 'mill' && r.result && seconds(r.result.total_s) > 0);
-  const uploaded = mill.filter((r) => !r.file_name.startsWith(GENERATED_PREFIX));
+  const uploaded = mill.filter((r) => !isGeneratedProgram(r.file_name));
   const usable = uploaded.filter((r) => r.result?.complete !== false);
   const skipped = uploaded.filter((r) => r.result?.complete === false).map((r) => r.file_name);
-  const chosen = usable.length > 0 ? usable : mill.filter((r) => r.file_name.startsWith(GENERATED_PREFIX));
+  const chosen = usable.length > 0 ? usable : mill.filter((r) => isGeneratedProgram(r.file_name));
   if (chosen.length === 0) return null;
   const source = usable.length > 0 ? 'uploaded' : 'generated';
 

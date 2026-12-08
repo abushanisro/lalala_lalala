@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { assumedValues, formatSeconds, generatedTotal, machineOverCam, operationColour, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
+import { assumedValues, formatSeconds, generatedTotal, isGeneratedProgram, machineOverCam, operationColour, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
 
 describe('an NC program on the part page', () => {
   it('times read as people read them', () => {
@@ -72,11 +72,15 @@ describe('the calculators beside the program', () => {
 
 describe('the generated setups together', () => {
   const base = { id: 'p', fileName: 'x.nc', kind: 'mill' as const, machine: { name: 'M', machineClass: '', location: null, sources: {} }, totalSeconds: 0, createdAt: '' };
-  const result = (totalS: number, generated?: { unreachedPct: number }) => ({ totalS, generated } as never);
+  const result = (totalS: number, generated?: { unreachedPct: number; source?: 'drawing' }) => ({ totalS, generated } as never);
   it('adds up only the programs generated from the model, and is null when there are none', () => {
     expect(generatedTotal([{ ...base, result: result(100, { unreachedPct: 3 }) }, { ...base, result: result(50, { unreachedPct: 3 }) }, { ...base, result: result(999) }]))
-      .toEqual({ setups: 2, totalS: 150, unreachedPct: 3 });
+      .toEqual({ setups: 2, totalS: 150, unreachedPct: 3, fromDrawing: false });
     expect(generatedTotal([{ ...base, result: result(999) }])).toBeNull();
+  });
+  it('says when the setups were planned from the 2D drawing, and knows both kinds of generated program by name', () => {
+    expect(generatedTotal([{ ...base, result: result(80, { unreachedPct: 0, source: 'drawing' }) }])).toEqual({ setups: 1, totalS: 80, unreachedPct: 0, fromDrawing: true });
+    expect(['model-setup-1-top.nc', 'drawing-setup-2-side-front.nc', 'O1000.nc'].map(isGeneratedProgram)).toEqual([true, true, false]);
   });
 });
 
