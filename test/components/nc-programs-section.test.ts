@@ -35,9 +35,9 @@ vi.mock('@/lib/api/hooks/useNcPrograms', () => ({
 }));
 
 const text = (markup: string) => markup.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
-const html = (programs: NcProgram[], quoteLines: { machineName: string; cycleTimeMin: number }[] = []) => {
+const html = (programs: NcProgram[], quoteLines: { machineName: string; cycleTimeMin: number }[] = [], fromDrawing = false) => {
   state.programs = programs;
-  return text(renderToStaticMarkup(createElement(NcProgramsSection, { itemId: 'item', quoteLines })));
+  return text(renderToStaticMarkup(createElement(NcProgramsSection, { itemId: 'item', quoteLines, fromDrawing })));
 };
 
 describe('the NC Programs section of the part page', () => {
@@ -90,3 +90,31 @@ describe('programs generated from the 3D model', () => {
     expect(html([PROGRAM])).toContain('|Generate from 3D model|');
   });
 });
+
+describe('a part with only its 2D drawing', () => {
+  const planned: NcProgram = {
+    ...PROGRAM, id: 'd1', fileName: 'drawing-setup-1-top.nc',
+    result: {
+      ...PROGRAM.result,
+      generated: {
+        version: 'cam-gen-1', setup: 'SETUP 1 - TOP', frame: 'top', setupIndex: 1, setups: 1, source: 'drawing',
+        materialGroup: 'aluminum', tools: [{ number: 1, kind: 'face', diameterMm: 50, teeth: 4, label: 'FACE MILL D50', rpm: 1600, feedMmMin: 900 }],
+        stockMm: [104, 84, 33], unreachedPct: 0, holes: { drilled: 4, found: 4 }, assumptions: [], warnings: [],
+      },
+    },
+  };
+
+  it('has no button to generate again once its toolpaths are planned: the estimate and the upload stay', () => {
+    const out = html([planned], [], true);
+    expect(out).not.toContain('Generate again');
+    expect(out).not.toContain('Generate from 2D drawing');
+    expect(out).toContain('Estimated from the 2D drawing: |1 setup, |1 min 03 s| on the machine');
+    expect(out).toContain('Upload NC program');
+  });
+
+  it('offers the planning while none is kept, which is also the way to retry one that failed', () => {
+    expect(html([], [], true)).toContain('|Generate from 2D drawing|');
+    expect(html([PROGRAM], [], true)).toContain('|Generate from 2D drawing|');     // an uploaded program is not a planned one
+  });
+});
+

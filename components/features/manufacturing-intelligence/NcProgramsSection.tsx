@@ -164,10 +164,14 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
         machine. It changes no cost.
       </p>
       <div className="flex flex-wrap gap-1.5">
-        <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" disabled={generate.isPending} onClick={generateFromModel}>
-          {generate.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />}
-          {generate.isPending ? "Planning the setups…" : fromModel ? `Generate again from ${source}` : `Generate from ${source}`}
-        </Button>
+        {/* A drawing-only part's toolpaths are planned by themselves when this opens, and are not asked for again: there is no "Generate
+            again from 2D drawing". While none is kept (the planning runs, or it failed) the button is here, which is also the way to retry. */}
+        {!(fromDrawing && fromModel) && (
+          <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" disabled={generate.isPending} onClick={generateFromModel}>
+            {generate.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />}
+            {generate.isPending ? "Planning the setups…" : fromModel ? "Generate again from 3D model" : `Generate from ${source}`}
+          </Button>
+        )}
         <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" disabled={add.isPending} onClick={() => picker.current?.click()}>
           {add.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
           {add.isPending ? "Timing the program…" : "Upload NC program"}
