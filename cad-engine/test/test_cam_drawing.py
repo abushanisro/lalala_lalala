@@ -11,6 +11,8 @@ What must hold:
 """
 from __future__ import annotations
 
+import math
+
 import pytest
 
 pytest.importorskip("shapely")
@@ -114,6 +116,24 @@ def test_a_taller_part_and_more_features_take_longer():
     t_taller = sum(r["total_s"] for r in _times(generate_from_drawing(taller, BLOCK_FEATURES, "steel", 8000), MILL, "mill"))
     t_more = sum(r["total_s"] for r in _times(generate_from_drawing(BLOCK, more, "steel", 8000), MILL, "mill"))
     assert t_taller > base * 1.05 and t_more > base * 1.05
+
+
+def test_a_round_pocket_and_a_slot_are_cut():
+    """
+    A bore is a pocket whose corner radius is half its diameter, and a slot's ends are rounded to half its width: each is cut, its whole
+    volume taken out, and the part takes longer for it. (cam-draw-1 laid both out as nothing: a chamber's main bore was not machined.)
+    """
+    plain = generate_from_drawing(BLOCK, [], "aluminium", 12000, 10000)
+    bore = {"kind": "pocket", "face": "top", "length_mm": 50, "width_mm": 50, "depth_mm": 20, "corner_radius_mm": 25}
+    slot = {"kind": "slot", "face": "front", "length_mm": 40, "width_mm": 12, "depth_mm": 8}
+    bored = generate_from_drawing(BLOCK, [bore], "aluminium", 12000, 10000)
+    slotted = generate_from_drawing(BLOCK, [slot], "aluminium", 12000, 10000)
+    removed = lambda out: out["volumes_mm3"]["to_remove"] - plain["volumes_mm3"]["to_remove"]  # noqa: E731
+    assert removed(bored) == pytest.approx(math.pi * 25 ** 2 * 20, rel=0.005)
+    assert removed(slotted) == pytest.approx((28 * 12 + math.pi * 6 ** 2) * 8, rel=0.005)
+    time = lambda out: sum(r["total_s"] for r in _times(out, MILL, "mill"))  # noqa: E731
+    assert time(bored) > time(plain) * 1.1 and time(slotted) > time(plain) * 1.05
+    assert any(p["frame"] == "front" for p in slotted["programs"])
 
 
 def test_a_hole_wider_than_any_drill_is_milled():

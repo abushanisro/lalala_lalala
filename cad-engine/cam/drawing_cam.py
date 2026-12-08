@@ -26,11 +26,12 @@ from cam.generate import (AP_MAX_MM, ASSUMED_SPINDLE_KW, CLEARANCE_MM, CUTTING, 
                           Hole, Op, Planner, Thread, Tool, _by_diameter, _corner_paths, _cut_paths, _emit, _facing, _near, _rest,
                           _retract, _rings, _rough_cutter, _shapely, _tap_depth)
 
-VERSION = "cam-draw-1"
+VERSION = "cam-draw-2"            # 2: a slot and a round pocket (a bore) are cut; cam-draw-1 laid them out as nothing
 DRAWING_BANNER = "(ESTIMATED FROM THE 2D DRAWING - FEATURE POSITIONS ASSUMED - NOT FOR A MACHINE)"
 
 FACES = ("top", "bottom", "front", "back", "left", "right")
 WALL_MM = 3.0                   # the wall left between two features laid out on a face, and to the face's edge
+ROUND_CHORD_MM = 0.05           # how far a rounded corner's chords may lie from the true arc
 BREAKTHROUGH_MM = 1.0           # a through hole's drill goes this far past the far face
 REAM_SPEED = 2.0 / 3.0          # reaming at two thirds of the drill's speed and twice its feed a revolution (Machinery's Handbook)
 REAM_FEED = 2.0
@@ -143,10 +144,25 @@ class Placed:
 
 
 def _rounded_rect(x0: float, y0: float, a: float, b: float, rc: float) -> Any:
+    """
+    The a x b rectangle at (x0, y0) with its corners rounded to rc: what stays inside the corners, grown by rc. A radius of half a side is
+    a full round: a slot's ends, a round bore. (Shrinking the rectangle by nearly half its side and growing it back gave nothing at all,
+    so a slot and a round pocket were not cut: cam-draw-1.)
+    """
     shapely = _shapely()
-    box = shapely.box(x0, y0, x0 + a, y0 + b)
-    rc = min(rc, a / 2.0 - 1e-3, b / 2.0 - 1e-3)
-    return box.buffer(-rc, quad_segs=8).buffer(rc, quad_segs=8) if rc > 1e-3 else box
+    rc = max(0.0, min(rc, a / 2.0, b / 2.0))
+    if rc <= 1e-3:
+        return shapely.box(x0, y0, x0 + a, y0 + b)
+    u, v = a - 2.0 * rc, b - 2.0 * rc
+    if u <= 1e-6 and v <= 1e-6:
+        core = shapely.Point(x0 + a / 2.0, y0 + b / 2.0)
+    elif u <= 1e-6 or v <= 1e-6:
+        core = shapely.LineString([(x0 + rc, y0 + rc), (x0 + a - rc, y0 + b - rc)])
+    else:
+        core = shapely.box(x0 + rc, y0 + rc, x0 + a - rc, y0 + b - rc)
+    # Enough chords a quarter turn that the arc is within ROUND_CHORD_MM of the true round, whatever its radius.
+    quad = int(min(64, max(8, math.ceil(math.pi / (4.0 * math.acos(max(0.0, 1.0 - ROUND_CHORD_MM / rc)))))))
+    return core.buffer(rc, quad_segs=quad)
 
 
 def _layout(feats: List[Feature], x0: float, y0: float, a: float, b: float, thickness: float, default_rc: float,
