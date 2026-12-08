@@ -76,6 +76,13 @@ describe('isTrustedStorageUrl', () => {
     expect(isTrustedStorageUrl('https://abc.supabase.co:8443/x', ['abc.supabase.co:8443'])).toBe(true);
   });
 
+  it('the local file store is trusted only as host:port (.env.example), as its signed links carry port 8333', () => {
+    const local = 'http://127.0.0.1:8333/emithran/part.step?X-Amz-Signature=abc';
+    expect(isTrustedStorageUrl(local, ['127.0.0.1:8333'], 'development')).toBe(true);
+    expect(isTrustedStorageUrl(local, ['127.0.0.1'], 'development')).toBe(false);
+    expect(isTrustedStorageUrl(local, ['127.0.0.1:8333'], 'production')).toBe(false);
+  });
+
   it('refuses private, loopback and metadata addresses', () => {
     for (const u of ['http://127.0.0.1:4000/', 'http://169.254.169.254/latest/meta-data', 'http://10.0.0.5/x', 'https://localhost/x', 'http://[::1]/x']) {
       expect(isTrustedStorageUrl(u, HOSTS)).toBe(false);

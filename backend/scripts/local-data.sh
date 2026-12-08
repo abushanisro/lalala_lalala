@@ -78,7 +78,7 @@ cmd_use() {
   env_set S3_FORCE_PATH_STYLE true
   env_set S3_ACCESS_KEY_ID test
   env_set S3_SECRET_ACCESS_KEY testtesttest
-  env_set TRUSTED_STORAGE_HOSTS 127.0.0.1
+  env_set TRUSTED_STORAGE_HOSTS 127.0.0.1:8333
   env_set ALLOW_DEV_AUTH_BYPASS true
   [ -n "$(env_get ADMIN_FALLBACK_EMAIL)" ] || echo "NOTE: set ADMIN_FALLBACK_EMAIL in .env to a user that exists in the loaded baseline (the dev account)."
   echo "root .env now uses local Postgres and local files. Restart the backend and the frontend."

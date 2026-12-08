@@ -76,6 +76,14 @@ describe('production CSP', () => {
     expect(directive(await cspOf(), 'img-src')).toBe("img-src 'self' data: blob: https:");
   });
 
+  it('in development, names a file store entry that has its port on that port', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('TRUSTED_STORAGE_HOSTS', '127.0.0.1:8333');
+    const csp = await cspOf();
+    expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https: http://127.0.0.1:8333 https://127.0.0.1:8333");
+    expect(directive(csp, 'connect-src')).toContain('http://127.0.0.1:8333 https://127.0.0.1:8333');
+  });
+
   it('names no outside host at all where the file store has no host of its own', async () => {
     vi.stubEnv('TRUSTED_STORAGE_HOSTS', '');
     const csp = await cspOf();

@@ -82,7 +82,8 @@ function fileStoreSources(isProduction: boolean): string {
     .split(',')
     .map((host) => host.trim())
     .filter(Boolean)
-    .map((host) => (isProduction ? `https://${host}` : `http://${host}:* https://${host}`))
+    // An entry with its port ("127.0.0.1:8333") is allowed on that port; one without, on any port in development.
+    .map((host) => (isProduction ? `https://${host}` : /:\d+$/.test(host) ? `http://${host} https://${host}` : `http://${host}:* https://${host}`))
     .join(' ')
 }
 
