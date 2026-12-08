@@ -62,6 +62,15 @@ export function costResultFromAnalysis(
   };
 }
 
+/**
+ * Whether a part has a cost: its manufacturing cost is a computed amount above zero. The cost analysis of a part that was never
+ * analysed answers with every amount 0, so counting every answer reported such a part as costed ("1/1 Costed" at $0.00, QA BUG-09).
+ */
+export function isCosted(result: CostCalculationResult): boolean {
+  const total = result.breakdown.totalCost;
+  return total !== null && Number.isFinite(total) && total > 0;
+}
+
 export interface AggregatedBomCosts {
   totalRawMaterials: number | null;
   totalProcessCosts: number | null;
