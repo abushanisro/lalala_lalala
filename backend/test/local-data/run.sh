@@ -181,6 +181,10 @@ ALTER TABLE public.raw_materials ADD COLUMN organization_id uuid, ADD COLUMN mat
   ADD COLUMN stock_form varchar(100), ADD COLUMN matl_state varchar(100), ADD COLUMN mold_temp_c numeric, ADD COLUMN cure_time_min numeric,
   ADD COLUMN currency varchar(10), ADD COLUMN purchase_uom varchar(20), ADD COLUMN price_source varchar(120), ADD COLUMN price_version varchar(20),
   ADD COLUMN country_code char(2), ADD COLUMN description text, ADD COLUMN data_source text;
+-- the stock-form prices as the real database has them (migration 833): migration 1223 links the India rows to their price family
+CREATE TABLE public.material_stock_prices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), reference_material text NOT NULL, raw_material_name text,
+  stock_form text NOT NULL, location text NOT NULL, price_per_kg numeric NOT NULL, currency_code text NOT NULL, source text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.raw_material_properties (raw_material_id uuid NOT NULL REFERENCES public.raw_materials(id) ON DELETE CASCADE, property_key text NOT NULL,
   value_num numeric, value_text text, unit text, source_version varchar(20), PRIMARY KEY (raw_material_id, property_key));
 -- the machine table (00_stubs.sql has it), plus the columns migration 981 reads and writes: a Black Oxide machine with no labor rate, and two machines of its wage grade that agree on one
@@ -409,7 +413,7 @@ if (exec 3<>/dev/tcp/127.0.0.1/4529) 2>/dev/null; then echo "FAIL port 4529 is a
 # The real backend, built from source, in development mode against this stack, with NO Supabase setting at all (a clean copy of dist/, so the repo's .env cannot leak in).
 npx nest build >/dev/null 2>&1
 APP="$TMP/app/backend"; mkdir -p "$APP"; cp -r dist "$APP/dist"; cp package.json "$APP/"; ln -s "$PWD/node_modules" "$APP/node_modules"
-( cd "$APP" && exec env -i PATH="$PATH" HOME="$HOME" NODE_ENV=development APP_ENV=local BACKEND_PORT=4529 CAD_UPLOAD_RUNNER=off \
+( cd "$APP" && exec env -i PATH="$PATH" HOME="$HOME" NODE_ENV=development APP_ENV=local BACKEND_PORT=4529 CAD_UPLOAD_RUNNER=off MATERIAL_PRICE_RUNNER=off \
     POSTGREST_URL="http://127.0.0.1:$LOCAL_API_PORT" DB_JWT_SECRET="$(grep '^DB_JWT_SECRET=' "$TMP/.env" | cut -d= -f2-)" \
     S3_BUCKET=emithran S3_REGION=us-east-1 S3_ENDPOINT="http://127.0.0.1:$LOCAL_S3_PORT" S3_FORCE_PATH_STYLE=true S3_ACCESS_KEY_ID=test S3_SECRET_ACCESS_KEY=testtesttest \
     AUTH0_DOMAIN=t.eu.auth0.com AUTH0_AUDIENCE=https://api.example.com AUTH0_CLAIM_NAMESPACE=https://example.com/ AUTH0_TRUSTED_CONNECTIONS=company-sso \

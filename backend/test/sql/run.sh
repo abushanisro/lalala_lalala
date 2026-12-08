@@ -40,6 +40,11 @@ for test in ${1:+$1.test.sql} ${1:-*.test.sql}; do
     [ -f "../../migrations/$m.sql" ] || continue
     psql -d "$db" < "../../migrations/$m.sql" >/dev/null
   done
+  # A test of a migration that needs tables no other test has brings them itself: <name>.setup.sql is loaded after the common
+  # migrations, then the migrations the test names on a line "-- migrations: <file> [<file> ...]" are applied.
+  setup="${test%.test.sql}.setup.sql"
+  if [ -f "$setup" ]; then psql -d "$db" < "$setup" >/dev/null; fi
+  for m in $(sed -n 's/^-- migrations: //p' "$test"); do psql -d "$db" < "../../migrations/$m.sql" >/dev/null; done
   if psql -d "$db" < "$test" 2>/tmp/sqltest-$$.err; then echo "  ok   $test"; else echo "  FAIL $test"; sed 's/^/       /' /tmp/sqltest-$$.err; failed=1; fi
   if [[ "$test" == compat_* ]]; then docker rm -f "$CT" >/dev/null 2>&1 || true; CT="$NAME"; fi
 done
