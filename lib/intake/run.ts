@@ -20,6 +20,11 @@ export interface IntakeApi {
   keepDrawingReading?(itemId: string, reading: {
     tolerances: DrawingTolerance[]; generalTolerance: string | null; holes: DrawingHole[]; unsure: string[]; material: string | null; shape: DrawingShape | null;
   }): Promise<unknown>;
+  /**
+   * Reads the machined features (pockets, slots, steps...) of a part that has no 3D model off its stored drawing, and what the drawing
+   * leaves open as questions; keeps them with the part and measures it again. Spends AI. Absent: an older server, measured from the form.
+   */
+  readMachining?(itemId: string): Promise<{ features: number; questions: number }>;
   setProcessGroup(itemId: string, processGroup: string): Promise<unknown>;
   /** Makes the part's analysis current; ready is false while something is still missing. */
   analyse(itemId: string): Promise<{ status: { ready: boolean; missing: string[] } }>;
@@ -173,6 +178,18 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     say("running", measured ? `Measuring the part from its drawing's sizes for ${part.processGroup}` : `Analysing your 3D model for ${part.processGroup}`);
     const item = itemId, { grade, processGroup } = part;
     await api.setProcessGroup(item, processGroup);          // before the analysis: it extracts the features of the chosen process
+    // A part measured from its drawing: its pockets, slots and steps are read off the drawing and taken out of its measurement. A part goes
+    // on without them when they cannot be read, measured from its form and holes, and that is said.
+    let machined: { features: number; questions: number } | null = null;
+    const readMachining = measured ? api.readMachining?.bind(api) : undefined;
+    if (readMachining) {
+      say("running", "Reading the drawing's pockets, slots and steps");
+      machined = await patiently(() => readMachining(item), wait).catch(() => {
+        say("running", "The drawing's pockets, slots and steps could not be read: the part is measured from its form and holes");
+        return null;
+      });
+      goOn();
+    }
     for (let attempt = 1; ; attempt++) {
       const { status } = await patiently(() => api.analyse(item), wait);
       if (status.ready) break;
@@ -192,7 +209,7 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     }), wait);
     // The drawing says what the model cannot (its material, its notes), and is kept with the part as its reference.
     const source = !own
-      ? `Costed from ${drawing?.name ?? "the drawing"}: its volume and surface area are worked out from the sizes it states${part.holes.length > 0 ? ", holes taken out" : ""}, and no 3D model is made. A pocket, slot, fillet or chamfer that is not part of the overall form is not in them: add the part's STEP file for a firmer cost.`
+      ? `Costed from ${drawing?.name ?? "the drawing"}: its volume and surface area are worked out from the sizes it states${part.holes.length > 0 ? ", holes taken out" : ""}${machined && machined.features > 0 ? `, ${machined.features === 1 ? "its machined feature" : `${machined.features} machined features`} taken out` : ""}, and no 3D model is made. Fillets, chamfers and any feature the drawing does not size are not in them: add the part's STEP file for a firmer cost.${machined && machined.questions > 0 ? ` ${machined.questions === 1 ? "One question on the drawing is" : `${machined.questions} questions on the drawing are`} open: see the part's drawing reading.` : ""}`
       : `Costed from your 3D model (${own.name})${drawing ? `, with ${drawing.name} kept as its drawing` : ""}.`;
     say("done", source);
     return { file: part.file, itemId, costed: true, detail: source };

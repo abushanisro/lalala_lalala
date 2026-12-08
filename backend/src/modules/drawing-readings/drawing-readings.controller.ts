@@ -53,6 +53,24 @@ export class DrawingReadingsController {
     return this.partReads.readAndMeasure(id, { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 
+  /**
+   * Reads the machined features of a part that has no 3D model off its stored drawing, and what the drawing leaves open as questions with
+   * options; keeps them with the part's reading and measures it again with them. The New page calls it once the part has its drawing.
+   */
+  @Post('parts/:id/machining')
+  @HttpCode(200)
+  @SpendsAi()
+  @ApiOperation({ summary: "Read a 3D-less part's machined features (pockets, slots, steps, keyways, flats, grooves) and the drawing's open questions off its stored drawing, keep them with the part and measure it again." })
+  readPartMachining(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
+  ) {
+    return this.partReads.readMachiningAndMeasure(id, { userId: user.id, organizationId, accessToken: token, spentOn });
+  }
+
   @Post()
   @HttpCode(200) // a reading, answered in full: nothing is created
   @SpendsAi()

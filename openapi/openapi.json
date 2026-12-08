@@ -19109,6 +19109,35 @@
         ]
       }
     },
+    "/api/v1/drawing-readings/parts/{id}/machining": {
+      "post": {
+        "operationId": "DrawingReadingsController_readPartMachining_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a 3D-less part's machined features (pockets, slots, steps, keyways, flats, grooves) and the drawing's open questions off its stored drawing, keep them with the part and measure it again.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
     "/api/v1/drawing-readings/parts/{id}/readings": {
       "post": {
         "operationId": "DrawingReadingsController_readPart_v1",

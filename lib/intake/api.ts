@@ -1,6 +1,7 @@
 // The intake's steps as calls to the app's existing endpoints. Nothing here is intake-only on the server: a part made by the box
 // is a part like any other.
-import { aiSubject } from "@/lib/ai/subject";
+import { aiSubject, aiSubjectHeaders } from "@/lib/ai/subject";
+import { spendingAi } from "@/lib/ai/usage-events";
 import { aiUsageApi } from "@/lib/api/ai-usage";
 import { bomApi } from "@/lib/api/bom";
 import { cadUploadsApi } from "@/lib/api/cad-uploads";
@@ -28,6 +29,8 @@ export const intakeApi: IntakeApi = {
     return apiClient.uploadFiles(`/bom-items/${itemId}/files`, form);
   },
   keepDrawingReading: (itemId, reading) => apiClient.put(`/bom-items/${itemId}/drawing-reading`, reading, { retry: false }),
+  // A dense drawing takes the reader up to three minutes; the part is then measured again with what was read.
+  readMachining: itemId => spendingAi(apiClient.post<{ features: number; questions: number }>(`/drawing-readings/parts/${itemId}/machining`, undefined, { timeout: 300_000, retry: false, headers: aiSubjectHeaders() })),
   setProcessGroup: (itemId, processGroup) => apiClient.patch(`/bom-items/${itemId}/scenario-overrides`, { processGroup }),
   analyse: itemId => apiClient.post(`/bom-items/${itemId}/analysis-runs`, {}, { timeout: 150_000, retry: false }),
   applyScenario: (itemId, request) => apiClient.post(`/bom-items/${itemId}/scenario-applications`, request, { timeout: 240_000, retry: false }),

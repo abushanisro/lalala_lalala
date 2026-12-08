@@ -266,7 +266,7 @@ export async function startBuild(note: string, sent: File[], deps: BuildDeps, mo
   // no 3D model is made. One whose drawing does not dimension its overall form has no cost.
   const measured = parts.filter(part => fromDrawing(part));
   if (measured.length > 0) {
-    say(`${measured.length === 1 ? `${measured[0]?.name ?? "The part"} has` : `${measured.length} parts have`} no CAD file, so ${measured.length === 1 ? "it is" : "they are"} costed from the drawing: the volume and surface area are worked out from the sizes and holes it states, and the mass from the material's density. No 3D model is made. A pocket, slot, fillet or chamfer that is not part of the overall form is not in them: add the STEP file for a firmer cost.`);
+    say(`${measured.length === 1 ? `${measured[0]?.name ?? "The part"} has` : `${measured.length} parts have`} no CAD file, so ${measured.length === 1 ? "it is" : "they are"} costed from the drawing: the volume and surface area are worked out from the sizes and holes it states, and the mass from the material's density. No 3D model is made. The pockets, slots and steps the drawing sizes are taken out; fillets, chamfers and anything it does not size are not: add the STEP file for a firmer cost.`);
   }
   const drawn = parts.filter(part => !sized(part));
   if (drawn.length === 1) {

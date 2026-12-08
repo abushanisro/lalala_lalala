@@ -7,11 +7,31 @@ export type ProcessFamily = "machining" | "sheet_metal" | "casting" | "forging" 
 /** The overall form of the part as its drawing dimensions it, in millimetres. A fact about the part: no 3D model is made from it. */
 export type DrawingShape =
   | { kind: "block"; lengthMm: number; widthMm: number; heightMm: number }
-  | { kind: "turned"; segments: { diameterMm: number; lengthMm: number }[]; boreDiameterMm: number | null }
+  | { kind: "turned"; segments: { diameterMm: number; lengthMm: number }[]; boreDiameterMm: number | null; boreDepthMm?: number | null }
   | { kind: "sheet"; lengthMm: number; widthMm: number; thicknessMm: number };
 
-/** One hole specification and how many holes have it. depthMm null is a through hole. */
-export interface DrawingHole { diameterMm: number; depthMm: number | null; count: number; thread: string | null }
+/** The face a hole or feature is machined from (backend drawing-reading.ts DRAWING_FACES). */
+export type DrawingFace = "top" | "bottom" | "front" | "back" | "left" | "right" | "axis";
+
+/** One hole specification and how many holes have it. depthMm null is a through hole. face null: the drawing does not show it. */
+export interface DrawingHole { diameterMm: number; depthMm: number | null; count: number; thread: string | null; face?: DrawingFace | null }
+
+/** A machined feature beyond the overall form and the holes (reader 4). A size the drawing does not give is null. */
+export interface DrawingFeature {
+  kind: "pocket" | "bore" | "slot" | "step" | "keyway" | "flat" | "groove" | "other";
+  face: DrawingFace | null;
+  lengthMm: number | null;
+  widthMm: number | null;
+  depthMm: number | null;
+  through: boolean;
+  cornerRadiusMm: number | null;
+  count: number;
+  stated: string;
+  unsure: boolean;
+}
+
+/** What the drawing leaves open that changes the machining, with the reader's options and the one it recommends (reader 4). */
+export interface DrawingQuestion { question: string; options: { label: string; reason: string }[]; recommended: number }
 
 /**
  * One tolerance a drawing states, on a dimension (size) or in a feature control frame (geometric), as the reader read it (backend
@@ -45,6 +65,9 @@ export interface DrawingReading {
   process: { family: ProcessFamily; reason: string } | null;
   shape: DrawingShape | null;
   holes: DrawingHole[];
+  /** The machined features and the open questions (reader 4). Absent from a server older than they are. */
+  features?: DrawingFeature[];
+  questions?: DrawingQuestion[];
   tightestToleranceMm: number | null;
   /** Every tolerance the drawing states, and its general tolerance note as written. Absent from a reading made before they were read. */
   tolerances?: DrawingTolerance[];

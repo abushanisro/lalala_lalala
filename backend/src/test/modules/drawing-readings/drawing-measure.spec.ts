@@ -1,5 +1,7 @@
 import { DRAWING_MEASURE_VERSION, drawingAnalysis, familyOfForm, measureDrawing } from '../../../modules/drawing-readings/drawing-measure';
 
+import type { DrawingFeature } from '../../../modules/drawing-readings/drawing-reading';
+
 // A part with only its 2D drawing is measured by hand from the sizes the drawing states: each figure is a formula on the drawing's own
 // numbers, kept with its working. These check the formulas against the part worked out on paper.
 const QUARTER_PI = Math.PI / 4;
@@ -42,6 +44,62 @@ describe('measureDrawing', () => {
     expect(m.surfaceAreaMm2).toBeCloseTo(2 * (2500 + 1500 + 1500) + Math.PI * 6 * 12, 1);
     expect(m.holes[0]).toEqual({ diameterMm: 6, count: 1, depthMm: 12, through: false, thread: 'M8x1.25' });
     expect(m.assumptions).toEqual([]);
+  });
+
+  const feature = (over: Partial<DrawingFeature> = {}): DrawingFeature => ({
+    kind: 'pocket', face: 'top', lengthMm: 40, widthMm: 30, depthMm: 10, through: false, cornerRadiusMm: null, count: 1, stated: '', unsure: false, ...over,
+  });
+
+  it('takes a pocket out of a block: its volume, and its four walls added to the area (its floor replaces what it opens)', () => {
+    const m = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ count: 2 })])!;
+    expect(m.extractionVersion).toBe('dm_v2');
+    expect(m.volumeMm3).toBeCloseTo(100 * 80 * 30 - 2 * 40 * 30 * 10, 1);
+    expect(m.surfaceAreaMm2).toBeCloseTo(2 * (8000 + 3000 + 2400) + 2 * 140 * 10, 1);
+    expect(m.features).toEqual([feature({ count: 2 })]);
+  });
+
+  it('leaves what a pocket\'s round inside corners keep, and rounds a slot\'s ends to its width', () => {
+    const corner = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ cornerRadiusMm: 5 })])!;
+    expect(corner.volumeMm3).toBeCloseTo(240000 - (1200 - (4 - Math.PI) * 25) * 10, 1);
+    const slot = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ kind: 'slot', lengthMm: 50, widthMm: 10, depthMm: 6 })])!;
+    expect(slot.volumeMm3).toBeCloseTo(240000 - (500 - (4 - Math.PI) * 25) * 6, 1);
+  });
+
+  it('cuts a through feature through the block across its face, and a step adds no wall area', () => {
+    const through = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ face: 'front', through: true, depthMm: null })])!;
+    expect(through.volumeMm3).toBeCloseTo(240000 - 1200 * 80, 1);
+    expect(through.features[0]!.depthMm).toBe(80);
+    const step = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ kind: 'step', lengthMm: 100, widthMm: 12, depthMm: 8 })])!;
+    expect(step.volumeMm3).toBeCloseTo(240000 - 100 * 12 * 8, 1);
+    expect(step.surfaceAreaMm2).toBeCloseTo(2 * (8000 + 3000 + 2400), 1);
+  });
+
+  it('leaves out a feature the drawing does not size, and says which size is missing', () => {
+    const m = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ depthMm: null, stated: 'POCKET' }), feature({ kind: 'other', stated: 'ENGRAVING' })])!;
+    expect(m.volumeMm3).toBeCloseTo(240000, 1);
+    expect(m.features).toEqual([]);
+    expect(m.assumptions).toEqual(['A pocket (POCKET): not measured, its depth is not dimensioned.', 'A other (ENGRAVING): not measured, it is not a pocket, bore, slot, step, keyway, flat or groove.']);
+  });
+
+  it('measures a part without its features when they would take out nearly all of it (misread or overlapping), and says so', () => {
+    const m = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ lengthMm: 98, widthMm: 78, depthMm: 29 })])!;
+    expect(m.volumeMm3).toBeCloseTo(240000, 1);
+    expect(m.features).toEqual([]);
+    expect(m.assumptions.at(-1)).toMatch(/would take out nearly all of the part: they overlap or are misread/);
+  });
+
+  it('takes a bore round, its diameter both ways', () => {
+    const m = measureDrawing({ kind: 'block', lengthMm: 100, widthMm: 80, heightMm: 30 }, [], [feature({ kind: 'bore', lengthMm: 40, widthMm: 40, depthMm: 10 })])!;
+    expect(m.volumeMm3).toBeCloseTo(240000 - QUARTER_PI * 1600 * 10, 1);
+  });
+
+  it('takes a blind bore its stated depth, with a floor instead of the far end\'s opening', () => {
+    const m = measureDrawing({ kind: 'turned', segments: [{ diameterMm: 40, lengthMm: 30 }, { diameterMm: 25, lengthMm: 40 }], boreDiameterMm: 12, boreDepthMm: 25 }, [])!;
+    expect(m.volumeMm3).toBeCloseTo(QUARTER_PI * (40 ** 2 * 30 + 25 ** 2 * 40 - 12 ** 2 * 25), 1);
+    const sides = Math.PI * (40 * 30 + 25 * 40), ends = QUARTER_PI * (40 ** 2 + 25 ** 2), shoulder = QUARTER_PI * (40 ** 2 - 25 ** 2);
+    expect(m.surfaceAreaMm2).toBeCloseTo(sides + ends + shoulder + Math.PI * 12 * 25 + QUARTER_PI * 144, 1);
+    const hole = (drawingAnalysis(m, 'turned').featureGraph['summary'] as { holeGroups: { depth_mm: number }[] }).holeGroups[0];
+    expect(hole?.depth_mm).toBe(25);
   });
 
   it('measures nothing when the bore leaves no part', () => {

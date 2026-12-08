@@ -368,6 +368,7 @@ org:member      POST /api/v1/cost-studio-changes  CostStudioChangesController.ch
 org:member      POST /api/v1/cost-studio-checkpoints/:id/restorations  CostStudioCheckpointsController.restore
 org:member      POST /api/v1/cost-studio-turns  CostStudioTurnsController.turn
 org:member      POST /api/v1/drawing-readings  DrawingReadingsController.read
+org:member      POST /api/v1/drawing-readings/parts/:id/machining  DrawingReadingsController.readPartMachining
 org:member      POST /api/v1/drawing-readings/parts/:id/readings  DrawingReadingsController.readPart
 platform_admin  POST /api/v1/exchange-rates/refresh  FxController.refresh
 org:member      POST /api/v1/feature-process-mappings  ManufacturingKnowledgeController.createFeatureProcessMapping
