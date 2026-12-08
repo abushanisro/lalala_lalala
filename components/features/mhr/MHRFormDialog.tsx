@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ComboboxWithPresets } from '@/components/ui/combobox-with-presets';
+import { MoneyInput } from '@/components/features/mhr/MoneyInput';
 import {
   Select,
   SelectContent,
@@ -26,7 +27,7 @@ import { useCreateMHR, useUpdateMHR, useMHRRecord, useMHRReferenceDetail, useMHR
 import type { MHRRecord } from '@/lib/api/mhr';
 import { toast } from 'sonner';
 import { mhrFormSchema, type MHRFormData } from '@/lib/validations/mhrValidation';
-import { componentsLine, formatPrice, formatRate, regionToShow, storedLocalPerUsd } from '@/lib/mhr/hr-rates-display';
+import { componentsLine, formatPrice, formatRate, regionToShow, storedLocalPerUsd, type DisplayCurrency } from '@/lib/mhr/hr-rates-display';
 import { calculatorFieldsForSave } from '@/lib/mhr/mhr-form-save';
 import { getCurrencyForLocation as getCurrencyInfo } from '@/lib/utils/currency-locale';
 import { useFxRate } from '@/lib/api/hooks/useFx';
@@ -39,6 +40,8 @@ interface MHRFormDialogProps {
   editingId?: string | null;
   /** The state (region) chosen on the page: the dialog opens on its rates where the machine's location is rated by state. */
   region?: string | null;
+  /** The currency the page shows money in: the dialog shows, and takes, every amount in it. Absent: the location's own. */
+  displayCurrency?: DisplayCurrency;
 }
 
 
@@ -132,7 +135,7 @@ function formValuesOf(existingRecord: MHRRecord): Partial<MHRFormData> {
   };
 }
 
-export function MHRFormDialog({ open, onOpenChange, editingId, region }: MHRFormDialogProps) {
+export function MHRFormDialog({ open, onOpenChange, editingId, region, displayCurrency = 'local' }: MHRFormDialogProps) {
   // The form lives for one opening of one record. It used to be one long-lived form that an effect refilled when the loaded
   // record changed: closing cleared it, and opening the same machine again changed nothing the effect watched, so the dialog
   // showed an empty form (location back at the default) over that machine's id, ready to be saved over it. A new key on every
@@ -149,18 +152,18 @@ export function MHRFormDialog({ open, onOpenChange, editingId, region }: MHRForm
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         {editingId
-          ? <EditMHRForm key={`${editingId}:${String(opening)}`} id={editingId} region={region ?? null} onClose={close} />
-          : <MHRForm key={`new:${String(opening)}`} editingId={null} region={region ?? null} onClose={close} />}
+          ? <EditMHRForm key={`${editingId}:${String(opening)}`} id={editingId} region={region ?? null} displayCurrency={displayCurrency} onClose={close} />
+          : <MHRForm key={`new:${String(opening)}`} editingId={null} region={region ?? null} displayCurrency={displayCurrency} onClose={close} />}
       </DialogContent>
     </Dialog>
   );
 }
 
 /** Reads the machine afresh, then shows its form. Until it is read, or when it cannot be, there is no form to save. */
-function EditMHRForm({ id, region, onClose }: { id: string; region: string | null; onClose: () => void }) {
+function EditMHRForm({ id, region, displayCurrency, onClose }: { id: string; region: string | null; displayCurrency: DisplayCurrency; onClose: () => void }) {
   const { data: existingRecord, isFetchedAfterMount, isError } = useMHRRecord(id);
   if (existingRecord && isFetchedAfterMount && !isError) {
-    return <MHRForm existingRecord={existingRecord} editingId={id} region={region} onClose={onClose} />;
+    return <MHRForm existingRecord={existingRecord} editingId={id} region={region} displayCurrency={displayCurrency} onClose={onClose} />;
   }
   return (
     <>
@@ -182,9 +185,10 @@ interface MHRFormProps {
   editingId: string | null;
   region: string | null;
   onClose: () => void;
+  displayCurrency: DisplayCurrency;
 }
 
-function MHRForm({ existingRecord, editingId, region, onClose }: MHRFormProps) {
+function MHRForm({ existingRecord, editingId, region, displayCurrency, onClose }: MHRFormProps) {
   const { data: libraryDetail } = useMHRReferenceDetail(editingId);
   // A machine with no machine_library-style reference row (Die Casting,
   // Forging, ... seeded from memory/ csvs) shows its own specs instead.
@@ -265,6 +269,13 @@ function MHRForm({ existingRecord, editingId, region, onClose }: MHRFormProps) {
   const storedPerUsd = storedLocalPerUsd(existingRecord?.location === locationWatched ? existingRecord.specs : null, currCode);
   const { data: liveFxForForm } = useFxRate({ base: 'USD', quote: currCode, rateType: 'reference', enabled: currCode !== 'USD' && storedPerUsd == null });
   const fxRate = currCode === 'USD' ? 1 : (storedPerUsd ?? liveFxForForm?.rate ?? 1);
+  // The money fields are stored in US dollars (what costing reads) and shown, and typed, in the currency the page shows: the
+  // location's own unless the page is set to dollars. Until the location's rate is known the fields stay in dollars, never at a
+  // rate of 1.
+  const rateKnown = currCode === 'USD' || storedPerUsd != null || liveFxForForm?.rate != null;
+  const inLocal = displayCurrency !== 'usd' && currCode !== 'USD' && rateKnown;
+  const perUsd = inLocal ? fxRate : 1;
+  const moneySym = inLocal ? currSym.trim() : '$';
 
   // The states of the machine's location (India), and this machine's rates in the one chosen: read-only, for a stored machine.
   const { data: regions = [] } = useMHRRegions(editingId ? (locationWatched || '') : '');
@@ -485,10 +496,15 @@ function MHRForm({ existingRecord, editingId, region, onClose }: MHRFormProps) {
                   )} />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="machinePriceUsd">Machine Price (USD)</Label>
-                  <Input id="machinePriceUsd" type="number" step="any" min="0"
-                    {...register('machinePriceUsd', { valueAsNumber: true })} placeholder="e.g., 50000" />
-                  <p className="text-xs text-muted-foreground">Always in USD — used for cost benchmarking</p>
+                  <Label htmlFor="machinePriceUsd">Reference Machine Price ({moneySym})</Label>
+                  <Controller name="machinePriceUsd" control={control} render={({ field }) => (
+                    <MoneyInput id="machinePriceUsd" usd={field.value} perUsd={perUsd} decimals={0} onUsdChange={field.onChange} placeholder={inLocal ? 'e.g., 4500000' : 'e.g., 50000'} />
+                  )} />
+                  <p className="text-xs text-muted-foreground">
+                    {inLocal
+                      ? `The reference's list price, shown at ${currSym.trim()}${fxRate.toFixed(2)} a dollar and stored in dollars: used for cost benchmarking and for the machine's place in its class. What the machine costs in a state is shown below.`
+                      : 'Always in USD — used for cost benchmarking'}
+                  </p>
                 </div>
                 <div className="col-span-2 space-y-2">
                   <Label htmlFor="machineDescription">Machine Description</Label>
@@ -521,8 +537,8 @@ function MHRForm({ existingRecord, editingId, region, onClose }: MHRFormProps) {
                           {shownRegion.rentPerM2Month != null && shownRegion.currency ? `${shownRegion.electricityPerKwh != null ? ', ' : ' ('}factory rent ${formatPrice(shownRegion.rentPerM2Month, shownRegion.currency)}/m² a month)` : shownRegion.electricityPerKwh != null ? ')' : ''}
                           , its wages and the machine&apos;s price there.{' '}
                           {shownRegion.isDefault
-                            ? 'The dollar figures below are these, in dollars: they are what part costing reads.'
-                            : `Shown to compare: part costing reads the dollar figures below, which are ${defaultRegion?.name ?? 'the default state'}'s.`}
+                            ? (inLocal ? 'The rates below are these: they are what part costing reads.' : 'The dollar figures below are these, in dollars: they are what part costing reads.')
+                            : `Shown to compare: part costing reads the ${inLocal ? 'rates' : 'dollar figures'} below, which are ${defaultRegion?.name ?? 'the default state'}'s.`}
                         </p>
                       </>
                     ) : regionRatesLoading ? (
@@ -536,28 +552,28 @@ function MHRForm({ existingRecord, editingId, region, onClose }: MHRFormProps) {
                 <div className="col-span-2 border-t pt-4 space-y-2">
                   {/* step="any": a stored rate has four decimals (the rates worked out per state do), and with a step of 0.01 the browser
                       refused to submit the form at all, so Update did nothing on such a machine. */}
-                  <Label className="text-sm font-medium">Overhead Rates (USD)</Label>
+                  <Label className="text-sm font-medium">Overhead Rates ({inLocal ? currCode : 'USD'})</Label>
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1">
-                      <Label htmlFor="directOverheadRate">Direct Overhead Rate ($/hr)</Label>
-                      <Input id="directOverheadRate" type="number" step="any" min="0"
-                        {...register('directOverheadRate', { valueAsNumber: true })}
-                        placeholder="e.g., 19.60" />
+                      <Label htmlFor="directOverheadRate">Direct Overhead Rate ({moneySym}/hr)</Label>
+                      <Controller name="directOverheadRate" control={control} render={({ field }) => (
+                        <MoneyInput id="directOverheadRate" usd={field.value} perUsd={perUsd} decimals={2} onUsdChange={field.onChange} placeholder={inLocal ? 'e.g., 210.00' : 'e.g., 19.60'} />
+                      )} />
                       <EconomicsSourceNote source={existingRecord?.directOverheadSource} benchmarkValue={existingRecord?.benchmarkDirectOverheadRateUsdHr} />
                     </div>
                     <div className="space-y-1">
-                      <Label htmlFor="indirectOverheadRate">Indirect Overhead Rate ($/hr)</Label>
-                      <Input id="indirectOverheadRate" type="number" step="any" min="0"
-                        {...register('indirectOverheadRate', { valueAsNumber: true })}
-                        placeholder="e.g., 8.40" />
+                      <Label htmlFor="indirectOverheadRate">Indirect Overhead Rate ({moneySym}/hr)</Label>
+                      <Controller name="indirectOverheadRate" control={control} render={({ field }) => (
+                        <MoneyInput id="indirectOverheadRate" usd={field.value} perUsd={perUsd} decimals={2} onUsdChange={field.onChange} placeholder={inLocal ? 'e.g., 25.00' : 'e.g., 8.40'} />
+                      )} />
                       <EconomicsSourceNote source={existingRecord?.indirectOverheadSource} benchmarkValue={existingRecord?.benchmarkIndirectOverheadRateUsdHr} />
                     </div>
                   </div>
                   <div className="flex items-center justify-between rounded-md bg-muted/40 border px-3 py-2">
-                    <span className="text-xs font-medium">Total Overhead Rate ($/hr)</span>
+                    <span className="text-xs font-medium">Total Overhead Rate ({moneySym}/hr)</span>
                     <span className="text-sm font-semibold text-primary">
                       {directOhWatched != null || indirectOhWatched != null
-                        ? `$${((directOhWatched || 0) + (indirectOhWatched || 0)).toFixed(2)}`
+                        ? `${moneySym}${(((directOhWatched || 0) + (indirectOhWatched || 0)) * perUsd).toFixed(2)}`
                         : '-'}
                     </span>
                   </div>
@@ -568,16 +584,18 @@ function MHRForm({ existingRecord, editingId, region, onClose }: MHRFormProps) {
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">
-                        Machine Hour Rate — MHR ({currSym}/hr)
+                        Machine Hour Rate — MHR ({moneySym}/hr)
                       </Label>
                       <div className="flex items-center gap-3 rounded-md bg-muted/40 border px-3 py-2">
                         <span className="text-lg font-semibold text-primary">
-                          {currSym}{totalOhLocalWatched.toFixed(2)}
+                          {moneySym}{(totalOhUsdWatched * perUsd).toFixed(2)}
                         </span>
                       </div>
                       {currCode !== 'USD' && (
                         <span className="text-sm text-muted-foreground">
-                          = ${totalOhUsdWatched.toFixed(2)} USD overhead × {fxRate.toFixed(4)} {currCode}/USD
+                          {inLocal
+                            ? `Stored as $${totalOhUsdWatched.toFixed(4)} at ${currSym.trim()}${fxRate.toFixed(2)} a dollar`
+                            : `= ${currSym.trim()}${totalOhLocalWatched.toFixed(2)} at ${fxRate.toFixed(4)} ${currCode}/USD`}
                         </span>
                       )}
                       {existingRecord?.calculatedMhrUsdHr != null && (
@@ -587,10 +605,10 @@ function MHRForm({ existingRecord, editingId, region, onClose }: MHRFormProps) {
                     </div>
 
                     <div className="space-y-1">
-                      <Label htmlFor="usdLhrTotal">Labor Rate — LHR ($/hr)</Label>
-                      <Input id="usdLhrTotal" type="number" step="any" min="0"
-                        {...register('usdLhrTotal', { valueAsNumber: true })}
-                        placeholder="e.g., 36.30" />
+                      <Label htmlFor="usdLhrTotal">Labor Rate — LHR ({moneySym}/hr)</Label>
+                      <Controller name="usdLhrTotal" control={control} render={({ field }) => (
+                        <MoneyInput id="usdLhrTotal" usd={field.value} perUsd={perUsd} decimals={2} onUsdChange={field.onChange} placeholder={inLocal ? 'e.g., 120.00' : 'e.g., 36.30'} />
+                      )} />
                       <EconomicsSourceNote source={existingRecord?.laborRateSource} benchmarkValue={existingRecord?.benchmarkLaborRateUsdHr} />
                       <p className="text-[11px] text-muted-foreground">Used directly in real quote costing for this machine's own operations — takes precedence over the location + process group benchmark rate when set. Leave blank to fall back to that benchmark instead.</p>
                     </div>
