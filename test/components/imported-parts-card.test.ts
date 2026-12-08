@@ -14,4 +14,10 @@ describe("where an imported part stands, in the chat's box", () => {
     expect(standing({ file3dPath: "x.step", computedCost: 0 }, false)).toEqual({ text: "Not costed", busy: false });
     expect(standing({ file3dPath: undefined }, false)).toEqual({ text: "No 3D model", busy: false });
   });
+
+  it("is costed or being costed for a part with only its 2D drawing: it is costed from the drawing", () => {
+    expect(standing({ file2dPath: "ring.pdf", computedCost: 921.9, computedCostCurrency: "INR" }, false).text).toContain("921.90");
+    expect(standing({ file2dPath: "ring.pdf" }, true)).toEqual({ text: "Costing", busy: true });
+    expect(standing({ file2dPath: "ring.pdf" }, false)).toEqual({ text: "Not costed", busy: false });
+  });
 });

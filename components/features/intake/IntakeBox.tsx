@@ -39,6 +39,7 @@ import { withDictation } from '@/lib/intake/dictation';
 import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
 import { before, dropsBuild, whyNotEditable, type UserEntry } from '@/lib/intake/edit';
 import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_SEND, intakeModeFrom, intakeModeOf, type IntakeMode } from '@/lib/intake/modes';
+import { partsCardBom, partsCardStep } from '@/lib/intake/parts-card';
 import { pastedNames, pasteIsOfFiles } from '@/lib/intake/paste';
 import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
 import {
@@ -161,6 +162,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     const result = [...shown].reverse().find((e): e is Extract<Entry, { kind: 'result' }> => e.kind === 'result');
     return result && result.result.cadImported > 0 ? { projectId: result.result.projectId, bomId: result.result.bomId } : null;
   }, [shown, importing]);
+  /** The BOM whose parts the chat shows as a card under the build's steps: a CAD file's, or the parts made from drawings. */
+  const cardBom = useMemo(() => partsCardBom(shown, importing), [shown, importing]);
   // The file's parts are created, and later costed, one after the other: while that goes on the BOM beside the chat is read again
   // every few seconds (less often the larger it is), and once more when the work pauses or ends, so each part and each cost shows
   // as it arrives.
@@ -592,7 +595,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
                 if (lit && parts.some(p => p.itemId === itemId)) setChosenPart(itemId);
               }}
               onOpenFile={setPreviewing}
-              imported={importedBom ? { ...importedBom, working, onOpen: itemId => { setFromBom(itemId); setPreviewAsked(Date.now()); } } : null}
+              imported={cardBom ? {
+                ...cardBom, working,
+                // A part of the BOM beside the chat opens there; a part made from a drawing is shown beside the chat as the part it is.
+                onOpen: itemId => { if (importedBom) setFromBom(itemId); else setChosenPart(itemId); setPreviewAsked(Date.now()); },
+              } : null}
               written={{ ready: writtenReady && !working, blocker: build && writtenReady ? planBlockers(build.plan)[0] ?? null : null, onCreate: () => { void createPlanned(buildDeps()); }, onStartOver: reset }} />
             {planCard}
             <div ref={foot} />
@@ -882,11 +889,11 @@ function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, on
   onOpenFile: (file: File) => void;
   /** The planner's plan: whether the last one written waits to be created, what keeps it from being created, and its two buttons. */
   written: { ready: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void };
-  /** A CAD file's BOM: its parts are shown in the chat as boxes under the file's step, and open beside the chat. */
+  /** The BOM of a CAD file or of parts made from drawings: its parts are shown in the chat as boxes under the build's last step, and open beside the chat. */
   imported?: { projectId: string; bomId: string; working: boolean; onOpen: (itemId: string) => void } | null;
 }) {
-  /** The step of the CAD file being imported (or imported last): its parts are shown under it. */
-  const lastImport = thread.reduce((found, entry) => (entry.kind === 'step' && entry.key.includes('cad:') ? entry.id : found), -1);
+  /** The step of the CAD file being imported (or imported last), or of the last part made from a drawing: its parts are shown under it. */
+  const lastImport = partsCardStep(thread);
   const lastPlan = thread.reduce((found, entry) => (entry.kind === 'plan' || entry.kind === 'assembly_plan' ? entry.id : found), -1);
   return (
     <div aria-label="Conversation" className="space-y-5">
