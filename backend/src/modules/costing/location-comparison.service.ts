@@ -5,6 +5,7 @@ import { readSellingPriceSettings } from './cost-aggregation.service';
 import {
   LOCATION_INFO,
 } from '../bom-items/costing/shared/core/default-rates.constants';
+import { MACHINE_RATE_COLUMNS, machineRateUsd, type MachineRateColumns } from '../bom-items/costing/shared/capability/machine-selection/machine-rate-usd';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -54,6 +55,29 @@ const ALL_LOCATIONS = [
 ] as const;
 
 // ── Service ───────────────────────────────────────────────────────────────────
+
+/**
+ * The average machine hour rate, in USD, of the machines of each location and process group, keyed `location||process group`.
+ * HR Rates holds a machine's rate in USD whatever its location (machineRateUsd), so it is averaged as dollars: reading it as the
+ * location's own currency divided an Indian machine's dollar rate by the rupee rate, which made India about 94 times cheaper than
+ * it is. The machine rate only: the burdened figure includes the labour the comparison adds on its own line.
+ */
+export function averageMachineRateUsd(
+  rows: readonly (MachineRateColumns & { location?: string | null; process_group?: string | null })[],
+): Map<string, number> {
+  const sums = new Map<string, { sumUsd: number; count: number }>();
+  for (const row of rows) {
+    if (!row.location || !row.process_group) continue;
+    const rate = machineRateUsd(row);
+    if (rate <= 0) continue;
+    const key = `${row.location}||${row.process_group}`;
+    const sum = sums.get(key) ?? { sumUsd: 0, count: 0 };
+    sum.sumUsd += rate;
+    sum.count += 1;
+    sums.set(key, sum);
+  }
+  return new Map([...sums].map(([key, sum]) => [key, sum.sumUsd / sum.count]));
+}
 
 @Injectable()
 export class LocationComparisonService {
@@ -134,7 +158,7 @@ export class LocationComparisonService {
     // caller's RLS client: own-org rows plus global rows, never another org's custom rates.
     const mhrQuery = db
       .from('mhr_records')
-      .select('location, process_group, fully_burdened_local_per_hr, total_machine_hour_rate, manual_mhr_value')
+      .select(`location, process_group, ${MACHINE_RATE_COLUMNS}`)
       .in('location', [...ALL_LOCATIONS]);
 
     if (processGroups.length) mhrQuery.in('process_group', processGroups);
@@ -161,27 +185,8 @@ export class LocationComparisonService {
     }
 
     // Aggregate MHR from DB: average per (location, process_group)
-    const mhrAccum = new Map<string, { sumLocal: number; count: number }>();
-    for (const row of mhrRows ?? []) {
-      if (!row.location || !row.process_group) continue;
-      const key = `${row.location}||${row.process_group}`;
-      const rate = Math.max(
-        parseFloat(row.fully_burdened_local_per_hr) || 0,
-        parseFloat(row.total_machine_hour_rate)      || 0,
-        parseFloat(row.manual_mhr_value)             || 0,
-      );
-      if (rate <= 0) continue;
-      const acc = mhrAccum.get(key) ?? { sumLocal: 0, count: 0 };
-      acc.sumLocal += rate;
-      acc.count++;
-      mhrAccum.set(key, acc);
-    }
-
-    for (const [key, acc] of mhrAccum) {
+    for (const [key, usd] of averageMachineRateUsd(mhrRows ?? [])) {
       const [loc, pg] = key.split('||');
-      const avgLocal  = acc.sumLocal / acc.count;
-      const currCode  = LOCATION_INFO[loc]?.code;
-      const usd = currCode ? rates.toUsd(avgLocal, currCode) : avgLocal;
       mhrRateMap.get(loc)?.set(pg, { usd, source: 'db' });
     }
 
