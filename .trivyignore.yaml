@@ -27,6 +27,26 @@ vulnerabilities:
       arm64), not by CVE alone: any other OpenSSL build still fails the scan. Re-check when cloudflared ships a base with
       libssl3t64 >= 3.5.10-1~deb13u1 (Dependabot will propose it).
     expired_at: 2026-12-22
+  - id: CVE-2026-140118
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: >-
+      tar 7.5.22 bundled inside npm in node:24-alpine (the pinned digest sha256:da569d43... is still the latest tag on 2026-12-08). One
+      more of the node-tar advisories fixed in tar 8.0.0, and no npm release bundles it yet (the same reason as CVE-2026-140229). npm is
+      only used in the build stages; both runtime images (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship.
+      Temporary: re-check when node:24-alpine ships an npm with tar >= 8.0.0 (Dependabot will propose the digest), and remove this entry
+      with that bump.
+    expired_at: 2026-12-22
+  - id: CVE-2026-140119
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: >-
+      tar 7.5.22 bundled inside npm in node:24-alpine (the pinned digest sha256:da569d43... is still the latest tag on 2026-12-08). One
+      more of the node-tar advisories fixed in tar 8.0.0, and no npm release bundles it yet (the same reason as CVE-2026-140229). npm is
+      only used in the build stages; both runtime images (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship.
+      Temporary: re-check when node:24-alpine ships an npm with tar >= 8.0.0 (Dependabot will propose the digest), and remove this entry
+      with that bump.
+    expired_at: 2026-12-22
   - id: CVE-2026-140229
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
@@ -104,16 +124,6 @@ vulnerabilities:
       (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship. Temporary: re-check when node:24-alpine ships an npm with
       tar >= 8.0.0 (Dependabot will propose the digest), and remove this entry with that bump.
     expired_at: 2026-12-17
-  - id: CVE-2026-140229
-    paths:
-      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
-    statement: >-
-      tar 7.5.22 bundled inside npm in node:24-alpine (node 24.23.0, npm 11.21.3). The fix is tar 8.0.0, and no node:24-alpine build
-      carries it yet: the newest tag (sha256:c20202e3..., 2026-12-04) still bundles tar 7.5.22, checked 2026-12-08. npm is only used
-      in the build stages; both runtime images (backend/Dockerfile, Dockerfile.frontend) delete npm before they ship. Temporary:
-      re-check when node:24-alpine ships an npm with tar >= 8.0.0 (Dependabot will propose the digest), and remove this entry with
-      that bump, together with CVE-2026-140230 and CVE-2026-140231.
-    expired_at: 2026-12-17
   - id: CVE-2026-76844
     purls:
       - "pkg:deb/debian/zlib1g@1.3.dfsg%2Breally1.3.1-1%2Bb1?arch=amd64&distro=debian-13.7&epoch=1"
@@ -151,32 +161,6 @@ vulnerabilities:
       (1.5.7+dfsg-1, amd64, Debian 13.8), not by CVE alone: any other zstd build still fails the scan, and the images we build upgrade
       past this one (apt-get upgrade in their Dockerfiles, scanned as built images), so they never match. Re-check when cloudflared
       ships a base with libzstd1 >= 1.5.7+dfsg-1+deb13u1 (Dependabot will propose it).
-    expired_at: 2026-12-15
-  - id: CVE-2026-107494
-    purls:
-      - "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1?arch=amd64&distro=debian-13.8"
-    statement: >-
-      libssl3t64 3.5.9-1~deb13u1 (OpenSSL QUIC denial of service) in the Debian 13.8 distroless base of cloudflare/cloudflared
-      2026.12.0 (pinned in docker-compose.prod.yml). Debian fixes it in 3.5.10-1~deb13u1, but 2026.12.0 is the newest cloudflared
-      release (2026-12-03) and the image has no package manager to upgrade it in. The library is present and never loaded, checked
-      on the 2026.12.0 image (sha256:cfe98613...0254) on 2026-12-08: /usr/local/bin/cloudflared is a statically linked Go binary
-      (file: "statically linked"; no libssl.so string in the binary) and is the only program the image runs, as user 65532. Matched
-      by the exact package build (3.5.9-1~deb13u1, amd64, Debian 13.8), not by CVE alone: any other libssl build still fails the
-      scan, and the images we build upgrade past this one (apt-get upgrade in their Dockerfiles, scanned as built images), so they
-      never match. Re-check when cloudflared ships a base with libssl3t64 >= 3.5.10-1~deb13u1 (Dependabot will propose it).
-    expired_at: 2026-12-15
-  - id: CVE-2026-124709
-    purls:
-      - "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1?arch=amd64&distro=debian-13.8"
-    statement: >-
-      libssl3t64 3.5.9-1~deb13u1 (OpenSSL QUIC denial of service) in the Debian 13.8 distroless base of cloudflare/cloudflared
-      2026.12.0 (pinned in docker-compose.prod.yml). Debian fixes it in 3.5.10-1~deb13u1, but 2026.12.0 is the newest cloudflared
-      release (2026-12-03) and the image has no package manager to upgrade it in. The library is present and never loaded, checked
-      on the 2026.12.0 image (sha256:cfe98613...0254) on 2026-12-08: /usr/local/bin/cloudflared is a statically linked Go binary
-      (file: "statically linked"; no libssl.so string in the binary) and is the only program the image runs, as user 65532. Matched
-      by the exact package build (3.5.9-1~deb13u1, amd64, Debian 13.8), not by CVE alone: any other libssl build still fails the
-      scan, and the images we build upgrade past this one (apt-get upgrade in their Dockerfiles, scanned as built images), so they
-      never match. Re-check when cloudflared ships a base with libssl3t64 >= 3.5.10-1~deb13u1 (Dependabot will propose it).
     expired_at: 2026-12-15
   - id: CVE-2026-116587
     paths:
