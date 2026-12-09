@@ -66,6 +66,7 @@ import { mhrCategoryOf } from '@/lib/utils/mhrCategoryOf';
 
 import { LineGroupsWorking, WorkingSteps } from './CalculationWorking';
 import { CalculatorInputField, type TonnageCheck } from './CalculatorInputField';
+import { CycleTimeInput } from './CycleTimeInput';
 import { ReferenceTable } from './ReferenceTable';
 
 import type { CadEvidence } from './CadEvidencePanel';
@@ -3589,14 +3590,13 @@ export function ProcessCostDialog({
 
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label>Cycle Time (secs)</Label>
+                      <Label>Cycle Time</Label>
                       <div className="flex gap-2">
-                        <Input
-                          type="number"
-                          step="any"
+                        {/* Typed in seconds, minutes or hours, whichever the time reads best in; the line holds seconds. */}
+                        <CycleTimeInput
                           value={cycleTime}
-                          onChange={(e) => {
-                            setCycleTime(e.target.value);
+                          onChange={(seconds) => {
+                            setCycleTime(seconds);
                             // A typed cycle is not the calculator's: the run no longer describes it.
                             setCycleCalculation(null);
                           }}
