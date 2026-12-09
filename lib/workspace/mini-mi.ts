@@ -143,8 +143,9 @@ export interface MiniInput { label: string; value: string }
 /**
  * The inputs the cost was applied with, in words. A batch size or production life never set by hand is the number the engine
  * resolves it to (the batch size from the quantity a year), as the full page shows it; only when there is none does it say so.
+ * `regions`: the regions of the country the part is made in (none for a country costed with one set of rates).
  */
-export function miniInputs(item: MiniItem): MiniInput[] {
+export function miniInputs(item: MiniItem, regions: readonly { region: string; name: string; isDefault: boolean }[] = []): MiniInput[] {
   const set = item.scenarioOverrides ?? {};
   const text = (key: string): string => (typeof set[key] === "string" ? (set[key]).trim() : "");
   const count = (key: string): number | null => num(set[key] as Value);
@@ -154,7 +155,8 @@ export function miniInputs(item: MiniItem): MiniInput[] {
   return [
     { label: "Material", value: (item.materialGrade ?? "").trim() || "Not chosen" },
     { label: "Process", value: text("processGroup") || "Not chosen" },
-    { label: "Made in", value: text("location") || "Not chosen" },
+    // With its region where the country has regions: the one the part names, else the country's default (whose rates the cost uses).
+    { label: "Made in", value: [text("location"), (regions.find(r => r.region === text("costRegion")) ?? regions.find(r => r.isDefault))?.name].filter(Boolean).join(" · ") || "Not chosen" },
     { label: "Quantity a year", value: item.annualVolume != null ? item.annualVolume.toLocaleString("en-US") : "Not stated" },
     { label: "Production life", value: life !== null ? `${life} ${life === 1 ? "year" : "years"}` : "Engine's own" },
     { label: "Batch size", value: batch !== null ? batch.toLocaleString("en-US") : "From the quantity" },

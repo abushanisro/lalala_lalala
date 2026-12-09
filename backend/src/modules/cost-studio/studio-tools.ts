@@ -2,13 +2,17 @@ import { HttpException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate, type ValidationError } from 'class-validator';
 
-import { CHANGE_SETTINGS, appliedRevision, type CostChange } from './cost-change';
+import { CHANGE_SETTINGS, appliedRevision, totalsOf, type CostChange } from './cost-change';
 import { CostChangeBodyDto, MAX_TOLERANCE_CHANGES } from './dto/cost-change.dto';
 import { MAX_SELECTED, entriesHolding, featureSources, partFeatures, type PartFeature } from './part-features';
+import { appliedIsOlder, regionCostLines, regionNamed, regionOfPart, type RegionChoice, type RegionCost } from './part-region';
 import { findRoute, pricedRoutes, type PricedRoutes, type RouteCost } from './route-cost';
 import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
 import { SHOW_VIEW, SHOW_VIEW_TOOL, barsFrom, ungroundedInView, viewFrom, type AskedEntry, type EntryTone, type ListEntry, type StudioView, type ViewBlock } from './studio-view';
+import { CURRENCY_SYMBOLS } from '../bom-items/costing/shared/core/default-rates.constants';
 import { USD_DISPLAY, moneyIn, type CostDisplay } from '../bom-items/costing/shared/core/display-currency';
+import { runWithFreshRequestCache } from '../bom-items/costing/shared/core/request-cache';
+import { namedCostRegion, runAskingCostRegion } from '../bom-items/costing/shared/region/cost-region';
 import { costedProcessGroups } from '../bom-items/costing/shared/core/part-family-process-group';
 import { GTOL_CATEGORIES } from '../bom-items/costing/shared/tolerance/process-capability';
 import { CalculatorFieldOverridesService } from '../bom-items/services/calculator-field-overrides.service';
@@ -21,6 +25,7 @@ import { timesInWords } from '../../common/ai/time-units';
 import { quoteForModel } from '../../common/quote-rates/ex-works-quote';
 import { INTAKE_TOOLS, type IntakeToolRunner } from '../drawing-readings/intake-tools';
 import { isReferenceDomain, referenceDomainList } from '../processes/reference-domains';
+import { QueryMHRDto } from '../mhr/dto/mhr.dto';
 import { QueryRawMaterialsDto } from '../raw-materials/dto/raw-materials.dto';
 
 import type { CostChangeResult, CostChangeService } from './cost-change.service';
@@ -40,6 +45,8 @@ import type { CostTableService } from '../bom-items/services/cost-table.service'
 import type { MaterialResolutionService } from '../bom-items/services/material-resolution.service';
 import type { TimeActualsService } from '../bom-items/services/time-actuals.service';
 import type { InspectionPlanService } from '../inspection-plan/inspection-plan.service';
+import type { MhrRegionRatesService } from '../mhr/mhr-region-rates.service';
+import type { MHRService } from '../mhr/mhr.service';
 import type { ProcessesService } from '../processes/processes.service';
 import type { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -83,13 +90,13 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_part',
     description:
-      "The part as it is costed now: its name, process, material grade, where it is made, the quantity a year, the production life, the batch size, the revision of its applied cost, the settings that can be changed with their values, and the part's own calculator values. Its measurement: the volume (mm³), surface area (mm²) and size it is costed from, and what they come from (its CAD file, or its 2D drawing's stated sizes, with the working), its material's density (kg/m³) and its mass (kg), the volume times the density. Call it before any change, to answer what the part is costed with, and for its volume, surface area, density or mass.",
+      "The part as it is costed now: its name, process, material grade, where it is made (the country, and the region of it whose machine, labour and power rates the cost uses), the quantity a year, the production life, the batch size, the revision of its applied cost, the settings that can be changed with their values, and the part's own calculator values. Its measurement: the volume (mm³), surface area (mm²) and size it is costed from, and what they come from (its CAD file, or its 2D drawing's stated sizes, with the working), its material's density (kg/m³) and its mass (kg), the volume times the density. Call it before any change, to answer what the part is costed with, and for its volume, surface area, density or mass.",
     input_schema: object({}),
   },
   {
     name: 'get_applied_cost',
     description:
-      "The part's applied cost as the cost engines stored it, written in the currency the part is shown in (`currency`: the dollar unless another was set; `exchangeRate` then says the rate): the cost per part and what it is made of, each operation with its machine, cycle time and cost per part, the phases of its cycle, the material, and each tool with its investment and its cost per part. Every time is written in its unit already (\"38.4 s\", \"12.5 min\", \"2.89 h\"). cycle is the time per part. machineCycle, where an operation gives it, is one cycle of the machine, which makes more than one part (one shot of a mold of several cavities): the phases are parts of that cycle. It ends with exWorksQuote, the price the part is quoted at: the cost per part plus the material overhead, process overhead, rejection, SG&A, profit and packing of the factory it is made in, each with its rate. The only source of cost figures you may state.",
+      "The part's applied cost as the cost engines stored it, written in the currency the part is shown in (`currency`: the currency of the country it is made in, rupees for India, unless another was set; `exchangeRate` says the rate it is shown at): the cost per part and what it is made of, each operation with its machine, cycle time and cost per part, the phases of its cycle, the material, and each tool with its investment and its cost per part. Every time is written in its unit already (\"38.4 s\", \"12.5 min\", \"2.89 h\"). cycle is the time per part. machineCycle, where an operation gives it, is one cycle of the machine, which makes more than one part (one shot of a mold of several cavities): the phases are parts of that cycle. It ends with exWorksQuote, the price the part is quoted at: the cost per part plus the material overhead, process overhead, rejection, SG&A, profit and packing of the factory it is made in, each with its rate. The only source of cost figures you may state.",
     input_schema: object({}),
   },
   ...INTAKE_TOOLS.filter(tool => LOOKUPS.includes(tool.name)),
@@ -98,6 +105,18 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
     description:
       "The ex-works quote rates of the person's company for every factory, in percent: material overhead (of the material cost), process overhead (of the process cost), and rejection, SG&A, profit and packing (each of the part cost), and whether a factory's rates are the company's own or the default. Use it when asked about the rates or the margin, or how the quote would differ at another factory.",
     input_schema: object({}),
+  },
+  {
+    name: 'get_cost_by_region',
+    description:
+      "The part's cost in every region of the country it is made in, without changing the part: for each region the process cost per part of the route the part is costed on (setups included), as the cost engines price it now with that region's machine hour rates, labour rates and power price; the difference from the region the part is costed in; the cost per part there, which is the applied cost with that difference (material and tooling do not change with the region); and the region's power price and factory rent. The cheapest region is first. Use it when asked what the part costs in another region or city, which region is cheapest, or for the cost region by region. To cost the part in a region for good, set `scenario.region` with change_cost_inputs.",
+    input_schema: object({}),
+  },
+  {
+    name: 'get_machine_rates_by_region',
+    description:
+      "The machine hour rate and the operator's labour rate of machines in every region of the country the part is made in, in that country's currency, an hour: for each machine found, each region's machine rate, labour rate and the two together, the cheapest first. Search by machine name or kind (\"3 axis mill\", \"lathe small\", a machine get_applied_cost names). Use it for any question about what a machine costs an hour in a region or city, or how regions compare.",
+    input_schema: object({ search: { type: 'string', description: 'The machine name or kind to look for.' }, processGroup: { type: 'string', description: 'A process group, to keep to its machines.' } }, ['search']),
   },
   {
     name: 'set_display_currency',
@@ -116,7 +135,8 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
         annualVolume: { type: 'number', description: 'How many are made in a year.' },
         productionLifeYears: { type: 'number', description: 'For how many years it is made (0.1 to 100).' },
         batchSize: { type: ['integer', 'null'], description: 'A whole number fixes the batch size; null returns it to the one derived from the quantity a year.' },
-        location: { type: 'string', description: 'Where the part is made, as get_part writes places.' },
+        location: { type: 'string', description: 'The country the part is made in, as get_part writes places.' },
+        region: { type: ['string', 'null'], description: "The region of that country the part is costed in, as get_cost_by_region names regions (\"Hosur\", \"Pune\"): its machine, labour and power rates are then the cost's. null returns it to the country's default region." },
       }),
       settings: {
         type: 'array', description: 'Process settings to set. null returns one to the engine\'s own.',
@@ -226,6 +246,10 @@ export interface StudioToolServices {
   bomItems: BOMItemsService; costTables: CostTableService; changes: CostChangeService; database: DatabaseService; materials: RawMaterialsService; lookups: IntakeToolRunner;
   costing: BomItemCostingService; routes: { appliedRoute(id: string, token: string): Promise<{ routeId: string | null; custom: boolean }> };
   quoteRates: QuoteRatesService;
+  /** The regions of a country with their power price and rent, and machines' rates in every region. */
+  regions: Pick<MhrRegionRatesService, 'regions' | 'ratesOfMachines'>;
+  /** HR Rates, to find the machines whose rates by region are asked for. */
+  machines: Pick<MHRService, 'findAll'>;
   /** The staged reference data of every process family, as the Process page reads it. */
   processes: Pick<ProcessesService, 'getDomainVariables' | 'getReferenceLookup'>;
   /** The part's design-for-manufacturing findings, from the engine of its process. */
@@ -280,7 +304,7 @@ export const TOOL_TITLES: Record<string, string> = {
   get_part: 'Reading the part', get_applied_cost: 'Reading the applied cost', search_raw_materials: 'Looking up Raw Materials', search_machine_rates: 'Looking up HR Rates',
   search_calculators: 'Looking up Calculators', list_processes: 'Looking up Process', change_cost_inputs: 'Changing the cost inputs', ask_person: 'Asking you',
   get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', get_routes: "Reading the part's routes",
-  get_quote_rates: 'Looking up the quote rates', set_display_currency: 'Changing the currency', search_vendors: 'Looking up Vendors',
+  get_quote_rates: 'Looking up the quote rates', get_cost_by_region: 'Costing the part in each region', get_machine_rates_by_region: 'Looking up the rates by region', set_display_currency: 'Changing the currency', search_vendors: 'Looking up Vendors',
   get_route_cost: 'Costing the route', search_reference_data: 'Looking up the reference data', read_reference_table: 'Reading a reference table',
   get_dfm_findings: 'Checking the design for manufacturing', get_tolerances: 'Reading the tolerances', get_drawing_check: 'Checking the drawing against the 3D model', [SHOW_VIEW]: 'Composing the view',
   [GET_BLANK_COMPARISON]: 'Comparing the blank with stock', [GET_MEASURED_TIMES]: 'Reading the measured times', [GET_INSPECTION_PLAN]: 'Reading the inspection plan',
@@ -385,10 +409,14 @@ export class StudioToolRunner {
       const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as Row & { scenarioOverrides?: Row | null };
       const set = item.scenarioOverrides ?? {};
       const own = await CalculatorFieldOverridesService.rows(this.services.database.getUserClient(accessToken), this.bomItemId);
+      // The region of the country whose rates the cost uses: the one the part names, else the country's default. None for a country costed with one set of rates.
+      const madeIn = words(set['location']);
+      const regions = madeIn ? await this.services.regions.regions(madeIn, accessToken).catch((): RegionChoice[] => []) : [];
+      const region = regionOfPart(regions, namedCostRegion(set));
       return {
         title, detail: words(item['name'], 120),
         content: fitToBudget({
-          name: item['name'], partNumber: item['partNumber'], process: set['processGroup'] ?? null, materialGrade: item['materialGrade'] ?? null, madeIn: set['location'] ?? null,
+          name: item['name'], partNumber: item['partNumber'], process: set['processGroup'] ?? null, materialGrade: item['materialGrade'] ?? null, madeIn: set['location'] ?? null, region: region ? { name: region.name, ...(region.isDefault ? { theCountrysDefault: true } : {}) } : null,
           quantityAYear: item['annualVolume'] ?? null, productionLifeYears: set['productionLifeYears'] ?? null, batchSize: set['batchSize'] ?? null,
           appliedRevision: appliedRevision(set),
           settings: Object.fromEntries(CHANGE_SETTINGS.map(key => [key, set[key] ?? null])),
@@ -457,12 +485,112 @@ export class StudioToolRunner {
     if (name === GET_MEASURED_TIMES) return this.measuredTimes(title);
     if (name === GET_INSPECTION_PLAN) return this.inspectionPlanOfPart(title);
     if (name === 'get_routes') return this.routes(title);
+    if (name === 'get_cost_by_region') return this.costByRegion(title);
+    if (name === 'get_machine_rates_by_region') return this.ratesByRegion(input, title);
     if (name === 'get_route_cost') return this.routeCost(input, title);
     if (name === 'search_reference_data') return this.referenceData(input, title);
     if (name === 'read_reference_table') return this.referenceTable(input, title);
     if (name === SHOW_VIEW) return this.showView(input, title);
     if (name === 'change_cost_inputs') return this.change(input, title);
     return refusal(title, `There is no tool called ${name}.`);
+  }
+
+  /** The country the part is made in, its regions, and the one the part is costed in (null for a country with no regions). */
+  private async partRegions(): Promise<{ location: string; regions: RegionChoice[]; own: RegionChoice | null }> {
+    const { userId, accessToken } = this.caller;
+    const item = await this.services.bomItems.findOne(this.bomItemId, userId, accessToken) as unknown as { scenarioOverrides?: Row | null };
+    const location = words(item.scenarioOverrides?.['location']);
+    const regions: RegionChoice[] = location ? await this.services.regions.regions(location, accessToken) : [];
+    return { location, regions, own: regionOfPart(regions, namedCostRegion(item.scenarioOverrides)) };
+  }
+
+  /**
+   * The part's cost in every region of its country: the route it is costed on is priced now by the cost engines at each region's rates,
+   * and the part's applied cost is carried to each region by the difference in that process cost (its material and tooling are the
+   * same in every region). Nothing is written: each costing asks for its region (runAskingCostRegion) and reads through a cache of its
+   * own, so one region's rates are never another's.
+   */
+  private async costByRegion(title: string): Promise<StudioToolOutcome> {
+    const { userId, accessToken } = this.caller;
+    const { location, regions, own } = await this.partRegions();
+    if (location === '') return refusal(title, 'The part has no place it is made in yet, so it has no cost by region. Ask where it is made.');
+    if (regions.length === 0) return { title, detail: 'No regions', content: JSON.stringify({ madeIn: location, regions: [], note: `${location} has no regions on file: a part made there is costed with one set of rates.` }) };
+    const applied = await this.services.routes.appliedRoute(this.bomItemId, accessToken);
+    if (applied.custom) return refusal(title, "The part's route was built by hand in the Workflow Builder: the engines price their own routes by region, not that one. Its region is set on the part's own page.");
+    if (!applied.routeId) return refusal(title, 'The part has no applied cost yet, so there is nothing to carry to another region. Cost it first.');
+    const table = await this.services.costTables.forItem(this.bomItemId, accessToken);
+    const stored = totalsOf(table);
+    const costs: RegionCost[] = [];
+    let currency: string | null = null;
+    for (const region of regions) {
+      try {
+        const comparison = await runWithFreshRequestCache(() => runAskingCostRegion(region.isDefault ? null : region.region, () =>
+          this.services.costing.getRouteComparison(this.bomItemId, userId, accessToken, undefined, location)));
+        currency ??= words((comparison as unknown as { currency?: string }).currency) || null;
+        const route = comparison.routes.find(r => r.routeId === applied.routeId);
+        const process = typeof route?.totalProcessCost === 'number' && Number.isFinite(route.totalProcessCost) ? route.totalProcessCost : null;
+        costs.push({ region, process, ...(process == null ? { failed: 'The engines do not price the route the part is costed on there.' } : {}) });
+      } catch (error) {
+        costs.push({ region, process: null, failed: error instanceof HttpException ? messageOf(error) : 'The cost engines did not price it.' });
+      }
+    }
+    // The comparison writes money in the currency the part is shown in, as the stored table is shown; were they ever two, no total is carried over.
+    const display = table.display;
+    const sameCurrency = currency === null || currency === display.currency;
+    const shown = (usd: number | null): number | null => (usd == null ? null : usd * display.fromUsd);
+    const money = moneyIn({ currency: currency ?? display.currency, symbol: sameCurrency ? display.symbol : CURRENCY_SYMBOLS[currency ?? ''] ?? '', fromUsd: 1, note: null });
+    const local = (value: number | null | undefined, code: string | null | undefined): string | null => (value == null ? null : `${CURRENCY_SYMBOLS[code ?? ''] ?? `${code ?? ''} `}${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+    const lines = regionCostLines(costs, own, sameCurrency ? shown(stored.total) : null);
+    const storedProcess = stored.process == null ? null : (shown(stored.process) ?? 0) + (shown(stored.setup) ?? 0);
+    const older = sameCurrency && appliedIsOlder(lines.find(line => line.own)?.process ?? null, storedProcess);
+    return {
+      title, detail: `${lines.length} ${lines.length === 1 ? 'region' : 'regions'} of ${location}`,
+      content: fitToBudget({
+        madeIn: location, costedInNow: own?.name ?? null, currency: currency ?? display.currency,
+        whatTheFiguresAre: "process is the process cost per part of the route the part is costed on, setups included, as the cost engines price it now at each region's machine, labour and power rates. costPerPart is the part's applied cost per part with the difference in that process cost: its material and its tooling are the same in every region. The ex-works quote is not in it.",
+        ...(older ? { theAppliedCostIsOlder: "The part's applied cost was computed before a rate or a time last changed, so its own region's process cost here is not the one in get_applied_cost. The difference between regions holds. Say so, and that any change applied to the part brings its applied cost up to date." } : {}),
+        regions: lines.map(line => ({
+          region: line.region.name, ...(line.own ? { thePartIsCostedHere: true } : {}), ...(line.region.isDefault ? { theCountrysDefault: true } : {}),
+          costPerPart: money(line.costPerPart), process: money(line.process),
+          ...(line.own || line.againstOwn == null ? {} : { againstTheRegionItIsCostedIn: `${line.againstOwn > 0.0005 ? '+' : line.againstOwn < -0.0005 ? '-' : ''}${money(Math.abs(line.againstOwn)) ?? ''}` }),
+          powerPerKwh: local(line.region.electricityPerKwh, line.region.currency), factoryRentPerM2AMonth: local(line.region.rentPerM2Month, line.region.currency),
+          ...(line.failed ? { notPriced: line.failed } : {}),
+        })),
+      }),
+    };
+  }
+
+  /** A few machines' hour rate and operator rate in every region of the country the part is made in, the cheapest region first. */
+  private async ratesByRegion(input: Row, title: string): Promise<StudioToolOutcome> {
+    const { userId, accessToken } = this.caller;
+    const search = words(input['search'], 120), processGroup = words(input['processGroup'], 80);
+    if (search === '') return refusal(title, 'Give the machine name or kind to look for.');
+    const { location, regions, own } = await this.partRegions();
+    if (location === '') return refusal(title, 'The part has no place it is made in yet. Ask where it is made.');
+    if (regions.length === 0) return { title, detail: 'No regions', content: JSON.stringify({ madeIn: location, machines: [], note: `${location} has no regions on file: its machines have one rate each (search_machine_rates).` }) };
+    const list = await this.services.machines.findAll(plainToInstance(QueryMHRDto, { search, location, limit: 6, ...(processGroup ? { processGroup } : {}) }), userId, accessToken);
+    const machines = list.records as unknown as Row[];
+    const rates = await this.services.regions.ratesOfMachines(machines.map(m => String(m['id'])), accessToken);
+    const nameOf = new Map(regions.map(r => [r.region, r]));
+    const at = (value: number | null, currency: string): string | null => (value == null ? null : `${CURRENCY_SYMBOLS[currency] ?? `${currency} `}${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+    return {
+      title, detail: `${machines.length} of ${list.total} ${list.total === 1 ? 'machine' : 'machines'}`,
+      content: fitToBudget({
+        madeIn: location, thePartIsCostedIn: own?.name ?? null, found: list.total, unit: 'Each rate is for one hour, in the currency written with it. together is the machine with one operator.',
+        machines: machines.map(machine => {
+          const own = rates.filter(r => r.machineId === String(machine['id']) && nameOf.has(r.region))
+            .map(r => ({ r, together: r.machineRate + (r.labourRate ?? 0) })).sort((a, b) => a.together - b.together);
+          return {
+            machine: words(machine['machineName'], 120), processGroup: words(machine['processGroup']) || null, kind: words(machine['machineClass']) || null,
+            ...(own.length === 0 ? { note: 'Not rated by region: it has one stored rate (search_machine_rates).' } : {}),
+            regions: own.map(({ r, together }) => ({
+              region: nameOf.get(r.region)?.name ?? r.region, ...(nameOf.get(r.region)?.isDefault ? { theCountrysDefault: true } : {}),
+              machineAnHour: at(r.machineRate, r.currency), operatorAnHour: at(r.labourRate, r.currency), together: at(together, r.currency),
+            })),
+          };
+        }),
+      }),
+    };
   }
 
   /**
@@ -997,6 +1125,18 @@ export class StudioToolRunner {
     const invented = ungrounded(change as CostChange, this.given);
     if (invented.length > 0) {
       return refusal(title, `${invented.map(i => `${i.value} for ${i.what}`).join(', ')}: not a number the person wrote or a record states. Ask the person for it with ask_person.`);
+    }
+    // A region is one of the country the part is (or is being) made in, written as its key; the default region is kept as none named.
+    const askedRegion = change.scenario?.region;
+    if (typeof askedRegion === 'string') {
+      const country = change.scenario?.location ?? (await this.partRegions()).location;
+      const regions = country ? await this.services.regions.regions(country, this.caller.accessToken) : [];
+      const found = regionNamed(regions, askedRegion);
+      if (!found) {
+        return refusal(title, regions.length === 0 ? `${country || 'The part'} has no regions on file: it is costed with one set of rates.`
+          : `"${words(askedRegion, 60)}" is not one region of ${country}. Its regions are: ${regions.map(r => r.name).join('; ')}. Ask the person which one with ask_person, or use the one they named.`);
+      }
+      (change.scenario as { region?: string | null }).region = found.isDefault ? null : found.region;
     }
     const grade = change.scenario?.materialGrade;
     if (grade !== undefined) {

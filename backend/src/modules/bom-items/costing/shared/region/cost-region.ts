@@ -29,6 +29,21 @@ export function runWithCostRegion<T>(region: CostRegion | null, fn: () => T): T 
   return region ? storage.run(region, fn) : fn();
 }
 
+const asked = new AsyncLocalStorage<{ region: string | null }>();
+
+/**
+ * Runs `fn` with every costing in it done in `region` of the part's location, in place of the region the part's scenario names
+ * (null: the location's default region). A what-if: nothing is written, and the part's own region is read again outside it.
+ */
+export function runAskingCostRegion<T>(region: string | null, fn: () => T): T {
+  return asked.run({ region }, fn);
+}
+
+/** The region a what-if in progress asks for (`region` null: the default region); undefined when no what-if is in progress. */
+export function askedCostRegion(): { region: string | null } | undefined {
+  return asked.getStore();
+}
+
 /** The region the current costing call is for, when it is one of `location`; null otherwise. */
 export function currentCostRegion(location: string | null | undefined): CostRegion | null {
   const held = storage.getStore();

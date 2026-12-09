@@ -10,6 +10,7 @@ import { moldingRoutePatch } from "@/lib/routing/molding-route-of-process";
 
 import { planForPart } from "./assembly";
 import { costable, fromDrawing, modelOnly, NO_CAD_FILE, type IntakePlan, type PlanPart } from "./plan";
+import { placeSaid } from "./start-in";
 
 export interface IntakeApi {
   createProject(name: string, description?: string): Promise<{ id: string }>;
@@ -72,6 +73,9 @@ async function showCosts(api: IntakeApi, bomId: string): Promise<void> {
  * imported into that BOM first, so its parts and their own 3D models stand beside the chat while the questions are asked: it is not
  * imported again.
  */
+/** What a costing is sent for the plan's region: its key under the scenario's `costRegion`; nothing for the country's default region. */
+export const regionPatch = (plan: { region?: string }): Record<string, unknown> => (plan.region ? { costRegion: plan.region } : {});
+
 export interface Made { projectId: string; bomId: string; cad?: { file: string; uploadId: string } }
 
 export type StepState = "running" | "done" | "failed";
@@ -199,10 +203,10 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     }
     goOn();
     doing = "costing";
-    say("running", `Costing in ${plan.location}`);
+    say("running", `Costing in ${placeSaid(plan.location, plan.region ? plan.regionName ?? plan.region : null)}`);
     await patiently(() => api.applyScenario(item, {
       // A process the plan named ("Vacuum Casting") is the part's route whatever costs least: the costing is told so.
-      location: plan.location, route: { mode: "auto" }, materialGrade: grade, scenarioPatch: moldingRoutePatch(processGroup, part.process),
+      location: plan.location, route: { mode: "auto" }, materialGrade: grade, scenarioPatch: { ...moldingRoutePatch(processGroup, part.process), ...regionPatch(plan) },
       ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
       ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
       ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
@@ -380,7 +384,7 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
       }
       if (!ready) throw new Error("its analysis is not complete");
       await patiently(() => api.applyScenario(item.id, {
-        location: plan.location, route: { mode: "auto" }, materialGrade: chosen.materialGrade, scenarioPatch: moldingRoutePatch(chosen.processGroup, chosen.process),
+        location: plan.location, route: { mode: "auto" }, materialGrade: chosen.materialGrade, scenarioPatch: { ...moldingRoutePatch(chosen.processGroup, chosen.process), ...regionPatch(plan) },
         ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
         ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
         ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),

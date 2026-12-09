@@ -7,6 +7,7 @@ import { AlertTriangle, ExternalLink, Loader2 } from '@/components/ui/icons';
 import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { useBOMItem } from '@/lib/api/hooks/useBOMItems';
 import { useCostTable } from '@/lib/api/hooks/useCostTable';
+import { useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { appliedRevision, currencyNote, cycle, miniInputs, miniMiFrom, money, type MiniMi, type MiniOperation, type MiniQuote, type MiniSplit } from '@/lib/workspace/mini-mi';
 import { madeBefore, viewTabs, type ViewEntry } from '@/lib/workspace/view';
 import { partPagePath, type WorkspacePart } from '@/lib/workspace/workspace';
@@ -69,6 +70,9 @@ export function MiniMI({ part, others, shown, onShown, parts, onChoose, views = 
   });
   const { data: table, isLoading: tableLoading, isFetching } = useCostTable(part.itemId, appliedRevision(item));
   const mi = miniMiFrom(table);
+  // The regions of the country the part is made in: "Made in" names the one whose rates the cost uses.
+  const madeIn = typeof item?.scenarioOverrides?.location === 'string' ? item.scenarioOverrides.location : '';
+  const { data: regions = [] } = useMHRRegions(madeIn);
   const name = item?.name ?? mi?.name ?? part.file;
   const tabs = viewTabs(views, openView);
   const view = openView === null ? null : views.find(entry => entry.id === openView) ?? null;
@@ -109,7 +113,7 @@ export function MiniMI({ part, others, shown, onShown, parts, onChoose, views = 
           <div className="border-t border-border px-4 py-4">
             <h3 className={HEAD}>Costed with</h3>
             <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 text-sm xl:grid-cols-3">
-              {miniInputs(item).map(input => (
+              {miniInputs(item, regions).map(input => (
                 <div key={input.label} className="min-w-0">
                   <dt className="text-xs text-muted-foreground">{input.label}</dt>
                   <dd className="break-words font-medium text-foreground">{input.value}</dd>

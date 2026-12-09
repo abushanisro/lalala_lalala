@@ -220,6 +220,10 @@ export interface IntakePlan {
   bomName: string;
   /** Where the parts are made: the scenario every part is costed in. */
   location: string;
+  /** The region of that country the parts are costed in, by its key (start-in.ts); left out or "": the country's default region. */
+  region?: string;
+  /** That region as it is shown ("Hosur (Tamil Nadu)"). */
+  regionName?: string;
   annualVolume: number | null;
   /** For how many years the parts are made: tooling is spread over it. Left out or null: the engine's own. */
   productionLifeYears?: number | null;

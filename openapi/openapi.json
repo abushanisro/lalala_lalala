@@ -9010,6 +9010,11 @@
           },
           "productionLifeYears": {
             "type": "number"
+          },
+          "region": {
+            "description": "The region of the factory's country the part is costed in, by its key (GET /machine-rates/regions); null returns it to the country's default region.",
+            "nullable": true,
+            "type": "object"
           }
         },
         "type": "object"

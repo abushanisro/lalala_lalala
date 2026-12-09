@@ -18,6 +18,7 @@ import {
 import { PartAnalysisService } from './part-analysis.service';
 
 import type { CostDisplay } from '../bom-items/costing/shared/core/display-currency';
+import { COST_REGION_KEY, namedCostRegion } from '../bom-items/costing/shared/region/cost-region';
 
 export interface Caller { userId: string; organizationId: string; token: string }
 
@@ -111,13 +112,18 @@ export class CostChangeService {
       // The route that was asked for; with a new process, the one its engine recommends (the route applied before was the old process's).
       const route = change.routeId ? { mode: 'route' as const, routeId: change.routeId } : processGroup ? { mode: 'auto' as const } : { mode: 'keep' as const };
       const shown = await this.followFactory(item.scenarioOverrides, location, caller);
+      // The region is of the country the part is made in: one that was named is written (the Apply refuses a name that is not a region
+      // of the country); a part moved to another country without one leaves the old country's region behind.
+      const moved = location !== text(item.scenarioOverrides?.location);
+      const region = change.scenario?.region !== undefined ? { [COST_REGION_KEY]: change.scenario.region }
+        : moved && namedCostRegion(item.scenarioOverrides) ? { [COST_REGION_KEY]: null } : {};
       const applied = await this.scenarios.apply({
         ...request,
         request: {
           location, expectedRevision: revision, route,
           ...(materialGrade !== undefined ? { materialGrade } : {}), ...(annualVolume !== undefined ? { annualVolume } : {}),
           ...(productionLifeYears !== undefined ? { productionLifeYears } : {}), ...(batchSize !== undefined ? { batchSize } : {}),
-          scenarioPatch: { ...Object.fromEntries((change.settings ?? []).map(s => [s.key, s.value])), ...shown.patch },
+          scenarioPatch: { ...Object.fromEntries((change.settings ?? []).map(s => [s.key, s.value])), ...region, ...shown.patch },
         },
       });
       const after = await this.costTables.forItem(bomItemId, caller.token);

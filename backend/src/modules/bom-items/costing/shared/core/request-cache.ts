@@ -47,6 +47,14 @@ export function runWithRequestCache<T>(fn: () => T): T {
 }
 
 /**
+ * Runs `fn` with a request cache of its own, whatever cache is in scope: for a costing that must not read what another costing of
+ * the same request cached (the same part costed in another region, where a read keyed without the region would be the first one's).
+ */
+export function runWithFreshRequestCache<T>(fn: () => T): T {
+  return storage.run(new Map(), fn);
+}
+
+/**
  * Reads through the request cache when one is in scope, straight through when
  * not. The straight-through path is what makes adding this to a query a local
  * change: a call site reached outside a request stays correct, it just does not

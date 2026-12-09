@@ -30,6 +30,10 @@ export class ScenarioChangeDto {
 
   @ApiPropertyOptional() @IsOptional() @IsIn(SUPPORTED_LOCATIONS)
   location?: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "The region of the factory's country the part is costed in, by its key (GET /machine-rates/regions); null returns it to the country's default region." })
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsString() @MinLength(1) @MaxLength(80)
+  region?: string | null;
 }
 
 export class SettingChangeDto {

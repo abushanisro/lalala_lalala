@@ -11,6 +11,7 @@ import { aiBudget, configOf, fakeAiDatabase, fakeAnthropic, type ScriptedTurn } 
 
 import type { CostChangeResult } from '../../../modules/cost-studio/cost-change.service';
 import type { PartDfm } from '../../../modules/cost-studio/part-dfm';
+import { askedCostRegion } from '../../../modules/bom-items/costing/shared/region/cost-region';
 
 const caller = { userId: 'user-1', organizationId: 'org-1', accessToken: 'token' };
 const RATES = { materialOverheadPct: 2, processOverheadPct: 3, rejectionPct: 2, sgaPct: 10, profitPct: 10, packingPct: 3 };
@@ -147,6 +148,20 @@ const NO_PLAN = { checks: [], instruments: [], summary: { recommended: 0, review
 const use = (id: string, name: string, input: unknown): ScriptedTurn => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] });
 const say = (text: string): ScriptedTurn => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
 
+/** Three regions of India as HR Rates lists them: the default first; and one machine's rates in each, in rupees. */
+const REGIONS = [
+  { location: 'India', region: 'Maharashtra', name: 'Pune (Maharashtra)', state: 'Maharashtra', cluster: 'Pune (Chakan, Bhosari)', isDefault: true, currency: 'INR', electricityPerKwh: 13.1, rentPerM2Month: 280, asOf: '2026-12-08' },
+  { location: 'India', region: 'Hosur', name: 'Hosur (Tamil Nadu)', state: 'Tamil Nadu', cluster: 'Hosur (SIPCOT)', isDefault: false, currency: 'INR', electricityPerKwh: 10.4, rentPerM2Month: 215, asOf: '2026-12-08' },
+  { location: 'India', region: 'Tamil Nadu', name: 'Chennai (Tamil Nadu)', state: 'Tamil Nadu', cluster: 'Chennai (Ambattur, Oragadam)', isDefault: false, currency: 'INR', electricityPerKwh: 10.4, rentPerM2Month: 300, asOf: '2026-12-08' },
+];
+const REGION_RATES = [
+  { machineId: 'M1', region: 'Maharashtra', currency: 'INR', machineRate: 129.29, labourRate: 99.76 },
+  { machineId: 'M1', region: 'Hosur', currency: 'INR', machineRate: 117.02, labourRate: 91.35 },
+  { machineId: 'M1', region: 'Tamil Nadu', currency: 'INR', machineRate: 118.4, labourRate: 93.75 },
+];
+/** The part made in India: in the default region until a test names one. */
+const indiaItem = (costRegion?: string) => ({ ...item, scenarioOverrides: { ...item.scenarioOverrides, location: 'India', ...(costRegion ? { costRegion } : {}) } });
+
 function studio(turns: ScriptedTurn[]) {
   const model = fakeAnthropic(turns);
   const bomItems = { findOne: jest.fn((id: string) => (id === 'I1' ? Promise.resolve(item) : Promise.reject(new NotFoundException('no such item')))) };
@@ -214,17 +229,19 @@ function studio(turns: ScriptedTurn[]) {
   const blankModels = { get: jest.fn(() => Promise.resolve(reads.blankView)) };
   const timeActuals = { forItem: jest.fn(() => Promise.resolve(reads.times)), study: jest.fn(() => Promise.resolve(reads.study)), camPrograms: jest.fn(() => Promise.resolve(reads.cam)) };
   const inspection = { plan: jest.fn(() => Promise.resolve(reads.plan)) };
+  const mhr = { findAll: jest.fn(() => Promise.resolve({ records: [{ id: 'M1', machineName: 'Small lathe', processGroup: 'Machining', machineClass: '2_axis_lathe' }, { id: 'M2', machineName: 'Laser 3 kW', processGroup: 'Sheet Metal', machineClass: 'fiber_laser' }], total: 2 })) };
+  const regionRates = { regions: jest.fn((location: string) => Promise.resolve(location === 'India' ? REGIONS : [])), ratesOfMachines: jest.fn(() => Promise.resolve(REGION_RATES)) };
   jest.spyOn(CalculatorFieldOverridesService, 'rows').mockResolvedValue([{ calculator_name: 'Injection Cycle', field_name: 'coolingTime', value: 18, reason: 'measured', set_by: 'u', set_at: 't' }]);
   const service = new CostStudioService(configOf({}), aiBudget(fakeAiDatabase().database, model.client), bomItems as never, costTables as never, changes as never,
-    { getUserClient: () => ({}) } as never, materials as never, {} as never, {} as never, processes as never, {} as never, costing as never, routes as never, quoteRates as never, dfm as never, tolerances as never,
-    blankModels as never, timeActuals as never, inspection as never, { resolveDensityKgM3: () => Promise.resolve(4430) } as never);
+    { getUserClient: () => ({}) } as never, materials as never, mhr as never, {} as never, processes as never, {} as never, costing as never, routes as never, quoteRates as never, dfm as never, tolerances as never,
+    blankModels as never, timeActuals as never, inspection as never, { resolveDensityKgM3: () => Promise.resolve(4430) } as never, regionRates as never);
   const run = async (said: string, signal = new AbortController().signal) => {
     const dto = { bomItemId: 'I1', messages: [{ role: 'user' as const, content: said }] };
     const events: StudioEvent[] = [];
     await service.stream(dto, await service.prepare(dto, caller), event => { events.push(event); }, signal);
     return events;
   };
-  return { service, model, changes, materials, costTables, costing, quoteRates, run, shown, processes, dfm, judged, tolerances, reads, blankModels, timeActuals, inspection };
+  return { service, model, changes, materials, costTables, costing, quoteRates, run, shown, processes, dfm, judged, tolerances, reads, blankModels, timeActuals, inspection, bomItems, regionRates, mhr, routes };
 }
 const kinds = (events: StudioEvent[]): string[] => events.filter(e => e.type !== 'usage').map(e => (e.type === 'step' ? `step:${e.tool}:${e.state}` : e.type));
 /** What a tool call was answered with, found by the call's id (the fake model keeps one growing list of messages). */
@@ -287,10 +304,10 @@ describe('the tools of the chat beside a part', () => {
       walk(schema.items);
     };
     walk(change?.input_schema);
-    expect(keys).toEqual(expect.arrayContaining(['reason', 'scenario', 'materialGrade', 'annualVolume', 'productionLifeYears', 'batchSize', 'location', 'settings', 'calculatorInputs']));
+    expect(keys).toEqual(expect.arrayContaining(['reason', 'scenario', 'materialGrade', 'annualVolume', 'productionLifeYears', 'batchSize', 'location', 'region', 'settings', 'calculatorInputs']));
     expect(keys.filter(key => /cost|price|rate|usd|amount|cycle/i.test(key))).toEqual([]);
     expect(keys).toEqual(expect.arrayContaining(['times', 'operation', 'phase', 'seconds']));
-    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'get_quote_rates', 'set_display_currency', 'change_cost_inputs',
+    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(['get_part', 'get_applied_cost', 'search_raw_materials', 'search_machine_rates', 'search_vendors', 'list_processes', 'search_calculators', 'get_quote_rates', 'get_cost_by_region', 'get_machine_rates_by_region', 'set_display_currency', 'change_cost_inputs',
       'get_routes', 'get_route_cost', 'search_reference_data', 'read_reference_table', 'get_part_features', 'show_features', 'get_dfm_findings', 'get_tolerances', 'get_drawing_check',
       'get_blank_comparison', 'get_measured_times', 'get_inspection_plan', 'show_view', 'ask_person']);
   });
@@ -751,12 +768,152 @@ describe('CostStudioService', () => {
     expect(JSON.parse(answered(model, 't1').content)).toEqual({ applied: false, error: expect.stringContaining('not a currency the application converts') });
   });
 
+  it('says which region of its country the part is costed in: the one it names, else the default; none for a country with one set of rates', async () => {
+    const first = studio([use('t1', 'get_part', {}), say('Pune.')]);
+    first.bomItems.findOne.mockResolvedValue(indiaItem() as never);
+    await first.run('where is it costed');
+    expect(JSON.parse(answered(first.model, 't1').content)).toMatchObject({ madeIn: 'India', region: { name: 'Pune (Maharashtra)', theCountrysDefault: true } });
+    const named = studio([use('t1', 'get_part', {}), say('Hosur.')]);
+    named.bomItems.findOne.mockResolvedValue(indiaItem('Hosur') as never);
+    await named.run('where is it costed');
+    expect(JSON.parse(answered(named.model, 't1').content).region).toEqual({ name: 'Hosur (Tamil Nadu)' });
+    expect(named.model.requests[0]?.['system'][1].text).toMatch(/Made in: India, region Hosur\.$/);
+    const usa = studio([use('t1', 'get_part', {}), say('The USA.')]);
+    await usa.run('where is it costed');
+    expect(JSON.parse(answered(usa.model, 't1').content)).toMatchObject({ madeIn: 'USA', region: null });
+  });
+
+  it('sets the region the person named, by its key; the default region is none named; a name that is no region changes nothing', async () => {
+    const hosur = studio([use('t1', 'change_cost_inputs', { reason: 'cost it in Hosur', scenario: { region: 'hosur' } }), say('It is costed in Hosur now.')]);
+    hosur.bomItems.findOne.mockResolvedValue(indiaItem() as never);
+    await hosur.run('cost it in Hosur');
+    expect(hosur.changes.change).toHaveBeenCalledWith('I1', expect.objectContaining({ scenario: { region: 'Hosur' } }), expect.anything());
+    expect(JSON.parse(answered(hosur.model, 't1').content).applied).toBe(true);
+
+    const pune = studio([use('t1', 'change_cost_inputs', { reason: 'back to Pune', scenario: { region: 'Pune (Maharashtra)' } }), say('It is costed in Pune now.')]);
+    pune.bomItems.findOne.mockResolvedValue(indiaItem('Hosur') as never);
+    await pune.run('back to Pune');
+    expect(pune.changes.change).toHaveBeenCalledWith('I1', expect.objectContaining({ scenario: { region: null } }), expect.anything());
+
+    // "Tamil Nadu" is the key of one region (Chennai) though two are in that state: the key as written wins. "nadu" alone fits two.
+    const unclear = studio([use('t1', 'change_cost_inputs', { reason: 'south', scenario: { region: 'nadu' } }), say('Which one?')]);
+    unclear.bomItems.findOne.mockResolvedValue(indiaItem() as never);
+    await unclear.run('cost it in the south');
+    expect(unclear.changes.change).not.toHaveBeenCalled();
+    expect(JSON.parse(answered(unclear.model, 't1').content)).toEqual({ applied: false, error: expect.stringMatching(/"nadu" is not one region of India\. Its regions are: Pune \(Maharashtra\); Hosur \(Tamil Nadu\); Chennai \(Tamil Nadu\)/) });
+
+    // A move to India with its region, in one call: the region is looked up among the regions of the country it is moved to.
+    const moved = studio([use('t1', 'change_cost_inputs', { reason: 'make it in Hosur', scenario: { location: 'India', region: 'Hosur (Tamil Nadu)' } }), say('Done.')]);
+    await moved.run('make it in Hosur, India');
+    expect(moved.changes.change).toHaveBeenCalledWith('I1', expect.objectContaining({ scenario: { location: 'India', region: 'Hosur' } }), expect.anything());
+
+    const none = studio([use('t1', 'change_cost_inputs', { reason: 'Texas', scenario: { region: 'Texas' } }), say('The USA has no regions.')]);
+    await none.run('cost it in Texas');
+    expect(none.changes.change).not.toHaveBeenCalled();
+    expect(JSON.parse(answered(none.model, 't1').content).error).toMatch(/USA has no regions on file/);
+  });
+
+  /** The engines' price of the route the part is costed on, at the rates of the region a costing asks for (none asked: the default region). */
+  const pricedByRegion = (process: (region: string | null | undefined) => number | Error, asked: (string | null | undefined)[] = []) => (() => {
+    const region = askedCostRegion() ? askedCostRegion()?.region : undefined;
+    asked.push(region);
+    const cost = process(region);
+    if (cost instanceof Error) return Promise.reject(cost);
+    return Promise.resolve({ currency: 'INR', currencySymbol: '₹', recommendedRouteId: 'im-small-50t', routes: [
+      { routeId: 'im-small-50t', totalProcessCost: cost - 9, totalCost: 0 }, { routeId: 'im-standard-200t', totalProcessCost: cost, totalCost: 0 },
+    ] });
+  }) as never;
+
+  it('costs the part in every region without changing it: the route it is costed on at each region\'s rates, the cheapest first, and its applied cost carried over', async () => {
+    const { run, model, costing, changes, bomItems, shown } = studio([use('t1', 'get_cost_by_region', {}), say('Hosur is the cheapest.')]);
+    bomItems.findOne.mockResolvedValue(indiaItem() as never);
+    shown.display = RUPEES;                                                 // the applied cost: ₹172.08 a part, of which ₹81.00 is its process
+    const asked: (string | null | undefined)[] = [];
+    costing.getRouteComparison.mockImplementation(pricedByRegion(region => (region === 'Hosur' ? 75.5 : region === 'Tamil Nadu' ? 78.25 : 81), asked));
+    const events = await run('which region is cheapest');
+    expect(kinds(events)).toEqual(['step:get_cost_by_region:running', 'step:get_cost_by_region:done', 'text', 'done']);
+    // Each region is asked for by its key; the default region asks for none.
+    expect(asked).toEqual([null, 'Hosur', 'Tamil Nadu']);
+    expect(costing.getRouteComparison).toHaveBeenCalledWith('I1', 'user-1', 'token', undefined, 'India');
+    expect(changes.change).not.toHaveBeenCalled();
+    const result = JSON.parse(answered(model, 't1').content);
+    expect(result).toMatchObject({ madeIn: 'India', costedInNow: 'Pune (Maharashtra)', currency: 'INR' });
+    expect(result.whatTheFiguresAre).toMatch(/costPerPart is the part's applied cost per part with the difference in that process cost/);
+    expect(result.theAppliedCostIsOlder).toBeUndefined();
+    // The applied route's process cost, not the cheaper route's; the applied ₹172.08 moves by each region's difference.
+    expect(result.regions).toEqual([
+      { region: 'Hosur (Tamil Nadu)', costPerPart: '₹166.58', process: '₹75.50', againstTheRegionItIsCostedIn: '-₹5.50', powerPerKwh: '₹10.40', factoryRentPerM2AMonth: '₹215.00' },
+      { region: 'Chennai (Tamil Nadu)', costPerPart: '₹169.33', process: '₹78.25', againstTheRegionItIsCostedIn: '-₹2.75', powerPerKwh: '₹10.40', factoryRentPerM2AMonth: '₹300.00' },
+      { region: 'Pune (Maharashtra)', thePartIsCostedHere: true, theCountrysDefault: true, costPerPart: '₹172.08', process: '₹81.00', powerPerKwh: '₹13.10', factoryRentPerM2AMonth: '₹280.00' },
+    ]);
+  });
+
+  it('says when the applied cost is older than today\'s rates, a region the engines could not price, and what has no cost by region', async () => {
+    const { run, model, costing, bomItems, shown } = studio([use('t1', 'get_cost_by_region', {}), say('Chennai was not priced.')]);
+    bomItems.findOne.mockResolvedValue(indiaItem('Hosur') as never);
+    shown.display = RUPEES;
+    // Hosur, where the part is costed, is priced at ₹60.00 now: the applied cost holds ₹81.00, from before the rates changed.
+    costing.getRouteComparison.mockImplementation(pricedByRegion(region => (region === 'Tamil Nadu' ? new UnprocessableEntityException('The machine rates of Tamil Nadu (India) could not be read') : region === 'Hosur' ? 60 : 66)));
+    await run('cost by region');
+    const result = JSON.parse(answered(model, 't1').content);
+    expect(result.costedInNow).toBe('Hosur (Tamil Nadu)');
+    expect(result.theAppliedCostIsOlder).toMatch(/computed before a rate or a time last changed/);
+    expect(result.regions.map((r: Record<string, unknown>) => [r['region'], r['process'], r['costPerPart'], r['againstTheRegionItIsCostedIn']])).toEqual([
+      ['Hosur (Tamil Nadu)', '₹60.00', '₹172.08', undefined], ['Pune (Maharashtra)', '₹66.00', '₹178.08', '+₹6.00'], ['Chennai (Tamil Nadu)', null, null, undefined],
+    ]);
+    expect(result.regions[2].notPriced).toBe('The machine rates of Tamil Nadu (India) could not be read');
+
+    const usa = studio([use('t1', 'get_cost_by_region', {}), say('The USA has one set of rates.')]);
+    await usa.run('cost by region');
+    expect(JSON.parse(answered(usa.model, 't1').content)).toEqual({ madeIn: 'USA', regions: [], note: 'USA has no regions on file: a part made there is costed with one set of rates.' });
+    expect(usa.costing.getRouteComparison).not.toHaveBeenCalled();
+
+    // A route built by hand is not one the engines price by region.
+    const byHand = studio([use('t1', 'get_cost_by_region', {}), say('That is set on the part\'s page.')]);
+    byHand.bomItems.findOne.mockResolvedValue(indiaItem() as never);
+    byHand.routes.appliedRoute.mockResolvedValue({ routeId: 'custom', custom: true });
+    await byHand.run('cost by region');
+    expect(JSON.parse(answered(byHand.model, 't1').content).error).toMatch(/built by hand in the Workflow Builder/);
+    expect(byHand.costing.getRouteComparison).not.toHaveBeenCalled();
+  });
+
+  it('gives a machine\'s hour rate and its operator\'s in every region, in the country\'s currency, the cheapest first', async () => {
+    const { run, model, mhr, regionRates, bomItems } = studio([use('t1', 'get_machine_rates_by_region', { search: 'lathe', processGroup: 'Machining' }), say('Hosur is cheapest.')]);
+    bomItems.findOne.mockResolvedValue(indiaItem('Hosur') as never);
+    await run('what is a lathe an hour in each region');
+    expect(mhr.findAll).toHaveBeenCalledWith(expect.objectContaining({ search: 'lathe', location: 'India', processGroup: 'Machining', limit: 6 }), 'user-1', 'token');
+    expect(regionRates.ratesOfMachines).toHaveBeenCalledWith(['M1', 'M2'], 'token');
+    const result = JSON.parse(answered(model, 't1').content);
+    expect(result).toMatchObject({ madeIn: 'India', thePartIsCostedIn: 'Hosur (Tamil Nadu)', found: 2 });
+    expect(result.machines[0]).toEqual({ machine: 'Small lathe', processGroup: 'Machining', kind: '2_axis_lathe', regions: [
+      { region: 'Hosur (Tamil Nadu)', machineAnHour: '₹117.02', operatorAnHour: '₹91.35', together: '₹208.37' },
+      { region: 'Chennai (Tamil Nadu)', machineAnHour: '₹118.40', operatorAnHour: '₹93.75', together: '₹212.15' },
+      { region: 'Pune (Maharashtra)', theCountrysDefault: true, machineAnHour: '₹129.29', operatorAnHour: '₹99.76', together: '₹229.05' },
+    ] });
+    // A machine with no rate by region says so: it is not given another machine's.
+    expect(result.machines[1]).toEqual({ machine: 'Laser 3 kW', processGroup: 'Sheet Metal', kind: 'fiber_laser', note: 'Not rated by region: it has one stored rate (search_machine_rates).', regions: [] });
+  });
+
+  it('tells the model how a region is set, compared and named, and where a rate by region comes from', () => {
+    expect(STUDIO_TOOLS.map(t => t.name)).toEqual(expect.arrayContaining(['get_cost_by_region', 'get_machine_rates_by_region']));
+    const change = STUDIO_TOOLS.find(t => t.name === 'change_cost_inputs')?.input_schema as { properties: { scenario: { properties: Record<string, unknown> } } };
+    expect(Object.keys(change.properties.scenario.properties)).toContain('region');
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/set scenario\.region with change_cost_inputs, the region as the person wrote it/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/call get_cost_by_region, which costs the part in every region without changing it/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never give a region's rate from search_machine_rates/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never work out one region's cost from another's/);
+  });
+
   it('tells the model that money is in the currency the part is shown in, how another one is set, and never to convert an amount itself', () => {
     expect(STUDIO_TOOLS.map(t => t.name)).toContain('set_display_currency');
     expect(STUDIO_TOOLS.find(t => t.name === 'set_display_currency')?.description).toMatch(/It changes how the cost is shown, never the cost: nothing is costed again/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/call set_display_currency with its ISO code/);
     expect(STUDIO_SYSTEM_PROMPT).toMatch(/Never convert an amount yourself and never apply a rate yourself/);
-    expect(STUDIO_SYSTEM_PROMPT).toMatch(/The currency stays when the part is moved to another factory/);
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/A currency the person set stays when the part is moved to another factory/);
+    // The factory's own currency first: rupees for a part made in India, never dollars unless asked.
+    expect(STUDIO_SYSTEM_PROMPT).toMatch(/the currency of the country it is made in \(rupees for a part made in India\) unless the person set another/);
+    expect(STUDIO_SYSTEM_PROMPT).not.toMatch(/the dollar unless another was set/);
+    expect(STUDIO_TOOLS.find(t => t.name === 'get_applied_cost')?.description).not.toMatch(/the dollar unless another was set/);
   });
 
   it('gives one route in full without changing the part: what the engines say against it, its cost, its operations and its tooling', async () => {
