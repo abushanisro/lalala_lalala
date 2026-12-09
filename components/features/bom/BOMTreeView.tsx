@@ -23,6 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { BOMItem as BOMItemRecord } from '@/lib/api/hooks/useBOMItems';
 import { moneyOf, shownCostOf } from '@/lib/bom/item-cost';
 import { modelPartsOf } from '@/lib/bom/model-parts';
+import { withSpecificationsCounted } from '@/lib/bom/spec-group';
 import { familyToProcessGroupLabel } from '@/lib/features/process-group';
 import { BOMItemType } from '@/lib/types/bom.types';
 import { cn } from '@/lib/utils';
@@ -50,6 +51,8 @@ export interface BOMItem extends Partial<Omit<BOMItemRecord, 'id' | 'name' | 'pa
   unit?: string;
   material?: string;
   children?: BOMItem[];
+  /** The specifications this assembly lists (documents, no 3D body): a count on its card, not cards of their own. */
+  specCount?: number;
 }
 
 interface BOMTreeViewProps {
@@ -571,6 +574,7 @@ function HierarchicalNode({
                 {node.partNumber && <span className="truncate font-mono">{node.partNumber}</span>}
                 {node.partNumber && <span aria-hidden="true">·</span>}
                 <span className="shrink-0 tabular-nums">{node.quantity} {node.unit ?? 'pcs'}</span>
+                {node.specCount ? <span className="shrink-0" title="Specifications this assembly lists: documents with no 3D body, not costed">· {node.specCount} {node.specCount === 1 ? 'spec' : 'specs'}</span> : null}
               </div>
             </div>
             {/* What the item costs, as its row in the list shows it: its own cost, an assembly's rolled up from what is under it. */}
@@ -625,7 +629,9 @@ function connectorPath(from: NodePosition, to: NodePosition): string {
 // BOMTreeView
 // ---------------------------------------------------------------------------
 
-export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditItem, onDeleteItem, onOpenItem, inPanel = false }: BOMTreeViewProps) {
+export function BOMTreeView({ items: listed, projectName, projectId, onAddItem, onEditItem, onDeleteItem, onOpenItem, inPanel = false }: BOMTreeViewProps) {
+  // An assembly's specifications are inside it: counted on its card (lib/bom/spec-group.ts).
+  const items = useMemo(() => withSpecificationsCounted(listed), [listed]);
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(() => {
     const expanded = new Set(items.map(i => i.id));
     expanded.add('project-root');

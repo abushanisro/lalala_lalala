@@ -8,11 +8,13 @@ import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 
 import { Button } from '@/components/ui/button';
-import { Box, ChevronDown, ChevronRight, ExternalLink, FileText, Layers3, Loader2, RotateCcw } from '@/components/ui/icons';
+import { Box, ChevronDown, ChevronRight, ExternalLink, Layers3, Loader2, RotateCcw } from '@/components/ui/icons';
 import { apiClient } from '@/lib/api/client';
 import { useBOMItems, type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { explodeOffsets, type Vec3 } from '@/lib/bom/assembly-explode';
 import { ancestorChain, buildTree, groupedParts, modelIdsUnder, selectionFor, type TreeNode } from '@/lib/bom/assembly-tree';
+
+import { AssemblySpecifications } from './AssemblySpecifications';
 
 type Node = TreeNode<BOMItem>;
 
@@ -120,7 +122,9 @@ export function AssemblyViewer({ bomId, assemblyId, highlightedIds, onPickPart }
   const router = useRouter();
   const { id: projectId } = useParams<{ id: string }>();
   const { data } = useBOMItems(bomId);
-  const tree = useMemo(() => buildTree(data?.items ?? [], assemblyId), [data, assemblyId]);
+  // Its specifications (documents, no 3D body) are listed apart, not in the structure of parts that is drawn.
+  const tree = useMemo(() => buildTree((data?.items ?? []).filter((i) => i.itemType !== 'specification'), assemblyId), [data, assemblyId]);
+  const specs = useMemo(() => (data?.items ?? []).filter((i) => i.itemType === 'specification' && i.parentItemId === assemblyId), [data, assemblyId]);
   const grouped = useMemo(() => (tree ? groupedParts(tree) : []), [tree]);
   const models = useModels(useMemo(() => grouped.map((g) => g.part), [grouped]));
   const [explode, setExplode] = useState(0);
@@ -163,10 +167,20 @@ export function AssemblyViewer({ bomId, assemblyId, highlightedIds, onPickPart }
   const [soleId] = selected.size === 1 ? [...selected] : [];
   const only = tree && soleId ? findNode(tree, soleId) : null;
 
-  if (!tree) return <Message icon={<Loader2 className="h-5 w-5 animate-spin" />} text="Loading assembly…" />;
-  if (grouped.length === 0) return <Message icon={<Box className="h-8 w-8 opacity-30" />} text="No part below this assembly has a 3D model." />;
-  if (models.status === 'loading') return <Message icon={<Loader2 className="h-5 w-5 animate-spin" />} text={`Loading ${grouped.length} models…`} />;
-  if (drawn.length === 0) return <Message icon={<Box className="h-8 w-8 opacity-30" />} text="The models below this assembly could not be loaded." />;
+  const specPanel = (
+    <AssemblySpecifications
+      specs={specs}
+      onOpenSpecification={(id) => { router.push(`/projects/${projectId}/bom/${bomId}/items/${id}/manufacturing-intelligence`); }}
+    />
+  );
+  // While nothing is drawn (loading, or no part with a model), the specifications are still listed.
+  const withSpecs = (message: React.ReactNode) => (
+    <div className="relative h-full w-full">{message}{specs.length > 0 && <div className="absolute left-2 top-2 w-56">{specPanel}</div>}</div>
+  );
+  if (!tree) return withSpecs(<Message icon={<Loader2 className="h-5 w-5 animate-spin" />} text="Loading assembly…" />);
+  if (grouped.length === 0) return withSpecs(<Message icon={<Box className="h-8 w-8 opacity-30" />} text="No part below this assembly has a 3D model." />);
+  if (models.status === 'loading') return withSpecs(<Message icon={<Loader2 className="h-5 w-5 animate-spin" />} text={`Loading ${grouped.length} models…`} />);
+  if (drawn.length === 0) return withSpecs(<Message icon={<Box className="h-8 w-8 opacity-30" />} text="The models below this assembly could not be loaded." />);
 
   return (
     <div className="relative h-full min-h-[360px] w-full overflow-hidden rounded-lg">
@@ -197,9 +211,12 @@ export function AssemblyViewer({ bomId, assemblyId, highlightedIds, onPickPart }
         <OrbitControls makeDefault enableDamping />
       </Canvas>
 
-      {/* The assembly's structure: a click selects a sub-assembly (all its parts) or a part. */}
-      <div className="absolute left-2 top-2 max-h-[calc(100%-4.5rem)] w-56 overflow-y-auto rounded-md border bg-background/90 p-1 text-xs shadow-sm backdrop-blur">
-        <StructureRow node={tree} depth={0} selected={selected} closed={closed} drawn={models.geometries} onChoose={choose} onToggle={toggle} root />
+      {/* The assembly's structure: a click selects a sub-assembly (all its parts) or a part. Its specifications below it, folded. */}
+      <div className="absolute left-2 top-2 flex max-h-[calc(100%-4.5rem)] w-56 flex-col gap-1.5">
+        <div className="min-h-0 overflow-y-auto rounded-md border bg-background/90 p-1 text-xs shadow-sm backdrop-blur">
+          <StructureRow node={tree} depth={0} selected={selected} closed={closed} drawn={models.geometries} onChoose={choose} onToggle={toggle} root />
+        </div>
+        {specPanel}
       </div>
 
       <div className="absolute inset-x-2 bottom-2 flex flex-wrap items-center gap-3 rounded-md border bg-background/90 px-3 py-2 text-xs shadow-sm backdrop-blur">
@@ -268,8 +285,7 @@ function StructureRow({ node, depth, selected, closed, drawn, onChoose, onToggle
   const active = !root && ids.length > 0 && ids.every((id) => selected.has(id)) && ids.length === selected.size;
   const isGroup = node.children.length > 0;
   const open = !closed.has(node.id);
-  // A specification (a document listed in the assembly, no 3D body) is a page: nothing of it is drawn.
-  const Icon = isGroup ? Layers3 : node.itemType === 'specification' ? FileText : Box;
+  const Icon = isGroup ? Layers3 : Box;
   return (
     <>
       <div className={`flex items-center rounded hover:bg-accent ${active ? 'bg-accent font-medium' : ''}`} style={{ paddingLeft: 2 + depth * 12 }}>

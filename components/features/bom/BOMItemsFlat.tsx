@@ -38,6 +38,7 @@ import { dropIntent, type DropIntent } from '@/lib/bom/drop-intent';
 import { BOM_TOTAL_CURRENCY, moneyOf, shownCostOf } from '@/lib/bom/item-cost';
 import { modelPartsOf } from '@/lib/bom/model-parts';
 import { rowFacts } from '@/lib/bom/row-summary';
+import { foldSpecifications, isSpecGroupId, SPEC_GROUP, specGroupId } from '@/lib/bom/spec-group';
 import { deletionOrder, namesInWords, selectionState, toggleAll, toggleOne } from '@/lib/bom/selection';
 import { filterTree, highlightParts, matchesQuery, visibleTreeRows } from '@/lib/bom/tree-rows';
 
@@ -143,6 +144,11 @@ interface TypeStyle {
   label: string; Icon: React.ComponentType<{ className?: string }>;
   accent: string; line: string; tint: string; badge: string; icon: string;
 }
+/** A document listed in the assembly with no 3D body (an anodizing spec, a coating requirement): grey, a page for its icon. */
+const SPECIFICATION_STYLE: TypeStyle = {
+  label: 'Specification', Icon: FileText, accent: 'border-l-4 border-l-muted-foreground/40', line: 'border-muted-foreground/40', tint: '',
+  badge: 'text-muted-foreground', icon: 'text-muted-foreground',
+};
 const TYPE_STYLE: Record<string, TypeStyle> = {
   assembly: {
     label: 'Assembly', Icon: Layers, accent: 'border-l-4 border-l-emerald-500', line: 'border-emerald-500', tint: 'bg-emerald-500/[0.04]',
@@ -156,19 +162,16 @@ const TYPE_STYLE: Record<string, TypeStyle> = {
     label: 'Child Part', Icon: Box, accent: 'border-l-4 border-l-yellow-400', line: 'border-yellow-400', tint: '',
     badge: 'text-yellow-800 dark:text-yellow-300', icon: 'text-yellow-600 dark:text-yellow-400',
   },
-  // A document listed in the assembly with no 3D body (an anodizing spec, a coating requirement): grey, a page for its icon.
-  specification: {
-    label: 'Specification', Icon: FileText, accent: 'border-l-4 border-l-muted-foreground/40', line: 'border-muted-foreground/40', tint: '',
-    badge: 'text-muted-foreground', icon: 'text-muted-foreground',
-  },
+  specification: SPECIFICATION_STYLE,
 };
-const LEGEND_TYPES = ['assembly', 'sub_assembly', 'child_part', 'specification'] as const;
+const LEGEND_TYPES = ['assembly', 'sub_assembly', 'child_part'] as const;
 /** Gmail's selection box: a grey outline until it is ticked, then the accent colour. */
 const SELECT_BOX = 'border-muted-foreground/60 data-[state=checked]:border-primary data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground';
 /** The box over the list, when only some rows are selected: a dash in place of the tick. */
 const SELECT_ALL_BOX = `${SELECT_BOX} relative data-[state=indeterminate]:[&_svg]:hidden data-[state=indeterminate]:after:absolute data-[state=indeterminate]:after:left-1/2 data-[state=indeterminate]:after:top-1/2 data-[state=indeterminate]:after:h-0.5 data-[state=indeterminate]:after:w-2.5 data-[state=indeterminate]:after:-translate-x-1/2 data-[state=indeterminate]:after:-translate-y-1/2 data-[state=indeterminate]:after:rounded data-[state=indeterminate]:after:bg-primary-foreground data-[state=indeterminate]:after:content-['']`;
 
 function typeStyleOf(type: string): TypeStyle {
+  if (type === SPEC_GROUP) return SPECIFICATION_STYLE;
   return TYPE_STYLE[type] ?? {
     label: type, Icon: Package, accent: 'border-l-4 border-l-border', line: 'border-border', tint: '',
     badge: 'text-muted-foreground', icon: 'text-muted-foreground',
@@ -255,7 +258,12 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
 
     sortNodes(roots);
 
-    return roots;
+    // An assembly's specifications sit inside it, folded into one line after its parts (lib/bom/spec-group.ts).
+    return foldSpecifications(roots, (parent, specs) => ({
+      ...parent, id: specGroupId(parent.id), name: 'Specifications', partNumber: '', parentItemId: parent.id,
+      itemType: SPEC_GROUP as unknown as BOMItem['itemType'], depth: parent.depth + 1,
+      children: specs.map(spec => ({ ...spec, depth: parent.depth + 2 })),
+    }));
   }, []);
 
   const treeData = useMemo(
@@ -324,6 +332,9 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
   // -------------------------------------------------------------------------
   // UI actions
   // -------------------------------------------------------------------------
+
+  // The BOM's items as counted: an assembly's specifications are documents inside it, not items of the BOM.
+  const madeItems = items.filter(i => i.itemType !== 'specification');
 
   // Every item that has children, opened or closed at once: one button, "Collapse all" once every branch is open, else "Expand all".
   const parentIds = new Set(items.map(i => i.parentItemId?.trim()).filter((id): id is string => !!id));
@@ -501,12 +512,79 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
     : 'group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100';
 
   /**
+   * The folded line of an assembly's specifications: "Specifications · N", opened and closed by a click; its documents are listed under it
+   * when open. Not an item: no selection, star, drag or cost.
+   */
+  const renderSpecGroup = (node: TreeNode, depth: number, guides: boolean[], isLast: boolean, path: TreeNode[],
+    windowAt?: { index: number; measure: (row: HTMLTableRowElement | null) => void }): React.ReactElement => {
+    const open = expandedItems.has(node.id);
+    const count = node.children.length;
+    const style = typeStyleOf(SPEC_GROUP);
+    const lineOf = (n: TreeNode | undefined) => typeStyleOf(n?.itemType ?? '').line;
+    return (
+      <tr
+        key={node.id}
+        ref={windowAt?.measure}
+        data-index={windowAt?.index}
+        aria-level={depth + 1}
+        aria-expanded={open}
+        data-testid="specification-group"
+        onClick={() => { toggleExpand(node.id); }}
+        className="group cursor-pointer border-b transition-colors hover:bg-accent"
+      >
+        <td className={`p-0 ${style.accent}`}>
+          <div className="flex min-h-11 min-w-0 items-stretch pr-2">
+            <span className="w-6 shrink-0" aria-hidden="true" />
+            <span className="w-7 shrink-0" aria-hidden="true" />
+            <span className="w-7 shrink-0" aria-hidden="true" />
+            {guides.map((continues, i) => (
+              <span key={i} className="relative w-5 shrink-0" aria-hidden="true">
+                {continues && <span className={`absolute inset-y-0 left-1/2 border-l-2 ${lineOf(path[i + 1])}`} />}
+              </span>
+            ))}
+            {depth > 0 && (
+              <span className="relative w-5 shrink-0" aria-hidden="true">
+                <span className={`absolute left-1/2 top-0 border-l-2 ${style.line} ${isLast ? 'h-[calc(50%+1px)]' : 'h-full'}`} />
+                <span className={`absolute left-1/2 top-1/2 w-2.5 border-t-2 ${style.line}`} />
+              </span>
+            )}
+            <span className="flex w-6 shrink-0 items-center justify-center">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-5 w-5 rounded-sm"
+                aria-label={open ? `Close the specifications of ${path.at(-1)?.name ?? 'the assembly'}` : `Open the specifications of ${path.at(-1)?.name ?? 'the assembly'}`}
+                onClick={(e) => { e.stopPropagation(); toggleExpand(node.id); }}
+              >
+                {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              </Button>
+            </span>
+            <span className="flex w-16 shrink-0 items-center justify-center" aria-hidden="true">
+              <FileText className={`h-5 w-5 ${style.icon}`} />
+            </span>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="text-[13px] font-medium text-foreground">Specifications</span>
+              <span className="text-[11px] tabular-nums text-muted-foreground">{count} {count === 1 ? 'document' : 'documents'}</span>
+            </div>
+          </div>
+        </td>
+        <td className="max-w-0 px-2 py-0">
+          <div className="truncate text-[13px] leading-5 text-muted-foreground">Documents this assembly lists (no 3D body) · not costed</div>
+        </td>
+        <td className="py-0 pl-2 pr-4" />
+      </tr>
+    );
+  };
+
+  /**
    * One row of the tree. `guides`: for each ancestor level below the root, whether its line continues past this row (that ancestor has
    * more children below); `isLast`: this row is the last of its parent's children, so its connector ends here (└) instead of going on (├).
    */
   const renderRow = (item: TreeNode, depth: number, guides: boolean[] = [], isLast = true, path: TreeNode[] = [],
     windowAt?: { index: number; measure: (row: HTMLTableRowElement | null) => void }): React.ReactElement => {
+    if (item.itemType === (SPEC_GROUP as string)) return renderSpecGroup(item, depth, guides, isLast, path, windowAt);
     const hasChildren    = item.children.length > 0;
+    const madeChildren   = item.children.filter(c => !isSpecGroupId(c.id)).length;
     const isExpanded     = expandedItems.has(item.id);
     const isDraggedOver  = dragOverItem === item.id;
     const isBeingDragged = draggedItem?.id === item.id;
@@ -650,7 +728,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
                   {getItemTypeBadge(item.itemType)}
                   {hasChildren && (
                     <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                      {item.children.length} {item.children.length === 1 ? 'item' : 'items'}
+                      {/* Its items: the folded line of its specifications is not one (it says its own count). */}
+                      {madeChildren} {madeChildren === 1 ? 'item' : 'items'}
                     </span>
                   )}
                   {overIntent && overIntent.kind !== 'none' && (
@@ -736,7 +815,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
   const rowsExpanded = filtered ? new Set([...expandedItems, ...filtered.expand]) : expandedItems;
   // The rows currently visible, with the tree each draws (lib/bom/tree-rows.ts).
   const treeRows     = visibleTreeRows(rowsTree, rowsExpanded);
-  const shownIds     = treeRows.map(r => r.node.id);
+  // The folded specifications line is not an item: it is never selected, edited or deleted.
+  const shownIds     = treeRows.map(r => r.node.id).filter(id => !isSpecGroupId(id));
   const allState     = selectionState(shownIds, selected);
 
   // A large BOM (an imported assembly of hundreds of parts) draws only the rows on screen and a little around them: every row is some
@@ -876,7 +956,7 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
         </div>
         {filtered && (
           <span className="px-1 text-xs tabular-nums text-muted-foreground" aria-live="polite">
-            {filtered.matches.size} of {items.length} {items.length === 1 ? 'item' : 'items'}
+            {filtered.matches.size} of {madeItems.length} {madeItems.length === 1 ? 'item' : 'items'}
           </span>
         )}
         <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden="true" />
@@ -900,7 +980,7 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
           <span className="tabular-nums opacity-70">{starred.size}</span>
         </Button>
         <span className="ml-auto whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-          {items.length} {items.length === 1 ? 'item' : 'items'} · Total cost <span className="font-semibold text-foreground">{totalLabel}</span>
+          {madeItems.length} {madeItems.length === 1 ? 'item' : 'items'} · Total cost <span className="font-semibold text-foreground">{totalLabel}</span>
         </span>
       </div>
       {/*
@@ -1022,9 +1102,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
             <tr>
               <td colSpan={2} className="border-t py-2.5 pl-3 pr-3 text-xs text-muted-foreground">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span className="font-medium text-foreground">{items.length} {items.length === 1 ? 'item' : 'items'}</span>
-                  {/* Specification lines are counted only where the BOM has some: most have none. */}
-                  {LEGEND_TYPES.filter((t) => t !== 'specification' || items.some((i) => i.itemType === t)).map((t) => (
+                  <span className="font-medium text-foreground">{madeItems.length} {madeItems.length === 1 ? 'item' : 'items'}</span>
+                  {LEGEND_TYPES.map((t) => (
                     <span key={t}>
                       {typeStyleOf(t).label} <span className="tabular-nums text-foreground">{items.filter((i) => i.itemType === t).length}</span>
                     </span>

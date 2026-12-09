@@ -10,6 +10,43 @@ import { bomItemsApi } from '@/lib/api/bom-items';
 import { apiClient } from '@/lib/api/client';
 import type { BOMItem } from '@/lib/api/hooks/useBOMItems';
 
+/** A specification's document: attach its PDF (the line's 2D file) or open it. Shared by its page and its assembly's list. */
+export function useSpecificationDocument(itemId: string) {
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState<'upload' | 'open' | null>(null);
+  const attach = async (file: File) => {
+    setBusy('upload');
+    try {
+      const form = new FormData();
+      form.append('file2d', file);
+      await apiClient.uploadFiles(`/bom-items/${itemId}/files`, form);
+      // The item and every list showing it (useBOMItems' keys all start with 'bom-items').
+      await queryClient.invalidateQueries({ queryKey: ['bom-items'] });
+      toast.success('Document attached to the specification');
+    } catch (error) {
+      toast.error(`The document could not be attached: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const open = async () => {
+    setBusy('open');
+    try {
+      const { url } = await bomItemsApi.getFileUrl(itemId, '2d');
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (error) {
+      toast.error(`The document could not be opened: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return { busy, attach, open };
+}
+
+/** The document's file name as stored (its upload time prefix taken off), or null when none is attached. */
+export const documentNameOf = (file2dPath: string | null | undefined): string | null =>
+  file2dPath ? (file2dPath.split('/').pop() ?? '').replace(/^\d+_/, '') : null;
+
 /**
  * The page of a specification line: a document a CAD assembly lists by name with no 3D body (an anodizing spec, a coating or cleaning
  * requirement, as NX writes them). It is not a part, so it has no model, no analysis and no cost: the page says what it is, where it is
@@ -20,38 +57,9 @@ export function SpecificationView({ item, onBack, onOpenAssembly }: {
   onBack: () => void;
   onOpenAssembly?: (() => void) | undefined;
 }) {
-  const queryClient = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState<'upload' | 'open' | null>(null);
-  const documentName = item.file2dPath ? (item.file2dPath.split('/').pop() ?? '').replace(/^\d+_/, '') : null;
-
-  const attach = async (file: File) => {
-    setBusy('upload');
-    try {
-      const form = new FormData();
-      form.append('file2d', file);
-      await apiClient.uploadFiles(`/bom-items/${item.id}/files`, form);
-      // The item and every list showing it (useBOMItems' keys all start with 'bom-items').
-      await queryClient.invalidateQueries({ queryKey: ['bom-items'] });
-      toast.success('Document attached to the specification');
-    } catch (error) {
-      toast.error(`The document could not be attached: ${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const openDocument = async () => {
-    setBusy('open');
-    try {
-      const { url } = await bomItemsApi.getFileUrl(item.id, '2d');
-      window.open(url, '_blank', 'noopener,noreferrer');
-    } catch (error) {
-      toast.error(`The document could not be opened: ${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      setBusy(null);
-    }
-  };
+  const { busy, attach, open: openDocument } = useSpecificationDocument(item.id);
+  const documentName = documentNameOf(item.file2dPath);
 
   return (
     <div className="flex h-screen flex-col" data-testid="specification-view">
