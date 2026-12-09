@@ -8119,7 +8119,7 @@ export class BomItemCostingService {
         // now uses.
         ...rcEMithranCtx,
         ...(engine.machineClass === 'turret_punch' ? {
-          handlingAllowance: rcHandlingAllowance,
+          handlingAllowance: { ...rcHandlingAllowance, usdToLocal: locInfo.code === 'USD' ? 1 : rates.convertStrict('USD', locInfo.code) },
           cuttingSecFromCalculator: rcTurretCycleTimeSec,
           calculatorId: rcTurretCalc.calculatorId,
           calculatorVersion: rcTurretCalc.calculatorVersion,
