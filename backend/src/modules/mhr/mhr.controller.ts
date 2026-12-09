@@ -23,6 +23,7 @@ import { MHRService } from './mhr.service';
 import { CreateMHRDto, UpdateMHRDto, QueryMHRDto } from './dto/mhr.dto';
 import { MHRResponseDto, MHRListResponseDto, MHRReferenceDetailDto, MHRPickerRowDto } from './dto/mhr-response.dto';
 import { CostRegionDto, MachineRegionRateDto } from './dto/region-rates.dto';
+import { MachineRateBasisDto } from './dto/rate-basis.dto';
 import { MhrRegionRatesService } from './mhr-region-rates.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
@@ -165,6 +166,15 @@ export class MHRController {
       this.logger.error(`Failed to fetch MHR record ${id}: ${error.message}`, error.stack);
       throw error;
     }
+  }
+
+  @OrgRole('viewer')
+  @Get(':id/rate-basis')
+  @ApiOperation({ summary: 'Everything a machine\'s hour rate in a region is worked out from, with the source of each input' })
+  @ApiResponse({ status: 200, type: MachineRateBasisDto })
+  async getRateBasis(@Param('id') id: string, @Query('region') region: string | undefined, @AccessToken() token: string): Promise<MachineRateBasisDto> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('Invalid MHR record ID format');
+    return this.regionRates.rateBasis(id, region?.trim() || undefined, token);
   }
 
   @OrgRole('viewer')

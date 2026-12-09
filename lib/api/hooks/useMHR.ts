@@ -234,6 +234,19 @@ export function useMHRRegionRates(location: string, region: string | null | unde
   });
 }
 
+/** How one machine's hour rate in a region is worked out, with its sources. Read when the view is opened, fresh each time. */
+export function useMHRRateBasis(id: string | null, region: string | null | undefined) {
+  return useQuery({
+    queryKey: [...mhrKeys.all, 'rate-basis', id ?? '', region ?? ''],
+    queryFn: () => mhrApi.getRateBasis(id ?? '', region),
+    enabled: !!id,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    throwOnError: false,
+  });
+}
+
 export function useCreateMHR() {
   const queryClient = useQueryClient();
 

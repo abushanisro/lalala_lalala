@@ -3,6 +3,7 @@
  */
 
 import type { CostRegion, MachineRegionRate } from '@/lib/mhr/hr-rates-display';
+import type { MachineRateBasis } from '@/lib/mhr/rate-basis';
 
 import { apiClient } from './client';
 
@@ -400,6 +401,10 @@ export const mhrApi = {
     const regions: CostRegion[] | null = await apiClient.get<CostRegion[]>(`/machine-rates/regions?location=${encodeURIComponent(location)}`, { silent: true, retry: false });
     return regions ?? [];
   },
+
+  /** Everything one machine's hour rate in a region is worked out from, with the source of each input (the region's default when none is named). */
+  getRateBasis: (id: string, region?: string | null): Promise<MachineRateBasis> =>
+    apiClient.get<MachineRateBasis>(`/machine-rates/${id}/rate-basis${region ? `?region=${encodeURIComponent(region)}` : ''}`),
 
   /** Every machine's hour rate, labour rate and price in one region of a location, in the region's currency. */
   getRegionRates: async (location: string, region: string): Promise<MachineRegionRate[]> => {

@@ -168,6 +168,7 @@ org:viewer      GET /api/v1/labour-rates/effective-rate  LHRController.getEffect
 org:viewer      GET /api/v1/machine-capabilities  ManufacturingKnowledgeController.getMachineCapabilities
 org:viewer      GET /api/v1/machine-rates  MHRController.findAll
 org:viewer      GET /api/v1/machine-rates/:id  MHRController.findOne
+org:viewer      GET /api/v1/machine-rates/:id/rate-basis  MHRController.getRateBasis
 org:viewer      GET /api/v1/machine-rates/:id/reference-detail  MHRController.getReferenceDetail
 org:viewer      GET /api/v1/machine-rates/benchmark  MHRController.getBenchmarkRates
 org:viewer      GET /api/v1/machine-rates/categories  MHRController.getCategories

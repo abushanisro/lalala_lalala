@@ -5955,6 +5955,81 @@
         "properties": {},
         "type": "object"
       },
+      "MachineRateBasisDto": {
+        "properties": {
+          "classEconomics": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisClassDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "labour": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisLabourDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "machine": {
+            "$ref": "#/components/schemas/RateBasisMachineDto"
+          },
+          "market": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisMarketDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "parameters": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisParametersDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "rate": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisRateDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "rated": {
+            "type": "boolean"
+          },
+          "region": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisRegionDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "rated",
+          "machine",
+          "region",
+          "parameters",
+          "classEconomics",
+          "rate",
+          "labour",
+          "market"
+        ],
+        "type": "object"
+      },
       "MachineRegionRateDto": {
         "properties": {
           "components": {
@@ -7384,6 +7459,437 @@
           "createdAt",
           "updatedAt",
           "actualCostCurrency"
+        ],
+        "type": "object"
+      },
+      "RateBasisClassDto": {
+        "properties": {
+          "asOf": {
+            "description": "YYYY-MM-DD",
+            "nullable": true,
+            "type": "object"
+          },
+          "basis": {
+            "description": "listed (read on a price page), derived or estimate",
+            "nullable": true,
+            "type": "object"
+          },
+          "consumablesPerHour": {
+            "type": "number"
+          },
+          "energyInRate": {
+            "type": "boolean"
+          },
+          "footprintM2": {
+            "nullable": true,
+            "type": "object"
+          },
+          "labourGrade": {
+            "nullable": true,
+            "type": "object"
+          },
+          "loadFactor": {
+            "type": "number"
+          },
+          "machineClass": {
+            "type": "string"
+          },
+          "machinesInClass": {
+            "description": "Machines of the class (same location and process group) the place is taken among",
+            "type": "number"
+          },
+          "placeInClass": {
+            "description": "This machine's place among them by reference price: 0 the cheapest, 1 the dearest; null for one machine or no price",
+            "nullable": true,
+            "type": "object"
+          },
+          "priceBasis": {
+            "description": "local_make or imported",
+            "type": "string"
+          },
+          "priceHigh": {
+            "nullable": true,
+            "type": "object"
+          },
+          "priceLow": {
+            "nullable": true,
+            "type": "object"
+          },
+          "priceTypical": {
+            "nullable": true,
+            "type": "object"
+          },
+          "runningKwHigh": {
+            "nullable": true,
+            "type": "object"
+          },
+          "runningKwLow": {
+            "nullable": true,
+            "type": "object"
+          },
+          "runningKwTypical": {
+            "nullable": true,
+            "type": "object"
+          },
+          "source": {
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "basis",
+          "source",
+          "asOf",
+          "machineClass",
+          "priceBasis",
+          "priceLow",
+          "priceTypical",
+          "priceHigh",
+          "runningKwLow",
+          "runningKwTypical",
+          "runningKwHigh",
+          "loadFactor",
+          "consumablesPerHour",
+          "energyInRate",
+          "footprintM2",
+          "labourGrade",
+          "machinesInClass",
+          "placeInClass"
+        ],
+        "type": "object"
+      },
+      "RateBasisLabourDto": {
+        "properties": {
+          "asOf": {
+            "description": "YYYY-MM-DD",
+            "nullable": true,
+            "type": "object"
+          },
+          "basis": {
+            "description": "listed (read on a price page), derived or estimate",
+            "nullable": true,
+            "type": "object"
+          },
+          "burdenPct": {
+            "type": "number"
+          },
+          "grossPerMonth": {
+            "type": "number"
+          },
+          "hoursPerYear": {
+            "description": "Hours a year the pay is spread over",
+            "type": "number"
+          },
+          "ratePerHour": {
+            "type": "number"
+          },
+          "role": {
+            "type": "string"
+          },
+          "source": {
+            "nullable": true,
+            "type": "object"
+          },
+          "wageGrade": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "basis",
+          "source",
+          "asOf",
+          "wageGrade",
+          "role",
+          "grossPerMonth",
+          "burdenPct",
+          "hoursPerYear",
+          "ratePerHour"
+        ],
+        "type": "object"
+      },
+      "RateBasisMachineDto": {
+        "properties": {
+          "footprintM2": {
+            "description": "Length x width, m2; null where the reference gives no size",
+            "nullable": true,
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lifeYears": {
+            "description": "Years the machine is written off over (10 where the reference gives none)",
+            "type": "number"
+          },
+          "location": {
+            "type": "string"
+          },
+          "machineClass": {
+            "nullable": true,
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "operators": {
+            "nullable": true,
+            "type": "object"
+          },
+          "processGroup": {
+            "nullable": true,
+            "type": "object"
+          },
+          "ratedPowerKw": {
+            "nullable": true,
+            "type": "object"
+          },
+          "referencePriceUsd": {
+            "description": "The reference list price, USD",
+            "nullable": true,
+            "type": "object"
+          },
+          "wageGrade": {
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "machineClass",
+          "processGroup",
+          "location",
+          "wageGrade",
+          "operators",
+          "referencePriceUsd",
+          "lifeYears",
+          "footprintM2",
+          "ratedPowerKw"
+        ],
+        "type": "object"
+      },
+      "RateBasisMarketDto": {
+        "properties": {
+          "asOf": {
+            "description": "YYYY-MM-DD",
+            "nullable": true,
+            "type": "object"
+          },
+          "basis": {
+            "description": "listed (read on a price page), derived or estimate",
+            "nullable": true,
+            "type": "object"
+          },
+          "marginPct": {
+            "description": "The margin a job shop's price carries over its cost, percent",
+            "type": "number"
+          },
+          "rateHigh": {
+            "type": "number"
+          },
+          "rateLow": {
+            "type": "number"
+          },
+          "rateTypical": {
+            "type": "number"
+          },
+          "source": {
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "basis",
+          "source",
+          "asOf",
+          "rateLow",
+          "rateTypical",
+          "rateHigh",
+          "marginPct"
+        ],
+        "type": "object"
+      },
+      "RateBasisParametersDto": {
+        "properties": {
+          "asOf": {
+            "description": "YYYY-MM-DD",
+            "nullable": true,
+            "type": "object"
+          },
+          "baseFx": {
+            "description": "Units of the location's currency in a US dollar when the inputs were researched",
+            "type": "number"
+          },
+          "basis": {
+            "description": "listed (read on a price page), derived or estimate",
+            "nullable": true,
+            "type": "object"
+          },
+          "capitalRatePct": {
+            "type": "number"
+          },
+          "importLandedPct": {
+            "type": "number"
+          },
+          "installationPct": {
+            "type": "number"
+          },
+          "insurancePct": {
+            "type": "number"
+          },
+          "maintenancePct": {
+            "type": "number"
+          },
+          "productiveHours": {
+            "description": "Machine hours a year: the class's own where it has them, else the location's",
+            "type": "number"
+          },
+          "salvagePct": {
+            "type": "number"
+          },
+          "shopOverheadPct": {
+            "type": "number"
+          },
+          "source": {
+            "nullable": true,
+            "type": "object"
+          },
+          "spaceAllowance": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "basis",
+          "source",
+          "asOf",
+          "capitalRatePct",
+          "maintenancePct",
+          "insurancePct",
+          "installationPct",
+          "importLandedPct",
+          "salvagePct",
+          "productiveHours",
+          "shopOverheadPct",
+          "spaceAllowance",
+          "baseFx"
+        ],
+        "type": "object"
+      },
+      "RateBasisRateDto": {
+        "properties": {
+          "components": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "computedAt": {
+            "nullable": true,
+            "type": "object"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "directRate": {
+            "type": "number"
+          },
+          "indirectRate": {
+            "type": "number"
+          },
+          "labourRate": {
+            "nullable": true,
+            "type": "object"
+          },
+          "localPerUsd": {
+            "description": "Units of the currency in a US dollar the stored dollar figures were worked out at",
+            "nullable": true,
+            "type": "object"
+          },
+          "machinePrice": {
+            "type": "number"
+          },
+          "machineRate": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "currency",
+          "machinePrice",
+          "directRate",
+          "indirectRate",
+          "machineRate",
+          "labourRate",
+          "components",
+          "computedAt",
+          "localPerUsd"
+        ],
+        "type": "object"
+      },
+      "RateBasisRegionDto": {
+        "properties": {
+          "asOf": {
+            "description": "YYYY-MM-DD",
+            "nullable": true,
+            "type": "object"
+          },
+          "basis": {
+            "description": "listed (read on a price page), derived or estimate",
+            "nullable": true,
+            "type": "object"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "electricityBasis": {
+            "type": "string"
+          },
+          "electricityPerKwh": {
+            "type": "number"
+          },
+          "electricitySource": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "rentBasis": {
+            "type": "string"
+          },
+          "rentPerM2Month": {
+            "type": "number"
+          },
+          "rentSource": {
+            "type": "string"
+          },
+          "source": {
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "basis",
+          "source",
+          "asOf",
+          "region",
+          "name",
+          "cluster",
+          "isDefault",
+          "currency",
+          "electricityPerKwh",
+          "electricityBasis",
+          "electricitySource",
+          "rentPerM2Month",
+          "rentBasis",
+          "rentSource"
         ],
         "type": "object"
       },
@@ -20752,6 +21258,42 @@
           }
         ],
         "summary": "Update MHR record",
+        "tags": [
+          "MHR"
+        ]
+      }
+    },
+    "/api/v1/machine-rates/{id}/rate-basis": {
+      "get": {
+        "operationId": "MHRController_getRateBasis_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineRateBasisDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Everything a machine's hour rate in a region is worked out from, with the source of each input",
         "tags": [
           "MHR"
         ]
