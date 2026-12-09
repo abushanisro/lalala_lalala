@@ -97,6 +97,16 @@ export async function GET(request: NextRequest) {
             if (e instanceof UntrustedUrlError) {
                 return NextResponse.json({ error: 'Storage redirects are not allowed' }, { status: 502 });
             }
+            // The store did not answer (refused, unreachable, DNS) or answered too slowly: a gateway failure, not the proxy's own.
+            // Its reason is logged, never sent: it names internal hosts and ports.
+            if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+                console.error('[file-proxy] Storage timed out:', e);
+                return NextResponse.json({ error: 'Storage did not respond in time' }, { status: 504 });
+            }
+            if (e instanceof TypeError) {
+                console.error('[file-proxy] Storage unreachable:', e);
+                return NextResponse.json({ error: 'Storage is unreachable' }, { status: 502 });
+            }
             throw e;
         }
 
