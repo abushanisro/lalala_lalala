@@ -50,6 +50,7 @@ import {
 import { getCachedMachinePool, setCachedMachinePool } from './pool-cache';
 import { regionRateOverlay, type RegionRate } from '../../region/cost-region';
 import { NO_SELECTION_POLICY, narrowByPolicy, type SelectionPolicyOf, type SelectionStep } from './selection-policy';
+import { wireEdmTechOf } from '../../../machining/operation/wire-edm-time';
 
 // Fit floor: any physically capable machine keeps a meaningful score even when
 // grossly oversized, so a huge-but-only-capable machine still gets recommended.
@@ -85,6 +86,8 @@ const BASE_COLUMNS =
   'is_preferred:specs->is_preferred, is_virtual_machine:specs->is_virtual_machine, ' +
   // The main spindle's power (migration 1165): the machining variables' spindlePowerBias compares it (selection-policy.ts).
   'spindle_power_kw:specs->spindle_power_kw, ' +
+  // A wire EDM's technology table (migration 1245): its cutting rate by thickness, skim feeds and threading time (wire-edm-time.ts).
+  'wire_edm_tech:specs->wire_edm_tech, ' +
   // The two components the canonical MHR is DEFINED as (migration 581:
   // MHR = Direct Overhead + Indirect Overhead). Carried so the benchmark
   // override guard can tell a real, self-consistent machine rate apart from
@@ -155,6 +158,7 @@ interface RawMachineRow {
   is_preferred?: boolean | string | null;
   is_virtual_machine?: boolean | string | null;
   spindle_power_kw?: number | string | null;
+  wire_edm_tech?: unknown;
   setup_time_hr?: number | string | null;
   machine_power_kw?: number | string | null;
   direct_overhead_rate?: number | string | null;
@@ -533,6 +537,7 @@ async function readMachines(client: DbClient, location: string, kind: 'own' | 'r
       virtual: flag(raw.is_virtual_machine),
       own: kind === 'own',
       spindlePowerKw: num(raw.spindle_power_kw),
+      wireEdmTech: wireEdmTechOf(raw.wire_edm_tech),
       directOverheadRate: num(raw.direct_overhead_rate),
       indirectOverheadRate: num(raw.indirect_overhead_rate),
     });
@@ -1185,6 +1190,7 @@ function makeNoMachineCandidate(cls: MachineClass): MachineCandidate {
     virtual: null,
     own: false,
     spindlePowerKw: null,
+    wireEdmTech: null,
     directOverheadRate: null,
     indirectOverheadRate: null,
   };

@@ -12,6 +12,7 @@ import { RATES_SOURCE_LABEL, isoCoarsePitchMm, HOLE_OP_UNLOAD_SEC, TIGHT_TOLERAN
 import { findRouteDataGaps, persistableCycleSec, resolveSetupMinutes, type RankableRoute, type RouteCompatibilityVerdict, type RouteDataGap, type SetupTimeResolution } from '../../shared/core/engine-kernel';
 import type { DeepHoleCandidate } from '../operation/deep-hole-routing';
 import { isRealHeatTreatmentCallout } from '../operation/wire-edm-routing';
+import { wireEdmTime } from '../operation/wire-edm-time';
 import {
   checkMachineCapability,
   type PartGeometryForCapability,
@@ -396,7 +397,7 @@ export interface MachiningCostInput {
   // FeedRateMmPerMin physics (tblWireEDMing), applied as one rough pass +
   // one finish pass over the real cut-path length -- same 2-pass linear
   // shape as Keyway Broaching, not rotary MRR.
-  wireEdmCandidates?: Array<{ lengthMm: number; count: number; occurrences?: FeatureOccurrenceRef[] }>;
+  wireEdmCandidates?: Array<{ lengthMm: number; widthMm?: number | null; thicknessMm?: number | null; opening?: string | null; count: number; occurrences?: FeatureOccurrenceRef[] }>;
   wireEdmParams?: {
     roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string; toolType?: string;
   } | null;
@@ -1256,15 +1257,77 @@ function computeKeywayBroachingLine(
 // finishing wire pass over the real cut path (tblWireEDMing feed rates).
 function computeWireEdmLine(
   calculators: MachiningCalculators | null | undefined,
-  candidates: { lengthMm: number; count: number; occurrences?: FeatureOccurrenceRef[] }[] | undefined,
+  candidates: { lengthMm: number; widthMm?: number | null; thicknessMm?: number | null; opening?: string | null; count: number; occurrences?: FeatureOccurrenceRef[] }[] | undefined,
   params: { roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string } | null | undefined,
   matClass: MaterialClass,
   rate: MHRRateInput | undefined,
   batchSize: number,
   warnings: string[],
   identity: Identity,
+  raUm?: number | null,
 ): ProcessLineCost | null {
   if (!candidates?.length || !rate) return null;
+  const calculatorLine = computeWireEdmCalculatorLine(calculators, candidates, params, matClass, rate, batchSize, warnings, identity);
+  // CAM time (user decision 2026-12-09, "CAM for every machine"): each slot's cut path through its wall, on the machine's own technology
+  // table (wire-edm-time.ts), when the machine has one and every slot states the wall it goes through. Else the calculator's time.
+  const tech = rate.wireEdmTech ?? null;
+  const known = candidates.every((c) => c.thicknessMm != null && c.thicknessMm > 0);
+  if (!tech || !known) {
+    if (!tech) warnings.push(`Wire EDM: ${rate.machineName ?? 'the machine'} has no technology table (HR Rates, wire_edm_tech): timed by the calculator.`);
+    else warnings.push('Wire EDM: a slot does not state the wall it goes through: timed by the calculator.');
+    return calculatorLine;
+  }
+  const time = wireEdmTime(candidates.map((c) => ({
+    label: `${c.lengthMm} mm slot${c.widthMm != null ? ` x ${c.widthMm} mm` : ''} through ${c.thicknessMm} mm`,
+    lengthMm: c.lengthMm, widthMm: c.widthMm ?? null, thicknessMm: c.thicknessMm!, opening: c.opening ?? null, count: c.count,
+  })), raUm, tech);
+  const what = `${rate.machineName ?? 'the wire EDM'}'s technology table (${tech.source}; ${tech.material}, ${tech.wire})`;
+  // No maker publishes a factor for other metals against steel (research digest 1.4): the table's own figures are used, and said so.
+  if (matClass !== 'tool_steel' && matClass !== 'mild_steel' && matClass !== 'stainless') {
+    warnings.push(`Wire EDM: timed on ${what}; the part is ${matClass.replace(/_/g, ' ')}, for which no published rate is on file.`);
+  }
+  const steps: CalculationTraceStep[] = [
+    inputStep('Cuts', null, time.cuts, time.cutsWhy),
+    ...time.groups.flatMap((g) => [
+      inputStep(`${g.label}: cut path`, 'mm', g.pathMm, `CAD: ${g.how}`),
+      inputStep(`${g.label}: area rate at ${g.thicknessMm} mm`, 'mm²/min', g.areaRate, what),
+      resultStep(`${g.label}: rough cut`, 's', g.roughS, 'cut path x thickness / area rate'),
+      ...g.skimS.map((s, k) => resultStep(`${g.label}: skim ${k + 1}`, 's', s, `cut path / (rough feed x ${tech.skimFeedRatio[Math.min(k, tech.skimFeedRatio.length - 1)]}) (${what})`)),
+      ...(g.threadingS > 0 ? [inputStep(`${g.label}: wire threading`, 's', g.threadingS, `a closed slot: a start hole, the wire threaded (${what})`)] : []),
+      resultStep(`${g.label}: x ${g.count}`, 's', g.eachS * g.count, `each ${Math.round(g.eachS)} s, ${g.count} slot${g.count === 1 ? '' : 's'}`),
+    ]),
+    ...(time.partThreadingS > 0 ? [inputStep('Wire threading, once for the part', 's', time.partThreadingS, `every slot is open at an edge: the wire is threaded once (${what})`)] : []),
+    resultStep('Wire EDM cycle time', 's', time.totalS, 'The slots\' cuts, skims and threading'),
+  ];
+  const camRun = { sec: time.totalS, trace: steps, missing: [], calculatorId: null, calculatorVersion: null, lookups: {} };
+  const line = secondaryLine('Wire EDM', camRun, rate, batchSize, warnings, identity);
+  const calculatorMin = calculatorLine?.cycleTimeMin ?? 0;
+  const camLine: ProcessLineCost = {
+    ...line,
+    camTime: {
+      source: 'generated', programs: [], machineName: rate.machineName ?? null,
+      operations: time.groups.map((g) => ({ name: g.label, program: 'wire EDM', timeSec: g.eachS * g.count, holes: 0 })),
+      calculatorMin: calculatorMin > 0 ? calculatorMin : null, unreachedPct: 0,
+    },
+  };
+  const rows: FeatureOp[] = candidates.flatMap((c, i) => (c.occurrences?.length ? [{
+    name: `Wire EDM // ${time.groups[i]!.label} ×${c.count}`, timeSec: time.groups[i]!.eachS * c.count, featureType: 'wire_edm', count: c.count,
+    featureIds: [...new Set(c.occurrences.map((o) => o.featureId))], occurrenceRefs: c.occurrences.map((o) => ({ ...o })),
+  }] : []));
+  return rows.length > 0 ? withFeatureGroups(camLine, rows) : camLine;
+}
+
+/** The Wire EDM line by the reference calculator (Cut Length x (1/rough + 1/finish feed) x Cuts, tblWireEDMing feeds). */
+function computeWireEdmCalculatorLine(
+  calculators: MachiningCalculators | null | undefined,
+  candidates: { lengthMm: number; count: number; occurrences?: FeatureOccurrenceRef[] }[],
+  params: { roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string } | null | undefined,
+  matClass: MaterialClass,
+  rate: MHRRateInput,
+  batchSize: number,
+  warnings: string[],
+  identity: Identity,
+): ProcessLineCost | null {
   const runs = candidates.map((c) => {
     const seeds: Record<string, CalcSeed> = {
       'Cut Length': { value: c.lengthMm, source: 'CAD: slot cut path length' },
@@ -2855,6 +2918,7 @@ export function computeMillingCostSummary(
   // callout is present; see MachiningCostInput's own doc comment) ───────────────
   const wireEdmLine = computeWireEdmLine(
     input.machiningCalculators, input.wireEdmCandidates, input.wireEdmParams, matClass, input.wireEdmRate, batchSize, warnings, input.processIdentityByMachineClass,
+    input.tightestRaMicron,
   );
   if (wireEdmLine) processLines.push(wireEdmLine);
 
@@ -3695,6 +3759,7 @@ export function computeTurningCostSummary(
   // real pre-filter/candidate shape as the milled path.
   const wireEdmLine = computeWireEdmLine(
     input.machiningCalculators, input.wireEdmCandidates, input.wireEdmParams, matClass, input.wireEdmRate, batchSize, warnings, input.processIdentityByMachineClass,
+    input.tightestRaMicron,
   );
   if (wireEdmLine) processLines.push(wireEdmLine);
 
