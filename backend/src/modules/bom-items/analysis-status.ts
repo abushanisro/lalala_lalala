@@ -120,6 +120,8 @@ export function currentFeatureGraphVersion(): number {
 }
 
 export interface AnalysisStatusInput {
+  /** A specification line (an anodizing spec listed in an assembly, no 3D body) is never analysed: its PDF is a document, not a drawing. */
+  itemType?: string | null;
   file3dPath?: string | null;
   /** The part's board set (Gerber, drill, Pick Place): measured into feature_graph.summary.pcbGeometry. */
   fileBoardPath?: string | null;
@@ -155,6 +157,7 @@ export function deriveAnalysisStatus(
   currentVersion: number,
   castingWorker = true,
 ): AnalysisStatus {
+  if (item.itemType === 'specification') return { cad: 'not_required', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
   const family = (item.manufacturingFamilyOverride ?? '').trim()
     || item.featureGraph?.classification?.family
     || item.familyClassification

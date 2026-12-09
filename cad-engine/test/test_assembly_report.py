@@ -1,6 +1,8 @@
 """/analyze/assembly: the report builder and the endpoint, on real STEP files."""
 import os
 
+import pytest
+
 from conftest import BOX_VOLUME
 from fastapi.testclient import TestClient
 
@@ -59,6 +61,15 @@ def test_a_loose_part_already_inside_the_assembly_is_not_counted_twice(nested_as
     assert [r["name"] for r in report["assembly"]] == ["Top"]
     assert {i["file"]: i["inside"] for i in report["inputs"]} == {"assembly.step": None, "box.step": "assembly.step"}
     assert {p["name"]: p["quantity_total"] for p in report["parts"]} == {"Box": 4, "Cyl": 3}
+
+
+def test_a_specification_is_a_line_of_the_tree_but_not_a_part_to_measure_or_export(assembly_with_specification):
+    report = build_report([("assembly.step", assembly_with_specification)])
+    (top,) = report["assembly"]
+    assert {c["name"]: c["kind"] for c in top["children"]} == {"Box": "part", "Spec": "specification"}
+    assert [p["name"] for p in report["parts"]] == ["Box"]
+    assert report["parts"][0]["volume_mm3"] == pytest.approx(BOX_VOLUME, rel=1e-6)
+    assert report["problems"] == [] and report["status"] == "complete"
 
 
 def test_an_unreadable_file_makes_the_result_partial_not_a_failure(nested_assembly, tmp_path):

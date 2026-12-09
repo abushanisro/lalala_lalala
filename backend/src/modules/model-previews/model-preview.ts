@@ -53,11 +53,11 @@ export interface PreviewFailure {
   retryInSeconds: number | null;
 }
 
-export type PreviewFailureCode = 'engine_rejected' | 'source_missing' | 'mesh_too_large' | 'conversion_timeout' | 'service_unavailable' | 'worker_crashed';
+export type PreviewFailureCode = 'no_geometry' | 'engine_rejected' | 'source_missing' | 'mesh_too_large' | 'conversion_timeout' | 'service_unavailable' | 'worker_crashed';
 
 /** The file itself cannot be prepared: trying again cannot help. */
 export class UnpreparableModel extends Error {
-  constructor(readonly code: Extract<PreviewFailureCode, 'source_missing' | 'mesh_too_large'>, message: string) {
+  constructor(readonly code: Extract<PreviewFailureCode, 'no_geometry' | 'source_missing' | 'mesh_too_large'>, message: string) {
     super(message);
   }
 }
@@ -106,6 +106,7 @@ export function classifyFailure(error: unknown, attempts: number): PreviewFailur
 
 /** What a person is told when their model could not be prepared. Fixed sentences: an error's own text can carry paths or internals. */
 const FAILURE_MESSAGES: Partial<Record<string, string>> & Record<PreviewFailureCode, string> = {
+  no_geometry: 'This entry has no 3D shape: it is a specification or a note listed in the assembly (a name only), or an empty file. Add its 2D document (PDF) to keep it with this entry.',
   engine_rejected: 'This file could not be read as a 3D model. Check that it opens in your CAD system, export it again as STEP, and upload it.',
   source_missing: 'The model file is no longer in storage. Upload it again.',
   mesh_too_large: 'This model is too detailed to show in the browser. Download it to open it in your CAD system.',
@@ -122,7 +123,8 @@ export const failureMessage = (code: string | null): string =>
  *   none       the part has no 3D model, or one that is never drawn (a format no browser or engine here reads);
  *   preparing  its mesh is being made: ask again shortly;
  *   ready      the mesh can be drawn (and the poster shown while it downloads, when there is one);
- *   failed     it could not be prepared; `message` says why.
+ *   failed     it could not be prepared; `message` says why. `noShape`: the file holds no 3D shape at all (a specification listed in an
+ *              assembly as a name only): there is nothing to try again, its 2D document is what it has.
  */
 export type PreviewStatus = 'none' | 'preparing' | 'ready' | 'failed';
 
@@ -132,6 +134,7 @@ export interface PreviewState {
   meshPath?: string;
   posterPath?: string;
   message?: string;
+  noShape?: boolean;
 }
 
 /** The state of the part showing `shownPath`, given the preview row that covers that file (none yet: null). */
@@ -142,7 +145,7 @@ export function previewStateOf(shownPath: string | null | undefined, row: ModelP
   // A mesh is drawn as it is, whatever became of its picture.
   if (kind === 'mesh') return { status: 'ready', meshPath: shownPath, ...poster };
   if (row?.status === 'ready' && row.mesh_path) return { status: 'ready', meshPath: row.mesh_path, ...poster };
-  if (row?.status === 'failed') return { status: 'failed', message: failureMessage(row.error_code) };
+  if (row?.status === 'failed') return { status: 'failed', message: failureMessage(row.error_code), ...(row.error_code === 'no_geometry' ? { noShape: true } : {}) };
   return { status: 'preparing' };
 }
 

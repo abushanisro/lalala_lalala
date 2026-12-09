@@ -898,7 +898,8 @@ export class BOMItemsController {
       // error, so it's still safe to call for any file2d mimetype. Non-fatal:
       // a failed/unavailable drawing parse must never block the file upload
       // itself — same convention as reanalyze's 3D CAD engine call.
-      if (file2d.mimetype === 'application/pdf') {
+      // A specification line's document (an anodizing or coating spec) is not a drawing of a part: nothing is read from it.
+      if (file2d.mimetype === 'application/pdf' && bomItem.itemType !== BOMItemType.SPECIFICATION) {
         try {
           const drawingResult = await this.autoFillService.analyzeDrawing(
             file2d.buffer,

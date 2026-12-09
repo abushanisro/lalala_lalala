@@ -80,6 +80,22 @@ void a_product_written_as_a_solid_and_loose_surfaces_is_one_part() {
   CHECK(near(p["bounding_box"]["length"], 30.0, 0.001) && near(p["bounding_box"]["height"], 10.0, 0.001));
 }
 
+// An assembly that lists a specification (a product with a placement and no shape, as NX writes an anodizing or coating
+// requirement) beside a 10 x 20 x 30 box. The specification is a line of the tree with no shape: not a part, not measured,
+// not a problem.
+void a_product_with_no_shape_is_a_specification_line_not_a_part() {
+  const json r = report_of({fixture("assembly-with-spec.step")});
+  CHECK(r["status"] == "complete" && r["problems"].empty());
+  const json& top = r["assembly"][0];
+  CHECK(top["name"] == "Top" && top["kind"] == "assembly" && top["children"].size() == 2);
+  json box, spec;
+  for (const json& c : top["children"]) (c["name"] == "Spec" ? spec : box) = c;
+  CHECK(box["name"] == "Box" && box["kind"] == "part");
+  CHECK(spec["kind"] == "specification" && spec["quantity"] == 1 && spec["children"].empty());
+  CHECK(r["parts"].size() == 1 && r["parts"][0]["name"] == "Box");
+  CHECK(near(r["parts"][0]["volume_mm3"], 10.0 * 20.0 * 30.0, 0.01));
+}
+
 void nested_assembly_quantities_multiply_down_the_tree() {
   const json r = report_of({fixture("nested-assembly.step")});
   CHECK(r["status"] == "complete");
@@ -176,6 +192,7 @@ void nesting_past_the_bound_is_refused() {
 int main() {
   single_part_plate();
   a_product_written_as_a_solid_and_loose_surfaces_is_one_part();
+  a_product_with_no_shape_is_a_specification_line_not_a_part();
   nested_assembly_quantities_multiply_down_the_tree();
   several_files_form_one_product_with_unique_ids();
   a_missing_or_garbage_file_is_unreadable_not_fatal();

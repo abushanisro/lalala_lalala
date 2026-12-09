@@ -18,6 +18,8 @@ export interface ModelPreview {
   posterUrl?: string;
   /** Why the model could not be prepared (failed). */
   message?: string;
+  /** The file holds no 3D shape at all (a specification listed in an assembly as a name only): nothing to try again; add its 2D document. */
+  noShape?: boolean;
 }
 
 /** What a list shows of one part's 3D model. */
@@ -61,7 +63,9 @@ export class ModelPreviewsService {
     }
 
     const state = previewStateOf(file3dPath, row);
-    if (state.status !== 'ready' || !state.meshPath) return { status: state.status, ...(state.message ? { message: state.message } : {}) };
+    if (state.status !== 'ready' || !state.meshPath) {
+      return { status: state.status, ...(state.message ? { message: state.message } : {}), ...(state.noShape ? { noShape: true } : {}) };
+    }
     const [modelUrl, posterUrl] = await Promise.all([
       this.link(caller.userId, state.meshPath),
       // a poster that cannot be linked is left out: the model is what matters

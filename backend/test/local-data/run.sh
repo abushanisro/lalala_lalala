@@ -269,6 +269,11 @@ INSERT INTO public.mhr_records (process_group, machine_class, machine_name, loca
 ALTER TABLE public.process_taxonomy ADD COLUMN IF NOT EXISTS default_tool_shop_name varchar(200);
 -- a part's picture and the file its analysis reads, as the real database has them: migration 1171 (model previews) indexes and writes both
 ALTER TABLE public.bom_items ADD COLUMN IF NOT EXISTS thumbnail_url text, ADD COLUMN IF NOT EXISTS file_step_path text;
+-- a line's type, parent and file as the real database has them (before the baseline): migration 1242 widens the type check and its
+-- mark_shapeless_bom_lines turns a line showing a file with no shape into a specification
+ALTER TABLE public.bom_items ADD COLUMN IF NOT EXISTS item_type varchar(50), ADD COLUMN IF NOT EXISTS parent_item_id uuid,
+  ADD COLUMN IF NOT EXISTS file_3d_path text, ADD COLUMN IF NOT EXISTS updated_at timestamptz DEFAULT now();
+ALTER TABLE public.bom_items ADD CONSTRAINT bom_items_item_type_check CHECK (item_type IN ('assembly', 'sub_assembly', 'child_part'));
 -- a material of its group (migration 855): migration 1112 links Sheet Metal Roll Forming to its own group and fails when the group holds none
 INSERT INTO public.raw_materials (name, material_group) VALUES ('Aluminum, AA 1100', 'Sheet Metal Roll Forming');
 -- the machine envelope columns as the real database has them (migration 755 fills them for the lathes): migration 1093 fills them for the multi-spindle machines

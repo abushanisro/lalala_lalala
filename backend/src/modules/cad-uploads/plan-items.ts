@@ -88,7 +88,7 @@ export function planItems(report: AssemblyReport, uploadTag: string): PlannedIte
       key,
       parentKey,
       name,
-      itemType: node.kind === 'part' ? BOMItemType.CHILD_PART : parentKey === null ? BOMItemType.ASSEMBLY : BOMItemType.SUB_ASSEMBLY,
+      itemType: itemTypeOf(node, parentKey),
       quantity: node.quantity,
       partNumber: `${slug(name)}-${uploadTag}-${items.length + 1}`,
       ownFile,
@@ -100,6 +100,13 @@ export function planItems(report: AssemblyReport, uploadTag: string): PlannedIte
   };
   tree.forEach((root, i) => walk(root, String(i), null));
   return items;
+}
+
+/** A part is a child part, a specification (a product with no shape) a specification line, anything else an assembly at its level. */
+function itemTypeOf(node: AssemblyNode, parentKey: string | null): BOMItemType {
+  if (node.kind === 'part') return BOMItemType.CHILD_PART;
+  if (node.kind === 'specification') return BOMItemType.SPECIFICATION;
+  return parentKey === null ? BOMItemType.ASSEMBLY : BOMItemType.SUB_ASSEMBLY;
 }
 
 function measured(part: AssemblyPart | undefined): PlannedItem['measured'] {

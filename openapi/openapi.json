@@ -245,7 +245,8 @@
             "enum": [
               "assembly",
               "sub_assembly",
-              "child_part"
+              "child_part",
+              "specification"
             ],
             "example": "assembly",
             "type": "string"
@@ -1460,7 +1461,8 @@
             "enum": [
               "assembly",
               "sub_assembly",
-              "child_part"
+              "child_part",
+              "specification"
             ],
             "example": "assembly",
             "type": "string"
@@ -10217,7 +10219,8 @@
             "enum": [
               "assembly",
               "sub_assembly",
-              "child_part"
+              "child_part",
+              "specification"
             ],
             "example": "assembly",
             "type": "string"

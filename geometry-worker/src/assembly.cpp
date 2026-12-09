@@ -148,6 +148,7 @@ const char* kind_name(Kind kind) {
     case Kind::Part: return "part";
     case Kind::Assembly: return "assembly";
     case Kind::EmptyAssembly: return "empty_assembly";
+    case Kind::Specification: return "specification";
   }
   return "part";
 }
@@ -181,7 +182,10 @@ Assembly read_assembly(const std::string& step_path, const std::string& prefix) 
       node.name = name;
       if (!tool->IsAssembly(definition)) {
         TopoDS_Shape shape = tool->GetShape(definition);
-        if (shape.IsNull()) throw StepError("Part '" + name + "' has no geometry");
+        if (shape.IsNull() || !(holds(shape, TopAbs_SOLID) || holds(shape, TopAbs_FACE))) {
+          node.kind = Kind::Specification;
+          return node;
+        }
         if (out.shapes.emplace(key, shape).second) out.order.push_back(key);
         node.kind = Kind::Part;
         return node;

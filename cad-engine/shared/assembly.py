@@ -46,7 +46,10 @@ _PRODUCT_NAME = re.compile(rb"=\s*PRODUCT\s*\(\s*'(" + "|".join(BODY_NAMES).enco
 class Node:
     definition: str  # document-unique id (label entry, with the file prefix) of the definition this node instances
     name: str
-    kind: str  # "part", "assembly", or "empty_assembly" (an assembly with no components)
+    # "part", "assembly", "empty_assembly" (an assembly with no components), or "specification": a product listed by name only,
+    # with no solid and no surface (a CAD system's specification, requirement or note item: NX writes it as a placement and nothing
+    # else). It is a line of the bill of materials with nothing to make, measure or draw, so it has no shape and no file of its own.
+    kind: str
     quantity: int = 1
     children: List["Node"] = field(default_factory=list)  # empty unless kind == "assembly"
 
@@ -92,8 +95,8 @@ def read_assembly(step_path: str, prefix: str = "") -> Assembly:
 
         if not tool.IsAssembly(definition):
             shape = tool.GetShape(definition)
-            if shape is None or shape.IsNull():
-                raise StepReadError(f"Part '{name}' has no geometry")
+            if shape is None or shape.IsNull() or not (_holds(shape, TopAbs_SOLID) or _holds(shape, TopAbs_FACE)):
+                return Node(key, name, "specification")
             shapes.setdefault(key, shape)
             return Node(key, name, "part")
 

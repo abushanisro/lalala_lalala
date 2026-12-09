@@ -25,11 +25,13 @@ function database(tables: Record<string, any[]>, failure?: string, cap = 500) {
   const requests: Array<{ table: string; from: number; to: number; ids: unknown[] }> = [];
   const client = { from(table: string) {
     let column: string | null = null, ids: unknown[] = [];
-    const selected = () => (tables[table] ?? []).filter(row => !column || ids.includes(row[column]));
+    const not: Array<[string, unknown]> = [];
+    const selected = () => (tables[table] ?? []).filter(row => (!column || ids.includes(row[column])) && not.every(([k, v]) => row[k] !== v));
     const q = {
       select: () => q,
       in: (key: string, values: unknown[]) => { column = key; ids = values; return q; },
       eq: (key: string, value: unknown) => { column = key; ids = [value]; return q; },
+      neq: (key: string, value: unknown) => { not.push([key, value]); return q; },
       order: () => q,
       maybeSingle: async () => ({ data: selected()[0] ?? null, error: null }),
       range: async (from: number, to: number) => {
@@ -83,6 +85,15 @@ describe('shared persisted BOM/project totals', () => {
     expect((await (boms as any).computeBomsCosts('fixture', ['bom'])).get('bom')?.total).toBe(70);
     const project = (await (projects as any).computeProjectsAggregates(client, [PROJECT], 'fixture')).get(PROJECT);
     expect(project).toEqual({ actualCost: 70, bomCount: 1, bomItemCount: 2 });
+  });
+
+  it('leaves a specification line out: it has no cost, and neither prices nor blocks the total', async () => {
+    // An anodizing spec listed in the assembly (no 3D body): no cost row is ever made for it.
+    const tables = hierarchy();
+    tables.bom_items.push({ ...item('spec', 'assembly', 1), item_type: 'specification' } as ReturnType<typeof item>);
+    const { client } = database(tables);
+    const { fx } = services(client);
+    expect((await loadBomTotals(client, ['bom'], fx.getSnapshot, jest.fn())).get('bom')).toMatchObject({ totalCost: 70, itemCount: 2 });
   });
 
   it('uses all five cost categories, not the incomplete material/process sum of 10', async () => {

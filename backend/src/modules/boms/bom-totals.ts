@@ -76,7 +76,10 @@ export async function loadBomTotals(
     for (let start = 0; start < uniqueBomIds.length; start += ID_BATCH_SIZE) {
       items.push(...await readAllRows<CostedItem>((from, to) => client.from('bom_items')
         .select('id, bom_id, parent_item_id, quantity, organization_id, scenario_overrides', { count: 'exact' })
-        .in('bom_id', uniqueBomIds.slice(start, start + ID_BATCH_SIZE)).order('id').range(from, to)));
+        .in('bom_id', uniqueBomIds.slice(start, start + ID_BATCH_SIZE))
+        // A specification line (no 3D body, nothing made) has no cost and none is ever owed: it neither prices nor blocks the total.
+        .neq('item_type', 'specification')
+        .order('id').range(from, to)));
     }
     const itemsByBom = new Map<string, CostedItem[]>();
     for (const item of items) {
