@@ -320,6 +320,20 @@ async function main(): Promise<void> {
     must(one('casting_investment_metal_pouring')?.placement === 'price' && one('casting_investment_metal_pouring')?.energy_in_rate === false, `the pouring furnaces ${JSON.stringify(one('casting_investment_metal_pouring'))}`);
     must(Number(one('casting_investment_mold_burnout')?.consumables_per_hour) === 600 && one('casting_investment_mold_burnout')?.energy_in_rate === true, `the burnout furnace's gas ${JSON.stringify(one('casting_investment_mold_burnout'))}`);
   });
+  await check('migration 1235 rates the bar and tube group per region: the group is listed, a plate roll holds what the sheet metal class holds, the billet heater has a range of consumables and no class seeded before has one', async () => {
+    const person = minter.forUser('11111111-1111-4111-8111-111111111111');
+    const groups = await (await api('/location_cost_parameters?select=rated_process_groups&location=eq.India', person)).json() as { rated_process_groups: string[] }[];
+    must((groups[0]?.rated_process_groups ?? []).filter((g) => g === 'Bar and Tube Fabrication').length === 1, `the groups India rates ${JSON.stringify(groups)}`);
+    const classes = await (await api('/location_machine_class_economics?select=machine_class,placement,price_typical,consumables_low,consumables_per_hour,consumables_high&location=eq.India&machine_class=in.(bar_tube_fab_3_roll_bending,roll_bending_3,bar_tube_fab_billet_preheat,bar_tube_fab_extrusion,bar_tube_fab_material_stock)&order=machine_class', person)).json() as Record<string, number | string | null>[];
+    must(classes.map((c) => String(c.machine_class)).join() === 'bar_tube_fab_3_roll_bending,bar_tube_fab_billet_preheat,bar_tube_fab_extrusion,roll_bending_3', `the classes with economics ${JSON.stringify(classes)}`);
+    const one = (name: string) => classes.find((c) => c.machine_class === name);
+    must(Number(one('bar_tube_fab_3_roll_bending')?.price_typical) === Number(one('roll_bending_3')?.price_typical), `one price for a plate roll ${JSON.stringify(classes)}`);
+    const heater = one('bar_tube_fab_billet_preheat');
+    must(Number(heater?.consumables_low) === 400 && Number(heater?.consumables_per_hour) === 1650 && Number(heater?.consumables_high) === 5500, `the billet heater's gas ${JSON.stringify(heater)}`);
+    must(one('bar_tube_fab_extrusion')?.placement === 'price', `the presses are placed by price ${JSON.stringify(one('bar_tube_fab_extrusion'))}`);
+    const before = await (await api('/location_machine_class_economics?select=machine_class&location=eq.India&machine_class=in.(3_axis_mill,fiber_laser,injection_molding,sand_casting_cleaning)&or=(consumables_low.not.is.null,consumables_high.not.is.null)', person)).json() as { machine_class: string }[];
+    must(before.length === 0, `classes seeded before with a range of consumables ${JSON.stringify(before)}`);
+  });
   await check('migration 1181 seeded the vacuum casting machine, oven and bench in USA and India at their built rates and staged the 12 estimates, and 1182 bound the four operations', async () => {
     const rows = await (await api('/mhr_records?machine_class=like.vacuum_casting_*&select=location,machine_class,mhr_usd_per_hour,usd_labor_rate_per_hr,operators,specs', minter.forService())).json() as
       { location: string; machine_class: string; mhr_usd_per_hour: number | string; usd_labor_rate_per_hr: number | string; operators: number | string; specs: Record<string, unknown> }[];

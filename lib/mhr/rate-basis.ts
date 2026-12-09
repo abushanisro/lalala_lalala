@@ -97,7 +97,7 @@ export function machineRateLines(basis: MachineRateBasis): BasisLine[] {
     { key: 'energy', label: 'Power', amount: energy,
       working: !c.energyInRate ? 'Not in the hour rate: the cost engine charges this machine\'s energy by the kWh'
         : runningKw != null ? `${trim(runningKw, 2)} kW drawn while running x ${formatRate(tariff, code)}/kWh` : 'No running power is on file' },
-    { key: 'consumables', label: 'Consumables', amount: part('consumables'), working: 'Coolant, oils, filters and small tooling, by the hour, for a machine of this class' },
+    { key: 'consumables', label: 'Consumables', amount: part('consumables'), working: 'What a machine of this class uses up by the hour besides electricity: coolant, oils, blades, assist gas or furnace fuel, as the class\'s source says' },
   ];
   return [
     ...lines,
