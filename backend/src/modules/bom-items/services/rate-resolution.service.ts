@@ -15,6 +15,7 @@ import { SheetMetalLookupService } from '../costing/sheet-metal/lookup/sheet-met
 import type { MachineRequirement } from '../costing/shared/capability/machine-selection/physics';
 import type { RateSnapshot } from '../../../common/exchange-rate/exchange-rate.service';
 import { cachedRead } from '../costing/shared/core/request-cache';
+import { currentCostRegion, regionRateOverlay, rowAtRegionRates } from '../costing/shared/region/cost-region';
 
 /**
  * Every machine class an MHR (machine-hour rate) is resolved for, in one pass.
@@ -501,13 +502,15 @@ export class RateResolutionService {
     try {
       // Shared with the sibling inspection-rate resolver, which reads the same
       // cmm pool and differs only in its in-memory CMM/non-CMM filter.
-      const realRows = await cachedRead(`mhr:cmm:${location}`, async () => {
+      const realRows = await cachedRead(`mhr:cmm:${location}:${currentCostRegion(location)?.region ?? ''}`, async () => {
         const { data } = await client
           .from('mhr_records')
           .select(`id, machine_name, machine_class, ${MACHINE_RATE_COLUMNS}, commodity_code, setup_time_hr`)
           .eq('machine_class', 'cmm')
           .eq('location', location);
-        return data;
+        // A part costed in a region other than the default: the machines at that region's rates (cost-region.ts).
+        const overlay = await regionRateOverlay(client, location);
+        return data ? (data as Record<string, unknown>[]).map((row) => rowAtRegionRates(row, overlay)) : data;
       });
       const realCmm = (realRows ?? [])
         .filter((r: any) => classifyInspectionResource(r.machine_class, r.machine_name) === 'CMM')
@@ -589,13 +592,15 @@ export class RateResolutionService {
       // Column list must match resolveCmmSpecificRate's exactly -- both share
       // the `mhr:cmm:${location}` cache key/entry, so whichever of the two
       // resolvers runs first determines what's cached for the other.
-      const realRows = await cachedRead(`mhr:cmm:${location}`, async () => {
+      const realRows = await cachedRead(`mhr:cmm:${location}:${currentCostRegion(location)?.region ?? ''}`, async () => {
         const { data } = await client
           .from('mhr_records')
           .select(`id, machine_name, machine_class, ${MACHINE_RATE_COLUMNS}, commodity_code, setup_time_hr`)
           .eq('machine_class', 'cmm')
           .eq('location', location);
-        return data;
+        // A part costed in a region other than the default: the machines at that region's rates (cost-region.ts).
+        const overlay = await regionRateOverlay(client, location);
+        return data ? (data as Record<string, unknown>[]).map((row) => rowAtRegionRates(row, overlay)) : data;
       });
       const realBench = (realRows ?? [])
         .filter((r: any) => classifyInspectionResource(r.machine_class, r.machine_name) !== 'CMM')
@@ -618,13 +623,14 @@ export class RateResolutionService {
       // memory/Machining/machine/inspection_usa.csv, class machining_inspection, is the machine for
       // checks that need no CMM. Its own class is kept so the line, the machine list and the
       // process catalog all agree on what the machine is.
-      const benchRows = await cachedRead(`mhr:machining_inspection:${location}`, async () => {
+      const benchRows = await cachedRead(`mhr:machining_inspection:${location}:${currentCostRegion(location)?.region ?? ''}`, async () => {
         const { data } = await client
           .from('mhr_records')
           .select(`id, machine_name, machine_class, ${MACHINE_RATE_COLUMNS}, commodity_code, setup_time_hr`)
           .eq('machine_class', 'machining_inspection')
           .eq('location', location);
-        return data;
+        const overlay = await regionRateOverlay(client, location);
+        return data ? (data as Record<string, unknown>[]).map((row) => rowAtRegionRates(row, overlay)) : data;
       });
       const inspectionDefault = (benchRows ?? [])
         .map((r: any) => ({
