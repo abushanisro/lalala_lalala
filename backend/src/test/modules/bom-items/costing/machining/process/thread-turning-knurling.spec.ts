@@ -207,7 +207,7 @@ describe('a knurl on the Ø14 x 8.145 collar', () => {
   });
 
   it('the operation names are the catalog\'s once it has Knurling (migration 1153): no "not database-confirmed" warning', () => {
-    const realOperationCategories = { [LATHE]: ['End Machining', 'Rough Turning', 'Finish Turning', 'Thread Turning', 'Knurling', 'Parting'] };
+    const realOperationCategories = { [LATHE]: ['End Facing', 'Rough Turning', 'Finish Turning', 'Thread Turning', 'Knurling', 'Parting'] };
     const split = splitExternalThreads(DRAWN_M12, RINGS, []);
     const { warnings } = cost(shaft({ knurls, externalThreads: split.external, realOperationCategories }));
     expect(warnings.filter((w) => w.includes('not database-confirmed'))).toEqual([]);

@@ -119,7 +119,7 @@ describe('a closed keyway on a turned shaft: milled on the lathe, as a line of t
   const keyway = lineOf(result.processLines, 'Obround Slot Milling')!;
 
   it('is an Obround Slot Milling line on the lathe, after its drilling and before the cut-off', () => {
-    expect(latheLines(result.processLines)).toEqual(['End Machining', 'Rough Turning', 'Finish Turning', 'Drilling', 'Obround Slot Milling', 'Parting']);
+    expect(latheLines(result.processLines)).toEqual(['End Facing', 'Rough Turning', 'Finish Turning', 'Drilling', 'Obround Slot Milling', 'Parting']);
     expect(keyway).toMatchObject({ machineClass: LATHE, machineName: 'M', hourlyRate: 900 });
   });
 
@@ -152,7 +152,7 @@ describe('a closed keyway on a turned shaft: milled on the lathe, as a line of t
   });
 
   it('charges no second setup: the lathe\'s setup stays on its first cut, the facing', () => {
-    expect(setupCarriers(result.processLines)).toEqual(['End Machining']);
+    expect(setupCarriers(result.processLines)).toEqual(['End Facing']);
     expect(keyway).toMatchObject({ setupCost: 0, setupTimeMin: 0, setupTimeSource: 'none' });
     expect(keyway.calculationTrace!.some((s) => s.fieldName === 'Setup time')).toBe(false);
   });
@@ -181,9 +181,9 @@ describe('the lathe\'s setup when the milling is its only work', () => {
 
   it('the sawn piece is faced first, which carries the setup once; the keyway charges none', () => {
     const { processLines, warnings } = cost(plain({ latheMilling: millingOf([KEYWAY]) }));
-    expect(latheLines(processLines)).toEqual(['End Machining', 'Obround Slot Milling']);
-    expect(setupCarriers(processLines)).toEqual(['End Machining']);
-    expect(lineOf(processLines, 'End Machining')!.calculationTrace!.find((s) => s.fieldName === 'Setup time')).toMatchObject({ value: 30 });
+    expect(latheLines(processLines)).toEqual(['End Facing', 'Obround Slot Milling']);
+    expect(setupCarriers(processLines)).toEqual(['End Facing']);
+    expect(lineOf(processLines, 'End Facing')!.calculationTrace!.find((s) => s.fieldName === 'Setup time')).toMatchObject({ value: 30 });
     const keyway = lineOf(processLines, 'Obround Slot Milling')!;
     expect(keyway).toMatchObject({ setupCost: 0, setupTimeSource: 'none' });
     expect(keyway.totalCost).toBeCloseTo(KEYWAY_COST, 10);
@@ -192,8 +192,8 @@ describe('the lathe\'s setup when the milling is its only work', () => {
 
   it('a slot: its line charges no setup, the facing does', () => {
     const { processLines } = cost(plain({ latheMilling: millingOf([SLOT]) }));
-    expect(latheLines(processLines)).toEqual(['End Machining', 'Slot Milling']);
-    expect(setupCarriers(processLines)).toEqual(['End Machining']);
+    expect(latheLines(processLines)).toEqual(['End Facing', 'Slot Milling']);
+    expect(setupCarriers(processLines)).toEqual(['End Facing']);
   });
 });
 
@@ -202,7 +202,7 @@ describe('a slot on a turned part: cut by Slot Milling, a line of the lathe', ()
   const slot = lineOf(result.processLines, 'Slot Milling')!;
 
   it('one Slot Milling line, the workbook\'s Slot Milling sheet on the slot\'s length, width and depth: no separate roughing of its volume', () => {
-    expect(latheLines(result.processLines)).toEqual(['End Machining', 'Rough Turning', 'Finish Turning', 'Slot Milling', 'Parting']);
+    expect(latheLines(result.processLines)).toEqual(['End Facing', 'Rough Turning', 'Finish Turning', 'Slot Milling', 'Parting']);
     expect(sec(slot)).toBeCloseTo(SLOT_SEC, 2);
     // The calculator prices no tool since migration 1187: without the tool data on file the line is its machine time alone.
     expect(slot.runCost).toBeCloseTo(0.25, 10);
@@ -220,13 +220,13 @@ describe('a slot on a turned part: cut by Slot Milling, a line of the lathe', ()
 
   it('the line names the slot, and charges no setup', () => {
     expect(slot.featureBreakdown).toEqual([{ name: 'Slot Milling // Slot', timeSec: SLOT_SEC, featureType: 'Slot', count: 1, featureIds: ['Slot-radial_c1'] }]);
-    expect(setupCarriers(result.processLines)).toEqual(['End Machining']);
+    expect(setupCarriers(result.processLines)).toEqual(['End Facing']);
     expect(lineDataGap(slot)).toBeNull();
   });
 
   it('a keyway beside the slot is its own line: the slot\'s line is what it is without it', () => {
     const both = cost(shaft({ latheMilling: millingOf([KEYWAY, SLOT]) }));
-    expect(latheLines(both.processLines)).toEqual(['End Machining', 'Rough Turning', 'Finish Turning', 'Obround Slot Milling', 'Slot Milling', 'Parting']);
+    expect(latheLines(both.processLines)).toEqual(['End Facing', 'Rough Turning', 'Finish Turning', 'Obround Slot Milling', 'Slot Milling', 'Parting']);
     expect(both.processLines.filter((l) => l.process !== 'Obround Slot Milling')).toEqual(result.processLines);
     const keyway = lineOf(both.processLines, 'Obround Slot Milling')!;
     expect(sec(keyway)).toBeCloseTo(KEYWAY_SEC, 2);
@@ -249,7 +249,7 @@ describe('flats on a turned part: roughed on the lathe, as a line of the lathe',
   const rough = lineOf(result.processLines, 'Rough Milling')!;
 
   it('is a Rough Milling line on the lathe, after the turning and before the cut-off', () => {
-    expect(latheLines(result.processLines)).toEqual(['End Machining', 'Rough Turning', 'Finish Turning', 'Rough Milling', 'Parting']);
+    expect(latheLines(result.processLines)).toEqual(['End Facing', 'Rough Turning', 'Finish Turning', 'Rough Milling', 'Parting']);
     expect(rough).toMatchObject({ machineClass: LATHE, machineName: 'M', hourlyRate: 900, setupCost: 0 });
   });
 
@@ -296,7 +296,7 @@ describe('an operation the sequencer could not time is a named gap on its line, 
     const keyway = lineOf(result.processLines, 'Obround Slot Milling')!;
     expect(sec(keyway)).toBeCloseTo(KEYWAY_SEC, 2);
     expect(lineDataGap(keyway)).toBeNull();
-    expect(setupCarriers(result.processLines)).toEqual(['End Machining']);
+    expect(setupCarriers(result.processLines)).toEqual(['End Facing']);
   });
 
   it('a keyway with no cutter data for the material is the gap, on its own line', () => {
@@ -322,7 +322,7 @@ describe('an operation the sequencer could not time is a named gap on its line, 
 describe('a part with no keyway or slot is costed as before', () => {
   it('no milling line, and every line and total is what it was without the input', () => {
     const before = cost(shaft());
-    expect(latheLines(before.processLines)).toEqual(['End Machining', 'Rough Turning', 'Finish Turning', 'Parting']);
+    expect(latheLines(before.processLines)).toEqual(['End Facing', 'Rough Turning', 'Finish Turning', 'Parting']);
     expect(cost(shaft({ latheMilling: [] }))).toEqual(before);
     expect(cost(shaft({ latheMilling: millingOf([{ id: 'Ring-outer_diameter_c1', feature_type: 'Ring', variant: 'outer_diameter', occurrences: [{ material_removed_mm3: 900 }] }]) }))).toEqual(before);
   });

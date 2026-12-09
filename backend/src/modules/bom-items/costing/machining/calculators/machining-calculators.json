@@ -10658,6 +10658,291 @@
           "unit": "s",
           "formula": "{Faces} * {Time per Face}"
         }
+      ],
+      "supersededBy": 1233
+    },
+    {
+      "name": "Machining - End Facing",
+      "operation": "End Facing",
+      "machineClasses": "lathes",
+      "migration": 1233,
+      "description": "Facing each end of a turned part square: the stock on the end is roughed off in whole passes at the roughing depth of cut, and the last of it is taken in one finishing pass. Until migration 1210 all of the stock was taken in finishing cuts of 0.5 mm at the finishing feed (seven passes for 3.175 mm of stock), which no lathe is run at; the workbook's Facing sheet is worked for 1 mm of stock, and its Turning sheet roughs at 2 mm and finishes at 0.5 mm. Rough passes = (facing stock - finish depth of cut) / rough depth of cut, rounded up; one finishing pass always (the cleanup pass of an end with no stock to rough). Each pass as the Facing sheet times it: n = 1000 v / (pi D) at the bar diameter, capped at the machine's spindle limit; time = (length of cut + 10 mm) / (feed x n); the face's time rounded up to whole seconds; both ends. The length of cut is the tool's travel from the outside of the bar to its centre, or to the bore of a piece that is hollow when it is faced (a tube). Cutting speeds and feeds from the workbook's Turning cutting conditions (carbide), the roughing ones from the band holding the rough depth of cut and the finishing ones from the band holding the finish depth of cut, each picked at the Range Position. The spindle speed is held at the bar diameter for the whole pass, as the sheet has it: a lathe that keeps the cutting speed constant towards the centre is faster. The tool's wear is costed apart, by the minutes it cuts (Machining - Tool Wear, migration 1185). The reference catalog calls this operation End Machining; the app names it End Facing (migrations 1232 and 1233).",
+      "fields": [
+        {
+          "name": "Bar Diameter",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Bore Diameter",
+          "unit": "mm",
+          "source": "engine",
+          "default": 0,
+          "note": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+        },
+        {
+          "name": "Facing Stock",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Faces",
+          "unit": null,
+          "source": "engine",
+          "default": 2,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
+        },
+        {
+          "name": "Rough Depth of Cut",
+          "unit": "mm",
+          "source": "default",
+          "default": 2,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+        },
+        {
+          "name": "Finish Depth of Cut",
+          "unit": "mm",
+          "source": "default",
+          "default": 0.5,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+        },
+        {
+          "name": "Rough Speed Min",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMinMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Rough Speed Max",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMaxMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Rough Feed Min",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMinMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Rough Feed Max",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMaxMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Speed Min",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMinMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Speed Max",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMaxMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Feed Min",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMinMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Feed Max",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMaxMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Range Position",
+          "unit": null,
+          "source": "default",
+          "default": 0.3,
+          "note": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+        },
+        {
+          "name": "Max Spindle Speed",
+          "unit": "rpm",
+          "source": "machine",
+          "note": "The selected machine's own top spindle speed (mhr_records.specs spindle_speed_rpm, migration 1136, from memory/machining/machine). The workbook has no cap; a machine cannot turn faster than its spindle."
+        },
+        {
+          "name": "Approach Length",
+          "unit": "mm",
+          "source": "default",
+          "default": 10,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: the length of cut plus 10 mm for the tool's approach and overrun (Facing!G17)."
+        },
+        {
+          "name": "Rough Cutting Speed",
+          "unit": "m/min",
+          "formula": "{Rough Speed Min} + {Range Position} * ({Rough Speed Max} - {Rough Speed Min})"
+        },
+        {
+          "name": "Rough Feed",
+          "unit": "mm/rev",
+          "formula": "{Rough Feed Min} + {Range Position} * ({Rough Feed Max} - {Rough Feed Min})"
+        },
+        {
+          "name": "Finish Cutting Speed",
+          "unit": "m/min",
+          "formula": "{Finish Speed Min} + {Range Position} * ({Finish Speed Max} - {Finish Speed Min})"
+        },
+        {
+          "name": "Finish Feed",
+          "unit": "mm/rev",
+          "formula": "{Finish Feed Min} + {Range Position} * ({Finish Feed Max} - {Finish Feed Min})"
+        },
+        {
+          "name": "Length of Cut",
+          "unit": "mm",
+          "formula": "({Bar Diameter} - {Bore Diameter}) / 2"
+        },
+        {
+          "name": "Rough Passes",
+          "unit": null,
+          "formula": "ceil(max(0, {Facing Stock} - {Finish Depth of Cut}) / {Rough Depth of Cut})"
+        },
+        {
+          "name": "Rough Spindle Speed",
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Rough Cutting Speed} * 1000 / (pi * {Bar Diameter}))"
+        },
+        {
+          "name": "Finish Spindle Speed",
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Finish Cutting Speed} * 1000 / (pi * {Bar Diameter}))"
+        },
+        {
+          "name": "Rough Machining Time",
+          "unit": "min",
+          "formula": "({Length of Cut} + {Approach Length}) / ({Rough Feed} * {Rough Spindle Speed}) * {Rough Passes}"
+        },
+        {
+          "name": "Finish Machining Time",
+          "unit": "min",
+          "formula": "({Length of Cut} + {Approach Length}) / ({Finish Feed} * {Finish Spindle Speed})"
+        },
+        {
+          "name": "Machining Time",
+          "unit": "min",
+          "formula": "{Rough Machining Time} + {Finish Machining Time}"
+        },
+        {
+          "name": "Time per Face",
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "{Faces} * {Time per Face}"
+        }
       ]
     },
     {

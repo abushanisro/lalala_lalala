@@ -549,7 +549,7 @@ export const REFERENCE_FEATURE_OPERATIONS: {
       "Rounding"
     ],
     "End": [
-      "End Machining",
+      "End Facing",
       "No Cost Feature",
       "Reciprocating Surface Grinder",
       "Rotary Surface Grinder"

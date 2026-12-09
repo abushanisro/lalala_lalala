@@ -3193,7 +3193,7 @@ export function computeTurningCostSummary(
     ), run, setup ? [...extraTrace, ...setupTrace] : extraTrace, extraMissing);
   };
   // ── End facing ────────────────────────────────────────────────────────────
-  // Both ends of the part faced square (catalog "End Machining//End"): the end allowance the stock model left on each end roughed off and
+  // Both ends of the part faced square (the catalog's "End Machining//End", called End Facing in the app: build_reference_features.py OPERATION_NAMES): the end allowance the stock model left on each end roughed off and
   // finished in one pass. With no bar, the turning gap above says why.
   // A near-net blank's ends are faced over the stock the blank leaves on each (turningStock.endStockMm): an end the blank already made
   // is not faced, and a blank that made both leaves no facing at all. Ends whose stock was not read are named, not guessed.
@@ -3206,7 +3206,7 @@ export function computeTurningCostSummary(
   } else if (!barMissing) {
     const endAllowance = input.blankResult?.endAllowanceMm;
     const stockSource = input.blankResult?.sizeSource ?? 'The stock chosen for the part';
-    const facesDefault = calculatorDefaultSeed(input.machiningCalculators, 'End Machining', 'Faces') ?? { value: 2, source: 'Both ends of the part (Machining calculator workbook, Facing sheet: No of uses 2)' };
+    const facesDefault = calculatorDefaultSeed(input.machiningCalculators, 'End Facing', 'Faces') ?? { value: 2, source: 'Both ends of the part (Machining calculator workbook, Facing sheet: No of uses 2)' };
     const openBores = facedEndBores({
       barDiameterMm,
       tubeBoreMm: !turningStock ? (input.blankResult?.tubeIdMm ?? null) : null,
@@ -3280,15 +3280,15 @@ export function computeTurningCostSummary(
     const endBores = faces?.value === 2 ? [openBores.first, openBores.second] : [openBores.first];
     const sameBore = endBores.every((bore) => (bore?.diameterMm ?? 0) === (endBores[0]?.diameterMm ?? 0));
     const runs: { label: string; run: ReturnType<typeof workbookRun> }[] = sameBore
-      ? [{ label: 'Both ends', run: workbookRun('End Machining', { ...bar, ...boreSeed(endBores[0] ?? null), ...facingStock, ...(faces ? { 'Faces': faces } : {}) }) }]
+      ? [{ label: 'Both ends', run: workbookRun('End Facing', { ...bar, ...boreSeed(endBores[0] ?? null), ...facingStock, ...(faces ? { 'Faces': faces } : {}) }) }]
       : endBores.map((bore, i) => ({
         label: i === 0 ? 'First end' : 'Second end',
-        run: workbookRun('End Machining', {
+        run: workbookRun('End Facing', {
           ...bar, ...boreSeed(bore), ...facingStock,
           'Faces': { value: 1, source: 'This end of the part: the two ends are timed apart, the hole open in each differs' },
         }),
       }));
-    const facingRun = sumRuns(runs, 'End Machining cycle time');
+    const facingRun = sumRuns(runs, 'End Facing cycle time');
     // The ends of a blank whose turning axis is not one of the model's own axes: the stock on them was not read.
     const facing = turningStock && !blankEnds
       ? { ...facingRun, sec: null, missing: ["the stock the blank leaves on the part's ends (not read: the part's turning axis is not one of the model's own axes, or the blank was compared before the two models' exact extents were kept)"] }
@@ -3296,8 +3296,8 @@ export function computeTurningCostSummary(
     const facingMin = (facing.sec ?? 0) / 60;
     if (facing.missing.length > 0) warnings.push(`End facing not priced — missing real input: ${facing.missing.join('; ')}.`);
     // The facing insert's wear: each run's own minutes in cut.
-    const facingJobs = facing.sec == null ? [] : runs.flatMap((r) => toolJobsOf(input.machiningCalculators, 'End Machining', r.run, runs.length > 1 ? r.label : null));
-    processLines.push(withToolCost(latheLine('End Machining', facingMin, facing), facingJobs, input.workbook, mhrRate, warnings));
+    const facingJobs = facing.sec == null ? [] : runs.flatMap((r) => toolJobsOf(input.machiningCalculators, 'End Facing', r.run, runs.length > 1 ? r.label : null));
+    processLines.push(withToolCost(latheLine('End Facing', facingMin, facing), facingJobs, input.workbook, mhrRate, warnings));
   }
 
   // Every turning gap once, whether the bar or a workbook input (a material with no turning row, a table not read, no spindle limit).

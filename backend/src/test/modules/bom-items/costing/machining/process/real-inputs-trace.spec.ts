@@ -178,10 +178,10 @@ describe('turned part costed from CAD geometry (a Ø17.6 × 3.0 mm gear blank)',
     expect(parting.cycleTimeMin).toBeGreaterThan(0);
   });
 
-  it('the setup folded into the lathe\'s first cut (End Machining, the facing) names the machine record it came from', () => {
-    const trace = line('End Machining').calculationTrace!;
+  it('the setup folded into the lathe\'s first cut (End Facing, the facing) names the machine record it came from', () => {
+    const trace = line('End Facing').calculationTrace!;
     expect(trace.find((s) => s.fieldName === 'Setup time')).toMatchObject({ value: 15, source: expect.stringContaining('setup_time_hr') });
-    expect(result.processLines.filter((l) => l.setupTimeSource === 'machine').map((l) => l.process)).toEqual(['End Machining']);
+    expect(result.processLines.filter((l) => l.setupTimeSource === 'machine').map((l) => l.process)).toEqual(['End Facing']);
   });
 
   it('a part analysed before edge measurement shows the deburring gap, not an estimate', () => {
