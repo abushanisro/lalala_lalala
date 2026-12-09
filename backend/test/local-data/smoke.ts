@@ -102,7 +102,8 @@ async function main(): Promise<void> {
     const mill = (location: string) => rows.find((r) => r.location === location && r.machine_name === 'Bradbury 2.5" Shaft Diameter 12 stand');
     must(rows.filter((r) => r.location === 'India').length === 125, `India rows ${rows.filter((r) => r.location === 'India').length}`);
     must(Number(mill('USA')?.mhr_usd_per_hour) === 40.01 && Number(mill('USA')?.usd_labor_rate_per_hr) === 43.21, `USA mill ${JSON.stringify(mill('USA'))}`);
-    must(Number(mill('India')?.mhr_usd_per_hour) === 19.23 && Number(mill('India')?.usd_labor_rate_per_hr) === 2.3, `India mill ${JSON.stringify(mill('India'))}`);
+    // The India twin was rated at 19.23 by 1112; migration 1236 rates it from Indian prices (the typical mill of its class here).
+    must(Number(mill('India')?.mhr_usd_per_hour) === 3.6596 && Number(mill('India')?.usd_labor_rate_per_hr) === 2.3, `India mill ${JSON.stringify(mill('India'))}`);
     const groups = await (await api(`/process_material_groups?process_group=eq.${q}&select=material_group`, minter.forService())).json() as { material_group: string }[];
     must(groups.length === 1 && groups[0]?.material_group === 'Sheet Metal Roll Forming', `material groups ${JSON.stringify(groups)}`);
   });
@@ -333,6 +334,18 @@ async function main(): Promise<void> {
     must(one('bar_tube_fab_extrusion')?.placement === 'price', `the presses are placed by price ${JSON.stringify(one('bar_tube_fab_extrusion'))}`);
     const before = await (await api('/location_machine_class_economics?select=machine_class&location=eq.India&machine_class=in.(3_axis_mill,fiber_laser,injection_molding,sand_casting_cleaning)&or=(consumables_low.not.is.null,consumables_high.not.is.null)', person)).json() as { machine_class: string }[];
     must(before.length === 0, `classes seeded before with a range of consumables ${JSON.stringify(before)}`);
+  });
+  await check('migration 1236 rates the roll forming and hydroforming groups per region: the two groups are listed, a line press holds what the sheet metal press class holds, a hydroforming press is bought abroad', async () => {
+    const person = minter.forUser('11111111-1111-4111-8111-111111111111');
+    const groups = await (await api('/location_cost_parameters?select=rated_process_groups&location=eq.India', person)).json() as { rated_process_groups: string[] }[];
+    const listed = groups[0]?.rated_process_groups ?? [];
+    must(['Sheet Metal Roll Forming', 'Sheet Metal - Hydroforming'].every((g) => listed.filter((l) => l === g).length === 1), `the groups India rates ${JSON.stringify(groups)}`);
+    const classes = await (await api('/location_machine_class_economics?select=machine_class,price_basis,price_typical,running_kw_typical&location=eq.India&machine_class=in.(sheet_roll_forming_punch_press,standard_press,sheet_roll_forming_roll_forming_mill,hydroform,sheet_roll_forming_coil_material_stock)&order=machine_class', person)).json() as Record<string, number | string | null>[];
+    must(classes.map((c) => String(c.machine_class)).join() === 'hydroform,sheet_roll_forming_punch_press,sheet_roll_forming_roll_forming_mill,standard_press', `the classes with economics ${JSON.stringify(classes)}`);
+    const one = (name: string) => classes.find((c) => c.machine_class === name);
+    must(Number(one('sheet_roll_forming_punch_press')?.price_typical) === Number(one('standard_press')?.price_typical), `one price for a press ${JSON.stringify(classes)}`);
+    must(one('hydroform')?.price_basis === 'imported' && one('hydroform')?.price_typical === null, `the hydroforming press ${JSON.stringify(one('hydroform'))}`);
+    must(Number(one('sheet_roll_forming_roll_forming_mill')?.price_typical) === 3300000 && Number(one('sheet_roll_forming_roll_forming_mill')?.running_kw_typical) === 13, `the mill ${JSON.stringify(one('sheet_roll_forming_roll_forming_mill'))}`);
   });
   await check('migration 1181 seeded the vacuum casting machine, oven and bench in USA and India at their built rates and staged the 12 estimates, and 1182 bound the four operations', async () => {
     const rows = await (await api('/mhr_records?machine_class=like.vacuum_casting_*&select=location,machine_class,mhr_usd_per_hour,usd_labor_rate_per_hr,operators,specs', minter.forService())).json() as
