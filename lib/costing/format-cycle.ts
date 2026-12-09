@@ -14,8 +14,12 @@ export function formatCycleMin(min: number | null | undefined): string {
   return `${sec.toLocaleString('en-US', { maximumSignificantDigits: 2, useGrouping: false })} s`;
 }
 
-/** A cycle in seconds for the route table: whole seconds from a second up, two significant figures below (0.2 s, 0.0041 s), never "0 sec". */
+/**
+ * A cycle in seconds for the route table: whole seconds from a second up, two significant figures below (0.2 s, 0.0041 s), never "0 sec".
+ * From a minute up it is minutes, and from an hour up hours (formatDuration, user rule 2026-12-08), never "370 sec".
+ */
 export function formatCycleSec(sec: number): string {
+  if (Number.isFinite(sec) && cycleUnitFor(sec) !== 's') return formatDuration(sec);
   if (sec >= 1 || sec <= 0) return `${sec.toFixed(0)} sec`;
   return `${sec.toLocaleString('en-US', { maximumSignificantDigits: 2, useGrouping: false })} sec`;
 }
@@ -28,9 +32,10 @@ export function storableCycleSec(sec: number): number {
   return Math.round(sec * 10000) / 10000;
 }
 
-/** A cycle in seconds with the precision it is stored at: "0.0041 sec", "19.2 sec", never "0.0 sec" for a real time. */
+/** A cycle in seconds with the precision it is stored at: "0.0041 sec", "19.2 sec", never "0.0 sec" for a real time; "6.2 min" or "1.03 h" from a minute up. */
 export function formatStoredCycleSec(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0 sec';
+  if (cycleUnitFor(sec) !== 's') return formatDuration(sec);
   return `${storableCycleSec(sec).toLocaleString('en-US', { maximumFractionDigits: 4, useGrouping: false })} sec`;
 }
 
@@ -46,4 +51,17 @@ export function formatDuration(seconds: number | null | undefined): string {
   const min = seconds / 60;
   if (Math.round(min * 10) / 10 < 60) return `${shown(min, 1)} min`;
   return `${shown(seconds / 3600, 2)} h`;
+}
+
+/** The unit a time in seconds is shown in, by the same rule as formatDuration: seconds under a minute, minutes under an hour, else hours. */
+export type CycleUnit = 's' | 'min' | 'h';
+export const CYCLE_UNIT_SECONDS: Readonly<Record<CycleUnit, number>> = { s: 1, min: 60, h: 3600 };
+export function cycleUnitFor(seconds: number): CycleUnit {
+  if (!Number.isFinite(seconds) || seconds <= 0 || Math.round(seconds * 10) / 10 < 60) return 's';
+  return Math.round((seconds / 60) * 10) / 10 < 60 ? 'min' : 'h';
+}
+
+/** A time in seconds as a number typed in `unit`: up to four decimals, no trailing zeros ("6.1667" min for 370 s). */
+export function secondsIn(seconds: number, unit: CycleUnit): string {
+  return String(Math.round((seconds / CYCLE_UNIT_SECONDS[unit]) * 10000) / 10000);
 }

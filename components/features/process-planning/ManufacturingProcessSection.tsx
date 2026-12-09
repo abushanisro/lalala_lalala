@@ -15,6 +15,7 @@ import {
   useDeleteProcessCost,
 } from '@/lib/api/hooks/useProcessCosts';
 import type { LineCalculation } from '@/lib/calculators/calculator-run';
+import { formatDuration } from '@/lib/costing/format-cycle';
 import { featureMetaFromGroup } from '@/lib/utils/feature-colors';
 import type { FeatureGroup } from '@/lib/utils/feature-colors';
 
@@ -103,7 +104,7 @@ function ProcessCostBreakdown({ p, sym = '$', rate = 1 }: { p: any; sym?: string
         <BRow label="Setup Time (min)"     value={String(setupMin)} />
         <BRow label="Setup Manning"        value={String(setupManning)} />
         <BRow label="Batch Size"           value={String(batch)} />
-        <BRow label="Cycle Time (secs)"    value={String(cycleSec)} />
+        <BRow label="Cycle Time"           value={formatDuration(cycleSec)} />
         <BRow label="Heads"                value={String(heads)} />
         <BRow label="Parts/Cycle"          value={String(ppc)} />
         <BRow label="Scrap %"              value={String(scrap)} />
@@ -135,7 +136,7 @@ function ProcessCostBreakdown({ p, sym = '$', rate = 1 }: { p: any; sym?: string
 
         <Divider />
         <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">Cycle Cost / Part</p>
-        <BRow label="Cycle time"            value={`${cycleSec} s = ${cycleHrs.toFixed(6)} hr`} />
+        <BRow label="Cycle time"            value={`${formatDuration(cycleSec)} = ${cycleHrs.toFixed(6)} hr`} />
         <BRow label="Heads"                 value={`${heads} operator(s)`} />
         <BRow label="Parts per cycle"       value={String(ppc)} />
         <BRow
