@@ -13,7 +13,7 @@ No production host, data or secret was used.
 
 **Verdict: NO-GO for production today.** The release-blocking defect found here (the frontend did not build) is fixed and merged. Three blockers remain:
 
-1. The costing-engine suites (41) cannot run without the reference data (ENV-02).
+1. The costing-engine suites (41) cannot run here without the reference data (ENV-02). Resolved in CI: develop's Backend job checks the data out and passes all 622 suites.
 2. The fixture-based Playwright UI suite (16 specs) is blocked by test data and sign-in (ENV-03).
 3. Three PRs merged after this pass (#1215, #1218, #1220) are untested.
 
@@ -139,7 +139,7 @@ Every route rendered its heading with **0 failed requests** and no error text. L
 | Backend `tsc --noEmit` and `nest build` | 0 errors | Pass |
 | **Frontend `next build`** | `Module not found: @aws-sdk/client-s3`. With the fix: builds | **Fail → fixed (#1216, merged)** |
 | Frontend vitest | 302 files / **2,437 tests, all pass**. Run with the `memory/` reference data linked; without it, `catalog-operation-tree` cannot load | Pass |
-| Backend jest (612 suites) | 571 pass, **41 fail**. 7,281 tests pass, 166 fail. **Every failing suite fails on ENOENT for git-ignored `memory/` files** (8 distinct files, e.g. `memory/machining/workbook/tblTurningConditions.csv`, `memory/PCBA/consumables.csv`). No other cause | Blocked (ENV-02) |
+| Backend jest (612 suites) | 571 pass, **41 fail**. 7,281 tests pass, 166 fail. **Every failing suite fails on ENOENT for git-ignored `memory/` files** (8 distinct files, e.g. `memory/machining/workbook/tblTurningConditions.csv`, `memory/PCBA/consumables.csv`). No other cause. In CI, with the reference data: **622/622 suites, 8,181/8,181 tests pass**, no ENOENT (CI run 48313422485 on develop `1e1b9d8c`) | Pass in CI (ENV-02) |
 | `npm run lint` (whole repo) | runs to the end (BUG-05 fixed); 28,912 errors / 1,859 warnings: the known backlog, not a CI gate. One parse error: `backend/test/waterjet-speed.e2e-spec.ts` is in no tsconfig | Fail (pre-existing) |
 | Develop CI on the final head `b248d7ca` | 22 success, 1 skipped | Pass |
 
@@ -148,7 +148,7 @@ Every route rendered its heading with **0 failed requests** and no error text. L
 | Outcome | Count |
 |---|---|
 | Their tests ran and passed | 36 |
-| Their tests are blocked by ENV-02: `df4f709b` cost panel, `6d57f7a2` inch threads, `31d6e0d4` applied routes, `bd7fb40b` customer machines, `261304af` fine bores | 5 |
+| Their tests pass in CI with the reference data (ENV-02, CI run 48313422485 on develop `1e1b9d8c`; all 13 spec files they touch PASS): `df4f709b` cost panel, `6d57f7a2` inch threads, `31d6e0d4` applied routes, `bd7fb40b` customer machines, `261304af` fine bores | 5 |
 | No TypeScript test | 21 |
 
 The 21 without a TypeScript test are:
@@ -251,7 +251,7 @@ It needs production hosts, so it was **not executed**.
 | Suite | Pass | Fail | Blocked / skipped | Notes |
 |---|---|---|---|---|
 | vitest (frontend) | 2,437 | 0 | 0 | |
-| jest (backend) | 7,281 tests / 571 suites | 0 real | 166 tests / 41 suites (ENV-02) | 326 s with 4 workers; the CAD engine stayed up (ENV-04 avoided) |
+| jest (backend) | 7,281 tests / 571 suites | 0 real | 166 tests / 41 suites (ENV-02; all pass in CI) | 326 s with 4 workers; the CAD engine stayed up (ENV-04 avoided) |
 | Playwright `api-security.spec.ts` | 6 | 0 | 6 skipped (need a real sign-in) | |
 | Playwright `bom-list-totals.spec.ts` | 1 (after the #1223 spec fix) | 1 before: stale column index | | |
 | Playwright fixture specs: cad-evidence ×4, cad-upload, dimension-annotations ×5, feature-tree, material-picker, press-brake, sheet-metal-830 ×2, surface-phase9 | 0 | 0 real | **16 blocked** | see the note below |
@@ -297,7 +297,7 @@ NEXT_PUBLIC_DEV_AUTH_BYPASS=true E2E_BASE_URL=http://localhost:3000 npx playwrig
 
 | ID | Issue | Effect | What unblocks it |
 |---|---|---|---|
-| ENV-02 | `memory/` reference data on this machine is from 12 Nov; 8 files are missing | 41 backend suites (machining, PCBA, tooling costing) can't run; 5 ticket fixes unverified | access to the private reference-data repository, then `npx jest` |
+| ENV-02 | `memory/` reference data on this machine is from 12 Nov; 8 files are missing | 41 backend suites (machining, PCBA, tooling costing) can't run; 5 ticket fixes unverified | **Resolved in CI**: 622/622 suites and 8,181 tests pass with the data (CI run 48313422485 on develop `1e1b9d8c`). This machine still needs access to `abushanisro/emithran-reference-data` to run them locally |
 | ENV-03 | No signed-in Playwright session for the account that owns the fixture data | 16 UI specs + 6 signed-in security cases blocked | `npx playwright test --project=setup` with the test account on stage data |
 | ENV-06 | Three PRs merged after this pass: #1215 (Vercel), #1218 (India raw-material prices data), #1220 (raw-materials page in rupees) | not tested | rerun the sweeps on the final release head |
 
@@ -309,7 +309,7 @@ NEXT_PUBLIC_DEV_AUTH_BYPASS=true E2E_BASE_URL=http://localhost:3000 npx playwrig
 |---|---|
 | Smoke: all critical paths | ✓ after #1216 / #1217 (both merged) |
 | Feature: workflows verified in the DB | ◐ 16/17 pass; BUG-13 fix awaiting merge (#1223) |
-| Regression: unit suites | ◐ frontend green; backend 41 suites blocked (ENV-02) |
+| Regression: unit suites | ✓ frontend green; backend 622/622 suites green in CI (ENV-02) |
 | Builds | ✓ develop `b248d7ca` CI green (after #1216) |
 | Ticket fixes | ◐ 36 verified, 5 blocked, 21 without a TypeScript test |
 | Performance | ✓ within targets on dev; load ramp not run |
@@ -322,14 +322,14 @@ NEXT_PUBLIC_DEV_AUTH_BYPASS=true E2E_BASE_URL=http://localhost:3000 npx playwrig
 
 - **Medium:** BUG-13 (#1223 open).
 - **Low:** none open (OBS-1 fixed in #1233; OBS-2 fixed in #1240; OBS-3 fixed in #1245; BUG-10 closed by #1246).
-- **Blockers:** ENV-02, ENV-03, ENV-06.
+- **Blockers:** ENV-03, ENV-06 (ENV-02 resolved in CI).
 
 ### Recommendation: **NO-GO** for production now
 
 No open defect is critical. The three that blocked users (BUG-11, BUG-12 and, once merged, BUG-13) are fixed. GO once:
 
 1. #1223 is merged.
-2. `memory/` is synced (ENV-02) and the backend suite is green, which verifies the machining and PCBA costing that this release changes most.
+2. ~~`memory/` is synced (ENV-02) and the backend suite is green~~ Done: the backend suite is green in CI with the reference data (CI run 48313422485 on develop `1e1b9d8c`), which verifies the machining and PCBA costing that this release changes most.
 3. The Playwright UI suite runs signed in on stage data (ENV-03).
 4. The sweeps in §2 are rerun on the final release head (ENV-06).
 5. Release and rollback are rehearsed once on stage (§5).
