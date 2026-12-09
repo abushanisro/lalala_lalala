@@ -1,5 +1,5 @@
 import {
-  gradeOf, placeInClass, toRateBasisClass, toRateBasisLabour, toRateBasisMachine, toRateBasisMarket, toRateBasisParameters, toRateBasisRate, toRateBasisRegion, unratedBasis,
+  gradeOf, placeByPrice, placeInClass, toRateBasisClass, toRateBasisLabour, toRateBasisMachine, toRateBasisMarket, toRateBasisParameters, toRateBasisRate, toRateBasisRegion, unratedBasis,
 } from '../../../modules/mhr/rate-basis';
 
 describe('a machine\'s place in its class', () => {
@@ -16,6 +16,30 @@ describe('a machine\'s place in its class', () => {
 
   it('counts a machine with no price as a member of the class, not as a cheaper one', () => {
     expect(placeInClass(200, [100, 200, null])).toBe(0.5);
+  });
+});
+
+describe('a machine\'s place in a class placed by price', () => {
+  // Five presses from 10 to 1,000 (thousand dollars): the middle one is 100, so each end is ten times the middle away.
+  const prices = [10, 30, 100, 300, 1000];
+
+  it('is where its price lies between the cheapest and the middle, or the middle and the dearest, on a ratio scale', () => {
+    expect([placeByPrice(10, prices), placeByPrice(100, prices), placeByPrice(1000, prices)]).toEqual([0, 0.5, 1]);
+    // 31.6 is halfway from 10 to 100 by ratio, and 316 halfway from 100 to 1,000: a quarter and three quarters.
+    expect(placeByPrice(Math.sqrt(1000), prices)).toBeCloseTo(0.25, 10);
+    expect(placeByPrice(Math.sqrt(100_000), prices)).toBeCloseTo(0.75, 10);
+    // By rank the 30 and the 300 would be a quarter and three quarters whatever their prices.
+    expect(placeByPrice(30, prices)).toBeCloseTo(0.5 * Math.log(3) / Math.log(10), 10);
+  });
+
+  it('takes the middle as the mean of the two middle prices of an even count, and leaves machines with no price out of the ends', () => {
+    expect(placeByPrice(150, [100, 100, 200, 400])).toBe(0.5);
+    expect(placeByPrice(400, [null, 0, 100, 200, 400])).toBe(1);
+    expect(placeByPrice(100, [null, 0, 100, 200, 400])).toBe(0);
+  });
+
+  it('is none for a machine with no price and a class all at one price: the typical machine', () => {
+    expect([placeByPrice(null, prices), placeByPrice(0, prices), placeByPrice(50, [50, 50]), placeByPrice(50, [])]).toEqual([null, null, null, null]);
   });
 });
 
@@ -54,6 +78,12 @@ describe('the facts of a rate, from their rows', () => {
       running_kw_high: 10.7, load_factor: 0.3, consumables_per_hour: 15, basis: 'listed', source: 'Listings' };
     expect(toRateBasisClass(row, 200, [100, 200, 300])).toMatchObject({ machinesInClass: 3, placeInClass: 0.5, energyInRate: true, footprintM2: null, labourGrade: null, basis: 'listed', source: 'Listings' });
     expect(toRateBasisClass({ ...row, energy_in_rate: false, footprint_m2: 27, labour_grade: 3 }, 200, [200])).toMatchObject({ energyInRate: false, footprintM2: 27, labourGrade: 3, placeInClass: null });
+  });
+
+  it('places a machine by price where the class says so, and by rank where it says nothing', () => {
+    const row = { machine_class: 'injection_molding', price_basis: 'local_make', price_low: 600000, price_typical: 4800000, price_high: 120000000, load_factor: 0.25, consumables_per_hour: 12 };
+    expect(toRateBasisClass({ ...row, placement: 'price' }, 30, [10, 30, 100, 300, 1000])).toMatchObject({ placement: 'price', machinesInClass: 5, placeInClass: 0.5 * Math.log(3) / Math.log(10) });
+    expect(toRateBasisClass(row, 30, [10, 30, 100, 300, 1000])).toMatchObject({ placement: 'rank', placeInClass: 0.25 });
   });
 
   it('reads the stored rate with its parts, the labour and the market range', () => {

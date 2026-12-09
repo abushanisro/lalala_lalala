@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatCycleMin, formatCycleSec, formatDuration, formatStoredCycleSec, storableCycleSec } from '@/lib/costing/format-cycle';
+import { cycleUnitFor, formatCycleMin, formatCycleSec, formatDuration, formatStoredCycleSec, secondsIn, storableCycleSec } from '@/lib/costing/format-cycle';
 
 describe('formatCycleMin', () => {
   it('minutes from a minute up, seconds below', () => {
@@ -30,6 +30,12 @@ describe('formatCycleSec', () => {
     expect(formatCycleSec(0.0041)).toBe('0.0041 sec');
     expect(formatCycleSec(0)).toBe('0 sec');
   });
+
+  it('is minutes from a minute up and hours from an hour up, never "370 sec" (user rule 2026-12-08)', () => {
+    expect(formatCycleSec(59.4)).toBe('59 sec');
+    expect(formatCycleSec(370)).toBe('6.2 min');
+    expect(formatCycleSec(3700)).toBe('1.03 h');
+  });
 });
 
 describe('storableCycleSec / formatStoredCycleSec', () => {
@@ -39,6 +45,24 @@ describe('storableCycleSec / formatStoredCycleSec', () => {
     expect(formatStoredCycleSec(0.004092)).toBe('0.0041 sec');
     expect(formatStoredCycleSec(19.2)).toBe('19.2 sec');
     expect(formatStoredCycleSec(0)).toBe('0 sec');
+  });
+
+  it('reads in minutes and hours above a minute, like every other time', () => {
+    expect(formatStoredCycleSec(87)).toBe('1.5 min');
+    expect(formatStoredCycleSec(7380)).toBe('2.05 h');
+  });
+});
+
+describe('cycleUnitFor / secondsIn: the unit a cycle time is typed in', () => {
+  it('is seconds under a minute, minutes under an hour, else hours, on the value as shown', () => {
+    expect([0, 45, 59.94, 59.97, 370, 3594, 3597, 10404, Number.NaN].map(cycleUnitFor)).toEqual(['s', 's', 's', 'min', 'min', 'min', 'h', 'h', 's']);
+  });
+
+  it('shows the seconds in that unit to four decimals, so typing them back gives the same seconds', () => {
+    expect(secondsIn(370, 'min')).toBe('6.1667');
+    expect(secondsIn(370, 's')).toBe('370');
+    expect(secondsIn(7380, 'h')).toBe('2.05');
+    expect(storableCycleSec(Number(secondsIn(7380, 'h')) * 3600)).toBe(7380);
   });
 });
 

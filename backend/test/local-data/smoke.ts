@@ -296,6 +296,18 @@ async function main(): Promise<void> {
     const bands = await (await api('/machine_rate_market_bands?select=machine_class&location=eq.India&machine_class=in.(fiber_laser,co2_laser,turret_punch,waterjet,plasma_cut,laser_3d)&order=machine_class', person)).json() as { machine_class: string }[];
     must(bands.map((b) => b.machine_class).join() === 'co2_laser,fiber_laser,plasma_cut,turret_punch,waterjet', `the hourly ranges ${JSON.stringify(bands)}`);
   });
+  await check('migration 1230 rates the moulding groups per region: the four groups are listed, the classes that span very different sizes are placed by price', async () => {
+    const person = minter.forUser('11111111-1111-4111-8111-111111111111');
+    const groups = await (await api('/location_cost_parameters?select=rated_process_groups&location=eq.India', person)).json() as { rated_process_groups: string[] }[];
+    const listed = groups[0]?.rated_process_groups ?? [];
+    must(['Plastic Molding', 'Assembly Molding', 'Assembly Plastic Molding', 'Roto & Blow Molding'].every((g) => listed.filter((l) => l === g).length === 1), `the groups India rates ${JSON.stringify(groups)}`);
+    const classes = await (await api('/location_machine_class_economics?select=machine_class,placement,price_typical,productive_hours,labour_grade&location=eq.India&machine_class=in.(injection_molding,compression_molding,3_axis_mill,reaction_injection_molding)&order=machine_class', person)).json() as Record<string, number | string | null>[];
+    must(classes.map((c) => `${String(c.machine_class)}:${String(c.placement)}`).join() === '3_axis_mill:rank,compression_molding:price,injection_molding:price,reaction_injection_molding:rank', `how the classes are placed ${JSON.stringify(classes)}`);
+    const press = classes.find((c) => c.machine_class === 'injection_molding');
+    must(Number(press?.price_typical) === 4800000 && Number(press?.productive_hours) === 5600 && Number(press?.labour_grade) === 1, `the injection press's economics ${JSON.stringify(press)}`);
+    const bands = await (await api('/machine_rate_market_bands?select=rate_low,rate_high&location=eq.India&machine_class=eq.injection_molding', person)).json() as Record<string, number | string>[];
+    must(bands.length === 1 && Number(bands[0]?.rate_low) === 500 && Number(bands[0]?.rate_high) === 1300, `what moulders ask for an hour ${JSON.stringify(bands)}`);
+  });
   await check('migration 1181 seeded the vacuum casting machine, oven and bench in USA and India at their built rates and staged the 12 estimates, and 1182 bound the four operations', async () => {
     const rows = await (await api('/mhr_records?machine_class=like.vacuum_casting_*&select=location,machine_class,mhr_usd_per_hour,usd_labor_rate_per_hr,operators,specs', minter.forService())).json() as
       { location: string; machine_class: string; mhr_usd_per_hour: number | string; usd_labor_rate_per_hr: number | string; operators: number | string; specs: Record<string, unknown> }[];
