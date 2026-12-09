@@ -347,6 +347,18 @@ async function main(): Promise<void> {
     must(one('hydroform')?.price_basis === 'imported' && one('hydroform')?.price_typical === null, `the hydroforming press ${JSON.stringify(one('hydroform'))}`);
     must(Number(one('sheet_roll_forming_roll_forming_mill')?.price_typical) === 3300000 && Number(one('sheet_roll_forming_roll_forming_mill')?.running_kw_typical) === 13, `the mill ${JSON.stringify(one('sheet_roll_forming_roll_forming_mill'))}`);
   });
+  await check('migration 1237 rates the finishing, heat treatment and inspection equipment per region: the three groups are listed, equipment classes have economics, service rows and the CT scanner have none', async () => {
+    const person = minter.forUser('11111111-1111-4111-8111-111111111111');
+    const groups = await (await api('/location_cost_parameters?select=rated_process_groups&location=eq.India', person)).json() as { rated_process_groups: string[] }[];
+    const listed = groups[0]?.rated_process_groups ?? [];
+    must(['Surface Treatment', 'Heat Treatment', 'Other Secondary Processes'].every((g) => listed.filter((l) => l === g).length === 1), `the groups India rates ${JSON.stringify(groups)}`);
+    const classes = await (await api('/location_machine_class_economics?select=machine_class,price_typical,consumables_low,consumables_per_hour,consumables_high&location=eq.India&machine_class=in.(surface_conveyor_oven_cure,surface_shot_blast,sand_casting_cleaning,cmm,heat_treat_age,surface_zinc_plating,heat_treat_carburize,ct_scan)&order=machine_class', person)).json() as Record<string, number | string | null>[];
+    must(classes.map((c) => String(c.machine_class)).join() === 'cmm,heat_treat_age,sand_casting_cleaning,surface_conveyor_oven_cure,surface_shot_blast', `the classes with economics ${JSON.stringify(classes)}`);
+    const one = (name: string) => classes.find((c) => c.machine_class === name);
+    must(Number(one('surface_shot_blast')?.price_typical) === Number(one('sand_casting_cleaning')?.price_typical), `one price for a hanger shot blast machine ${JSON.stringify(classes)}`);
+    const oven = one('surface_conveyor_oven_cure');
+    must(Number(oven?.consumables_low) === 150 && Number(oven?.consumables_per_hour) === 250 && Number(oven?.consumables_high) === 450, `the cure oven's gas ${JSON.stringify(oven)}`);
+  });
   await check('migration 1181 seeded the vacuum casting machine, oven and bench in USA and India at their built rates and staged the 12 estimates, and 1182 bound the four operations', async () => {
     const rows = await (await api('/mhr_records?machine_class=like.vacuum_casting_*&select=location,machine_class,mhr_usd_per_hour,usd_labor_rate_per_hr,operators,specs', minter.forService())).json() as
       { location: string; machine_class: string; mhr_usd_per_hour: number | string; usd_labor_rate_per_hr: number | string; operators: number | string; specs: Record<string, unknown> }[];
