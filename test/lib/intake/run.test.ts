@@ -147,6 +147,20 @@ describe("runIntake", () => {
     expect(applied).toEqual([{}]);
   });
 
+  it("tells the costing the region of the country the plan names, and says it; a plan that names none is costed in the country's default region", async () => {
+    const s = server();
+    const applied: Record<string, unknown>[] = [];
+    const inner = s.api;
+    s.api = { ...inner, applyScenario: (id, request) => { applied.push(request.scenarioPatch); return inner.applyScenario(id, request); } };
+    const { events } = await run(plan({ location: "India", region: "Hosur", regionName: "Hosur (Tamil Nadu)" }), s);
+    expect(applied).toEqual([{ costRegion: "Hosur" }]);
+    expect(events.map(event => event.detail)).toContain("Costing in India, Hosur (Tamil Nadu)");
+    // With a route of its own: both are sent.
+    applied.length = 0;
+    await run(plan({ location: "India", region: "Hosur", parts: [part("a.png", { processGroup: "Plastic Molding", process: "Vacuum Casting" })] }), s);
+    expect(applied).toEqual([{ moldingRoute: "im-vacuum-casting", costRegion: "Hosur" }]);
+  });
+
   it("tells the costing the route of a process the plan named, and nothing when it named none", async () => {
     const patches = async (over: Parameters<typeof part>[1]) => {
       const s = server();

@@ -60,6 +60,23 @@ export class MhrRegionRatesService {
     return data.map(toMachineRegionRate).filter((rate): rate is MachineRegionRateDto => rate !== null);
   }
 
+  /** The rates of a few machines in every region they are rated in, in each region's currency: what a person compares regions by. */
+  async ratesOfMachines(machineIds: readonly string[], accessToken: string): Promise<{ machineId: string; region: string; currency: string; machineRate: number; labourRate: number | null }[]> {
+    if (machineIds.length === 0) return [];
+    const { data, error } = await this.databaseService.getUserClient(accessToken)
+      .from('machine_region_rates').select('machine_id, region, currency, machine_rate, labour_rate').in('machine_id', [...machineIds]);
+    if (error) {
+      this.logger.error(`Error reading the region rates of ${machineIds.length} machines: ${error.message}`);
+      throw new InternalServerErrorException('Unable to retrieve the machine rates by region. Please try again later.');
+    }
+    return ((data ?? []) as Record<string, unknown>[]).flatMap((row) => {
+      const machineRate = numberOrNull(row['machine_rate']);
+      return machineRate == null ? [] : [{
+        machineId: String(row['machine_id']), region: String(row['region']), currency: String(row['currency'] ?? '').trim(), machineRate, labourRate: numberOrNull(row['labour_rate']),
+      }];
+    });
+  }
+
   /**
    * Everything one machine's hour rate in a region is worked out from: the machine's own facts, the region's power price and rent, the
    * location's parameters, its class's Indian price range and running power, the labour of its grade, the stored result with its parts,

@@ -29,6 +29,7 @@ import { STUDIO_TOOLS, TOOL_TITLES, StudioToolRunner, type StudioToolOutcome } f
 import { MAX_ROUNDS, type StudioErrorCode, type StudioEvent, type StudioUsage } from './studio-turn';
 
 import type { StudioTurnDto } from './dto/studio-turn.dto';
+import { MhrRegionRatesService } from '../mhr/mhr-region-rates.service';
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 /** One Apply may take minutes on a large part; a turn makes at most two. */
@@ -68,6 +69,7 @@ export class CostStudioService {
     private readonly timeActuals: TimeActualsService,
     private readonly inspection: InspectionPlanService,
     private readonly densities: MaterialResolutionService,
+    private readonly regionRates: MhrRegionRatesService,
   ) {
     this.model = config.get<string>('COPILOT_MODEL') || DEFAULT_MODEL;
   }
@@ -96,7 +98,7 @@ export class CostStudioService {
     const said = dto.messages[dto.messages.length - 1]?.content ?? '';
     const tools = new StudioToolRunner(dto.bomItemId, {
       bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials, costing: this.costing, routes: this.scenarios,
-      quoteRates: this.quoteRates, processes: this.processes, dfm: this.dfm, tolerances: this.tolerances,
+      quoteRates: this.quoteRates, regions: this.regionRates, machines: this.rates, processes: this.processes, dfm: this.dfm, tolerances: this.tolerances,
       blankModels: this.blankModels, timeActuals: this.timeActuals, inspection: this.inspection, densities: this.densities,
       lookups: new IntakeToolRunner({ materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators }, { userId, accessToken }),
     }, { userId, organizationId: organizationId ?? '', accessToken }, said);

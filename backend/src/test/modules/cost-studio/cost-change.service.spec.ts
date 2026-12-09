@@ -249,6 +249,25 @@ describe('CostChangeService.change', () => {
     expect(state.applies[0]).toMatchObject({ location: 'India' });
   });
 
+  it('writes the region with the Apply; a move to another country leaves the old country\'s region behind', async () => {
+    const { service, state } = world();
+    state.item.scenarioOverrides['location'] = 'India';
+    await service.change('I1', { reason: 'cost it in Hosur', scenario: { region: 'Hosur' } }, caller);
+    expect(state.applies[0]).toMatchObject({ location: 'India', route: { mode: 'keep' }, scenarioPatch: { costRegion: 'Hosur' } });
+    // null returns the part to the country's default region.
+    await service.change('I1', { reason: 'the default region', scenario: { region: null } }, caller);
+    expect(state.applies[1]).toMatchObject({ location: 'India', scenarioPatch: { costRegion: null } });
+    // Another input alone leaves the region as it is: nothing is written for it.
+    state.item.scenarioOverrides['costRegion'] = 'Hosur';
+    await service.change('I1', { reason: 'more parts', scenario: { annualVolume: 20_000 } }, caller);
+    expect(state.applies[2]?.['scenarioPatch']).toEqual({});
+    // Moved to the USA: Hosur is no region of it. Moved with a region of the new country: that one is written.
+    await service.change('I1', { reason: 'make it in the USA', scenario: { location: 'USA' } }, caller);
+    expect(state.applies[3]).toMatchObject({ location: 'USA', scenarioPatch: { costRegion: null } });
+    await service.change('I1', { reason: 'make it in Chennai', scenario: { location: 'India', region: 'Tamil Nadu' } }, caller);
+    expect(state.applies[4]).toMatchObject({ location: 'India', scenarioPatch: { costRegion: 'Tamil Nadu' } });
+  });
+
   it('puts the inputs back and keeps no checkpoint when the Apply fails after a value was written', async () => {
     const { service, state, scenarios } = world();
     const refused = new ConflictException({ code: 'analysis_not_ready' });

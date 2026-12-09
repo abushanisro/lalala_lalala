@@ -16,6 +16,7 @@ import { onePack, zipsToJoin } from "./one-pack";
 import { fromDrawing, intakeFileKind, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, sized, type IntakePlan, type PlanPart } from "./plan";
 import { answerPlanner, approvePlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
 import { approvedFrom, approvedInWords, withApproved } from "./process-review";
+import { NOWHERE, placeSaid, type StartIn } from "./start-in";
 
 import type { BuildState } from "./draft";
 import type { IntakeEvent, IntakeResult, Made, StepState } from "./run";
@@ -41,6 +42,8 @@ export interface BuildDeps {
   matchMaterial(stated: string, processGroup: string): Promise<StatedMaterialMatch>;
   /** Where the person's last parts were made ("" when none yet): offered first when the build asks where these are made. */
   madeIn: string;
+  /** Where a job is costed before the person says otherwise (start-in.ts): taken as read, so the place is not asked. Absent: asked. */
+  startIn?: () => Promise<StartIn>;
   /** Two words that name the chat, from what was sent and what the drawing shows. */
   title: (said: string, about: string) => Promise<string>;
   /** One turn of Plan mode's planner (planner.ts). Absent: Plan mode asks the fixed questions, as Build does. */
@@ -286,10 +289,14 @@ export async function startBuild(note: string, sent: File[], deps: BuildDeps, mo
   // The project is named as the chat is (its title, given by the AI from the prompt); until that name comes, or when none does, by
   // its part or its file. The prompt is never the name: it is kept as the project's description.
   const projectName = parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "";
+  // Where the job is costed before the person says otherwise: the country, and the region of it whose rates the cost uses.
+  const start = deps.startIn ? await deps.startIn().catch((): StartIn => NOWHERE) : NOWHERE;
+  if (stops !== mine) return;
+  const startPlace = { location: start.location, ...(start.region ? { region: start.region, regionName: start.regionName } : {}) };
   const projectDescription = note.trim();
   let made: Made | undefined;
   if (mode === "build" && deps.planner !== undefined && cadFile && deps.begin && deps.importCad && deps.cadUpload) {
-    const first = await importFirst(cadFile, deps, run, mine, { projectName, ...(projectDescription ? { projectDescription } : {}), bomName: "Imported parts", location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts: [], cadFiles }, naming);
+    const first = await importFirst(cadFile, deps, run, mine, { projectName, ...(projectDescription ? { projectDescription } : {}), bomName: "Imported parts", ...startPlace, annualVolume: null, productionLifeYears: null, batchSize: null, parts: [], cadFiles }, naming);
     if (stops !== mine || first === "ended") return;
     if (first) ({ cad, made } = first);
   }
@@ -306,13 +313,18 @@ export async function startBuild(note: string, sent: File[], deps: BuildDeps, mo
   // A part its picture left nameless ("Pasted image 1") is called what the chat is called, before anything is asked about it.
   const called = await Promise.race([naming, new Promise<null>(resolve => { setTimeout(() => { resolve(null); }, NAME_WAIT_MS); })]);
   if (stops !== mine) return;
-  const { plan: briefed, taken } = withBrief(namedAfter({
+  const { plan: stated_, taken } = withBrief(namedAfter({
     projectName, ...(projectDescription ? { projectDescription } : {}),
     bomName: parts.length > 0 ? "Parts from drawings" : "Imported parts",
-    location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
+    ...startPlace, annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
     ...(cad && cadFile ? { assembly: { file: cadFile.name, uploadId: cad.uploadId, plan: null } } : {}),
   }, called), stated, deps.locations, deps.groups);
+  // A place the person wrote rules over the starting one, and the starting region is a region of the starting country only.
+  const briefed = stated_.location === start.location ? stated_ : (({ region: _region, regionName: _regionName, ...rest }) => rest)(stated_);
   if (taken.length > 0 && !approved) say(`From what you wrote: ${taken.join(", ")}.`);
+  if (start.location !== "" && briefed.location === start.location && (parts.length > 0 || cad) && !approved) {
+    say(`Costing in ${placeSaid(start.location, start.regionName)}${start.currency ? `, in ${start.currency}` : ""}. Tell me if the parts are made somewhere else.`);
+  }
   // The processes approved on a review before this build are the parts': what the words alone would set gives way to them.
   const plan = approved ? withApproved(briefed, approved.review, approved.approved).plan : briefed;
   // Plan mode plans one part that has its own CAD file with the planner: it reasons from this part, asks what it must, and writes

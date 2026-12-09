@@ -82,6 +82,13 @@ describe("the inputs a cost was applied with", () => {
 
   it("say what is used when one was never set", () => {
     expect(miniInputs({}).map(i => i.value)).toEqual(["Not chosen", "Not chosen", "Not chosen", "Not stated", "Engine's own", "From the quantity"]);
+    // A country with regions: "Made in" names the region whose rates the cost uses: the one the part names, else the country's default.
+    const regions = [{ region: "Maharashtra", name: "Pune (Maharashtra)", isDefault: true }, { region: "Hosur", name: "Hosur (Tamil Nadu)", isDefault: false }];
+    const madeIn = (scenarioOverrides: Record<string, unknown>) => miniInputs({ scenarioOverrides }, regions).find(i => i.label === "Made in")?.value;
+    expect(madeIn({ location: "India", costRegion: "Hosur" })).toBe("India · Hosur (Tamil Nadu)");
+    expect(madeIn({ location: "India" })).toBe("India · Pune (Maharashtra)");
+    expect(madeIn({ location: "India", costRegion: "Texas" })).toBe("India · Pune (Maharashtra)");
+    expect(miniInputs({ scenarioOverrides: { location: "USA", costRegion: "Hosur" } }).find(i => i.label === "Made in")?.value).toBe("USA");
     expect(miniInputs({ scenarioOverrides: { productionLifeYears: 1, batchSize: null } }).slice(4).map(i => i.value)).toEqual(["1 year", "From the quantity"]);
   });
 

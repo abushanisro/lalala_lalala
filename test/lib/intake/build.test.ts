@@ -213,6 +213,35 @@ describe("a build as a conversation", () => {
     expect(created[0]).toMatchObject({ projectName: "Mirror Cover", location: "USA", annualVolume: null, productionLifeYears: null, parts: [{ grade: "Aluminum, ANSI 6061", processGroup: "Machining", model: "a.step" }] });
   });
 
+  it("costs a new job in the starting country and region without asking where: it says the place, and the plan names the region", async () => {
+    const hosur = { location: "India", region: "Hosur", regionName: "Hosur (Tamil Nadu)", currency: "INR" };
+    const { all, created } = deps({ read: () => Promise.resolve(drawing), madeIn: "USA", startIn: () => Promise.resolve(hosur) });
+    await startBuild("", bracket(), all);
+    expect(says("Costing in India, Hosur (Tamil Nadu), in INR. Tell me if the parts are made somewhere else.")).toBe(true);
+    expect(questions().some(q => q.question.need.kind === "location")).toBe(false);
+    await skipJob(all);
+    expect(created[0]).toMatchObject({ location: "India", region: "Hosur", regionName: "Hosur (Tamil Nadu)" });
+  });
+
+  it("lets the place the person wrote rule over the starting one: its country, and no region of the starting country", async () => {
+    const hosur = { location: "India", region: "Hosur", regionName: "Hosur (Tamil Nadu)", currency: "INR" };
+    const { all, created } = deps({ read: () => Promise.resolve(drawing), startIn: () => Promise.resolve(hosur), brief: () => Promise.resolve({ ...NO_BRIEF, location: "USA" }) });
+    await startBuild("made in the USA", bracket(), all);
+    expect(says("From what you wrote: made in USA.")).toBe(true);
+    expect(says("Costing in India")).toBe(false);
+    await skipJob(all);
+    expect(created[0]?.location).toBe("USA");
+    expect(created[0]).not.toHaveProperty("region");
+    expect(created[0]).not.toHaveProperty("regionName");
+  });
+
+  it("asks where, as before, when there is no starting place, or it cannot be read", async () => {
+    const { all } = deps({ read: () => Promise.resolve(drawing), startIn: () => Promise.reject(new Error("offline")) });
+    await startBuild("", bracket(), all);
+    expect(openQuestion().question.need).toEqual({ kind: "location", part: null });
+    expect(says("Costing in")).toBe(false);
+  });
+
   it("takes the material the part's 3D model states when its drawing states none, and says where it is from", async () => {
     const { all } = deps({ read: () => Promise.resolve({ ...drawing, material: null }), stepMaterial: () => Promise.resolve("Aluminum 6061 T6") });
     await startBuild("", bracket(), all);

@@ -1,7 +1,7 @@
 /**
  * A change to the inputs of a part's cost, made from the chat beside the part, and what is kept so it can be undone.
  *
- * A change holds inputs only: the material grade, how many are made and for how long, where, the batch, a few process settings, a
+ * A change holds inputs only: the material grade, how many are made and for how long, where (the country and its region), the batch, a few process settings, a
  * part's own values for calculator fields, and the tolerances entered on its features. It has no cost, price or rate in it: after the inputs are written one Apply runs and the
  * cost engines compute the cost. What a change shows of the cost (before and after) is read from the stored cost table.
  *
@@ -23,7 +23,8 @@ export type SettingValue = number | string | boolean | null;
 export interface CostChange {
   /** Why, in the person's words: kept with the checkpoint, the audit event and any calculator value that is set. */
   reason: string;
-  scenario?: { materialGrade?: string; annualVolume?: number; productionLifeYears?: number; batchSize?: number | null; location?: string };
+  /** `region`: the region of the factory's country the part is costed in, by its key (cost_regions); null returns it to the country's default region. */
+  scenario?: { materialGrade?: string; annualVolume?: number; productionLifeYears?: number; batchSize?: number | null; location?: string; region?: string | null };
   /** null returns a setting to the engine's own. */
   settings?: { key: ChangeSetting; value: SettingValue }[];
   /** null returns a field to its calculator. */

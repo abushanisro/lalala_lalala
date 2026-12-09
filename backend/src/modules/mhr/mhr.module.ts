@@ -11,6 +11,6 @@ import { LHRModule } from '../lhr/lhr.module';
   imports: [DatabaseModule, LoggerModule, ExchangeRateModule, LHRModule],
   controllers: [MHRController],
   providers: [MHRService, MhrRegionRatesService],
-  exports: [MHRService],
+  exports: [MHRService, MhrRegionRatesService],
 })
 export class MHRModule {}

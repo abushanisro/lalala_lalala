@@ -271,7 +271,7 @@ import {
 } from './costing/sheet-metal/lookup/sheet-metal-source-refs';
 import { realBendLengthsMm } from './costing/shared/bend-lengths';
 import { cachedRead, runWithRequestCache } from './costing/shared/core/request-cache';
-import { loadCostRegions, namedCostRegion, regionToCostIn, runWithCostRegion } from './costing/shared/region/cost-region';
+import { askedCostRegion, loadCostRegions, namedCostRegion, regionToCostIn, runWithCostRegion } from './costing/shared/region/cost-region';
 import { machiningClassOfRecord, rememberMaterialClass, standInNote } from './costing/machining/material-class';
 import { ReferenceMemo } from '../../common/cache/reference-memo';
 import { Traced } from '../../telemetry/traced';
@@ -2436,7 +2436,9 @@ export class BomItemCostingService {
     // Read for every costing, never from the request cache: an apply writes the scenario and costs the part in one request.
     const { data } = await client.from('bom_items').select('scenario_overrides').eq('id', id).maybeSingle();
     const scenario = (data as { scenario_overrides?: Record<string, unknown> | null } | null)?.scenario_overrides ?? null;
-    const named = namedCostRegion(scenario);
+    // A what-if asks for a region of its own (runAskingCostRegion): it stands in for the one the scenario names.
+    const whatIf = askedCostRegion();
+    const named = whatIf ? whatIf.region : namedCostRegion(scenario);
     if (!named) return fn();
     // The location the costing resolves: the one asked for, else the scenario's (costing-inputs.ts).
     const savedLocation = typeof scenario?.['location'] === 'string' ? scenario['location'] : null;

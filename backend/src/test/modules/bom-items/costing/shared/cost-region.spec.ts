@@ -1,9 +1,11 @@
 import {
+  askedCostRegion,
   currentCostRegion,
   namedCostRegion,
   regionRatesByMachine,
   regionToCostIn,
   rowAtRegionRates,
+  runAskingCostRegion,
   runWithCostRegion,
 } from '../../../../../modules/bom-items/costing/shared/region/cost-region';
 import { candidatesAtRegionRates } from '../../../../../modules/bom-items/costing/shared/capability/machine-selection/selector';
@@ -89,5 +91,19 @@ describe('a region\'s rates', () => {
     expect(out.map((c) => [c.machineId, c.hourlyRate, c.laborRateUsdHr])).toEqual([['m1', 10, 2], ['m2', 5, 3], ['own', 7, 1]]);
     expect((pool[0] as unknown as { hourlyRate: number }).hourlyRate).toBe(30);
     expect(candidatesAtRegionRates(pool, null)).toBe(pool);
+  });
+});
+
+describe('a what-if in another region', () => {
+  it('asks for its region for as long as it runs, and for the default region with null; nothing is asked outside it', async () => {
+    expect(askedCostRegion()).toBeUndefined();
+    await runAskingCostRegion('Hosur', async () => {
+      await Promise.resolve();
+      expect(askedCostRegion()).toEqual({ region: 'Hosur' });
+      // One inside another: the inner one is asked for, then the outer one again.
+      runAskingCostRegion(null, () => { expect(askedCostRegion()).toEqual({ region: null }); });
+      expect(askedCostRegion()).toEqual({ region: 'Hosur' });
+    });
+    expect(askedCostRegion()).toBeUndefined();
   });
 });

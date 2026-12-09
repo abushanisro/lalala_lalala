@@ -25,9 +25,11 @@ import { cadUploadsApi } from '@/lib/api/cad-uploads';
 import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { drawingReadingsApi } from '@/lib/api/drawing-readings';
 import { useFactories } from '@/lib/api/hooks/useFx';
+import { mhrKeys, useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
 import { rawMaterialsListQuery, statedMaterialMatch, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
 import { intakePlansApi, type AssemblyPartContext, type PickedWork, type PlanDecisionFrom, type WrittenAssemblyPlan, type WrittenPlan } from '@/lib/api/intake-plans';
+import { mhrApi } from '@/lib/api/mhr';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
 import { isCostedProcessGroup, processGroupOptionsFrom } from '@/lib/features/process-group';
 import { useDictation } from '@/lib/hooks/useDictation';
@@ -48,6 +50,7 @@ import {
 import { stopPlanner } from '@/lib/intake/planner';
 import { passedBy } from '@/lib/intake/process-review';
 import { beginIntake, runIntake } from '@/lib/intake/run';
+import { CONFIGURED_START, NOWHERE, planAt, regionOfPlan, startIn } from '@/lib/intake/start-in';
 import { isOnePartStep, stepMaterial } from '@/lib/intake/step-file';
 import { cutBack, holdsIn, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
@@ -137,6 +140,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const dropped = editing !== null && dropsBuild(thread, editing.entry.id);
   // The fixed questions end in a form to check. The planner's plan is written in the conversation, and corrected by typing.
   const plan = build?.review === 'ready' && !build.planner && !dropped ? build.plan : null;
+  /** The regions of the country the plan's parts are made in: the form offers them when the country has any. */
+  const { data: planRegions = [] } = useMHRRegions(plan?.location ?? '');
   /** Plan mode's planner is making this plan (planner.ts): what is typed goes to it. */
   const planning = build?.planner !== undefined && !dropped;
   /** The planner's plan waits: it is created with Create project, or corrected by typing. */
@@ -247,6 +252,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const foot = useRef<HTMLDivElement>(null);
   useEffect(() => { if (thread.length > 0) foot.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [thread]);
 
+  /** The regions of a country, read once and kept: empty for a country costed with one set of rates, and when they cannot be read. */
+  const regionsOf = (location: string) => queryClient.query({ queryKey: [...mhrKeys.all, 'regions', location], queryFn: () => mhrApi.getRegions(location), staleTime: 1000 * 60 * 30 }).catch(() => []);
   /** What a build calls: the page's own catalogs and the app's existing endpoints. */
   const buildDeps = (): BuildDeps => ({
     read: async (file, said) => (await drawingReadingsApi.read(file, said)).reading,
@@ -258,6 +265,11 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     },
     matchMaterial: statedMaterialMatch,
     madeIn: madeInChoice.now(),
+    // A new job is costed in the starting country and region (start-in.ts) without being asked: its regions are read first.
+    startIn: async () => {
+      const list = factories ?? [];
+      return list.some(f => f.location === CONFIGURED_START.location) ? startIn(list, await regionsOf(CONFIGURED_START.location)) : NOWHERE;
+    },
     brief: async (said, places) => (await drawingReadingsApi.brief({ said, places })).brief,
     // A pick the stated material rules out comes back empty with the reason: it is said in the chat, once.
     pick: async request => { const got = await drawingReadingsApi.pick(request); if (got.ruledOut) sayOnce(got.ruledOut); return got.picks; },
@@ -279,8 +291,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     stepMaterial,
     create: async (made, byName, onEvent, stopped, first) => {
       if (made.location) madeInChoice.choose(made.location);
+      // The region is one of the country the parts are made in: a region of another country (the place was changed since) is left out.
+      const placed = planAt(made, made.location, made.location ? regionOfPlan(made, await regionsOf(made.location)) : null);
       try {
-        return await runIntake(made, byName, intakeApi, onEvent, undefined, stopped, first);
+        return await runIntake(placed, byName, intakeApi, onEvent, undefined, stopped, first);
       } finally {
         // The BOM a CAD file was imported into first is already beside the chat: its parts, its rows and its total are read again now
         // they have their costs.
@@ -542,11 +556,19 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         </div>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Field label="Made in">
-            <select aria-label="Made in" className={SELECT} value={plan.location} onChange={event => { setPlan(current => ({ ...current, location: event.target.value })); }}>
+            <select aria-label="Made in" className={SELECT} value={plan.location} onChange={event => { setPlan(current => planAt(current, event.target.value, null)); }}>
               <option value="">Choose a location</option>
               {(factories ?? []).map(f => <option key={f.location} value={f.location}>{f.location} ({f.code})</option>)}
             </select>
           </Field>
+          {planRegions.length > 0 && (
+            <Field label="Region">
+              <select aria-label="Region" className={SELECT} value={regionOfPlan(plan, planRegions)?.region ?? ''}
+                onChange={event => { setPlan(current => planAt(current, current.location, planRegions.find(r => r.region === event.target.value) ?? null)); }}>
+                {planRegions.map(r => <option key={r.region} value={r.region}>{r.name}</option>)}
+              </select>
+            </Field>
+          )}
           <Field label="Annual volume"><Input inputMode="numeric" placeholder="Not stated" defaultValue={plan.annualVolume ?? ''} onChange={event => { setPlan(current => ({ ...current, annualVolume: wholeNumber(event.target.value) })); }} /></Field>
           <Field label="Production life (years)"><Input inputMode="decimal" placeholder="Engine's own" defaultValue={plan.productionLifeYears ?? ''} onChange={event => { setPlan(current => ({ ...current, productionLifeYears: yearsOf(event.target.value) })); }} /></Field>
           <Field label="Batch size"><Input inputMode="numeric" placeholder="Engine's own" defaultValue={plan.batchSize ?? ''} onChange={event => { setPlan(current => ({ ...current, batchSize: wholeNumber(event.target.value) })); }} /></Field>
