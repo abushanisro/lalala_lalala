@@ -1,18 +1,17 @@
 import { test, expect } from '@playwright/test';
 
+import { referencePartUrl } from './reference-parts';
+
 // Smoke + accuracy on the Rtp2 Mag2 Backframe laser part, whose CAD analysis is
 // known (cad-engine log: cut=5018 mm, pierces=128 = 124 holes + 3 slots + 1).
 // Read-only. Opens the Laser Cutting line's cycle-time calculator and checks
 // that each eye's popup reports the engine's own numbers and reconciles with
 // the input, with no mismatch warning.
-const PART_URL =
-  '/projects/2c1918e2-ce1e-4ef5-a5dc-bf9420b9701d/bom/287bd252-8f92-4608-b6e0-53b60cada3e0' +
-  '/items/b035cccf-8fd2-45cf-97b6-9cce68d53d6a/manufacturing-intelligence';
 
 test('Rtp2 laser calculator: cut length and pierce popups match the engine numbers', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(PART_URL);
+  await page.goto(await referencePartUrl(page, 'Rtp2 Mag2 Backframe', 'b035cccf-8fd2-45cf-97b6-9cce68d53d6a'));
   await page.getByRole('button', { name: 'Cost', exact: true }).first().click();
   // this part's cost summary takes ~30-50 s to compute on a cold cache
   await expect(page.getByRole('button', { name: /Laser Cutting.*·/ }).first()).toBeVisible({ timeout: 150_000 });

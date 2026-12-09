@@ -1,11 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 
+import { referencePartUrl } from './reference-parts';
+
 // UI end-to-end checks on the reference part 830-001720-00 (SECC, 1.5 mm).
 // Read-only: every test cancels its dialog, and a network guard fails the
 // test if anything would be written (PUT/POST/PATCH/DELETE to the API).
-const PART_URL =
-  '/projects/f3b34411-6015-42cf-824a-a8be50a517c2/bom/bf915e83-cc48-46ce-b739-2a118e395525' +
-  '/items/1b3e72f5-67d7-4776-a07d-a82c562a0484/manufacturing-intelligence';
 
 /** Records every write the page sends to the backend API. */
 function guardWrites(page: Page): string[] {
@@ -24,7 +23,7 @@ function guardWrites(page: Page): string[] {
 async function openPart(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(PART_URL);
+  await page.goto(await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'));
   // The Analysis panel opens on Copilot; the costs live on its Cost tab.
   await page.getByRole('button', { name: 'Cost', exact: true }).first().click();
   await expect(page.getByText('Direct Process Costs').first()).toBeVisible();

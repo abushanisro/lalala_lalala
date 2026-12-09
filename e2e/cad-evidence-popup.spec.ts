@@ -1,18 +1,17 @@
 import { test, expect } from '@playwright/test';
 
+import { referencePartUrl } from './reference-parts';
+
 // Read-only: the calculator's CAD-evidence popup on the reference part (its
 // applied route is Turret Punching + Bend Brake + Deburr + Inspect). Opens the
 // Bend Brake line's cycle-time calculator, clicks the eye on a CAD-measured
 // input, then checks the lean CAD viewer and that the form, the calculator and
 // the popup each close only through their own X.
-const PART_URL =
-  '/projects/f3b34411-6015-42cf-824a-a8be50a517c2/bom/bf915e83-cc48-46ce-b739-2a118e395525' +
-  '/items/1b3e72f5-67d7-4776-a07d-a82c562a0484/manufacturing-intelligence';
 
 test('a CAD-measured input opens the lean CAD viewer; layers close only via their own X', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(PART_URL);
+  await page.goto(await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'));
   await page.getByRole('button', { name: 'Cost', exact: true }).first().click();
   await expect(page.getByText('Direct Process Costs').first()).toBeVisible();
   // The page re-resolves scenario inputs and re-fetches the model on first load.
@@ -56,7 +55,7 @@ test('a CAD-measured input opens the lean CAD viewer; layers close only via thei
 });
 
 test('the eye is also offered when the dialog is opened from a card\'s edit pencil', async ({ page }) => {
-  await page.goto(PART_URL);
+  await page.goto(await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'));
   await page.getByRole('button', { name: 'Cost', exact: true }).first().click();
   await expect(page.getByText('Direct Process Costs').first()).toBeVisible();
   await page.waitForTimeout(8000);
@@ -79,7 +78,7 @@ test('the eye is also offered when the dialog is opened from a card\'s edit penc
 });
 
 test('Bending Line Length: the input is the longest real bend and agrees with the highlighted bend', async ({ page }) => {
-  await page.goto(PART_URL);
+  await page.goto(await referencePartUrl(page, '830-001720-00', '1b3e72f5-67d7-4776-a07d-a82c562a0484'));
   await page.getByRole('button', { name: 'Cost', exact: true }).first().click();
   await expect(page.getByText('Direct Process Costs').first()).toBeVisible();
   await page.waitForTimeout(8000);
