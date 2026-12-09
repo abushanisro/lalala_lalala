@@ -71,6 +71,14 @@ describe('the price a rate starts from', () => {
     expect(priceWorking(basis)).toBe('Its place among the 24 machines of its class by reference price (6 are cheaper), read on the Indian price range: ₹6,50,000 (smallest), ₹17,50,000 (typical), ₹90,00,000 (largest)');
   });
 
+  it('says a machine of a class placed by price keeps its own size: where its reference price lies in the class', () => {
+    const press = { ...basis, classEconomics: { ...classEconomics, placement: 'price' as const, machinesInClass: 81, placeInClass: 0.42 } };
+    expect(priceWorking(press)).toBe('Its reference price ($84,900) lies between the cheapest and the middle machine of the 81 of its class; its Indian price is read at the same place on the Indian price range: ₹6,50,000 (smallest), ₹17,50,000 (typical), ₹90,00,000 (largest)');
+    expect(priceWorking({ ...press, classEconomics: { ...press.classEconomics, placeInClass: 0.8 } })).toMatch(/lies between the middle and the dearest machine of the 81 of its class/);
+    // The typical machine and a class bought abroad read as before, whatever the placement.
+    expect(priceWorking({ ...press, classEconomics: { ...press.classEconomics, placeInClass: null } })).toMatch(/^The typical machine of its class/);
+  });
+
   it('is the typical machine for a class of one, and the reference price landed for a class bought abroad', () => {
     expect(priceWorking({ ...basis, classEconomics: { ...classEconomics, placeInClass: null, machinesInClass: 1 } })).toMatch(/^The typical machine of its class\. Indian price range/);
     expect(priceWorking({ ...basis, classEconomics: { ...classEconomics, priceBasis: 'imported' } }))

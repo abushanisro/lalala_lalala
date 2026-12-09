@@ -26,6 +26,8 @@ export interface MachineRateBasis {
     machineClass: string; priceBasis: string; priceLow: number | null; priceTypical: number | null; priceHigh: number | null;
     runningKwLow: number | null; runningKwTypical: number | null; runningKwHigh: number | null; loadFactor: number;
     consumablesPerHour: number; energyInRate: boolean; footprintM2: number | null; labourGrade: number | null;
+    /** How a machine is placed in the class: by its rank among the machines, or by its price between the cheapest, the middle and the dearest. */
+    placement?: 'rank' | 'price';
     machinesInClass: number; placeInClass: number | null;
   }) | null;
   rate: {
@@ -59,6 +61,11 @@ export function priceWorking(basis: MachineRateBasis): string {
   }
   const range = `${formatPrice(c.priceLow, code)} (smallest), ${formatPrice(c.priceTypical, code)} (typical), ${formatPrice(c.priceHigh, code)} (largest)`;
   if (c.placeInClass == null) return `The typical machine of its class. Indian price range: ${range}`;
+  // A class that spans very different sizes: the machine keeps its own size, by its reference price between the class's ends.
+  if (c.placement === 'price') {
+    const where = c.placeInClass <= 0.5 ? 'between the cheapest and the middle machine' : 'between the middle and the dearest machine';
+    return `Its reference price ($${(machine.referencePriceUsd ?? 0).toLocaleString('en-US')}) lies ${where} of the ${String(c.machinesInClass)} of its class; its Indian price is read at the same place on the Indian price range: ${range}`;
+  }
   const below = Math.round(c.placeInClass * (c.machinesInClass - 1));
   return `Its place among the ${String(c.machinesInClass)} machines of its class by reference price (${String(below)} are cheaper), read on the Indian price range: ${range}`;
 }
