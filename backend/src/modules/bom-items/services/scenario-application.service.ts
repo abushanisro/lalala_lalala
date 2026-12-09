@@ -15,6 +15,8 @@ import { ToolingCostSnapshotService } from './tooling-cost-snapshot.service';
 import { BomItemCostService } from './bom-item-cost.service';
 import { CostTableService } from './cost-table.service';
 import { RouteApplicationService } from './route-application.service';
+import { AnalysisStatusService } from './analysis-status.service';
+import { NcProgramService } from './nc-program.service';
 
 export interface ScenarioApplicationInput {
   bomItemId: string;
@@ -76,6 +78,9 @@ export class ScenarioApplicationService {
     private readonly audit: AuditService,
     private readonly shownCosts: BomItemCostService,
     private readonly costTables: CostTableService,
+    /** A machined part's CAM programs, generated again when what they were planned from changed (step 3b). Absent in narrow tests. */
+    private readonly camStatuses?: AnalysisStatusService,
+    private readonly ncPrograms?: NcProgramService,
   ) {}
 
   async apply(input: ScenarioApplicationInput): Promise<ScenarioApplicationResult> {
@@ -131,6 +136,12 @@ export class ScenarioApplicationService {
         },
         token,
       );
+
+      // 3b. A machined part's cutting is timed from its CAM programs only (user decision 2026-12-09). Programs planned with another material's
+      // cutting data, or from another model or drawing measurement, are generated again first, so the quote is never of stale programs. A part
+      // whose CAM cannot be generated is applied all the same: its cutting is not costed, and the outcome says why.
+      const camNote = await this.camCurrent({ id, userId, organizationId, token });
+      if (camNote) warnings.push(camNote);
 
       // 4. The material cost record, from the cost summary at this scenario. An assembly's or a weldment's material is its parts': with parts
       // under it in the BOM each part's record is in the roll-up, so it keeps none of its own (one written before, by an older Apply or as
@@ -263,6 +274,20 @@ export class ScenarioApplicationService {
    * they are instead a route a person built in the Workflow Builder (`auto_fill_from_custom_route:`). An Apply that keeps the route
    * cannot keep a hand-built one: it applies the engine's recommendation in its place, so a caller that must not replace it asks first.
    */
+  /** Generates the part's CAM programs when it needs them and they are missing or stale; why not, when they cannot be. */
+  private async camCurrent(input: { id: string; userId: string; organizationId: string; token: string }): Promise<string | null> {
+    if (!this.camStatuses || !this.ncPrograms) return null;
+    const { id, userId, organizationId, token } = input;
+    const status = await this.camStatuses.forItem(await this.bomItems.findOne(id, userId, token), token);
+    if (status.cam !== 'none' && status.cam !== 'stale') return null;
+    try {
+      await this.ncPrograms.generate({ id, userId, organizationId, token });
+      return null;
+    } catch (e: unknown) {
+      return `Its CAM programs could not be generated (${e instanceof Error ? e.message : String(e)}): its cutting is not costed.`;
+    }
+  }
+
   async appliedRoute(id: string, token: string): Promise<{ routeId: string | null; custom: boolean }> {
     const { data, error } = await this.database.getUserClient(token).from('process_cost_records').select('notes').eq('bom_item_id', id).eq('is_active', true);
     if (error) throw new ConflictException(`Could not read the applied route: ${error.message}`);

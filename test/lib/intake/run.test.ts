@@ -15,7 +15,7 @@ const plan = (over: Partial<IntakePlan> = {}): IntakePlan =>
 const file = (name: string) => new File(["x"], name);
 
 /** A server that records what it was asked, in order. `fail` names a call to refuse. */
-function server(fail?: (call: string) => string | null, analysis: boolean[] = [true]) {
+function server(fail?: (call: string) => string | null, analysis: boolean[] = [true], missing: string[] = ["cad_features"]) {
   const calls: string[] = [];
   const say = <T>(call: string, answer: T): Promise<T> => {
     calls.push(call);
@@ -30,7 +30,7 @@ function server(fail?: (call: string) => string | null, analysis: boolean[] = [t
     uploadFiles: (id, files) => say(`upload ${id} ${[files.file2d?.name, files.file3d?.name].filter(Boolean).join(" + ")}`, null),
     keepDrawingReading: (id, reading) => say(`reading ${id} ${reading.tolerances.map(t => t.stated).join(" | ")}${reading.generalTolerance ? ` general ${reading.generalTolerance}` : ""}${reading.holes.length > 0 ? ` holes ${reading.holes.length}` : ""}${reading.shape ? ` form ${reading.shape.kind}` : ""}`, null),
     setProcessGroup: (id, group) => say(`group ${id} ${group}`, null),
-    analyse: id => say(`analyse ${id}`, { status: { ready: analysis[Math.min(checks++, analysis.length - 1)] ?? true, missing: ["cad_features"] } }),
+    analyse: id => say(`analyse ${id}`, { status: { ready: analysis[Math.min(checks++, analysis.length - 1)] ?? true, missing } }),
     applyScenario: (id, request) => say(`apply ${id} ${request.location} ${request.route.mode} ${request.materialGrade} vol ${request.annualVolume ?? "-"} batch ${request.batchSize ?? "-"}${request.productionLifeYears != null ? ` life ${request.productionLifeYears}` : ""}`, null),
     importCad: (bomId, f) => say(`import ${bomId} ${f.name}`, null),
   };
@@ -213,6 +213,14 @@ describe("runIntake", () => {
     expect(never.calls.filter(c => c.startsWith("analyse"))).toHaveLength(3);
     expect(result.parts[0]).toMatchObject({ costed: false, detail: "Stopped while analysing the model: The analysis is not complete (cad_features)." });
     expect(never.calls.some(c => c.startsWith("apply"))).toBe(false);
+  });
+
+  it("costs a part whose CAM programs could not be generated: only they are missing, and its cutting is then not costed", async () => {
+    const s = server(undefined, [false], ["cam_programs"]);
+    const { result } = await run(plan(), s);
+    expect(s.calls.filter(c => c.startsWith("analyse"))).toHaveLength(1);
+    expect(s.calls.some(c => c.startsWith("apply"))).toBe(true);
+    expect(result.parts[0]?.costed).toBe(true);
   });
 
   it("waits out a server that says it is busy and asks again, and treats any other refusal as a failure at once", async () => {

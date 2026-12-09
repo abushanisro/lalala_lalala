@@ -115,3 +115,19 @@ describe('the progress of a run', () => {
     expect(analysisProgressText({ ...progress, percent: null, remainingSeconds: null })).toBe('35 s so far');
   });
 });
+
+describe('a machined part\'s CAM programs (user decisions 2026-12-09)', () => {
+  const needsCam = { cam: 'none', ready: false, missing: ['cam_programs'] } as const;
+
+  it('are said while they are generated', () => {
+    expect(analysisActivity(status({ ...needsCam, running: true }))).toBe('Generating the CAM programs…');
+  });
+
+  it('never hold Apply back once their run has ended: Apply generates them itself, or costs the part without its cutting', () => {
+    expect(applyGate(status(needsCam))).toEqual({ kind: 'ok' });
+    expect(applyGate(status({ ...needsCam, failure: 'Its CAM programs could not be generated (no overall size), so its cutting is not costed.' }))).toEqual({ kind: 'ok' });
+    // While they are being generated, Apply waits for them, so the quote is of them.
+    expect(applyGate(status({ ...needsCam, running: true }))).toMatchObject({ kind: 'wait' });
+  });
+});
+

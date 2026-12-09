@@ -9,6 +9,8 @@ import { AutoFillService, type CadAnalysisProgress } from './auto-fill.service';
 import { BOMItemsService } from '../bom-items.service';
 import type { BOMItemResponseDto } from '../dto/bom-item-response.dto';
 import { BomItemReanalysisService } from './bom-item-reanalysis.service';
+import { NcProgramService } from './nc-program.service';
+import { runWithRequestAuth } from '../../../common/request-context/request-auth-context';
 
 export interface AnalysisRunInput {
   bomItemId: string;
@@ -19,7 +21,7 @@ export interface AnalysisRunInput {
 
 export interface AnalysisRunResult {
   /** The analyses this call ran, in order. Empty when everything was already current. */
-  ran: Array<'cad_features' | 'drawing' | 'casting_analysis'>;
+  ran: Array<'cad_features' | 'drawing' | 'casting_analysis' | 'cam_programs'>;
   /** The status after the run: the same answer GET /analysis-status gives. */
   status: AnalysisStatus;
 }
@@ -34,13 +36,14 @@ export interface AnalysisRunStarted {
 interface ActiveRun {
   runId: string;
   startedAt: number;
-  doing: 'model' | 'drawing' | 'casting';
+  doing: 'model' | 'drawing' | 'casting' | 'cam';
   engine: (CadAnalysisProgress & { at: number }) | null;
 }
 
 const DOING: Readonly<Record<Exclude<ActiveRun['doing'], 'model'>, string>> = {
   drawing: 'Reading the drawing',
   casting: 'Starting the casting analysis',
+  cam: 'Generating the CAM programs',
 };
 /** Before the engine has named a step: the model is being fetched and sent, or the engine is finishing another analysis first. */
 const STARTING = 'Starting the analysis';
@@ -48,6 +51,7 @@ const STARTING = 'Starting the analysis';
 const STILL_MISSING: Readonly<Record<AnalysisStatus['missing'][number], string>> = {
   cad_features: 'The CAD analysis ran, but the part is still not analysed for its process.',
   casting_analysis: 'The casting analysis could not be started: the casting worker may not be running.',
+  cam_programs: 'Its CAM programs could not be generated, so its cutting is not costed.',
 };
 
 /**
@@ -74,6 +78,7 @@ export class AnalysisRunService {
     private readonly reanalysis: BomItemReanalysisService,
     private readonly casting: SandCastingService,
     private readonly autoFill: AutoFillService,
+    private readonly ncPrograms: NcProgramService,
   ) {}
 
   /** Runs what is missing and answers when it is done. */
@@ -186,12 +191,32 @@ export class AnalysisRunService {
       }
     }
 
+    // 4. A machined part's CAM programs, from its model or its drawing's measurement, once the features are current: its cutting is timed
+    // from them and from nothing else (user decision 2026-12-09). They are generated again whenever what they were planned from changed.
+    item = await this.bomItems.findOne(bomItemId, userId, token);
+    status = await this.statuses.forItem(item, token);
+    let camFailure: string | null = null;
+    if (status.missing.includes('cam_programs') && !status.missing.includes('cad_features')) {
+      active.doing = 'cam';
+      try {
+        await runWithRequestAuth({ accessToken: token, userId, organizationId: input.organizationId }, () =>
+          this.ncPrograms.generate({ id: bomItemId, userId, organizationId: input.organizationId, token }));
+        ran.push('cam_programs');
+      } catch (e: unknown) {
+        camFailure = `Its CAM programs could not be generated (${e instanceof Error ? e.message : String(e)}), so its cutting is not costed.`;
+        this.logger.warn(`CAM of ${bomItemId} was not generated: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+
     item = await this.bomItems.findOne(bomItemId, userId, token);
     status = await this.statuses.forItem(item, token);
     // The run is over and the part is still not analysed, with nothing left running that will finish it: running again would do the same.
     // Unless the part changed while the run was going (another process chosen, a new file): then the run analysed what the part was, and
     // what it is now is simply not analysed yet. That is no failure: the status says so, and the next run is started for it.
-    if (!status.ready && status.casting !== 'running' && analysisRunFingerprint(item) === given) fail(STILL_MISSING[status.missing[0]]);
+    if (!status.ready && status.casting !== 'running' && analysisRunFingerprint(item) === given) {
+      const first = status.missing[0];
+      fail(first === 'cam_programs' && camFailure ? camFailure : STILL_MISSING[first ?? 'cad_features']);
+    }
     return { ran, status };
   }
 }

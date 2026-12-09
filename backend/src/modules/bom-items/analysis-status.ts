@@ -5,7 +5,9 @@ import { PCB_GEOMETRY_VERSION } from './costing/pcb/board-graph/pcb-geometry';
 import { ROLL_FORM_EXTRACTION_VERSION } from './costing/roll-forming/roll-forming-part';
 import { familiesAnalysedForHint } from './costing/shared/core/part-family-process-group';
 import { MACHINING_STOCK_EXTRACTION_VERSION } from './costing/stock/stock-envelope';
-import { MACHINING_FAMILIES } from '../../domain/part-family';
+import { isMachiningFamily, MACHINING_FAMILIES } from '../../domain/part-family';
+import { cuttingGroupOf } from './costing/cam/cutting-group';
+import { STOCK_MACHINING_PROCESS_GROUP } from './costing/shared/core/part-family-process-group';
 
 // The one place that says whether a BOM item has been analysed well enough to cost. It is derived from what is already stored
 // (the feature graph, the drawing, the casting-analysis rows), never kept in a column of its own, so it cannot drift from them.
@@ -18,13 +20,22 @@ export type AnalysisKindStatus = 'none' | 'running' | 'ready' | 'stale' | 'faile
 /** An analysis the item does not need (no 3D file, no drawing, a family without a casting analysis). */
 export type AnalysisKindStatusOrNotRequired = AnalysisKindStatus | 'not_required';
 
-export type MissingAnalysis = 'cad_features' | 'casting_analysis';
+export type MissingAnalysis = 'cad_features' | 'casting_analysis' | 'cam_programs';
 
 /** What is still to finish, for each missing analysis. The analysis starts by itself (AnalysisRunService.start): nobody is told to run it. */
 export const MISSING_ANALYSIS_TEXT: Readonly<Record<MissingAnalysis, string>> = {
   cad_features: 'the CAD features must be extracted',
   casting_analysis: 'the casting analysis must finish',
+  cam_programs: 'its CAM programs must be generated',
 };
+
+/**
+ * What an Apply may not go ahead without. CAM programs are not among them: a machined part whose CAM could not be generated is applied
+ * with its cutting not costed (a cost gap), never refused (user decisions 2026-12-09: no CAM = not costed; Apply never fails).
+ */
+export function blocksApply(missing: readonly MissingAnalysis[]): MissingAnalysis[] {
+  return missing.filter((m) => m !== 'cam_programs');
+}
 
 export interface AnalysisStatus {
   /** CAD feature extraction: the feature graph and the part family. */
@@ -33,6 +44,12 @@ export interface AnalysisStatus {
   drawing: AnalysisKindStatusOrNotRequired;
   /** The casting worker's analysis, for the families that have one (sand casting). */
   casting: AnalysisKindStatusOrNotRequired;
+  /**
+   * The part's CAM programs, generated from its 3D model or its drawing, for a machined part: its cutting is timed from them and from
+   * nothing else (user decision 2026-12-09). Stale when the model, the drawing's measurement, the material's cutting group or the process
+   * changed since they were generated.
+   */
+  cam: AnalysisKindStatusOrNotRequired;
   /** Every required analysis is finished and current. */
   ready: boolean;
   /** What to run, in order, when not ready. */
@@ -60,6 +77,37 @@ export interface LiveAnalysisStatus extends AnalysisStatus {
   progress: AnalysisProgress | null;
   /** Why the last run could not make the part's analysis current; null when it did, when none ran, or when the part has changed since. */
   failure: string | null;
+}
+
+/** The process groups whose cutting is timed by CAM (a machining family's part with no process chosen is one too). */
+const CAM_PROCESS_GROUPS: ReadonlySet<string> = new Set(['Machining', STOCK_MACHINING_PROCESS_GROUP]);
+
+/** Whether the part's cutting is timed by CAM: a machined part (milled, turned or mill-turn) made by machining. */
+export function camRequired(family: string | null | undefined, processGroup: string | null | undefined): boolean {
+  return isMachiningFamily(family) && (!processGroup || CAM_PROCESS_GROUPS.has(processGroup));
+}
+
+/** What a part's CAM programs are generated from. Programs kept with another one are stale: the next run generates them again. */
+export function camFingerprint(item: {
+  file3dPath?: string | null; fileStepPath?: string | null; file2dPath?: string | null; scenarioOverrides?: unknown;
+  materialGrade?: string | null; material?: string | null;
+  featureGraph?: { feature_graph_version?: number | null; summary?: Readonly<Record<string, unknown>> | null } | null;
+}): string {
+  const group = (item.scenarioOverrides as Record<string, unknown> | null | undefined)?.['processGroup'];
+  const model = item.fileStepPath ?? item.file3dPath ?? null;
+  // With no model, the drawing's measurement is what the programs are planned from: its version and the volume it came to.
+  const measured = model ? null : item.featureGraph?.summary?.['drawingMeasure'] as { extractionVersion?: unknown; volumeMm3?: unknown } | null | undefined;
+  return JSON.stringify([
+    model, model ? item.featureGraph?.feature_graph_version ?? null : null,
+    model ? null : item.file2dPath ?? null, measured?.extractionVersion ?? null, measured?.volumeMm3 ?? null,
+    cuttingGroupOf(item.materialGrade, item.material), typeof group === 'string' ? group : null,
+  ]);
+}
+
+/** The status of a part's CAM programs from the fingerprints its generated programs were kept with (null: kept before fingerprints). */
+export function camStatusOf(generated: readonly (string | null)[], fingerprint: string): AnalysisKindStatus {
+  if (generated.length === 0) return 'none';
+  return generated.every((f) => f === fingerprint) ? 'ready' : 'stale';
 }
 
 /** What a run was given to analyse. A failure is remembered against it, so it stops counting once a file, the process or the engine changes. */
@@ -131,6 +179,12 @@ export interface AnalysisStatusInput {
   /** A specification line (an anodizing spec listed in an assembly, no 3D body) is never analysed: its PDF is a document, not a drawing. */
   itemType?: string | null;
   file3dPath?: string | null;
+  /** The part's STEP file, when it has one beside its mesh: what its CAM programs are generated from. */
+  fileStepPath?: string | null;
+  /** The material, for the cutting group its CAM programs are planned with (camFingerprint). */
+  materialGrade?: string | null;
+  material?: string | null;
+  scenarioOverrides?: unknown;
   /** The part's board set (Gerber, drill, Pick Place): measured into feature_graph.summary.pcbGeometry. */
   fileBoardPath?: string | null;
   file2dPath?: string | null;
@@ -164,8 +218,12 @@ export function deriveAnalysisStatus(
   casting: AnalysisKindStatus,
   currentVersion: number,
   castingWorker = true,
+  /** The fingerprints the part's generated CAM programs were kept with (camFingerprint); omitted where CAM is not asked about. */
+  camPrograms?: readonly (string | null)[],
 ): AnalysisStatus {
-  if (item.itemType === 'specification') return { cad: 'not_required', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
+  if (item.itemType === 'specification') {
+    return { cad: 'not_required', drawing: 'not_required', casting: 'not_required', cam: 'not_required', ready: true, missing: [] };
+  }
   const family = (item.manufacturingFamilyOverride ?? '').trim()
     || item.featureGraph?.classification?.family
     || item.familyClassification
@@ -218,9 +276,17 @@ export function deriveAnalysisStatus(
 
   const drawing: AnalysisKindStatusOrNotRequired = item.file2dPath ? (item.drawingIntelligence ? 'ready' : 'none') : 'not_required';
 
+  // A machined part's CAM programs, once there is something to plan them from (its model or its drawing's measurement).
+  const analysedFamily = item.featureGraph?.classification?.family ?? family;
+  const planFrom = hasModel || !!item.featureGraph?.summary?.['drawingMeasure'];
+  const cam: AnalysisKindStatusOrNotRequired = camPrograms === undefined || !planFrom || !camRequired(analysedFamily, item.chosenProcessGroup)
+    ? 'not_required'
+    : camStatusOf(camPrograms, camFingerprint(item));
+
   const missing: MissingAnalysis[] = [];
   if (cad !== 'ready' && cad !== 'not_required') missing.push('cad_features');
   if (castingStatus !== 'ready' && castingStatus !== 'not_required') missing.push('casting_analysis');
+  if (cam !== 'ready' && cam !== 'not_required') missing.push('cam_programs');
 
-  return { cad, drawing, casting: castingStatus, ready: missing.length === 0, missing };
+  return { cad, drawing, casting: castingStatus, cam, ready: missing.length === 0, missing };
 }

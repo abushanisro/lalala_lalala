@@ -6,6 +6,8 @@ import { DatabaseService } from '../../../common/database/database.service';
 import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { BOMItemsService } from '../bom-items.service';
+import { camFingerprint } from '../analysis-status';
+import type { BOMItemResponseDto } from '../dto/bom-item-response.dto';
 import { camThreadsOf, type CamThread } from '../costing/cam/cam-threads';
 import { DRAWING_PREFIX, GENERATED_PREFIX, isGeneratedProgram, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
 import { drawingCamRequest, type DrawingCamFeature, type DrawingCamForm } from '../costing/cam/drawing-cam-request';
@@ -154,6 +156,7 @@ export class NcProgramService {
         version: generation.version, setup: program.name, frame: program.frame, setupIndex: i + 1, setups: generation.programs.length,
         materialGroup: generation.material_group, tools: generation.tools, stockMm: generation.stock_mm, volumesMm3: generation.volumes_mm3,
         unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings,
+        fingerprint: camFingerprint(item),
       };
       timed.push({ file, result });
     }
@@ -167,7 +170,7 @@ export class NcProgramService {
    */
   private async generateFromDrawing(
     input: { id: string; userId: string; organizationId: string; token: string },
-    item: { bomId: string; materialGrade?: string | null; material?: string | null },
+    item: BOMItemResponseDto,
     machineId?: string,
   ): Promise<NcProgramView[]> {
     const { id, userId, organizationId, token } = input;
@@ -201,6 +204,7 @@ export class NcProgramService {
         version: generation.version, setup: program.name, frame: program.frame, setupIndex: i + 1, setups: generation.programs.length,
         materialGroup: generation.material_group, tools: generation.tools, stockMm: generation.stock_mm, volumesMm3: generation.volumes_mm3,
         unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings, source: 'drawing',
+        fingerprint: camFingerprint(item),
       };
       return { file, result };
     });

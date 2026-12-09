@@ -81,6 +81,7 @@ describe('AnalysisRunService.ensureCurrent', () => {
       reanalysis as never,
       casting as never,
       { cadAnalysisProgress: jest.fn().mockResolvedValue(null) } as never,
+      { generate: jest.fn().mockResolvedValue([]) } as never,
     );
     return { svc, reanalysis, casting };
   }
@@ -171,6 +172,7 @@ describe('AnalysisRunService.ensureCurrent', () => {
       { reanalyze, analyzeDrawing: jest.fn() } as never,
       { request: jest.fn() } as never,
       { cadAnalysisProgress: jest.fn().mockResolvedValue(null) } as never,
+      { generate: jest.fn().mockResolvedValue([]) } as never,
     );
     const a = svc.ensureCurrent(input);
     const b = svc.ensureCurrent({ ...input, bomItemId: 'i2' });
@@ -194,14 +196,16 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
     const reanalysis = { reanalyze: jest.fn().mockResolvedValue({}), analyzeDrawing: jest.fn().mockResolvedValue({}) };
     const casting = { request: jest.fn().mockResolvedValue({}) };
     const engine = { cadAnalysisProgress: jest.fn().mockResolvedValue(null) };
+    const cam = { generate: jest.fn().mockResolvedValue([]) };
     const svc = new AnalysisRunService(
       { findOne: jest.fn().mockImplementation(() => Promise.resolve({ ...item })) } as never,
       { forItem: jest.fn().mockImplementation(() => Promise.resolve(statusNow())) } as never,
       reanalysis as never,
       casting as never,
       engine as never,
+      cam as never,
     );
-    return { svc, reanalysis, casting, engine, item };
+    return { svc, reanalysis, casting, engine, item, cam };
   }
 
   it('answers at once with a run in progress, and the status is ready and idle when the run has ended', async () => {
@@ -371,5 +375,34 @@ describe('AnalysisRunService.start: the analysis starts by itself and the status
     const { svc, reanalysis } = build(() => needsCad);
     await expect(svc.start({ ...input, organizationId: '' })).rejects.toThrow(/No organization context/);
     expect(reanalysis.reanalyze).not.toHaveBeenCalled();
+  });
+
+  describe('a machined part\'s CAM programs, the run\'s last step', () => {
+    const needsCam = { cad: 'ready', drawing: 'not_required', casting: 'not_required', cam: 'none', ready: false, missing: ['cam_programs'] };
+    const done = { ...needsCam, cam: 'ready', ready: true, missing: [] };
+
+    it('are generated once the features are current, and the run says so', async () => {
+      let generated = false;
+      const { svc, cam } = build(() => (generated ? done : needsCam));
+      cam.generate.mockImplementation(() => { generated = true; return Promise.resolve([]); });
+      const result = await svc.ensureCurrent(input);
+      expect(cam.generate).toHaveBeenCalledWith({ id: 'i1', userId: 'u', organizationId: 'o', token: 't' });
+      expect(result).toMatchObject({ ran: ['cam_programs'], status: { ready: true } });
+    });
+
+    it('that cannot be generated leave the run failed with why, and are not asked for again until the part changes', async () => {
+      const { svc, cam, item } = build(() => needsCam);
+      cam.generate.mockRejectedValue(new Error('the drawing gives no overall size'));
+      await svc.ensureCurrent(input);
+      const live = await svc.liveStatus(item as never, 't');
+      expect(live.failure).toBe('Its CAM programs could not be generated (the drawing gives no overall size), so its cutting is not costed.');
+    });
+
+    it('are not generated while the features are still missing', async () => {
+      const { svc, cam, reanalysis } = build(() => ({ ...needsCam, cad: 'none', missing: ['cad_features', 'cam_programs'] }));
+      reanalysis.reanalyze.mockRejectedValue(new Error('engine down'));
+      await expect(svc.ensureCurrent(input)).rejects.toThrow('engine down');
+      expect(cam.generate).not.toHaveBeenCalled();
+    });
   });
 });
