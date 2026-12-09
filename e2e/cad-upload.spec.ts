@@ -2,10 +2,11 @@ import path from 'node:path';
 
 import { expect, test, type Route } from '@playwright/test';
 
+import { anyBomUrl } from './reference-parts';
+
 // The upload card in a real browser, against the running frontend. Only the two /cad-uploads calls are answered here (no
 // engine is needed and nothing is written); the payloads have the exact shape the backend returns, including its
 // camel-cased keys, wrapped as { success, data }. The backend side is covered by backend/test/cad-uploads.e2e-spec.ts.
-const BOM = '/projects/2c1918e2-ce1e-4ef5-a5dc-bf9420b9701d/bom/287bd252-8f92-4608-b6e0-53b60cada3e0';
 const FIXTURES = path.resolve(process.cwd(), 'backend/test/fixtures/cad');
 
 const node = (definition: string, name: string, kind: string, quantity: number, children: unknown[] = []) => ({ definition, name, kind, quantity, file: 'nested-assembly.step', children });
@@ -53,8 +54,8 @@ test('a zip / STEP upload shows real status, then the BOM tree, and a failed one
     return ok(route, seq[i]);
   });
 
-  await page.goto(BOM);
-  await expect(page.getByText('Drop a .zip of STEP files')).toBeVisible({ timeout: 120_000 });
+  await page.goto(await anyBomUrl(page)); // any BOM: the upload API is mocked below
+  await expect(page.getByText(/^Drop a \.zip of STEP/)).toBeVisible({ timeout: 120_000 }); // the wording grew Parasolid and STL
 
   // 1. The assembly: real status in order, then the result.
   await page.locator('input[type=file]').setInputFiles(path.join(FIXTURES, 'nested-assembly.step'));
@@ -76,7 +77,8 @@ test('a zip / STEP upload shows real status, then the BOM tree, and a failed one
   // 2. A failed upload says why in plain words, and Retry sends it again.
   await page.locator('input[type=file]').setInputFiles(path.join(FIXTURES, 'plate.step'));
   const failed = page.locator('div.rounded-lg.border', { hasText: 'plate.step' });
-  await expect(failed.getByText('The zip holds no STEP files. Export your parts as STEP (AP242).')).toBeVisible({ timeout: 30_000 });
+  // For no_step_files the server's detail is the whole message (describeFailure in lib/cad-uploads/upload-view.ts).
+  await expect(failed.getByText('The archive holds no STEP files.')).toBeVisible({ timeout: 30_000 });
   await failed.getByRole('button', { name: 'Retry' }).click();
   await expect(failed.getByText('Reading the CAD files')).toBeVisible({ timeout: 30_000 });
   expect(posts).toBe(3);
