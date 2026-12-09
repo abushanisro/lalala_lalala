@@ -26,7 +26,8 @@ from cam.generate import (AP_MAX_MM, ASSUMED_SPINDLE_KW, CLEARANCE_MM, CUTTING, 
                           Hole, Op, Planner, Thread, Tool, _by_diameter, _corner_paths, _cut_paths, _emit, _facing, _near, _rest,
                           _retract, _rings, _rough_cutter, _shapely, _tap_depth)
 
-VERSION = "cam-draw-2"            # 2: a slot and a round pocket (a bore) are cut; cam-draw-1 laid them out as nothing
+VERSION = "cam-draw-3"            # 3: a pocket or slot drawn many times is planned once and copied to each place (a pattern), and a
+#                                    face's features no longer overlap in the plan; 2: a slot and a round pocket (a bore) are cut
 DRAWING_BANNER = "(ESTIMATED FROM THE 2D DRAWING - FEATURE POSITIONS ASSUMED - NOT FOR A MACHINE)"
 
 FACES = ("top", "bottom", "front", "back", "left", "right")
@@ -35,7 +36,10 @@ ROUND_CHORD_MM = 0.05           # how far a rounded corner's chords may lie from
 BREAKTHROUGH_MM = 1.0           # a through hole's drill goes this far past the far face
 REAM_SPEED = 2.0 / 3.0          # reaming at two thirds of the drill's speed and twice its feed a revolution (Machinery's Handbook)
 REAM_FEED = 2.0
-LIMITS = {"features": 60, "instances": 400, "segments": 60}
+# instances: every feature instance of the part. A pocket or slot drawn several times is planned once and copied (PATTERN_MIN), so the
+# plan's work grows with the distinct features, not with how many times each is drawn: a lattice plate's 285 pockets are one plan.
+LIMITS = {"features": 60, "instances": 5000, "segments": 60}
+PATTERN_MIN = 2                 # a pocket or slot drawn this many times or more is a pattern: planned once, copied to each place
 
 
 def _ream_allowance(d: float) -> float:
@@ -533,16 +537,33 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
             continue
         outline = shapely.box(s, s, s + a, s + b) if name in ("top", "bottom") else shapely.box(0.0, 0.0, a, b)
         x0, y0 = (s, s) if name in ("top", "bottom") else (0.0, 0.0)
+        # Every instance laid out once, on the whole face: where each pattern copy goes, and whether the face holds them all.
+        all_warn: List[str] = []
+        laid = _layout(fs, x0, y0, a, b, thick, 0.0, all_warn)
+        patterns = _patterns(fs)
+        singles = [f for f in fs if id(f) not in patterns]
+        # The features planned together (not the patterns) are what an overlap in the layout would undercount.
+        lay_warn: List[str] = []
+        _layout(singles, x0, y0, a, b, thick, 0.0, lay_warn)
+        warnings += lay_warn
+        if patterns and any("do not all fit" in w for w in all_warn) and not any("do not all fit" in w for w in lay_warn):
+            warnings.append(f"{name}: the face's pattern copies do not all fit in the assumed layout, so some are placed over others; "
+                            "each copy is still cut in full, so only the moves between them are off")
         if top:
             stock = shapely.box(0.0, 0.0, sx, sy)
         else:
             # Where material is cleared off this face: its features (a drilled hole's disc stays in the shadow, so no end mill enters it).
-            stock = shapely.union_all([p.region for p in _layout(fs, x0, y0, a, b, thick, 0.0, [])]) if fs else shapely.Polygon()
+            stock = shapely.union_all([p.region for p in _layout(singles, x0, y0, a, b, thick, 0.0, [])]) if singles else shapely.Polygon()
         fp = FacePlan(name, x0, y0, a, b, thick, stock, outline, facing=name in ("top", "bottom"))
-        lay_warn: List[str] = []
-        _layout(fs, x0, y0, a, b, thick, 0.0, lay_warn)
-        warnings += lay_warn
-        ops, info = _plan_face(fp, fs, planner, cut, None, H if top else 0.0, warnings, notes)
+        ops, info = _plan_face(fp, singles, planner, cut, None, H if top else 0.0, warnings, notes)
+        for key, (feat, count) in patterns.items():
+            places = [p for p in laid if id(p.feature) == key]
+            p_ops, p_info = _pattern_ops(name, feat, places, thick, planner, cut, warnings, notes)
+            ops += p_ops
+            for k in totals:
+                totals[k] += p_info[k]
+            notes.append(f"{name}: a {feat.kind} {feat.length:g} x {feat.width:g} mm drawn {count} times is programmed once and copied to "
+                         "each place (a pattern)")
         for k in totals:
             totals[k] += info[k]
         if not any(op.moves for op in ops):
@@ -566,6 +587,56 @@ def generate_from_drawing(form: Dict[str, Any], features: List[Dict[str, Any]], 
     return _result(planner_tools(planner), programs, group, [round(sx, 3), round(sy, 3), round(H + 2 * STOCK_TOP_MM, 3)], stock_mm3,
                    max(part, 0.0), {"drilled": totals["drilled"], "found": sum(1 for f in feats if f.kind == "hole"),
                                     "tapped": totals["tapped"]}, assumptions, warnings, "mill")
+
+
+def _patterns(fs: List[Feature]) -> Dict[int, Tuple[Feature, int]]:
+    """The face's pockets and slots drawn PATTERN_MIN times or more (read_request repeats one Feature object `count` times), by object."""
+    counts: Dict[int, Tuple[Feature, int]] = {}
+    for f in fs:
+        if f.kind in ("pocket", "slot"):
+            counts[id(f)] = (f, counts.get(id(f), (f, 0))[1] + 1)
+    return {k: v for k, v in counts.items() if v[1] >= PATTERN_MIN}
+
+
+def _pattern_ops(face: str, f: Feature, places: List[Placed], thick: float, planner: Planner, cut: Dict[str, Any],
+                 warnings: List[str], notes: List[str]) -> Tuple[List[Op], Dict[str, Any]]:
+    """
+    A pattern's ops: one instance planned on its own (a face just the feature and a wall round it), then each op's moves copied to every
+    place the face's layout gave the instances, nearest first, turned a quarter where the layout turned the feature to fit its row. Each
+    op cuts every copy before the next tool, as a CAM system runs a pattern; each copy is cut in full, so what is removed is the drawing's
+    count times one feature, whatever room the layout found for them.
+    """
+    shapely = _shapely()
+    u, v = f.length, f.width
+    a, b = u + 2 * WALL_MM, v + 2 * WALL_MM
+    local = _layout([f], 0.0, 0.0, a, b, thick, 0.0, [])
+    stock = shapely.union_all([p.region for p in local])
+    fp = FacePlan(f"{face} pattern", 0.0, 0.0, a, b, thick, stock, shapely.box(0.0, 0.0, a, b), facing=False)
+    one_ops, one_info = _plan_face(fp, [f], planner, cut, None, 0.0, warnings, notes)
+    cx, cy = a / 2.0, b / 2.0
+    ordered = _nearest(places)
+    turned = []
+    for p in ordered:
+        minx, miny, maxx, maxy = p.region.bounds
+        turned.append(abs((maxx - minx) - u) > 1e-3 and abs((maxx - minx) - v) <= 1e-3 and abs(u - v) > 1e-3)
+
+    def moved(m: Tuple, centre: Tuple[float, float], quarter: bool) -> Tuple:
+        dx, dy = m[1] - cx, m[2] - cy
+        if quarter:
+            dx, dy = -dy, dx
+        return (m[0], centre[0] + dx, centre[1] + dy, *m[3:])
+
+    ops: List[Op] = []
+    for op in one_ops:
+        if not op.moves:
+            continue
+        copy = Op(op.tool, f"{op.label} - PATTERN x{len(ordered)}")
+        for p, quarter in zip(ordered, turned):
+            copy.moves.extend(moved(m, p.centre, quarter) for m in op.moves)
+        ops.append(copy)
+    n = len(ordered)
+    info = {k: (v * n if isinstance(v, (int, float)) else v) for k, v in one_info.items()}
+    return ops, info
 
 
 def _thick(f: Feature, L: float, W: float, H: float) -> float:

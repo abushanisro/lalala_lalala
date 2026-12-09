@@ -15,14 +15,19 @@ function fakeDb(tables: Record<string, unknown>, writes: { table: string; op: st
   const builder = (table: string) => {
     let op = 'select';
     let value: unknown;
+    let id: unknown;
     const b: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'not', 'order', 'like', 'in']) b[m] = () => b;
+    for (const m of ['select', 'not', 'order', 'like', 'in']) b[m] = () => b;
+    b.eq = (column: string, v: unknown) => { if (column === 'id') id = v; return b; };
     b.insert = (v: unknown) => { op = 'insert'; value = v; return b; };
     b.delete = () => { op = 'delete'; return b; };
     b.update = (v: unknown) => { op = 'update'; value = v; return b; };
     const answer = () => {
       if (op !== 'select') writes.push({ table, op, value });
       if (op === 'insert') return { data: { id: `new-${writes.length}`, file_name: (value as { file_name: string }).file_name, kind: 'mill', machine: {}, result: (value as { result: unknown }).result, total_s: 10, created_at: 'now' }, error: null };
+      // A table given by id answers the row asked for (mhr_records: the machine of the line chosen).
+      const t = tables[table] as { byId?: Record<string, unknown> } | undefined;
+      if (t?.byId) return { data: t.byId[String(id)] ?? null, error: null };
       return { data: tables[table] ?? null, error: null };
     };
     b.single = async () => answer();
@@ -37,7 +42,7 @@ function fakeDb(tables: Record<string, unknown>, writes: { table: string; op: st
   return { getUserClient: () => client, getPrivilegedClient: () => client };
 }
 
-function service(opts: { item?: Record<string, unknown>; machine?: Record<string, unknown>; earlier?: { id: string; file_name?: string; storage_path?: string }[]; reading?: Partial<DrawingReadingView> | null }) {
+function service(opts: { item?: Record<string, unknown>; machine?: Record<string, unknown>; lines?: unknown[]; machines?: Record<string, unknown>; earlier?: { id: string; file_name?: string; storage_path?: string }[]; reading?: Partial<DrawingReadingView> | null }) {
   const writes: { table: string; op: string; value?: unknown }[] = [];
   const item = { bomId: 'bom-1', fileStepPath: 'org/project/bom-items/item-1/3d/part.step', familyClassification: 'milled', materialGrade: 'Aluminium 6061', ...opts.item };
   const bomItems = { findOne: jest.fn(async () => item), getProjectIdForBOM: jest.fn(async () => 'project-1') };
@@ -47,8 +52,8 @@ function service(opts: { item?: Record<string, unknown>; machine?: Record<string
     deleteFile: jest.fn(async () => undefined),
   };
   const db = fakeDb({
-    process_cost_records: [{ mhr_id: 'mhr-1', machine_name: 'Test Mill', cycle_time: 10 }],
-    mhr_records: opts.machine ?? MILL,
+    process_cost_records: opts.lines ?? [{ mhr_id: 'mhr-1', machine_name: 'Test Mill', machine_class: ((opts.machine ?? MILL) as { machine_class?: string }).machine_class, cycle_time: 10 }],
+    mhr_records: opts.machines ? { byId: opts.machines } : (opts.machine ?? MILL),
     bom_item_nc_programs: opts.earlier ?? [],
   }, writes);
   const drawings = { drawingReadingView: jest.fn(async () => (opts.reading === undefined || opts.reading === null ? null : { holes: [], features: [], questions: [], ...opts.reading })) };
@@ -272,8 +277,32 @@ describe('NC programs planned from the 2D drawing of a part with no 3D model', (
     await expect(service({ item: noModel, reading: { shape: null } }).svc.generate(input)).rejects.toThrow(/does not give its overall size/);
     await expect(service({ item: noModel, reading: { shape: { kind: 'sheet', lengthMm: 100, widthMm: 50, thicknessMm: 2 } } }).svc.generate(input)).rejects.toThrow(/sheet part/);
     const turned = { kind: 'turned' as const, segments: [{ diameterMm: 40, lengthMm: 80 }], boreDiameterMm: null };
-    await expect(service({ item: noModel, reading: { shape: turned } }).svc.generate(input)).rejects.toThrow(/turned part, but Test Mill is a milling machine: choose a lathe/);
+    await expect(service({ item: noModel, reading: { shape: turned } }).svc.generate(input)).rejects.toThrow(/applied route has no CNC lathe/);
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it('times the drawing plan on the route\'s CNC mill, not on a longer line\'s saw that runs no NC program', async () => {
+    post.mockImplementation((url: string, body: unknown) => Promise.resolve(url.endsWith('/cam/generate-from-drawing') ? { data: DRAWN } : timesAnswer(body, { total_s: 90, complete: true })));
+    const saw = { machine_name: 'Test Saw', machine_class: 'band_saw', location: 'India', specs: {} };
+    const { svc, writes } = service({
+      item: noModel,
+      reading: { shape: BLOCK, holes: [{ diameterMm: 6.8, depthMm: 15, count: 4, thread: 'M8', face: 'top' as const }] },
+      lines: [
+        { mhr_id: 'saw', machine_name: 'Test Saw', machine_class: 'band_saw', cycle_time: 2000 },
+        { mhr_id: 'mill', machine_name: 'Test Mill', machine_class: '3_axis_mill', cycle_time: 300 },
+      ],
+      machines: { saw, mill: MILL },
+    });
+    await svc.generate(input);
+    const inserts = writes.filter((w) => w.op === 'insert').map((w) => w.value as { machine: { name: string } });
+    expect(inserts.length).toBeGreaterThan(0);
+    expect(inserts.every((r) => r.machine.name === 'Test Mill')).toBe(true);
+  });
+
+  it('refuses a chosen machine that runs no NC program', async () => {
+    const saw = { machine_name: 'Test Saw', machine_class: 'band_saw', location: 'India', specs: { rapid_traverse_mm_per_min: 30000 } };
+    const { svc } = service({ machines: { saw } });
+    await expect(svc.generate(input, 'saw')).rejects.toThrow(/Test Saw \(band saw\) does not run an NC program: choose a CNC mill or lathe/);
   });
 
   it('plans a turned part on a lathe from its diameters, and says the features off its axis are not in the estimate', async () => {

@@ -161,7 +161,7 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
           ? "This part has no 3D model: its toolpaths are planned from what its 2D drawing states (its size, holes and machined features), an estimate whose feature positions are assumed. Or upload its NC program (a Mastercam post, or any Fanuc-style G-code)."
           : "Generate the part's toolpaths from its 3D model, or upload its NC program (a Mastercam post, or any Fanuc-style G-code)."} Each
         is timed as the machine runs it: acceleration, corners, arcs, rapids and tool changes, beside the calculators&apos; time on the same
-        machine. It changes no cost.
+        machine. The CAM time sets the cost of the machining lines it cuts, with the calculators&apos; time kept beside it.
       </p>
       <div className="flex flex-wrap gap-1.5">
         {/* A drawing-only part's toolpaths are planned by themselves when this opens, and are not asked for again: there is no "Generate
