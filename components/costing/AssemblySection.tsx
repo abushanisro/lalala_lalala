@@ -64,7 +64,9 @@ export function AssemblySection({ assembly: a, overrides, onChange, hrefOf }: Pr
               <span className="shrink-0 tabular-nums text-muted-foreground">
                 {c.massKg != null
                   ? <span title={c.massSource === 'volume' ? 'No weight in the BOM: its volume at its material\'s density.' : 'Its weight in the BOM.'}>{c.massKg} kg{c.massSource === 'volume' ? '*' : ''}</span>
-                  : <span className="text-amber-600" title="Its load time is read by weight: set the part's material (its volume then gives the weight) or its weight in the BOM.">no weight</span>}
+                  : c.massAtMostKg != null
+                    ? <span title={`Its material is not set. Even in tungsten, the densest metal, its volume weighs no more than ${c.massAtMostKg} kg: that is enough to know its load time when every weight up to it falls in one load band. Set its material for its real weight.`}>≤ {c.massAtMostKg} kg</span>
+                    : <span className="text-amber-600" title="Its load time is read by weight: set the part's material (its volume then gives the weight) or its weight in the BOM.">no weight</span>}
                 {c.threadedHoles > 0 ? ` · ${c.threadedHoles} threaded` : ''}
               </span>
             </li>

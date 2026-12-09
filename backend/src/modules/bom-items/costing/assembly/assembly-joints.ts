@@ -66,6 +66,12 @@ export interface AssemblyComponent {
   massKg: number | null;
   /** Where the mass came from; with none, what would give it. */
   massSource: 'weight' | 'volume' | null;
+  /**
+   * When its mass is not known (no BOM weight, no material) but its volume is: the most it can weigh, its volume at the density of the
+   * densest engineering metal (DENSEST_METAL_KG_M3). A step that only needs to know the band a mass falls in (a load time) is decided by
+   * it when every mass from nothing up to this one falls in the same band. Null when the mass is known or there is no volume.
+   */
+  massAtMostKg: number | null;
   /** Its volume (mm³) and material, for the trace and for what to set when there is no mass. */
   volumeMm3: number | null;
   material: string | null;
@@ -101,6 +107,12 @@ export function threadedHolesOf(featureGraph: unknown): AssemblyComponent['threa
  * A BOM child as a component: its quantity, its mass (the BOM weight; else its volume at its material's density, `densityKgM3`, which the
  * caller resolves from the material) and its largest dimension (bounding box).
  */
+/**
+ * The densest metal a part is made of, tungsten (19,300 kg/m³; 19.25 g/cm³ at room temperature, CRC Handbook of Chemistry and Physics):
+ * no component weighs more than its volume at this density. Osmium and iridium (22.6) are denser but are not engineering materials.
+ */
+export const DENSEST_METAL_KG_M3 = 19300;
+
 export function componentOf(child: {
   id: string; name: string; quantity?: number | null; weight?: number | null; volume?: number | null; materialGrade?: string | null;
   maxLength?: number | null; maxWidth?: number | null; maxHeight?: number | null; featureGraph?: unknown;
@@ -109,10 +121,12 @@ export function componentOf(child: {
   const weight = positive(child.weight);
   const volume = positive(child.volume);
   const fromVolume = weight == null && volume != null && densityKgM3 != null && densityKgM3 > 0 ? (volume * densityKgM3) / 1e9 : null;
+  const massKg = weight ?? (fromVolume != null ? Math.round(fromVolume * 1e6) / 1e6 : null);
   return {
     id: child.id, name: child.name, quantity: positive(child.quantity) ?? 1,
-    massKg: weight ?? (fromVolume != null ? Math.round(fromVolume * 1e6) / 1e6 : null),
+    massKg,
     massSource: weight != null ? 'weight' : fromVolume != null ? 'volume' : null,
+    massAtMostKg: massKg == null && volume != null ? Math.ceil((volume * DENSEST_METAL_KG_M3) / 1e9 * 1e6) / 1e6 : null,
     volumeMm3: volume, material: text(child.materialGrade),
     maxDimensionMm: dims.length ? Math.max(...dims) : null, threadedHoles: threadedHolesOf(child.featureGraph),
   };

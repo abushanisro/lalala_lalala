@@ -86,11 +86,23 @@ describe('a part set to Assembly with no parts under it in the BOM', () => {
     expect(r.route?.complete).toBe(true);
   });
 
-  it('a child with neither weight nor material says what to set', async () => {
+  it('a small child with neither weight nor material is loaded in the lightest band: at any density it weighs less than 5 kg', async () => {
+    // 38,354 mm³ weigh at most 0.74 kg even in tungsten (19,300 kg/m³): every material puts it in componentLoadTimes' 5 kg, 915 mm row.
     const child = { ...holder, id: 'c', name: 'Bracket', weight: undefined, materialGrade: undefined, volume: 38354.17, featureGraph: null } as unknown as BOMItemResponseDto;
     const r = await service().price(request({ children: [child] }));
+    expect(r.components[0]).toMatchObject({ massKg: null, massAtMostKg: 0.740236 });
+    const load = r.route!.lines.find((l) => l.process === 'Pick and Place' && !l.physicsGap && JSON.stringify(l).includes('Bracket'));
+    expect(load).toBeDefined();
+    expect(JSON.stringify(load)).toContain('at most 0.740236 kg: its material is not set');
+    expect(r.route!.lines.filter((l) => l.physicsGap)).toEqual([]);
+  });
+
+  it('a child too heavy for its band to be known without its material says what to set', async () => {
+    // 49 litres: 133 kg in aluminium, 950 kg in tungsten: the load time differs, so the material decides it.
+    const child = { ...holder, id: 'c', name: 'Housing', weight: undefined, materialGrade: undefined, volume: 49_240_626, maxLength: 600, featureGraph: null } as unknown as BOMItemResponseDto;
+    const r = await service().price(request({ children: [child] }));
     const gap = r.route!.lines.find((l) => l.physicsGap)!;
-    expect((gap.physicsGap as { reason: string }).reason).toContain('Bracket: its weight: set its material (its 38,354 mm³ at the material\'s density gives it) or its weight in the BOM');
+    expect((gap.physicsGap as { reason: string }).reason).toContain('Housing: its weight: set its material (its 49,240,626 mm³ at the material\'s density gives it) or its weight in the BOM');
   });
 });
 
