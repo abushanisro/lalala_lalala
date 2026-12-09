@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useMemo, Fragment } from 'react';
 
+import { MachineRateBasisDialog } from '@/components/features/mhr/MachineRateBasisDialog';
 import { MHRFormDialog } from '@/components/features/mhr/MHRFormDialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -12,6 +13,7 @@ import {
   Edit,
   Trash2,
   Calculator,
+  Eye,
   Upload,
   Loader2,
   ChevronDown,
@@ -86,6 +88,8 @@ export default function HRRatesPage() {
   const [mhrProcessGroupFilter, setMhrProcessGroupFilter] = useState(SCOPED_PROCESS_GROUPS[0] ?? 'Sheet Metal');
   const [isMhrFormOpen, setIsMhrFormOpen] = useState(false);
   const [editingMhrId, setEditingMhrId] = useState<string | null>(null);
+  // The machine whose rate is being explained (the eye on its row); null when the view is closed.
+  const [explained, setExplained] = useState<{ id: string; name: string } | null>(null);
 
   // Load every record of the selected process group in one page — the table
   // itself scrolls, so there's no pagination UI and no limit should hide rows.
@@ -300,6 +304,8 @@ export default function HRRatesPage() {
           )}
         </div>
 
+        <MachineRateBasisDialog machineId={explained?.id ?? null} machineName={explained?.name ?? null} region={region?.region ?? null} onClose={() => { setExplained(null); }} />
+
         {/* What is listed, and for a state: the inputs its rates come from */}
         {(filteredMhrRecords.length > 0 || region) && (
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-1 text-xs text-muted-foreground" data-testid="hr-rates-summary">
@@ -349,7 +355,7 @@ export default function HRRatesPage() {
                       <TableHead className="h-9 px-2 text-xs text-right w-[112px] whitespace-nowrap text-primary">MHR ({unit})</TableHead>
                       <TableHead className="h-9 px-2 text-xs text-right w-[100px] whitespace-nowrap text-green-600">LHR ({unit})</TableHead>
                       <TableHead className="h-9 px-2 text-xs text-right w-[132px] whitespace-nowrap">Machine Price ({shownSymbol.trim()})</TableHead>
-                      <TableHead className="h-9 px-2 text-xs sticky right-0 bg-card z-20 w-[76px] border-l border-border text-center">Actions</TableHead>
+                      <TableHead className="h-9 px-2 text-xs sticky right-0 bg-card z-20 w-[104px] border-l border-border text-center">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -422,6 +428,14 @@ export default function HRRatesPage() {
                                 <TableCell className="py-1.5 px-2 text-right tabular-nums whitespace-nowrap">{formatPrice(shown.price, shownCode, shownSymbol)}</TableCell>
                                 <TableCell className="py-1 px-2 sticky right-0 bg-card z-10 border-l border-border">
                                   <div className="flex justify-center gap-1">
+                                    <Button
+                                      variant="ghost" size="icon" className="h-7 w-7"
+                                      aria-label={`How the rate of ${record.machineName} is worked out`}
+                                      title="How this rate is worked out, with its sources"
+                                      onClick={() => { setExplained({ id: record.id, name: record.machineName }); }}
+                                    >
+                                      <Eye className="h-3.5 w-3.5" />
+                                    </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${record.machineName}`} onClick={() => { handleMhrEdit(record.id); }}><Edit className="h-3.5 w-3.5" /></Button>
                                     <Button
                                       variant="ghost" size="icon" className="h-7 w-7"
