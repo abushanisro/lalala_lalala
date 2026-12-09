@@ -105,8 +105,15 @@ export class MaterialCostSnapshotService {
       && relDiff(Number(existing.unitCost ?? 0), usdPerKg) <= 1e-6 && relDiff(Number(existing.totalCost ?? 0), engineUsd) > STALE_RELATIVE_DIFFERENCE;
     // The blank the engine sized, as it describes it ("59×50×49 billet"): what the Part Summary shows as the stock. A Stock Machining part's
     // is its stock with the piece and the yield (5/8" round bar, 33.59 mm piece, 172 per 6096 mm bar).
+    // The engine's price per kg has moved since it priced the record (a new price list, an index-linked price for the location): the record
+    // is the old quote's, and is written again, or the applied material cost stays at the old price beside a quote at the new one. Only a
+    // record the engine priced and nobody changed since (its unit cost is still engineUnitCostUsd, migration 1244): a unit cost a person
+    // set, or a catalog price the engine did not use, is theirs and stays.
+    const enginePrice = existing?.engineUnitCostUsd ?? null;
+    const staleAgainstPrice = !!existing && usdPerKg > 0 && enginePrice != null && enginePrice > 0
+      && relDiff(Number(existing.unitCost ?? 0), enginePrice) <= 1e-6 && relDiff(enginePrice, usdPerKg) > STALE_RELATIVE_DIFFERENCE;
     const stockLabel = summary.stockMachining?.stockLabel?.trim() || summary.blankSpec?.sizeLabel?.trim() || undefined;
-    if (existing && !staleAgainstNesting && !staleAgainstLocation && !staleAgainstCost) {
+    if (existing && !staleAgainstNesting && !staleAgainstLocation && !staleAgainstCost && !staleAgainstPrice) {
       // A kept record written before the stock was recorded, or for a blank since resized within tolerance, takes the current label.
       if (stockLabel && existing.stockLabel !== stockLabel) await this.costRecords.update(existing.id, { stockLabel } as never, userId, token);
       return { action: 'kept', recordId: existing.id, usage: null };
@@ -157,16 +164,19 @@ export class MaterialCostSnapshotService {
         ? `The unit cost is the cost engine's price per kg (${usdPerKg.toFixed(4)} USD), the price the quote used; raw_materials lists ${created.unitCost.toFixed(4)} USD for "${grade}" at ${location}.`
         : `No raw_materials price for "${grade}" at ${location}: the unit cost is the cost engine's price per kg (${usdPerKg.toFixed(4)} USD).`;
       this.logger.log(`Material record for "${grade}" at ${location}: the engine's ${usdPerKg.toFixed(4)} USD/kg${looked ? ` (raw_materials ${created.unitCost.toFixed(4)})` : ''}`);
-      await this.costRecords.update(created.id, { unitCost: usdPerKg, notes } as never, userId, token, 'USD');
+      await this.costRecords.update(created.id, { unitCost: usdPerKg, notes } as never, userId, token, 'USD', usdPerKg);
     }
     // At the engine's price the record totals the engine's material cost: the gross it bought, less what it credits for the scrap. A record that
     // kept the looked-up price (the engine took only a default) is priced on that, and is left as the usage at that price.
     if (takesEnginePrice || (usdPerKg > 0 && !differs)) {
       const fit = usageAtEngineCost(usage, usdPerKg, engineUsd);
-      if (fit.reclaimRate > 0 || Math.abs(fit.grossUsage - usage.grossUsage) >= 1e-4) {
-        const scrap = fit.grossUsage > 0 ? Number((((fit.grossUsage - usage.netUsage) / fit.grossUsage) * 100).toFixed(2)) : 0;
-        await this.costRecords.update(created.id, { grossUsage: fit.grossUsage, scrap, reclaimRate: fit.reclaimRate } as never, userId, token);
-      }
+      const refit = fit.reclaimRate > 0 || Math.abs(fit.grossUsage - usage.grossUsage) >= 1e-4;
+      const scrap = fit.grossUsage > 0 ? Number((((fit.grossUsage - usage.netUsage) / fit.grossUsage) * 100).toFixed(2)) : 0;
+      const changes = refit ? { grossUsage: fit.grossUsage, scrap, reclaimRate: fit.reclaimRate } : {};
+      // Where the looked-up price is the engine's own, the record is the engine's all the same, and says so in the same write
+      // (engineUnitCostUsd: see staleAgainstPrice).
+      if (!takesEnginePrice) await this.costRecords.update(created.id, changes as never, userId, token, undefined, usdPerKg);
+      else if (refit) await this.costRecords.update(created.id, changes as never, userId, token);
     }
     return { action: 'replaced', recordId: created.id, usage };
   }

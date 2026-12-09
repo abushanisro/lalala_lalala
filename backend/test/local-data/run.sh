@@ -336,8 +336,10 @@ ALTER TABLE public.mhr_records ADD COLUMN IF NOT EXISTS commodity_code varchar(2
 ALTER TABLE public.tooling_cost_records ADD COLUMN IF NOT EXISTS notes text, ADD COLUMN IF NOT EXISTS currency varchar(3) DEFAULT 'USD',
   ADD COLUMN IF NOT EXISTS cost_currency_basis text NOT NULL DEFAULT 'legacy_unverified', ADD COLUMN IF NOT EXISTS cost_currency_local varchar(3),
   ADD COLUMN IF NOT EXISTS cost_fx_rate_from_local numeric(18, 8);
--- the material cost record table as the real database has it (migration 040): migration 1041 adds the stock label to it
-CREATE TABLE public.raw_material_cost_records (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bom_item_id uuid NOT NULL, user_id uuid NOT NULL, is_active boolean DEFAULT true);
+-- the material cost record table as the real database has it (migration 040): migration 1041 adds the stock label to it, and
+-- migration 1244 the engine's price, which it fills from the record's unit cost and note
+CREATE TABLE public.raw_material_cost_records (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bom_item_id uuid NOT NULL, user_id uuid NOT NULL, is_active boolean DEFAULT true,
+  unit_cost numeric(15,6), notes text);
 -- the machining reference table as the real database has it (migration 638): migration 1026 completes its tblTapping row from its tblReaming row
 CREATE TABLE public.machining_reference_data (
   id serial PRIMARY KEY, category varchar(20) NOT NULL, source_region varchar(10) NOT NULL, source_version varchar(20) NOT NULL, key text NOT NULL,
