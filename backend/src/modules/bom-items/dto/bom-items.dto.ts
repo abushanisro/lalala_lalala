@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsString, IsOptional, IsUUID, IsNumber, IsEnum, Min, Max, IsIn, registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
+import { IsString, IsOptional, IsUUID, IsNumber, IsEnum, IsPositive, Min, Max, IsIn, registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
 import { PAGE_LIMIT_PICKER_MAX } from '../../../common/dto/page-query';
 import { Type } from 'class-transformer';
 
@@ -64,9 +64,10 @@ export class CreateBOMItemDto {
   @IsUUID()
   parentItemId?: string;
 
-  @ApiProperty({ example: 2 })
+  /** How many go into the parent per assembly. Zero is no part at all, so the API refuses it as the item form does (QA OBS-2). */
+  @ApiProperty({ example: 2, exclusiveMinimum: true, minimum: 0 })
   @IsNumber()
-  @Min(0)
+  @IsPositive({ message: 'Quantity must be greater than 0' })
   quantity: number;
 
   /**

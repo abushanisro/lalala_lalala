@@ -1537,6 +1537,8 @@
           },
           "quantity": {
             "example": 2,
+            "exclusiveMinimum": true,
+            "minimum": 0,
             "type": "number"
           },
           "sheetThicknessMm": {
@@ -10292,6 +10294,8 @@
           },
           "quantity": {
             "example": 2,
+            "exclusiveMinimum": true,
+            "minimum": 0,
             "type": "number"
           },
           "sheetThicknessMm": {
