@@ -2512,6 +2512,68 @@ describe('Surface Grinding — every CAD planar face when the title-block Ra is 
   });
 });
 
+describe('Grinding CAM time: the grinder\'s passes, strokes, overtravel and spark-out on the project\'s stock (migration 1246)', () => {
+  const CAM = { surfaceStockMm: 0.2, internalStockMm: 0.2, cylindricalStockMm: 0.15, overtravelMm: 10, sparkOutPasses: 2 };
+  const CAM_RULES = { ...RULES!, grindingCam: CAM };
+  const SURFACE = realSurfaceGrindingParams('1.0');
+
+  it('surface: strokes cover the face and the wheel, the table runs past each end, spark-out passes follow; the calculator beside it', () => {
+    const line = computeMillingCostSummary(milledInput({
+      tightestRaMicron: 0.2, capabilityRules: CAM_RULES,
+      planarFaces: [{ lengthMm: 100, widthMm: 40, count: 2 }], surfaceGrindingParams: SURFACE,
+      surfaceGrindingRate: rate(1600, { machineClass: 'reciprocating_surface_grinder' }),
+    } as any), mc('3_axis_mill')).processLines.find((l) => l.process === 'Surface Grinding')!;
+    const crossfeed = Math.min(SURFACE.absoluteCrossfeedMm, SURFACE.maxFractionalCrossfeed * 60);
+    const finishStock = Math.min(SURFACE.finishDownfeedMm, 0.2);
+    const levels = Math.ceil((0.2 - finishStock) / SURFACE.roughDownfeedMm - 1e-9) + 1 + 2;
+    const strokes = Math.ceil((40 + 60) / crossfeed - 1e-9);
+    const strokeS = (100 + 2 * 10) / (SURFACE.tableSpeedMPerMin * 1000 / 60);
+    expect(line.cycleTimeMin).toBeCloseTo((levels * strokes * strokeS * 2) / 60, 2);
+    // The calculator ran on the same stock: its time is beside the CAM time.
+    const calcRough = Math.round((0.2 - finishStock) / SURFACE.roughDownfeedMm);
+    const calcS = (calcRough + 1) * Math.ceil(40 / crossfeed) * (100 / (SURFACE.tableSpeedMPerMin * 1000 / 60)) * 2;
+    expect(line.camTime?.calculatorMin).toBeCloseTo(calcS / 60, 2);
+    expect(line.calculationTrace!.find((st) => st.fieldName.endsWith('Grinding Allowance'))!.value).toBe(0.2);
+  });
+
+  it('cylindrical: rough passes to the finish stock, finish and spark-out passes at the finish feed, on 0.15 mm a side', () => {
+    const line = computeTurningCostSummary(turnedInput({
+      tightestRaMicron: 0.2, capabilityRules: CAM_RULES, cylindricalGrindingParams: CYLINDRICAL_GRINDING_PARAMS,
+      cylindricalGrindingRate: rate(1800, { machineClass: 'cylindrical_grinder' }),
+    } as any), mc('2_axis_lathe')).processLines.find((l) => l.process === 'Cylindrical Grinding')!;
+    const p = CYLINDRICAL_GRINDING_PARAMS;
+    const rpm = (p.workSpeedMMin * 1000) / (Math.PI * 62);
+    const finishStock = Math.min(p.finishInfeedMm, 0.15);
+    const rough = Math.ceil((0.15 - finishStock) / p.roughInfeedMm - 1e-9);
+    const finish = Math.ceil(finishStock / p.finishInfeedMm - 1e-9);
+    const expectedS = rough * (83 / (rpm * p.roughAxialFeedRevMm)) * 60 + (finish + 2) * (83 / (rpm * p.finishAxialFeedRevMm)) * 60;
+    expect(line.cycleTimeMin).toBeCloseTo(expectedS / 60, 2);
+    expect(line.camTime?.calculatorMin).toBeGreaterThan(0);
+  });
+
+  it('internal: every bore group on its own cycle, summed', () => {
+    const run = (holeGroups: Array<{ diameter_mm: number; count: number; depth_mm: number }>) => computeMillingCostSummary(
+      milledInput({ tightestRaMicron: 0.2, capabilityRules: CAM_RULES, holeGroups, internalGrindingParams: INTERNAL_GRINDING_PARAMS,
+        internalGrindingRate: rate(1900, { machineClass: 'internal_grinder' }) } as any),
+      mc('3_axis_mill'),
+    ).processLines.find((l) => l.process === 'Internal Grinding')!;
+    const small = run([{ diameter_mm: 10, count: 1, depth_mm: 25 }]);
+    const large = run([{ diameter_mm: 30, count: 2, depth_mm: 40 }]);
+    const both = run([{ diameter_mm: 10, count: 1, depth_mm: 25 }, { diameter_mm: 30, count: 2, depth_mm: 40 }]);
+    expect(both.cycleTimeMin).toBeCloseTo(small.cycleTimeMin + large.cycleTimeMin, 2);
+    expect(both.camTime?.operations).toHaveLength(2);
+  });
+
+  it('keeps the calculator, on the workbook stock, when the grinding values are not staged', () => {
+    const line = computeMillingCostSummary(milledInput({
+      tightestRaMicron: 0.2, planarFaces: [{ lengthMm: 100, widthMm: 40, count: 2 }], surfaceGrindingParams: SURFACE,
+      surfaceGrindingRate: rate(1600, { machineClass: 'reciprocating_surface_grinder' }),
+    } as any), mc('3_axis_mill')).processLines.find((l) => l.process === 'Surface Grinding')!;
+    expect(line.camTime).toBeUndefined();
+    expect(line.calculationTrace!.find((st) => st.fieldName === 'Grinding Allowance')!.value).toBe(RULES!.finishGrindingDepthMm);
+  });
+});
+
 describe('Internal Grinding covers every bore (a title-block Ra applies to every surface)', () => {
   it('sums every bore group, not only the smallest', () => {
     const run = (holeGroups: Array<{ diameter_mm: number; count: number; depth_mm: number }>) => computeMillingCostSummary(
