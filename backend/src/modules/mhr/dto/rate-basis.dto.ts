@@ -62,6 +62,7 @@ export class RateBasisClassDto extends SourcedDto {
   @ApiProperty() energyInRate: boolean;
   @ApiProperty({ nullable: true }) footprintM2: number | null;
   @ApiProperty({ nullable: true }) labourGrade: number | null;
+  @ApiProperty({ description: 'How a machine is placed in the class: rank (its place among the machines by reference price) or price (where its reference price lies between the cheapest, the middle and the dearest machine, on a ratio scale)', enum: ['rank', 'price'] }) placement: 'rank' | 'price';
   @ApiProperty({ description: 'Machines of the class (same location and process group) the place is taken among' }) machinesInClass: number;
   @ApiProperty({ nullable: true, description: 'This machine\'s place among them by reference price: 0 the cheapest, 1 the dearest; null for one machine or no price' }) placeInClass: number | null;
 }

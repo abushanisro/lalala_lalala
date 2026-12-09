@@ -72,7 +72,26 @@ export function toRateBasisParameters(parameters: Row, classRow: Row | null): Ra
   };
 }
 
+/**
+ * A machine's place in a class placed by price, as the rate function takes it: where its reference price lies between the cheapest and
+ * the middle priced machine of the class (0 to 0.5) or the middle and the dearest (0.5 to 1), on a ratio scale. Null for a machine with
+ * no price and a class all at one price: such a machine is the typical one of its class.
+ */
+export function placeByPrice(price: number | null, classPrices: readonly (number | null)[]): number | null {
+  const priced = classPrices.filter((p): p is number => p != null && p > 0).sort((a, b) => a - b);
+  if (price == null || price <= 0 || priced.length === 0) return null;
+  const low = priced[0] as number, high = priced[priced.length - 1] as number;
+  if (high === low) return null;
+  // The middle as SQL's percentile_cont(0.5) gives it: the mean of the two middle prices for an even count.
+  const at = (priced.length - 1) / 2;
+  const mid = ((priced[Math.floor(at)] as number) + (priced[Math.ceil(at)] as number)) / 2;
+  if (price <= mid) return mid === low ? 0.5 : (0.5 * Math.log(price / low)) / Math.log(mid / low);
+  return 0.5 + (high === mid ? 0 : (0.5 * Math.log(price / mid)) / Math.log(high / mid));
+}
+
 export function toRateBasisClass(classRow: Row, machinePrice: number | null, classPrices: readonly (number | null)[]): RateBasisClassDto {
+  // A column added by a later migration: absent on a database that has not run it, where every class is placed by rank.
+  const placement = classRow['placement'] === 'price' ? 'price' : 'rank';
   return {
     machineClass: String(classRow['machine_class']), priceBasis: String(classRow['price_basis'] ?? ''),
     priceLow: numberOrNull(classRow['price_low']), priceTypical: numberOrNull(classRow['price_typical']), priceHigh: numberOrNull(classRow['price_high']),
@@ -80,7 +99,7 @@ export function toRateBasisClass(classRow: Row, machinePrice: number | null, cla
     loadFactor: num(classRow['load_factor']), consumablesPerHour: num(classRow['consumables_per_hour']),
     // Columns added by later migrations: absent on a database that has not run them.
     energyInRate: classRow['energy_in_rate'] !== false, footprintM2: numberOrNull(classRow['footprint_m2']), labourGrade: numberOrNull(classRow['labour_grade']),
-    machinesInClass: classPrices.length, placeInClass: placeInClass(machinePrice, classPrices),
+    placement, machinesInClass: classPrices.length, placeInClass: placement === 'price' ? placeByPrice(machinePrice, classPrices) : placeInClass(machinePrice, classPrices),
     basis: text(classRow['basis']), source: text(classRow['source']), asOf: null,
   };
 }

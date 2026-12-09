@@ -7503,6 +7503,14 @@
             "nullable": true,
             "type": "object"
           },
+          "placement": {
+            "description": "How a machine is placed in the class: rank (its place among the machines by reference price) or price (where its reference price lies between the cheapest, the middle and the dearest machine, on a ratio scale)",
+            "enum": [
+              "rank",
+              "price"
+            ],
+            "type": "string"
+          },
           "priceBasis": {
             "description": "local_make or imported",
             "type": "string"
@@ -7553,6 +7561,7 @@
           "energyInRate",
           "footprintM2",
           "labourGrade",
+          "placement",
           "machinesInClass",
           "placeInClass"
         ],
