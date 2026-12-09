@@ -1,6 +1,10 @@
 'use client';
 
 import type { SelectedFeatureCard as Card } from '@/lib/features/selected-feature-card';
+import { noPmiReason } from '@/lib/features/selection-pmi';
+
+/** PMI lines shown on the card; the rest are in the Selected tab. */
+const CARD_PMI_LINES = 5;
 
 /** "24 s", "1.4 min". */
 function fmtTime(sec: number): string {
@@ -12,7 +16,12 @@ function fmtTime(sec: number): string {
  * it against the part where they are looking. Read-only; the viewer lets it be dragged off the part. The full instance table and
  * the operations stay in the Geometric Cost Drivers panel's Selected tab.
  */
-export function SelectedFeatureCard({ card, currencySymbol }: { card: Card; currencySymbol: string }) {
+export function SelectedFeatureCard({ card, currencySymbol, action }: {
+  card: Card;
+  currencySymbol: string;
+  /** Offered under the counts: selecting the rest of the feature's instances. */
+  action?: { label: string; title: string; onClick: () => void };
+}) {
   return (
     <div
       data-testid="selected-feature-card"
@@ -26,6 +35,18 @@ export function SelectedFeatureCard({ card, currencySymbol }: { card: Card; curr
         <div className="mt-0.5 text-[11px] text-white/60">
           {card.subtitle ?? `${card.count} ${card.count === 1 ? 'instance' : 'instances'} · ${card.faceCount} ${card.faceCount === 1 ? 'face' : 'faces'}`}
         </div>
+        {action && (
+          <button
+            type="button"
+            data-testid="selected-feature-select-all"
+            title={action.title}
+            className="mt-1.5 rounded border border-white/25 px-1.5 py-0.5 text-[11px] font-medium text-white/90 hover:bg-white/15"
+            onPointerDown={(e) => { e.stopPropagation(); }}
+            onClick={(e) => { e.stopPropagation(); action.onClick(); }}
+          >
+            {action.label}
+          </button>
+        )}
       </div>
 
       {card.facts.length > 0 && (
@@ -61,7 +82,28 @@ export function SelectedFeatureCard({ card, currencySymbol }: { card: Card; curr
 
       {card.note && <div className="border-t border-white/10 px-3 py-2 text-[11px] leading-snug text-amber-200/90">{card.note}</div>}
 
-      <div className="border-t border-white/10 px-3 py-1.5 text-[10px] text-white/45">Measured from the CAD model</div>
+      {card.pmi && (
+        <div data-testid="selected-feature-pmi" className="border-t border-white/10 px-3 py-2 text-[11px]">
+          <div className="mb-1 text-[10px] uppercase tracking-wider text-white/45">PMI on these faces{card.pmi.lines.length > 0 ? ` (${String(card.pmi.lines.length)})` : ''}</div>
+          {card.pmi.lines.length === 0
+            ? <div className="leading-snug text-white/65">{noPmiReason(card.pmi)}</div>
+            : (
+              <ul className="flex flex-col gap-1">
+                {card.pmi.lines.slice(0, CARD_PMI_LINES).map((l) => (
+                  <li key={l.id} className="flex items-baseline justify-between gap-2">
+                    <span className="font-medium [overflow-wrap:anywhere]">{l.text}</span>
+                    <span className={`shrink-0 text-[10px] ${l.needsReview ? 'text-amber-200/90' : 'text-white/55'}`}>{l.state}</span>
+                  </li>
+                ))}
+                {card.pmi.lines.length > CARD_PMI_LINES && (
+                  <li className="text-white/55">+{card.pmi.lines.length - CARD_PMI_LINES} more in the Selected tab</li>
+                )}
+              </ul>
+            )}
+        </div>
+      )}
+
+      <div className="border-t border-white/10 px-3 py-1.5 text-[10px] text-white/45">Measured from the CAD model · Ctrl, ⌘ or Shift + click adds a feature</div>
     </div>
   );
 }

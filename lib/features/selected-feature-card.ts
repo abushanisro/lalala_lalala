@@ -5,8 +5,11 @@
  * Built only from feature_graph_v2 (featureInstances) and the priced process lines (operationCosts); a value the engine did not report
  * is left out, never estimated. Pure: no React, no fetch.
  */
+import type { ReviewablePmiRecord } from '@/lib/api/hooks/usePmiReview';
 import { featureInstances, operationCosts, type FeatureInstance, type PricedLine } from '@/lib/features/machining-feature-detail';
 import { featureSelectionKey, resolveFeatureSelection } from '@/lib/features/machining-feature-tree';
+import { facesOfPicks, instancePicks, loosePickedFaces, picksHighlight, type ModelPick } from '@/lib/features/multi-pick';
+import { pmiOfFaces, type SelectionPmi } from '@/lib/features/selection-pmi';
 import { featuresOfHighlight } from '@/lib/features/tree-feature-path';
 import type { FaceGraph, FeatureNodeV2 } from '@/lib/types/manufacturing';
 
@@ -32,6 +35,8 @@ export interface SelectedFeatureCard {
   cost: { timeSec: number; cost: number; allInstances: number } | null;
   /** A line under the facts, e.g. that a face belongs to no extracted feature. */
   note?: string;
+  /** The PMI stated on the faces shown (dimensions with limits, geometric tolerances, datums); absent while the part's PMI is not loaded. */
+  pmi?: SelectionPmi;
   /** Shown under the title in place of the instance and face counts. */
   subtitle?: string;
 }
@@ -61,6 +66,13 @@ function numericFact(rows: readonly FeatureInstance[], key: keyof FeatureInstanc
   return { label, value: `${a === b ? a : `${a} – ${b}`}${unit}` };
 }
 
+/** The sum over the instances shown, when there is more than one to add up: two edges removing 258.4 mm³ each remove 516.8 mm³. */
+function totalFact(rows: readonly FeatureInstance[], key: 'removedMm3' | 'areaMm2', label: string, unit: string): SelectedFeatureFact | null {
+  const values = rows.map((r) => r[key]).filter((v): v is number => typeof v === 'number');
+  if (rows.length < 2 || values.length === 0) return null;
+  return { label, value: `${num(values.reduce((s, v) => s + v, 0), 1)}${unit}` };
+}
+
 function textFact(rows: readonly FeatureInstance[], key: 'thread' | 'toolAxis', label: string): SelectedFeatureFact | null {
   const values = [...new Set(rows.map((r) => r[key]).filter((v): v is string => typeof v === 'string' && v !== ''))];
   if (values.length === 0) return null;
@@ -77,6 +89,7 @@ export function buildSelectedFeatureCard(
   features: readonly FeatureNodeV2[],
   occurrenceIndex: number | null,
   lines: readonly PricedLine[],
+  pmiRecords?: readonly ReviewablePmiRecord[] | null,
 ): SelectedFeatureCard | null {
   if (!highlight) return null;
   const shownOccurrences = occurrenceIndex != null && highlight.occurrences?.[occurrenceIndex]
@@ -108,7 +121,9 @@ export function buildSelectedFeatureCard(
     numericFact(rows, 'cornerRadiusMm', 'Corner R', ' mm'),
     numericFact(rows, 'minWallMm', 'Min wall', ' mm'),
     numericFact(rows, 'areaMm2', 'Area', ' mm²', 1),
+    totalFact(rows, 'areaMm2', 'Total area', ' mm²'),
     numericFact(rows, 'removedMm3', 'Removed', ' mm³', 1),
+    totalFact(rows, 'removedMm3', 'Total removed', ' mm³'),
     textFact(rows, 'toolAxis', 'Tool axis'),
   ].filter((f): f is SelectedFeatureFact => f !== null);
 
@@ -127,6 +142,7 @@ export function buildSelectedFeatureCard(
     cost: ops.length > 0
       ? { timeSec: ops.reduce((s, o) => s + o.timeSec, 0), cost: ops.reduce((s, o) => s + o.cost, 0), allInstances }
       : null,
+    ...(pmiRecords ? { pmi: pmiOfFaces(pmiRecords, matched.flatMap((f) => f.occurrences.flatMap((o) => o.face_ids))) } : {}),
   };
 }
 
@@ -239,4 +255,107 @@ export function buildFaceCard(
     note: 'In no extracted feature. If it is a hole, pocket, slot or thread, the extraction missed it.',
     subtitle: `Face ${faceId}`,
   };
+}
+
+/** One face in no extracted feature, as the Selected tab lists it. */
+export interface LooseFaceRow {
+  faceId: number;
+  /** "Flat", "Cylindrical", "Freeform". */
+  surface: string;
+  areaMm2: number;
+  diameterMm?: number;
+  radiusMm?: number;
+  /** Where a flat face points ("+X"), or the axis a round one runs along ("axis +Z"). */
+  direction?: string;
+}
+
+/** What the CAD engine measured on each of the given faces (face_graph.face_attributes); a face it has no attributes for is left out. */
+export function looseFaceRows(faceIds: readonly number[], faceGraph: FaceGraph | null | undefined): LooseFaceRow[] {
+  return faceIds.flatMap((faceId) => {
+    const face = faceGraph?.face_attributes[faceId];
+    if (!face) return [];
+    const type = face.surface_type.toLowerCase().replace(/[^a-z]/g, '');
+    const radius = typeof face.radius_mm === 'number' && face.radius_mm > 0 ? face.radius_mm : null;
+    return [{
+      faceId,
+      surface: SURFACE_WORD[type] ?? (face.surface_type.charAt(0).toUpperCase() + face.surface_type.slice(1).toLowerCase()),
+      areaMm2: face.area_mm2,
+      ...(radius !== null && type === 'cylinder' ? { diameterMm: radius * 2 } : {}),
+      ...(radius !== null && type !== 'cylinder' ? { radiusMm: radius } : {}),
+      ...(face.normal ? { direction: direction(face.normal) } : face.axis ? { direction: `axis ${direction(face.axis)}` } : {}),
+    }];
+  });
+}
+
+/** One value when all agree, else "min – max". */
+function spread(values: readonly number[], digits: number, unit: string): string {
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  return num(low, digits) === num(high, digits) ? `${num(low, digits)}${unit}` : `${num(low, digits)} – ${num(high, digits)}${unit}`;
+}
+
+/**
+ * The card for several faces picked together outside every extracted feature (the flats of a pin): what kind they are, each one's area
+ * as one value or a range, and their area added up. One face alone is buildFaceCard's card.
+ */
+export function buildLooseFacesCard(
+  faceIds: readonly number[],
+  faceGraph: FaceGraph | null | undefined,
+  features: readonly FeatureNodeV2[] = [],
+): SelectedFeatureCard | null {
+  const rows = looseFaceRows(faceIds, faceGraph);
+  const only = rows[0];
+  if (!only) return null;
+  if (rows.length === 1) return buildFaceCard(only.faceId, faceGraph, features);
+  const diameters = rows.map((r) => r.diameterMm).filter((v): v is number => v !== undefined);
+  const directions = [...new Set(rows.map((r) => r.direction).filter((d): d is string => !!d))];
+  return {
+    title: `${[...new Set(rows.map((r) => r.surface))].join(', ')} faces`,
+    variant: null,
+    count: rows.length,
+    faceCount: rows.length,
+    facts: [
+      ...(diameters.length > 0 ? [{ label: 'Ø', value: spread(diameters, 2, ' mm') }] : []),
+      { label: 'Area', value: spread(rows.map((r) => r.areaMm2), 1, ' mm²') },
+      { label: 'Total area', value: `${num(rows.reduce((s, r) => s + r.areaMm2, 0), 1)} mm²` },
+      ...(directions.length > 0 ? [{ label: 'Faces', value: directions.length <= 4 ? directions.join('; ') : `${String(directions.length)} directions` }] : []),
+    ],
+    operations: [],
+    cost: null,
+    note: 'In no extracted feature. If they belong to a hole, pocket, slot or thread, the extraction missed it.',
+    subtitle: `${String(rows.length)} faces`,
+  };
+}
+
+/**
+ * The card for what is picked together on the model: feature instances (counted, measured and totalled as one selection), faces in no
+ * feature, or both. With both, the features' facts lead and the other faces add their count and area. The PMI is that of every face picked.
+ */
+export function buildPicksCard(
+  picks: readonly ModelPick[],
+  features: readonly FeatureNodeV2[],
+  faceGraph: FaceGraph | null | undefined,
+  lines: readonly PricedLine[],
+  pmiRecords?: readonly ReviewablePmiRecord[] | null,
+): SelectedFeatureCard | null {
+  const loose = looseFaceRows(loosePickedFaces(picks), faceGraph);
+  const instances = instancePicks(picks);
+  const featureCard = instances.length > 0 ? buildSelectedFeatureCard(picksHighlight(instances, features), features, null, lines) : null;
+  const facesCard = buildLooseFacesCard(loose.map((r) => r.faceId), faceGraph, features);
+  const pmi = pmiRecords ? { pmi: pmiOfFaces(pmiRecords, facesOfPicks(picks, features)) } : {};
+  if (featureCard && facesCard) {
+    const n = loose.length;
+    return {
+      ...featureCard,
+      title: `${featureCard.title} + ${String(n)} ${n === 1 ? 'face' : 'faces'}`,
+      faceCount: featureCard.faceCount + n,
+      facts: [
+        ...featureCard.facts,
+        { label: n === 1 ? 'Area of the face in no feature' : `Area of ${String(n)} faces in no feature`, value: `${num(loose.reduce((s, r) => s + r.areaMm2, 0), 1)} mm²` },
+      ],
+      note: `${String(n)} of the faces ${n === 1 ? 'is' : 'are'} in no extracted feature.`,
+      ...pmi,
+    };
+  }
+  const card = featureCard ?? facesCard;
+  return card ? { ...card, ...pmi } : null;
 }

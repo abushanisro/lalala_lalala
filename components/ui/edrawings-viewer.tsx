@@ -49,6 +49,7 @@ import type { ToolpathOverlay } from '@/lib/cam/nc-programs';
 import { buildDimensionAnnotations, visibleAnnotations, type AnnotationMode, type AnnotationSource } from '@/lib/features/dimension-annotations';
 import { highlightLabel, uniqueOccurrenceTriangles, withFaceCentroids } from '@/lib/features/highlight-display';
 import { faceIdForTriangle } from '@/lib/features/machining-feature-tree';
+import { isPicksHighlight } from '@/lib/features/multi-pick';
 import { layoutPmi, type PmiDatumMark, type PmiFrame } from '@/lib/features/pmi-frames';
 import { buildPmiGraphicsBuffers } from '@/lib/features/pmi-graphics';
 import { fitCameraToBox } from '@/lib/geometry/camera-fit';
@@ -154,7 +155,11 @@ interface EDrawingsViewerProps {
   /** Per-occurrence DFM risk scores — drives highlight color when provided */
   dfmOccurrenceScores?: Array<{ occurrenceIndex: number; riskLevel: string }>;
   /** Called with the B-Rep face id (face_map) under a plain click on the model — requires faceMap. */
-  onBrepFacePick?: (faceId: number) => void;
+  /**
+   * A plain click on the model: the B-Rep face under it. `pick.additive` says the click was made with Ctrl, Cmd or Shift held, which a
+   * host page reads as "add this to what is selected" (or take it back).
+   */
+  onBrepFacePick?: (faceId: number, pick?: { additive: boolean }) => void;
   /** A plain click on the empty space around the model (not a drag that turns the view): the host clears what it has selected. */
   onEmptySpaceClick?: () => void;
   /** The model's file has been read: it is on screen, or its failure is. The host takes away what it showed meanwhile (a picture of the part). */
@@ -2655,6 +2660,17 @@ function STLModel({
               onTrianglePick(pickHit.faceIndex);
             }
           }}
+          // On a Mac, Ctrl + click never arrives as a click: the browser makes it the context menu. It is the same "add this to the
+          // selection" click as on any other machine, so it picks the face, and the menu stays closed. A real right click is left alone.
+          onContextMenu={(e) => {
+            const native = e.nativeEvent;
+            const pickHit = e.intersections[0];
+            if (!native.ctrlKey || native.button !== 0 || !onTrianglePick || pickHit?.faceIndex == null) return;
+            if (measureMode === 'PICKING_A' || measureMode === 'PICKING_B') return;
+            native.preventDefault();
+            e.stopPropagation();
+            onTrianglePick(pickHit.faceIndex);
+          }}
           onPointerMove={(e) => {
             const isMeasuring = measureMode === 'PICKING_A' || measureMode === 'PICKING_B';
             if (isMeasuring && e.intersections.length > 0) {
@@ -2950,8 +2966,9 @@ function Scene({
         />
       )}
 
-      {/* Zoom camera to selected occurrence centroid, or all-occurrences bbox if none selected */}
-      {highlightOccurrences && (() => {
+      {/* Zoom camera to selected occurrence centroid, or all-occurrences bbox if none selected. A selection built click by click
+          (several things picked together) keeps the view the engineer chose: the camera never moves under the next click. */}
+      {highlightOccurrences && !isPicksHighlight(highlightOccurrences.id) && (() => {
         const selOcc = selectedOccurrenceIndex !== null
           ? highlightOccurrences.occurrences[selectedOccurrenceIndex]
           : null;
@@ -3194,7 +3211,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   // ranges), so a host page can select the feature that owns that face.
   const modelPickAtRef = useRef(0);
   // Where the last press on the viewer was (container pixels), and where the selection card opens: beside the face that was clicked.
-  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const lastPointerRef = useRef<{ x: number; y: number; additive?: boolean } | null>(null);
   const [selectionAnchor, setSelectionAnchor] = useState<{ x: number; y: number } | null>(null);
   const pickTriangle = useMemo(() => {
     if (!onBrepFacePick || !faceMap?.length) {
@@ -3210,8 +3227,10 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       const faceId = faceIdForTriangle(sorted, triangleIndex);
       if (faceId == null) return;
       modelPickAtRef.current = performance.now();
-      setSelectionAnchor(lastPointerRef.current);
-      onBrepFacePick(faceId);
+      const additive = lastPointerRef.current?.additive ?? false;
+      // A click that adds to the selection leaves the card where it is: following every click, it would cover the next face to pick.
+      if (!additive) setSelectionAnchor(lastPointerRef.current);
+      onBrepFacePick(faceId, { additive });
     };
   }, [onBrepFacePick, faceMap, onModelPickWithoutFaces]);
   // A selection made anywhere but on the model (the feature tree, a cost row) has no click to sit beside: the card goes back to the corner.
@@ -4037,7 +4056,8 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
           className="flex-1 relative bg-linear-to-b from-[#e6f0e7] to-[#b4d2b7]"
           onPointerDownCapture={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
-            lastPointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+            // Ctrl, Cmd or Shift held at the press: the click adds to the selection instead of replacing it.
+            lastPointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top, additive: e.ctrlKey || e.metaKey || e.shiftKey };
           }}
         >
           {showsPmi && <PmiPanel layout={pmiLayout} records={annotationSource?.pmi?.records} review={pmiReview ?? undefined} onSelectRecord={setReviewHighlightFaces} />}
@@ -4122,6 +4142,8 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
             // A click that lands on nothing in the scene. Only a plain click on the canvas itself counts: not a right click or a double
             // click, not a click on a label drawn over the view, and not one made while measuring (it belongs to the measurement).
             onPointerMissed={(e) => {
+              // A click with Ctrl, Cmd or Shift held is adding to the selection: one that just misses the model must not take it all back.
+              if (e.ctrlKey || e.metaKey || e.shiftKey) return;
               if (e.type === 'click' && e.target instanceof HTMLCanvasElement && measureMode === 'IDLE') onEmptySpaceClick?.();
             }}
             onCreated={(state) => {
