@@ -10,7 +10,7 @@ import { camThreadsOf, type CamThread } from '../costing/cam/cam-threads';
 import { DRAWING_PREFIX, GENERATED_PREFIX, isGeneratedProgram, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
 import { drawingCamRequest, type DrawingCamFeature, type DrawingCamForm } from '../costing/cam/drawing-cam-request';
 import { cuttingGroupOf, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
-import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, type NcMachine } from '../costing/cam/nc-machine';
+import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, type NcKind, type NcMachine } from '../costing/cam/nc-machine';
 
 /** A long 3D finishing program is tens of megabytes of text: reading and timing it takes the engine a minute at most. */
 const ENGINE_TIMEOUT_MS = 180_000;
@@ -40,7 +40,6 @@ interface EngineGeneration {
 }
 
 /** The machining lines whose machine an NC program runs on; not a bench, a deburr station or an inspection. */
-const NOT_A_CUTTING_MACHINE = /deburr|inspection|bench|xrf|composition|anodi|coat|plat|heat|wash|pack/i;
 
 /** What the app shows of one NC program: the file, the machine it was timed on, and the engine's answer. */
 export interface NcProgramView {
@@ -105,7 +104,7 @@ export class NcProgramService {
 
     const record = await this.machineRecord(id, token, machineId);
     const machine = this.machineOf(record);
-    const kind = ncKindOf(machine.machineClass);
+    const kind = ncKindOf(machine.machineClass)!;
     const result = await this.time(file, machine, kind);
     return this.keep({ id, userId, organizationId, token, bomId: item.bomId }, file, machine, kind, result);
   }
@@ -125,7 +124,7 @@ export class NcProgramService {
 
     const record = await this.machineRecord(id, token, machineId);
     const machine = this.machineOf(record);
-    const kind = ncKindOf(machine.machineClass);
+    const kind = ncKindOf(machine.machineClass)!;
     const group = cuttingGroupOf(item.materialGrade, item.material);
     const statedRpm = maxSpindleRpm(record.specs);
     // Milling taps the drawing's threads (a model carries none) and holds roughing to the spindle's power; the lathe programs take neither.
@@ -177,13 +176,10 @@ export class NcProgramService {
     const request = drawingCamRequest(reading);
     if (!request.ok) throw new BadRequestException(request.why);
 
-    const record = await this.machineRecord(id, token, machineId);
+    const wanted: NcKind = request.form.kind === 'turned' ? 'lathe' : 'mill';
+    const record = await this.machineRecord(id, token, machineId, wanted);
     const machine = this.machineOf(record);
-    const kind = ncKindOf(machine.machineClass);
-    const wanted = request.form.kind === 'turned' ? 'lathe' : 'mill';
-    if (kind !== wanted) {
-      throw new BadRequestException(`The drawing shows a ${request.form.kind === 'turned' ? 'turned' : 'prismatic'} part, but ${machine.name} is a ${kind === 'lathe' ? 'lathe' : 'milling machine'}: choose a ${wanted === 'lathe' ? 'lathe' : 'mill'} to plan it on.`);
-    }
+    const kind = wanted;
     const group = cuttingGroupOf(item.materialGrade ?? null, item.material ?? null);
     const statedRpm = maxSpindleRpm(record.specs);
     const kw = kind === 'mill' ? spindlePowerKw(record.specs) : null;
@@ -460,20 +456,30 @@ export class NcProgramService {
   }
 
   /** The machine record to time on: the one named, else the applied route's longest-running cutting machine. */
-  private async machineRecord(id: string, token: string, machineId?: string): Promise<{ machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null }> {
+  /**
+   * The machine a program is timed on: the one chosen, else the machine of the part's applied route that runs longest among those that
+   * run an NC program (a CNC mill or lathe, ncKindsOf; `wanted`: one that runs that kind). A machine that runs no NC program (a saw, a
+   * grinder, a wire EDM, a bench) is refused: a program cannot run on it.
+   */
+  private async machineRecord(id: string, token: string, machineId?: string, wanted?: NcKind): Promise<{ machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null }> {
     const db = this.database.getUserClient(token);
+    const what = wanted === 'lathe' ? 'CNC lathe' : wanted === 'mill' ? 'CNC mill' : 'CNC mill or lathe';
     let mhrId = machineId ?? null;
     if (!mhrId) {
-      const { data } = await db.from('process_cost_records').select('mhr_id, machine_name, cycle_time')
+      const { data } = await db.from('process_cost_records').select('mhr_id, machine_name, machine_class, cycle_time')
         .eq('bom_item_id', id).eq('is_active', true).not('mhr_id', 'is', null).order('cycle_time', { ascending: false });
-      const line = ((data ?? []) as { mhr_id: string; machine_name: string | null }[]).find((l) => !NOT_A_CUTTING_MACHINE.test(l.machine_name ?? ''));
+      const line = ((data ?? []) as { mhr_id: string; machine_class: string | null }[]).find((l) => ncKindOf(l.machine_class, wanted) != null);
       mhrId = line?.mhr_id ?? null;
     }
-    if (!mhrId) throw new BadRequestException('Choose the machine to time the program on: this part has no applied route with a cutting machine.');
+    if (!mhrId) throw new BadRequestException(`Choose the machine to time the program on: this part's applied route has no ${what}.`);
     const { data, error } = await db.from('mhr_records').select('machine_name, machine_class, location, specs').eq('id', mhrId).maybeSingle();
     if (error) throw new InternalServerErrorException(`The machine could not be read: ${error.message}`);
     if (!data) throw new NotFoundException('Machine not found');
-    return data;
+    const row = data as { machine_name: string | null; machine_class: string | null; location: string | null; specs: Record<string, unknown> | null };
+    if (ncKindOf(row.machine_class, wanted) == null) {
+      throw new BadRequestException(`${row.machine_name ?? 'The machine'} (${(row.machine_class ?? 'no class').replace(/_/g, ' ')}) does not run ${wanted === 'lathe' ? 'a turning' : wanted === 'mill' ? 'a milling' : 'an NC'} program: choose a ${what}.`);
+    }
+    return row;
   }
 
   private time(file: Express.Multer.File, machine: NcMachine, kind: 'mill' | 'lathe'): Promise<Record<string, unknown>> {
