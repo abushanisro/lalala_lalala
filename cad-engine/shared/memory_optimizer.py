@@ -38,7 +38,7 @@ from OCC.Core.TopLoc import TopLoc_Location  # type: ignore
 from OCC.Core.Standard import Standard_Failure  # type: ignore
 
 from shared import analysis_progress
-from shared.component_feature_analyzer import SHEET_SHELL_MAX_FILL
+from shared.component_feature_analyzer import CLASSIFICATION_VERSION, SHEET_SHELL_MAX_FILL
 from shared.error_reporting import report_failure
 from shared.part_family import ADDITIVE, ALL_FAMILIES, BAR_TUBE, PCB, ROTO_BLOW, CASTING_FAMILY_DOMAIN, COMPOSITE, MACHINING_FAMILIES, MACHINED_HINT, MACHINED_HINTS, DIE_DIRECTION_FAMILIES, MILLED, PLASTIC_MOLDED, SHEET_METAL
 
@@ -789,7 +789,7 @@ class AdvancedCADMemoryOptimizer:
                     'swing_diameter_mm':      (turned_od_envelope or {}).get('swing_diameter_mm'),
                     'pocket_count':           pocket_count,
                     'thin_wall_ratio':        thin_wall_ratio,
-                    'classification_version': 'v6',
+                    'classification_version': CLASSIFICATION_VERSION,
                 },
                 'classification_reason': classification_reasons,
             }

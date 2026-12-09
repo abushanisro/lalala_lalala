@@ -66,6 +66,13 @@ SHEET_SHELL_MAX_FILL = 0.15
 # with lugs to 130 mm: 0.77), and a block with one round boss falls well under.
 MINOR_TURNED_OD_RATIO = 0.5
 
+# The version of detect_part_family's rules, written into every analysis (classificationSignals.classification_version). Bump it with
+# every change to the rules: the backend treats an analysis made by an older version as out of date and analyses the part again when it
+# is opened (backend analysis-status.ts CLASSIFICATION_VERSION, kept equal by a test), so a fix reaches parts analysed before it.
+#   v6: the scored classifier (2026-09); v7: a turned diameter under MINOR_TURNED_OD_RATIO of the part's swing is milled (#1151,
+#   2026-12-04: a 1060 x 910 mm block with a 640 mm boss was kept mill-turn, bought as a 1000 mm round bar and turned).
+CLASSIFICATION_VERSION = "v7"
+
 
 def detect_part_family(
     bbox_dims: List[float],
