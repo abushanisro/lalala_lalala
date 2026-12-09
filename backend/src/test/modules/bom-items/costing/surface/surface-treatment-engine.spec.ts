@@ -597,3 +597,47 @@ describe('laser engraving and conveyor conversion coating on a metal part', () =
     expect(none.reason).toMatch(/No conveyor pretreatment washer is on file/);
   });
 });
+
+// Hard chrome plating in India: the line's row carries a researched market price per area (migration 1243), and the plated area is never
+// charged less. The mechanism is the plating line's, whichever metal: it is shown here on the zinc line the reference files give.
+describe('plating: a market price per area on the line is a floor', () => {
+  const FLOOR = {
+    market_floor_price_per_m2: 5425, market_floor_currency: 'INR', market_floor_low_per_m2: 3100, market_floor_high_per_m2: 10850,
+    market_floor_source: 'job-work listings read on 2026-12-09: 3.50 INR per square inch',
+  };
+  const lines = (floor: Record<string, unknown> | null) => pool.map((m) => (floor && m.name === 'Default Zinc Plating' ? { ...m, specs: { ...m.specs, ...floor } } : m));
+  const plated = (part: SecondaryPartFacts, floor: Record<string, unknown> | null = FLOOR) => {
+    const r = computeSurfaceTreatments(part, reference, lines(floor)).find((x) => x.process === 'Zinc Plating');
+    if (!r) throw new Error('no Zinc Plating result');
+    return r;
+  };
+  const rupees: SecondaryPartFacts = { ...plate, localCurrency: { code: 'INR', perUsd: 90 } };
+  const platedM2 = (plate.surfaceAreaMm2! / 1e6) * (v('defaultPercentageOfSurfaceAreaElectroplated') / 100);
+
+  it('charges the plated area at the market price when the reference figure is lower, and says the price is researched', () => {
+    const own = plated(rupees, null);
+    const r = plated(rupees);
+    expect(own.costPerPartUsd!).toBeLessThan((platedM2 * 5425) / 90);
+    expect(r.costPerPartUsd).toBeCloseTo((platedM2 * 5425) / 90, 4);
+    expect(r.provisional).toBe(true);
+    expect(r.reason).toMatch(/^Provisional estimate, not reference data/);
+    expect(r.trace.find((t) => t.label === 'Market price per area (floor)')?.value).toBe(5425);
+    expect(r.warnings.join(' ')).toMatch(/Zinc Plating on Default Zinc Plating is charged at the researched market price of 5425 INR per m²/);
+    expect(r.warnings.join(' ')).toMatch(new RegExp(`reference's own figure for this part is ${own.costPerPartUsd!.toFixed(4).replace('.', '\\.')} USD`));
+    expect(r.chargedAtLeast).toMatch(/5425 INR per m² \(provisional\)/);
+  });
+
+  it('keeps the reference figure when it is the higher one, and that line is not provisional', () => {
+    const own = plated(rupees, null);
+    const r = plated(rupees, { ...FLOOR, market_floor_price_per_m2: 900 });
+    expect(r.costPerPartUsd).toBe(own.costPerPartUsd);
+    expect(r.provisional).toBeUndefined();
+    expect(r.chargedAtLeast).toBeUndefined();
+  });
+
+  it('is never converted at a guessed rate: no rate for the line currency, no floor', () => {
+    const own = plated(rupees, null).costPerPartUsd;
+    expect(plated({ ...rupees, localCurrency: null }).costPerPartUsd).toBe(own);
+    expect(plated({ ...rupees, localCurrency: { code: 'USD', perUsd: 1 } }).costPerPartUsd).toBe(own);
+  });
+});

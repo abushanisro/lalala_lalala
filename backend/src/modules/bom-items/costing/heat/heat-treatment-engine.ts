@@ -130,11 +130,49 @@ function byWeight(
   if ('gap' in r) return r.gap;
   // Handling runs on the row's own crew/overhead; the treatment itself is the
   // priced service, added as per-part material.
+  // The service is never priced below the market price per kg, where its row carries one (weightFloor).
+  const serviceUsd = r.run.outputs['Service Cost per Part'] ?? 0;
+  const floor = weightFloor(m, part);
+  const atFloor = floor != null && serviceUsd < floor.usdPerPart;
+  const trace = calcTrace(r.run);
+  if (atFloor) {
+    trace.push({ label: 'Market price per kg (floor)', value: floor.perKg, unit: `${floor.currency}/kg`, source: `PROVISIONAL (not in memory/): ${floor.source}` });
+    trace.push({ label: 'Rate the floor is converted at', value: floor.perUsd, unit: `${floor.currency}/USD`, source: 'the exchange rate the result is shown with' });
+  }
   const out = costed(base, m, {
-    perPartSec: r.run.sec!, materialUsdPerPart: r.run.outputs['Service Cost per Part'] ?? 0,
-    trace: calcTrace(r.run), highlight: 'whole_part', calculator: r.record,
+    perPartSec: r.run.sec!, materialUsdPerPart: atFloor ? Number(floor.usdPerPart.toFixed(4)) : serviceUsd,
+    trace, highlight: 'whole_part', calculator: r.record,
   }, ref, part.batchSize);
-  return { ...out, reason: 'Priced by weight from the reference service, plus handling at its labour and overhead.' };
+  if (!atFloor) return { ...out, reason: 'Priced by weight from the reference service, plus handling at its labour and overhead.' };
+  const warning = `Provisional: ${base.process} at ${m.name} is charged at the researched market price of ${floor.perKg} ${floor.currency} per kg `
+    + `(listings span ${floor.lowPerKg} to ${floor.highPerKg}), a published figure and not reference data; the reference's own service price for this part is ${serviceUsd.toFixed(4)} USD.`;
+  return {
+    ...out, provisional: true, warnings: [...out.warnings, warning],
+    chargedAtLeast: `the researched market price of ${floor.perKg} ${floor.currency} per kg (provisional)`,
+    reason: `Provisional estimate, not reference data: ${warning}`,
+  };
+}
+
+/**
+ * The least a service priced by weight charges for a part, where its row carries a researched market price per kg
+ * (`specs.market_floor_price_per_kg` with `market_floor_currency`): gas carburising in India (migration 1243; the project owner's
+ * decision of 2026-12-09). The reference's India price per kg comes out at about a third of what Indian heat treaters ask. The price is
+ * in the row's own currency and is converted at the rate the result is shown with, so it reads as stated. Null: the row has none, or the
+ * part's weight or that currency's rate is not known (a floor is never converted at a guessed rate). Handling is charged on top, as it is
+ * on the reference's own price.
+ */
+function weightFloor(m: SecondaryMachine, part: HeatTreatmentFacts) {
+  const perKg = num(m.specs['market_floor_price_per_kg']);
+  const currency = typeof m.specs['market_floor_currency'] === 'string' ? m.specs['market_floor_currency'] : null;
+  const perUsd = part.localCurrency?.code === currency ? part.localCurrency.perUsd : null;
+  if (perKg == null || perKg <= 0 || !currency || perUsd == null || perUsd <= 0 || part.weightKg == null || part.weightKg <= 0) return null;
+  return {
+    perKg, currency, perUsd,
+    lowPerKg: num(m.specs['market_floor_low_per_kg']) ?? perKg,
+    highPerKg: num(m.specs['market_floor_high_per_kg']) ?? perKg,
+    source: typeof m.specs['market_floor_source'] === 'string' ? m.specs['market_floor_source'] : 'researched market price',
+    usdPerPart: (part.weightKg * perKg) / perUsd,
+  };
 }
 
 function carburize(base: Base, part: HeatTreatmentFacts, ref: SecondaryReference, pool: SecondaryMachine[], calculators: ReferenceCalculators | null | undefined): SecondaryProcessResult {
