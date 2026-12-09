@@ -57,7 +57,7 @@ import { CostTablePanel } from '@/components/features/manufacturing-intelligence
 import { cycleFields, formatFieldValue } from '@/lib/costing/cycle-fields';
 import { formatCycleMin, storableCycleSec } from '@/lib/costing/format-cycle';
 import { featureInstances, machiningCostDrivers, operationCosts, type FeatureInstance, type PricedLine } from '@/lib/features/machining-feature-detail';
-import { buildFaceCard, buildSelectedFeatureCard, shownPickedInstance } from '@/lib/features/selected-feature-card';
+import { buildFaceCard, buildPicksCard, buildSelectedFeatureCard, looseFaceRows, shownPickedInstance } from '@/lib/features/selected-feature-card';
 import { buildApplyScenarioRequest } from '@/lib/scenario/build-apply-request';
 import { costRegionPatch, regionInScenario, savedCostRegion, type FactoryRegion } from '@/lib/scenario/cost-region';
 import { useAnalysisStatus } from '@/lib/api/hooks/useAnalysisStatus';
@@ -103,9 +103,11 @@ import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/
 import { isPlasticGraph } from '@/lib/plastic/recognised-features';
 import { PullDirectionControl } from '@/components/features/manufacturing-intelligence/PullDirectionControl';
 import { QuoteValidationNote } from '@/components/features/manufacturing-intelligence/QuoteValidationNote';
+import { SelectedFacesList } from '@/components/features/manufacturing-intelligence/SelectedFacesList';
+import { SelectionPmiList } from '@/components/features/manufacturing-intelligence/SelectionPmiList';
 import { TimeActualsSection } from '@/components/features/manufacturing-intelligence/TimeActualsSection';
 import { useBOMItem, useDFMScores, useMaterialDensity, useUpdateBOMItem, usePatchScenarioOverrides, useCostSummary, useRouteComparison, useCostOverride, useApplyRoute, useMachineOverride, type BlankSpecDto, type DieToolingDto, type InjectionMoldingBreakdown, type ProcessLineCost, type CostSummaryDto, type RouteResultDto, type ResolvedCostingInputs , type BOMItem, type DriverImpact, usePlasticDfm, useMachiningDfm, useForgingDfm } from '@/lib/api/hooks/useBOMItems';
-import { usePmiRecords, useReviewPmiRecord } from '@/lib/api/hooks/usePmiReview';
+import { usePmiRecords, useReviewPmiRecord, type ReviewablePmiRecord } from '@/lib/api/hooks/usePmiReview';
 import { usePrefetchProcessDialogData } from '@/lib/api/hooks/usePrefetchProcessDialog';
 import { mhrCategoryOf } from '@/lib/utils/mhrCategoryOf';
 import { groupFeaturesByType, featureSelectionKey, resolveFeatureSelection, findFeatureByFaceId } from '@/lib/features/machining-feature-tree';
@@ -180,7 +182,11 @@ import { hasDfmRiskFactor } from '@/lib/dfm/hasRiskFactor';
 import { FACES_IN_NO_FEATURE_COLOR, facesInNoFeature, facesInNoFeatureHighlight } from '@/lib/features/faces-in-no-feature';
 import { featureOperations, operationsLabel } from '@/lib/features/feature-operations';
 import { isRightTabShown, rightTabsFor, type RightTabKey } from '@/lib/features/mi-right-tabs';
-import { completedPicks, isPicksHighlight, picksHighlight, togglePick, unpickedInstances, type PickedInstance } from '@/lib/features/multi-pick';
+import {
+  completedPicks, instancePicks, isFacePick, isPicksHighlight, looseFacesLike, loosePickedFaces, picksHighlight, picksKey as keyOfPicks, picksOfHighlight,
+  toggleGroup, togglePick, unpickedInstances, type ModelPick,
+} from '@/lib/features/multi-pick';
+import { pmiOfFaces } from '@/lib/features/selection-pmi';
 import { stepSetups } from '@/lib/features/step-setups';
 import { completeRouteSelectability } from '@/lib/routing/complete-route-selectability';
 import { fmtSetups } from '@/lib/routing/route-format';
@@ -2605,20 +2611,23 @@ function VResizeHandle() {
 // ── TreeRow ────────────────────────────────────────────────────────────────────
 
 function TreeRow({
-  node, depth, expanded, selectedId, onToggle, onSelect, factory,
+  node, depth, expanded, selectedId, pickedIds, onToggle, onSelect, factory,
 }: {
   node: ProcessTreeNode; depth: number; expanded: Set<string>; selectedId: string | null;
-  onToggle: (id: string) => void; onSelect: (node: ProcessTreeNode) => void; factory: string;
+  /** The rows of the feature instances selected together on the model: lit as the selected row is. */
+  pickedIds?: ReadonlySet<string> | undefined;
+  /** `pick.additive`: the click was made with Ctrl, Cmd or Shift held, to add the row's features to what is selected. */
+  onToggle: (id: string) => void; onSelect: (node: ProcessTreeNode, pick?: { additive: boolean }) => void; factory: string;
 }) {
   const hasChildren = (node.children?.length ?? 0) > 0;
   const isExpanded = expanded.has(node.id);
-  const isSelected = selectedId === node.id;
+  const isSelected = selectedId === node.id || !!pickedIds?.has(node.id);
   return (
     <>
       <tr
         // A row selected from elsewhere (a Feature breakdown card) is brought into view; one clicked here already is.
-        ref={isSelected ? (el) => { el?.scrollIntoView({ block: 'nearest' }); } : undefined}
-        onClick={() => { onSelect(node); }}
+        ref={selectedId === node.id ? (el) => { el?.scrollIntoView({ block: 'nearest' }); } : undefined}
+        onClick={(e) => { onSelect(node, { additive: e.ctrlKey || e.metaKey || e.shiftKey }); }}
         className={`border-b border-border/30 cursor-pointer transition-colors text-xs ${isSelected ? 'bg-primary/10' : 'hover:bg-primary/5'}`}
       >
         <td className="px-2 py-1 w-5 text-center shrink-0">
@@ -2661,7 +2670,7 @@ function TreeRow({
       </tr>
       {isExpanded && node.children?.map((child) => (
         <TreeRow key={child.id} node={child} depth={depth + 1} expanded={expanded}
-          selectedId={selectedId} onToggle={onToggle} onSelect={onSelect} factory={factory} />
+          selectedId={selectedId} pickedIds={pickedIds} onToggle={onToggle} onSelect={onSelect} factory={factory} />
       ))}
     </>
   );
@@ -5490,10 +5499,12 @@ const INSTANCE_COLUMNS: { key: keyof FeatureInstance; label: string; digits: num
   { key: 'minWallMm', label: 'Wall mm', digits: 2 },
 ];
 
-function MachiningFeatureInspectorPanel({ featureIds, occurrences, fg, lines, currencySymbol }: {
+function MachiningFeatureInspectorPanel({ featureIds, occurrences, fg, lines, currencySymbol, pmiRecords }: {
   featureIds: string[];
   /** The row's exact instances (a tapping or inspection row): only these are counted, not every instance of their entries. */
-  occurrences?: { featureId: string; occurrenceIndex: number }[] | undefined;
+  occurrences?: readonly { featureId: string; occurrenceIndex: number }[] | undefined;
+  /** The part's PMI records, once loaded: those on the faces shown are listed. */
+  pmiRecords?: readonly ReviewablePmiRecord[] | undefined;
   fg: FeatureGraph;
   lines: readonly PricedLine[];
   currencySymbol: string;
@@ -5570,8 +5581,10 @@ function MachiningFeatureInspectorPanel({ featureIds, occurrences, fg, lines, cu
 
       <MachiningFeatureMeasurements features={matching} />
 
+      {pmiRecords && <SelectionPmiList pmi={pmiOfFaces(pmiRecords, matching.flatMap((f) => f.occurrences.flatMap((o) => o.face_ids)))} />}
+
       <div className="px-3 py-3">
-        <div className="text-[9px] uppercase tracking-wider text-muted-foreground mb-2">Operations and cost of this feature</div>
+        <div className="text-[9px] uppercase tracking-wider text-muted-foreground mb-2">Operations and cost of {total > 1 ? 'these features' : 'this feature'}</div>
         <OperationCostRows lines={lines} featureIds={[...ids]} currencySymbol={currencySymbol} />
       </div>
     </div>
@@ -7546,11 +7559,11 @@ function AnalysisTabsPanel({
 // ── ProcessTreePanel ───────────────────────────────────────────────────────────
 
 function ProcessTreePanel({
-  item, fg, tree, expanded, selectedId, onToggle, onSelect, factory, maximized, onMaximize,
+  item, fg, tree, expanded, selectedId, pickedIds, onToggle, onSelect, factory, maximized, onMaximize,
 }: {
   item: BOMItem; fg: FeatureGraph | null; tree: ProcessTreeNode;
-  expanded: Set<string>; selectedId: string | null;
-  onToggle: (id: string) => void; onSelect: (node: ProcessTreeNode) => void;
+  expanded: Set<string>; selectedId: string | null; pickedIds?: ReadonlySet<string> | undefined;
+  onToggle: (id: string) => void; onSelect: (node: ProcessTreeNode, pick?: { additive: boolean }) => void;
   factory: string; maximized: PanelId | null; onMaximize: (id: PanelId | null) => void;
 }) {
   const family = resolveDisplayFamily(item, fg);
@@ -7591,7 +7604,7 @@ function ProcessTreePanel({
             </tr>
           </thead>
           <tbody>
-            <TreeRow node={tree} depth={0} expanded={expanded} selectedId={selectedId}
+            <TreeRow node={tree} depth={0} expanded={expanded} selectedId={selectedId} pickedIds={pickedIds}
               onToggle={onToggle} onSelect={onSelect} factory={factory} />
           </tbody>
         </table>
@@ -7787,8 +7800,14 @@ function PlasticCostDriverList({ drivers, impacts, currencySymbol }: { drivers: 
 
 function GeometricCostDriversPanel({
   tree, summary, fg, selectedId, onSelect, maximized, onMaximize,
-  selectedHoleGroup, selectedBend, dfmWarnings, item, onSelectHighlight, driverImpacts, currencySymbol, processLines,
+  selectedHoleGroup, selectedBend, dfmWarnings, item, onSelectHighlight, driverImpacts, currencySymbol, processLines, picks, pmiRecords,
 }: {
+  /**
+   * What is selected on the model with no tree row of its own to show it (several things picked together, or a face in no feature):
+   * the Selected tab shows these, feature instances and loose faces alike.
+   */
+  picks?: readonly ModelPick[] | undefined;
+  pmiRecords?: readonly ReviewablePmiRecord[] | undefined;
   tree: ProcessTreeNode;
   summary: FeatureGraphSummary;
   fg: FeatureGraph | null;
@@ -7886,6 +7905,15 @@ function GeometricCostDriversPanel({
     if (isThreadFeatureSelected) setTab('detail');
   }, [isThreadFeatureSelected, selectedId]);
 
+  // Instances picked together on the model open the Selected tab as a selected row does; a pick added or taken back opens it again.
+  const hasPicks = (picks?.length ?? 0) > 0;
+  const picksKey = keyOfPicks(picks ?? []);
+  const pickedInstances = instancePicks(picks ?? []);
+  const pickedLooseFaces = loosePickedFaces(picks ?? []);
+  useEffect(() => {
+    if (picksKey) setTab('detail');
+  }, [picksKey]);
+
   return (
     <div className="flex flex-col h-full overflow-hidden border-l">
       <PanelHeader title="Geometric Cost Drivers" panelId="drivers" maximized={maximized} onMaximize={onMaximize} />
@@ -7896,7 +7924,7 @@ function GeometricCostDriversPanel({
           ['geo', 'Geometry'],
           ['cost', 'Cost Drivers'],
           ['props', 'Properties'],
-          ['detail', (isFeatureSelected || isMachiningFeatureSelected || isThreadFeatureSelected) ? '● Selected' : 'Selected'],
+          ['detail', (hasPicks || isFeatureSelected || isMachiningFeatureSelected || isThreadFeatureSelected) ? '● Selected' : 'Selected'],
           ['design', 'Design / DFM'],
         ] as [GCDTab, string][]).map(([key, label]) => (
           <button key={key} onClick={() => { setTab(key); }}
@@ -8183,7 +8211,23 @@ function GeometricCostDriversPanel({
       {/* Selected feature detail */}
       {tab === 'detail' && (
         <div className="flex-1 overflow-y-auto min-h-0">
-          {isThreadFeatureSelected && selectedId ? (
+          {hasPicks && fg ? (
+            // What is picked on the model: the feature instances counted, measured, totalled and costed together, then the faces in no feature.
+            <div className="divide-y divide-border/50">
+              {pickedInstances.length > 0 && (
+                <MachiningFeatureInspectorPanel
+                  featureIds={[]}
+                  occurrences={pickedInstances}
+                  fg={fg}
+                  lines={processLines ?? []}
+                  currencySymbol={currencySymbol ?? '$'}
+                  pmiRecords={pmiRecords}
+                />
+              )}
+              <SelectedFacesList rows={looseFaceRows(pickedLooseFaces, fg.face_graph)} />
+              {pickedLooseFaces.length > 0 && pmiRecords && <SelectionPmiList pmi={pmiOfFaces(pmiRecords, pickedLooseFaces)} />}
+            </div>
+          ) : isThreadFeatureSelected && selectedId ? (
             <ThreadFeatureInspectorPanel selectedId={selectedId} item={item} />
           ) : isMachiningFeatureSelected && fg && selectedId ? (
             // The row's features, however it names them (a group's entries, one entry, or exact instances), then the row's own properties.
@@ -8194,6 +8238,7 @@ function GeometricCostDriversPanel({
                 fg={fg}
                 lines={processLines ?? []}
                 currencySymbol={currencySymbol ?? '$'}
+                pmiRecords={pmiRecords}
               />
               {selected?.attrs?.length ? (
                 <div className="p-2 space-y-0.5">
@@ -8882,15 +8927,15 @@ export default function ManufacturingIntelligencePage() {
   const [pickedFeature, setPickedFeature] = useState<{ featureId: string; occurrenceIndex: number } | null>(null);
   // A face clicked outside every extracted feature (a turned part's end face, a keyway flat): its own measured facts are shown instead.
   const [pickedFace, setPickedFace] = useState<number | null>(null);
-  // Several instances picked on the model together (a click with Ctrl, Cmd or Shift held adds one or takes it back; the card's
-  // "Select all" takes the whole feature). The model lights them as one selection (lib/features/multi-pick.ts picksHighlight), and the
-  // card and the Selected tab read them all. Empty: the ordinary one-thing-at-a-time selection.
-  const [multiPicks, setMultiPicks] = useState<PickedInstance[]>([]);
+  // Several things picked on the model together: feature instances and faces in no feature (a click with Ctrl, Cmd or Shift held adds
+  // one or takes it back; the card's "Select all" takes the whole feature, or every such face). The model lights them as one selection
+  // (lib/features/multi-pick.ts picksHighlight), and the card and the Selected tab read them all. Empty: the ordinary one-thing-at-a-time selection.
+  const [multiPicks, setMultiPicks] = useState<ModelPick[]>([]);
   // Any other selection (a tree row, the Features tab, a plain click, the empty space) replaces the picks.
   useEffect(() => {
     if (!isPicksHighlight(selectedDirectV2Feature?.id)) setMultiPicks((prev) => (prev.length > 0 ? [] : prev));
   }, [selectedDirectV2Feature]);
-  const selectPicks = useCallback((next: PickedInstance[]) => {
+  const selectPicks = useCallback((next: ModelPick[]) => {
     const lit = picksHighlight(next, fg?.feature_graph_v2?.features ?? []);
     setPickNotice(null);
     setPickedFace(null);
@@ -8903,6 +8948,16 @@ export default function ManufacturingIntelligencePage() {
     setMultiPicks(lit ? next : []);
     setSelectedDirectV2Feature(lit);
   }, [fg]);
+  // The rows of the Manufacturing Process tree that stand for the picks: lit together, and their parents opened so they can be seen.
+  const pickedRowPaths = useMemo(
+    () => instancePicks(multiPicks).flatMap((p) => { const path = treePathForOccurrence(tree, p.featureId, p.occurrenceIndex); return path?.length ? [path] : []; }),
+    [multiPicks, tree],
+  );
+  const pickedRowIds = useMemo(() => new Set(pickedRowPaths.flatMap((path) => path.slice(-1))), [pickedRowPaths]);
+  useEffect(() => {
+    const parents = pickedRowPaths.flatMap((path) => path.slice(0, -1));
+    if (parents.length > 0) setExpandedNodes((prev) => (parents.every((id) => prev.has(id)) ? prev : new Set([...prev, ...parents])));
+  }, [pickedRowPaths]);
   // A feature chosen in the Features tab replaces a clicked face: the face's own highlight would otherwise stay on top of it.
   useEffect(() => {
     setPickedFace(null);
@@ -8916,28 +8971,61 @@ export default function ManufacturingIntelligencePage() {
 
   // The engine's extraction of the feature on show, beside it on the viewer: the instance clicked on the model while the model still lights
   // it, else the selected feature (none for an operation row's own highlight, which is no one feature).
+  const pmiRecords = pmiRecordsQuery.data?.records;
   const selectedFeatureCard = useMemo(() => {
     const features = fg?.feature_graph_v2?.features ?? [];
     const lines = pageCostSummary?.processLines ?? [];
     const shown = operationVisual?.highlight ?? selectedV2Feature;
+    // Several things picked together: one card for all of them.
+    if (multiPicks.length > 0 && !operationVisual && isPicksHighlight(selectedV2Feature?.id)) {
+      return buildPicksCard(multiPicks, features, fg?.face_graph, lines, pmiRecords);
+    }
     if (pickedFace !== null && shown?.occurrences.some((o) => o.face_ids.includes(pickedFace))) {
       const faceCard = buildFaceCard(pickedFace, fg?.face_graph, features);
-      if (faceCard) return faceCard;
+      if (faceCard) return pmiRecords ? { ...faceCard, pmi: pmiOfFaces(pmiRecords, [pickedFace]) } : faceCard;
     }
     const picked = shownPickedInstance(pickedFeature, shown, features);
-    if (picked) return buildSelectedFeatureCard(picked, features, null, lines);
-    return operationVisual ? null : buildSelectedFeatureCard(selectedV2Feature, features, selectedOccurrenceIndex, lines);
-  }, [pickedFace, pickedFeature, operationVisual, selectedV2Feature, fg, selectedOccurrenceIndex, pageCostSummary]);
-  // The rest of the feature, one click away: offered while what was picked on the model is some but not all of its features' instances.
-  const cardPicks = multiPicks.length > 0 ? multiPicks : pickedFeature ? [pickedFeature] : [];
+    if (picked) return buildSelectedFeatureCard(picked, features, null, lines, pmiRecords);
+    return operationVisual ? null : buildSelectedFeatureCard(selectedV2Feature, features, selectedOccurrenceIndex, lines, pmiRecords);
+  }, [multiPicks, pickedFace, pickedFeature, operationVisual, selectedV2Feature, fg, selectedOccurrenceIndex, pageCostSummary, pmiRecords]);
+  // What the Selected tab shows of the model's own selection: the things picked together; or the one instance clicked, when no row of
+  // the Manufacturing Process tree stands for it (a row that does is selected, and shows it); or the one face clicked in no feature.
+  const pickedStillLit = !!shownPickedInstance(pickedFeature, operationVisual?.highlight ?? selectedV2Feature, fg?.feature_graph_v2?.features ?? []);
+  const pickedFaceLit = pickedFace !== null && !operationVisual && selectedV2Feature?.id === `face:${String(pickedFace)}`;
+  const shownPicks = useMemo<readonly ModelPick[]>(
+    () => (multiPicks.length > 0 ? multiPicks
+      : pickedFeature && pickedStillLit && !selectedNodeId ? [pickedFeature]
+        : pickedFace !== null && pickedFaceLit ? [{ faceId: pickedFace }] : []),
+    [multiPicks, pickedFeature, pickedStillLit, selectedNodeId, pickedFace, pickedFaceLit],
+  );
+  // What a modifier click adds to: the picks; else the one thing an ordinary click selected on the model, while the model still lights
+  // it; else every instance of what is selected elsewhere (a row of the tree, a feature of the Features tab), so a click adds to that.
+  const cardPicks = useMemo<ModelPick[]>(
+    () => (multiPicks.length > 0 ? multiPicks
+      : pickedFeature && pickedStillLit ? [pickedFeature]
+        : pickedFace !== null && pickedFaceLit ? [{ faceId: pickedFace }]
+          : picksOfHighlight(operationVisual?.highlight ?? selectedV2Feature, fg?.feature_graph_v2?.features ?? [])),
+    [multiPicks, pickedFeature, pickedStillLit, pickedFace, pickedFaceLit, operationVisual, selectedV2Feature, fg],
+  );
+  // The rest, one click away: the feature's other instances while some but not all are picked; for faces in no feature, every such
+  // face of the same kind of surface (all the flats of a pin).
   const restOfFeature = unpickedInstances(cardPicks, fg?.feature_graph_v2?.features ?? []);
+  const alikeFaces = cardPicks.length > 0 && cardPicks.every(isFacePick)
+    ? looseFacesLike(loosePickedFaces(cardPicks), fg?.face_graph, facesInNoFeature(fg)?.faceIds ?? [])
+    : [];
   const selectAllAction = restOfFeature > 0
     ? {
-        label: `Select all ${String(cardPicks.length + restOfFeature)}`,
+        label: `Select all ${String(instancePicks(cardPicks).length + restOfFeature)}`,
         title: 'Select every instance of this feature together',
         onClick: () => { selectPicks(completedPicks(cardPicks, fg?.feature_graph_v2?.features ?? [])); },
       }
-    : null;
+    : alikeFaces.length > cardPicks.length
+      ? {
+          label: `Select all ${String(alikeFaces.length)} such faces`,
+          title: 'Select every face of this kind that is in no feature, together',
+          onClick: () => { selectPicks(alikeFaces.map((faceId) => ({ faceId }))); },
+        }
+      : null;
   const selectionDetail = pickNotice
     ? <SelectionNotice title={pickNotice.title} detail={pickNotice.detail} />
     : selectedFeatureCard
@@ -9037,7 +9125,18 @@ export default function ManufacturingIntelligencePage() {
     return next;
   }); };
 
-  const handleTreeSelect = useCallback((node: ProcessTreeNode) => {
+  const handleTreeSelect = useCallback((node: ProcessTreeNode, pick?: { additive: boolean }) => {
+    // A click with Ctrl, Cmd or Shift held adds every feature instance the row stands for to what is picked (or takes them back when all
+    // are picked already), as the same click on the model adds one. A row that stands for no feature is selected the ordinary way.
+    if (pick?.additive) {
+      const all = fg?.feature_graph_v2?.features ?? [];
+      const lit = node.kind === 'operation' ? computeOperationVisual(node.label, all, faceMap ?? []) : computeFeatureNodeVisual(node, all, faceMap ?? []);
+      const group = picksOfHighlight(lit?.highlight, all);
+      if (group.length > 0) {
+        selectPicks(toggleGroup(cardPicks, group));
+        return;
+      }
+    }
     // A prior click on a Cost-tab "Feature breakdown" row (Cut path, Pierces...)
     // sets selectedDirectV2Feature, which wins top priority in the selectedV2Feature
     // memo — without clearing it here, it permanently masks every later Process
@@ -9082,7 +9181,7 @@ export default function ManufacturingIntelligencePage() {
       setOperationVisual(null);
       setVizLabel(null);
     }
-  }, [fg, faceMap]);
+  }, [fg, faceMap, cardPicks, selectPicks]);
 
   // A click on the empty space around the model takes the selection back: the row in the Manufacturing Process tree, a feature picked in
   // the Features tab, on a cost row or on the model, and with them the highlight on the model and what is shown about it.
@@ -9109,6 +9208,11 @@ export default function ManufacturingIntelligencePage() {
       // The face the engineer pointed at is in no extracted feature (a turned part's end face, say): the face itself is selected and lit, and
       // the card shows what the engine measured on it. Only an analysis with no face attributes falls back to the note.
       if (fg?.face_graph?.face_attributes[faceId]) {
+        // With Ctrl, Cmd or Shift held the face joins what is picked (or leaves it): several such faces, or faces and features, together.
+        if (pick?.additive) {
+          selectPicks(togglePick(cardPicks, { faceId }));
+          return;
+        }
         setPickNotice(null);
         setOperationVisual(null);
         setVizLabel(null);
@@ -9132,7 +9236,7 @@ export default function ManufacturingIntelligencePage() {
     const picked = { featureId: hit.feature.id, occurrenceIndex: hit.occurrenceIndex };
     // A click with Ctrl, Cmd or Shift held adds this instance to what is picked on the model (or takes it back), and all are lit together.
     if (pick?.additive) {
-      selectPicks(togglePick(multiPicks.length > 0 ? multiPicks : pickedFeature ? [pickedFeature] : [], picked));
+      selectPicks(togglePick(cardPicks, picked));
       return;
     }
     if (fg?.machining_features) {
@@ -9158,7 +9262,7 @@ export default function ManufacturingIntelligencePage() {
     }
     // After handleTreeSelect, which forgets the last pick.
     setPickedFeature(picked);
-  }, [fg, tree, handleTreeSelect, multiPicks, pickedFeature, selectPicks]);
+  }, [fg, tree, handleTreeSelect, cardPicks, selectPicks]);
   // A click on a model with no face map: nothing to resolve it to, and the note says why.
   const handleModelPickWithoutFaces = useCallback(() => {
     const meshOnly = /\.(stl|obj)$/i.test(item?.file3dPath ?? '') && !item?.fileStepPath;
@@ -9294,8 +9398,8 @@ export default function ManufacturingIntelligencePage() {
     treeProcessNames,
     onSelectHighlight, onShowEvidence: setCadEvidence, activeEvidenceLabel: cadEvidence?.fieldLabel ?? null,
   };
-  const treeProps = { item, fg, tree, expanded: expandedNodes, selectedId: selectedNodeId, onToggle: toggleNode, onSelect: handleTreeSelect, factory, maximized, onMaximize: maximize };
-  const driversProps = { tree, summary, fg, selectedId: selectedNodeId, onSelect: setSelectedNodeId, maximized, onMaximize: maximize, selectedHoleGroup, selectedBend, dfmWarnings: fg?.dfmWarnings ?? [], item, onSelectHighlight, driverImpacts: pageCostSummary?.driverImpacts, currencySymbol: pageCostSummary?.currencySymbol, processLines: pageCostSummary?.processLines };
+  const treeProps = { item, fg, tree, expanded: expandedNodes, selectedId: selectedNodeId, pickedIds: pickedRowIds, onToggle: toggleNode, onSelect: handleTreeSelect, factory, maximized, onMaximize: maximize };
+  const driversProps = { tree, summary, fg, selectedId: selectedNodeId, onSelect: setSelectedNodeId, maximized, onMaximize: maximize, selectedHoleGroup, selectedBend, dfmWarnings: fg?.dfmWarnings ?? [], item, onSelectHighlight, driverImpacts: pageCostSummary?.driverImpacts, currencySymbol: pageCostSummary?.currencySymbol, processLines: pageCostSummary?.processLines, picks: shownPicks, pmiRecords };
 
   // ── Maximized view ──────────────────────────────────────────────────────────
   if (maximized) {
