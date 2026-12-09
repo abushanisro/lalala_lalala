@@ -44,6 +44,7 @@ const ITEM_TYPE_LABEL: Record<BOMItem['itemType'], string> = {
   assembly: 'Assembly',
   sub_assembly: 'Sub-assembly',
   child_part: 'Part',
+  specification: 'Specification',
 };
 
 /** Trailing hint on a row: a count or part number, then a chevron for folders. */

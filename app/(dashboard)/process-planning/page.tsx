@@ -72,7 +72,8 @@ export default function ProcessPlanningPage() {
   const bomItems = useMemo<LocalBOMItem[]>(() => {
     if (!bomItemsData?.items) return [];
 
-    return bomItemsData.items.map((item) => ({
+    // A specification (a document listed in an assembly) has no process to plan.
+    return bomItemsData.items.filter((item) => item.itemType !== 'specification').map((item) => ({
       id: item.id,
       partNumber: item.partNumber || 'N/A',
       description: item.description || item.name || 'No description',

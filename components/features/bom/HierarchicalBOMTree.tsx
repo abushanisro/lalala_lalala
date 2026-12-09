@@ -10,7 +10,7 @@ interface BOMTreeItem {
   id: string;
   name: string;
   partNumber?: string;
-  itemType: 'assembly' | 'sub_assembly' | 'child_part';
+  itemType: 'assembly' | 'sub_assembly' | 'child_part' | 'specification';
   quantity?: number;
   material?: string;
   parentItemId?: string;
@@ -84,6 +84,8 @@ export function HierarchicalBOMTree({
         return 'bg-primary/10 text-primary border-primary/20';
       case 'child_part':
         return 'bg-orange-500/10 text-orange-700 border-orange-500/20';
+      case 'specification':
+        return 'bg-muted text-muted-foreground border-border';
       default:
         return 'bg-muted-foreground/10 text-foreground border-border/20';
     }
@@ -97,6 +99,8 @@ export function HierarchicalBOMTree({
         return 'Sub-Assembly';
       case 'child_part':
         return 'Child Part';
+      case 'specification':
+        return 'Specification';
       default:
         return type;
     }

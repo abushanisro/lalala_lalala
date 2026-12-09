@@ -51,6 +51,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { applyGate } from '@/lib/analysis/analysis-status';
 import { cueAnalysisStatus } from '@/lib/analysis/analysis-cue';
 import { AnalysisStatusChip } from '@/components/features/analysis/AnalysisStatusChip';
+import { SpecificationView } from '@/components/features/bom/SpecificationView';
 import { MachiningAllowancePanel } from '@/components/features/casting-viewer/MachiningAllowancePanel';
 import { SandCastingFeaturesPanel } from '@/components/features/casting-viewer/SandCastingFeaturesPanel';
 import { CostTablePanel } from '@/components/features/manufacturing-intelligence/CostTablePanel';
@@ -9137,6 +9138,17 @@ export default function ManufacturingIntelligencePage() {
 
   if (isLoading) {
     return <div className="flex items-center justify-center h-screen text-sm text-muted-foreground">Loading…</div>;
+  }
+  // A specification line (a document the assembly lists with no 3D body) is not a part: no model, analysis or cost, only its page.
+  if (item?.itemType === 'specification') {
+    const parentId = item.parentItemId;
+    return (
+      <SpecificationView
+        item={item}
+        onBack={() => { router.push(`/projects/${projectId}/bom/${bomId}`); }}
+        onOpenAssembly={parentId ? () => { router.push(`/projects/${projectId}/bom/${bomId}/items/${parentId}/manufacturing-intelligence`); } : undefined}
+      />
+    );
   }
   if (!item || !summary || !tree) {
     return (

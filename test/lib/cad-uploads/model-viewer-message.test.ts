@@ -7,6 +7,10 @@ describe('modelViewerMessage', () => {
     expect(modelViewerMessage({ itemType: 'child_part', file3dPath: undefined }, null)).toBe('No 3D model attached');
   });
 
+  it('a specification with no file is a document listed in the assembly, never a missing model', () => {
+    expect(modelViewerMessage({ itemType: 'specification', file3dPath: undefined }, null)).toMatch(/^This is a specification listed in the assembly/);
+  });
+
   it('an assembly or sub-assembly with no file is a grouping, not a failed upload', () => {
     for (const itemType of ['assembly', 'sub_assembly'] as const) {
       expect(modelViewerMessage({ itemType, file3dPath: undefined }, null)).toMatch(/^This is an assembly: it has no 3D model of its own/);

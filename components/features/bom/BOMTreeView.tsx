@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Plus, Edit2, ZoomIn, ZoomOut, Maximize2, AlertTriangle, CheckCircle, XCircle,
-  Box, Layers, Layers3, Package, ChevronRight, ArrowRight, FolderOpen, X,
+  Box, FileText, Layers, Layers3, Package, ChevronRight, ArrowRight, FolderOpen, X,
   type LucideIcon,
 } from '@/components/ui/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -171,6 +171,11 @@ const TYPE_STYLE: Record<string, TypeStyle> = {
     label: 'Part', Icon: Box, bar: 'bg-yellow-400', text: 'text-yellow-700 dark:text-yellow-300',
     stroke: 'stroke-yellow-400', ring: 'hover:ring-yellow-400/50',
   },
+  // A document listed in the assembly with no 3D body (an anodizing spec, a coating requirement): grey, a page for its icon.
+  [BOMItemType.SPECIFICATION]: {
+    label: 'Specification', Icon: FileText, bar: 'bg-muted-foreground/40', text: 'text-muted-foreground',
+    stroke: 'stroke-muted-foreground/40', ring: 'hover:ring-muted-foreground/30',
+  },
 };
 
 function typeStyleOf(type: string): TypeStyle {
@@ -230,7 +235,7 @@ function validateBOMStructure(items: BOMItem[]): BOMValidationResult {
   const orphanedItems: string[] = [];
   const findOrphaned = (itemList: BOMItem[], isTopLevel = true) => {
     itemList.forEach(item => {
-      if (!isTopLevel && (item.itemType === 'sub_assembly' || item.itemType === 'child_part')) {
+      if (!isTopLevel && (item.itemType === BOMItemType.SUB_ASSEMBLY || item.itemType === BOMItemType.CHILD_PART || item.itemType === BOMItemType.SPECIFICATION)) {
         if (!childToParent.has(item.id)) orphanedItems.push(item.id);
       }
       if (item.children) findOrphaned(item.children, false);
@@ -387,7 +392,7 @@ const mm = (v: number | undefined): string => (v && v > 0 ? v.toLocaleString(und
 function CadDetails({ node, onOpen }: { node: BOMItem; onOpen?: () => void }) {
   const style    = typeStyleOf(node.itemType);
   const parts    = modelPartsOf<BOMItemRecord>(node);
-  const hasModel = Boolean(node.file3dPath ?? node.file2dPath) || parts.length > 0;
+  const hasModel = node.itemType !== BOMItemType.SPECIFICATION && (Boolean(node.file3dPath ?? node.file2dPath) || parts.length > 0);
   const childCount = node.children?.length ?? 0;
   const size =
     (node.maxLength ?? 0) > 0 || (node.maxWidth ?? 0) > 0 || (node.maxHeight ?? 0) > 0
@@ -514,11 +519,11 @@ function HierarchicalNode({
   const style      = typeStyleOf(node.itemType);
   const pos        = node.position;
   const parts      = modelPartsOf<BOMItemRecord>(node);
-  const hasModel   = Boolean(node.file3dPath ?? node.file2dPath) || parts.length > 0;
+  const hasModel   = node.itemType !== BOMItemType.SPECIFICATION && (Boolean(node.file3dPath ?? node.file2dPath) || parts.length > 0);
 
   // The + adds a child part: into this card's item when it is an assembly or a sub-assembly, and beside it (same parent) when it is a
-  // child part, since nothing goes under a child part (lib/bom/drop-intent.ts).
-  const addParentId = node.itemType === BOMItemType.CHILD_PART ? (node.parentItemId ?? null) : node.id;
+  // child part or a specification, since nothing goes under either (lib/bom/drop-intent.ts).
+  const addParentId = node.itemType === BOMItemType.CHILD_PART || node.itemType === BOMItemType.SPECIFICATION ? (node.parentItemId ?? null) : node.id;
 
   const open = () => onOpen?.(node);
   const cost = costWords(node);

@@ -21,4 +21,9 @@ describe("a BOM row's details in one line", () => {
     ]);
     expect(rowFacts({ materialGrade: ' ', material: undefined }, 'L0')).toEqual(['Make', 'L0']);
   });
+
+  it('reads a specification line as the document it is: no make or buy, level, weight or volume, and not costed', () => {
+    expect(rowFacts({ itemType: 'specification', quantity: 1, unit: 'pcs', makeBuy: 'make', weight: 2, annualVolume: 500 }, 'L2'))
+      .toEqual(['Qty 1 pcs', 'Document listed in the assembly · not costed']);
+  });
 });

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 
 import { Button } from '@/components/ui/button';
-import { Box, ChevronDown, ChevronRight, ExternalLink, Layers3, Loader2, RotateCcw } from '@/components/ui/icons';
+import { Box, ChevronDown, ChevronRight, ExternalLink, FileText, Layers3, Loader2, RotateCcw } from '@/components/ui/icons';
 import { apiClient } from '@/lib/api/client';
 import { useBOMItems, type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { explodeOffsets, type Vec3 } from '@/lib/bom/assembly-explode';
@@ -268,7 +268,8 @@ function StructureRow({ node, depth, selected, closed, drawn, onChoose, onToggle
   const active = !root && ids.length > 0 && ids.every((id) => selected.has(id)) && ids.length === selected.size;
   const isGroup = node.children.length > 0;
   const open = !closed.has(node.id);
-  const Icon = isGroup ? Layers3 : Box;
+  // A specification (a document listed in the assembly, no 3D body) is a page: nothing of it is drawn.
+  const Icon = isGroup ? Layers3 : node.itemType === 'specification' ? FileText : Box;
   return (
     <>
       <div className={`flex items-center rounded hover:bg-accent ${active ? 'bg-accent font-medium' : ''}`} style={{ paddingLeft: 2 + depth * 12 }}>

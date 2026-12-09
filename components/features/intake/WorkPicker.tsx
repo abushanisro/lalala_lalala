@@ -55,7 +55,7 @@ export function WorkPicker({ open, onClose, onAdd, already }: { open: boolean; o
   });
   const rows: Row[] = [
     ...((boms.data?.boms ?? []) as Parameters<typeof bomRow>[0][]).map(bomRow),
-    ...(searching ? (parts.data?.items ?? []).filter(item => item.itemType !== 'assembly').map(partRow) : []),
+    ...(searching ? (parts.data?.items ?? []).filter(item => item.itemType !== 'assembly' && item.itemType !== 'specification').map(partRow) : []),
   ];
   const taken = new Set(already.map(pick => pick.id));
   const room = MOST_PICKS - already.length;

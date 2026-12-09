@@ -89,6 +89,7 @@ const TYPE_ORDER: Record<string, number> = {
   assembly: 0,
   sub_assembly: 1,
   child_part: 2,
+  specification: 3,
 };
 
 function sortNodes(nodes: TreeNode[]): void {
@@ -127,6 +128,7 @@ function getDefaultBomLevel(itemType: string): string {
     case 'assembly':    return 'L0';
     case 'sub_assembly': return 'L1';
     case 'child_part':  return 'L2';
+    case 'specification': return 'L2';
     default:            return 'L0';
   }
 }
@@ -154,8 +156,13 @@ const TYPE_STYLE: Record<string, TypeStyle> = {
     label: 'Child Part', Icon: Box, accent: 'border-l-4 border-l-yellow-400', line: 'border-yellow-400', tint: '',
     badge: 'text-yellow-800 dark:text-yellow-300', icon: 'text-yellow-600 dark:text-yellow-400',
   },
+  // A document listed in the assembly with no 3D body (an anodizing spec, a coating requirement): grey, a page for its icon.
+  specification: {
+    label: 'Specification', Icon: FileText, accent: 'border-l-4 border-l-muted-foreground/40', line: 'border-muted-foreground/40', tint: '',
+    badge: 'text-muted-foreground', icon: 'text-muted-foreground',
+  },
 };
-const LEGEND_TYPES = ['assembly', 'sub_assembly', 'child_part'] as const;
+const LEGEND_TYPES = ['assembly', 'sub_assembly', 'child_part', 'specification'] as const;
 /** Gmail's selection box: a grey outline until it is ticked, then the accent colour. */
 const SELECT_BOX = 'border-muted-foreground/60 data-[state=checked]:border-primary data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground';
 /** The box over the list, when only some rows are selected: a dash in place of the tick. */
@@ -624,7 +631,7 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
                   </>
                 ) : null}
               </span>
-              {(item.file3dPath || item.file2dPath || parts.length > 0) ? (
+              {item.itemType !== 'specification' && (item.file3dPath || item.file2dPath || parts.length > 0) ? (
                 <BOMItemThumbnail
                   item={item}
                   parts={parts}
@@ -674,7 +681,9 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
         </td>
         {/* Gmail's date: the cost, which the row's actions replace on hover. */}
         <td className="relative whitespace-nowrap py-0 pl-2 pr-4 text-right">
-          <span className={`text-[13px] font-medium tabular-nums ${costHidden}`} title="Cost">{formatCost(rowCost.amount, rowCost.currency)}</span>
+          {item.itemType === 'specification'
+            ? <span className={`text-[13px] ${costHidden}`} title="A specification is a document listed in the assembly: it is not costed" />
+            : <span className={`text-[13px] font-medium tabular-nums ${costHidden}`} title="Cost">{formatCost(rowCost.amount, rowCost.currency)}</span>}
           <div className={`pointer-events-none absolute inset-y-0 right-0 flex items-center justify-end gap-0.5 bg-accent pl-2 pr-2 opacity-0 transition-opacity pointer-coarse:bg-card ${actionsShown}`}>
             {item.file2dPath && (
               <Button variant="ghost" size="icon" className={actionButton} onClick={() => onViewItem?.(item, '2d')} title="View 2D Drawing" aria-label="View 2D Drawing">
@@ -1014,7 +1023,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
               <td colSpan={2} className="border-t py-2.5 pl-3 pr-3 text-xs text-muted-foreground">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                   <span className="font-medium text-foreground">{items.length} {items.length === 1 ? 'item' : 'items'}</span>
-                  {LEGEND_TYPES.map((t) => (
+                  {/* Specification lines are counted only where the BOM has some: most have none. */}
+                  {LEGEND_TYPES.filter((t) => t !== 'specification' || items.some((i) => i.itemType === t)).map((t) => (
                     <span key={t}>
                       {typeStyleOf(t).label} <span className="tabular-nums text-foreground">{items.filter((i) => i.itemType === t).length}</span>
                     </span>
