@@ -6,6 +6,7 @@ import {
   formatPrice,
   formatRate,
   median,
+  processGroupToOpenOn,
   regionToShow,
   shownAmount,
   shownRates,
@@ -218,5 +219,16 @@ describe('a money field in the currency the page shows', () => {
     for (const typed of ['250', '211.5', '1500.75']) {
       expect(shownAmount(usdFromAmount(typed, 93.93), 93.93, 2)).toBe(typed);
     }
+  });
+});
+
+describe('the process group the page opens on', () => {
+  it('is Machining where every group is shown or Machining is among those shown', () => {
+    expect(processGroupToOpenOn([])).toBe('Machining');
+    expect(processGroupToOpenOn(['Sheet Metal', 'Machining'])).toBe('Machining');
+  });
+
+  it('is the first group shown where Machining is not', () => {
+    expect(processGroupToOpenOn(['Forging', 'Sand Casting'])).toBe('Forging');
   });
 });

@@ -217,6 +217,11 @@ export function usdFromAmount(text: string, perUsd: number): number | undefined 
   return Number.isFinite(typed) && Number.isFinite(perUsd) && perUsd > 0 ? typed / perUsd : undefined;
 }
 
+/** The process group the page opens on: Machining where the workspace shows it (no scope shows every group), else the first group it shows. */
+export function processGroupToOpenOn(scope: readonly string[]): string {
+  return scope.length === 0 || scope.includes('Machining') ? 'Machining' : (scope[0] ?? 'Machining');
+}
+
 /** The region the page opens on: the one asked for when the location has it, else the location's default, else the first. */
 export function regionToShow(regions: readonly CostRegion[], asked: string): CostRegion | null {
   return regions.find((r) => r.region === asked) ?? regions.find((r) => r.isDefault) ?? regions[0] ?? null;

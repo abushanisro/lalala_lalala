@@ -52,6 +52,7 @@ import {
   dayLabel,
   formatPrice,
   formatRate,
+  processGroupToOpenOn,
   regionToShow,
   shownRates,
   typicalHourWithOperator,
@@ -85,7 +86,7 @@ export default function HRRatesPage() {
   const [askedRegion, setAskedRegion] = useState('');
   // Defaults to the first process group in scope. The other groups' rows stay in the database (the cost engine reads them) and
   // are reached through the select.
-  const [mhrProcessGroupFilter, setMhrProcessGroupFilter] = useState(SCOPED_PROCESS_GROUPS[0] ?? 'Sheet Metal');
+  const [mhrProcessGroupFilter, setMhrProcessGroupFilter] = useState(() => processGroupToOpenOn(SCOPED_PROCESS_GROUPS));
   const [isMhrFormOpen, setIsMhrFormOpen] = useState(false);
   const [editingMhrId, setEditingMhrId] = useState<string | null>(null);
   // The machine whose rate is being explained (the eye on its row); null when the view is closed.
