@@ -379,6 +379,13 @@ const quotedMachiningRoute = <T extends MachiningRouteStanding>(routes: readonly
 /** The Sheet Metal machine classes that cut a plate part's blank out of its plate (Plate Cutting with Drop-off). */
 type PlateCutClass = 'fiber_laser' | 'co2_laser' | 'plasma_cut' | 'oxyfuel_cut' | 'waterjet';
 /** The part's Process as the user chose it (scenarioOverrides.processGroup); null when none is chosen. */
+/**
+ * A milled part made by machining has its cutting timed by its CAM programs and by nothing else (user decision 2026-12-09: no CAM = not
+ * costed): the milling engine names its cutting lines as gaps when it has none. Other processes keep their calculators.
+ */
+const MILLING_TIMED_BY_CAM_GROUPS: ReadonlySet<string> = new Set(['Machining', STOCK_MACHINING_PROCESS_GROUP]);
+const millingTimedByCam = (processGroup: string | null): boolean => !processGroup || MILLING_TIMED_BY_CAM_GROUPS.has(processGroup);
+
 const processGroupOf = (item: { scenarioOverrides?: Record<string, unknown> | null }): string | null => {
   const g = item.scenarioOverrides?.['processGroup'];
   return typeof g === 'string' && g ? g : null;
@@ -2903,6 +2910,7 @@ export class BomItemCostingService {
       const baseCncInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
         // Each mill's own CAM time is set per route below (camTimeFor).
         cam: null,
+        camOnly: family === 'milled' && millingTimedByCam(processGroupOf(item)),
         volume: (item.volume ?? 0) as number,
         surfaceArea: (item.surfaceArea ?? 0) as number,
         maxLength: bbox.length,
@@ -9838,6 +9846,7 @@ export class BomItemCostingService {
     const baseInput: Omit<MachiningCostInput, 'mhrRate' | 'tappingRate'> = {
       // Each mill's own CAM time is set per route below (camTimeFor).
       cam: null,
+      camOnly: millingTimedByCam(processGroupOf(item)),
       machinabilityRating:  featurePlan.machinabilityRating ?? undefined,
         millingRemovalRateMm3PerMin: await this.machiningLookup.getMillingRemovalRate(detectMaterialClass(grade)),
         rapidTransferDistanceFactor: await this.machiningRapidTransferFactor(),

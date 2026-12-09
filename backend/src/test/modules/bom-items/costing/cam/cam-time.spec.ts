@@ -152,6 +152,29 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     expect(mill.camTime).toBeUndefined();
   });
 
+  describe('cutting timed from CAM only (user decision 2026-12-09: no CAM = not costed)', () => {
+    const camOnly = (c: CamTime | null): ProcessLineCost[] =>
+      computeMillingCostSummary({ ...input(1000, c), camOnly: true }, '3_axis_mill' as MachineClassId).processLines;
+
+    it('with no program, the milling line is not timed by the calculators: it is a gap that says why, with no tool worn', () => {
+      expect(line(lines(1000, null), '3 Axis Mill').cycleTimeMin).toBeGreaterThan(0);
+      const mill = line(camOnly(null), '3 Axis Mill');
+      expect(mill.cycleTimeMin).toBe(0);
+      expect(mill.runCost).toBe(0);
+      expect(mill.otherCostPerPart ?? 0).toBe(0);
+      expect(mill.physicsGap).toMatchObject({ gapType: 'unsupported_operation', reason: expect.stringContaining('no CAM program') as string });
+      expect(mill.calculationTrace ?? []).toHaveLength(0);
+    });
+
+    it('with programs, CAM only changes nothing: the programs time the lines', () => {
+      const a = camOnly(cam);
+      const b = lines(1000, cam);
+      expect(line(a, '3 Axis Mill').cycleTimeMin).toBeCloseTo(line(b, '3 Axis Mill').cycleTimeMin, 9);
+      expect(line(a, 'Drilling').cycleTimeMin).toBeCloseTo(1, 6);
+      expect(line(a, '3 Axis Mill').physicsGap).toBeUndefined();
+    });
+  });
+
   it('the share of material the programs do not reach is named', () => {
     const p = program('model-setup-1.nc', 600, [['ROUGH', 600]]);
     resultOf(p).generated = { unreachedPct: 4.2 };
