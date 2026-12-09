@@ -176,7 +176,7 @@ interface ModelViewerProps {
   sheetThickness?: number;
   dfmOccurrenceScores?: Array<{ occurrenceIndex: number; riskLevel: string }>;
   /** B-Rep face id under a plain click (via faceMap) — forwarded to EDrawingsViewer. */
-  onBrepFacePick?: (faceId: number) => void;
+  onBrepFacePick?: (faceId: number, pick?: { additive: boolean }) => void;
   /** Override the amber group-face highlight color — used for operation-specific visualization */
   highlightColor?: string;
   /** Real setup-axis directions to draw as arrows. */

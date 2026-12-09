@@ -180,6 +180,7 @@ import { hasDfmRiskFactor } from '@/lib/dfm/hasRiskFactor';
 import { FACES_IN_NO_FEATURE_COLOR, facesInNoFeature, facesInNoFeatureHighlight } from '@/lib/features/faces-in-no-feature';
 import { featureOperations, operationsLabel } from '@/lib/features/feature-operations';
 import { isRightTabShown, rightTabsFor, type RightTabKey } from '@/lib/features/mi-right-tabs';
+import { completedPicks, isPicksHighlight, picksHighlight, togglePick, unpickedInstances, type PickedInstance } from '@/lib/features/multi-pick';
 import { stepSetups } from '@/lib/features/step-setups';
 import { completeRouteSelectability } from '@/lib/routing/complete-route-selectability';
 import { fmtSetups } from '@/lib/routing/route-format';
@@ -8881,6 +8882,27 @@ export default function ManufacturingIntelligencePage() {
   const [pickedFeature, setPickedFeature] = useState<{ featureId: string; occurrenceIndex: number } | null>(null);
   // A face clicked outside every extracted feature (a turned part's end face, a keyway flat): its own measured facts are shown instead.
   const [pickedFace, setPickedFace] = useState<number | null>(null);
+  // Several instances picked on the model together (a click with Ctrl, Cmd or Shift held adds one or takes it back; the card's
+  // "Select all" takes the whole feature). The model lights them as one selection (lib/features/multi-pick.ts picksHighlight), and the
+  // card and the Selected tab read them all. Empty: the ordinary one-thing-at-a-time selection.
+  const [multiPicks, setMultiPicks] = useState<PickedInstance[]>([]);
+  // Any other selection (a tree row, the Features tab, a plain click, the empty space) replaces the picks.
+  useEffect(() => {
+    if (!isPicksHighlight(selectedDirectV2Feature?.id)) setMultiPicks((prev) => (prev.length > 0 ? [] : prev));
+  }, [selectedDirectV2Feature]);
+  const selectPicks = useCallback((next: PickedInstance[]) => {
+    const lit = picksHighlight(next, fg?.feature_graph_v2?.features ?? []);
+    setPickNotice(null);
+    setPickedFace(null);
+    setPickedFeature(null);
+    setSelectedNodeId(null);
+    setOperationVisual(null);
+    setVizLabel(null);
+    setSelectedMachiningFeatureKey(null);
+    setSelectedOccurrenceIndex(null);
+    setMultiPicks(lit ? next : []);
+    setSelectedDirectV2Feature(lit);
+  }, [fg]);
   // A feature chosen in the Features tab replaces a clicked face: the face's own highlight would otherwise stay on top of it.
   useEffect(() => {
     setPickedFace(null);
@@ -8906,10 +8928,20 @@ export default function ManufacturingIntelligencePage() {
     if (picked) return buildSelectedFeatureCard(picked, features, null, lines);
     return operationVisual ? null : buildSelectedFeatureCard(selectedV2Feature, features, selectedOccurrenceIndex, lines);
   }, [pickedFace, pickedFeature, operationVisual, selectedV2Feature, fg, selectedOccurrenceIndex, pageCostSummary]);
+  // The rest of the feature, one click away: offered while what was picked on the model is some but not all of its features' instances.
+  const cardPicks = multiPicks.length > 0 ? multiPicks : pickedFeature ? [pickedFeature] : [];
+  const restOfFeature = unpickedInstances(cardPicks, fg?.feature_graph_v2?.features ?? []);
+  const selectAllAction = restOfFeature > 0
+    ? {
+        label: `Select all ${String(cardPicks.length + restOfFeature)}`,
+        title: 'Select every instance of this feature together',
+        onClick: () => { selectPicks(completedPicks(cardPicks, fg?.feature_graph_v2?.features ?? [])); },
+      }
+    : null;
   const selectionDetail = pickNotice
     ? <SelectionNotice title={pickNotice.title} detail={pickNotice.detail} />
     : selectedFeatureCard
-      ? <SelectedFeatureCard card={selectedFeatureCard} currencySymbol={pageCostSummary?.currencySymbol ?? '$'} />
+      ? <SelectedFeatureCard card={selectedFeatureCard} currencySymbol={pageCostSummary?.currencySymbol ?? '$'} {...(selectAllAction ? { action: selectAllAction } : {})} />
       : undefined;
 
   // The faces no extracted feature owns, for the viewer's "Faces in no feature" toggle: null without an analysis, and the toggle is not shown.
@@ -9064,13 +9096,14 @@ export default function ManufacturingIntelligencePage() {
     setPickedFeature(null);
     setPickedFace(null);
     setPickNotice(null);
+    setMultiPicks([]);
   }, []);
 
   // Click on the part in 3D -> select the feature occurrence that owns the picked B-Rep face (face_map). A machined part selects it in the
   // feature tree; every other part (a casting, a forging, a powder metal or sheet metal part) selects the occurrence's own row in the
   // Manufacturing Process tree, revealed and highlighted as a click on the row does (the instance itself when no row stands for it). A face no
   // feature owns says so beside the click.
-  const handleBrepFacePick = useCallback((faceId: number) => {
+  const handleBrepFacePick = useCallback((faceId: number, pick?: { additive: boolean }) => {
     const hit = findFeatureByFaceId(faceId, fg?.feature_graph_v2?.features ?? []);
     if (!hit) {
       // The face the engineer pointed at is in no extracted feature (a turned part's end face, say): the face itself is selected and lit, and
@@ -9097,6 +9130,11 @@ export default function ManufacturingIntelligencePage() {
     setPickNotice(null);
     setPickedFace(null);
     const picked = { featureId: hit.feature.id, occurrenceIndex: hit.occurrenceIndex };
+    // A click with Ctrl, Cmd or Shift held adds this instance to what is picked on the model (or takes it back), and all are lit together.
+    if (pick?.additive) {
+      selectPicks(togglePick(multiPicks.length > 0 ? multiPicks : pickedFeature ? [pickedFeature] : [], picked));
+      return;
+    }
     if (fg?.machining_features) {
       // The click is the new selection: an operation row's highlight picked earlier in the tree (Bulk Milling lights every feature)
       // would otherwise stay on top of it and hide its card, so a face with no row of its own (a top or bottom face) seemed unpickable.
@@ -9120,7 +9158,7 @@ export default function ManufacturingIntelligencePage() {
     }
     // After handleTreeSelect, which forgets the last pick.
     setPickedFeature(picked);
-  }, [fg, tree, handleTreeSelect]);
+  }, [fg, tree, handleTreeSelect, multiPicks, pickedFeature, selectPicks]);
   // A click on a model with no face map: nothing to resolve it to, and the note says why.
   const handleModelPickWithoutFaces = useCallback(() => {
     const meshOnly = /\.(stl|obj)$/i.test(item?.file3dPath ?? '') && !item?.fileStepPath;

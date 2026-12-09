@@ -154,7 +154,11 @@ interface EDrawingsViewerProps {
   /** Per-occurrence DFM risk scores — drives highlight color when provided */
   dfmOccurrenceScores?: Array<{ occurrenceIndex: number; riskLevel: string }>;
   /** Called with the B-Rep face id (face_map) under a plain click on the model — requires faceMap. */
-  onBrepFacePick?: (faceId: number) => void;
+  /**
+   * A plain click on the model: the B-Rep face under it. `pick.additive` says the click was made with Ctrl, Cmd or Shift held, which a
+   * host page reads as "add this to what is selected" (or take it back).
+   */
+  onBrepFacePick?: (faceId: number, pick?: { additive: boolean }) => void;
   /** A plain click on the empty space around the model (not a drag that turns the view): the host clears what it has selected. */
   onEmptySpaceClick?: () => void;
   /** The model's file has been read: it is on screen, or its failure is. The host takes away what it showed meanwhile (a picture of the part). */
@@ -3194,7 +3198,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   // ranges), so a host page can select the feature that owns that face.
   const modelPickAtRef = useRef(0);
   // Where the last press on the viewer was (container pixels), and where the selection card opens: beside the face that was clicked.
-  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const lastPointerRef = useRef<{ x: number; y: number; additive?: boolean } | null>(null);
   const [selectionAnchor, setSelectionAnchor] = useState<{ x: number; y: number } | null>(null);
   const pickTriangle = useMemo(() => {
     if (!onBrepFacePick || !faceMap?.length) {
@@ -3211,7 +3215,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       if (faceId == null) return;
       modelPickAtRef.current = performance.now();
       setSelectionAnchor(lastPointerRef.current);
-      onBrepFacePick(faceId);
+      onBrepFacePick(faceId, { additive: lastPointerRef.current?.additive ?? false });
     };
   }, [onBrepFacePick, faceMap, onModelPickWithoutFaces]);
   // A selection made anywhere but on the model (the feature tree, a cost row) has no click to sit beside: the card goes back to the corner.
@@ -4037,7 +4041,8 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
           className="flex-1 relative bg-linear-to-b from-[#e6f0e7] to-[#b4d2b7]"
           onPointerDownCapture={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
-            lastPointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+            // Ctrl, Cmd or Shift held at the press: the click adds to the selection instead of replacing it.
+            lastPointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top, additive: e.ctrlKey || e.metaKey || e.shiftKey };
           }}
         >
           {showsPmi && <PmiPanel layout={pmiLayout} records={annotationSource?.pmi?.records} review={pmiReview ?? undefined} onSelectRecord={setReviewHighlightFaces} />}

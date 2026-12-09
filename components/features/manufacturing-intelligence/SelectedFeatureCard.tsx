@@ -12,7 +12,12 @@ function fmtTime(sec: number): string {
  * it against the part where they are looking. Read-only; the viewer lets it be dragged off the part. The full instance table and
  * the operations stay in the Geometric Cost Drivers panel's Selected tab.
  */
-export function SelectedFeatureCard({ card, currencySymbol }: { card: Card; currencySymbol: string }) {
+export function SelectedFeatureCard({ card, currencySymbol, action }: {
+  card: Card;
+  currencySymbol: string;
+  /** Offered under the counts: selecting the rest of the feature's instances. */
+  action?: { label: string; title: string; onClick: () => void };
+}) {
   return (
     <div
       data-testid="selected-feature-card"
@@ -26,6 +31,18 @@ export function SelectedFeatureCard({ card, currencySymbol }: { card: Card; curr
         <div className="mt-0.5 text-[11px] text-white/60">
           {card.subtitle ?? `${card.count} ${card.count === 1 ? 'instance' : 'instances'} · ${card.faceCount} ${card.faceCount === 1 ? 'face' : 'faces'}`}
         </div>
+        {action && (
+          <button
+            type="button"
+            data-testid="selected-feature-select-all"
+            title={action.title}
+            className="mt-1.5 rounded border border-white/25 px-1.5 py-0.5 text-[11px] font-medium text-white/90 hover:bg-white/15"
+            onPointerDown={(e) => { e.stopPropagation(); }}
+            onClick={(e) => { e.stopPropagation(); action.onClick(); }}
+          >
+            {action.label}
+          </button>
+        )}
       </div>
 
       {card.facts.length > 0 && (
@@ -61,7 +78,7 @@ export function SelectedFeatureCard({ card, currencySymbol }: { card: Card; curr
 
       {card.note && <div className="border-t border-white/10 px-3 py-2 text-[11px] leading-snug text-amber-200/90">{card.note}</div>}
 
-      <div className="border-t border-white/10 px-3 py-1.5 text-[10px] text-white/45">Measured from the CAD model</div>
+      <div className="border-t border-white/10 px-3 py-1.5 text-[10px] text-white/45">Measured from the CAD model · Ctrl, ⌘ or Shift + click adds a feature</div>
     </div>
   );
 }
