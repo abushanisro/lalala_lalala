@@ -70,6 +70,8 @@ describe('several feature instances picked on the model', () => {
     const lit = picksHighlight([{ featureId: 'edge-1', occurrenceIndex: 0 }, { featureId: 'hole-1', occurrenceIndex: 0 }], features);
     expect(lit?.occurrences.map((o) => o.face_ids)).toEqual([[3], [11, 12]]);
     expect(lit?.diameter_mm).toBeUndefined();
+    // Of no one type: what the viewer draws for a single kind of feature (a hole's disc, a bend's zone) does not apply.
+    expect(lit?.feature_type).toBe('PlanarFace');
   });
 
   it('a pick that names no existing instance is left out; none at all is no highlight', () => {

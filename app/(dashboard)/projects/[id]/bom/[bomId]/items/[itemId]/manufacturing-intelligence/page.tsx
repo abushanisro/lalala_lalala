@@ -2627,6 +2627,8 @@ function TreeRow({
       <tr
         // A row selected from elsewhere (a Feature breakdown card) is brought into view; one clicked here already is.
         ref={selectedId === node.id ? (el) => { el?.scrollIntoView({ block: 'nearest' }); } : undefined}
+        // Shift + click adds the row; without this the browser also selects the text between this row and the last one clicked.
+        onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
         onClick={(e) => { onSelect(node, { additive: e.ctrlKey || e.metaKey || e.shiftKey }); }}
         // On a Mac, Ctrl + click arrives as the context menu, never as a click: it adds the row all the same. A real right click is left alone.
         onContextMenu={(e) => {
@@ -7915,7 +7917,8 @@ function GeometricCostDriversPanel({
   const hasPicks = (picks?.length ?? 0) > 0;
   const picksKey = keyOfPicks(picks ?? []);
   const pickedInstances = instancePicks(picks ?? []);
-  const pickedLooseFaces = loosePickedFaces(picks ?? []);
+  const pickedFaceRows = looseFaceRows(loosePickedFaces(picks ?? []), fg?.face_graph);
+  const pickedInstancesFound = pickedInstances.some((p) => (fg?.feature_graph_v2?.features ?? []).some((f) => f.id === p.featureId && !!f.occurrences[p.occurrenceIndex]));
   useEffect(() => {
     if (picksKey) setTab('detail');
   }, [picksKey]);
@@ -8220,7 +8223,7 @@ function GeometricCostDriversPanel({
           {hasPicks && fg ? (
             // What is picked on the model: the feature instances counted, measured, totalled and costed together, then the faces in no feature.
             <div className="divide-y divide-border/50">
-              {pickedInstances.length > 0 && (
+              {pickedInstancesFound && (
                 <MachiningFeatureInspectorPanel
                   featureIds={[]}
                   occurrences={pickedInstances}
@@ -8230,8 +8233,13 @@ function GeometricCostDriversPanel({
                   pmiRecords={pmiRecords}
                 />
               )}
-              <SelectedFacesList rows={looseFaceRows(pickedLooseFaces, fg.face_graph)} />
-              {pickedLooseFaces.length > 0 && pmiRecords && <SelectionPmiList pmi={pmiOfFaces(pmiRecords, pickedLooseFaces)} />}
+              <SelectedFacesList rows={pickedFaceRows} />
+              {pickedFaceRows.length > 0 && pmiRecords && <SelectionPmiList pmi={pmiOfFaces(pmiRecords, pickedFaceRows.map((r) => r.faceId))} />}
+              {pickedFaceRows.length === 0 && !pickedInstancesFound && (
+                <div className="p-4 text-center text-[11px] text-muted-foreground">
+                  What was selected is not in the current analysis (the part was analysed again since). Click the model to select it again.
+                </div>
+              )}
             </div>
           ) : isThreadFeatureSelected && selectedId ? (
             <ThreadFeatureInspectorPanel selectedId={selectedId} item={item} />
@@ -9013,11 +9021,13 @@ export default function ManufacturingIntelligencePage() {
           : picksOfHighlight(operationVisual?.highlight ?? selectedV2Feature, fg?.feature_graph_v2?.features ?? [])),
     [multiPicks, pickedFeature, pickedStillLit, pickedFace, pickedFaceLit, operationVisual, selectedV2Feature, fg],
   );
+  // The faces no extracted feature owns: what the viewer's toggle lights, and what "select all such faces" chooses from.
+  const facesOutsideFeatures = useMemo(() => facesInNoFeature(fg), [fg]);
   // The rest, one click away: the feature's other instances while some but not all are picked; for faces in no feature, every such
   // face of the same kind of surface (all the flats of a pin).
   const restOfFeature = unpickedInstances(cardPicks, fg?.feature_graph_v2?.features ?? []);
   const alikeFaces = cardPicks.length > 0 && cardPicks.every(isFacePick)
-    ? looseFacesLike(loosePickedFaces(cardPicks), fg?.face_graph, facesInNoFeature(fg)?.faceIds ?? [])
+    ? looseFacesLike(loosePickedFaces(cardPicks), fg?.face_graph, facesOutsideFeatures?.faceIds ?? [])
     : [];
   const selectAllAction = restOfFeature > 0
     ? {
@@ -9039,7 +9049,6 @@ export default function ManufacturingIntelligencePage() {
       : undefined;
 
   // The faces no extracted feature owns, for the viewer's "Faces in no feature" toggle: null without an analysis, and the toggle is not shown.
-  const facesOutsideFeatures = useMemo(() => facesInNoFeature(fg), [fg]);
   const [showFacesInNoFeature, setShowFacesInNoFeature] = useState(false);
   // Whatever is selected (a tree row, a cost row, a feature or a face clicked on the model) is what the model lights, as before the toggle.
   // The toggle goes off with it: it never says on while its faces are not coloured.

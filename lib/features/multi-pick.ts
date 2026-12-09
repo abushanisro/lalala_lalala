@@ -113,6 +113,6 @@ export function picksHighlight(picks: readonly ModelPick[], features: readonly F
   const occurrences = found.map((x) => x.occurrence);
   const owner = first.feature;
   if (owner && found.every((x) => x.feature?.id === owner.id)) return { ...owner, id, occurrences };
-  const anyFeature = found.find((x) => x.feature)?.feature;
-  return { id, feature_type: anyFeature?.feature_type ?? 'PlanarFace', occurrences };
+  // Of no one type: nothing a single kind of feature is drawn with (a hole's disc, a bend's zone) applies to a mixed selection.
+  return { id, feature_type: 'PlanarFace', occurrences };
 }

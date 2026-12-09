@@ -49,6 +49,7 @@ import type { ToolpathOverlay } from '@/lib/cam/nc-programs';
 import { buildDimensionAnnotations, visibleAnnotations, type AnnotationMode, type AnnotationSource } from '@/lib/features/dimension-annotations';
 import { highlightLabel, uniqueOccurrenceTriangles, withFaceCentroids } from '@/lib/features/highlight-display';
 import { faceIdForTriangle } from '@/lib/features/machining-feature-tree';
+import { isPicksHighlight } from '@/lib/features/multi-pick';
 import { layoutPmi, type PmiDatumMark, type PmiFrame } from '@/lib/features/pmi-frames';
 import { buildPmiGraphicsBuffers } from '@/lib/features/pmi-graphics';
 import { fitCameraToBox } from '@/lib/geometry/camera-fit';
@@ -2965,8 +2966,9 @@ function Scene({
         />
       )}
 
-      {/* Zoom camera to selected occurrence centroid, or all-occurrences bbox if none selected */}
-      {highlightOccurrences && (() => {
+      {/* Zoom camera to selected occurrence centroid, or all-occurrences bbox if none selected. A selection built click by click
+          (several things picked together) keeps the view the engineer chose: the camera never moves under the next click. */}
+      {highlightOccurrences && !isPicksHighlight(highlightOccurrences.id) && (() => {
         const selOcc = selectedOccurrenceIndex !== null
           ? highlightOccurrences.occurrences[selectedOccurrenceIndex]
           : null;
@@ -4140,6 +4142,8 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
             // A click that lands on nothing in the scene. Only a plain click on the canvas itself counts: not a right click or a double
             // click, not a click on a label drawn over the view, and not one made while measuring (it belongs to the measurement).
             onPointerMissed={(e) => {
+              // A click with Ctrl, Cmd or Shift held is adding to the selection: one that just misses the model must not take it all back.
+              if (e.ctrlKey || e.metaKey || e.shiftKey) return;
               if (e.type === 'click' && e.target instanceof HTMLCanvasElement && measureMode === 'IDLE') onEmptySpaceClick?.();
             }}
             onCreated={(state) => {
