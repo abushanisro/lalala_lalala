@@ -43,6 +43,14 @@ export interface NcTime {
   generated?: NcGenerated;
 }
 
+/**
+ * Planners whose generated programs are not a time to cost by any more (backend cam-time.ts SUPERSEDED_LATHE_PLANNERS): cam-turn-1 had
+ * assumed cutting data and timed faces at the spindle limit. A part holding only such programs is generated again when its CAM tab opens.
+ */
+export const SUPERSEDED_PLANNERS: ReadonlySet<string> = new Set(['cam-turn-1']);
+export const isCurrentGenerated = (p: { result: { generated?: { version?: string } | null } }): boolean =>
+  !!p.result.generated && !SUPERSEDED_PLANNERS.has(p.result.generated.version ?? '');
+
 export interface NcGenerated {
   version: string;
   setup: string;

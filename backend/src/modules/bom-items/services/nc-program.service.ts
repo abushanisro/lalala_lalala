@@ -235,18 +235,19 @@ export class NcProgramService {
   }
 
   /**
-   * The part's mill programs, each timed on every machine named (mhr_records ids): the mills its routes are priced on (the costing asks,
+   * The part's programs of one kind (mill or lathe), each timed on every machine named (mhr_records ids): the machines its routes are priced on (the costing asks,
    * user decision 2026-12-07 "CAM per machine"). A program's time on a machine is kept with it (result.byMachine) and asked of the engine
    * only once, until the program or the machine's record changes. A machine whose record cannot time a program (no rapid traverse) or
    * an engine that does not answer leaves that machine without a time: the costing then uses the programs' own machine and says so.
    */
-  async timeOn(bomItemId: string, token: string, machineIds: readonly string[]): Promise<StoredNcProgram[]> {
+  async timeOn(bomItemId: string, token: string, machineIds: readonly string[], kind: 'mill' | 'lathe' = 'mill'): Promise<StoredNcProgram[]> {
     const db = this.database.getUserClient(token);
     const { data, error } = await db.from('bom_item_nc_programs')
       .select('id, file_name, kind, result, machine, created_at, storage_path').eq('bom_item_id', bomItemId);
     if (error) throw new InternalServerErrorException(`The part's NC programs could not be read: ${error.message}`);
     const rows = data as (StoredNcProgram & { id: string; storage_path: string })[];
-    const mill = rows.filter((r) => r.kind === 'mill' && r.result && Number(r.result.total_s) > 0);
+    // The programs of that kind: a mill's programs are timed on mills, a lathe's on lathes (each its own motion model in the engine).
+    const mill = rows.filter((r) => r.kind === kind && r.result && Number(r.result.total_s) > 0);
     const ids = [...new Set(machineIds)];
     if (mill.length === 0 || ids.length === 0) return rows;
     const { data: records } = await db.from('mhr_records').select('id, machine_name, machine_class, location, specs').in('id', ids);
@@ -272,7 +273,7 @@ export class NcProgramService {
     if (read.length === 0) return rows;
     let times: Record<string, Record<string, unknown>>[];
     try {
-      times = await this.timeMany(read.map(({ row, bytes }) => ({ name: row.file_name, bytes })), on.map(({ id, machine }) => ({ key: id, machine })), 'mill');
+      times = await this.timeMany(read.map(({ row, bytes }) => ({ name: row.file_name, bytes })), on.map(({ id, machine }) => ({ key: id, machine })), kind);
     } catch (err: unknown) {
       this.logger.warn(`NC programs of ${bomItemId} not timed on the route machines: ${err instanceof Error ? err.message : String(err)}`);
       return rows;

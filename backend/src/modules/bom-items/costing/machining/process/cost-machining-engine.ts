@@ -43,7 +43,7 @@ import {
   groovingLookupSeeds, rechuckLookupSeeds, wireEdmLookupSeeds, type LookupSeeds, type KeywayBroachReference, type SurfaceGrindingParams, type HobbingReference, type RotaryBroachReference,
 } from '../calculators/machining-lookup-seeds';
 import { rememberedMaterialClass } from '../material-class';
-import type { CamOperation, CamTime } from '../../cam/cam-time';
+import type { CamOperation, CamTime, LatheCamLine, LatheCamTime } from '../../cam/cam-time';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -253,6 +253,12 @@ export interface MachiningCostInput {
    * tapping lines take it in place of the calculators' time, on every mill able to make the part (user decision 2026-12-08).
    */
   cam?: CamTime | null;
+  /**
+   * The part's time by its lathe programs (cam-time.ts latheCamTimeOf), on this route's lathe: each line its operations make (End
+   * Facing, Rough and Finish Turning, Drilling and ID Turning on the centreline) takes their time in place of the calculators', the
+   * calculators' minutes kept beside it (user decision 2026-12-09, "CAM for every machine"). Read by the turning engine only.
+   */
+  latheCam?: LatheCamTime | null;
   /**
    * The sequenced operations on the features a lathe mills with a live tool: the part's keyways that are not broached, and its slots
    * (lathe-milling.ts). The turning engine prices each operation name as a line of the lathe; the milling engine does not read it
@@ -1828,7 +1834,7 @@ function tapMachine(tappingRate: MHRRateInput, host: MHRRateInput): MHRRateInput
  */
 function withToolCost(
   line: ProcessLineCost, jobs: readonly ToolWearJob[], workbook: MachiningWorkbookInput | null | undefined, rate: MHRRateInput, warnings: string[],
-  timeScale: number = 1,
+  timeScale?: number,
 ): ProcessLineCost {
   const tooling = workbook?.tooling;
   const rupeesOf = (job: ToolWearJob) => job.run.outputs['Tool Cost per Part'] ?? 0;
@@ -1848,7 +1854,10 @@ function withToolCost(
     }
   }
   // A line timed by its CAM program: the calculators' tools cut for the CAM program's minutes, not their own (wear is per minute in cut).
-  const scale = Number.isFinite(timeScale) && timeScale > 0 ? timeScale : 1;
+  // Unless the caller says, a CAM-timed line scales by its own minutes over the calculators' it carries.
+  const ownScale = line.camTime?.calculatorMin ? camWearScale(line.cycleTimeMin, line.camTime.calculatorMin) : 1;
+  const given = timeScale ?? ownScale;
+  const scale = Number.isFinite(given) && given > 0 ? given : 1;
   const unscaled = toolWearTotal(tools);
   const wear = { totalUsd: unscaled.totalUsd * scale, wearUsd: unscaled.wearUsd * scale, changeUsd: unscaled.changeUsd * scale };
   inr *= scale;
@@ -1922,6 +1931,28 @@ function camTimeOfLine(cam: CamTime, kind: CamOperation['line'], calculatorMin: 
 /** The tools' wear on a CAM-timed line: the calculators' tools, for the CAM program's minutes. */
 function camWearScale(camMin: number, calculatorMin: number): number {
   return calculatorMin > 0 && camMin > 0 ? camMin / calculatorMin : 1;
+}
+
+/** A lathe line timed by its lathe programs: each of its operations' machine time as the program states it, then the line's time. */
+function latheCamSteps(cam: LatheCamTime, line: LatheCamLine, lineMin: number, process: string): CalculationTraceStep[] {
+  const what = cam.source === 'uploaded' ? 'the shop\'s lathe program' : 'the lathe program generated from the 3D model';
+  return [
+    ...cam.operations.filter((o) => o.line === line).map((o) => inputStep(`${o.program} · ${o.name}`, 's', o.timeSec,
+      `CAM: ${what}${cam.machineName ? `, timed on ${cam.machineName}` : ''}`)),
+    traceCalc(`${process} cycle time`, lineMin * 60, 's', 'The lathe programs\' operations of this line, with the time of each program outside its operations on its first line'),
+  ];
+}
+
+/** What a CAM-timed lathe line carries: its programs and operations, and the calculators' minutes beside them. */
+function latheCamTimeOfLine(cam: LatheCamTime, line: LatheCamLine, calculatorMin: number): NonNullable<ProcessLineCost['camTime']> {
+  return {
+    source: cam.source,
+    programs: [...cam.programs],
+    machineName: cam.machineName,
+    operations: cam.operations.filter((o) => o.line === line).map(({ name, program, timeSec }) => ({ name, program, timeSec, holes: 0 })),
+    calculatorMin: calculatorMin > 0 ? calculatorMin : null,
+    unreachedPct: 0,
+  };
 }
 
 /**
@@ -3245,10 +3276,27 @@ export function computeTurningCostSummary(
   // no roughing to do is not missing data. Turning that cannot be priced
   // keeps its Rough Turning gap line, which carries the setup.
   const latheSetup = machineSetupOnce({ cost: setupCostVal, disclosure: setupDisclosure });
+  // The part's lathe programs time the lines they make (user decision 2026-12-09); the calculators stay beside each, for comparison.
+  const latheCam = input.latheCam ?? null;
+  if (latheCam) {
+    for (const note of latheCam.notes) warnings.push(`CAM: ${note}`);
+    if (latheCam.skipped.length > 0) warnings.push(`CAM: ${latheCam.skipped.join(', ')} not read completely, so not used for the turning time.`);
+  }
   const latheLine = (
     operation: string, min: number, run: LineRun,
     extraTrace: CalculationTraceStep[] = [], extraMissing: string[] = [], setupEvenWithoutTime = false,
   ): ProcessLineCost => {
+    const camMin = latheCam?.minutes[operation as LatheCamLine];
+    if (latheCam && camMin != null && camMin > 0) {
+      const camSetup = latheSetup.take(camMin, setupEvenWithoutTime);
+      const line = makeLine(
+        resolveOperationName(machineClass, operation, input.realOperationCategories, warnings),
+        camSetup?.cost ?? 0, (camMin / 60) * mhrRate.rate, camMin, mhrRate,
+        input.processIdentityByMachineClass, camSetup?.disclosure,
+      );
+      const steps = latheCamSteps(latheCam, operation as LatheCamLine, camMin, line.process);
+      return { ...withTrace(line, camSetup ? [...steps, ...setupTrace] : steps), camTime: latheCamTimeOfLine(latheCam, operation as LatheCamLine, min) };
+    }
     const setup = latheSetup.take(min, setupEvenWithoutTime);
     return withRun(makeLine(
       resolveOperationName(machineClass, operation, input.realOperationCategories, warnings),

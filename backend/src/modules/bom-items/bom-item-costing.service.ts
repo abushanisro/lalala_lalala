@@ -92,7 +92,7 @@ import { isWorkbookField, specLookupSeeds, type KeywayBroachReference, type Look
 /** Lookup tables read by the generic spec resolver (specLookupSeeds), not by a resolver of their own. */
 const SPEC_RESOLVED_TABLES: ReadonlySet<string> = new Set(['tblRotarySurfaceGrinding', 'tblStraightBevelGearCutting', 'tblSpiralBevelGearCutting', 'tblShaping', 'tblChamfering', 'tblCornerRoundingMill', 'tblChemicalMilling', 'tblChemicalMillingEtchingRates']);
 import { NcProgramService } from './services/nc-program.service';
-import { camTimeOf, camTimeOn, type CamTime, type StoredNcProgram } from './costing/cam/cam-time';
+import { camTimeOf, camTimeOn, latheCamTimeOf, latheCamTimeOn, withoutHoleLines, type CamTime, type LatheCamTime, type StoredNcProgram } from './costing/cam/cam-time';
 import { chemicalMillingCallout, splitChemicallyMilledPockets } from './costing/chemical-milling/chemical-milling-engine';
 import { resolveGearRoute } from './costing/machining/operation/gear-routing';
 import { polygonCallout, resolvePolygons, splitPolygonPockets } from './costing/machining/operation/polygon-routing';
@@ -1978,6 +1978,46 @@ export class BomItemCostingService {
     };
   }
 
+  /**
+   * The part's turning time by its lathe programs, read for each costing (user decision 2026-12-09, "CAM for every machine"): each lathe
+   * priced takes the programs re-timed on its own machine (NcProgramService.timeOn, kind lathe), else their own machine's time and says
+   * so. The programs drill and bore on the centreline only: a part with holes a live tool makes keeps the calculators for its Drilling and
+   * ID Turning, so none of its holes is left out. `base` is null when the part has no lathe program; a read that fails is logged and the
+   * part is costed by its calculators.
+   */
+  private async latheCamTimeFor(bomItemId: string, accessToken: string, rates: readonly MHRRateInput[], liveToolHoleCount: number): Promise<{ base: LatheCamTime | null; on: (rate: MHRRateInput) => LatheCamTime | null }> {
+    const none = { base: null, on: () => null };
+    const machineIds = [...new Set(rates.map(machineRecordId).filter((m): m is string => m != null && UUID.test(m)))];
+    let rows: StoredNcProgram[];
+    try {
+      if (this.ncProgramService) rows = await this.ncProgramService.timeOn(bomItemId, accessToken, machineIds, 'lathe');
+      else {
+        const { data, error } = await this.databaseService.getUserClient(accessToken).from('bom_item_nc_programs')
+          .select('file_name, kind, result, machine, created_at').eq('bom_item_id', bomItemId);
+        if (error) throw new Error(error.message);
+        rows = data as StoredNcProgram[];
+      }
+    } catch (err: unknown) {
+      this.logger.warn(`Lathe programs of ${bomItemId} not read (${err instanceof Error ? err.message : String(err)}): the part is turned by its calculators.`);
+      return none;
+    }
+    const base = latheCamTimeOf(rows);
+    if (!base) return none;
+    const holesKept = (cam: LatheCamTime) => (liveToolHoleCount > 0
+      ? withoutHoleLines(cam, `${liveToolHoleCount} hole${liveToolHoleCount === 1 ? '' : 's'} need${liveToolHoleCount === 1 ? 's' : ''} a live tool (cross, or off the centreline), which the lathe programs do not drill`)
+      : cam);
+    return {
+      base,
+      on: (rate) => {
+        const id = machineRecordId(rate);
+        const own = id ? latheCamTimeOn(rows, id) : null;
+        if (own) return holesKept(own);
+        const name = rate.machineName ?? 'this lathe';
+        return holesKept({ ...base, notes: [...base.notes, `the lathe programs are not timed on ${name}: their time on ${base.machineName ?? 'their own lathe'} is used`] });
+      },
+    };
+  }
+
   private buildMachiningFeatureBreakdown(
     featureOps: OperationLine[],
     machineClass: string,
@@ -3044,10 +3084,15 @@ export class BomItemCostingService {
         : { splits: new Map<MachineClassId, MilledSetupSplit>(), unreachedFaces: 0 };
       const rateOfClass = (cls: MachineClassId) => candidateClasses.find((c) => c.cls === cls)!.rate;
       const cams = family === 'milled' ? await this.camTimeFor(id, accessToken, candidateClasses.map((c) => c.rate)) : null;
+      // A turned part's lathe programs time its lathe lines on every lathe that turns it (latheCamTimeFor).
+      const latheCams = family !== 'milled'
+        ? await this.latheCamTimeFor(id, accessToken, candidateClasses.map((c) => c.rate), liveToolHoles(fg?.machining_features?.features).reduce((n, h) => n + h.count, 0))
+        : null;
       const costedRoutes = candidateClasses.map(({ cls, rate, compatibility }) => {
         const tappingRate = this.rates.inheritCncTappingRate(mhrRates.tapping, rate);
         const input: MachiningCostInput = {
           ...baseCncInput, ...(stock ? stock.input(stockCutOffFor(cls)) : {}), mhrRate: rate, tappingRate, cam: cams?.on(rate) ?? null,
+          latheCam: latheCams?.on(rate) ?? null,
         };
         const engineCost =
           family === 'milled'
@@ -10600,11 +10645,14 @@ export class BomItemCostingService {
     const finer = await this.finerOperations({ id: item.id, accessToken, family, grade, mhrRates, batchSize, routeClasses: machineClasses, need: toleranceNeed });
     // What says of each route's lines how many of their machine's setups their features are reached in (attachLineSetups).
     const lineSetupsCtx = await this.lineSetupsContext(fg);
+    // The part's lathe programs time its lathe lines on each route's own lathe (latheCamTimeFor), as in the cost summary.
+    const latheCams = await this.latheCamTimeFor(item.id, accessToken, machineClasses.map((mc) => primaryRateByClass.get(mc)!),
+      featurePlan.liveTool.holes.reduce((n, h) => n + h.count, 0));
     const routes: RouteResultDto[] = machineClasses.map((mc) => {
       const routeRate = primaryRateByClass.get(mc)!;
       const cutOff = stockCutOffOf(mc);
       const engineCost = computeTurningCostSummary(
-        { ...baseInput, ...stock.input(cutOff), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate) },
+        { ...baseInput, ...stock.input(cutOff), mhrRate: routeRate, tappingRate: this.rates.inheritCncTappingRate(mhrRates.tapping, routeRate), latheCam: latheCams.on(routeRate) },
         mc,
       );
       const cost = withFinerOperations(stock.apply(engineCost, cutOff), finer.price?.(routeRate), mc);

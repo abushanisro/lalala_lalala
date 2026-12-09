@@ -110,5 +110,5 @@ export const NC_PROGRAM_EXTENSIONS = ['.nc', '.tap', '.txt', '.mpf', '.min', '.e
 
 /** What a program's time on a machine depends on: its dynamics and top spindle speed, and the engine's timing model (cam/nc_time.py). */
 export function ncMachineFingerprint(machine: Pick<NcMachine, 'limits' | 'spindleLimitRpm'>): string {
-  return JSON.stringify({ timing: 'nc-time-1', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm });
+  return JSON.stringify({ timing: 'nc-time-2', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm });
 }
