@@ -26,20 +26,33 @@ import numpy as np
 
 from cam.generate import MODEL_BANNER, Frame, _frame_from, _mesh, _Outside, _uv_bounds
 
-VERSION = "cam-turn-1"
+VERSION = "cam-turn-2"
 
-# General carbide starting values (assumed): turning speed m/min, rough and finish feed mm a revolution, rough depth of cut mm a side;
-# drilling as in cam/generate.py.
+# Cutting data by material group (cam-turn-2, 2026-12-09): carbide inserts (CVD/PVD, CNMG/DNMG, 0.8 mm nose radius) at the tool makers'
+# "general cutting" conditions. Research digest ~/emithran-backups/research/turning-cutting-data-2026-12-09.md:
+#   Mitsubishi Materials turning tables (P/M/K/S, by finish/light/medium/rough cut) and aluminium table, Haas Tooling turning-insert
+#   starting speeds by ISO sub-group; drilling speeds from Sandvik CoroDrill 870 (metric), drill feeds from Haas metric carbide drills.
+# vc rough / finish m/min, f rough / finish mm a revolution, ap rough mm a side; drill_vc m/min, drill_f mm a revolution per mm of diameter.
+#   steel (P, 180-280 HB):   Mitsubishi MC6125 rough 235-370 m/min, f 0.25-0.60, ap 1.5-6; Haas 155-275 by sub-group.
+#   stainless (M):           Mitsubishi MC7025 rough 140-190, medium 150-200; Haas M1 150-180.
+#   cast_iron (K, grey):     Mitsubishi MC5015 rough 180-285, f 0.20-0.60; Haas K1 255-450.
+#   aluminium (N, wrought):  Mitsubishi HTi10 400, f 0.05-0.3, ap 0.2-3; Haas N1 490.
+#   titanium (S, Ti-6Al-4V): Mitsubishi MT9015 rough 35-75, f 0.20-0.35, ap 1-4; Haas 45-70.
+# Finish feed 0.15 mm/rev on a 0.8 mm nose gives about Ra 0.9 um (f^2 / 8r); 0.12 for stainless, titanium and aluminium.
 TURNING: Dict[str, Dict[str, float]] = {
-    "aluminium": {"vc": 400.0, "f_rough": 0.30, "f_finish": 0.10, "ap": 3.0, "drill_vc": 120.0, "drill_f": 0.025},
-    "steel": {"vc": 220.0, "f_rough": 0.25, "f_finish": 0.10, "ap": 2.0, "drill_vc": 80.0, "drill_f": 0.018},
-    "stainless": {"vc": 160.0, "f_rough": 0.20, "f_finish": 0.08, "ap": 1.5, "drill_vc": 50.0, "drill_f": 0.014},
-    "titanium": {"vc": 60.0, "f_rough": 0.15, "f_finish": 0.08, "ap": 1.0, "drill_vc": 30.0, "drill_f": 0.012},
-    "cast_iron": {"vc": 200.0, "f_rough": 0.30, "f_finish": 0.10, "ap": 2.0, "drill_vc": 90.0, "drill_f": 0.02},
+    "aluminium": {"vc": 400.0, "vc_finish": 450.0, "f_rough": 0.30, "f_finish": 0.12, "ap": 3.0, "drill_vc": 200.0, "drill_f": 0.025},
+    "steel": {"vc": 220.0, "vc_finish": 260.0, "f_rough": 0.30, "f_finish": 0.15, "ap": 3.0, "drill_vc": 120.0, "drill_f": 0.018},
+    "stainless": {"vc": 160.0, "vc_finish": 190.0, "f_rough": 0.25, "f_finish": 0.12, "ap": 2.0, "drill_vc": 50.0, "drill_f": 0.014},
+    "titanium": {"vc": 55.0, "vc_finish": 65.0, "f_rough": 0.20, "f_finish": 0.12, "ap": 2.0, "drill_vc": 40.0, "drill_f": 0.012},
+    "cast_iron": {"vc": 230.0, "vc_finish": 270.0, "f_rough": 0.35, "f_finish": 0.15, "ap": 3.0, "drill_vc": 150.0, "drill_f": 0.02},
 }
+# A boring bar works further from its holder than an OD tool: speed and feed are lower and the cut shallower (Mitsubishi small boring
+# bars in steel run about 130-140 m/min against 220 on the OD; Sandvik: steel bars to 4 x D overhang, carbide to 6 x D). The factors are
+# the digest's reading of those tables, not a published rule: vc x 0.8, f x 0.8, ap at most 2 mm a side.
+BORE_VC, BORE_F, BORE_AP_MAX = 0.8, 0.8, 2.0
 BAR_OVER_MM = 2.0        # bar radius over the largest turned radius
 FACE_STOCK_MM = 1.5      # to face on each end
-LEAVE_MM = 0.3           # roughing leaves this much a side for the finish pass
+LEAVE_MM = 0.5           # roughing leaves this much a side for the finish pass (Sandvik: finishing ap at least 2/3 of the nose radius)
 CLEAR_MM = 2.0           # clearance in Z in front of the face, and in X over the bar
 DRILLS = (32.0, 25.0, 20.0, 16.0, 12.0, 10.0, 8.0, 6.0, 5.0, 4.0, 3.0)
 
@@ -123,6 +136,10 @@ class _Emitter:
         self.lines += [f"({label})", f"T{self.tool:02d}{self.tool:02d}"]
         self.lines.append(f"G97 S{int(rpm)} M03" if rpm else f"G96 S{int(vc)} M03")
 
+    def speed(self, vc: float) -> None:
+        """A new constant surface speed within the operation (the finish pass of a face)."""
+        self.lines.append(f"G96 S{int(vc)}")
+
     def rapid(self, x_dia: float, z: float) -> None:
         self.lines.append(f"G00 X{x_dia:.3f} Z{z:.3f}")
 
@@ -152,13 +169,20 @@ def _op(em: _Emitter, zs: np.ndarray, r_out: np.ndarray, r_in: np.ndarray, bar_r
     """
     ap, fr, ff = cut["ap"], cut["f_rough"], cut["f_finish"]
     front = CLEAR_MM
-    # Face: the stock's face allowance off in passes to Z0, to the centre (the bar is solid until drilled).
+    # Face: the stock's face allowance roughed off in passes to the finish allowance, then one finish pass to Z0, to the centre (the bar
+    # is solid until drilled). The tool makers give no facing data of their own: the OD values are used (Mitsubishi, Sandvik cases).
     em.op("FACE", cut["vc"])
-    for z in _passes(FACE_STOCK_MM, 0.0, min(ap, 1.0), outward=False):
+    leave = min(LEAVE_MM, FACE_STOCK_MM)
+    for z in _passes(FACE_STOCK_MM, leave, ap, outward=False):
         em.rapid(2 * bar_r + 2 * CLEAR_MM, z)
         em.feed(0.0, z, fr)
         em.rapid(0.0, z + 1.0)
         em.rapid(2 * bar_r + 2 * CLEAR_MM, z + 1.0)
+    em.speed(cut["vc_finish"])
+    em.rapid(2 * bar_r + 2 * CLEAR_MM, 0.0)
+    em.feed(0.0, 0.0, ff)
+    em.rapid(0.0, 1.0)
+    em.rapid(2 * bar_r + 2 * CLEAR_MM, 1.0)
 
     # Outside diameter, rough: each pass runs from the face along -Z until the profile (plus what the finish leaves) rises above it.
     target = r_out.max() + LEAVE_MM if len(r_out) else bar_r
@@ -182,7 +206,7 @@ def _op(em: _Emitter, zs: np.ndarray, r_out: np.ndarray, r_in: np.ndarray, bar_r
 
     # Outside diameter, finish: along the profile where it is reachable from the face (a running maximum: what lies behind a shoulder is
     # the grooving tool's).
-    em.op("FINISH OD", cut["vc"])
+    em.op("FINISH OD", cut["vc_finish"])
     reach = np.maximum.accumulate(r_out)
     em.rapid(2 * float(reach[0]), front)
     prev = float(reach[0])
@@ -219,8 +243,10 @@ def _op(em: _Emitter, zs: np.ndarray, r_out: np.ndarray, r_in: np.ndarray, bar_r
         em.rapid(0.0, front)
     r0 = drill / 2.0
 
-    # Bore, rough: passes outwards from the drill, each from the face along -Z until the bore narrows below it.
-    em.op("ROUGH BORE", cut["vc"])
+    # Bore, rough: passes outwards from the drill, each from the face along -Z until the bore narrows below it. A boring bar cuts slower,
+    # finer and shallower than an OD tool (BORE_VC, BORE_F, BORE_AP_MAX).
+    fr, ff, ap = fr * BORE_F, ff * BORE_F, min(ap, BORE_AP_MAX)
+    em.op("ROUGH BORE", cut["vc"] * BORE_VC)
     for r in _passes(r0, float(bore.max()) - LEAVE_MM, ap, outward=True):
         if r <= r0 + 1e-6:
             continue
@@ -234,7 +260,7 @@ def _op(em: _Emitter, zs: np.ndarray, r_out: np.ndarray, r_in: np.ndarray, bar_r
         em.rapid(2 * max(r - ap, r0 * 0.5), front)
 
     # Bore, finish: along the bore where it is reachable from the face (a running minimum).
-    em.op("FINISH BORE", cut["vc"])
+    em.op("FINISH BORE", cut["vc_finish"] * BORE_VC)
     reach_in = np.minimum.accumulate(bore)
     em.rapid(2 * float(reach_in[0]), front)
     prev = float(reach_in[0])
