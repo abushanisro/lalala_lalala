@@ -57,6 +57,7 @@ import { createBOMItem, updateBOMItem, analyzeForAutoFill, measureForAutoFill, t
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
 import type { DrawingAnalysisResult } from '@/lib/api/vave';
 import { beginProtectedJob } from '@/lib/auth/session-idle/protected-jobs';
+import { isSpecification } from '@/lib/bom/add-under';
 import { convertedLine } from '@/lib/cad-uploads/upload-view';
 import { BOARD_SET_ACCEPT, describeRejection, isBoardSetFile } from '@/lib/features/board-files';
 import { familyToProcessGroupLabel, processGroupOptionLabel, processGroupOptionsFrom, processGroupToFamilyHint, processesForMaterialGroups } from '@/lib/features/process-group';
@@ -617,8 +618,9 @@ export function BOMItemDialog({
       errors.name = 'Name must not exceed 100 characters';
     }
 
+    // A specification is a document, not a part: its number is the document's, and it may have none.
     if (!formData.partNumber.trim()) {
-      errors.partNumber = 'Part number is required';
+      if (!isSpecification(formData.itemType)) errors.partNumber = 'Part number is required';
     } else if (formData.partNumber.length < 2) {
       errors.partNumber = 'Part number must be at least 2 characters';
     } else if (formData.partNumber.length > 50) {
@@ -631,8 +633,9 @@ export function BOMItemDialog({
       errors.quantity = 'Quantity seems unusually high. Please verify.';
     }
 
+    // Nor is a specification made: it has no volume to state.
     if (formData.annualVolume == null) {
-      errors.annualVolume = 'Annual volume is required — it sets batch size and route economics';
+      if (!isSpecification(formData.itemType)) errors.annualVolume = 'Annual volume is required — it sets batch size and route economics';
     } else if (formData.annualVolume <= 0) {
       errors.annualVolume = 'Annual volume must be greater than 0';
     } else if (formData.annualVolume > 10000000) {
@@ -1069,6 +1072,8 @@ export function BOMItemDialog({
       case BOMItemType.ASSEMBLY: bomLevel = 'L0'; break;
       case BOMItemType.SUB_ASSEMBLY: bomLevel = 'L1'; break;
       case BOMItemType.CHILD_PART: bomLevel = 'L2'; break;
+      // A specification sits in its assembly at the level of the assembly's parts.
+      case BOMItemType.SPECIFICATION: bomLevel = 'L2'; break;
       default: bomLevel = '';
     }
 
@@ -1861,7 +1866,7 @@ export function BOMItemDialog({
               </div>
 
               <div className="grid gap-2">
-                <Label htmlFor="partNumber" className="flex items-center">Part Number * <AutoBadge field="partNumber" /></Label>
+                <Label htmlFor="partNumber" className="flex items-center">{isSpecification(formData.itemType) ? 'Document Number' : 'Part Number *'} <AutoBadge field="partNumber" /></Label>
                 <Input
                   id="partNumber"
                   placeholder="e.g., CH-2024-001"
@@ -2188,7 +2193,7 @@ export function BOMItemDialog({
 
               <div className="grid gap-2">
                 <div className="flex items-center gap-2">
-                  <Label htmlFor="annualVolume">Annual Volume *</Label>
+                  <Label htmlFor="annualVolume">{isSpecification(formData.itemType) ? 'Annual Volume' : 'Annual Volume *'}</Label>
                   <Button type="button" variant="ghost" size="sm" className="h-auto p-0 text-muted-foreground hover:text-foreground" onClick={() => toggleHelp('annualVolume')}>
                     <HelpCircle className="h-3 w-3" />
                   </Button>
@@ -2319,7 +2324,7 @@ export function BOMItemDialog({
                     <SelectValue placeholder="Select type" />
                   </SelectTrigger>
                   <SelectContent>
-                    {([BOMItemType.CHILD_PART, BOMItemType.SUB_ASSEMBLY, BOMItemType.ASSEMBLY] as BOMItemType[]).map((type) => (
+                    {([BOMItemType.CHILD_PART, BOMItemType.SUB_ASSEMBLY, BOMItemType.ASSEMBLY, BOMItemType.SPECIFICATION] as BOMItemType[]).map((type) => (
                       <SelectItem key={type} value={type}>{ITEM_TYPE_LABELS[type]}</SelectItem>
                     ))}
                   </SelectContent>
@@ -2334,8 +2339,7 @@ export function BOMItemDialog({
                   {!item && autoParentId && formData.itemType !== BOMItemType.ASSEMBLY && (
                     <p className="text-xs text-muted-foreground">
                       Will be added under:{' '}
-                      {formData.itemType === BOMItemType.SUB_ASSEMBLY ? 'Latest Assembly' :
-                        formData.itemType === BOMItemType.CHILD_PART ? 'Latest Sub-Assembly' : ''}
+                      {formData.itemType === BOMItemType.SUB_ASSEMBLY || formData.itemType === BOMItemType.SPECIFICATION ? 'Latest Assembly' : 'Latest Sub-Assembly'}
                     </p>
                   )}
                   <p className="text-xs text-muted-foreground">BOM Level is automatically assigned based on item type</p>

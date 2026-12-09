@@ -24,6 +24,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Edit2, Trash2, Plus, ChevronDown, ChevronRight, FileText, Box, GripVertical, Cpu, Info, Layers, Layers3, Package, Search, StarGlyph, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
@@ -34,6 +35,7 @@ import { TableSkeleton } from '@/components/ui/loading-skeleton';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useStarredBOMItems, useToggleBOMItemStar } from '@/lib/api/hooks/useBOMItemStars';
 import { useBOMItems, deleteBOMItem, updateBOMItem, updateBOMItemsSortOrder, type BOMItem } from '@/lib/api/hooks/useBOMItems';
+import { ADD_LABEL, addableUnder } from '@/lib/bom/add-under';
 import { dropIntent, type DropIntent } from '@/lib/bom/drop-intent';
 import { BOM_TOTAL_CURRENCY, moneyOf, shownCostOf } from '@/lib/bom/item-cost';
 import { modelPartsOf } from '@/lib/bom/model-parts';
@@ -351,9 +353,8 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
   };
 
   const handleDeleteClick   = (item: BOMItem) => { setItemToDelete(item); setDeleteDialogOpen(true); };
-  const handleAddChild      = (item: BOMItem) => {
-    const childType = getChildType(item.itemType);
-    if (childType && onAddChildItem) onAddChildItem(item.id, childType);
+  const handleAddChild      = (item: BOMItem, childType: BOMItemType) => {
+    if (onAddChildItem) onAddChildItem(item.id, childType);
   };
 
   const handleDeleteConfirm = async () => {
@@ -788,9 +789,24 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
               <Cpu className="h-3.5 w-3.5 text-primary" />
             </Button>
             {childType && (
-              <Button variant="ghost" size="icon" className={actionButton} onClick={() => { handleAddChild(item); }} title="Add Component" aria-label="Add Component">
-                <Plus className="h-3.5 w-3.5" />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className={actionButton} title="Add under this item" aria-label={`Add under ${item.name}`}>
+                    <Plus className="h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" onClick={(e) => { e.stopPropagation(); }}>
+                  {addableUnder(item.itemType).map((type) => {
+                    const TypeIcon = type === BOMItemType.SPECIFICATION ? FileText : type === BOMItemType.SUB_ASSEMBLY ? Layers3 : Box;
+                    return (
+                      <DropdownMenuItem key={type} className="gap-2" onSelect={() => { handleAddChild(item, type); }}>
+                        <TypeIcon className="h-3.5 w-3.5" />
+                        {ADD_LABEL[type]}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
             <Button variant="ghost" size="icon" className={actionButton} onClick={() => { onEditItem(item); }} title="Edit" aria-label="Edit">
               <Edit2 className="h-3.5 w-3.5" />

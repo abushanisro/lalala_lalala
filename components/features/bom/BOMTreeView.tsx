@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import {
   Plus, Edit2, ZoomIn, ZoomOut, Maximize2, AlertTriangle, CheckCircle, XCircle,
   Box, FileText, Layers, Layers3, Package, ChevronRight, ArrowRight, FolderOpen, X,
@@ -21,6 +22,7 @@ import {
 } from '@/components/ui/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { BOMItem as BOMItemRecord } from '@/lib/api/hooks/useBOMItems';
+import { ADD_LABEL } from '@/lib/bom/add-under';
 import { moneyOf, shownCostOf } from '@/lib/bom/item-cost';
 import { modelPartsOf } from '@/lib/bom/model-parts';
 import { withSpecificationsCounted } from '@/lib/bom/spec-group';
@@ -586,10 +588,25 @@ function HierarchicalNode({
               onClick={e => { e.stopPropagation(); }}
             >
               {onAdd && (
-                <Button variant="ghost" size="icon" className={actionButton} title="Add child part" aria-label="Add child part"
-                  onClick={e => { e.stopPropagation(); onAdd(addParentId, BOMItemType.CHILD_PART); }}>
-                  <Plus className="h-3.5 w-3.5" />
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className={actionButton} title="Add a child part or a specification" aria-label={`Add under ${node.name}`}
+                      onClick={e => { e.stopPropagation(); }}>
+                      <Plus className="h-3.5 w-3.5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" onClick={e => { e.stopPropagation(); }}>
+                    {[BOMItemType.CHILD_PART, BOMItemType.SPECIFICATION].map((type) => {
+                      const TypeIcon = type === BOMItemType.SPECIFICATION ? FileText : Box;
+                      return (
+                        <DropdownMenuItem key={type} className="gap-2" onSelect={() => { onAdd(addParentId, type); }}>
+                          <TypeIcon className="h-3.5 w-3.5" />
+                          {ADD_LABEL[type]}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
               {onEdit && (
                 <Button variant="ghost" size="icon" className={actionButton} title="Edit" aria-label={`Edit ${node.name}`}
