@@ -28,6 +28,7 @@ import {
   Trash2,
   Layers3,
   UploadCloud,
+  FileText,
 } from '@/components/ui/icons';
 import { PageSkeleton } from '@/components/ui/loading-skeleton';
 import { ModelViewer } from '@/components/ui/model-viewer';
@@ -439,19 +440,17 @@ export default function BOMDetailPage() {
 
     if (type === BOMItemType.ASSEMBLY) return null;
 
-    if (type === BOMItemType.SUB_ASSEMBLY) {
+    // A specification is a document an assembly lists: added from the toolbar, it goes into the latest assembly, as a sub-assembly does.
+    if (type === BOMItemType.SUB_ASSEMBLY || type === BOMItemType.SPECIFICATION) {
       const assemblies = flat.filter(i => i.itemType === 'assembly');
       return assemblies[assemblies.length - 1]?.id ?? null;
     }
 
-    if (type === BOMItemType.CHILD_PART) {
-      const subAssemblies = flat.filter(i => i.itemType === 'sub_assembly');
-      if (subAssemblies.length > 0) return subAssemblies[subAssemblies.length - 1]?.id ?? null;
-      const assemblies = flat.filter(i => i.itemType === 'assembly');
-      return assemblies[assemblies.length - 1]?.id ?? null;
-    }
-
-    return null;
+    // What is left is a child part: the latest sub-assembly, else the latest assembly.
+    const subAssemblies = flat.filter(i => i.itemType === 'sub_assembly');
+    if (subAssemblies.length > 0) return subAssemblies[subAssemblies.length - 1]?.id ?? null;
+    const assemblies = flat.filter(i => i.itemType === 'assembly');
+    return assemblies[assemblies.length - 1]?.id ?? null;
   };
 
   // -------------------------------------------------------------------------
@@ -1146,6 +1145,15 @@ export default function BOMDetailPage() {
                 >
                   <Box className="h-4 w-4" />
                   Add Child Part
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 gap-2 rounded-full px-3 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                  onClick={() => { handleAddTreeItem(getAutoParentForType(BOMItemType.SPECIFICATION), BOMItemType.SPECIFICATION); }}
+                >
+                  <FileText className="h-4 w-4" />
+                  Add Specification
                 </Button>
               </>
             }
