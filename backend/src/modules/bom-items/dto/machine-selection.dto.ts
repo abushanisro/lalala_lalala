@@ -2,6 +2,7 @@ import { IsOptional, IsString, IsUUID } from 'class-validator';
 import type { MachineClass } from '../costing/shared/core/default-rates.constants';
 import type { MachineCapability } from '../costing/shared/capability/machine-selection/seed-registry';
 import type { MachineRequirement } from '../costing/shared/capability/machine-selection/physics';
+import type { WireEdmTech } from '../costing/machining/operation/wire-edm-time';
 
 type CapabilitySource = 'imported' | 'seed' | 'default_class';
 export type AvailabilityStatus = 'available' | 'maintenance' | 'down' | 'retired' | 'commissioning';
@@ -73,6 +74,8 @@ export interface MachineCandidate {
   // spindle speed n = 1000 v / (pi D) at these. null when not staged.
   maxSpindleRpm: number | null;
   liveToolingMaxRpm: number | null;
+  // mhr_records.specs wire_edm_tech (migration 1245): a wire EDM's technology table, read by wire-edm-time.ts. null on other machines.
+  wireEdmTech?: WireEdmTech | null;
   // mhr_records.specs rapid_traverse_mm_per_min (migration 1141; source memory/machining/machine/*.csv): the rate the machine moves
   // between the features it cuts. null when not staged.
   rapidTraverseMmPerMin: number | null;

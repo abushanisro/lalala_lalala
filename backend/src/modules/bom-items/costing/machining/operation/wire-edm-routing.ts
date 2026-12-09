@@ -78,6 +78,11 @@ interface WireEdmFeatureLike {
 
 interface WireEdmCandidate {
   lengthMm: number;
+  /** The slot's width and the wall it goes through (its depth_mm), and whether it is closed (needs a start hole): the wire EDM time's
+   *  cut path and thickness (wire-edm-time.ts). Null when the analysis did not state them. */
+  widthMm?: number | null;
+  thicknessMm?: number | null;
+  opening?: string | null;
   count: number;
   /** The slots cut, as feature_graph_v2 occurrences, so the Wire EDM step lights them in the 3D view. Absent when the feature has no id. */
   occurrences?: { featureId: string; occurrenceIndex: number }[];
@@ -139,13 +144,21 @@ export function splitWireEdmOccurrences(
         continue;
       }
       if (deep) tooDeep += 1;
-      const key = `${lengthMm}`;
+      const widthMm = typeof occ.width_mm === 'number' && occ.width_mm > 0 ? occ.width_mm : null;
+      const thicknessMm = typeof occ.depth_mm === 'number' && occ.depth_mm > 0 ? occ.depth_mm : null;
+      const opening = typeof occ.opening === 'string' ? occ.opening : null;
+      // Slots of one length, width, wall and opening are one group: the same cut, made `count` times.
+      const key = `${lengthMm}|${widthMm ?? ''}|${thicknessMm ?? ''}|${opening ?? ''}`;
       const ref = typeof f.id === 'string' ? [{ featureId: f.id, occurrenceIndex }] : [];
       const existing = groups.get(key);
       if (existing) {
         existing.count += 1;
         if (ref.length > 0) existing.occurrences = [...(existing.occurrences ?? []), ...ref];
-      } else groups.set(key, { lengthMm, count: 1, ...(ref.length > 0 ? { occurrences: ref } : {}) });
+      } else groups.set(key, {
+        lengthMm,
+        ...(widthMm != null ? { widthMm } : {}), ...(thicknessMm != null ? { thicknessMm } : {}), ...(opening != null ? { opening } : {}),
+        count: 1, ...(ref.length > 0 ? { occurrences: ref } : {}),
+      });
     }
 
     if (unresolved.length > 0) {
