@@ -179,7 +179,8 @@ async function main(): Promise<void> {
     const at = (loc: string) => machines.filter((m) => m.location === loc);
     must(at('USA').length === 24 && at('India').length === 24, `USA ${at('USA').length}, India ${at('India').length}`);
     must(machines.every((m) => Number(m.mhr_usd_per_hour) > 0), 'every assembly machine has its machine hour rate');
-    must(at('India').every((m) => [1.73, 2.3].includes(Number(m.usd_labor_rate_per_hr))), `India labour ${JSON.stringify([...new Set(at('India').map((m) => m.usd_labor_rate_per_hr))])}`);
+    // The India twins carried the reference's 1.73 / 2.30; migration 1241 rates them and writes Pune's pay for wage grades 3 and 4.
+    must(at('India').every((m) => [1.0621, 1.1261].includes(Number(m.usd_labor_rate_per_hr))), `India labour ${JSON.stringify([...new Set(at('India').map((m) => m.usd_labor_rate_per_hr))])}`);
     const staged = await (await api('/machining_reference_data?source_version=eq.2026-PCB&category=eq.lookup_table&key=in.(assembly_rates,assembly_costs)&select=key,value', minter.forService())).json() as { key: string; value: string | null }[];
     must(staged.length === 2 && staged.every((r) => Number(r.value) > 0), `staged ${JSON.stringify(staged)}`);
     const rows = await (await api('/process_calculator_mappings?process_group=eq.PCB&select=operation,calculator_name,machine_class,is_active', minter.forService())).json() as
@@ -383,6 +384,15 @@ async function main(): Promise<void> {
     must(one('automated_fiber_placement')?.price_basis === 'imported' && Number(one('automated_fiber_placement')?.labour_grade) === 5, `the fibre placement machine ${JSON.stringify(one('automated_fiber_placement'))}`);
     must(one('autoclave_cure')?.placement === 'price', `the autoclaves are placed by price ${JSON.stringify(one('autoclave_cure'))}`);
     must(Number(one('powder_metal_furnace_sintering')?.consumables_low) === 150 && Number(one('powder_metal_furnace_sintering')?.consumables_high) === 450, `the sintering furnace's gas ${JSON.stringify(one('powder_metal_furnace_sintering'))}`);
+  });
+  await check('migration 1241 rates PCB per region, the last group: PCB is listed, a machine sold in India is on its price, a production line is bought abroad, a station has no economics', async () => {
+    const person = minter.forUser('11111111-1111-4111-8111-111111111111');
+    const groups = await (await api('/location_cost_parameters?select=rated_process_groups&location=eq.India', person)).json() as { rated_process_groups: string[] }[];
+    must((groups[0]?.rated_process_groups ?? []).filter((g) => g === 'PCB').length === 1, `the groups India rates ${JSON.stringify(groups)}`);
+    const classes = await (await api('/location_machine_class_economics?select=machine_class,price_basis,price_typical&location=eq.India&machine_class=in.(drill_circuit_holes,copper_plate_and_tin_coat,pcba_pick_and_place,material_stock,pcb_bench_operation)&order=machine_class', person)).json() as Record<string, number | string | null>[];
+    must(classes.map((c) => `${String(c.machine_class)}:${String(c.price_basis)}`).join() === 'copper_plate_and_tin_coat:imported,drill_circuit_holes:local_make,pcba_pick_and_place:local_make', `the classes with economics ${JSON.stringify(classes)}`);
+    const one = (name: string) => classes.find((c) => c.machine_class === name);
+    must(Number(one('drill_circuit_holes')?.price_typical) === 4000000 && Number(one('pcba_pick_and_place')?.price_typical) === 6000000 && one('copper_plate_and_tin_coat')?.price_typical === null, `the prices ${JSON.stringify(classes)}`);
   });
   await check('migration 1181 seeded the vacuum casting machine, oven and bench in USA and India at their built rates and staged the 12 estimates, and 1182 bound the four operations', async () => {
     const rows = await (await api('/mhr_records?machine_class=like.vacuum_casting_*&select=location,machine_class,mhr_usd_per_hour,usd_labor_rate_per_hr,operators,specs', minter.forService())).json() as
