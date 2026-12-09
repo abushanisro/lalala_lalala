@@ -7966,6 +7966,11 @@
             "example": 128.02,
             "type": "number"
           },
+          "engineUnitCostUsd": {
+            "description": "The cost engine's price per kg (USD) the unit cost was set to by an Apply; null when the unit cost is a catalog price the engine did not use or a person's own",
+            "nullable": true,
+            "type": "number"
+          },
           "grossMaterialCost": {
             "description": "Gross material cost in INR",
             "example": 20034.68,

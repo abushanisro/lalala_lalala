@@ -410,6 +410,9 @@ export class RawMaterialCostResponseDto {
   @ApiPropertyOptional({ description: 'The blank the cost engine sized for the part; absent when none was recorded' })
   stockLabel?: string | null;
 
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'The cost engine\'s price per kg (USD) the unit cost was set to by an Apply; null when the unit cost is a catalog price the engine did not use or a person\'s own' })
+  engineUnitCostUsd?: number | null;
+
   @ApiProperty({ description: 'Material ID' })
   materialId: string;
 
@@ -509,6 +512,7 @@ export class RawMaterialCostResponseDto {
       materialGroup: row.material_group || '',
       materialDescription: row.material_description || '',
       stockLabel: row.stock_label ?? null,
+      engineUnitCostUsd: row.engine_unit_cost_usd != null ? parseFloat(row.engine_unit_cost_usd) : null,
       materialId: row.material_id || '',
       country: row.country || '',
       quarter: row.quarter || 'q1',
