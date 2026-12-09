@@ -6,7 +6,7 @@
   "materialSource": "db",
   "processLines": [
     {
-      "process": "End Machining",
+      "process": "End Facing",
       "setupCost": 1.35,
       "runCost": 10.499999999999998,
       "totalCost": 11.849999999999998,
@@ -3184,7 +3184,7 @@
     "materialCo2Source": "default",
     "processCo2Breakdown": [
       {
-        "process": "End Machining",
+        "process": "End Facing",
         "machineClass": "2_axis_lathe",
         "energyKwh": 0.064,
         "co2Kg": 0.046,
@@ -3270,7 +3270,7 @@
         "pct": 1.48
       },
       {
-        "label": "End Machining",
+        "label": "End Facing",
         "co2Kg": 0.046,
         "pct": 1.39
       },

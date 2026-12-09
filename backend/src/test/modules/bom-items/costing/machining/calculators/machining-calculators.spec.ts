@@ -205,7 +205,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
       'Rough Speed Min': 50, 'Rough Speed Max': 50, 'Rough Feed Min': 0.15, 'Rough Feed Max': 0.15,
       'Finish Speed Min': 50, 'Finish Speed Max': 50, 'Finish Feed Min': 0.15, 'Finish Feed Max': 0.15,
     };
-    const facing = sheet('End Machining', { 'Bar Diameter': 50, 'Facing Stock': 1, 'Faces': 2, ...sheetConditions, 'Tool Price': 732.4, 'Tool Life': 1000 });
+    const facing = sheet('End Facing', { 'Bar Diameter': 50, 'Facing Stock': 1, 'Faces': 2, ...sheetConditions, 'Tool Price': 732.4, 'Tool Life': 1000 });
     expect(facing.value('Rough Passes')).toBe(1);
     expect(facing.value('Time per Face')).toBe(88);
     expect(facing.sec).toBe(176);
@@ -239,6 +239,17 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
     }
   });
 
+  it('the operation the catalog calls End Machining is End Facing (1232 renames the rows, 1233 re-issues the calculator under that name)', () => {
+    expect(readFileSync(join(ROOT, 'migrations/1233_machining_end_facing_calculator_renamed.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1233, spec));
+    const current = spec.calculators.filter((c) => c.name === 'Machining - End Facing');
+    expect(current.map((c) => [c.operation, c.migration])).toEqual([['End Facing', 1233]]);
+    expect(spec.calculators.some((c) => c.operation === 'End Machining')).toBe(false);
+    // 1210 shipped the calculator wired to "End Machining" and stays as it was applied.
+    expect(readFileSync(join(ROOT, 'migrations/1210_machining_end_facing_roughs_then_finishes.sql'), 'utf-8')).toContain('$q$End Machining$q$');
+    const rename = readFileSync(join(ROOT, 'migrations/1232_machining_end_facing_name.sql'), 'utf-8');
+    for (const table of ['process_calculator_mappings', 'process_taxonomy_operations', 'machining_reference_data', 'process_cost_records']) expect(rename).toContain(`UPDATE public.${table}`);
+  });
+
   it('End Facing roughs the stock off and finishes in one pass (1210): 3.175 mm is not seven finishing cuts', () => {
     expect(readFileSync(join(ROOT, 'migrations/1210_machining_end_facing_roughs_then_finishes.sql'), 'utf-8')).toBe(buildMachiningCalculatorMigrationSql(1210, spec));
     // A Ø90 bar with the reference's 3.175 mm on each end. Roughing at 100 m/min and 0.325 mm/rev, finishing at 240 m/min and 0.095 mm/rev.
@@ -249,7 +260,7 @@ describe('machining calculator spec ↔ migration ↔ engine', () => {
       'Rough Speed Min': 100, 'Rough Speed Max': 100, 'Rough Feed Min': 0.325, 'Rough Feed Max': 0.325,
       'Finish Speed Min': 240, 'Finish Speed Max': 240, 'Finish Feed Min': 0.095, 'Finish Feed Max': 0.095,
     };
-    const face = (seeds: Record<string, number>) => sheet('End Machining', { 'Bar Diameter': 90, 'Facing Stock': 3.175, 'Faces': 2, ...conditions, ...seeds });
+    const face = (seeds: Record<string, number>) => sheet('End Facing', { 'Bar Diameter': 90, 'Facing Stock': 3.175, 'Faces': 2, ...conditions, ...seeds });
     const bar = face({});
     expect(bar.missing).toEqual([]);
     expect(bar.value('Rough Passes')).toBe(2);

@@ -71,6 +71,14 @@ _DIE_CASTING_FEATURE_ALIASES = {
     "ComboVoids": "ComboVoid",
     "MultiStopHole": "MultiStepHole",
 }
+# The app's own names for some reference operations (user decision 2026-12-09): the catalog's
+# "End Machining" (squaring each end of a turned part) is called "End Facing" everywhere in the
+# app. Not plain "Facing": the catalog already has a different "Facing" operation (a flat face,
+# //PlanarFace) on the same machines. Renamed here at generation time, like the feature aliases
+# above, so the raw catalog stays untouched; migration 1232 renames the database's copy.
+OPERATION_NAMES = {
+    "End Machining": "End Facing",
+}
 OUT_JSON = REPO / "cad-engine" / "shared" / "reference_features.json"
 OUT_TS = (
     REPO / "backend" / "src" / "modules" / "bom-items" / "costing" / "shared"
@@ -132,7 +140,7 @@ def build_domain(domain: str) -> Dict:
             if domain in CASTING_DOMAINS:
                 feature = _DIE_CASTING_FEATURE_ALIASES.get(feature, feature)
             e = entry(feature)
-            e["operations"].add(op)
+            e["operations"].add(OPERATION_NAMES.get(op, op))
             e["machines"].add(machine)
             if parent is not None:
                 e["parent_features"].add(parent)

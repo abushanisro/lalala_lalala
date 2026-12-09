@@ -68,9 +68,9 @@ describe('a turned part machined from its near-net blank', () => {
 
   it('the ends are faced across the blank\'s largest diameter, over the greater of the stock on the two ends', () => {
     const cost = turned();
-    expect(seed(cost, 'End Machining', 'Bar Diameter')).toEqual([45]);
-    expect(seed(cost, 'End Machining', 'Facing Stock')).toEqual([2.5]);
-    expect(seed(cost, 'End Machining', 'Faces')).toEqual([2]);
+    expect(seed(cost, 'End Facing', 'Bar Diameter')).toEqual([45]);
+    expect(seed(cost, 'End Facing', 'Facing Stock')).toEqual([2.5]);
+    expect(seed(cost, 'End Facing', 'Faces')).toEqual([2]);
   });
 
   it('a blank that carries the part\'s through bore is faced as far as its own bore, then as far as the part\'s', () => {
@@ -78,37 +78,37 @@ describe('a turned part machined from its near-net blank', () => {
     const bored = (stock: Partial<BlankTurningStock>) => turned(stock, { turnedGeometry: part.turnedGeometry ? { ...part.turnedGeometry, throughBoreMm: 12 } : null });
     // The blank carries the Ø12 bore with 2 mm on its wall: its own bore is Ø8. The second end is faced after the bore is made: Ø12.
     const carried = bored({ throughBoreStockMm: 2 });
-    expect(seed(carried, 'End Machining', 'Bore Diameter')).toEqual([8, 12]);
-    expect(seed(carried, 'End Machining', 'Length of Cut')).toEqual([18.5, 16.5]);
-    expect(seed(carried, 'End Machining', 'Faces')).toEqual([1, 1]);
+    expect(seed(carried, 'End Facing', 'Bore Diameter')).toEqual([8, 12]);
+    expect(seed(carried, 'End Facing', 'Length of Cut')).toEqual([18.5, 16.5]);
+    expect(seed(carried, 'End Facing', 'Faces')).toEqual([1, 1]);
     // A blank that is solid on the axis is faced to the centre first.
     const solid = bored({});
-    expect(seed(solid, 'End Machining', 'Bore Diameter')).toEqual([0, 12]);
-    expect(seed(solid, 'End Machining', 'Length of Cut')).toEqual([22.5, 16.5]);
-    expect(minutesOf(carried, 'End Machining')).toBeLessThan(minutesOf(solid, 'End Machining'));
-    expect(minutesOf(solid, 'End Machining')).toBeLessThan(minutesOf(turned(), 'End Machining'));
+    expect(seed(solid, 'End Facing', 'Bore Diameter')).toEqual([0, 12]);
+    expect(seed(solid, 'End Facing', 'Length of Cut')).toEqual([22.5, 16.5]);
+    expect(minutesOf(carried, 'End Facing')).toBeLessThan(minutesOf(solid, 'End Facing'));
+    expect(minutesOf(solid, 'End Facing')).toBeLessThan(minutesOf(turned(), 'End Facing'));
     // One end only: the first holding's, at the blank's own bore.
     const oneEnd = bored({ throughBoreStockMm: 2, endStockMm: [0, 3] });
-    expect(seed(oneEnd, 'End Machining', 'Bore Diameter')).toEqual([8]);
-    expect(seed(oneEnd, 'End Machining', 'Faces')).toEqual([1]);
+    expect(seed(oneEnd, 'End Facing', 'Bore Diameter')).toEqual([8]);
+    expect(seed(oneEnd, 'End Facing', 'Faces')).toEqual([1]);
   });
 
   it('only an end that carries stock is faced', () => {
     const cost = turned({ endStockMm: [0, 3] });
-    expect(seed(cost, 'End Machining', 'Faces')).toEqual([1]);
-    expect(seed(cost, 'End Machining', 'Facing Stock')).toEqual([3]);
-    expect(minutesOf(cost, 'End Machining')).toBeLessThan(minutesOf(turned({ endStockMm: [3, 3] }), 'End Machining'));
+    expect(seed(cost, 'End Facing', 'Faces')).toEqual([1]);
+    expect(seed(cost, 'End Facing', 'Facing Stock')).toEqual([3]);
+    expect(minutesOf(cost, 'End Facing')).toBeLessThan(minutesOf(turned({ endStockMm: [3, 3] }), 'End Facing'));
   });
 
   it('a blank that made both ends leaves no facing, and the quote says so', () => {
     const cost = turned({ endStockMm: [0, 0] });
-    expect(line(cost, 'End Machining')).toBeUndefined();
+    expect(line(cost, 'End Facing')).toBeUndefined();
     expect(cost.warnings).toContain("The blank leaves no stock on the part's ends: they are left as the blank made them, and no end is faced.");
   });
 
   it('ends whose stock was not read are named, never faced on a guess', () => {
     const cost = turned({ endStockMm: null });
-    expect(line(cost, 'End Machining')?.cycleTimeMin).toBe(0);
+    expect(line(cost, 'End Facing')?.cycleTimeMin).toBe(0);
     expect(cost.warnings.find((w) => w.startsWith('End facing not priced'))).toContain("the stock the blank leaves on the part's ends");
   });
 
