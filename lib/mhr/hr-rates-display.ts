@@ -191,9 +191,30 @@ export function componentsLine(components: Record<string, number> | null, code: 
  * state keeps `rate_fx` and `rate_currency` in its specs). Null for any other machine, and for another currency than the one asked.
  */
 export function storedLocalPerUsd(specs: Record<string, unknown> | null | undefined, code: string): number | null {
-  if (specs?.rate_currency !== code) return null;
-  const rate = typeof specs.rate_fx === 'number' ? specs.rate_fx : typeof specs.rate_fx === 'string' ? Number(specs.rate_fx) : NaN;
+  // The API writes every key in camelCase, the keys inside specs too (rate_fx arrives as rateFx): both spellings are read, so the
+  // figure is found whichever way the record came.
+  const currency = specs?.rateCurrency ?? specs?.rate_currency;
+  if (currency !== code) return null;
+  const raw = specs?.rateFx ?? specs?.rate_fx;
+  const rate = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
   return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+/**
+ * A stored dollar amount as the text of a field in the currency the page shows: times the currency's units in a dollar, to
+ * `decimals` places; in dollars (perUsd 1) the stored figure as it is. Blank for no amount.
+ */
+export function shownAmount(usd: number | null | undefined, perUsd: number, decimals: number): string {
+  if (usd == null || !Number.isFinite(usd)) return '';
+  if (perUsd === 1) return String(usd);
+  const scale = 10 ** decimals;
+  return String(Math.round(usd * perUsd * scale) / scale);
+}
+
+/** The dollar amount a field's text stands for; undefined for a blank or unreadable text and for no usable exchange rate. */
+export function usdFromAmount(text: string, perUsd: number): number | undefined {
+  const typed = text.trim() === '' ? NaN : Number(text);
+  return Number.isFinite(typed) && Number.isFinite(perUsd) && perUsd > 0 ? typed / perUsd : undefined;
 }
 
 /** The region the page opens on: the one asked for when the location has it, else the location's default, else the first. */

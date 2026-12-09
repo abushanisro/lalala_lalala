@@ -7,8 +7,10 @@ import {
   formatRate,
   median,
   regionToShow,
+  shownAmount,
   shownRates,
   storedLocalPerUsd,
+  usdFromAmount,
   symbolOf,
   typicalHourWithOperator,
   type CostRegion,
@@ -178,5 +180,43 @@ describe('the rate a machine\'s stored figures were worked out at', () => {
   it('is nothing for a machine that names none, or an unusable one', () => {
     expect([storedLocalPerUsd(null, 'INR'), storedLocalPerUsd(undefined, 'INR'), storedLocalPerUsd({}, 'INR'), storedLocalPerUsd({ rate_fx: 93.93 }, 'INR'),
       storedLocalPerUsd({ rate_fx: 0, rate_currency: 'INR' }, 'INR'), storedLocalPerUsd({ rate_fx: 'x', rate_currency: 'INR' }, 'INR')]).toEqual([null, null, null, null, null, null]);
+  });
+});
+
+describe('the rate a machine names, as the API sends it', () => {
+  it('is read with the keys in camelCase too: the API rewrites every key, those inside specs as well', () => {
+    expect(storedLocalPerUsd({ rateFx: 93.93, rateCurrency: 'INR', rateRegion: 'Maharashtra' }, 'INR')).toBe(93.93);
+    expect(storedLocalPerUsd({ rateFx: '93.930000', rateCurrency: 'INR' }, 'INR')).toBe(93.93);
+    expect(storedLocalPerUsd({ rateFx: 93.93, rateCurrency: 'INR' }, 'USD')).toBeNull();
+    expect(storedLocalPerUsd({ rateFx: 93.93 }, 'INR')).toBeNull();
+  });
+});
+
+describe('a money field in the currency the page shows', () => {
+  it('shows the stored dollars in that currency, rounded for reading', () => {
+    expect(shownAmount(2.2517, 93.93, 2)).toBe('211.5');
+    expect(shownAmount(2.2374, 93.93, 2)).toBe('210.16');
+    expect(shownAmount(101000, 93.93, 0)).toBe('9486930');
+  });
+
+  it('shows the stored figure as it is in dollars, and nothing for no amount', () => {
+    expect(shownAmount(2.2517, 1, 2)).toBe('2.2517');
+    expect([shownAmount(null, 93.93, 2), shownAmount(undefined, 1, 2), shownAmount(NaN, 93.93, 2)]).toEqual(['', '', '']);
+  });
+
+  it('turns what is typed back into dollars', () => {
+    expect(usdFromAmount('250', 93.93)).toBeCloseTo(250 / 93.93, 10);
+    expect(usdFromAmount('12.5', 1)).toBe(12.5);
+    expect(usdFromAmount('0', 93.93)).toBe(0);
+  });
+
+  it('gives no amount for a blank or unreadable text, and for no usable rate', () => {
+    expect([usdFromAmount('', 93.93), usdFromAmount('  ', 93.93), usdFromAmount('abc', 93.93), usdFromAmount('250', 0), usdFromAmount('250', NaN)]).toEqual([undefined, undefined, undefined, undefined, undefined]);
+  });
+
+  it('reads back what it shows: a typed rupee figure is shown as typed', () => {
+    for (const typed of ['250', '211.5', '1500.75']) {
+      expect(shownAmount(usdFromAmount(typed, 93.93), 93.93, 2)).toBe(typed);
+    }
   });
 });

@@ -270,7 +270,7 @@ export default function HRRatesPage() {
               </SelectTrigger>
               <SelectContent>
                 {regions.map(r => (
-                  <SelectItem key={r.region} value={r.region}>{r.name}{r.isDefault ? ' (default)' : ''}</SelectItem>
+                  <SelectItem key={r.region} value={r.region}>{r.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -454,7 +454,7 @@ export default function HRRatesPage() {
           </CardContent>
         </Card>
 
-        <MHRFormDialog open={isMhrFormOpen} onOpenChange={setIsMhrFormOpen} editingId={editingMhrId} region={region?.region ?? null} />
+        <MHRFormDialog open={isMhrFormOpen} onOpenChange={setIsMhrFormOpen} editingId={editingMhrId} region={region?.region ?? null} displayCurrency={display} />
       </div>
     </div>
   );
