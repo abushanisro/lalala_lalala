@@ -7,6 +7,11 @@ export enum BOMItemType {
   ASSEMBLY = 'assembly',
   SUB_ASSEMBLY = 'sub_assembly',
   CHILD_PART = 'child_part',
+  /**
+   * A line listed in an assembly with no 3D body: a specification or requirement document (an anodizing spec, a coating requirement)
+   * that NX and other CAD systems place in the product tree as a name only. Not a part: nothing to model, analyse or cost.
+   */
+  SPECIFICATION = 'specification',
 }
 
 /**

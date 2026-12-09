@@ -212,4 +212,9 @@ describe('castingStatusOf', () => {
     expect(castingStatusOf(['failed', 'queued'])).toBe('running');
     expect(castingStatusOf(['failed'])).toBe('failed');
   });
+
+  it('asks for nothing on a specification line, even with its document attached: it is not a part to analyse or cost', () => {
+    expect(deriveAnalysisStatus({ itemType: 'specification', file2dPath: 'org/anodize-spec.pdf' }, 'none', CURRENT))
+      .toEqual({ cad: 'not_required', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] });
+  });
 });

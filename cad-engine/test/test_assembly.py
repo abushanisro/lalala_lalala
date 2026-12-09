@@ -265,8 +265,9 @@ def test_a_file_whose_only_sub_assembly_is_empty_still_reads_without_error(tmp_p
     writer = STEPCAFControl_Writer()
     writer.Transfer(doc)
     writer.Write(path)
+    # The writer drops the box too: the file holds Top as a placement and nothing else, so Top is a product with no shape.
     (root,) = read_assembly(path).roots
-    assert root.name == "Top" and root.kind == "part"
+    assert root.name == "Top" and root.kind == "specification"
 
 
 def test_a_tree_deeper_than_the_limit_is_refused(tmp_path):
@@ -302,3 +303,15 @@ def _all(nodes):
     for n in nodes:
         yield n
         yield from _all(n.children)
+
+
+def test_a_product_with_no_shape_is_a_specification_line_with_no_shape_of_its_own(assembly_with_specification):
+    """NX lists specification and requirement items (an anodizing spec, a coating requirement) in an assembly as a placement
+    and nothing else. Such a product is a line of the bill of materials, not a part: nothing to make, measure or draw."""
+    assembly = read_assembly(assembly_with_specification)
+    (top,) = assembly.roots
+    assert top.kind == "assembly"
+    assert {c.name: c.kind for c in top.children} == {"Box": "part", "Spec": "specification"}
+    spec = next(c for c in top.children if c.name == "Spec")
+    assert spec.definition not in assembly.shapes and spec.quantity == 1 and spec.children == []
+    assert list(part_totals(assembly.roots).values()) == [1]

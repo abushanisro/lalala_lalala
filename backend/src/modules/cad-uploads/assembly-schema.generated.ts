@@ -158,8 +158,10 @@ export const ASSEMBLY_SCHEMA = {
           "enum": [
             "part",
             "assembly",
-            "empty_assembly"
-          ]
+            "empty_assembly",
+            "specification"
+          ],
+          "description": "specification: a product listed by name only, with no solid and no surface (a specification or requirement item); it has no shape, no file and no entry in parts[]"
         },
         "quantity": {
           "type": "integer",

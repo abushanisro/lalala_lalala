@@ -59,6 +59,27 @@ def nested_assembly(tmp_path) -> str:
 
 
 @pytest.fixture
+def assembly_with_specification(tmp_path) -> str:
+    """
+    Top = 1 Box + 1 "Spec", where Spec is a product with no shape: a placement and nothing else, as NX writes a specification
+    or requirement item listed in an assembly (an anodizing spec, a coating requirement). The kernel writes an empty
+    compound as exactly that.
+    """
+    doc = TDocStd_Document("test-assembly")
+    tool = XCAFDoc_DocumentTool.ShapeTool(doc.Main())
+    empty = TopoDS_Compound()
+    BRep_Builder().MakeCompound(empty)
+    box = tool.AddShape(BRepPrimAPI_MakeBox(10, 20, 30).Shape(), False)
+    spec, top = tool.AddShape(empty, False), tool.NewShape()
+    for label, name in ((box, "Box"), (spec, "Spec"), (top, "Top")):
+        TDataStd_Name.Set(label, name)
+    tool.AddComponent(top, box, _at(0))
+    tool.AddComponent(top, spec, _at(0))
+    tool.UpdateAssemblies()
+    return _write(doc, str(tmp_path / "assembly-with-spec.step"))
+
+
+@pytest.fixture
 def named_box(tmp_path) -> str:
     """A loose part file called "Box", as exported next to an assembly that already uses a part of that name."""
     doc = TDocStd_Document("test-part")

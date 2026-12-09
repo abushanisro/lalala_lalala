@@ -4,7 +4,7 @@ import { DatabaseService } from '../../common/database/database.service';
 import { modelPreviewsChanged } from '../../common/model-preview-signal';
 import { quoteFilterValue } from '../../common/db/postgrest-filter';
 import { expandSearchTermSpellingVariants } from '../raw-materials/material-search-spelling';
-import { CreateBOMItemDto, UpdateBOMItemDto } from './dto/bom-items.dto';
+import { BOMItemType, CreateBOMItemDto, UpdateBOMItemDto } from './dto/bom-items.dto';
 import { BOM_ITEM_DTO_COLUMNS, BOMItemResponseDto, BOMItemListResponseDto } from './dto/bom-item-response.dto';
 
 import { ExchangeRateService, organizationIdOf } from '../../common/exchange-rate/exchange-rate.service';
@@ -308,12 +308,17 @@ export class BOMItemsService {
     return BOMItemResponseDto.fromDatabase(row);
   }
 
-  /** The direct children of a BOM item (an assembly's parts), read as the caller, in BOM order. */
+  /**
+   * The direct children of a BOM item that are made (an assembly's parts and sub-assemblies), read as the caller, in BOM order. A
+   * specification line listed under it (an anodizing spec, a coating requirement: no 3D body) is not one of its parts: it is not
+   * loaded, joined or costed as a component.
+   */
   async findChildren(parentId: string, accessToken?: string): Promise<BOMItemResponseDto[]> {
     const { data, error } = await this.databaseService.getUserClient(accessToken)
       .from('bom_items')
       .select(BOM_ITEM_DTO_COLUMNS)
       .eq('parent_item_id', parentId)
+      .neq('item_type', BOMItemType.SPECIFICATION)
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true });
     if (error) throw new InternalServerErrorException(`Failed to fetch the children of BOM item ${parentId}: ${error.message}`);

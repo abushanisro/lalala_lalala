@@ -8,6 +8,7 @@ import { onModelPreviewsChanged } from '../../common/model-preview-signal';
 import { observeQueueDepth, recordJobDuration } from '../../telemetry/metrics';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
 import { MeshTooLargeError, StepConverterService } from '../bom-items/services/step-converter.service';
+import { stepHoldsNoShape } from '../cad-uploads/step-shape';
 
 // The runner starts the moment a model is stored or opened (wake()); this slow poll only recovers from a restart, another
 // instance's writes or a retry whose delay has passed, so an idle runner costs two small requests a minute.
@@ -142,6 +143,12 @@ export class ModelPreviewRunner implements OnModuleInit, OnModuleDestroy {
     const source = await this.files.download(row.source_path);
     if (!source) throw new UnpreparableModel('source_missing', `Nothing is stored at ${row.source_path}.`);
     if (row.kind === 'mesh') return { mesh: source, meshPath: row.source_path };
+    // A STEP with no solid, shell or face is a specification listed in an assembly by name only (as NX writes an anodizing spec):
+    // there is nothing to draw, so it never goes to the engine, and the lines showing it under an assembly become specification lines.
+    if (stepHoldsNoShape(source.toString('latin1'))) {
+      const lines = await this.store.markShapelessLines(row.source_path);
+      throw new UnpreparableModel('no_geometry', `The file holds no solid, shell or face${lines > 0 ? `: ${lines} BOM line(s) showing it are now specification lines` : ''}.`);
+    }
     let mesh: Buffer;
     try {
       mesh = await this.converter.convertStepToStl(source, fileNameOf(row.source_path));

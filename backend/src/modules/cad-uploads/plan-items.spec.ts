@@ -26,6 +26,17 @@ describe('planItems', () => {
     ]);
   });
 
+  it('makes a product listed with no shape a specification line under its assembly: no file, no part, no measurement', () => {
+    // NX lists an anodizing spec or a coating requirement in the product tree as a name only.
+    const spec = node('0:5', 'ANODIZE COATING FOR', 'specification', 1, [], 'liner.step');
+    const lone = node('1:1', 'REQUIREMENTS', 'specification', 1, [], 'requirements.step');
+    const items = planItems(report([node('0:1', 'Liner', 'assembly', 1, [node('0:2', 'Body', 'part', 1, [], 'liner.step'), spec], 'liner.step'), lone]), 't');
+    const line = items.find((i) => i.name === 'ANODIZE COATING FOR')!;
+    expect([line.itemType, line.parentKey, line.quantity, line.ownFile, line.definition, line.measured]).toEqual([BOMItemType.SPECIFICATION, '0', 1, null, null, null]);
+    // A file that is only a specification is a specification line too, never given that file as a 3D model.
+    expect(items.find((i) => i.name === 'REQUIREMENTS')).toMatchObject({ itemType: BOMItemType.SPECIFICATION, ownFile: null, definition: null });
+  });
+
   it('gives every line a distinct part number, whatever the names', () => {
     const bolts = [node('a', 'Bolt', 'part'), node('b', 'Bolt', 'part'), node('c', '###', 'part')];
     const items = planItems(report([node('0:1', 'Top', 'assembly', 1, bolts)]), 'ab12');
