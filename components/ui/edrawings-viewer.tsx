@@ -2659,6 +2659,17 @@ function STLModel({
               onTrianglePick(pickHit.faceIndex);
             }
           }}
+          // On a Mac, Ctrl + click never arrives as a click: the browser makes it the context menu. It is the same "add this to the
+          // selection" click as on any other machine, so it picks the face, and the menu stays closed. A real right click is left alone.
+          onContextMenu={(e) => {
+            const native = e.nativeEvent;
+            const pickHit = e.intersections[0];
+            if (!native.ctrlKey || native.button !== 0 || !onTrianglePick || pickHit?.faceIndex == null) return;
+            if (measureMode === 'PICKING_A' || measureMode === 'PICKING_B') return;
+            native.preventDefault();
+            e.stopPropagation();
+            onTrianglePick(pickHit.faceIndex);
+          }}
           onPointerMove={(e) => {
             const isMeasuring = measureMode === 'PICKING_A' || measureMode === 'PICKING_B';
             if (isMeasuring && e.intersections.length > 0) {
@@ -3214,8 +3225,10 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       const faceId = faceIdForTriangle(sorted, triangleIndex);
       if (faceId == null) return;
       modelPickAtRef.current = performance.now();
-      setSelectionAnchor(lastPointerRef.current);
-      onBrepFacePick(faceId, { additive: lastPointerRef.current?.additive ?? false });
+      const additive = lastPointerRef.current?.additive ?? false;
+      // A click that adds to the selection leaves the card where it is: following every click, it would cover the next face to pick.
+      if (!additive) setSelectionAnchor(lastPointerRef.current);
+      onBrepFacePick(faceId, { additive });
     };
   }, [onBrepFacePick, faceMap, onModelPickWithoutFaces]);
   // A selection made anywhere but on the model (the feature tree, a cost row) has no click to sit beside: the card goes back to the corner.

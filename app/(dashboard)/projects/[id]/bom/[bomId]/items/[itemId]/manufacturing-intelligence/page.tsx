@@ -2628,6 +2628,12 @@ function TreeRow({
         // A row selected from elsewhere (a Feature breakdown card) is brought into view; one clicked here already is.
         ref={selectedId === node.id ? (el) => { el?.scrollIntoView({ block: 'nearest' }); } : undefined}
         onClick={(e) => { onSelect(node, { additive: e.ctrlKey || e.metaKey || e.shiftKey }); }}
+        // On a Mac, Ctrl + click arrives as the context menu, never as a click: it adds the row all the same. A real right click is left alone.
+        onContextMenu={(e) => {
+          if (!e.ctrlKey || e.button !== 0) return;
+          e.preventDefault();
+          onSelect(node, { additive: true });
+        }}
         className={`border-b border-border/30 cursor-pointer transition-colors text-xs ${isSelected ? 'bg-primary/10' : 'hover:bg-primary/5'}`}
       >
         <td className="px-2 py-1 w-5 text-center shrink-0">
