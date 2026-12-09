@@ -201,7 +201,7 @@ export default function HRRatesPage() {
 
   // The process group column only says something when every group is listed together.
   const showProcessGroupColumn = !mhrProcessGroupFilter;
-  const columnCount = showProcessGroupColumn ? 10 : 9;
+  const columnCount = showProcessGroupColumn ? 8 : 7;
   const unit = `${shownSymbol.trim()}/hr`;
   const regionInputsDay = dayLabel(region?.asOf);
 
@@ -344,15 +344,13 @@ export default function HRRatesPage() {
               /* Rate table: the machine's name takes the free width, so every figure is on screen without scrolling sideways.
                  Location and category are not columns: the location is the filter above and the category is the group's heading. */
               (
-                <Table wrapperClassName="overflow-x-auto max-h-[calc(100vh-300px)]" className="w-full min-w-[1000px] text-xs">
+                <Table wrapperClassName="overflow-x-auto max-h-[calc(100vh-300px)]" className="w-full min-w-[780px] text-xs">
                   <TableHeader className="sticky top-0 z-20 bg-card">
                     <TableRow className="bg-card hover:bg-card border-b-2">
                       <TableHead className="h-9 px-2 text-xs w-[40px] text-center">#</TableHead>
                       <TableHead className="h-9 px-2 text-xs sm:sticky sm:left-0 bg-card z-20 min-w-[240px]">Machine Name</TableHead>
                       {showProcessGroupColumn && <TableHead className="h-9 px-2 text-xs w-[130px]">Process Group</TableHead>}
                       <TableHead className="h-9 px-2 text-xs w-[96px] whitespace-nowrap">Wage Grade</TableHead>
-                      <TableHead className="h-9 px-2 text-xs text-right w-[112px] whitespace-nowrap text-primary">Direct OH ({unit})</TableHead>
-                      <TableHead className="h-9 px-2 text-xs text-right w-[116px] whitespace-nowrap text-primary">Indirect OH ({unit})</TableHead>
                       <TableHead className="h-9 px-2 text-xs text-right w-[112px] whitespace-nowrap text-primary">MHR ({unit})</TableHead>
                       <TableHead className="h-9 px-2 text-xs text-right w-[100px] whitespace-nowrap text-green-600">LHR ({unit})</TableHead>
                       <TableHead className="h-9 px-2 text-xs text-right w-[132px] whitespace-nowrap">Machine Price ({shownSymbol.trim()})</TableHead>
@@ -402,17 +400,15 @@ export default function HRRatesPage() {
                                 </TableCell>
                                 {showProcessGroupColumn && <TableCell className="py-1.5 px-2">{[record.processGroup, record.commodityCode].find(Boolean) ?? '-'}</TableCell>}
                                 <TableCell className="py-1.5 px-2 whitespace-nowrap">{record.wageGrade?.trim() ? record.wageGrade : '-'}</TableCell>
-                                <TableCell className="py-1.5 px-2 text-right text-primary tabular-nums whitespace-nowrap" title={parts ?? undefined}>{formatRate(shown.direct, shownCode, shownSymbol)}</TableCell>
-                                <TableCell className="py-1.5 px-2 text-right text-primary tabular-nums whitespace-nowrap">{formatRate(shown.indirect, shownCode, shownSymbol)}</TableCell>
                                 <TableCell className="py-1.5 px-2 text-right text-primary font-semibold tabular-nums whitespace-nowrap">
-                                  {/* MHR = Direct OH + Indirect OH. A machine with neither (only price and life on file) shows the bottom-up
+                                  {/* MHR = Direct OH + Indirect OH (the two are not columns: the eye and the Edit dialog show them). A machine with neither (only price and life on file) shows the bottom-up
                                       machine-economics estimate instead, muted, so real derived data is not hidden behind a dash; where a
                                       machine has both, the estimate stays a "ref" mark that never drives the rate or costing. */}
                                   <span
                                     className={shown.machineIsReference ? 'text-muted-foreground font-normal' : undefined}
                                     title={shown.machineIsReference
                                       ? 'No Direct/Indirect overhead breakdown on file for this machine — showing the bottom-up machine-economics estimate (price, life, salvage, maintenance, installation, supplies, uptime, utilization) instead, independent of overhead and labor.'
-                                      : sameInEveryState ? 'Not rated by state: the stored rate, the same in every state' : undefined}
+                                      : sameInEveryState ? 'Not rated by state: the stored rate, the same in every state' : parts ?? undefined}
                                   >
                                     {formatRate(shown.machine, shownCode, shownSymbol)}
                                   </span>
