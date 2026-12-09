@@ -86,12 +86,18 @@ export async function componentsOf(
 }
 
 /** The finished assembly's mass (its components') and size (its own, from the BOM, else its largest component's), with where they came from. */
-export function finishedAssembly(item: AssemblyCostRequest['item'], components: readonly AssemblyComponent[]): { massKg: number | null; maxDimensionMm: number | null; sizeSource: string } {
+export function finishedAssembly(item: AssemblyCostRequest['item'], components: readonly AssemblyComponent[]): {
+  massKg: number | null; massRangeKg: [number, number] | null; maxDimensionMm: number | null; sizeSource: string;
+} {
   const massKg = components.every((c) => c.massKg != null) ? components.reduce((s, c) => s + c.massKg! * c.quantity, 0) : null;
+  // With some components' mass known only as "at most" (no material set): the least it can weigh (those at nothing) and the most.
+  const massRangeKg: [number, number] | null = massKg == null && components.every((c) => c.massKg != null || c.massAtMostKg != null)
+    ? [components.reduce((s, c) => s + (c.massKg ?? 0) * c.quantity, 0), components.reduce((s, c) => s + (c.massKg ?? c.massAtMostKg!) * c.quantity, 0)]
+    : null;
   const own = [item.maxLength, item.maxWidth, item.maxHeight].map(Number).filter((d) => Number.isFinite(d) && d > 0);
-  if (own.length) return { massKg, maxDimensionMm: Math.max(...own), sizeSource: `its size in the BOM, ${Math.max(...own)} mm` };
+  if (own.length) return { massKg, massRangeKg, maxDimensionMm: Math.max(...own), sizeSource: `its size in the BOM, ${Math.max(...own)} mm` };
   const largest = Math.max(0, ...components.map((c) => c.maxDimensionMm ?? 0));
-  return { massKg, maxDimensionMm: largest > 0 ? largest : null, sizeSource: `no size of its own in the BOM: its largest component's, ${largest} mm` };
+  return { massKg, massRangeKg, maxDimensionMm: largest > 0 ? largest : null, sizeSource: `no size of its own in the BOM: its largest component's, ${largest} mm` };
 }
 
 /**

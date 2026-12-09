@@ -6,7 +6,7 @@
 // Two routes: Manual (every weld by hand) and Robotic (the MIG, TIG and spot welds on a robot). Fastening, sealing, bonding and the beam
 // processes are the same on both. Each line runs on the cheapest capable machine of the location; a machine's setup is charged once per batch,
 // on its first line.
-import { MECHANICAL_OPERATIONS, USER_DEFINED_OPERATION } from './assembly-joints';
+import { DENSEST_METAL_KG_M3, MECHANICAL_OPERATIONS, USER_DEFINED_OPERATION } from './assembly-joints';
 import { gap, type CostContext } from '../casting/casting-finishing';
 import { machineText, machineValue, type SandMachine } from '../casting/sand/sand-machines';
 import { type CostedStep, type StepOutcome } from '../casting/sand/sand-steps';
@@ -67,7 +67,7 @@ export interface AssemblyRouteInput {
   components: readonly AssemblyComponent[];
   joints: readonly AssemblyJoint[];
   /** The finished assembly, unloaded once: its mass (kg) and largest dimension (mm), each with where it came from; null when unknown. */
-  assembly: { massKg: number | null; maxDimensionMm: number | null; sizeSource: string };
+  assembly: { massKg: number | null; massRangeKg?: [number, number] | null; maxDimensionMm: number | null; sizeSource: string };
   machinesByClass: Readonly<Record<string, readonly SandMachine[]>>;
   batchSize: number;
   costContext: CostContext;
@@ -108,6 +108,22 @@ export interface AssemblyRouteGap { key: AssemblyRouteKey; label: string; reason
  * The componentLoadTimes row for a component: of the rows whose weight and largest dimension both take it, the quickest to load (no lifting
  * equipment before a lifting aid). Null when no row takes it.
  */
+/**
+ * The load row of a mass known only as a range (a component with no material: nothing up to its volume at the densest metal's density):
+ * the row the whole range falls in, else null. The row of the lightest mass and of the heaviest are the same only when every mass between
+ * them has it too (a heavier mass fits fewer rows), so the load time is then known whatever the material.
+ */
+/** A component's mass in words, for the trace: its BOM weight, its volume at its material's density, or at most its volume at tungsten's. */
+function massWords(c: AssemblyComponent): string {
+  if (c.massKg != null) return `${c.massKg} kg${c.massSource === 'volume' ? `, its volume at the density of ${c.material ?? 'its material'}` : ', its BOM weight'}`;
+  return `at most ${c.massAtMostKg} kg: its material is not set, and its ${Math.round(c.volumeMm3 ?? 0).toLocaleString('en-US')} mm³ at the density of tungsten (${DENSEST_METAL_KG_M3.toLocaleString('en-US')} kg/m³, the densest metal) weigh no more`;
+}
+
+export function loadRowOfRange(ref: SandReference, [leastKg, mostKg]: readonly [number, number], maxDimensionMm: number): Row | null {
+  const least = loadRow(ref, leastKg, maxDimensionMm);
+  return least && least === loadRow(ref, mostKg, maxDimensionMm) ? least : null;
+}
+
 export function loadRow(ref: SandReference, massKg: number, maxDimensionMm: number): Row | null {
   const fits = ref.table('componentLoadTimes').filter((r) => (n(r, 'Weight (kg)') ?? -1) >= massKg && (n(r, 'Part Max Dimension (mm)') ?? -1) >= maxDimensionMm);
   return [...fits].sort((a, b) => n(a, 'Load Time (s)')! - n(b, 'Load Time (s)')! || n(a, 'Weight (kg)')! - n(b, 'Weight (kg)')! || n(a, 'Part Max Dimension (mm)')! - n(b, 'Part Max Dimension (mm)')!)[0] ?? null;
@@ -194,7 +210,9 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
     const bands = new Map<Row, AssemblyComponent[]>();
     const unloadable: AssemblyComponent[] = [];
     for (const c of components) {
-      const row = c.massKg != null && c.maxDimensionMm != null ? loadRow(ref, c.massKg, c.maxDimensionMm) : null;
+      const row = c.maxDimensionMm == null ? null
+        : c.massKg != null ? loadRow(ref, c.massKg, c.maxDimensionMm)
+        : c.massAtMostKg != null ? loadRowOfRange(ref, [0, c.massAtMostKg], c.maxDimensionMm) : null;
       if (!row) unloadable.push(c);
       else bands.set(row, [...(bands.get(row) ?? []), c]);
     }
@@ -203,13 +221,13 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
     for (const [row, group] of bands) {
       const quantity = group.reduce((s, c) => s + c.quantity, 0);
       const loadSeed = lookupSeed('componentLoadTimes', row, 'Load Time (s)', ['Equipment', 'Weight (kg)', 'Part Max Dimension (mm)']);
-      const quantitySource = `${quantity} component instance(s) up to ${String(row['Weight (kg)'])} kg and ${String(row['Part Max Dimension (mm)'])} mm (${group.map((c) => `${c.name}: ${c.massKg} kg${c.massSource === 'volume' ? `, its volume at the density of ${c.material ?? 'its material'}` : ''}`).join('; ')})`;
+      const quantitySource = `${quantity} component instance(s) up to ${String(row['Weight (kg)'])} kg and ${String(row['Part Max Dimension (mm)'])} mm (${group.map((c) => `${c.name}: ${massWords(c)}`).join('; ')})`;
       const s = step('Pick and Place', (m) => timed('Pick and Place', m, {
         // The part on the page, loaded: its whole solid is what is handled. Children: their BOM quantities in this weight and size band.
         quantity: group.length === 1 && isSelf(group[0]!.id)
           ? { value: quantity, source: quantitySource, ref: { kind: 'cad' as const, evidence: 'part_volume' as const } }
           : derivedSeed(quantity, quantitySource, `Components up to ${String(row['Weight (kg)'])} kg and ${String(row['Part Max Dimension (mm)'])} mm`, [
-            ...group.map((c) => inputStep(c.name, null, c.quantity, `BOM: its quantity under the assembly (${c.massKg} kg${c.massSource === 'volume' ? `, its volume at the density of ${c.material ?? 'its material'}` : ', its BOM weight'}; ${c.maxDimensionMm} mm, its bounding box)`)),
+            ...group.map((c) => inputStep(c.name, null, c.quantity, `BOM: its quantity under the assembly (${massWords(c)}; ${c.maxDimensionMm} mm, its bounding box)`)),
             resultStep('Quantity', null, quantity, 'the sum of their quantities'),
           ]),
         unload_time_s: factSeed(0, 'components are loaded; the finished assembly is unloaded on its own line', 'Unload Time', 'Unloaded', 'the finished assembly is unloaded once, on its own Pick and Place line'),
@@ -227,7 +245,9 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
     // The finished assembly, unloaded once.
     if (components.length) {
       const a = inp.assembly;
-      const row = a.massKg != null && a.maxDimensionMm != null ? loadRow(ref, a.massKg, a.maxDimensionMm) : null;
+      const row = a.maxDimensionMm == null ? null
+        : a.massKg != null ? loadRow(ref, a.massKg, a.maxDimensionMm)
+        : a.massRangeKg ? loadRowOfRange(ref, a.massRangeKg, a.maxDimensionMm) : null;
       const unloadOp: FeatureOp = { name: 'Finished assembly ×1', featureType: 'Assembly', timeSec: 0, count: 1 };
       if (!row) {
         lines.push({ ...gap('Pick and Place', ASSEMBLY_PROCESS_GROUP, ASSEMBLY_PROCESS_CLASS['Pick and Place'], a.massKg == null ? 'the unload time of the finished assembly: a component has no weight' : `the unload time of the ${r3(a.massKg)} kg, ${r2(a.maxDimensionMm ?? 0)} mm assembly: componentLoadTimes has no row for it`), featureBreakdown: [unloadOp] });
@@ -236,7 +256,8 @@ export function buildAssemblyRoutes(input: AssemblyRouteInput): { routes: Assemb
           quantity: factSeed(0, 'the finished assembly: nothing loaded', 'Quantity', 'Loaded', 'nothing: this line unloads the finished assembly, its components are loaded on their own lines'),
           unload_time_s: (() => {
             const u = lookupSeed('componentLoadTimes', row, 'Unload Time (s)', ['Equipment', 'Weight (kg)', 'Part Max Dimension (mm)']);
-            return u && { ...u, source: `${u.source}, for the finished assembly: ${r3(a.massKg!)} kg, ${a.sizeSource}` };
+            const mass = a.massKg != null ? `${r3(a.massKg)} kg` : `${r3(a.massRangeKg![0])} to ${r3(a.massRangeKg![1])} kg (components with no material are counted from nothing up to their volume at the density of tungsten)`;
+            return u && { ...u, source: `${u.source}, for the finished assembly: ${mass}, ${a.sizeSource}` };
           })(),
         }, { 'componentLoadTimes.Load Time (s)': lookupSeed('componentLoadTimes', row, 'Load Time (s)', ['Equipment', 'Weight (kg)', 'Part Max Dimension (mm)']) }), ['Any pick and place station']);
         add(s, [unloadOp], components.length === 1 && isSelf(components[0]!.id));
