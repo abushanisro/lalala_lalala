@@ -22,7 +22,7 @@ export type DropIntent =
   /** It moves under the target, at the target's child level. */
   | { kind: 'into'; label: string; parentId: string; bomLevel: string };
 
-const TYPE_NAME: Readonly<Record<string, string>> = { assembly: 'an assembly', sub_assembly: 'a sub-assembly', child_part: 'a child part' };
+const TYPE_NAME: Readonly<Record<string, string>> = { assembly: 'an assembly', sub_assembly: 'a sub-assembly', child_part: 'a child part', specification: 'a specification' };
 const typeName = (t: string) => TYPE_NAME[t] ?? t.replace(/_/g, ' ');
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const isRoot = (i: DropItem) => !i.parentItemId?.trim();
@@ -48,7 +48,8 @@ export function dropIntent(dragged: DropItem, target: DropItem, items: readonly 
     return { kind: 'swap', label: `Swap with “${target.name}”` };
   }
   const intoAllowed =
-    (dragged.itemType === 'child_part' && (target.itemType === 'sub_assembly' || target.itemType === 'assembly'))
+    // A specification (a document listed in an assembly) moves between assemblies as a part does.
+    ((dragged.itemType === 'child_part' || dragged.itemType === 'specification') && (target.itemType === 'sub_assembly' || target.itemType === 'assembly'))
     || (dragged.itemType === 'sub_assembly' && target.itemType === 'assembly');
   if (!intoAllowed) return { kind: 'invalid', label: `${cap(typeName(dragged.itemType))} can't go into ${typeName(target.itemType)}` };
   const bomLevel = target.itemType === 'assembly' && dragged.itemType === 'sub_assembly' ? 'L1' : 'L2';

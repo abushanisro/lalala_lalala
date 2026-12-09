@@ -19,7 +19,8 @@ export interface BOMItem {
   name: string;
   partNumber?: string;
   description?: string;
-  itemType: 'assembly' | 'sub_assembly' | 'child_part';
+  /** specification: a line listed in an assembly with no 3D body (a spec or requirement document): no model, analysis or cost. */
+  itemType: 'assembly' | 'sub_assembly' | 'child_part' | 'specification';
   quantity: number;
   /** Parts per year, or `null` when genuinely not on file (see migration 705). */
   annualVolume: number | null;
@@ -159,7 +160,7 @@ export interface CreateBOMItemDto {
   name: string;
   partNumber: string;
   description?: string | undefined;
-  itemType: 'assembly' | 'sub_assembly' | 'child_part';
+  itemType: 'assembly' | 'sub_assembly' | 'child_part' | 'specification';
   quantity: number;
   /** Optional: omit when nobody has stated the volume. Never send a stand-in. */
   annualVolume?: number | undefined;
@@ -182,7 +183,7 @@ export interface UpdateBOMItemDto {
   name?: string | undefined;
   partNumber?: string | undefined;
   description?: string | undefined;
-  itemType?: 'assembly' | 'sub_assembly' | 'child_part' | undefined;
+  itemType?: 'assembly' | 'sub_assembly' | 'child_part' | 'specification' | undefined;
   quantity?: number | undefined;
   annualVolume?: number | undefined;
   unit?: string | undefined;

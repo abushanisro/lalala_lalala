@@ -28,6 +28,7 @@ export function BomPanel({ projectId, bomId, onChoose }: { projectId: string; bo
   const page = bomPath({ projectId, bomId });
   const intelligence = (item: Pick<BOMItem, 'id'>) => `${page}/items/${item.id}/manufacturing-intelligence`;
   const open = (item: Pick<BOMItem, 'id' | 'itemType'>) => {
+    // A part opens beside the chat; an assembly, or a specification (a document listed in the assembly), on its own page.
     if (item.itemType === 'child_part') onChoose(item.id);
     else window.open(intelligence(item), '_blank', 'noopener,noreferrer');
   };
