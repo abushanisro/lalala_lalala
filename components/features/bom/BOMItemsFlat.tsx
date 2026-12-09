@@ -38,8 +38,8 @@ import { dropIntent, type DropIntent } from '@/lib/bom/drop-intent';
 import { BOM_TOTAL_CURRENCY, moneyOf, shownCostOf } from '@/lib/bom/item-cost';
 import { modelPartsOf } from '@/lib/bom/model-parts';
 import { rowFacts } from '@/lib/bom/row-summary';
-import { foldSpecifications, isSpecGroupId, SPEC_GROUP, specGroupId } from '@/lib/bom/spec-group';
 import { deletionOrder, namesInWords, selectionState, toggleAll, toggleOne } from '@/lib/bom/selection';
+import { foldSpecifications, isSpecGroupId, SPEC_GROUP, specGroupId } from '@/lib/bom/spec-group';
 import { filterTree, highlightParts, matchesQuery, visibleTreeRows } from '@/lib/bom/tree-rows';
 
 import { useQueryClient } from '@tanstack/react-query';
