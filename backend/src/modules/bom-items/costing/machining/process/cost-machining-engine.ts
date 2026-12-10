@@ -23,6 +23,7 @@ import type { MHRRateInput } from '../../shared/core/cost-engine';
 import { computeSustainability } from '../../shared/core/cost-engine';
 import type { CalculationTraceStep, CostSummaryDto, FeatureOp, ProcessLineCost, SourceRef } from '../../../dto/cost-breakdown.dto';
 import type { MachiningCapabilityRules } from '../capability-rules';
+import { surfaceGrindTime, traverseGrindTime, type GrindingCamRules } from '../operation/grinding-time';
 import { MACHINING_REFERENCE_DOMAIN, variableSeed } from '../calculators/machining-source-refs';
 import type { StockFacing } from '../../stock/stock-facing';
 import { featuresRef, type FeatureOccurrenceRef } from '../feature-occurrences';
@@ -1107,9 +1108,12 @@ function computeCylindricalGrindingLine(
 ): ProcessLineCost | null {
   if (tightestRaMicron == null || tightestRaMicron <= 0 || tightestRaMicron >= rules.grindingRaTriggerUm) return null;
   if (!rate) return null;
+  const cam = rules.grindingCam ?? null;
+  const lookup = withGrindingStock(grindingLookupSeeds({ matClass, grindingParams: params, capabilityRules: rules }), cam?.cylindricalStockMm, 'cylindricalGrindingStock');
   const run = runMachiningCalculator(calculators, 'Cylindrical Grinding',
-    grindingSeeds(partDiameterMm, partDiameterSource, partLengthMm, partLengthSource, 1, grindingLookupSeeds({ matClass, grindingParams: params, capabilityRules: rules })));
-  return secondaryLine('Cylindrical Grinding', run, rate, batchSize, warnings, identity);
+    grindingSeeds(partDiameterMm, partDiameterSource, partLengthMm, partLengthSource, 1, lookup));
+  const calc = secondaryLine('Cylindrical Grinding', run, rate, batchSize, warnings, identity);
+  return cam ? grindingCamLine('Cylindrical Grinding', [traverseGroup(`Ø${partDiameterMm} mm × ${partLengthMm} mm`, run, cam)], calc, rate, batchSize, identity) : calc;
 }
 
 // ── Internal Grinding — the smallest real bore, same Ra trigger; its real
@@ -1129,13 +1133,16 @@ function computeInternalGrindingLine(
   if (tightestRaMicron == null || tightestRaMicron <= 0 || tightestRaMicron >= rules.grindingRaTriggerUm) return null;
   if (holeGroups.length === 0 || !rate) return null;
   // Every bore: a title-block Ra applies to every surface.
+  const cam = rules.grindingCam ?? null;
   const runs = holeGroups.map((g) => ({
     label: `Ø${g.diameter_mm} mm bore`,
     run: runMachiningCalculator(calculators, 'Internal Grinding',
       grindingSeeds(g.diameter_mm, 'CAD: bore diameter', g.depth_mm, 'CAD: bore depth', g.count,
-        grindingLookupSeeds({ matClass, internalGrindingParams: params, capabilityRules: rules }, undefined, 'tblInternalGrinding'))),
+        withGrindingStock(grindingLookupSeeds({ matClass, internalGrindingParams: params, capabilityRules: rules }, undefined, 'tblInternalGrinding'),
+          cam?.internalStockMm, 'internalGrindingStock'))),
   }));
-  return secondaryLine('Internal Grinding', sumRuns(runs, 'Internal grinding cycle time'), rate, batchSize, warnings, identity);
+  const calc = secondaryLine('Internal Grinding', sumRuns(runs, 'Internal grinding cycle time'), rate, batchSize, warnings, identity);
+  return cam ? grindingCamLine('Internal Grinding', runs.map((r) => traverseGroup(r.label, r.run, cam)), calc, rate, batchSize, identity) : calc;
 }
 
 // ── Rotary Broaching — polygon sockets on the part's own machine: the pilot
@@ -1197,7 +1204,8 @@ function computeSurfaceGrindingLine(
 ): ProcessLineCost | null {
   if (tightestRaMicron == null || tightestRaMicron <= 0 || tightestRaMicron >= rules.grindingRaTriggerUm) return null;
   if (!faces?.length || !rate) return null;
-  const lookup = surfaceGrindingLookupSeeds({ matClass, surfaceGrindingParams: params, capabilityRules: rules });
+  const cam = rules.grindingCam ?? null;
+  const lookup = withGrindingStock(surfaceGrindingLookupSeeds({ matClass, surfaceGrindingParams: params, capabilityRules: rules }), cam?.surfaceStockMm, 'surfaceGrindingStock');
   const runs = faces.map((f) => {
     const run = runMachiningCalculator(calculators, 'Surface Grinding', {
       'Grind Length': { value: f.lengthMm, source: 'CAD: planar face, longest extent' },
@@ -1208,7 +1216,108 @@ function computeSurfaceGrindingLine(
     if (run.missing.length > 0) run.missing.unshift(...lookup.missing);
     return { label: `${f.lengthMm} × ${f.widthMm} mm face`, run };
   });
-  return secondaryLine('Surface Grinding', sumRuns(runs, 'Surface grinding cycle time'), rate, batchSize, warnings, identity);
+  const calc = secondaryLine('Surface Grinding', sumRuns(runs, 'Surface grinding cycle time'), rate, batchSize, warnings, identity);
+  return cam ? grindingCamLine('Surface Grinding', runs.map((r) => surfaceGroup(r.label, r.run, cam, params?.wheelWidthMm ?? null)), calc, rate, batchSize, identity) : calc;
+}
+
+// ── Grinding CAM time (user decisions 2026-12-09, "CAM for every machine", "Mid values, editable"): the grinder's own cycle from the
+// calculator run's resolved inputs (its Grinding Allowance is the project's stock, variables surfaceGrindingStock / internalGrindingStock
+// / cylindricalGrindingStock, which a part can set as its own value), with the passes, overtravel and spark-out the calculator leaves out.
+// grinding-time.ts holds the model; the calculator's time stays beside it (camTime.calculatorMin).
+
+/** The lookup seeds with the project's grinding stock as the Grinding Allowance; as they are when it is not staged. */
+function withGrindingStock<T extends { seeds: Record<string, CalcSeed> }>(lookup: T, stockMm: number | undefined, key: string): T {
+  if (stockMm == null || !(stockMm > 0)) return lookup;
+  return { ...lookup, seeds: { ...lookup.seeds, 'Grinding Allowance': variableSeed(stockMm, key) } };
+}
+
+interface GrindingCamGroup { label: string; run: CalcRun; count: number; eachS: number; steps: CalculationTraceStep[] }
+
+/** A calculator run's resolved input values by field name (a part's own values included). */
+function runInputs(run: CalcRun): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of run.trace) if (s.kind === 'input' && typeof s.value === 'number') out[s.fieldName] = s.value;
+  return out;
+}
+
+function needAll<K extends string>(v: Record<string, number>, keys: readonly K[]): Record<K, number> | null {
+  return keys.every((k) => Number.isFinite(v[k]) && v[k]! > 0) ? (v as Record<K, number>) : null;
+}
+
+const CAM_VARIABLES = 'variables (migration 1246, the project\'s value of 2026-12-09)';
+
+function surfaceGroup(label: string, run: CalcRun, cam: GrindingCamRules, wheelWidthMm: number | null): GrindingCamGroup | null {
+  const v = needAll(runInputs(run), ['Grind Length', 'Grind Width', 'Faces', 'Grinding Allowance', 'Table Speed', 'Rough Downfeed', 'Finish Downfeed', 'Crossfeed'] as const);
+  if (!v) return null;
+  const t = surfaceGrindTime({
+    lengthMm: v['Grind Length'], widthMm: v['Grind Width'], stockMm: v['Grinding Allowance'],
+    roughDownfeedMm: v['Rough Downfeed'], finishDownfeedMm: v['Finish Downfeed'], crossfeedMm: v['Crossfeed'], tableSpeedMMin: v['Table Speed'],
+    wheelWidthMm, overtravelMm: cam.overtravelMm, sparkOutPasses: cam.sparkOutPasses,
+  });
+  return { label, run, count: v['Faces'], eachS: t.eachS, steps: [
+    inputStep('Wheel Width', 'mm', wheelWidthMm ?? 0, wheelWidthMm != null ? 'tblGrinding: the wheel series\' width' : 'tblGrinding gives none: the strokes cover the face alone'),
+    inputStep('Overtravel', 'mm', cam.overtravelMm, `grindingOvertravel, ${CAM_VARIABLES}`),
+    inputStep('Spark-out Passes', null, cam.sparkOutPasses, `grindingSparkOutPasses, ${CAM_VARIABLES}`),
+    resultStep('Rough Passes', null, t.plan.roughPasses, 'ceil((Grinding Allowance - Finish Stock) / Rough Downfeed)'),
+    resultStep('Finish Passes', null, t.plan.finishPasses, 'ceil(Finish Stock / Finish Downfeed)'),
+    resultStep('Strokes per Pass', null, t.strokes, 'ceil((Grind Width + Wheel Width) / Crossfeed): the wheel starts and ends clear of the face'),
+    resultStep('Stroke Time', 's', t.strokeS, '(Grind Length + 2 x Overtravel) / Table Speed'),
+    resultStep('Time per Face', 's', t.eachS, '(Rough + Finish + Spark-out Passes) x Strokes per Pass x Stroke Time'),
+  ] };
+}
+
+function traverseGroup(label: string, run: CalcRun, cam: GrindingCamRules): GrindingCamGroup | null {
+  const v = needAll(runInputs(run), ['Grind Diameter', 'Grind Length', 'Surfaces', 'Grinding Allowance', 'Work Speed', 'Rough Infeed', 'Finish Infeed', 'Rough Axial Feed', 'Finish Axial Feed'] as const);
+  if (!v) return null;
+  const t = traverseGrindTime({
+    diameterMm: v['Grind Diameter'], lengthMm: v['Grind Length'], stockMm: v['Grinding Allowance'],
+    roughInfeedMm: v['Rough Infeed'], finishInfeedMm: v['Finish Infeed'], roughAxialFeedMmRev: v['Rough Axial Feed'], finishAxialFeedMmRev: v['Finish Axial Feed'],
+    workSpeedMMin: v['Work Speed'], sparkOutPasses: cam.sparkOutPasses,
+  });
+  return { label, run, count: v['Surfaces'], eachS: t.eachS, steps: [
+    inputStep('Spark-out Passes', null, cam.sparkOutPasses, `grindingSparkOutPasses, ${CAM_VARIABLES}`),
+    resultStep('Rough Passes', null, t.plan.roughPasses, 'ceil((Grinding Allowance - Finish Stock) / Rough Infeed)'),
+    resultStep('Finish Passes', null, t.plan.finishPasses, 'ceil(Finish Stock / Finish Infeed)'),
+    resultStep('Work Speed (rpm)', 'rpm', t.rpm, 'Work Speed x 1000 / (pi x Grind Diameter)'),
+    resultStep('Rough Pass Time', 's', t.roughPassS, 'Grind Length / (rpm x Rough Axial Feed)'),
+    resultStep('Finish Pass Time', 's', t.finishPassS, 'Grind Length / (rpm x Finish Axial Feed)'),
+    resultStep('Time per Surface', 's', t.eachS, 'Rough Passes x Rough Pass Time + (Finish + Spark-out Passes) x Finish Pass Time'),
+  ] };
+}
+
+/** The grinding line on its CAM time, the calculator's time beside it; the calculator's line as it is when a group lacks an input. */
+function grindingCamLine(
+  process: string,
+  groups: ReadonlyArray<GrindingCamGroup | null>,
+  calc: ProcessLineCost,
+  rate: MHRRateInput,
+  batchSize: number,
+  identity: Identity,
+): ProcessLineCost {
+  if (groups.length === 0 || groups.some((g) => g == null)) return calc;
+  const many = groups.length > 1;
+  const lookups: CalcRun['lookups'] = {};
+  const trace = groups.flatMap((g) => {
+    Object.assign(lookups, g!.run.lookups);
+    const at = many ? `${g!.label} ·` : '';
+    return [
+      ...prefixTrace(`${at}${many ? ' ' : ''}Calculator ·`.trim(), g!.run.trace),
+      ...(many ? prefixTrace(at, g!.steps) : g!.steps),
+      ...(many ? [resultStep(`${g!.label} · x ${g!.count}`, 's', g!.eachS * g!.count, `each ${Math.round(g!.eachS)} s`)] : []),
+    ];
+  });
+  const totalS = groups.reduce((s, g) => s + g!.eachS * g!.count, 0);
+  trace.push(resultStep(`${process} cycle time`, 's', totalS, 'The grinder\'s passes, strokes and spark-out for every surface'));
+  // The calculator line already said what its setup needed; the CAM line's own words would repeat it.
+  const line = secondaryLine(process, { sec: totalS, trace, missing: [], calculatorId: null, calculatorVersion: null, lookups }, rate, batchSize, [], identity);
+  return {
+    ...line,
+    camTime: {
+      source: 'generated', programs: [], machineName: rate.machineName ?? null,
+      operations: groups.map((g) => ({ name: g!.label, program: process, timeSec: g!.eachS * g!.count, holes: 0 })),
+      calculatorMin: calc.cycleTimeMin > 0 ? calc.cycleTimeMin : null, unreachedPct: 0,
+    },
+  };
 }
 
 // ── Jig Grind — hardened (real heat-treat callout) precision bore: traverse
