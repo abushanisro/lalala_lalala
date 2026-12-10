@@ -114,6 +114,14 @@ export function predatesProcessMeasurement(
   return (m.extractionVersion ?? m.extraction_version ?? m.version) !== need.version;
 }
 
+/**
+ * The version of the CAD engine's part-family rules (cad-engine shared/component_feature_analyzer.py CLASSIFICATION_VERSION, kept equal by
+ * a test). An analysis whose classification states an older one is out of date: the family it gave may be the one a later rule
+ * corrects (v7, 2026-12-04: a 1060 x 910 mm block with a 640 mm boss stayed mill-turn, was bought as a 1000 mm round bar and turned).
+ * An analysis that states none predates the stamp and is left as it is: there is no telling which rules made it.
+ */
+export const CLASSIFICATION_VERSION = 'v7';
+
 /** The feature-graph version the CAD engine currently writes. */
 export function currentFeatureGraphVersion(): number {
   return parseInt(process.env.FEATURE_GRAPH_VERSION ?? '4', 10);
@@ -127,7 +135,7 @@ export interface AnalysisStatusInput {
   fileBoardPath?: string | null;
   file2dPath?: string | null;
   featureGraph?: {
-    classification?: { family?: string | null } | null;
+    classification?: { family?: string | null; classificationSignals?: { classification_version?: string | null } | null } | null;
     feature_graph_version?: number | null;
     summary?: Readonly<Record<string, unknown>> | null;
   } | null;
@@ -170,6 +178,9 @@ export function deriveAnalysisStatus(
     // A featureGraph without a classification (geometry only, or a cache) is not an analysis.
     if (!item.featureGraph?.classification?.family) cad = 'none';
     else cad = (item.featureGraph.feature_graph_version ?? 0) < currentVersion ? 'stale' : 'ready';
+    // A family given by older part-family rules than the engine's (CLASSIFICATION_VERSION) is read again.
+    const classifiedBy = item.featureGraph?.classification?.classificationSignals?.classification_version;
+    if (cad === 'ready' && classifiedBy && classifiedBy !== CLASSIFICATION_VERSION) cad = 'stale';
     // The chosen process has its own CAD extractor but the stored features came from another one (Die Casting chosen, machining features stored):
     // they are not this process's features. This rule used to live in the page; the status is the one place that says whether to analyse.
     const analysedFamily = item.featureGraph?.classification?.family;

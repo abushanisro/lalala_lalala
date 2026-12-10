@@ -148,6 +148,54 @@ def test_features_that_do_not_fit_are_said():
     assert any("do not all fit" in w for w in out["warnings"])
 
 
+def test_a_pocket_drawn_many_times_is_one_plan_copied_to_each_place():
+    """
+    A pattern: the pocket is planned once and each op is copied to every place, nearest first, all copies before the next tool. What is
+    removed is the count times one pocket, and the time is close to the count times one pocket's milling (the moves between copies aside).
+    """
+    one = {"kind": "pocket", "face": "top", "length_mm": 20, "width_mm": 15, "depth_mm": 6, "corner_radius_mm": 3}
+    plain = generate_from_drawing(BLOCK, [], "aluminium", 12000, 10000)
+    single = generate_from_drawing(BLOCK, [one], "aluminium", 12000, 10000)
+    six = generate_from_drawing(BLOCK, [dict(one, count=6)], "aluminium", 12000, 10000)
+    removed = lambda out: out["volumes_mm3"]["to_remove"] - plain["volumes_mm3"]["to_remove"]  # noqa: E731
+    assert removed(six) == pytest.approx(6 * removed(single), abs=1.0)
+    top = _times(six, MILL, "mill")[0]
+    assert any("PATTERN x6" in o["label"] for o in top["operations"])
+    assert any("pattern" in a for a in six["assumptions"])
+    # Each copy adds the same cutting (the tools are changed once for all of them): the time grows by one step a copy.
+    time = lambda out: sum(r["total_s"] for r in _times(out, MILL, "mill"))  # noqa: E731
+    t2, t4, t6 = (time(generate_from_drawing(BLOCK, [dict(one, count=k)], "aluminium", 12000, 10000)) for k in (2, 4, 6))
+    assert t4 - t2 > 0
+    assert (t6 - t4) == pytest.approx(t4 - t2, rel=0.15)
+
+
+def test_a_lattice_plate_plans_every_pocket():
+    """
+    A 1060 x 910 x 241 mm plate with a lattice of 285 pockets on its bottom (a customer's drawing listed 404 instances in all): the plan
+    was refused at 400 instances, and the face's rows held about 121 of the pockets, so the rest were laid over them and not counted.
+    """
+    plate = {"kind": "block", "length_mm": 1060, "width_mm": 910, "height_mm": 241}
+    lattice = {"kind": "pocket", "face": "bottom", "length_mm": 87.2, "width_mm": 75.5, "depth_mm": 25, "count": 285}
+    holes = {"kind": "hole", "face": "top", "diameter_mm": 6.2, "depth_mm": 20, "count": 110}
+    out = generate_from_drawing(plate, [lattice, holes], "aluminium", 12000, 10000)
+    bottom = next(p for p in out["programs"] if p["frame"] == "bottom")
+    res = nc_program_time(bottom["gcode"], MILL, "mill")
+    assert res["complete"], res["warnings"]
+    assert any("PATTERN x285" in o["label"] for o in res["operations"])
+    one = generate_from_drawing(plate, [dict(lattice, count=1)], "aluminium", 12000, 10000)
+    plain = generate_from_drawing(plate, [], "aluminium", 12000, 10000)
+    assert (out["volumes_mm3"]["to_remove"] - plain["volumes_mm3"]["to_remove"]) == pytest.approx(
+        285 * (one["volumes_mm3"]["to_remove"] - plain["volumes_mm3"]["to_remove"]) + 110 * math.pi * 3.1 ** 2 * 20, rel=1e-3)
+    assert any("placed over others" in w for w in out["warnings"])
+
+
+def test_the_instance_limit():
+    read_request(BLOCK, [{"kind": "pocket", "face": "bottom", "length_mm": 5, "width_mm": 5, "depth_mm": 2, "count": 5000}])
+    with pytest.raises(ValueError, match="5000"):
+        read_request(BLOCK, [{"kind": "pocket", "face": "bottom", "length_mm": 5, "width_mm": 5, "depth_mm": 2, "count": 4000},
+                             {"kind": "hole", "face": "top", "diameter_mm": 5, "count": 1001}])
+
+
 @pytest.mark.parametrize("form,features,message", [
     ({"kind": "cone"}, [], "form.kind"),
     ({"kind": "block", "length_mm": 0, "width_mm": 1, "height_mm": 1}, [], "length_mm"),

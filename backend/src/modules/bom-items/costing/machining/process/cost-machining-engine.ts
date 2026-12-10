@@ -12,6 +12,7 @@ import { RATES_SOURCE_LABEL, isoCoarsePitchMm, HOLE_OP_UNLOAD_SEC, TIGHT_TOLERAN
 import { findRouteDataGaps, persistableCycleSec, resolveSetupMinutes, type RankableRoute, type RouteCompatibilityVerdict, type RouteDataGap, type SetupTimeResolution } from '../../shared/core/engine-kernel';
 import type { DeepHoleCandidate } from '../operation/deep-hole-routing';
 import { isRealHeatTreatmentCallout } from '../operation/wire-edm-routing';
+import { wireEdmTime } from '../operation/wire-edm-time';
 import {
   checkMachineCapability,
   type PartGeometryForCapability,
@@ -43,7 +44,7 @@ import {
   groovingLookupSeeds, rechuckLookupSeeds, wireEdmLookupSeeds, type LookupSeeds, type KeywayBroachReference, type SurfaceGrindingParams, type HobbingReference, type RotaryBroachReference,
 } from '../calculators/machining-lookup-seeds';
 import { rememberedMaterialClass } from '../material-class';
-import type { CamOperation, CamTime } from '../../cam/cam-time';
+import type { CamOperation, CamTime, LatheCamLine, LatheCamTime } from '../../cam/cam-time';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -254,6 +255,12 @@ export interface MachiningCostInput {
    */
   cam?: CamTime | null;
   /**
+   * The part's time by its lathe programs (cam-time.ts latheCamTimeOf), on this route's lathe: each line its operations make (End
+   * Facing, Rough and Finish Turning, Drilling and ID Turning on the centreline) takes their time in place of the calculators', the
+   * calculators' minutes kept beside it (user decision 2026-12-09, "CAM for every machine"). Read by the turning engine only.
+   */
+  latheCam?: LatheCamTime | null;
+  /**
    * The sequenced operations on the features a lathe mills with a live tool: the part's keyways that are not broached, and its slots
    * (lathe-milling.ts). The turning engine prices each operation name as a line of the lathe; the milling engine does not read it
    * (featureOps holds them there). Unset or empty = the part has none.
@@ -397,7 +404,7 @@ export interface MachiningCostInput {
   // FeedRateMmPerMin physics (tblWireEDMing), applied as one rough pass +
   // one finish pass over the real cut-path length -- same 2-pass linear
   // shape as Keyway Broaching, not rotary MRR.
-  wireEdmCandidates?: Array<{ lengthMm: number; count: number; occurrences?: FeatureOccurrenceRef[] }>;
+  wireEdmCandidates?: Array<{ lengthMm: number; widthMm?: number | null; thicknessMm?: number | null; opening?: string | null; count: number; occurrences?: FeatureOccurrenceRef[] }>;
   wireEdmParams?: {
     roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string; toolType?: string;
   } | null;
@@ -1365,15 +1372,77 @@ function computeKeywayBroachingLine(
 // finishing wire pass over the real cut path (tblWireEDMing feed rates).
 function computeWireEdmLine(
   calculators: MachiningCalculators | null | undefined,
-  candidates: { lengthMm: number; count: number; occurrences?: FeatureOccurrenceRef[] }[] | undefined,
+  candidates: { lengthMm: number; widthMm?: number | null; thicknessMm?: number | null; opening?: string | null; count: number; occurrences?: FeatureOccurrenceRef[] }[] | undefined,
   params: { roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string } | null | undefined,
   matClass: MaterialClass,
   rate: MHRRateInput | undefined,
   batchSize: number,
   warnings: string[],
   identity: Identity,
+  raUm?: number | null,
 ): ProcessLineCost | null {
   if (!candidates?.length || !rate) return null;
+  const calculatorLine = computeWireEdmCalculatorLine(calculators, candidates, params, matClass, rate, batchSize, warnings, identity);
+  // CAM time (user decision 2026-12-09, "CAM for every machine"): each slot's cut path through its wall, on the machine's own technology
+  // table (wire-edm-time.ts), when the machine has one and every slot states the wall it goes through. Else the calculator's time.
+  const tech = rate.wireEdmTech ?? null;
+  const known = candidates.every((c) => c.thicknessMm != null && c.thicknessMm > 0);
+  if (!tech || !known) {
+    if (!tech) warnings.push(`Wire EDM: ${rate.machineName ?? 'the machine'} has no technology table (HR Rates, wire_edm_tech): timed by the calculator.`);
+    else warnings.push('Wire EDM: a slot does not state the wall it goes through: timed by the calculator.');
+    return calculatorLine;
+  }
+  const time = wireEdmTime(candidates.map((c) => ({
+    label: `${c.lengthMm} mm slot${c.widthMm != null ? ` x ${c.widthMm} mm` : ''} through ${c.thicknessMm} mm`,
+    lengthMm: c.lengthMm, widthMm: c.widthMm ?? null, thicknessMm: c.thicknessMm!, opening: c.opening ?? null, count: c.count,
+  })), raUm, tech);
+  const what = `${rate.machineName ?? 'the wire EDM'}'s technology table (${tech.source}; ${tech.material}, ${tech.wire})`;
+  // No maker publishes a factor for other metals against steel (research digest 1.4): the table's own figures are used, and said so.
+  if (matClass !== 'tool_steel' && matClass !== 'mild_steel' && matClass !== 'stainless') {
+    warnings.push(`Wire EDM: timed on ${what}; the part is ${matClass.replace(/_/g, ' ')}, for which no published rate is on file.`);
+  }
+  const steps: CalculationTraceStep[] = [
+    inputStep('Cuts', null, time.cuts, time.cutsWhy),
+    ...time.groups.flatMap((g) => [
+      inputStep(`${g.label}: cut path`, 'mm', g.pathMm, `CAD: ${g.how}`),
+      inputStep(`${g.label}: area rate at ${g.thicknessMm} mm`, 'mm²/min', g.areaRate, what),
+      resultStep(`${g.label}: rough cut`, 's', g.roughS, 'cut path x thickness / area rate'),
+      ...g.skimS.map((s, k) => resultStep(`${g.label}: skim ${k + 1}`, 's', s, `cut path / (rough feed x ${tech.skimFeedRatio[Math.min(k, tech.skimFeedRatio.length - 1)]}) (${what})`)),
+      ...(g.threadingS > 0 ? [inputStep(`${g.label}: wire threading`, 's', g.threadingS, `a closed slot: a start hole, the wire threaded (${what})`)] : []),
+      resultStep(`${g.label}: x ${g.count}`, 's', g.eachS * g.count, `each ${Math.round(g.eachS)} s, ${g.count} slot${g.count === 1 ? '' : 's'}`),
+    ]),
+    ...(time.partThreadingS > 0 ? [inputStep('Wire threading, once for the part', 's', time.partThreadingS, `every slot is open at an edge: the wire is threaded once (${what})`)] : []),
+    resultStep('Wire EDM cycle time', 's', time.totalS, 'The slots\' cuts, skims and threading'),
+  ];
+  const camRun = { sec: time.totalS, trace: steps, missing: [], calculatorId: null, calculatorVersion: null, lookups: {} };
+  const line = secondaryLine('Wire EDM', camRun, rate, batchSize, warnings, identity);
+  const calculatorMin = calculatorLine?.cycleTimeMin ?? 0;
+  const camLine: ProcessLineCost = {
+    ...line,
+    camTime: {
+      source: 'generated', programs: [], machineName: rate.machineName ?? null,
+      operations: time.groups.map((g) => ({ name: g.label, program: 'wire EDM', timeSec: g.eachS * g.count, holes: 0 })),
+      calculatorMin: calculatorMin > 0 ? calculatorMin : null, unreachedPct: 0,
+    },
+  };
+  const rows: FeatureOp[] = candidates.flatMap((c, i) => (c.occurrences?.length ? [{
+    name: `Wire EDM // ${time.groups[i]!.label} ×${c.count}`, timeSec: time.groups[i]!.eachS * c.count, featureType: 'wire_edm', count: c.count,
+    featureIds: [...new Set(c.occurrences.map((o) => o.featureId))], occurrenceRefs: c.occurrences.map((o) => ({ ...o })),
+  }] : []));
+  return rows.length > 0 ? withFeatureGroups(camLine, rows) : camLine;
+}
+
+/** The Wire EDM line by the reference calculator (Cut Length x (1/rough + 1/finish feed) x Cuts, tblWireEDMing feeds). */
+function computeWireEdmCalculatorLine(
+  calculators: MachiningCalculators | null | undefined,
+  candidates: { lengthMm: number; count: number; occurrences?: FeatureOccurrenceRef[] }[],
+  params: { roughFeedRateMmPerMin: number; finishFeedRateMmPerMin: number; dataFound: boolean; materialCutCode?: string } | null | undefined,
+  matClass: MaterialClass,
+  rate: MHRRateInput,
+  batchSize: number,
+  warnings: string[],
+  identity: Identity,
+): ProcessLineCost | null {
   const runs = candidates.map((c) => {
     const seeds: Record<string, CalcSeed> = {
       'Cut Length': { value: c.lengthMm, source: 'CAD: slot cut path length' },
@@ -1874,7 +1943,7 @@ function tapMachine(tappingRate: MHRRateInput, host: MHRRateInput): MHRRateInput
  */
 function withToolCost(
   line: ProcessLineCost, jobs: readonly ToolWearJob[], workbook: MachiningWorkbookInput | null | undefined, rate: MHRRateInput, warnings: string[],
-  timeScale: number = 1,
+  timeScale?: number,
 ): ProcessLineCost {
   const tooling = workbook?.tooling;
   const rupeesOf = (job: ToolWearJob) => job.run.outputs['Tool Cost per Part'] ?? 0;
@@ -1894,7 +1963,10 @@ function withToolCost(
     }
   }
   // A line timed by its CAM program: the calculators' tools cut for the CAM program's minutes, not their own (wear is per minute in cut).
-  const scale = Number.isFinite(timeScale) && timeScale > 0 ? timeScale : 1;
+  // Unless the caller says, a CAM-timed line scales by its own minutes over the calculators' it carries.
+  const ownScale = line.camTime?.calculatorMin ? camWearScale(line.cycleTimeMin, line.camTime.calculatorMin) : 1;
+  const given = timeScale ?? ownScale;
+  const scale = Number.isFinite(given) && given > 0 ? given : 1;
   const unscaled = toolWearTotal(tools);
   const wear = { totalUsd: unscaled.totalUsd * scale, wearUsd: unscaled.wearUsd * scale, changeUsd: unscaled.changeUsd * scale };
   inr *= scale;
@@ -1968,6 +2040,28 @@ function camTimeOfLine(cam: CamTime, kind: CamOperation['line'], calculatorMin: 
 /** The tools' wear on a CAM-timed line: the calculators' tools, for the CAM program's minutes. */
 function camWearScale(camMin: number, calculatorMin: number): number {
   return calculatorMin > 0 && camMin > 0 ? camMin / calculatorMin : 1;
+}
+
+/** A lathe line timed by its lathe programs: each of its operations' machine time as the program states it, then the line's time. */
+function latheCamSteps(cam: LatheCamTime, line: LatheCamLine, lineMin: number, process: string): CalculationTraceStep[] {
+  const what = cam.source === 'uploaded' ? 'the shop\'s lathe program' : 'the lathe program generated from the 3D model';
+  return [
+    ...cam.operations.filter((o) => o.line === line).map((o) => inputStep(`${o.program} · ${o.name}`, 's', o.timeSec,
+      `CAM: ${what}${cam.machineName ? `, timed on ${cam.machineName}` : ''}`)),
+    traceCalc(`${process} cycle time`, lineMin * 60, 's', 'The lathe programs\' operations of this line, with the time of each program outside its operations on its first line'),
+  ];
+}
+
+/** What a CAM-timed lathe line carries: its programs and operations, and the calculators' minutes beside them. */
+function latheCamTimeOfLine(cam: LatheCamTime, line: LatheCamLine, calculatorMin: number): NonNullable<ProcessLineCost['camTime']> {
+  return {
+    source: cam.source,
+    programs: [...cam.programs],
+    machineName: cam.machineName,
+    operations: cam.operations.filter((o) => o.line === line).map(({ name, program, timeSec }) => ({ name, program, timeSec, holes: 0 })),
+    calculatorMin: calculatorMin > 0 ? calculatorMin : null,
+    unreachedPct: 0,
+  };
 }
 
 /**
@@ -2964,6 +3058,7 @@ export function computeMillingCostSummary(
   // callout is present; see MachiningCostInput's own doc comment) ───────────────
   const wireEdmLine = computeWireEdmLine(
     input.machiningCalculators, input.wireEdmCandidates, input.wireEdmParams, matClass, input.wireEdmRate, batchSize, warnings, input.processIdentityByMachineClass,
+    input.tightestRaMicron,
   );
   if (wireEdmLine) processLines.push(wireEdmLine);
 
@@ -3290,10 +3385,27 @@ export function computeTurningCostSummary(
   // no roughing to do is not missing data. Turning that cannot be priced
   // keeps its Rough Turning gap line, which carries the setup.
   const latheSetup = machineSetupOnce({ cost: setupCostVal, disclosure: setupDisclosure });
+  // The part's lathe programs time the lines they make (user decision 2026-12-09); the calculators stay beside each, for comparison.
+  const latheCam = input.latheCam ?? null;
+  if (latheCam) {
+    for (const note of latheCam.notes) warnings.push(`CAM: ${note}`);
+    if (latheCam.skipped.length > 0) warnings.push(`CAM: ${latheCam.skipped.join(', ')} not read completely, so not used for the turning time.`);
+  }
   const latheLine = (
     operation: string, min: number, run: LineRun,
     extraTrace: CalculationTraceStep[] = [], extraMissing: string[] = [], setupEvenWithoutTime = false,
   ): ProcessLineCost => {
+    const camMin = latheCam?.minutes[operation as LatheCamLine];
+    if (latheCam && camMin != null && camMin > 0) {
+      const camSetup = latheSetup.take(camMin, setupEvenWithoutTime);
+      const line = makeLine(
+        resolveOperationName(machineClass, operation, input.realOperationCategories, warnings),
+        camSetup?.cost ?? 0, (camMin / 60) * mhrRate.rate, camMin, mhrRate,
+        input.processIdentityByMachineClass, camSetup?.disclosure,
+      );
+      const steps = latheCamSteps(latheCam, operation as LatheCamLine, camMin, line.process);
+      return { ...withTrace(line, camSetup ? [...steps, ...setupTrace] : steps), camTime: latheCamTimeOfLine(latheCam, operation as LatheCamLine, min) };
+    }
     const setup = latheSetup.take(min, setupEvenWithoutTime);
     return withRun(makeLine(
       resolveOperationName(machineClass, operation, input.realOperationCategories, warnings),
@@ -3804,6 +3916,7 @@ export function computeTurningCostSummary(
   // real pre-filter/candidate shape as the milled path.
   const wireEdmLine = computeWireEdmLine(
     input.machiningCalculators, input.wireEdmCandidates, input.wireEdmParams, matClass, input.wireEdmRate, batchSize, warnings, input.processIdentityByMachineClass,
+    input.tightestRaMicron,
   );
   if (wireEdmLine) processLines.push(wireEdmLine);
 

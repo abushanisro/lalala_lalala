@@ -43,7 +43,7 @@ export interface StoredNcProgram {
     total_s?: number | null;
     complete?: boolean | null;
     operations?: { label?: string | null; tool?: string | null; total_s?: number | null; holes?: number | null }[] | null;
-    generated?: { unreachedPct?: number | null; holes?: { drilled?: number; found?: number; tapped?: number } | null; warnings?: string[] | null } | null;
+    generated?: { version?: string | null; unreachedPct?: number | null; holes?: { drilled?: number; found?: number; tapped?: number } | null; warnings?: string[] | null } | null;
     byMachine?: Partial<Record<string, MachineTiming>> | null;
   } | null;
 }
@@ -162,4 +162,124 @@ export function camTimeOn(rows: readonly StoredNcProgram[], machineId: string): 
     skipped: base.skipped,
     notes: [...on.notes, ...(held ? [`spindle speeds above ${on.machineName ?? 'the machine'}'s top speed are run at it, their feeds slowed in proportion`] : [])],
   };
+}
+
+// ── Lathes ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// A turned part's lathe programs (cad-engine cam/turning.py, or the shop's own) time its lathe lines the same way (user decision
+// 2026-12-09, "CAM for every machine"): each operation of the program sets the line that makes the same work, on every lathe that turns
+// the part, re-timed on that lathe. What the programs do not make (grooves, threads, knurls, the part-off, live-tool milling and cross
+// holes) keeps its calculators.
+
+/** The lathe lines a lathe program's operations time, by the line's catalog name in the turning engine. */
+export type LatheCamLine = 'End Facing' | 'Rough Turning' | 'Finish Turning' | 'Drilling' | 'ID Turning';
+export const LATHE_CAM_LINES: readonly LatheCamLine[] = ['End Facing', 'Rough Turning', 'Finish Turning', 'Drilling', 'ID Turning'];
+
+/** The line an operation of a lathe program is, by its name (cam/turning.py: FACE, ROUGH OD, FINISH OD, DRILL Dn, ROUGH/FINISH BORE). */
+export function latheLineOf(label: string): LatheCamLine | null {
+  if (/\bBOR(?:E|ING)\b/i.test(label)) return 'ID Turning';
+  if (/DRILL/i.test(label)) return 'Drilling';
+  if (/\bFACE|FACING/i.test(label)) return 'End Facing';
+  if (/\bFINISH\b/i.test(label) && /\bOD\b|TURN/i.test(label)) return 'Finish Turning';
+  if (/\bROUGH\b/i.test(label) && /\bOD\b|TURN/i.test(label)) return 'Rough Turning';
+  return null;
+}
+
+export interface LatheCamOperation {
+  name: string;
+  program: string;
+  /** The line it times; null: an operation no lathe line of the engine is (its time is named, not used). */
+  line: LatheCamLine | null;
+  timeSec: number;
+}
+
+export interface LatheCamTime {
+  source: 'uploaded' | 'generated';
+  programs: string[];
+  machineName: string | null;
+  /** Minutes by line: only the lines the programs make. */
+  minutes: Partial<Record<LatheCamLine, number>>;
+  operations: LatheCamOperation[];
+  notes: string[];
+  skipped: string[];
+}
+
+/**
+ * Lathe programs generated before cam-turn-2 (cad-engine cam/turning.py) are not a time to cost by: their cutting data was assumed and
+ * their facing was timed at the spindle limit (nc-time-1 took a G96 move's speed at its end). They stay on the part until it is generated
+ * again (its CAM tab does that by itself), and are named.
+ */
+export const SUPERSEDED_LATHE_PLANNERS: ReadonlySet<string> = new Set(['cam-turn-1']);
+const supersededLathe = (r: StoredNcProgram): boolean =>
+  isGeneratedProgram(r.file_name) && SUPERSEDED_LATHE_PLANNERS.has(String(r.result?.generated?.version ?? ''));
+
+/** The part's time by its lathe programs, or null when it has none to cost by. The same choice of programs as camTimeOf for mills. */
+export function latheCamTimeOf(rows: readonly StoredNcProgram[]): LatheCamTime | null {
+  const lathe = rows.filter((r) => r.kind === 'lathe' && r.result && seconds(r.result.total_s) > 0);
+  const uploaded = lathe.filter((r) => !isGeneratedProgram(r.file_name));
+  const usable = uploaded.filter((r) => r.result?.complete !== false);
+  const skipped = uploaded.filter((r) => r.result?.complete === false).map((r) => r.file_name);
+  const chosen = usable.length > 0 ? usable : lathe.filter((r) => isGeneratedProgram(r.file_name) && !supersededLathe(r));
+  if (chosen.length === 0) return null;
+  const minutes: Partial<Record<LatheCamLine, number>> = {};
+  const add = (line: LatheCamLine, sec: number) => { minutes[line] = (minutes[line] ?? 0) + sec / 60; };
+  const operations: LatheCamOperation[] = [];
+  const notes: string[] = [];
+  for (const p of [...chosen].sort((a, b) => a.file_name.localeCompare(b.file_name))) {
+    const result = p.result;
+    if (!result) continue;
+    let inOps = 0;
+    let first: LatheCamLine | null = null;
+    for (const o of result.operations ?? []) {
+      const name = (o.label ?? '').trim() || (o.tool ? `Tool ${o.tool}` : 'Operation');
+      const line = latheLineOf(name);
+      const timeSec = seconds(o.total_s);
+      inOps += timeSec;
+      operations.push({ name, program: p.file_name, line, timeSec });
+      if (line) {
+        add(line, timeSec);
+        first ??= line;
+      } else if (timeSec > 0) notes.push(`${p.file_name}: "${name}" is no lathe line the cost has (its ${Math.round(timeSec)} s are not in the time)`);
+    }
+    // Time outside any operation (program start, end, the last retract) is the line of the program's first operation, the setup's start.
+    const outside = Math.max(0, seconds(result.total_s) - inOps);
+    if (outside > 0 && first) add(first, outside);
+  }
+  const generated = chosen.map((p) => p.result?.generated).filter((g) => g != null);
+  return {
+    source: usable.length > 0 ? 'uploaded' : 'generated',
+    programs: chosen.map((p) => p.file_name).sort(),
+    machineName: chosen[0]?.machine?.name ?? null,
+    minutes,
+    operations,
+    notes: [...notes, ...(usable.length > 0 ? [] : [...new Set(generated.flatMap((g) => g.warnings ?? []))])],
+    skipped,
+  };
+}
+
+/** The part's time by its lathe programs re-timed on one lathe (result.byMachine); null when a program has no time on it yet. */
+export function latheCamTimeOn(rows: readonly StoredNcProgram[], machineId: string): LatheCamTime | null {
+  const base = latheCamTimeOf(rows);
+  if (!base) return null;
+  const chosen = rows.filter((r) => r.kind === 'lathe' && base.programs.includes(r.file_name));
+  const timed = chosen.flatMap((r) => {
+    const t = r.result?.byMachine?.[machineId];
+    return t && t.total_s > 0 ? [{ r, t }] : [];
+  });
+  if (timed.length !== chosen.length) return null;
+  const on = latheCamTimeOf(timed.map(({ r, t }) => (
+    { ...r, machine: { name: t.machineName }, result: { ...r.result, total_s: t.total_s, complete: t.complete, operations: t.operations } }
+  )));
+  if (on?.programs.join('\n') !== base.programs.join('\n')) return null;
+  const held = timed.some(({ t }) => t.spindleHeld);
+  return { ...on, skipped: base.skipped, notes: [...on.notes, ...(held ? [`spindle speeds above ${on.machineName ?? 'the lathe'}'s top speed are run at it, their feeds slowed in proportion`] : [])] };
+}
+
+/**
+ * The programs drill and bore on the turning centreline only. A part with holes a live tool makes (cross, off the centreline) has them in
+ * the Drilling line too: that line and ID Turning keep their calculators, so no hole is left out of the time.
+ */
+export function withoutHoleLines(cam: LatheCamTime, reason: string): LatheCamTime {
+  const { Drilling: _drill, 'ID Turning': _bore, ...minutes } = cam.minutes;
+  if (_drill == null && _bore == null) return cam;
+  return { ...cam, minutes, notes: [...cam.notes, `Drilling and ID Turning keep their calculators: ${reason}`] };
 }

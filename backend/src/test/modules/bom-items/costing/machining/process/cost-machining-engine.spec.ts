@@ -2410,6 +2410,43 @@ describe('Wire EDM — new operation, real hardened-slot trigger', () => {
     expect(line.cycleTimeMin).toBeCloseTo(expectedRunMin, 1);
   });
 
+  it('times the line from the machine technology table when the machine has one (CAM time, calculator time beside it)', () => {
+    const wireEdmTech = {
+      source: 'published typical', material: 'hardened tool steel', wire: '0.25 mm brass',
+      areaRate: [[10, 150], [30, 180], [50, 130], [100, 80]] as [number, number][], skimFeedRatio: [0.5, 0.35], threadingS: 12,
+    };
+    const result = computeMillingCostSummary(
+      milledInput({
+        wireEdmCandidates: [{ lengthMm: 100, widthMm: 0.3, thicknessMm: 50, opening: 'open', count: 3 }],
+        wireEdmParams: WIRE_EDM_PARAMS,
+        wireEdmRate: rate(1400, { machineClass: 'wire_edm', wireEdmTech } as any),
+      } as any),
+      mc('3_axis_mill'),
+    );
+    const line = result.processLines.find((l) => l.process === 'Wire EDM')!;
+    // No finish asked: rough + one skim. 100 mm slit through 50 mm: feed 130 / 50 = 2.6 mm/min.
+    const each = (100 / 2.6) * 60 + (100 / 1.3) * 60;
+    expect(line.cycleTimeMin).toBeCloseTo((3 * each + 12) / 60, 4);
+    expect(line.camTime?.calculatorMin).toBeCloseTo(((100 / 5.8) * 60 + (100 / 4.8) * 60) * 3 / 60, 1);
+    expect(line.calculationTrace?.some((s) => s.fieldName === 'Wire EDM cycle time')).toBe(true);
+  });
+
+  it('keeps the calculator when a slot does not state the wall it goes through', () => {
+    const wireEdmTech = { source: 'x', material: 'steel', wire: 'brass', areaRate: [[50, 130]] as [number, number][], skimFeedRatio: [0.5], threadingS: 12 };
+    const result = computeMillingCostSummary(
+      milledInput({
+        wireEdmCandidates: [{ lengthMm: 100, count: 3 }],
+        wireEdmParams: WIRE_EDM_PARAMS,
+        wireEdmRate: rate(1400, { machineClass: 'wire_edm', wireEdmTech } as any),
+      } as any),
+      mc('3_axis_mill'),
+    );
+    const line = result.processLines.find((l) => l.process === 'Wire EDM')!;
+    expect(line.cycleTimeMin).toBeCloseTo(((100 / 5.8) * 60 + (100 / 4.8) * 60) * 3 / 60, 1);
+    expect(line.camTime).toBeUndefined();
+    expect(result.warnings.some((w) => w.includes('does not state the wall'))).toBe(true);
+  });
+
   it('discloses, rather than fabricates, when a real hardened slot exists but no real Wire EDM cutting-speed data was resolved', () => {
     const result = computeMillingCostSummary(
       milledInput({

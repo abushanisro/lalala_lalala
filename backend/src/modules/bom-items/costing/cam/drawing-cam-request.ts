@@ -9,7 +9,7 @@
  * A through feature that breaks into the part's cavity is cut through the wall to it, as the measurement takes it (drawing-cavities.ts).
  * The reader's open questions are not answered here: the estimate is made from what the drawing states, and each open question is said.
  */
-import { throughWalls } from '../../../drawing-readings/drawing-cavities';
+import { throughHoleDepth, throughWalls } from '../../../drawing-readings/drawing-cavities';
 import { nominalThreadDiameterMm, unifiedThreadSize } from '../machining/thread-size';
 import { isoCoarsePitchMm } from '../shared/core/default-rates.constants';
 
@@ -23,6 +23,9 @@ type EngineFace = (typeof ENGINE_FACES)[number];
 const MAX_FEATURES = 60;
 const HOLE_DIAMETER_MM = { min: 0.5, max: 500 } as const;
 const SIZE_MM = { min: 0.5, max: 5000 } as const;
+/** The deepest a standard drill goes, in diameters: long-series carbide drills are made to 12 x D (Sandvik CoroDrill 860, Guhring RT 100);
+ *  deeper is gun drilling, which a drawing calls out. A hole with no depth stated that would go deeper is a blind hole of unstated depth. */
+const MAX_THROUGH_DRILL_DIAMETERS = 12;
 
 export interface DrawingCamForm {
   kind: 'block' | 'turned';
@@ -88,17 +91,36 @@ export function drawingCamRequest(reading: { shape: DrawingShape | null; holes: 
 
   // Holes: each specification as the drawing states it, its thread tapped when the callout's size can be read.
   const unreadThreads: string[] = [];
+  const blindUnstated: string[] = [];
+  const holeWalls: string[] = [];
   let holesOut = 0;
   for (const h of reading.holes) {
     if (!inRange(h.diameterMm, HOLE_DIAMETER_MM.min, HOLE_DIAMETER_MM.max)) { holesOut += h.count; continue; }
     const thread = h.thread ? threadOf(h.thread) : null;
     if (h.thread && !thread) unreadThreads.push(h.thread);
+    const count = Math.max(1, Math.round(h.count));
+    let depth = inRange(h.depthMm, 0.05, SIZE_MM.max) ? h.depthMm : undefined;
+    if (depth === undefined) {
+      // Through (the reading states no depth): through the wall to the cavity it breaks into, as a through feature is; and only as far as
+      // a drill reaches. Deeper, it is a blind hole whose depth the drawing does not state: left out, and said.
+      const through = throughHoleDepth(shape, reading.features, h.face ?? null, h.diameterMm);
+      if (through && through.depthMm <= 0) { holeWalls.push(`${plural(count, `Ø${h.diameterMm} hole`)} on the ${h.face} ${through.wall!.reason}`); continue; }
+      if (through && through.depthMm > MAX_THROUGH_DRILL_DIAMETERS * h.diameterMm) {
+        blindUnstated.push(`${plural(count, `Ø${h.diameterMm} hole`)} on the ${h.face} (through would be ${through.depthMm} mm, ${Math.round(through.depthMm / h.diameterMm)} x its diameter)`);
+        continue;
+      }
+      if (through?.wall) { holeWalls.push(`${plural(count, `Ø${h.diameterMm} hole`)} on the ${h.face} ${through.wall.reason}`); depth = through.depthMm; }
+    }
     features.push({
-      kind: 'hole', face: faceOf(h.face), count: Math.max(1, Math.round(h.count)), diameter_mm: h.diameterMm,
-      ...(inRange(h.depthMm, 0.05, SIZE_MM.max) ? { depth_mm: h.depthMm } : {}),
+      kind: 'hole', face: faceOf(h.face), count, diameter_mm: h.diameterMm,
+      ...(depth !== undefined ? { depth_mm: depth } : {}),
       ...(thread ? { thread } : {}),
     });
   }
+  if (blindUnstated.length > 0) {
+    assumptions.push(`holes with no depth on the drawing that no standard drill (to ${MAX_THROUGH_DRILL_DIAMETERS} x its diameter) goes through are blind holes of unstated depth, not in the estimate: ${blindUnstated.join('; ')}`);
+  }
+  if (holeWalls.length > 0) assumptions.push(...holeWalls);
 
   // Machined features: a pocket, a step and a slot as they are; a keyway as a slot; a bore as a round pocket.
   const leftOut: string[] = [];

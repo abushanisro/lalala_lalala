@@ -65,6 +65,7 @@ export function mhrRateFromCandidate(
     speedSynchronizationTimeS: cand.speedSynchronizationTimeS,
     maxSpindleRpm: cand.maxSpindleRpm,
     liveToolingMaxRpm: cand.liveToolingMaxRpm,
+    wireEdmTech: cand.wireEdmTech ?? null,
     rapidTraverseMmPerMin: cand.rapidTraverseMmPerMin,
     wornToolChangeSec: cand.wornToolChangeSec,
     setupTimeHr: cand.setupTimeHr,

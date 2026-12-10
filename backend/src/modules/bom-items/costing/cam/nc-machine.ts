@@ -100,9 +100,34 @@ export function ncMachineOf(record: MachineRecordLike): NcMachine | null {
   };
 }
 
-/** Whether a machine class turns (a lathe reads an NC program's X as a diameter, G98 / G99 as feed modes). */
-export function ncKindOf(machineClass: string): 'mill' | 'lathe' {
-  return /lathe|turning|millturn/i.test(machineClass) && !/mill$/i.test(machineClass) ? 'lathe' : 'mill';
+export type NcKind = 'mill' | 'lathe';
+
+// The machine classes that run an NC program, and which kind (a lathe reads X as a diameter and G98 / G99 as feed modes). The CNC milling
+// and turning machines' files (memory/machining/machine) give each a rapid traverse rate, what a program is timed with. A saw, a grinder,
+// a wire EDM, a drill press or a deburring bench runs none of these programs: a program is never timed on one (a drawing part's 2D CAM
+// was timed on its band saw, the route's longest line).
+const NC_LATHE_CLASSES: ReadonlySet<string> = new Set([
+  '2_axis_lathe', '3_axis_lathe', '2_axis_bar_feed_lathe_with_sub_spindle', '3_axis_bar_feed_lathe_with_sub_spindle', 'simultaneous_turning',
+  'stock_prep_lathe',
+]);
+const NC_MILL_CLASSES: ReadonlySet<string> = new Set(['3_axis_mill', '4_axis_mill', '5_axis_mill', '3_axis_router', '5_axis_router', 'stock_prep_mill']);
+/** A mill-turn runs both; a program written for it without saying is a turning program, as before. */
+const NC_MILL_TURN_CLASSES: ReadonlySet<string> = new Set(['machining_millturn']);
+
+/** The kinds of NC program a machine class runs, its own kind first; none for a machine that runs no NC program. */
+export function ncKindsOf(machineClass: string | null | undefined): NcKind[] {
+  const c = (machineClass ?? '').trim().toLowerCase();
+  if (NC_MILL_TURN_CLASSES.has(c)) return ['lathe', 'mill'];
+  if (NC_LATHE_CLASSES.has(c)) return ['lathe'];
+  if (NC_MILL_CLASSES.has(c)) return ['mill'];
+  return [];
+}
+
+/** The kind a program runs as on a machine class: `wanted` when the machine runs it, else its own kind; null when it runs no NC program. */
+export function ncKindOf(machineClass: string | null | undefined, wanted?: NcKind): NcKind | null {
+  const kinds = ncKindsOf(machineClass);
+  if (wanted) return kinds.includes(wanted) ? wanted : null;
+  return kinds[0] ?? null;
 }
 
 /** The NC program file names taken: the extensions CAM posts write. */
@@ -110,5 +135,5 @@ export const NC_PROGRAM_EXTENSIONS = ['.nc', '.tap', '.txt', '.mpf', '.min', '.e
 
 /** What a program's time on a machine depends on: its dynamics and top spindle speed, and the engine's timing model (cam/nc_time.py). */
 export function ncMachineFingerprint(machine: Pick<NcMachine, 'limits' | 'spindleLimitRpm'>): string {
-  return JSON.stringify({ timing: 'nc-time-1', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm });
+  return JSON.stringify({ timing: 'nc-time-2', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm });
 }

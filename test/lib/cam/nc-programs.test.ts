@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { assumedValues, formatSeconds, generatedTotal, isGeneratedProgram, machineOverCam, operationColour, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
+import { assumedValues, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, machineOverCam, operationColour, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
 
 describe('an NC program on the part page', () => {
   it('times read as people read them', () => {
@@ -150,5 +150,15 @@ describe('a setup sheet and a point readout', () => {
     expect(r?.operation?.label).toBe('Rough');
     expect(r?.speedMmMin).toBe(600);
     expect(pointReadout({ operations: [], runs: [] }, 1)).toBeNull();
+  });
+});
+
+describe('isCurrentGenerated: a generated program still to cost by', () => {
+  it('is a generated program of a current planner; one of the superseded lathe planner (cam-turn-1) or an uploaded one is not', () => {
+    const p = (version?: string) => ({ result: { generated: version === undefined ? null : { version } } });
+    expect(isCurrentGenerated(p('cam-turn-2'))).toBe(true);
+    expect(isCurrentGenerated(p('cam-gen-2'))).toBe(true);
+    expect(isCurrentGenerated(p('cam-turn-1'))).toBe(false);
+    expect(isCurrentGenerated(p())).toBe(false);
   });
 });

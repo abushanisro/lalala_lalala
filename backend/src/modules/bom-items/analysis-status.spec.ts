@@ -1,4 +1,7 @@
-import { castingStatusOf, deriveAnalysisStatus, type AnalysisStatusInput } from './analysis-status';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+import { CLASSIFICATION_VERSION, castingStatusOf, deriveAnalysisStatus, type AnalysisStatusInput } from './analysis-status';
 
 const CURRENT = 4;
 const analysed = (family: string, version = CURRENT): AnalysisStatusInput['featureGraph'] => ({
@@ -216,5 +219,18 @@ describe('castingStatusOf', () => {
   it('asks for nothing on a specification line, even with its document attached: it is not a part to analyse or cost', () => {
     expect(deriveAnalysisStatus({ itemType: 'specification', file2dPath: 'org/anodize-spec.pdf' }, 'none', CURRENT))
       .toEqual({ cad: 'not_required', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] });
+  });
+
+  it('is out of date when the part was classified by older part-family rules than the engine has, so a classifier fix reaches it', () => {
+    const classified = (v?: string) => part({ featureGraph: { feature_graph_version: CURRENT, classification: { family: 'mill_turn', ...(v ? { classificationSignals: { classification_version: v } } : {}) } } });
+    expect(deriveAnalysisStatus(classified('v6'), 'none', CURRENT)).toMatchObject({ cad: 'stale', ready: false, missing: ['cad_features'] });
+    expect(deriveAnalysisStatus(classified(CLASSIFICATION_VERSION), 'none', CURRENT).cad).toBe('ready');
+    // No stamp at all: no telling which rules made it, left as it is.
+    expect(deriveAnalysisStatus(classified(), 'none', CURRENT).cad).toBe('ready');
+  });
+
+  it('states the version the CAD engine stamps (cad-engine component_feature_analyzer.py CLASSIFICATION_VERSION)', () => {
+    const engine = readFileSync(join(__dirname, '../../../../cad-engine/shared/component_feature_analyzer.py'), 'utf8');
+    expect(engine.match(/^CLASSIFICATION_VERSION = "([^"]+)"/m)?.[1]).toBe(CLASSIFICATION_VERSION);
   });
 });

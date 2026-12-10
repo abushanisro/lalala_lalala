@@ -1,4 +1,4 @@
-import { NC_MACHINE_DEFAULTS, NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineOf } from '../../../../../modules/bom-items/costing/cam/nc-machine';
+import { NC_MACHINE_DEFAULTS, NC_PROGRAM_EXTENSIONS, ncKindOf, ncKindsOf, ncMachineOf } from '../../../../../modules/bom-items/costing/cam/nc-machine';
 
 describe('the machine an NC program is timed on', () => {
   const record = (specs: Record<string, unknown>) => ({ machine_name: 'Virtual 3 Axis Mill - Medium', machine_class: '3_axis_mill', location: 'India', specs });
@@ -31,6 +31,20 @@ describe('the machine an NC program is timed on', () => {
     expect(ncKindOf('machining_millturn')).toBe('lathe');
     expect(ncKindOf('5_axis_mill')).toBe('mill');
     expect(ncKindOf('3_axis_router')).toBe('mill');
+  });
+
+  it('a machine that runs no NC program has no kind: a program is never timed on a saw, a grinder, a wire EDM or a bench', () => {
+    for (const c of ['band_saw', 'forging_band_saw', 'reciprocating_surface_grinder', 'wire_edm', 'manual_deburr', 'drill_press', 'tapping', '', null]) {
+      expect(ncKindOf(c)).toBeNull();
+      expect(ncKindsOf(c)).toEqual([]);
+    }
+  });
+
+  it('a mill-turn runs a milling program as well as a turning one; a mill runs no turning program', () => {
+    expect(ncKindsOf('machining_millturn')).toEqual(['lathe', 'mill']);
+    expect(ncKindOf('machining_millturn', 'mill')).toBe('mill');
+    expect(ncKindOf('5_axis_mill', 'lathe')).toBeNull();
+    expect(ncKindOf('3_axis_lathe', 'lathe')).toBe('lathe');
   });
 
   it('takes the file names CAM posts write', () => {

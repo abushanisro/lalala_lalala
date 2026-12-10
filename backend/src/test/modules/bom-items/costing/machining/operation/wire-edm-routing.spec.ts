@@ -104,7 +104,7 @@ describe('a slot through the wall that is too deep for its width to mill easily 
     const shallow = { width_mm: 3, depth_mm: 1.9, through_wall: true, length_mm: 14.1 };
     const result = splitWireEdmOccurrences([slot([narrow, narrow, shallow])], 'None', reach);
     expect(result.tooDeep).toBe(2);
-    expect(result.wireEdmCandidates).toEqual([{ lengthMm: 26.4, count: 2 }]);
+    expect(result.wireEdmCandidates).toEqual([{ lengthMm: 26.4, widthMm: 0.8, thicknessMm: 8, count: 2 }]);
     expect(result.filteredFeatures).toEqual([slot([shallow])]);
   });
 
@@ -122,8 +122,22 @@ describe('the slots a wire EDM cut is of', () => {
     const shallow = { width_mm: 3, depth_mm: 1.9, through_wall: true, length_mm: 14.1 };
     const result = splitWireEdmOccurrences([{ id: 'Slot-radial_c3', feature_type: 'Slot', variant: 'radial', occurrences: [shallow, narrow, narrow] }], 'None', reach);
     expect(result.wireEdmCandidates).toEqual([{
-      lengthMm: 26.4, count: 2,
+      lengthMm: 26.4, widthMm: 0.8, thicknessMm: 8, count: 2,
       occurrences: [{ featureId: 'Slot-radial_c3', occurrenceIndex: 1 }, { featureId: 'Slot-radial_c3', occurrenceIndex: 2 }],
     }]);
+  });
+});
+
+describe('a wire EDM candidate carries what the cut is timed by', () => {
+  it('keeps the slot width, the wall it goes through and whether it is closed, grouping only slots alike in all of them', () => {
+    const slot = (depth: number, opening: string) => ({ length_mm: 40, width_mm: 0.4, depth_mm: depth, opening, through_wall: true });
+    const { wireEdmCandidates } = splitWireEdmOccurrences(
+      [{ feature_type: 'Slot', variant: 'straight', id: 's', occurrences: [slot(20, 'closed'), slot(20, 'closed'), slot(30, 'open')] }] as any,
+      'Harden to Rc60',
+    );
+    expect(wireEdmCandidates.map((c) => [c.lengthMm, c.widthMm, c.thicknessMm, c.opening, c.count])).toEqual([
+      [40, 0.4, 20, 'closed', 2],
+      [40, 0.4, 30, 'open', 1],
+    ]);
   });
 });

@@ -26,6 +26,8 @@ from typing import Dict, List, Optional, Tuple
 
 INCH_MM = 25.4
 WORD = re.compile(r"([A-Z])\s*([-+]?(?:\d+\.?\d*|\.\d+))")
+# A G96 move that changes the diameter is timed in pieces of at most this much radius (mm), each at its mid radius's spindle speed.
+CSS_PIECE_MM = 1.0
 
 
 @dataclass
@@ -406,7 +408,20 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
         if motion == 0:
             add_line("rapid", target, n, None)
         elif motion == 1:
-            add_line("feed", target, n, feed_mm_min(target[0]))
+            # Under constant surface speed (G96) the spindle speeds up as the tool moves to the centre: a move that changes the diameter
+            # is cut at every radius it passes, not at its end's (to X0 that is the spindle limit, and a whole face timed at top speed).
+            # It is timed in pieces of at most CSS_PIECE_MM of radius, each at the speed of its mid radius: for rpm = 1000 vc / (pi D) the
+            # mid radius gives a piece's time exactly, pi (r1^2 - r0^2) / (f 1000 vc), and collinear pieces add no slow-down.
+            r0, r1 = abs(s.pos[0]), abs(target[0])
+            if lathe and s.css and s.per_rev and abs(r1 - r0) > CSS_PIECE_MM:
+                pieces = math.ceil(abs(r1 - r0) / CSS_PIECE_MM)
+                start = list(s.pos)
+                for k in range(1, pieces + 1):
+                    point = [start[i] + (target[i] - start[i]) * k / pieces for i in range(3)]
+                    mid_r = (abs(start[0] + (target[0] - start[0]) * (k - 0.5) / pieces))
+                    add_line("feed", point, n, feed_mm_min(mid_r))
+            else:
+                add_line("feed", target, n, feed_mm_min(target[0]))
         elif motion in (2, 3):
             add_arc(motion == 2, target, words, n, feed_mm_min(target[0]))
         else:

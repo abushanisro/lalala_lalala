@@ -75,4 +75,31 @@ describe('the drawing CAM request from a kept drawing reading', () => {
     expect(request.features).toHaveLength(60);
     expect(request.assumptions).toContain('only the first 60 of 65 hole and feature specifications are planned');
   });
+
+  it('drills a hole with no depth stated through the wall to the cavity it breaks into, as a through feature is cut', () => {
+    // A 200 x 120 x 80 block with a 100 x 100 pocket 60 deep from the top: a Ø8 hole on the front goes through the 10 mm wall to it.
+    const request = drawingCamRequest({
+      shape: { kind: 'block', lengthMm: 200, widthMm: 120, heightMm: 80 },
+      holes: [{ diameterMm: 8, depthMm: null, count: 2, thread: null, face: 'front' }],
+      features: [feature({ kind: 'pocket', face: 'top', lengthMm: 100, widthMm: 100, depthMm: 60 })],
+    });
+    if (!request.ok) throw new Error(request.why);
+    expect(request.features[0]).toEqual({ kind: 'hole', face: 'front', count: 2, diameter_mm: 8, depth_mm: 10 });
+    expect(request.assumptions.some((a) => a.startsWith('2 Ø8 holes on the front is cut through the 10 mm wall'))).toBe(true);
+  });
+
+  it('leaves out a hole with no depth stated that no standard drill goes through, and says so', () => {
+    // A lattice plate 1060 x 910 x 241: Ø3.7 holes on its front, no depth given; through would be 228 mm (62 x D) even to its largest pocket.
+    const request = drawingCamRequest({
+      shape: { kind: 'block', lengthMm: 1060, widthMm: 910, heightMm: 241 },
+      holes: [
+        { diameterMm: 3.7, depthMm: null, count: 12, thread: null, face: 'front' },
+        { diameterMm: 30, depthMm: null, count: 12, thread: null, face: 'top' },
+      ],
+      features: [feature({ kind: 'pocket', face: 'top', lengthMm: 454, widthMm: 454, depthMm: 214 })],
+    });
+    if (!request.ok) throw new Error(request.why);
+    expect(request.features.filter((f) => f.kind === 'hole')).toEqual([{ kind: 'hole', face: 'top', count: 12, diameter_mm: 30, depth_mm: 27 }]);
+    expect(request.assumptions.join(' ')).toContain('12 Ø3.7 holes on the front (through would be 228 mm, 62 x its diameter)');
+  });
 });

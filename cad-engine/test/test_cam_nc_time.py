@@ -201,7 +201,7 @@ class TestRoute:
         r = self.post(client)
         assert r.status_code == 200
         assert r.json()["cutting_s"] == approx(20.01, abs_=1e-3)
-        assert r.json()["version"] == "nc-time-1"
+        assert r.json()["version"] == "nc-time-2"
 
     def test_refuses_without_the_key(self, client):
         assert self.post(client, headers={}).status_code in (401, 403)
@@ -304,3 +304,21 @@ class TestToolpath:
         tp = self.tp("G21 G18 G98\nT0101\nG97 S1000 M3\nG0 X40 Z2\nG1 Z-20 F100\n", kind="lathe")
         assert tp["frame"] == "lathe_xz_radius"
         assert tp["runs"][-1]["points"][-3:] == [20.0, 0.0, -20.0]       # X40 is a diameter: radius 20
+
+
+def test_a_constant_surface_speed_face_is_timed_at_every_radius_not_at_the_centre_speed():
+    """G96 facing a 100 mm bar to the centre: the spindle speeds up as the tool goes in. Exactly, the time is
+    pi (R^2 - rc^2) / (f 1000 vc) minutes down to the radius rc where the speed reaches the G50 limit, then rc / (f n_max). Timed at the
+    end's speed (the limit) the whole face took a fraction of that."""
+    import math
+    from cam.gcode import parse
+    from cam.motion import MachineLimits
+    from cam.nc_time import time_program
+    text = "%\nO1000\nG21 G18 G99\nG50 S4000\n(FACE)\nT0101\nG96 S100 M03\nG00 X100. Z0.\nG01 X0. F0.2\nM05\nM30\n%\n"
+    m = MachineLimits(rapid_mm_min=30000, max_feed_mm_min=30000, accel_mm_s2=2000, jerk_mm_s3=None, junction_deviation_mm=0.01,
+                      tool_change_s=0.0, block_rate_per_s=None)
+    timed = time_program(parse(text, "lathe"), m)
+    rc = 100.0 * 1000.0 / (2 * math.pi * 4000.0)
+    exact_min = math.pi * (50.0 ** 2 - rc ** 2) / (0.2 * 1000.0 * 100.0) + rc / (0.2 * 4000.0)
+    face = next(o for o in timed["operations"] if o["label"] == "FACE")
+    assert face["cutting_s"] == pytest.approx(exact_min * 60.0, rel=0.02)
