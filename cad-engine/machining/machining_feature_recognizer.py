@@ -125,6 +125,7 @@ from shared.machining_geometry import (
     classify_hole as _classify_hole,
     annotate_hole_depth as _annotate_hole_depth,
     classify_cone as _classify_cone,
+    give_holes_their_points as _give_holes_their_points, cone_is_surface as _cone_is_surface,
     countersink_mouths as _countersink_mouths,
     same_axis_line as _same_axis_line,
     detect_counterbores as _detect_counterbores,
@@ -311,6 +312,8 @@ class MachiningFeatureRecognizer:
             hole_bottom_walls=bottom_walls,
         )
         _give_holes_their_bottoms(cylinders, bottom_walls)
+        # A drill's point at the bottom of a blind hole (or a drilled step) is the hole's face, not a chamfer or countersink.
+        cones = _give_holes_their_points(cones, cylinders)
 
         # ── Teeth around the axis (gear / spline) → AxiGroove ────────────────
         # Off-axis convex faces with N-fold rotational symmetry (axigroove.py).
@@ -595,6 +598,8 @@ class MachiningFeatureRecognizer:
 
         # ── Cones → chamfer or countersink ───────────────────────────────────
         for cone_idx, cone in enumerate(cones):
+            if _cone_is_surface(cone, cylinders):      # a conical surface: the general face classification's CurvedWall
+                continue
             edge_variant, params, conf = _classify_cone(cone, cylinders)
             features.append(MachiningFeature(
                 id=f"{edge_variant}_{cone_idx}",
@@ -724,6 +729,8 @@ class MachiningFeatureRecognizer:
         bottom_walls: Dict[int, List[int]] = {}
         prismatic = self._collect_prismatic_pockets(shape, datum_axis, bbox, hole_bottoms, hole_bottom_walls=bottom_walls)
         _give_holes_their_bottoms(cylinders, bottom_walls)
+        # A drill's point at the bottom of a blind hole (or a drilled step) is the hole's face, not a chamfer or countersink.
+        cones = _give_holes_their_points(cones, cylinders)
         # Reuse the same toroid detector the turned path already uses (Phase 0
         # coverage fix) — fillets/grooves are real, common features on milled
         # parts too (edge blends, corner radii); this detector is orientation-
@@ -875,6 +882,8 @@ class MachiningFeatureRecognizer:
         features = _merge_counterbores(features, bore_id_to_cyl)
 
         for cone_idx, cone in enumerate(cones):
+            if _cone_is_surface(cone, cylinders):      # a conical surface: the general face classification's CurvedWall
+                continue
             edge_variant, params, conf = _classify_cone(cone, cylinders)
             features.append(MachiningFeature(
                 id=f"{edge_variant}_{cone_idx}",

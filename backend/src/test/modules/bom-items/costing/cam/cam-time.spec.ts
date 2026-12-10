@@ -181,6 +181,38 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     const summary = computeMillingCostSummary(input(1000, camTimeOf([p])), '3_axis_mill' as MachineClassId);
     expect(summary.warnings.join('\n')).toContain('do not reach 4.2%');
   });
+
+  it('the deep holes are the programs\' to cut: no Gun Drilling or Deep Bore line times them a second time', () => {
+    const deep = (c: CamTime | null) => computeMillingCostSummary({
+      ...input(1000, c),
+      gunDrillCandidates: [{ diameterMm: 12.75, depthMm: 235.5, count: 4 }], gunDrillRate: rate(1500, 'gun_drill'),
+      deepBoreCandidates: [{ diameterMm: 45.5, depthMm: 400, count: 2 }], deepBoreRate: rate(2200, 'deep_bore_machine'),
+    } as MachiningCostInput, '3_axis_mill' as MachineClassId).processLines.map((l) => l.process);
+    // Without programs each has its own line (here a gap: no cutting table); with them, neither.
+    expect(deep(null)).toEqual(expect.arrayContaining(['Gun Drilling', 'Deep Bore Machine']));
+    expect(deep(cam)).not.toEqual(expect.arrayContaining(['Gun Drilling']));
+    expect(deep(cam)).not.toEqual(expect.arrayContaining(['Deep Bore Machine']));
+  });
+
+  it('the reaming a tight tolerance asks is the programs\' (drilled undersize and reamed): no Reaming line times it a second time', () => {
+    const reaming = (c: CamTime | null) => computeMillingCostSummary({ ...input(1000, c), tightestToleranceMm: 0.04, holeCount: 4, holeGroups: [{ diameter_mm: 8, count: 4, depth_mm: 20 }] } as MachiningCostInput,
+      '3_axis_mill' as MachineClassId).processLines.map((l) => l.process);
+    expect(reaming(null)).toContain('Reaming');
+    expect(reaming(cam)).not.toContain('Reaming');
+  });
+
+  it('the work the generated programs leave uncut is a line not costed, so the part reads incomplete (user decision 2026-12-10)', () => {
+    const p = program('model-setup-1.nc', 600, [['ROUGH', 600]]);
+    resultOf(p).generated = { unreachedPct: 13.7, notGenerated: ['13.7% of the material to remove, which these setups do not reach', '17 angled holes'] };
+    const all = computeMillingCostSummary(input(1000, camTimeOf([p])), '3_axis_mill' as MachineClassId).processLines;
+    const gap = line(all, 'Not cut by the CAM programs');
+    expect(gap.totalCost).toBe(0);
+    expect(JSON.stringify(gap.physicsGap)).toContain('17 angled holes');
+    // A program that cuts everything adds no such line.
+    resultOf(p).generated = { unreachedPct: 0, notGenerated: [] };
+    expect(computeMillingCostSummary(input(1000, camTimeOf([p])), '3_axis_mill' as MachineClassId).processLines
+      .some((l) => l.process === 'Not cut by the CAM programs')).toBe(false);
+  });
 });
 
 describe('camTimeOn: the part timed on one mill', () => {

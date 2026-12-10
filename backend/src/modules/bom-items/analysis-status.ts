@@ -1,4 +1,6 @@
 import { DRAWING_MEASURE_VERSION } from '../drawing-readings/drawing-measure';
+import { camPrecisionOf } from './costing/cam/cam-precision';
+import { camThreadsOf } from './costing/cam/cam-threads';
 import { castingProcessOfFamily } from './costing/casting/casting-cost-summary';
 import { HYDROFORM_EXTRACTION_VERSION } from './costing/hydroforming/hydroforming-part';
 import { PCB_GEOMETRY_VERSION } from './costing/pcb/board-graph/pcb-geometry';
@@ -87,20 +89,46 @@ export function camRequired(family: string | null | undefined, processGroup: str
   return isMachiningFamily(family) && (!processGroup || CAM_PROCESS_GROUPS.has(processGroup));
 }
 
+/**
+ * How the CAD engine plans the programs: raised when the planning changes the programs (cam/generate.py VERSION), so every part's earlier
+ * programs go stale and are generated again. cam-gen-3 (2026-12-10): cutters slow down by their reach, long-reach cutters deep in, and
+ * the work left uncut is listed; then milling from the piece the quote buys (BomItemCostingService.camStockOf). cam-gen-4: deep holes
+ * drilled slower by their depth, from a pilot beyond 10 x D, none beyond 30 x D. cam-gen-5: side setups rough what neither the top
+ * nor the bottom sees, wide side bores are milled in helices (from both ends when deep), angled holes are made in indexed setups.
+ * cam-gen-6: 3D surfaces semi-finished and ball-nose finished to a cusp, inclined planes faced in a setup square to them.
+ * cam-gen-7: chamfers, countersinks and rounds cut by edge tools; every floor and the part's bottom roughed at its own level (a floor
+ * near the bottom took the bottom's level away). cam-gen-8: what the drawing asks (camPrecisionOf): reamed or fine bored holes,
+ * semi-finished walls and floors, the 3D surfaces finished to its Ra. cam-gen-9: step-up roughing (a floor's level clears only what
+ * stands over it, not the whole pocket again), an edge cut from whichever facing setup a tool reaches it from.
+ */
+export const CAM_PLANNING_VERSION = 'cam-gen-9';
+
 /** What a part's CAM programs are generated from. Programs kept with another one are stale: the next run generates them again. */
 export function camFingerprint(item: {
   file3dPath?: string | null; fileStepPath?: string | null; file2dPath?: string | null; scenarioOverrides?: unknown;
-  materialGrade?: string | null; material?: string | null;
+  materialGrade?: string | null; material?: string | null; drawingIntelligence?: unknown;
+  surfaceFinishRa?: number | null; tightestToleranceMm?: number | null;
   featureGraph?: { feature_graph_version?: number | null; summary?: Readonly<Record<string, unknown>> | null } | null;
 }): string {
-  const group = (item.scenarioOverrides as Record<string, unknown> | null | undefined)?.['processGroup'];
+  const scenario = item.scenarioOverrides as Record<string, unknown> | null | undefined;
+  const group = scenario?.['processGroup'];
+  // The piece milled from follows the stock form asked for and the location's stock sizes (camStockOf).
+  const stockForm = typeof scenario?.['stockForm'] === 'string' ? scenario['stockForm'] : null;
+  const location = typeof scenario?.['location'] === 'string' ? scenario['location'] : null;
   const model = item.fileStepPath ?? item.file3dPath ?? null;
+  // The threads the programs tap (camThreadsOf): a drawing read later, or a thread read from the model, plans them again.
+  const threads = model ? camThreadsOf(item.drawingIntelligence, item.featureGraph)?.threads.map((t) => `${t.size}:${t.count}:${t.drill_mm ?? ''}:${t.length_mm ?? ''}`) ?? null : null;
+  // What the drawing asks of the milling (camPrecisionOf): a drawing read later, or its tolerances changed, plans them again.
+  const precision = model ? camPrecisionOf(item, null) : null;
   // With no model, the drawing's measurement is what the programs are planned from: its version and the volume it came to.
   const measured = model ? null : item.featureGraph?.summary?.['drawingMeasure'] as { extractionVersion?: unknown; volumeMm3?: unknown } | null | undefined;
   return JSON.stringify([
     model, model ? item.featureGraph?.feature_graph_version ?? null : null,
     model ? null : item.file2dPath ?? null, measured?.extractionVersion ?? null, measured?.volumeMm3 ?? null,
     cuttingGroupOf(item.materialGrade, item.material), typeof group === 'string' ? group : null,
+    ...(threads?.length ? [threads] : []),
+    ...(precision ? [[precision.ra_um ?? null, precision.tightest_mm ?? null, precision.holes.map((h) => `${h.diameter}:${h.span}`)]] : []),
+    CAM_PLANNING_VERSION, stockForm, location,                       // none to tap: the fingerprint it always had
   ]);
 }
 

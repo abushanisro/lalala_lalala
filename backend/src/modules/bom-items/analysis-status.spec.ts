@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { CLASSIFICATION_VERSION, blocksApply, camFingerprint, camRequired, camStatusOf, castingStatusOf, deriveAnalysisStatus, type AnalysisStatusInput } from './analysis-status';
+import { CAM_PLANNING_VERSION, CLASSIFICATION_VERSION, blocksApply, camFingerprint, camRequired, camStatusOf, castingStatusOf, deriveAnalysisStatus, type AnalysisStatusInput } from './analysis-status';
 
 const CURRENT = 4;
 const analysed = (family: string, version = CURRENT): AnalysisStatusInput['featureGraph'] => ({
@@ -269,6 +269,19 @@ describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting ti
     expect(deriveAnalysisStatus(drawing, 'none', CURRENT, true, []).cam).toBe('none');
     const remeasured = { ...drawing, featureGraph: { ...drawing.featureGraph, summary: { drawingMeasure: { extractionVersion: 'dm_v3', volumeMm3: 900 } } } };
     expect(camFingerprint(remeasured)).not.toBe(camFingerprint(drawing));
+  });
+
+  it('are planned again when the planning, the drawing\'s finish and tolerances, the part\'s threads or the bought piece change', () => {
+    const item = milled();
+    expect(JSON.parse(camFingerprint(item))).toContain(CAM_PLANNING_VERSION);
+    // The drawing asks for a finish or a toleranced hole: the programs ream and semi-finish, so they are planned again.
+    expect(camFingerprint({ ...item, surfaceFinishRa: 0.8 })).not.toBe(camFingerprint(item));
+    const holes = (span: number) => milled({ drawingIntelligence: { clearanceHoles: [{ diameterMm: 8, tolerancePlus: span, toleranceMinus: 0 }] } });
+    expect(camFingerprint(holes(0.02))).not.toBe(camFingerprint(holes(0.03)));
+    // A thread read from the drawing later: the programs tap it.
+    expect(camFingerprint(milled({ drawingIntelligence: { threads: [{ size: 'M6', count: 4 }] } }))).not.toBe(camFingerprint(item));
+    // The stock form or the place (the piece's sizes) the quote buys from.
+    expect(camFingerprint(milled({ scenarioOverrides: { stockForm: 'plate' } }))).not.toBe(camFingerprint(item));
   });
 
   it('never hold an Apply back: the cutting is then not costed', () => {

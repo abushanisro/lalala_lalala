@@ -98,6 +98,8 @@ export function assertKnownMachineClass(value: string, knownClasses: ReadonlySet
 /** Why a cutting line is not timed when the part's cutting is timed by CAM only and it has no programs (user decision 2026-12-09). */
 export const NO_CAM_PROGRAM = 'no CAM program: the cutting is timed from the part\'s CAM programs only, generated from its 3D model or its drawing';
 /** Why the tapping is not timed when the part's programs do not tap its threads (no thread on the drawing they were planned from). */
+/** Why the work the generated CAM programs leave uncut is not costed: its line names it (user decision 2026-12-10). */
+export const CAM_NOT_GENERATED = 'the CAM programs generated from the 3D model do not cut';
 export const NO_CAM_TAPPING = 'the CAM programs do not tap these threads (they were planned without them), and the cutting is timed from CAM only';
 
 export interface MachiningCostInput {
@@ -2923,6 +2925,12 @@ export function computeMillingCostSummary(
     if (cam) {
       const camLine = { ...withTrace(millLine, camSteps(cam, 'mill', cncMillingMin, millLine.process)), camTime: camTimeOfLine(cam, 'mill', calcMillMin) };
       processLines.push(withToolCost(camLine, millJobs, input.workbook, mhrRate, warnings, camWearScale(cncMillingMin, calcMillMin)));
+      // What the generated programs leave uncut: a line of its own at no cost, named as not costed, so the part's total says it is
+      // incomplete instead of reading as whole (user decision 2026-12-10).
+      if (cam.notGenerated.length > 0) {
+        processLines.push(withTrace(makeLine('Not cut by the CAM programs', 0, 0, 0, mhrRate, input.processIdentityByMachineClass), [],
+          [`${CAM_NOT_GENERATED} ${cam.notGenerated.join('; ')}`]));
+      }
     } else {
       const millLineCosted = noCam ? withTrace(millLine, [], millLacks)
         : millRun ? withRun(millLine, millRun, operationSteps, unpricedOperations) : withTrace(millLine, fallbackSteps, millLacks);
@@ -3040,8 +3048,11 @@ export function computeMillingCostSummary(
   // applies to the smallest real hole group). Excludes the Jig Boring
   // tier above (tightestToleranceMm > rules.jigBorePositionToleranceMm) —
   // that tighter tolerance band now gets a real, dedicated jig borer
-  // instead of reaming, not both.
+  // instead of reaming, not both. With the part's CAM programs the reaming
+  // is theirs (cam/generate.py precision, camPrecisionOf: the same rule,
+  // drilled undersize and reamed in G85): a line here would time it twice.
   if (
+    !cam &&
     tightestToleranceMm != null && tightestToleranceMm > (rules?.jigBorePositionToleranceMm ?? 0) &&
     tightestToleranceMm <= TIGHT_TOLERANCE_REAM_THRESHOLD_MM &&
     holeGroups.length > 0
@@ -3057,14 +3068,17 @@ export function computeMillingCostSummary(
   }
 
   // ── Gun Drilling / Deep Bore Machine (new — see deep-hole-routing.ts) ────
-  const gunDrillLine = computeDeepHoleLine(
+  // With the part's CAM programs these holes are theirs (user decision 2026-12-09 "all cutting is CAM-timed"): drilled from a pilot at
+  // their depth's cutting data, or milled; a hole the programs do not cut is on the "Not cut by the CAM programs" line. Their own lines
+  // would time the same holes a second time.
+  const gunDrillLine = cam ? null : computeDeepHoleLine(
     input.machiningCalculators, 'Gun Drilling', input.gunDrillCandidates,
     (d) => gunDrillingLookupSeeds({ matClass, gunDrillTable: input.gunDrillTable }, { 'Hole Diameter': d }),
     input.gunDrillRate, batchSize, warnings, input.processIdentityByMachineClass,
   );
   if (gunDrillLine) processLines.push(gunDrillLine);
 
-  const deepBoreLine = computeDeepHoleLine(
+  const deepBoreLine = cam ? null : computeDeepHoleLine(
     input.machiningCalculators, 'Deep Bore Machine', input.deepBoreCandidates,
     (d) => deepBoreLookupSeeds({ matClass, deepBoreMaterials: input.deepBoreMaterials }, { 'Hole Diameter': d }),
     input.deepBoreRate, batchSize, warnings, input.processIdentityByMachineClass,

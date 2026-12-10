@@ -27,7 +27,7 @@ import { turnedRings, type TurnedRing } from './costing/machining/process/turned
 import { inspectedOccurrences } from './costing/machining/inspection-reference';
 import { calculationRef, inputStep, resultStep } from './costing/machining/calculators/machining-source-refs';
 import { featuresRef, occurrenceByFace, occurrencesOfFaces, type FeatureOccurrenceRef } from './costing/machining/feature-occurrences';
-import { drawingThreadsOf, holeGroupsOfFeatures, normalizeThreadSpecs, tappedHolesOfFeatures, tappedHolesOfGraph, threadedHolesToCompare, mergeThreads, type ThreadEntry } from './costing/machining/feature-holes';
+import { drawingThreadsOf, holeGroupsOfFeatures, normalizeThreadSpecs, tappedHolesOfModel, threadedHolesToCompare, mergeThreads, type ThreadEntry } from './costing/machining/feature-holes';
 import { knurlsOnRings, nominalThreadDiameterMm, splitExternalThreads, unifiedThreadSize, type ExternalThread, type KnurlOp } from './costing/machining/external-threads';
 import {
   ASSEMBLY_FAMILY, CASTING_PROCESS_GROUP, HYDROFORMING_PROCESS_GROUP, PART_ASSEMBLY_FAMILY, PCB_FAMILY, INSERT_MOLDING_PROCESS_GROUP, MULTI_SHOT_PROCESS_GROUP,
@@ -92,6 +92,7 @@ import { isWorkbookField, specLookupSeeds, type KeywayBroachReference, type Look
 /** Lookup tables read by the generic spec resolver (specLookupSeeds), not by a resolver of their own. */
 const SPEC_RESOLVED_TABLES: ReadonlySet<string> = new Set(['tblRotarySurfaceGrinding', 'tblStraightBevelGearCutting', 'tblSpiralBevelGearCutting', 'tblShaping', 'tblChamfering', 'tblCornerRoundingMill', 'tblChemicalMilling', 'tblChemicalMillingEtchingRates']);
 import { NcProgramService } from './services/nc-program.service';
+import { DEFAULT_COSTING_LOCATION } from './costing/shared/core/default-rates.constants';
 import { camTimeOf, camTimeOn, latheCamTimeOf, latheCamTimeOn, withoutHoleLines, type CamTime, type LatheCamTime, type StoredNcProgram } from './costing/cam/cam-time';
 import { chemicalMillingCallout, splitChemicallyMilledPockets } from './costing/chemical-milling/chemical-milling-engine';
 import { resolveGearRoute } from './costing/machining/operation/gear-routing';
@@ -9485,16 +9486,13 @@ export class BomItemCostingService {
   }
 
   /**
-   * The tapped holes of the CAD engine's machining features (threaded holes, tapped cross holes and tapped bolt circles), with their real
-   * depth and through flag, the holes to light, and how many are off the turning centreline (tapped with a live tool); a part with no
-   * machining features (a casting, a forging, a sheet-metal part) has its own analysis' tapped holes (feature_graph_v2, tappedHolesOfGraph).
+   * The tapped holes of the part's model (tappedHolesOfModel, the rule its CAM programs are planned with too): threaded holes, tapped cross
+   * holes and tapped bolt circles with their real depth and through flag, the holes to light, and how many are off the turning centreline
+   * (tapped with a live tool); a part with no machining features (a casting, a forging, a sheet-metal part) has its own analysis' tapped holes.
    */
   private cadTappedThreads(fg: any): ThreadEntry[] {
-    const machiningFeatures = fg?.machining_features?.features;
     const byFace = occurrenceByFace(fg?.feature_graph_v2?.features);
-    return Array.isArray(machiningFeatures)
-      ? tappedHolesOfFeatures(machiningFeatures, (faceIds) => occurrencesOfFaces(faceIds, byFace))
-      : tappedHolesOfGraph(fg?.feature_graph_v2?.features);
+    return tappedHolesOfModel(fg, (faceIds) => occurrencesOfFaces(faceIds, byFace));
   }
 
   /**
@@ -10154,6 +10152,26 @@ export class BomItemCostingService {
       location, overrides: item.scenarioOverrides,
       part: { machiningStock: fg?.summary?.machiningStock, family, box, volumeMm3: (item.volume ?? 0) as number, turned: this.resolveTurnedGeometry(fg, box) },
     });
+  }
+
+  /**
+   * The piece a machined part's material is bought as, for its CAM programs to be cut from (the same choice its quote prices: the stock
+   * model's sawn piece): its form and its three sizes in mm, the bar's section then its length, or a plate's length, width and thickness.
+   * Null for a part the stock model does not choose for, or a round or hex bar (the programs plan from a box). The location is the part's
+   * saved one, else the costing's default.
+   */
+  async camStockOf(id: string, userId: string, token: string): Promise<{ form: string; sizesMm: [number, number, number] } | null> {
+    const item = await this.items.findOne(id, userId, token);
+    const family = isMachiningFamily(item.familyClassification) ? item.familyClassification! : 'milled';
+    if (!usesStockModel(item, family)) return null;
+    const saved = (item.scenarioOverrides as Record<string, unknown> | null | undefined)?.['location'];
+    const location = typeof saved === 'string' && saved ? saved : DEFAULT_COSTING_LOCATION;
+    const chosen = (await this.stockMachiningChoice(item, item.featureGraph, family as MachiningFamily, location)).choice?.selection.saw.chosen;
+    if (!chosen || chosen.form === 'round_bar' || chosen.form === 'hex_bar' || chosen.form === 'round_tube') return null;
+    const sizes: [number, number, number] = chosen.blank.widthMm != null && chosen.blank.thicknessMm != null
+      ? [chosen.blank.lengthMm, chosen.blank.widthMm, chosen.blank.thicknessMm]
+      : [chosen.saw.widthMm, chosen.saw.heightMm, chosen.blank.lengthMm];
+    return sizes.every((v) => v > 0) ? { form: chosen.form, sizesMm: sizes } : null;
   }
 
   /** The stock form a machined part's material is priced on: the form its stock model chose (a billet as plate); none for a part the model does not choose for. */

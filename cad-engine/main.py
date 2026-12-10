@@ -1268,14 +1268,20 @@ def cam_generate(
     kind: str = Form("mill"),
     threads: Optional[str] = Form(None),
     spindle_kw: Optional[float] = Form(None),
+    stock_mm: Optional[str] = Form(None),
+    precision: Optional[str] = Form(None),
     _auth: None = Security(require_api_key),
     _slot: None = Depends(analysis_slot),
 ) -> Dict[str, Any]:
     """
+    `stock_mm`: the piece the part's material is bought as, a JSON list of its three sizes in mm (the quote's stock): milling cuts from it.
+    `precision`: what the part's drawing asks for, a JSON object {ra_um?, tightest_mm?, holes?: [{diameter, span}], ream_smallest?}
+    (cam/generate.py generate): reamed or fine bored holes, semi-finished walls and floors, the 3D surfaces' finish.
     `kind` lathe: the part's lathe programs instead (cam/turning.py), two ops about its turning axis.
 
-    `threads`: the tapped (internal) threads the part's drawing calls for, a JSON list of {size, nominal_mm, pitch_mm, count, length_mm?}
-    (a 3D model carries no thread); milling matches them to the model's holes and taps them. Absent: no drawing was read, no tapping.
+    `threads`: the tapped (internal) threads the part calls for (its drawing's, and its model's tapped holes with drill_mm, the size the
+    model draws them at), a JSON list of {size, nominal_mm, pitch_mm, count, length_mm?, drill_mm?}; milling matches them to the
+    model's holes and taps them. Absent: neither the drawing nor the model's analysis says of any thread, no tapping.
     `spindle_kw`: the machine's spindle power, which caps the roughing removal rate (absent: an assumed machining centre's).
 
     A part's NC programs generated from its 3D model (cam/generate.py): 3-axis milling in setups (top, flipped bottom, a side for each
@@ -1294,14 +1300,51 @@ def cam_generate(
             called = []
             for t in raw:
                 nominal, pitch, count = float(t["nominal_mm"]), float(t["pitch_mm"]), int(t["count"])
-                length = t.get("length_mm")
+                length, drill = t.get("length_mm"), t.get("drill_mm")
                 if not (0.5 <= nominal <= 200 and 0.1 <= pitch <= 10 and pitch < nominal and 1 <= count <= 1000):
                     raise ValueError
                 if length is not None and not (0 < float(length) <= 2000):
                     raise ValueError
-                called.append(Thread(str(t["size"])[:40], nominal, pitch, count, float(length) if length is not None else None))
+                if drill is not None and not (0.3 <= float(drill) <= 200):
+                    raise ValueError
+                called.append(Thread(str(t["size"])[:40], nominal, pitch, count, float(length) if length is not None else None,
+                                     float(drill) if drill is not None else None))
         except (ValueError, TypeError, KeyError, AttributeError):
-            raise HTTPException(status_code=422, detail="threads must be a JSON list of {size, nominal_mm, pitch_mm, count, length_mm?}")
+            raise HTTPException(status_code=422, detail="threads must be a JSON list of {size, nominal_mm, pitch_mm, count, length_mm?, drill_mm?}")
+
+    piece: Optional[List[float]] = None
+    if stock_mm is not None:
+        try:
+            raw_piece = json.loads(stock_mm)
+            piece = [float(v) for v in raw_piece]
+            if len(piece) != 3 or not all(0 < v <= 20000 for v in piece):
+                raise ValueError
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=422, detail="stock_mm must be a JSON list of three sizes in mm")
+
+    precision_req: Optional[Dict[str, Any]] = None
+    if precision is not None:
+        try:
+            raw_p = json.loads(precision)
+            if not isinstance(raw_p, dict):
+                raise ValueError
+            ra, tight = raw_p.get("ra_um"), raw_p.get("tightest_mm")
+            if ra is not None and not (0 <= float(ra) <= 100):
+                raise ValueError
+            if tight is not None and not (0 <= float(tight) <= 10):
+                raise ValueError
+            holes_p = raw_p.get("holes") or []
+            if not isinstance(holes_p, list) or len(holes_p) > 500:
+                raise ValueError
+            precision_req = {
+                "ra_um": float(ra) if ra is not None else None,
+                "tightest_mm": float(tight) if tight is not None else None,
+                "holes": [{"diameter": float(h["diameter"]), "span": float(h["span"])} for h in holes_p
+                          if 0 < float(h["diameter"]) <= 2000 and 0 <= float(h["span"]) <= 10],
+                "ream_smallest": bool(raw_p.get("ream_smallest")),
+            }
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise HTTPException(status_code=422, detail="precision must be a JSON object {ra_um?, tightest_mm?, holes?: [{diameter, span}], ream_smallest?}")
 
     if kind not in ("mill", "lathe"):
         raise HTTPException(status_code=422, detail="kind must be mill or lathe")
@@ -1335,7 +1378,7 @@ def cam_generate(
             if kind == "lathe":
                 from cam.turning import generate_turning  # type: ignore
                 return generate_turning(shape, material, max_rpm, max_feed_mm_min)
-            return generate(shape, material, max_rpm, max_feed_mm_min, called, spindle_kw)
+            return generate(shape, material, max_rpm, max_feed_mm_min, called, spindle_kw, piece, precision_req)
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e))
         except Exception:
