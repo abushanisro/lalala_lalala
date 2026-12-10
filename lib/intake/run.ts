@@ -106,6 +106,9 @@ const messageOf = (error: unknown): string => (error instanceof Error && error.m
 class Stopped extends Error {}
 
 const ANALYSIS_TRIES = 3;
+
+/** Nothing an Apply needs is missing: at most the CAM programs, which the run could not generate (the cutting is then not costed). */
+const analysedEnough = (status: { missing: string[] }): boolean => status.missing.every((m) => m === "cam_programs");
 const BUSY_TRIES = 4;
 
 /**
@@ -196,7 +199,8 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
     }
     for (let attempt = 1; ; attempt++) {
       const { status } = await patiently(() => api.analyse(item), wait);
-      if (status.ready) break;
+      // Applied once nothing but the CAM programs is missing: a part whose CAM could not be generated is costed without its cutting.
+      if (status.ready || analysedEnough(status)) break;
       if (attempt === ANALYSIS_TRIES) throw new Error(`The analysis is not complete (${status.missing.join(", ") || "still running"}).`);
       await wait(6000);
       goOn();
@@ -328,7 +332,7 @@ async function partsImported(file: string, uploadId: string | null, api: IntakeA
     let analysed = false;
     for (let attempt = 1; attempt <= ANALYSIS_TRIES && !analysed && !stopped(); attempt++) {
       const status = await patiently(() => api.analyse(itemId), wait).then(answer => answer.status, () => null);
-      analysed = status?.ready === true;
+      analysed = status?.ready === true || (status != null && analysedEnough(status));
       if (!analysed && attempt < ANALYSIS_TRIES) await wait(6000);
     }
     outcomes.push({
@@ -379,7 +383,8 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
       await api.setProcessGroup(item.id, chosen.processGroup);          // before the analysis: it reads the features of this process
       let ready = false;
       for (let attempt = 1; attempt <= ANALYSIS_TRIES && !ready && !stopped(); attempt++) {
-        ready = (await patiently(() => api.analyse(item.id), wait)).status.ready;
+        const answer = (await patiently(() => api.analyse(item.id), wait)).status;
+        ready = answer.ready || analysedEnough(answer);
         if (!ready && attempt < ANALYSIS_TRIES) await wait(6000);
       }
       if (!ready) throw new Error("its analysis is not complete");

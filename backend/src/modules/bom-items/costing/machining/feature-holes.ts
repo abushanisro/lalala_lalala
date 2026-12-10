@@ -36,6 +36,8 @@ export interface ThreadEntry {
   occurrences?: FeatureOccurrenceRef[];
   /** Of `count`, the threads off the turning centreline: on a lathe they are tapped with a live (driven) tool. */
   liveCount?: number;
+  /** The diameter the model draws the holes at (their drill: a tap drill, or a thread insert's wider one), when read from the model. */
+  drillMm?: number;
 }
 
 /** A thread as the drawing or the CAD gives it: a drawing's may name its size `spec`, and its count may arrive as text. */
@@ -127,12 +129,14 @@ export function tappedHolesOfFeatures(features: readonly MachiningFeatureLike[],
     .map((f) => {
       const count = holesOf(f);
       const depth = Number(f.params?.depth_mm) || 0;
+      const drill = Number(isPattern(f) ? f.params?.hole_diameter_mm : f.params?.diameter_mm) || 0;
       const offAxis = isPattern(f) || isTappedCross(f) || (Number(f.params?.distance_from_axis_mm) || 0) > OFF_AXIS_MM;
       return {
         // No thread spec on the feature: the size is unknown, and tapping names it as a missing input rather than pricing an assumed one.
         size: text(isPattern(f) ? f.params?.tap_spec : f.params?.spec),
         count,
         ...(depth > 0 ? { depthMm: depth } : {}),
+        ...(drill > 0 ? { drillMm: drill } : {}),
         isThrough: Boolean(f.params?.through),
         occurrences: occurrencesOf(faceIdsOf(f)),
         liveCount: offAxis ? count : 0,
@@ -170,6 +174,8 @@ export function tappedHolesOfGraph(features: unknown): ThreadEntry[] {
       entry.count += Number(o?.hole_count) > 0 ? Number(o.hole_count) : 1;
       const depth = Number(o?.depth_mm);
       if (depth > 0) entry.depthMm = Math.max(entry.depthMm ?? 0, depth);
+      const drill = Number(o?.diameter_mm ?? f.diameter_mm);
+      if (drill > 0 && entry.drillMm == null) entry.drillMm = drill;
       entry.occurrences = [...(entry.occurrences ?? []), { featureId: f.id, occurrenceIndex }];
       bySize.set(size, entry);
     });
@@ -182,17 +188,35 @@ export function tappedHolesOfGraph(features: unknown): ThreadEntry[] {
  * Threads by size: "M4×0.7" / "M4x0.7 - 6H" -> "M4", so the tapping lookups hit the size key instead of silently falling back to a default.
  * Merges duplicate sizes: the count and the live-tool count add up, the depth is averaged, and through only when every merged hole is.
  */
+/** A thread's size key and the pitch its size writes: "M4×0.7 - 6H" -> { key: "M4", pitchMm: 0.7 }; any other size is itself, upper case. */
+export function threadSizeKey(size: string): { key: string; pitchMm?: number } {
+  const raw = size.trim().toUpperCase();
+  // "M2×0.4": the pitch the CAD engine or the drawing wrote into the size itself.
+  const metric = /^M\s*(\d+(?:\.\d+)?)(?:\s*[×X*]\s*(\d+(?:\.\d+)?))?/.exec(raw);
+  return { key: metric ? `M${metric[1]}` : (raw || 'size not given'), ...(metric?.[2] ? { pitchMm: Number(metric[2]) } : {}) };
+}
+
+/**
+ * The tapped holes of a part's model: its machining features' (tappedHolesOfFeatures), else, for a part with none (a casting, a forging,
+ * a sheet-metal part), its own analysis' (feature_graph_v2, tappedHolesOfGraph). The costing taps these and the CAM programs are planned
+ * with them, so both read this one.
+ */
+export function tappedHolesOfModel(featureGraph: unknown, occurrencesOf: OccurrencesOf = () => []): ThreadEntry[] {
+  const fg = featureGraph as { machining_features?: { features?: unknown }; feature_graph_v2?: { features?: unknown } } | null | undefined;
+  const machiningFeatures = fg?.machining_features?.features;
+  return Array.isArray(machiningFeatures)
+    ? tappedHolesOfFeatures(machiningFeatures as MachiningFeatureLike[], occurrencesOf)
+    : tappedHolesOfGraph(fg?.feature_graph_v2?.features);
+}
+
 export function normalizeThreadSpecs(threads: readonly ThreadInput[]): ThreadEntry[] {
   interface Group { count: number; liveCount: number; pitchMm?: number; depthSum: number; depthCount: number; throughCount: number; occurrences: FeatureOccurrenceRef[] }
   const groups: Record<string, Group> = {};
   for (const t of threads) {
-    const raw = (t.size ?? t.spec ?? '').trim().toUpperCase();
-    // "M2×0.4": the pitch the CAD engine or the drawing wrote into the size itself.
-    const metric = /^M\s*(\d+(?:\.\d+)?)(?:\s*[×X*]\s*(\d+(?:\.\d+)?))?/.exec(raw);
-    const key = metric ? `M${metric[1]}` : (raw || 'size not given');
+    const { key, pitchMm: written } = threadSizeKey(t.size ?? t.spec ?? '');
     const count = Number(t.count) || 0;
     if (count <= 0) continue;
-    const pitchMm = t.pitchMm ?? (metric?.[2] ? Number(metric[2]) : undefined);
+    const pitchMm = t.pitchMm ?? written;
     const g: Group = groups[key] ?? { count: 0, liveCount: 0, pitchMm, depthSum: 0, depthCount: 0, throughCount: 0, occurrences: [] };
     g.occurrences.push(...(t.occurrences ?? []));
     g.count += count;

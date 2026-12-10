@@ -22,6 +22,9 @@ function build(over: {
   /** The part's BOM children, and whether its cost summary says its material is its parts' (an assembly or weldment of them). */
   children?: object[];
   materialOfParts?: boolean;
+  /** A machined part's CAM status as the status service reads it, and whether generating its programs fails (step 3b). */
+  cam?: string;
+  camError?: Error;
 } = {}) {
   const calls: string[] = [];
   const patches: Array<Record<string, unknown>> = [];
@@ -68,8 +71,10 @@ function build(over: {
   const shownCosts = { refreshUpward: jest.fn().mockImplementation(() => { calls.push('shown-cost'); return Promise.resolve(); }) };
   // The stored cost table of the part, read last for the ex-works quote of what was applied.
   const costTables = { forItem: jest.fn().mockImplementation(() => { calls.push('quote'); return Promise.resolve({ quote: QUOTE }); }) };
-  const svc = new ScenarioApplicationService(bomItems as never, bomItems as never, bomItems as never, database as never, materials as never, toolingCosts as never, routes as never, audit as never, shownCosts as never, costTables as never);
-  return { svc, calls, patches, bomItems, materials, toolingCosts, routes, audit, shownCosts, costTables };
+  const camStatuses = { forItem: jest.fn().mockResolvedValue({ cam: over.cam ?? 'not_required' }) };
+  const ncPrograms = { generate: jest.fn().mockImplementation(() => { calls.push('cam'); return over.camError ? Promise.reject(over.camError) : Promise.resolve([]); }) };
+  const svc = new ScenarioApplicationService(bomItems as never, bomItems as never, bomItems as never, database as never, materials as never, toolingCosts as never, routes as never, audit as never, shownCosts as never, costTables as never, camStatuses as never, ncPrograms as never);
+  return { svc, calls, patches, bomItems, materials, toolingCosts, routes, audit, shownCosts, costTables, ncPrograms };
 }
 const input = (request: object) => ({ bomItemId: 'i1', userId: 'u', organizationId: 'o', token: 't', request: { location: 'USA', route: { mode: 'auto' }, ...request } as never });
 const stateWritten = (patches: Array<Record<string, unknown>>) => patches.map((p) => p['appliedScenario']).filter(Boolean) as Array<Record<string, unknown>>;
@@ -349,5 +354,29 @@ describe('ScenarioApplicationService.apply', () => {
     const { svc, audit } = build();
     await svc.apply(input({ materialGrade: 'ABS' }));
     expect(audit.recordBestEffort).toHaveBeenCalledWith(expect.objectContaining({ action: 'scenario_application.applied', meta: { revision: 4, route: 'im-standard-200t', material: 'ABS' } }));
+  });
+
+  describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting timed from CAM only)', () => {
+    it('are generated again before anything is costed when they are stale (another material\'s cutting data, another model)', async () => {
+      const { svc, calls, ncPrograms } = build({ cam: 'stale' });
+      await svc.apply(input({ materialGrade: 'AISI 1045' }));
+      expect(ncPrograms.generate).toHaveBeenCalledWith({ id: 'i1', userId: 'u', organizationId: 'o', token: 't' });
+      expect(calls.indexOf('cam')).toBeGreaterThan(calls.indexOf('overrides'));
+      expect(calls.indexOf('cam')).toBeLessThan(calls.indexOf('cost-summary'));
+    });
+
+    it('are left alone when current, or for a part CAM does not time', async () => {
+      for (const cam of ['ready', 'not_required']) {
+        const { svc, ncPrograms } = build({ cam });
+        await svc.apply(input({ materialGrade: 'ABS' }));
+        expect(ncPrograms.generate).not.toHaveBeenCalled();
+      }
+    });
+
+    it('that cannot be generated never stop the Apply: the outcome says the cutting is not costed', async () => {
+      const { svc } = build({ cam: 'none', camError: new Error('the CAD engine is not reachable') });
+      const result = await svc.apply(input({ materialGrade: 'ABS' }));
+      expect(result.warnings).toContain('Its CAM programs could not be generated (the CAD engine is not reachable): its cutting is not costed.');
+    });
   });
 });

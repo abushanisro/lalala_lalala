@@ -13,6 +13,7 @@ What must hold for a program that will drive a machine:
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 import pytest
@@ -22,12 +23,12 @@ pytest.importorskip("shapely")
 
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut  # type: ignore  # noqa: E402
 from OCC.Core.BRepClass3d import BRepClass3d_SolidClassifier  # type: ignore  # noqa: E402
-from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder  # type: ignore  # noqa: E402
+from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeSphere  # type: ignore  # noqa: E402
 from OCC.Core.TopAbs import TopAbs_IN  # type: ignore  # noqa: E402
 from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt  # type: ignore  # noqa: E402
 
 from cam.gcode import Move, parse  # noqa: E402
-from cam.generate import CUTTING, Thread, generate, read_frame  # noqa: E402
+from cam.generate import CUTTING, Thread, ball_stepover, deep_drill, generate, reach, read_frame, surface_faces  # noqa: E402
 from cam.motion import MachineLimits  # noqa: E402
 from cam.nc_time import nc_program_time  # noqa: E402
 
@@ -37,6 +38,11 @@ MACHINE = MachineLimits(rapid_mm_min=30000, max_feed_mm_min=10000, accel_mm_s2=2
 
 def _cut(a, b):
     return BRepAlgoAPI_Cut(a, b).Shape()
+
+
+def _fuse(a, b):
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Fuse
+    return BRepAlgoAPI_Fuse(a, b).Shape()
 
 
 def _block():
@@ -70,7 +76,8 @@ def test_three_setups_each_read_completely_and_timed(block):
         assert all(o["label"] and "MODEL FRAME" not in o["label"] for o in r["operations"])
     top = nc_program_time(out["programs"][0]["gcode"], MACHINE, "mill")
     labels = [o["label"].split(" - ")[0] for o in top["operations"]]
-    assert labels == ["FACE", "ROUGH Z-LEVEL", "REST ROUGH Z-LEVEL", "FINISH WALLS AND FLOORS", "SPOT DRILL", "DRILL D8"]
+    # The block's D8 holes run 4 x D deep: a long drill at 4 x D's data (DEEP_DRILL_REDUCTION).
+    assert labels == ["FACE", "ROUGH Z-LEVEL", "REST ROUGH Z-LEVEL", "FINISH WALLS AND FLOORS", "SPOT DRILL", "DRILL D8 LONG 4XD"]
 
 
 def test_the_cutter_never_enters_the_part(block):
@@ -214,7 +221,7 @@ class TestRoute:
         r = self.post(client, self.step_bytes(tmp_path_factory))
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["version"] == "cam-gen-2"
+        assert body["version"] == "cam-gen-9"
         assert [p["name"] for p in body["programs"]][:2] == ["SETUP 1 - TOP", "SETUP 2 - BOTTOM, FLIPPED"]
         assert all(read_frame(p["gcode"]) is not None for p in body["programs"])
 
@@ -224,6 +231,9 @@ class TestRoute:
         assert self.post(client, body, material="wood").status_code == 422
         assert self.post(client, body, max_rpm="10").status_code == 422
         assert self.post(client, body, threads="not json").status_code == 422
+        assert self.post(client, body, stock_mm="[1, 2]").status_code == 422
+        assert self.post(client, body, precision="[1]").status_code == 422
+        assert self.post(client, body, precision='{"ra_um": -1}').status_code == 422
         assert self.post(client, body, threads='[{"size": "M8", "nominal_mm": 8, "pitch_mm": 9, "count": 4}]').status_code == 422
 
     def test_taps_the_threads_the_drawing_calls_for(self, client, tmp_path_factory):
@@ -303,9 +313,10 @@ def test_cutting_data_are_the_tool_makers_metric_values_held_to_the_spindle(bloc
     assert rough["feed_mm_min"] == pytest.approx(min(10000, rpm * 3 * rough["fz"], power_cap), abs=1)
     finish = next(t for t in out["tools"] if t["kind"] == "finish")
     assert finish["fz"] < rough["fz"]                     # finishing at 70% of the roughing chip of its own size
-    drill = by_label["DRILL D8"]
-    assert drill["fz"] == pytest.approx(0.18 + (0.28 - 0.18) * 2 / 4, abs=1e-3)     # D8 between the table's D6 0.18 and D10 0.28
-    assert drill["rpm"] == round(min(12000, 200 * 1000 / (math.pi * 8)))
+    # D8 between the table's D6 0.18 and D10 0.28; its holes are 4 x D deep, so speed and feed less 10% each.
+    drill = by_label["DRILL D8 LONG 4XD"]
+    assert drill["fz"] == pytest.approx((0.18 + (0.28 - 0.18) * 2 / 4) * 0.9, abs=1e-3)
+    assert drill["rpm"] == round(min(12000, 200 * 0.9 * 1000 / (math.pi * 8)))
     # A drill's table value is a feed a revolution: its two lips are not counted again (that doubled every drill's and spot drill's feed).
     assert abs(drill["feed_mm_min"] - drill["rpm"] * drill["fz"]) <= 1
     spot = next(t for t in out["tools"] if t["kind"] == "spot")
@@ -427,11 +438,174 @@ def test_the_drawings_threads_are_drilled_at_the_tap_drill_and_tapped():
     assert next(o for o in timed["operations"] if o["label"].startswith("TAP M6"))["holes"] == 4
 
 
+def test_the_models_tapped_holes_are_tapped_at_their_own_drill_even_a_thread_inserts_wider_one():
+    """An M6 thread insert's holes are drilled at 6.5 mm, wider than an M6's 6 mm: read from the model, they are matched at that size."""
+    part = BRepPrimAPI_MakeBox(80, 60, 20).Shape()
+    for x, y in ((15, 15), (65, 15), (15, 45), (65, 45)):
+        part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, y, 5), gp_Dir(0, 0, 1)), 3.25, 16).Shape())
+    assert generate(part, "steel", 12000, 10000, [Thread("M6", 6.0, 1.0, 4)])["holes"]["tapped"] == 0     # the callout's window misses it
+    out = generate(part, "steel", 12000, 10000, [Thread("M6×1.0", 6.0, 1.0, 4, None, 6.5)])
+    assert out["holes"]["tapped"] == 4
+    labels = [o["label"].split(" - ")[0] for o in nc_program_time(out["programs"][0]["gcode"], MACHINE, "mill")["operations"]]
+    assert "DRILL D6.5" in labels and labels[-1].startswith("TAP M6")
+    assert any("4 holes tapped" in a and "the model's analysis" in a for a in out["assumptions"])
+
+
 def test_no_drawing_says_tapping_is_not_generated_and_an_empty_one_says_none_called_for():
     assert any("no drawing was read" in w for w in generate(_tapped_block(), "steel")["warnings"])
     out = generate(_tapped_block(), "steel", 12000, 10000, [])
     assert out["holes"]["tapped"] == 0
     assert any("calls for no tapped thread" in a for a in out["assumptions"])
+
+
+def test_a_cutter_slows_down_as_it_reaches_deeper_and_none_cuts_beyond_ten_diameters():
+    assert reach(30, 10) == (1.0, 1.0)                       # 3 x D: full data
+    assert reach(35, 10) == (0.85, 1.0)                      # to 4 x D: feed 85%
+    assert reach(55, 10) == (0.70, 1.0)
+    assert reach(75, 10) == (0.60, 0.5)                      # to 8 x D: depth of cut halved
+    assert reach(95, 10) == (pytest.approx(0.375), 0.5)      # to 10 x D: feed 50% at 75% speed
+    assert reach(101, 10) is None
+
+
+def test_a_deep_cavity_open_only_on_top_is_cut_by_slower_then_longer_reaching_cutters():
+    """A 200 x 200 x 320 block with a 150 x 150 pocket 300 deep from the top, closed below: the D25 reaches 250 mm at most."""
+    part = _cut(BRepPrimAPI_MakeBox(200, 200, 320).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(25, 25, 20), 150, 150, 301).Shape())
+    out = generate(part, "aluminium", 12000, 10000, [], 30.0)
+    ops = nc_program_time(out["programs"][0]["gcode"], MACHINE, "mill")["operations"]
+    labels = [o["label"] for o in ops]
+    assert any("ROUGH Z-LEVEL - LONG REACH D32" in x for x in labels), labels        # below 250 mm: an indexable D32 on an extension
+    assert any("FINISH WALLS AND FLOORS - LONG REACH" in x for x in labels), labels  # the deep walls take a cutter that reaches them
+    feeds = {float(ln.rsplit(" F", 1)[1]) for ln in out["programs"][0]["gcode"].splitlines() if ln.startswith("G01") and " F" in ln}
+    rough = next(t for t in out["tools"] if t["label"] == "END MILL D25")
+    assert any(f < rough["feed_mm_min"] * 0.6 for f in feeds)                          # deep in, the D25 cuts at half its feed or less
+    assert any("10 x D" in a for a in out["assumptions"])
+
+
+def test_the_programs_cut_from_the_bought_piece_with_its_thick_faces_roughed_first():
+    """A 100 x 80 x 20 block bought as a 110 x 90 x 40 piece: 5 mm a side and 10 mm on the top and the bottom face."""
+    part = BRepPrimAPI_MakeBox(100, 80, 20).Shape()
+    out = generate(part, "aluminium", 12000, 10000, [], 30.0, [40, 110, 90])
+    assert out["stock_mm"] == [110.0, 90.0, 40.0]
+    assert out["volumes_mm3"]["stock"] == pytest.approx(110 * 90 * 40)
+    labels = [o["label"] for o in nc_program_time(out["programs"][0]["gcode"], MACHINE, "mill")["operations"]]
+    assert labels[0].startswith("ROUGH THE STOCK'S FACE") and labels[1].startswith("FACE")
+    assert any("110 x 90 x 40 mm piece" in a for a in out["assumptions"])
+    # A piece too small for the part is not cut from: the box with its allowances, and a warning.
+    small = generate(part, "aluminium", 12000, 10000, [], 30.0, [50, 50, 50])
+    assert small["stock_mm"] == [104.0, 84.0, 23.0]
+    assert any("does not hold the part" in w for w in small["warnings"])
+
+
+def test_a_deep_hole_is_drilled_slower_by_its_depth_from_a_pilot_and_one_too_deep_is_not_drilled():
+    """Mitsubishi's reduction rows, stepwise; a D10 hole 150 deep (15 x D) from a 2 x D pilot; a D5 hole 200 deep (40 x D) not drilled."""
+    assert deep_drill(25, 10) == (0.0, 1.0, 1.0)
+    assert deep_drill(45, 10) == pytest.approx((4.0, 0.9, 0.9))
+    assert deep_drill(185, 10) == pytest.approx((15.0, 0.6, 0.7))
+    assert deep_drill(400, 10) == pytest.approx((20.0, 0.6, 0.55))
+    block = BRepPrimAPI_MakeBox(gp_Pnt(-60, -60, 0), 120.0, 120.0, 150.0).Shape()
+    deep = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 5.0, 150.0).Shape()
+    part = BRepAlgoAPI_Cut(block, deep).Shape()
+    out = generate(part, "aluminium", 12000, 10000, [], 30.0)
+    gcode = out["programs"][0]["gcode"]
+    labels = [o["label"] for o in nc_program_time(gcode, MACHINE, "mill")["operations"]]
+    assert "PILOT DRILL D10 - 2XD - DRILL D10" in labels and any(l.startswith("DRILL D10 LONG 15XD") for l in labels)
+    long_drill = next(t for t in out["tools"] if t["label"] == "DRILL D10 LONG 15XD")
+    full = next(t for t in out["tools"] if t["label"] == "DRILL D10")
+    assert long_drill["rpm"] == pytest.approx(full["rpm"] * 0.6, abs=1) and long_drill["fz"] == pytest.approx(full["fz"] * 0.7, abs=1e-3)
+    assert "G83" in gcode
+    thin = BRepAlgoAPI_Cut(BRepPrimAPI_MakeBox(gp_Pnt(-60, -60, 0), 120.0, 120.0, 200.0).Shape(),
+                           BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 2.5, 200.0).Shape()).Shape()
+    too = generate(thin, "aluminium", 12000, 10000, [], 30.0)
+    assert any("deeper than 30 x their diameter" in n for n in too["not_generated"])
+
+
+def _labels(out, name_part):
+    prog = next(p for p in out["programs"] if name_part in p["name"])
+    return [o["label"] for o in nc_program_time(prog["gcode"], MACHINE, "mill")["operations"]]
+
+
+def test_a_pocket_only_the_side_sees_is_roughed_and_finished_from_that_side():
+    """A 100 x 100 x 60 block with a 30 deep, 40 wide, 20 high pocket into its +X face and one into its +Y face, between its top and
+    bottom faces: whichever direction the top setup takes, one pocket is the side's."""
+    block = BRepPrimAPI_MakeBox(100.0, 100.0, 60.0).Shape()
+    pockets = [BRepPrimAPI_MakeBox(gp_Pnt(70.0, 30.0, 20.0), 40.0, 40.0, 20.0).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(30.0, 70.0, 20.0), 40.0, 40.0, 20.0).Shape()]
+    out = generate(BRepAlgoAPI_Cut(BRepAlgoAPI_Cut(block, pockets[0]).Shape(), pockets[1]).Shape(), "aluminium", 12000, 10000, [], 30.0)
+    side = next(p["name"] for p in out["programs"] if "ROUGH FROM THE SIDE" in p["gcode"])
+    labels = _labels(out, side)
+    assert any(l.startswith("ROUGH FROM THE SIDE") for l in labels) and any(l.startswith("FINISH FROM THE SIDE") for l in labels)
+    # Without the side setup 17.8% stayed uncut; what is left is the pockets' sharp inside corners, which no round cutter clears.
+    assert out["unreached_pct"] < 10.0, out["not_generated"]
+
+
+def test_a_side_bore_wider_than_a_drill_is_milled_in_helices_and_a_deep_through_one_from_both_ends():
+    """D40 bores across a 120 cube along X and along Y (one is a side bore, whichever way is up), milled from one end; and D40 bores
+    across a 400 x 400 x 120 plate, past every cutter's reach from one end (a D32's 320 mm), milled half from each end."""
+    def crossed(size: float, height: float):
+        part = BRepPrimAPI_MakeBox(size, size, height).Shape()
+        for d in (gp_Dir(1, 0, 0), gp_Dir(0, 1, 0)):          # at two heights: the bores do not cross
+            start = gp_Pnt(-1, size / 2, height / 3) if d.X() else gp_Pnt(size / 2, -1, 2 * height / 3)
+            part = BRepAlgoAPI_Cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(start, d), 20.0, size + 2.0).Shape()).Shape()
+        return part
+    out = generate(crossed(120.0, 120.0), "aluminium", 12000, 10000, [], 30.0)
+    labels = _labels(out, next(p["name"] for p in out["programs"] if "HELICAL BORE" in p["gcode"]))
+    assert any(l.startswith("HELICAL BORE - ROUGH") for l in labels) and any(l.startswith("HELICAL BORE - FINISH") for l in labels)
+    assert not any("side bores" in n for n in out["not_generated"])
+    both = generate(crossed(400.0, 120.0), "aluminium", 12000, 10000, [], 30.0)
+    # The plate's longer bore runs along the top setup's direction then (milled as a pocket); the other is milled from both of its ends.
+    bored_from = sorted(p["name"].split()[-1] for p in both["programs"] if "HELICAL BORE" in p["gcode"])
+    assert bored_from in (["+X", "-X"], ["+Y", "-Y"]), bored_from
+    assert not any("side bores" in n for n in both["not_generated"])
+
+
+def test_an_angled_hole_is_drilled_in_an_indexed_setup_along_its_axis():
+    """A D8 hole at 30 degrees from the top, through a 100 x 100 x 40 block."""
+    block = BRepPrimAPI_MakeBox(gp_Pnt(-50, -50, 0), 100.0, 100.0, 40.0).Shape()
+    a = math.radians(30.0)
+    hole = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-30 * math.sin(a), 0, -10 * math.cos(a)), gp_Dir(math.sin(a), 0, math.cos(a))), 4.0, 80.0).Shape()
+    out = generate(BRepAlgoAPI_Cut(block, hole).Shape(), "aluminium", 12000, 10000, [], 30.0)
+    names = [p["name"] for p in out["programs"]]
+    assert any("INDEXED, TILTED 30.0 DEG" in n for n in names), names
+    assert any(l.startswith("DRILL D8") for l in _labels(out, "INDEXED"))
+    assert not any("angled holes" in n for n in out["not_generated"])
+
+
+def test_a_ball_noses_stepover_leaves_the_cusp_of_the_finish_asked():
+    """Ra 3.2 um: a cusp of 4 x Ra = 12.8 um; a D12 ball (R6) steps 2 sqrt(2 x 6 x 0.0128 - 0.0128^2) = 0.783 mm."""
+    assert ball_stepover(12.0, 3.2) == pytest.approx(0.7834, abs=1e-3)
+    assert ball_stepover(20.0, 3.2) > ball_stepover(12.0, 3.2) > ball_stepover(12.0, 1.6)
+
+
+def test_a_dish_is_semi_finished_and_finished_with_a_ball_nose_and_drill_points_are_not_surfaces():
+    """A 120 x 120 x 60 block with a R60 spherical dish 30 deep in its top, and a D10 blind hole with a 118 degree point."""
+    block = BRepPrimAPI_MakeBox(gp_Pnt(-60, -60, 0), 120.0, 120.0, 60.0).Shape()
+    dish = BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 90.0), 60.0).Shape()
+    part = BRepAlgoAPI_Cut(block, dish).Shape()
+    kinds = [k for _f, k, _r in surface_faces(part, np.array([0.0, 0.0, 1.0]))]
+    assert kinds == ["free-form"], kinds
+    out = generate(part, "aluminium", 12000, 10000, [], 30.0)
+    labels = [o["label"] for o in nc_program_time(out["programs"][0]["gcode"], MACHINE, "mill")["operations"]]
+    assert any(l.startswith("SEMI-FINISH 3D SURFACES - BALL NOSE D20") for l in labels), labels
+    assert any(l.startswith("FINISH 3D SURFACES - BALL NOSE D20") for l in labels), labels
+    assert any("finished to Ra 3.2 um" in a for a in out["assumptions"])
+    cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(0, 0, 10.0), gp_Dir(0, 0, -1)), 5.0, 0.0, 5.0 / math.tan(math.radians(59.0))).Shape()
+    drilled = BRepAlgoAPI_Cut(BRepAlgoAPI_Cut(block, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 10.0), gp_Dir(0, 0, 1)), 5.0, 51.0).Shape()).Shape(),
+                              cone).Shape()
+    assert surface_faces(drilled, np.array([0.0, 0.0, 1.0])) == []
+
+
+def test_an_inclined_plane_is_faced_flat_in_a_setup_square_to_it():
+    """A 100 x 100 x 50 block with a corner cut off by a plane square to (1, 1, 1): inclined from every setup direction."""
+    from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace  # type: ignore
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace  # type: ignore
+    from OCC.Core.gp import gp_Pln  # type: ignore
+    block = BRepPrimAPI_MakeBox(100.0, 100.0, 50.0).Shape()
+    n = gp_Dir(1, 1, 1)
+    plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(100 - 25, 100 - 25, 50 - 25), n), -500, 500, -500, 500).Face()
+    corner = BRepPrimAPI_MakeHalfSpace(plane, gp_Pnt(200, 200, 200)).Solid()
+    out = generate(BRepAlgoAPI_Cut(block, corner).Shape(), "aluminium", 12000, 10000, [], 30.0)
+    tilted = [p for p in out["programs"] if "INDEXED" in p["name"]]
+    assert tilted and "FACE THE INCLINED PLANE" in tilted[0]["gcode"], [p["name"] for p in out["programs"]]
+    assert "TILTED 54.7 DEG" in tilted[0]["name"]
 
 
 def test_the_spindles_power_holds_the_roughing_removal_rate_down():
@@ -445,3 +619,180 @@ def test_the_spindles_power_holds_the_roughing_removal_rate_down():
     assert any("5 kW spindle x 80%" in a for a in small["assumptions"])
     assert any("15 kW spindle (assumed: the machine states none)" in a for a in assumed["assumptions"])
     assert sum(t["feed_mm_min"] for t in big["tools"] if t["kind"] == "end") >= sum(t["feed_mm_min"] for t in small["tools"] if t["kind"] == "end")
+
+
+def _edged_block():
+    """A 100 x 80 x 30 block: a 2 mm 45 degree chamfer along its top edge at y = 0, a R2 round along its top edge at y = 80, a D8 hole
+    countersunk to D16 at (30, 40) and a D5 hole countersunk to D9 at (70, 40), both through."""
+    from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace  # type: ignore
+    from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet  # type: ignore
+    from OCC.Core.BRepAdaptor import BRepAdaptor_Curve  # type: ignore
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace  # type: ignore
+    from OCC.Core.TopAbs import TopAbs_EDGE  # type: ignore
+    from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
+    from OCC.Core.TopoDS import topods  # type: ignore
+    from OCC.Core.gp import gp_Pln  # type: ignore
+    part = BRepPrimAPI_MakeBox(100.0, 80.0, 30.0).Shape()
+    fillet = BRepFilletAPI_MakeFillet(part)
+    exp = TopExp_Explorer(part, TopAbs_EDGE)
+    while exp.More():
+        e = topods.Edge(exp.Current())
+        exp.Next()
+        c = BRepAdaptor_Curve(e)
+        a, b = c.Value(c.FirstParameter()), c.Value(c.LastParameter())
+        if abs(a.Y() - 80) < 1e-6 and abs(b.Y() - 80) < 1e-6 and abs(a.Z() - 30) < 1e-6 and abs(b.Z() - 30) < 1e-6:
+            fillet.Add(2.0, e)
+    part = fillet.Shape()
+    plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(50, 0, 28), gp_Dir(0, -1, 1)), -500, 500, -500, 500).Face()
+    part = BRepAlgoAPI_Cut(part, BRepPrimAPI_MakeHalfSpace(plane, gp_Pnt(50, -50, 80)).Solid()).Shape()
+    for x, r, wide in ((30.0, 4.0, 8.0), (70.0, 2.5, 4.5)):
+        part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, 40, -1), gp_Dir(0, 0, 1)), r, 32).Shape())
+        part = _cut(part, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(x, 40, 30.0 - (wide - r)), gp_Dir(0, 0, 1)), r, wide + 0.5, wide + 0.5 - r).Shape())
+    return part
+
+
+def test_chamfers_countersinks_and_rounds_are_cut_by_edge_tools():
+    from cam.generate import _Outside, edge_faces
+    part = _edged_block()
+    kinds = sorted((k, round(w, 1)) for _f, k, w in edge_faces(part, _Outside(part), np.eye(3)))
+    assert ("chamfer", 2.8) in kinds and ("round", 2.0) in kinds, kinds
+    assert sum(1 for k, _w in kinds if k == "chamfer") == 3, kinds              # the bevel and both countersinks
+    assert surface_faces(part, np.array([0.0, 0.0, 1.0])) == []                # none of them a 3D surface
+    out = generate(part, "aluminium", 12000, 10000, [], 30.0)
+    names = [p["name"] for p in out["programs"]]
+    # The setup is chosen by what it reaches: the edges are cut from whichever of the top or bottom setup looks at them.
+    labels = [l for n in names for l in _labels(out, n)]
+    assert any(l.startswith("CHAMFER EDGES - CHAMFER MILL D10") for l in labels), labels     # the bevel and the D16 countersink
+    assert any(l.startswith("ROUND EDGES - CORNER ROUNDING R2") for l in labels), labels
+    assert any("1 hole countersinks up to D10 (90 degree) made by the spot drill" in a for a in out["assumptions"]), out["assumptions"]
+    # The D9 countersink: the spot drill's point the D5 hole's radius below the hole's top (the countersink's narrow end, 2 mm down) is
+    # 4.5 mm below the face, so its 90 degree cone is 9 wide there.
+    spot = next(p for p in out["programs"] if "SPOT DRILL" in p["gcode"])["gcode"]
+    assert re.search(r"G81 X72\.0 Y42\.0 Z-4\.5 ", spot), spot[spot.find("SPOT DRILL"):][:400]
+    assert not any("chamfers or rounds" in g for g in out["not_generated"]), out["not_generated"]
+
+
+def test_a_floor_near_the_bottom_keeps_the_bottoms_level_and_every_floor_its_own():
+    """A 100 x 80 x 16 plate with a pocket 10 deep (its floor 6 mm over the bottom), a second pocket 13 deep beside it (3 mm under the
+    first's floor) and a 20 x 20 window through. A floor took the levels within 0.3 x ap away, the bottom's and the other floor's
+    among them: the window's last 6 mm and the deeper pocket were never cut (a plate read 24% not reached)."""
+    part = BRepPrimAPI_MakeBox(100.0, 80.0, 16.0).Shape()
+    part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(10, 20, 6), 30, 40, 11).Shape())
+    part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(45, 20, 3), 20, 40, 14).Shape())
+    part = _cut(part, BRepPrimAPI_MakeBox(gp_Pnt(72, 30, -1), 20, 20, 18).Shape())
+    out = generate(part, "aluminium", 12000, 10000, [], 30.0)
+    assert out["unreached_pct"] < 2.0, (out["unreached_pct"], out["volumes_mm3"])
+    from cam.generate import _floors, _levels, _mesh
+    tris, _ = _mesh(part, 0.05)
+    tris = tris - np.array([0.0, 0.0, 16.0])
+    levels = _levels(tris, 16.0, 25.0, 25.0)
+    assert {-10.0, -13.0, -16.0} <= set(levels), levels
+
+
+def _ops(out):
+    return [(p["name"], o["label"]) for p in out["programs"] for o in nc_program_time(p["gcode"], MACHINE, "mill")["operations"]]
+
+
+def test_without_a_drawing_nothing_is_reamed_and_the_result_says_so(block):
+    _shape, out = block
+    assert not any(l.startswith(("REAM", "FINE BORE", "SEMI-FINISH WALLS")) for _n, l in _ops(out))
+    assert any(a.startswith("no drawing tolerance or finish was read") for a in out["assumptions"])
+
+
+def test_a_hole_the_drawing_tolerances_is_drilled_undersize_and_reamed():
+    """The block's four D8 holes toleranced to a 0.02 band: drilled D7.8 (0.2 left on the diameter), then reamed D8 in and out (G85)."""
+    out = generate(_block(), "aluminium", 12000, 10000, [], 30.0, None, {"holes": [{"diameter": 8.0, "span": 0.02}]})
+    labels = [l for _n, l in _ops(out)]
+    assert any(l.startswith("REAM D8") for l in labels), labels
+    assert any(l.startswith("DRILL D7.8") for l in labels) and not any(l.startswith("DRILL D8 ") or l == "DRILL D8 - DRILL D8" for l in labels), labels
+    top = out["programs"][0]["gcode"]
+    assert top.count("G98 G85") == 4
+    assert any("4 holes drilled undersize" in a for a in out["assumptions"]), out["assumptions"]
+    # A hole with a loose band is drilled as before; a toleranced size the model has no hole of is said.
+    loose = generate(_block(), "aluminium", 12000, 10000, [], 30.0, None, {"holes": [{"diameter": 8.0, "span": 0.2}, {"diameter": 9.5, "span": 0.01}]})
+    assert not any(l.startswith("REAM") for _n, l in _ops(loose))
+    assert any("match no hole of the model, not reamed: D9.5" in w for w in loose["warnings"]), loose["warnings"]
+
+
+def test_the_tightest_tolerance_of_a_reamed_hole_reams_the_smallest_plain_holes():
+    out = generate(_block(), "aluminium", 12000, 10000, [], 30.0, None, {"tightest_mm": 0.04, "ream_smallest": True})
+    labels = [l for _n, l in _ops(out)]
+    assert any(l.startswith("REAM D6") for l in labels), labels                          # the D6 side hole is the smallest
+    assert not any(l.startswith("REAM D8") for l in labels)
+
+
+def test_a_tight_tolerance_or_a_fine_finish_semi_finishes_walls_and_floors():
+    plain = generate(_block(), "aluminium", 12000, 10000, [], 30.0, None, {"tightest_mm": 0.05})
+    tight = generate(_block(), "aluminium", 12000, 10000, [], 30.0, None, {"tightest_mm": 0.02})
+    fine = generate(_block(), "aluminium", 12000, 10000, [], 30.0, None, {"ra_um": 0.8})
+    assert not any(l.startswith("SEMI-FINISH WALLS") for _n, l in _ops(plain))
+    for out in (tight, fine):
+        labels = [l for _n, l in _ops(out)]
+        i = next(i for i, l in enumerate(labels) if l.startswith("SEMI-FINISH WALLS AND FLOORS"))
+        assert labels[i + 1].startswith("FINISH WALLS AND FLOORS"), labels
+    t = lambda out: sum(nc_program_time(p["gcode"], MACHINE, "mill")["total_s"] for p in out["programs"])
+    assert t(tight) > t(plain)
+
+
+def test_the_drawings_finish_sets_the_ball_noses_stepover():
+    block = BRepPrimAPI_MakeBox(gp_Pnt(-60, -60, 0), 120.0, 120.0, 60.0).Shape()
+    part = BRepAlgoAPI_Cut(block, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 90.0), 60.0).Shape()).Shape()
+    t = lambda out: sum(nc_program_time(p["gcode"], MACHINE, "mill")["total_s"] for p in out["programs"])
+    default = generate(part, "aluminium", 12000, 10000, [], 30.0)
+    fine = generate(part, "aluminium", 12000, 10000, [], 30.0, None, {"ra_um": 0.8})
+    assert any("finished to Ra 0.8 um (the drawing" in a for a in fine["assumptions"]), fine["assumptions"]
+    assert t(fine) > 1.5 * t(default)
+    ground = generate(part, "aluminium", 12000, 10000, [], 30.0, None, {"ra_um": 0.2})
+    assert any("finer than milling holds" in w for w in ground["warnings"])
+
+
+def test_a_drilled_step_and_a_truncated_point_are_drill_points_and_a_120_degree_countersink_is_an_edge():
+    """A D10 hole 8 deep stepping into a D5 hole through, with the 118 degree cone a drill leaves between them; a D8 blind hole whose
+    point stops at D1.7 (a flat tip); a D5 hole countersunk 120 degrees to D9. The step and the tip are the drills'; the countersink is an
+    edge."""
+    from cam.generate import _Neighbours, _drill_point, edge_faces, _Outside
+    from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
+    from OCC.Core.GeomAbs import GeomAbs_Cone
+    from OCC.Core.TopAbs import TopAbs_FACE
+    from OCC.Core.TopExp import TopExp_Explorer
+    from OCC.Core.TopoDS import topods
+    part = BRepPrimAPI_MakeBox(90.0, 40.0, 30.0).Shape()
+    h = 2.5 / math.tan(math.radians(59.0))
+    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(15, 20, -1), gp_Dir(0, 0, 1)), 2.5, 32).Shape())
+    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(15, 20, 22), gp_Dir(0, 0, 1)), 5.0, 9).Shape())
+    part = _cut(part, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(15, 20, 22 - h), gp_Dir(0, 0, 1)), 2.5, 5.0, h).Shape())
+    t = (4.0 - 0.85) / math.tan(math.radians(59.0))
+    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(45, 20, 20), gp_Dir(0, 0, 1)), 4.0, 11).Shape())
+    part = _cut(part, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(45, 20, 20 - t), gp_Dir(0, 0, 1)), 0.85, 4.0, t).Shape())
+    c = (4.5 - 2.5) / math.tan(math.radians(60.0))
+    part = _cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(75, 20, -1), gp_Dir(0, 0, 1)), 2.5, 32).Shape())
+    part = _cut(part, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(75, 20, 30 - c), gp_Dir(0, 0, 1)), 2.5, 4.5 + 0.3 * math.tan(math.radians(60)), c + 0.3).Shape())
+    nb = _Neighbours(part)
+    verdicts = {}
+    exp = TopExp_Explorer(part, TopAbs_FACE)
+    while exp.More():
+        f = topods.Face(exp.Current()); exp.Next()
+        s = BRepAdaptor_Surface(f, True)
+        if s.GetType() == GeomAbs_Cone:
+            verdicts[round(s.Cone().Location().X())] = _drill_point(f, nb)
+    assert verdicts == {15: True, 45: True, 75: False}, verdicts
+    kinds = [k for _f, k, _w in edge_faces(part, _Outside(part), np.eye(3))]
+    assert kinds == ["chamfer"], kinds
+
+
+def _rough_s(out):
+    return sum(o["total_s"] for p in out["programs"] for o in nc_program_time(p["gcode"], MACHINE, "mill")["operations"]
+               if o["label"].startswith("ROUGH Z-LEVEL"))
+
+
+def test_shelves_in_a_pocket_are_roughed_step_up_not_by_clearing_the_whole_pocket_again_at_each():
+    """A 160 x 160 x 40 block with a 140 x 140 pocket 25 deep (one depth of cut), then the same pocket with eight 8 x 8 shelves at eight
+    heights along its wall. Each shelf's level clears only what stands over the shelves between it and the next step down (step-up roughing); clearing the
+    whole pocket again at every shelf made the roughing about three times as long. Every level still reaches all of it."""
+    plain = _cut(BRepPrimAPI_MakeBox(160.0, 160.0, 40.0).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(10, 10, 15), 140, 140, 26).Shape())
+    shelved = plain
+    for i in range(8):
+        shelved = _fuse(shelved, BRepPrimAPI_MakeBox(gp_Pnt(10 + 16 * i, 10, 15), 8, 8, 2.0 + 3.0 * i).Shape())
+    a, b = generate(plain, "aluminium", 12000, 10000, [], 30.0), generate(shelved, "aluminium", 12000, 10000, [], 30.0)
+    assert b["unreached_pct"] < 2.0, b["unreached_pct"]
+    assert _rough_s(b) < 1.3 * _rough_s(a), (_rough_s(a), _rough_s(b))

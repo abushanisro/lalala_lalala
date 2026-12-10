@@ -43,7 +43,7 @@ export interface StoredNcProgram {
     total_s?: number | null;
     complete?: boolean | null;
     operations?: { label?: string | null; tool?: string | null; total_s?: number | null; holes?: number | null }[] | null;
-    generated?: { version?: string | null; unreachedPct?: number | null; holes?: { drilled?: number; found?: number; tapped?: number } | null; warnings?: string[] | null } | null;
+    generated?: { version?: string | null; unreachedPct?: number | null; holes?: { drilled?: number; found?: number; tapped?: number } | null; warnings?: string[] | null; notGenerated?: string[] | null } | null;
     byMachine?: Partial<Record<string, MachineTiming>> | null;
   } | null;
 }
@@ -76,6 +76,8 @@ export interface CamTime {
   unreachedPct: number;
   /** What the generation said it did not do (angled holes, threads it found no hole for). */
   notes: string[];
+  /** The work the generated programs leave uncut, in a few words each: not costed (user decision 2026-12-10). Empty for uploaded programs. */
+  notGenerated: string[];
   /** Uploaded programs left out: the engine could not read them completely. */
   skipped: string[];
 }
@@ -133,6 +135,7 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
     operations,
     unreachedPct: source === 'generated' ? Math.max(0, ...generated.map((g) => Number(g.unreachedPct) || 0)) : 0,
     notes: source === 'generated' ? [...new Set(generated.flatMap((g) => g.warnings ?? []))] : [],
+    notGenerated: source === 'generated' ? [...new Set(generated.flatMap((g) => g.notGenerated ?? []))] : [],
     skipped,
   };
 }

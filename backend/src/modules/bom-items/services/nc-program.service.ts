@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException, Optional, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 
 import { FeatureToleranceService } from './feature-tolerance.service';
 import { FileStorageService } from './file-storage.service';
@@ -6,7 +7,10 @@ import { DatabaseService } from '../../../common/database/database.service';
 import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
 import { cadEngineHttp } from '../../../common/resilience/engine-http';
 import { BOMItemsService } from '../bom-items.service';
+import { camFingerprint } from '../analysis-status';
+import type { BOMItemResponseDto } from '../dto/bom-item-response.dto';
 import { camThreadsOf, type CamThread } from '../costing/cam/cam-threads';
+import { camPrecisionOf, type CamPrecision } from '../costing/cam/cam-precision';
 import { DRAWING_PREFIX, GENERATED_PREFIX, isGeneratedProgram, type MachineTiming, type StoredNcProgram } from '../costing/cam/cam-time';
 import { drawingCamRequest, type DrawingCamFeature, type DrawingCamForm } from '../costing/cam/drawing-cam-request';
 import { cuttingGroupOf, maxSpindleRpm, spindlePowerKw } from '../costing/cam/cutting-group';
@@ -35,6 +39,8 @@ interface EngineGeneration {
   holes: Record<string, number>;
   assumptions: string[];
   warnings: string[];
+  /** What the programs leave uncut, in a few words each (absent from engines before cam-gen-3). */
+  not_generated?: string[];
   /** "drawing": planned from the part's 2D drawing (cam/drawing_cam.py). */
   source?: string;
 }
@@ -71,6 +77,8 @@ const setting = (value: string | undefined, fallback: string): string => (value 
 @Injectable()
 export class NcProgramService {
   private readonly logger = new Logger(NcProgramService.name);
+  /** The generations under way, by part and machine (generate). */
+  private readonly generating = new Map<string, Promise<NcProgramView[]>>();
   private readonly cadEngineUrl = setting(process.env.CAD_ENGINE_URL, DEFAULT_CAD_ENGINE_URL);
   private readonly cadEngineApiKey = setting(process.env.CAD_ENGINE_API_KEY, '');
 
@@ -79,6 +87,7 @@ export class NcProgramService {
     private readonly files: FileStorageService,
     private readonly database: DatabaseService,
     private readonly drawings: FeatureToleranceService,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   async list(id: string, userId: string, token: string): Promise<NcProgramView[]> {
@@ -117,6 +126,18 @@ export class NcProgramService {
    * drawing instead (generateFromDrawing): an estimate, kept under its own name prefix.
    */
   async generate(input: { id: string; userId: string; organizationId: string; token: string }, machineId?: string): Promise<NcProgramView[]> {
+    // One generation per part and machine at a time. Opening a part started up to three for it at once (the CAM panel, the analysis
+    // run, an Apply): the engine runs two heavy jobs at a time, so they queued behind each other and the analysis, and were refused
+    // as busy (2026-12-10). A request for one already under way waits for that one and gets its programs.
+    const key = `${input.id}:${machineId ?? ''}`;
+    const under = this.generating.get(key);
+    if (under) return under;
+    const run = this.generateNow(input, machineId).finally(() => { this.generating.delete(key); });
+    this.generating.set(key, run);
+    return run;
+  }
+
+  private async generateNow(input: { id: string; userId: string; organizationId: string; token: string }, machineId?: string): Promise<NcProgramView[]> {
     const { id, userId, organizationId, token } = input;
     const item = await this.bomItems.findOne(id, userId, token);
     const modelPath = item.fileStepPath ?? item.file3dPath;
@@ -127,18 +148,24 @@ export class NcProgramService {
     const kind = ncKindOf(machine.machineClass)!;
     const group = cuttingGroupOf(item.materialGrade, item.material);
     const statedRpm = maxSpindleRpm(record.specs);
-    // Milling taps the drawing's threads (a model carries none) and holds roughing to the spindle's power; the lathe programs take neither.
-    const called = kind === 'mill' ? camThreadsOf(item.drawingIntelligence) : null;
+    // Milling taps the part's threads (its drawing's and its model's tapped holes, as its costing taps them) and holds roughing to the
+    // spindle's power; the lathe programs take neither.
+    const called = kind === 'mill' ? camThreadsOf(item.drawingIntelligence, item.featureGraph) : null;
     const kw = kind === 'mill' ? spindlePowerKw(record.specs) : null;
+    // Milling cuts from the piece the quote buys (BomItemCostingService.camStockOf), so its time and the material cost are of one piece.
+    const stock = kind === 'mill' ? await this.boughtStock(input) : null;
+    // Milling holds what the drawing asks (camPrecisionOf): reamed holes, semi-finished walls, the 3D surfaces' finish.
+    // The jig-boring limit only decides the Reaming rule, which a tightest tolerance starts.
+    const precision = kind === 'mill' ? camPrecisionOf(item, (item.tightestToleranceMm ?? 0) > 0 ? await this.jigBoreLimitMm() : null) : null;
     const model = await this.download(modelPath, "the part's 3D model");
     const generation = await this.generateOnEngine(model, modelPath.split('/').pop() ?? 'model.step', group, statedRpm ?? ASSUMED_MAX_RPM,
-      machine.limits.max_feed_mm_min, kind, called?.threads ?? null, kw);
+      machine.limits.max_feed_mm_min, kind, called?.threads ?? null, kw, stock?.sizesMm ?? null, precision);
     const assumptions = [
       ...generation.assumptions,
       statedRpm == null
         ? `${machine.name}'s record states no top spindle speed: ${ASSUMED_MAX_RPM.toLocaleString('en-US')} rpm assumed`
         : `spindle held to ${machine.name}'s ${statedRpm.toLocaleString('en-US')} rpm (machine record: spindle_speed_rpm)`,
-      ...(called?.unread.length ? [`threads on the drawing whose size could not be read, not tapped: ${called.unread.join(', ')}`] : []),
+      ...(called?.unread.length ? [`threads whose size could not be read, not tapped: ${called.unread.join(', ')}`] : []),
     ];
 
     // Each program is timed before anything is replaced: a failure leaves the part's earlier programs as they were.
@@ -154,6 +181,8 @@ export class NcProgramService {
         version: generation.version, setup: program.name, frame: program.frame, setupIndex: i + 1, setups: generation.programs.length,
         materialGroup: generation.material_group, tools: generation.tools, stockMm: generation.stock_mm, volumesMm3: generation.volumes_mm3,
         unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings,
+        notGenerated: generation.not_generated ?? [],
+        fingerprint: camFingerprint(item),
       };
       timed.push({ file, result });
     }
@@ -165,9 +194,34 @@ export class NcProgramService {
    * the overall form, the holes and the machined features, each setup timed on the part's machine like a generated program. The result
    * says it is an estimate (generated.source "drawing") and every assumption made, the drawing's open questions among them.
    */
+  /**
+   * The piece the part's quote buys its material as, from the costing (resolved when asked: the costing reads this service's programs, so
+   * neither is built on the other). Null when the costing is not reachable here or chooses no box-shaped piece: the engine then plans
+   * from the part's box with its usual allowances and says so.
+   */
+  private async boughtStock(input: { id: string; userId: string; token: string }): Promise<{ form: string; sizesMm: [number, number, number] } | null> {
+    if (!this.moduleRef) return null;
+    try {
+      const { BomItemCostingService } = await import('../bom-item-costing.service');
+      const costing = this.moduleRef.get(BomItemCostingService, { strict: false });
+      return await costing.camStockOf(input.id, input.userId, input.token);
+    } catch (e: unknown) {
+      this.logger.warn(`The bought stock of ${input.id} could not be read for its CAM programs: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  }
+
+  /** The loosest position tolerance a jig borer is needed for (capability rules jigBoreMaxPosTol), read as the costing reads it. */
+  private async jigBoreLimitMm(): Promise<number | null> {
+    if (!this.moduleRef) return null;
+    const { MachiningLookupService } = await import('../costing/machining/lookup/machining-lookup.service');
+    const lookup = this.moduleRef.get(MachiningLookupService, { strict: false });
+    return (await lookup.getCapabilityRules()).rules?.jigBorePositionToleranceMm ?? null;
+  }
+
   private async generateFromDrawing(
     input: { id: string; userId: string; organizationId: string; token: string },
-    item: { bomId: string; materialGrade?: string | null; material?: string | null },
+    item: BOMItemResponseDto,
     machineId?: string,
   ): Promise<NcProgramView[]> {
     const { id, userId, organizationId, token } = input;
@@ -201,6 +255,8 @@ export class NcProgramService {
         version: generation.version, setup: program.name, frame: program.frame, setupIndex: i + 1, setups: generation.programs.length,
         materialGroup: generation.material_group, tools: generation.tools, stockMm: generation.stock_mm, volumesMm3: generation.volumes_mm3,
         unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings, source: 'drawing',
+        notGenerated: generation.not_generated ?? [],
+        fingerprint: camFingerprint(item),
       };
       return { file, result };
     });
@@ -396,7 +452,8 @@ export class NcProgramService {
 
   private async generateOnEngine(
     model: Buffer, fileName: string, group: string, maxRpm: number, maxFeed: number, kind: 'mill' | 'lathe',
-    threads: CamThread[] | null = null, spindleKw: number | null = null,
+    threads: CamThread[] | null = null, spindleKw: number | null = null, stockMm: readonly number[] | null = null,
+    precision: CamPrecision | null = null,
   ): Promise<EngineGeneration> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const FormData = require('form-data') as new () => { append(name: string, value: unknown, options?: unknown): void; getHeaders(): Record<string, string> };
@@ -406,9 +463,12 @@ export class NcProgramService {
     form.append('max_rpm', String(Math.min(100_000, Math.max(100, maxRpm))));
     form.append('max_feed_mm_min', String(Math.min(200_000, Math.max(100, maxFeed))));
     form.append('kind', kind);
-    // No threads field: no drawing was read, and the engine says tapping was not generated. An empty list: the drawing calls for none.
+    // No threads field: neither a drawing nor the model says of any thread, and the engine says tapping was not generated. An empty list: none.
     if (threads) form.append('threads', JSON.stringify(threads.slice(0, 200)));
     if (spindleKw != null) form.append('spindle_kw', String(spindleKw));
+    if (stockMm) form.append('stock_mm', JSON.stringify(stockMm));
+    // No precision field: the drawing gave no finish or tolerance, and the engine says it finished to its defaults.
+    if (precision) form.append('precision', JSON.stringify(precision));
     try {
       const response = await cadEngineHttp.post<EngineGeneration>(`${this.cadEngineUrl}/cam/generate`, form, {
         headers: { ...form.getHeaders(), ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) },

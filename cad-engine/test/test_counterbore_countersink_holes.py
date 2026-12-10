@@ -297,3 +297,40 @@ def test_classify_cone_needs_a_wall_all_the_way_round():
     assert countersink_mouths([_cone(True, [1, 2])], corners) == {}
     # A merged bore: a countersink, as before.
     assert classify_cone(_cone(True, [1]), [_wall(1, 2 * math.pi)])[0] == "countersink"
+
+
+def test_a_drills_point_is_its_holes_face_not_a_chamfer_or_countersink():
+    """A 60 x 40 x 30 block: a D6 hole 15 deep with a 118 degree point at its bottom, and a D8 hole through with a 90 degree countersink
+    to D14 at its mouth. The point was an Edge chamfer or countersink of the hole's size (a housing's 124 blind holes read as 91
+    chamfers and 33 countersinks): it is a face of its hole; the countersink is still an edge."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+    part = BRepPrimAPI_MakeBox(60.0, 40.0, 30.0).Shape()
+    tip = 3.0 / math.tan(math.radians(59.0))
+    part = BRepAlgoAPI_Cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(15, 20, 15), gp_Dir(0, 0, 1)), 3.0, 16.0).Shape()).Shape()
+    part = BRepAlgoAPI_Cut(part, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(15, 20, 15 - tip), gp_Dir(0, 0, 1)), 0.0, 3.0, tip).Shape()).Shape()
+    part = BRepAlgoAPI_Cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(45, 20, -1), gp_Dir(0, 0, 1)), 4.0, 32.0).Shape()).Shape()
+    part = BRepAlgoAPI_Cut(part, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(45, 20, 27.0), gp_Dir(0, 0, 1)), 4.0, 7.5, 3.5).Shape()).Shape()
+    features = _features(part)
+    edges = _of(features, "Edge")
+    # Only the D14 mouth cone is an edge (countersink or chamfer: classify_cone's own rule); the D6 point is none.
+    assert len(edges) == 1 and edges[0].params.get("diameter_mm", edges[0].params.get("entry_diameter_mm")) == 14.0, \
+        [(f.variant, f.params) for f in edges]
+    blind = _holes_of(features, 6.0)
+    assert len(blind) == 1 and len(blind[0].face_ids) >= 2, "the hole owns its wall and its point"
+
+
+def test_a_wide_cone_is_a_conical_surface_not_a_chamfer_and_a_narrow_one_stays_an_edge():
+    """A 120 x 120 x 60 block with a conical recess from D100 at the top to D40 at 30 deep (about 42 mm along its slope), and a small
+    cone 1.5 deep at a corner of the top (D21 at the top, about 2 mm along its slope). The recess read as one Edge chamfer D100: it is a
+    CurvedWall of its own area (pi x (R + r) x slope = 9330 mm2), milled as a surface; the small cone is still an Edge."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
+    part = BRepPrimAPI_MakeBox(120.0, 120.0, 60.0).Shape()
+    part = BRepAlgoAPI_Cut(part, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(60, 60, 30), gp_Dir(0, 0, 1)), 20.0, 51.0, 31.0).Shape()).Shape()
+    part = BRepAlgoAPI_Cut(part, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(105, 105, 58.5), gp_Dir(0, 0, 1)), 8.0, 10.5, 2.5).Shape()).Shape()
+    features = _features(part)
+    edges = _of(features, "Edge")
+    assert len(edges) == 1 and edges[0].params["diameter_mm"] < 25, [(f.variant, f.params) for f in edges]
+    walls = [round(f.params["area_mm2"]) for f in _of(features, "CurvedWall")]
+    assert any(abs(a - 9330) < 50 for a in walls), walls

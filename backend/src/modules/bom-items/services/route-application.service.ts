@@ -14,7 +14,7 @@ interface User {
 
 import { calculatorRunColumns, NO_CALCULATION, type LookupMatches } from '../costing/shared/calculator-run';
 import { catalogRowForLine, identityRows, type CatalogRow } from '../process-catalog/catalog-row-for-line';
-import { MISSING_ANALYSIS_TEXT } from '../analysis-status';
+import { blocksApply, MISSING_ANALYSIS_TEXT } from '../analysis-status';
 import { ApplyRouteDto, AUTO_ROUTE_ID, type ApplyRouteResult, ApplyCustomRouteDto, type ApplyCustomRouteResult } from '../dto/apply-route.dto';
 import type { CalculationTraceStep, PhysicsGap } from '../dto/cost-breakdown.dto';
 import { LOCATION_INFO } from '../costing/shared/core/default-rates.constants';
@@ -78,11 +78,13 @@ export class RouteApplicationService {
    */
   async requireAnalysis(id: string, user: User, token: string): Promise<void> {
     const status = await this.analysisStatusService.forItem(await this.bomItemsService.findOne(id, user.id, token), token);
-    if (status.ready) return;
+    // A machined part whose CAM programs are not there is applied all the same, its cutting not costed (blocksApply).
+    const blocking = blocksApply(status.missing);
+    if (blocking.length === 0) return;
     throw new ConflictException({
       code: 'analysis_not_ready',
-      message: `This part is not analysed yet: ${status.missing.map((m) => MISSING_ANALYSIS_TEXT[m]).join(', then ')}.`,
-      missing: status.missing,
+      message: `This part is not analysed yet: ${blocking.map((m) => MISSING_ANALYSIS_TEXT[m]).join(', then ')}.`,
+      missing: blocking,
     });
   }
 

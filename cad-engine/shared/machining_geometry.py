@@ -234,6 +234,58 @@ def _countersink_hole(cone: Dict, cylinders: List[Dict]) -> Optional[Tuple[Dict,
     return None
 
 
+# A drill's point: 118 degrees (HSS), 120 to 140 (carbide), up to 141 measured on a model.
+DRILL_POINT_HALF_ANGLE_DEG = (55.0, 70.5)
+
+
+def drill_point_hole(cone: Dict, cylinders: List[Dict]) -> Optional[Dict]:
+    """
+    The hole a cone is the point of: the cone a drill leaves at the bottom of a blind hole, closed at its tip, or the step it leaves
+    where a bigger hole drilled into a smaller one stops. Concave, 110 to 141 degrees included (DRILL_POINT_HALF_ANGLE_DEG), and its wide
+    end is the hole's own wall: it touches a hole of its widest radius. A countersink touches its hole at its narrow end instead. None
+    when the cone is no drill's point. Such a cone is a face of its hole (made by the drill), not an edge.
+    """
+    lo, hi = DRILL_POINT_HALF_ANGLE_DEG
+    if not cone.get("concave") or not lo <= cone["half_angle_deg"] <= hi:
+        return None
+    r = cone.get("max_radius", cone["ref_radius"])
+    touching = set(cone.get("adjacent_faces") or [])
+    for c in cylinders:
+        if (c["kind"] in ("through_hole", "blind_hole", "cross_hole") and touching & set(c["face_indices"])
+                and abs(c["radius"] - r) <= 0.02 + 0.005 * r):
+            return c
+    return None
+
+
+def give_holes_their_points(cones: List[Dict], cylinders: List[Dict]) -> List[Dict]:
+    """Each drill point (drill_point_hole) is made a face of its hole, in place (the hole feature made from the cylinder names it);
+    returns the other cones: the chamfers and countersinks."""
+    rest: List[Dict] = []
+    for cone in cones:
+        hole = drill_point_hole(cone, cylinders)
+        if hole is None:
+            rest.append(cone)
+        else:
+            hole["face_indices"] = sorted(set(hole["face_indices"]) | set(cone["face_indices"]))
+    return rest
+
+
+EDGE_BAND_MAX_MM = 6.35   # the widest band an edge tool (a chamfer mill, a corner rounder) cuts in one: cam.generate's EDGE_WIDTH_MAX_MM
+
+
+def cone_band_mm(cone: Dict) -> float:
+    """The width of a cone face along its slope: (widest - narrowest radius) / sin(half angle)."""
+    s = math.sin(math.radians(cone.get("half_angle_deg") or 0.0))
+    r = cone.get("max_radius", cone["ref_radius"]) - cone.get("min_radius", 0.0)
+    return abs(r) / s if s > 1e-6 else float("inf")
+
+
+def cone_is_surface(cone: Dict, cylinders: List[Dict]) -> bool:
+    """A cone wider along its slope than an edge band, and no countersink: a conical surface the part is milled to (a CurvedWall of the
+    general face classification), not a chamfer (a housing's 65 degree cone D489 read as one Edge chamfer)."""
+    return cone_band_mm(cone) > EDGE_BAND_MAX_MM and _countersink_hole(cone, cylinders) is None
+
+
 def classify_cone(cone: Dict, cylinders: List[Dict]) -> Tuple[str, Dict, float]:
     """
     A cone is a countersink when it is the mouth of a hole: a concave cone (the

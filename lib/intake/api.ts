@@ -32,7 +32,8 @@ export const intakeApi: IntakeApi = {
   // A dense drawing takes the reader up to three minutes; the part is then measured again with what was read.
   readMachining: itemId => spendingAi(apiClient.post<{ features: number; questions: number }>(`/drawing-readings/parts/${itemId}/machining`, undefined, { timeout: 300_000, retry: false, headers: aiSubjectHeaders() })),
   setProcessGroup: (itemId, processGroup) => apiClient.patch(`/bom-items/${itemId}/scenario-overrides`, { processGroup }),
-  analyse: itemId => apiClient.post(`/bom-items/${itemId}/analysis-runs`, {}, { timeout: 150_000, retry: false }),
+  // The run ends with the part's CAM programs (a large machined part's take a minute or two): waited for, so the cost uses them.
+  analyse: itemId => apiClient.post(`/bom-items/${itemId}/analysis-runs`, {}, { timeout: 300_000, retry: false }),
   applyScenario: (itemId, request) => apiClient.post(`/bom-items/${itemId}/scenario-applications`, request, { timeout: 240_000, retry: false }),
   importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
   cadUpload: uploadId => cadUploadsApi.get(uploadId),

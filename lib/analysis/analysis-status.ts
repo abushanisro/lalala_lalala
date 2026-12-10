@@ -3,7 +3,15 @@
 // analysis starts by itself (useAutoAnalysis); this only words what the backend answered.
 
 export type AnalysisKindStatus = 'none' | 'running' | 'ready' | 'stale' | 'failed' | 'not_required';
-export type MissingAnalysis = 'cad_features' | 'casting_analysis';
+export type MissingAnalysis = 'cad_features' | 'casting_analysis' | 'cam_programs';
+
+/**
+ * What an Apply may not go ahead without (backend blocksApply). A machined part's CAM programs are not among them: one whose CAM could not
+ * be generated is applied with its cutting not costed (user decisions 2026-12-09).
+ */
+export function blocksApply(missing: readonly MissingAnalysis[]): MissingAnalysis[] {
+  return missing.filter((m) => m !== 'cam_programs');
+}
 
 /**
  * Where a run in progress is. The step is named by whoever is doing it; `percent` and `remainingSeconds` are the CAD engine's estimate from
@@ -21,6 +29,8 @@ export interface AnalysisStatus {
   cad: AnalysisKindStatus;
   drawing: AnalysisKindStatus;
   casting: AnalysisKindStatus;
+  /** A machined part's CAM programs, generated from its model or drawing: its cutting is timed from them. Absent from an older server. */
+  cam?: AnalysisKindStatus;
   ready: boolean;
   missing: MissingAnalysis[];
   /** A run is in progress for the part (any tab, any person). Absent on the answer of a run that was waited for. */
@@ -33,7 +43,7 @@ export interface AnalysisStatus {
 
 /** POST /bom-items/:id/analysis-runs: what the run did, in order, and the status after it (with wait=false: nothing yet, and a run in progress). */
 export interface AnalysisRunResult {
-  ran: ('cad_features' | 'drawing' | 'casting_analysis')[];
+  ran: ('cad_features' | 'drawing' | 'casting_analysis' | 'cam_programs')[];
   status: AnalysisStatus;
 }
 
@@ -63,6 +73,7 @@ export function analysisActivity(status: AnalysisStatus | undefined): string {
   if (status?.progress) return `${status.progress.step}…`;
   if (status?.missing.includes('cad_features')) return 'Analysing the model…';
   if (status?.missing.includes('casting_analysis')) return 'Casting analysis…';
+  if (status?.missing.includes('cam_programs')) return 'Generating the CAM programs…';
   return 'Reading the drawing…';
 }
 
@@ -99,6 +110,8 @@ export type ApplyGate = { kind: 'ok' } | { kind: 'wait'; reason: string } | { ki
 export function applyGate(status: AnalysisStatus | undefined): ApplyGate {
   // Still loading: let it through; the backend refuses an unanalysed part (409 analysis_not_ready) and says why.
   if (!status || status.ready) return { kind: 'ok' };
+  // Only the CAM programs are missing and their run has ended: Apply goes ahead, the cutting not costed (the backend says why).
+  if (blocksApply(status.missing).length === 0 && analysisPhase(status) !== 'running') return { kind: 'ok' };
   if (analysisPhase(status) === 'failed') {
     return { kind: 'blocked', reason: `This part could not be analysed: ${analysisFailure(status) ?? 'the analysis did not finish'} Retry at the top of the page.` };
   }
