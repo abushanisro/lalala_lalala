@@ -5,6 +5,7 @@ import { DatabaseService } from '../../../common/database/database.service';
 import { currentFeatureGraphVersion, MISSING_ANALYSIS_TEXT } from '../analysis-status';
 import { BOMItemsService } from '../bom-items.service';
 import { BomItemCostingService } from '../bom-item-costing.service';
+import { COST_REGION_KEY, loadCostRegions } from '../costing/shared/region/cost-region';
 import { NO_COST_FEATURE } from '../costing/shared/core/engine-kernel';
 import { CostOverridesService } from './cost-overrides.service';
 import { AUTO_ROUTE_ID } from '../dto/apply-route.dto';
@@ -31,7 +32,7 @@ const ERROR_MAX = 500;
 /**
  * Apply Scenario as ONE backend operation, and the only owner of the applied scenario's state.
  *
- *   1. the part must already be analysed (RouteApplicationService.requireAnalysis): an apply never starts an analysis (Refresh analysis does) and
+ *   1. the part must already be analysed (RouteApplicationService.requireAnalysis): an apply never starts an analysis (it starts by itself, AnalysisRunService.start) and
  *      writes nothing on a part that is not analysed;
  *   2. begin_scenario_application (migration 969): one apply at a time per item, against the revision the caller saw; the state becomes 'applying';
  *   3. the scenario fields: annual volume and material grade on the item, every scenario key in one atomic merge;
@@ -46,6 +47,20 @@ const ERROR_MAX = 500;
  * says so ('failed' + the reason); every step is idempotent, so applying again converges. What can no longer happen is the browser showing
  * "applied" over a refused route, two applies interleaving, or a retry duplicating a record.
  */
+/** What a drawing's title block may say when it names no material. */
+const UNSPECIFIED_MATERIAL = /^(?:|unknown|not specified|none|n\/?a|-+|refer(?: to)? notes?|see notes?|as per notes?)$/i;
+/** The lowest confidence the drawing reader gives a material it is taken from. */
+const DRAWING_MATERIAL_MIN_CONFIDENCE = 0.5;
+
+/** The material a part's drawing names, when it names one with enough confidence; else null. */
+export function drawingMaterial(intelligence: unknown): string | null {
+  const di = (intelligence ?? {}) as { material?: unknown; material_confidence?: unknown; materialConfidence?: unknown };
+  const text = typeof di.material === 'string' ? di.material.trim() : '';
+  if (!text || UNSPECIFIED_MATERIAL.test(text)) return null;
+  const confidence = Number(di.material_confidence ?? di.materialConfidence);
+  return Number.isFinite(confidence) && confidence < DRAWING_MATERIAL_MIN_CONFIDENCE ? null : text;
+}
+
 @Injectable()
 export class ScenarioApplicationService {
   private readonly logger = new Logger(ScenarioApplicationService.name);
@@ -68,6 +83,14 @@ export class ScenarioApplicationService {
     if (request.scenarioPatch && APPLIED_SCENARIO_KEY in request.scenarioPatch) {
       throw new BadRequestException(`scenarioPatch cannot set ${APPLIED_SCENARIO_KEY}: the apply owns it`);
     }
+    // A region the part is to be costed in must be a region of its Digital Factory; null or blank clears it (the default region).
+    const namedRegion: unknown = request.scenarioPatch?.[COST_REGION_KEY];
+    if (namedRegion !== undefined && namedRegion !== null && namedRegion !== '') {
+      const regions = await loadCostRegions(this.database.getClient(token), request.location);
+      if (typeof namedRegion !== 'string' || !regions.some((r) => r.region === namedRegion)) {
+        throw new BadRequestException(`'${String(namedRegion)}' is not a region of ${request.location}.`);
+      }
+    }
     // Resolved by OrganizationContextGuard on the route. A record written without it is invisible to its own organization (row-level security).
     if (!organizationId) throw new BadRequestException('No organization context: the apply cannot write records for the part.');
     const user = { id: userId };
@@ -82,15 +105,19 @@ export class ScenarioApplicationService {
 
     try {
       // 3. The scenario fields.
-      const grade = request.materialGrade?.trim();
-      const before = grade ? await this.bomItems.findOne(id, userId, token) : null;
+      const before = await this.bomItems.findOne(id, userId, token);
+      // A part with no material of its own whose drawing names one is costed in the drawing's material: its title block is the customer's
+      // own statement of it (the page offers the same grade as "From drawing title block"). Said in the outcome; a grade picked here wins.
+      const fromDrawing = !request.materialGrade?.trim() && !(before.materialGrade ?? before.material ?? '').trim() ? drawingMaterial(before.drawingIntelligence) : null;
+      if (fromDrawing) warnings.push(`No material was set: costed in ${fromDrawing}, the material on the part's drawing (its title block).`);
+      const grade = request.materialGrade?.trim() || fromDrawing || undefined;
       const itemPatch: Record<string, unknown> = {};
       if (request.annualVolume !== undefined) itemPatch['annualVolume'] = request.annualVolume;
       // A different grade is an explicit pick: costing trusts it as such. The grade the part is already costed as keeps its source (a grade
       // read from the drawing does not become "manual" because Apply was pressed).
-      if (grade && grade !== (before?.materialGrade ?? before?.material ?? null)) {
+      if (grade && grade !== (before.materialGrade ?? before.material ?? null)) {
         itemPatch['materialGrade'] = grade;
-        itemPatch['materialSource'] = 'manual';
+        itemPatch['materialSource'] = fromDrawing ? 'drawing' : 'manual';
       }
       if (Object.keys(itemPatch).length > 0) await this.bomItems.update(id, itemPatch as never, userId, token);
 
@@ -110,17 +137,20 @@ export class ScenarioApplicationService {
       // another process, is retired: it would count the material twice). One with no parts under it is its own one component, and keeps its own.
       let material: ScenarioApplicationResult['material'] = null;
       const hasParts = (await this.bomItems.findChildren(id, token)).length > 0;
-      if (grade || hasParts) {
-        const item = await this.bomItems.findOne(id, userId, token);
+      const item = await this.bomItems.findOne(id, userId, token);
+      // The grade the part is costed as, whether or not this Apply set it: another factory, quantity, route or stock changes the engine's material
+      // too, and the record is the engine's material at this scenario after every Apply (it is kept when nothing of it moved).
+      const partGrade = grade || (item.materialGrade ?? '').trim();
+      if (partGrade || hasParts) {
         const summary = await this.costing.getCostSummary(id, userId, token, undefined, request.location, request.productionLifeYears);
         if (summary.materialOfParts === true) {
           const retired = await this.materials.retireOwnMaterial(id, userId, token);
           if (retired > 0) warnings.push(`${item.name}'s material is its parts' (each part's is in the BOM roll-up): its own material record was retired.`);
-        } else if (grade) {
+        } else if (partGrade) {
           // The record holds the material the summary priced: the grade, or the process's closest own material when the grade is not one of the
           // process's (MaterialResolutionService.gradeForProcess), so the material cost and the process costs are of the same material.
-          const priced = summary.materialGrade.trim() || grade;
-          if (priced !== grade) warnings.push(`"${grade}" is priced as "${priced}", a material of the part's process (the cost summary says why).`);
+          const priced = summary.materialGrade.trim() || partGrade;
+          if (priced !== partGrade) warnings.push(`"${partGrade}" is priced as "${priced}", a material of the part's process (the cost summary says why).`);
           const snapshot = await this.materials.ensure({ item, grade: priced, location: request.location, summary, userId, organizationId, token });
           material = { grade: priced, action: snapshot.action, recordId: snapshot.recordId };
         }

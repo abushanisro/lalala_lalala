@@ -227,8 +227,8 @@ export function buildVacuumCastingRoute(input: VacuumCastingRouteInput): VacuumC
 
   // ── What must be there before anything is priced ───────────────────────────────────────────────────────────────────────────────────
   const [boxLength, boxWidth, boxHeight] = part.box;
-  if (!(part.volumeMm3 > 0) || !(boxLength > 0) || !(boxWidth > 0) || !(boxHeight > 0)) return no("the part's volume and size: press Refresh analysis so the part is measured");
-  if (!(part.surfaceAreaMm2 > 0)) return no("the part's surface area: press Refresh analysis so the part is measured");
+  if (!(part.volumeMm3 > 0) || !(boxLength > 0) || !(boxWidth > 0) || !(boxHeight > 0)) return no("the part's volume and size: the part is measured by its analysis, which starts by itself");
+  if (!(part.surfaceAreaMm2 > 0)) return no("the part's surface area: the part is measured by its analysis, which starts by itself");
   if (resin.densityKgM3 == null || !(resin.densityKgM3 > 0)) return no(`${resin.name}: its cured density`);
   if (resin.costPerKgUsd == null || !(resin.costPerKgUsd > 0)) return no(`${resin.name}: its price per kg`);
   const inMould = timeInMouldMin(resin.figures, part.wallMm, figures.thinWallMm.value);

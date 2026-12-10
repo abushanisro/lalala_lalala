@@ -2,6 +2,9 @@
  * MHR (Machine Hour Rate) API
  */
 
+import type { CostRegion, MachineRegionRate } from '@/lib/mhr/hr-rates-display';
+import type { MachineRateBasis } from '@/lib/mhr/rate-basis';
+
 import { apiClient } from './client';
 
 export type MHRCalculationResult = {
@@ -388,6 +391,26 @@ export const mhrApi = {
    */
   getLocations: async (): Promise<string[]> => {
     return (await apiClient.get<string[]>('/machine-rates/locations', { silent: true, retry: false })) ?? [];
+  },
+
+  /**
+   * The regions of a location whose machines have their own cost (India: its states and Hosur), with their power price and rent.
+   * A location with none gives an empty list.
+   */
+  getRegions: async (location: string): Promise<CostRegion[]> => {
+    const regions: CostRegion[] | null = await apiClient.get<CostRegion[]>(`/machine-rates/regions?location=${encodeURIComponent(location)}`, { silent: true, retry: false });
+    return regions ?? [];
+  },
+
+  /** Everything one machine's hour rate in a region is worked out from, with the source of each input (the region's default when none is named). */
+  getRateBasis: (id: string, region?: string | null): Promise<MachineRateBasis> =>
+    apiClient.get<MachineRateBasis>(`/machine-rates/${id}/rate-basis${region ? `?region=${encodeURIComponent(region)}` : ''}`),
+
+  /** Every machine's hour rate, labour rate and price in one region of a location, in the region's currency. */
+  getRegionRates: async (location: string, region: string): Promise<MachineRegionRate[]> => {
+    const rates: MachineRegionRate[] | null = await apiClient.get<MachineRegionRate[]>(
+      `/machine-rates/region-rates?location=${encodeURIComponent(location)}&region=${encodeURIComponent(region)}`, { silent: true, retry: false });
+    return rates ?? [];
   },
 
   /**

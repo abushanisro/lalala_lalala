@@ -1,6 +1,7 @@
 import type { MachiningToolUse } from '../costing/machining/tooling/tool-wear';
 import type { WorkholdingSelection } from '../costing/machining/workholding/workholding-selection';
 import type { MachiningWorkholdingItem } from '../costing/machining/workholding/workholding-tooling';
+import type { NearNetBlankSummary } from '../costing/near-net/near-net-blank';
 import type { LhrRateSource } from '../costing/shared/core/cost-engine';
 import type { CostingInputs } from '../costing/shared/physics/costing-inputs';
 import type { CatalogOperation } from '../costing/sheet-metal/operation/catalog-operation-resolver';
@@ -428,6 +429,9 @@ export interface ProcessLineCost {
   // The step acts on the whole part (a sand casting's melting, pouring, cooling, shakeout, cleaning, finishing and inspection): the process
   // tree shows the part as the step's feature and highlights all of it. Display only.
   actsOnWholePart?: boolean;
+  // Machining: how many of its machine's setups the features this line makes are reached in, and why (line-setups.ts). Absent when the line's
+  // features state no approach of their own (a turned diameter, an edge), or it runs on no machine of the route: nothing is guessed.
+  setups?: { count: number; basis: string };
   // The step forms the part's shape (a forging's press or hammer, a powder metal part's compaction): the process tree lists every feature of the
   // part's analysis under it, each highlighting its faces. Display only.
   formsPartFeatures?: boolean;
@@ -541,6 +545,19 @@ export interface ProcessLineCost {
   // eMithran-style per-feature operation breakdown. Present on CNC Milling (per hole/pocket/tap),
   // Laser Cutting (cut path + pierces), and Press Brake (per bend group). Absent on Setup/Deburr/Inspect.
   featureBreakdown?: FeatureOp[];
+  /**
+   * Set when the line's time is the part's CAM programs' (costing/cam/cam-time.ts), not the cycle-time calculators': the programs, the
+   * machine they were timed on and each operation's machine time. Its calculation trace lists those operations.
+   */
+  camTime?: {
+    source: 'uploaded' | 'generated';
+    programs: string[];
+    machineName: string | null;
+    operations: Array<{ name: string; program: string; timeSec: number; holes: number }>;
+    /** The calculators' time for the same line, for comparison (min); null when they had none. */
+    calculatorMin: number | null;
+    unreachedPct: number;
+  };
   // Casting: the catalog operation each detected feature receives on this
   // line ("As Cast // SimpleHole", "No Coring // SimpleHole", ...), from
   // casting-feature-operations.ts. operation null = undetermined, with why.
@@ -658,6 +675,9 @@ export interface VacuumCastingBreakdown {
   estimates: string[];
 }
 
+/** One machine of a milled route and the setups (clampings of the part) it takes there. */
+export interface RouteMachineSetups { machineClass: string; label: string; setups: number }
+
 export interface CostSummaryDto {
   // Scenario readiness gate — explicitly false when required inputs are missing.
   // Absent (undefined) or true means ready. Frontend blocks cost display on false.
@@ -714,7 +734,14 @@ export interface CostSummaryDto {
   // Scenario context
   batchSize: number;
   family: string;
-  setupCount?: number;  // CNC: number of machine setups (1 = 5-axis, 2 = 4-axis, 3 = 3-axis)
+  /**
+   * CNC: the route's setups, each a clamping of the part. On a mill given the part's sides it is what its own axes need for them
+   * (setup-axis-rule.ts clampingsOnMill); with the sides not read, and on a lathe, the class's usual figure. A route made on two
+   * machines adds both (setupsByMachine).
+   */
+  setupCount?: number;
+  /** The route's machines in the order they work, each with the setups it takes: a mill's clampings, a lathe's chuckings. One entry for a route made on one machine. */
+  setupsByMachine?: RouteMachineSetups[];
   /**
    * Machining: the workholder each setup of the part is held in on the route's machine, the rule that chose it and that rule's source
    * (costing/machining/workholding, tblWorkholdingRules), with the items made for the one part that a setup needs. It names; it costs
@@ -726,6 +753,12 @@ export interface CostSummaryDto {
    * spread over the job's parts, as hydroformingTooling (costing/machining/workholding/workholding-tooling.ts).
    */
   machiningTooling?: MachiningWorkholdingItem[];
+  /**
+   * Machining from the part's own near-net blank (a forging or casting with its CAD model, costing/near-net): the blank's and the part's
+   * volume, the metal machined off, the part's faces by what the blank leaves there, and the stock on the faces that carry some.
+   * Absent when the part is machined from stock.
+   */
+  nearNetBlank?: NearNetBlankSummary;
 
   // Blank stock selected for this part — visible in the Cost Guide Panel.
   // CNC: the stock the stock model chose (costing/stock): bar, plate, tube or billet; a multi-spindle's its own bar.
@@ -1033,7 +1066,8 @@ export interface AssemblyBreakdown {
   routeLabel: string | null;
   complete: boolean;
   /** Each BOM child, loaded by Pick and Place: its instances, one instance's mass and largest dimension, and the threaded holes it takes screws in. */
-  components: Array<{ id: string; name: string; quantity: number; massKg: number | null; massSource: 'weight' | 'volume' | null; maxDimensionMm: number | null; threadedHoles: number }>;
+  /** massAtMostKg: with no mass known (no BOM weight, no material), the most it can weigh, its volume at tungsten's density; else null. */
+  components: Array<{ id: string; name: string; quantity: number; massKg: number | null; massSource: 'weight' | 'volume' | null; massAtMostKg: number | null; maxDimensionMm: number | null; threadedHoles: number }>;
   /** Every joint, with what it came to on the quoted route (its line's process, cycle and consumables) or why it is not costed. */
   joints: Array<{
     id: string; process: string; routeProcess: string | null; operation: string | null; label: string; count: number;

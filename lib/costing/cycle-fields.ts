@@ -1,4 +1,5 @@
 import type { CalculationTraceStep } from '@/lib/api/hooks/useBOMItems';
+import { formatSeconds } from '@/lib/cam/nc-programs';
 
 const CYCLE_FIELDS = ['Cycle Time', 'Total Time'];
 
@@ -90,6 +91,21 @@ export function runsSetTogether(trace: readonly CalculationTraceStep[], settable
 }
 
 /** A field's value as the panel shows it: up to four significant digits, so a phase keeps its precision (2.9 s is not 3 s). */
+/** A time field's unit, as its value in seconds: s, sec, seconds, min. Null for any other unit. */
+const SECONDS_PER: Record<string, number> = { s: 1, sec: 1, secs: 1, second: 1, seconds: 1, min: 60, mins: 60, minute: 60, minutes: 60, h: 3600, hr: 3600, hrs: 3600, hours: 3600 };
+
+/** Whether a field is a time (its unit is seconds, minutes or hours): it is then shown as a readable time, not a bare number. */
+export function isTimeUnit(unit: string | null | undefined): boolean {
+  return unit != null && unit.trim().toLowerCase() in SECONDS_PER;
+}
+
+/** A field's value with its unit, a time written as s / min / h by its size (`formatSeconds`), any other value as `formatFieldValue` + unit. */
+export function formatFieldWithUnit(v: number | string | null | undefined, unit: string | null | undefined): string {
+  const per = unit != null ? SECONDS_PER[unit.trim().toLowerCase()] : undefined;
+  if (typeof v === 'number' && per != null) return formatSeconds(v * per);
+  return `${formatFieldValue(v)}${unit ? ` ${unit}` : ''}`;
+}
+
 export function formatFieldValue(v: number | string | null | undefined): string {
   if (v == null || v === '') return '—';
   if (typeof v === 'string') return v;

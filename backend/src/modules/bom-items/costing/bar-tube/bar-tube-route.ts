@@ -812,7 +812,7 @@ export function buildBarTubeRoutes(input: BarTubeRouteInput): { routes: BarTubeR
   // ── A part cut from plate: laser, plasma and oxyfuel ─────────────────────────────────────────────────────────────────────────────────
   if (part.stockForm === 'PLATE') {
     const p = part.plate;
-    if (!p) return none('the plate measurements: press Refresh analysis');
+    if (!p) return none('the plate measurements: the next analysis measures it, and it starts by itself');
     // The flat part as the cad-engine's plate measurements give it (no face evidence is kept for them): each value with what it measures.
     const plateSeed = (value: number, source: string, label: string, unit: string): CalcSeed => derivedSeed(value, source, label, [
       inputStep(label, unit, value, `CAD: ${source} (cad-engine plate measurements)`), resultStep(label, unit, value, 'as measured'),

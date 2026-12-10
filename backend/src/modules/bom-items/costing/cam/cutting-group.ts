@@ -1,0 +1,31 @@
+/**
+ * The cutting-data group a part's material is milled and drilled with when NC programs are generated from its 3D model (cad-engine
+ * cam/generate.py CUTTING): aluminium, steel, stainless, titanium or cast_iron. Read from the material's name and grade as entered; a
+ * material none of the patterns names is cut as steel, and the engine says so in its assumptions.
+ */
+export type CuttingGroup = 'aluminium' | 'steel' | 'stainless' | 'titanium' | 'cast_iron';
+
+const GROUPS: ReadonlyArray<[CuttingGroup, RegExp]> = [
+  // Nickel alloys take the slowest group's data: no group of their own yet, and titanium's speeds are the closest.
+  ['titanium', /titan|\bti[- ]?6al|\bgr(?:ade)?\.?\s?5\b|inconel|nickel alloy|hastelloy|waspaloy|nimonic|monel/i],
+  ['stainless', /stainless|\bss\s?3\d\d|\b30[34]l?\b|\b316l?\b|\b17-4|\b15-5|duplex|\b410\b|\b420\b|\b431\b|\b440c?\b/i],
+  ['cast_iron', /cast iron|grey iron|gray iron|ductile iron|\bsg iron|\bfg\s?\d{3}|\bgg\s?\d{2}|\bggg\s?\d{2}|en-gj[ls]|\bci\b/i],
+  ['aluminium', /alumin|\bal[- ]?\d|\b[1-8]\d{3}-t\d|\b(?:2014|2024|5052|5083|6061|6063|6082|7050|7075)\b|\blm\s?\d+|\badc\s?12/i],
+];
+
+export function cuttingGroupOf(...materialTexts: (string | null | undefined)[]): CuttingGroup {
+  const text = materialTexts.filter((t): t is string => typeof t === 'string' && t.trim() !== '').join(' ');
+  return GROUPS.find(([, pattern]) => pattern.test(text))?.[0] ?? 'steel';
+}
+
+/** The machine's top spindle speed from its record (specs.spindle_speed_rpm), or null when the record states none. */
+export function maxSpindleRpm(specs: Record<string, unknown> | null | undefined): number | null {
+  const v = Number(specs?.spindle_speed_rpm);
+  return Number.isFinite(v) && v >= 100 ? v : null;
+}
+
+/** The machine's spindle power in kW from its record (specs.spindle_power_kw), which caps the roughing removal rate; null when it states none. */
+export function spindlePowerKw(specs: Record<string, unknown> | null | undefined): number | null {
+  const v = Number(specs?.spindle_power_kw);
+  return Number.isFinite(v) && v >= 0.5 && v <= 500 ? v : null;
+}

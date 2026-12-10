@@ -32,6 +32,8 @@ import logging
 import math
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from shared import analysis_progress
+
 logger = logging.getLogger(__name__)
 
 # Triangles per face sampled for wall thickness (largest first). Bounds the
@@ -123,6 +125,7 @@ def _tri_normal(t: Sequence[Sequence[float]]) -> Tuple[float, float, float]:
     return (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
 
 
+@analysis_progress.named("Projecting the outline")
 def parting_plane_silhouette(shape: Any, pull_axis: Sequence[float], linear_deflection: float = 0.1, with_faces: bool = False) -> Dict[str, Any]:
     """The part's silhouette on the plane normal to pull_axis: its exact area
     (mm^2), the extents of that silhouette along the plane's two in-plane
@@ -320,6 +323,7 @@ def projected_area_mm2(shape: Any, pull_axis: Sequence[float], linear_deflection
     return parting_plane_silhouette(shape, pull_axis, linear_deflection)["area_mm2"]
 
 
+@analysis_progress.named("Measuring the casting walls")
 def wall_thickness_profile(shape: Any, linear_deflection: float = 0.1) -> Dict[str, Any]:
     """Area-weighted local wall thickness from inward ray casts (mm)."""
     from OCC.Core.IntCurvesFace import IntCurvesFace_ShapeIntersector  # type: ignore
@@ -402,8 +406,14 @@ def _thickest_wall_by_sphere(shape: Any, rays) -> Tuple[float, str]:
     for f in _faces(shape):
         builder.Add(boundary, f)
 
+    # One distance tool for every point: the boundary is loaded (taken apart, its bounding boxes computed) once, and only the point changes.
+    # A new tool per point did that work on every face again each time, which was most of the time this measurement took.
+    d = BRepExtrema_DistShapeShape()
+    d.LoadS2(boundary)
+
     def nearest(c):
-        d = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*c)).Vertex(), boundary)
+        d.LoadS1(BRepBuilderAPI_MakeVertex(gp_Pnt(*c)).Vertex())
+        d.Perform()
         if not d.IsDone() or d.NbSolution() == 0:
             return None
         q = d.PointOnShape2(1)

@@ -1,8 +1,8 @@
 // The intake box's plan: what each dropped file is, what a drawing reading becomes as a part to create, and what is still missing
 // before the project can be created. Pure: the box renders this and lib/intake/run.ts carries it out.
-import type { DrawingHole, DrawingReading, DrawingShape, ProcessFamily } from "@/lib/api/drawing-readings";
+import type { DrawingHole, DrawingReading, DrawingShape, DrawingTolerance, ProcessFamily } from "@/lib/api/drawing-readings";
 import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
-import { NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, extensionOf, isPackedArchive, nativeCadFormat } from "@/lib/cad-uploads/upload-view";
+import { MESH_EXTENSIONS, NATIVE_CAD_FORMATS, PACKED_ARCHIVES, PARASOLID_EXTENSIONS, extensionOf, isPackedArchive, nativeCadFormat } from "@/lib/cad-uploads/upload-view";
 
 export type IntakeFileKind = "drawing" | "cad";
 
@@ -10,11 +10,11 @@ export type IntakeFileKind = "drawing" | "cad";
 export function intakeFileKind(fileName: string): IntakeFileKind | null {
   const extension = fileName.toLowerCase().split(".").pop() ?? "";
   if (["png", "jpg", "jpeg", "webp", "gif", "pdf"].includes(extension)) return "drawing";
-  if (["step", "stp", "zip", ...PARASOLID_EXTENSIONS].includes(extension)) return "cad";
+  if (["step", "stp", "zip", ...PARASOLID_EXTENSIONS, ...MESH_EXTENSIONS].includes(extension)) return "cad";
   return null;
 }
 /** What the box reads. */
-const INTAKE_READS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip", ...PARASOLID_EXTENSIONS.map(extension => `.${extension}`)];
+const INTAKE_READS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip", ...[...PARASOLID_EXTENSIONS, ...MESH_EXTENSIONS].map(extension => `.${extension}`)];
 /**
  * What the file picker lets a person choose: what the box reads, and the CAD files and archives it is known not to read. Those are
  * left choosable on purpose. A file the picker greys out says nothing, and a person looking at a folder of parts takes it for a
@@ -101,6 +101,12 @@ export interface PlanPart {
   /** The overall size the drawing states, as a fact about the part. Nothing is built from it. */
   shape: DrawingShape | null;
   /**
+   * The tolerances the drawing states, and its general tolerance note, as read. They are kept with the part once it is created, and are
+   * judged there against what makes each feature. Absent on a part with no drawing, or one read before tolerances were.
+   */
+  tolerances?: DrawingTolerance[];
+  generalTolerance?: string | null;
+  /**
    * The CAD file (STEP) that is this part's own 3D model, given beside its drawing (pairWithModels) or by itself (modelOnlyParts).
    * The part is analysed and costed from it, and the drawing is kept with it as its reference. Without one the part has no 3D model
    * and no cost.
@@ -113,6 +119,20 @@ export interface PlanPart {
 }
 
 const num = (v: number): string => String(Math.round(v * 100) / 100);
+
+/** "Ø4.46 ±0.01 (×2)": one tolerance as the drawing writes it, with how many features carry it. */
+export const toleranceAsWritten = (t: DrawingTolerance): string => (t.count > 1 ? `${t.stated} (×${t.count})` : t.stated);
+
+/**
+ * "Ø4.46 ±0.01 (×2), flatness 0.05; general ISO 2768-mK. To check: position Ø0.05 A B": the tolerances a drawing states, each as written.
+ * The ones the reader could not read clearly are named apart, for a person to check. Empty when the drawing states none.
+ */
+export function tolerancesSummary(reading: Pick<DrawingReading, "tolerances" | "generalTolerance">): string {
+  const all = reading.tolerances ?? [];
+  const clear = all.filter((t) => !t.unsure).map(toleranceAsWritten), unclear = all.filter((t) => t.unsure).map(toleranceAsWritten);
+  const stated = [clear.join(", "), reading.generalTolerance ? `general ${reading.generalTolerance}` : ""].filter(Boolean).join("; ");
+  return [stated, unclear.length > 0 ? `To check: ${unclear.join(", ")}` : ""].filter(Boolean).join(". ");
+}
 
 /** "Block 120 × 60 × 12 mm, 6 holes": the overall size and the holes a drawing states, in words. */
 export function shapeSummary(shape: DrawingShape | null, holes: readonly DrawingHole[]): string {
@@ -136,19 +156,6 @@ export function processGroupFor(family: ProcessFamily | undefined, groups: reado
   };
   const pattern = family ? wanted[family] : undefined;      // casting has several groups (sand, die, investment): the person chooses
   return (pattern && groups.find(g => pattern.test(g))) ?? null;
-}
-
-/**
- * The material grade of the database that a drawing's material text names, when one clearly does: the grade must carry every
- * designation number of the text (6061, 304, 4140), and of several that do, the plainest (shortest) name wins. No number, no match:
- * a guess here would cost the part in the wrong metal.
- */
-export function gradeFor(materialRead: string | null, grades: readonly string[]): string | null {
-  const numbers = (materialRead ?? "").match(/\d{3,}/g);
-  if (!numbers) return null;
-  const tokens = (name: string) => name.toLowerCase().split(/[^a-z0-9]+/);
-  const matching = grades.filter(grade => numbers.every(n => tokens(grade).includes(n)));
-  return matching.sort((a, b) => a.length - b.length || a.localeCompare(b))[0] ?? null;
 }
 
 /** A reading as a part of the plan. Null when the file is not a drawing of a part. */
@@ -196,6 +203,8 @@ export function planPart(file: string, reading: DrawingReading, groups: readonly
     quantity: reading.quantity ?? 1,
     materialRead: reading.material,
     grade: null,
+    ...((reading.tolerances?.length ?? 0) > 0 ? { tolerances: reading.tolerances } : {}),
+    ...(reading.generalTolerance ? { generalTolerance: reading.generalTolerance } : {}),
     processGroup: processGroupFor(reading.process?.family, groups),
     processReason: reading.process?.reason ?? null,
     shape: reading.shape,
@@ -211,6 +220,10 @@ export interface IntakePlan {
   bomName: string;
   /** Where the parts are made: the scenario every part is costed in. */
   location: string;
+  /** The region of that country the parts are costed in, by its key (start-in.ts); left out or "": the country's default region. */
+  region?: string;
+  /** That region as it is shown ("Hosur (Tamil Nadu)"). */
+  regionName?: string;
   annualVolume: number | null;
   /** For how many years the parts are made: tooling is spread over it. Left out or null: the engine's own. */
   productionLifeYears?: number | null;
@@ -225,14 +238,20 @@ export interface IntakePlan {
   assembly?: { file: string; uploadId: string; plan: WrittenAssemblyPlan | null };
 }
 
-/**
- * Whether a part has a 3D model to be shown and costed from: its own CAD file. A drawing or a picture is never one, whatever size
- * it states: no model is built from a reading.
- */
-export const modelled = (part: Pick<PlanPart, "model">): boolean => part.model !== undefined;
+/** Whether a part has its own CAD file (STEP or Parasolid): the 3D model it is shown and costed from. */
+export const hasOwnCad = (part: Pick<PlanPart, "model">): boolean => part.model !== undefined;
 
-/** Why a part with no CAD file has no cost, and what to do about it. */
-export const NO_CAD_FILE = "It has no CAD file, so it has no 3D model and no cost: no model is made from a picture or a drawing. Add the part's STEP or Parasolid file to cost it.";
+/**
+ * Whether a part with no CAD file is costed from its drawing: the drawing dimensions its overall form, so the analysis works its
+ * volume and surface area out from the stated sizes and holes. No 3D model is made from a drawing.
+ */
+export const fromDrawing = (part: Pick<PlanPart, "model" | "shape">): boolean => part.model === undefined && part.shape != null;
+
+/** Whether a part has the sizes it is costed from: its own CAD file, or a drawing that dimensions its form (`fromDrawing`). */
+export const sized = (part: Pick<PlanPart, "model" | "shape">): boolean => hasOwnCad(part) || fromDrawing(part);
+
+/** Why a part with no CAD file and no stated overall size has no cost, and what to do about it. */
+export const NO_CAD_FILE = "It has no CAD file, and its overall size was neither on its drawing nor given, so its volume and surface area cannot be worked out and it has no cost. Give its size in a new chat, or add the part's STEP or Parasolid file.";
 
 const stemOfFile = (name: string): string => name.replace(/\.[^.]+$/, "");
 /** A name with everything but its letters and figures taken out, in small letters: "Back cover" and "BACK-COVER" are the same name. */
@@ -288,7 +307,7 @@ export const modelOnly = (part: Pick<PlanPart, "file" | "model">): boolean => pa
 
 /** Whether a part of the plan will be costed, and if not, why. A part with no CAD file is still created, with its drawing. */
 export function costable(part: PlanPart): { ok: true } | { ok: false; why: string } {
-  if (!modelled(part)) return { ok: false, why: NO_CAD_FILE };
+  if (!sized(part)) return { ok: false, why: NO_CAD_FILE };
   if (!part.processGroup) return { ok: false, why: "Choose the process to cost this part." };
   if (!part.grade) return { ok: false, why: "Choose the material grade to cost this part." };
   return { ok: true };
@@ -301,6 +320,6 @@ export function planBlockers(plan: IntakePlan): string[] {
   if (!plan.bomName.trim()) blockers.push("Give the BOM a name.");
   if (plan.parts.length === 0 && plan.cadFiles.length === 0) blockers.push("Nothing to create: no part was read and no CAD file was added.");
   if (plan.parts.some(p => !p.name.trim() || !p.partNumber.trim())) blockers.push("Every part needs a name and a part number.");
-  if (plan.parts.some(p => modelled(p) && p.processGroup && p.grade) && !plan.location) blockers.push("Choose where the parts are made.");
+  if (plan.parts.some(p => sized(p) && p.processGroup && p.grade) && !plan.location) blockers.push("Choose where the parts are made.");
   return blockers;
 }

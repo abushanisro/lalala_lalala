@@ -1,0 +1,99 @@
+{
+  "engine": "machining",
+  "description": "A 120 mm long, 40 mm steel shaft turned from a 45 mm round bar on a 2 axis lathe: one axial hole, an M8 thread, batch of 500, India rates. The second setup has no workholder time on file: a named gap, never a guessed figure.",
+  "input": {
+    "operation": "turning",
+    "machineClass": "2_axis_lathe",
+    "part": {
+      "volume": 118000,
+      "surfaceArea": 17600,
+      "maxLength": 120,
+      "maxWidth": 40,
+      "maxHeight": 40,
+      "holeCount": 1,
+      "holeGroups": [
+        {
+          "diameter_mm": 8,
+          "count": 1,
+          "depth_mm": 30
+        }
+      ],
+      "pocketCount": 0,
+      "materialGrade": "AISI 4140",
+      "materialCostPerKg": 95,
+      "materialDensityKgM3": 7850,
+      "materialSource": "db",
+      "threads": [
+        {
+          "size": "M8",
+          "count": 1
+        }
+      ],
+      "tightestToleranceMm": 0.03,
+      "gdtFeatureCount": 3,
+      "batchSize": 500,
+      "family": "turned",
+      "finishedWeightKg": 0.93,
+      "mhrRate": {
+        "rate": 900,
+        "source": "mhr_database",
+        "machineClass": "2_axis_lathe",
+        "machineName": "Reference lathe",
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 4000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.75
+      },
+      "tappingRate": {
+        "rate": 900,
+        "source": "mhr_database",
+        "machineClass": "tapping",
+        "machineName": "Reference VMC",
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.25
+      },
+      "deburrRate": {
+        "rate": 300,
+        "source": "mhr_database",
+        "machineClass": "deburring",
+        "machineName": null,
+        "commodityCode": "CNC-VMC-3AX",
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.1
+      },
+      "inspectionRate": {
+        "rate": 450,
+        "source": "mhr_database",
+        "machineClass": "cmm",
+        "machineName": null,
+        "commodityCode": null,
+        "maxSpindleRpm": 8000,
+        "rapidTraverseMmPerMin": 30000,
+        "setupTimeHr": 0.4
+      },
+      "surfaceTreatment": null,
+      "location": "India",
+      "millingRemovalRateMm3PerMin": 12000,
+      "rapidTransferDistanceFactor": 0.5,
+      "blankResult": {
+        "form": "round_bar",
+        "sizeLabel": "Ø45 round bar",
+        "barDiameterMm": 45,
+        "billetVolMm3": 198803.91,
+        "utilizationPct": 70,
+        "endAllowanceMm": 2.5
+      },
+      "sharpEdgeLengthMm": 1292.0,
+      "deburrLinearSpeedMmPerSec": 18.8,
+      "turnedGeometry": {
+        "diameterMm": 40,
+        "lengthMm": 120,
+        "diameterSource": "cad",
+        "lengthSource": "cad"
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "engine": "forging",
+  "description": "A 6 litre part with the closed die press asked for: what a part too large for a step shows as named gaps, never a guessed figure.",
+  "input": {
+    "material": "Steel, AISI 4140, Medium-Carbon",
+    "part": {
+      "volumeMm3": 6000000,
+      "projectedAreaMm2": 60000,
+      "partingPerimeterMm": 1000,
+      "dieDepthMm": 120,
+      "planLengthMm": 300,
+      "planWidthMm": 200,
+      "holes": []
+    },
+    "scenario": {
+      "batchSize": 200,
+      "complexity": null,
+      "route": "closed_die_press",
+      "lifetimeVolume": 5000
+    },
+    "toolShopMachiningUsdPerHr": 75,
+    "materialCostPerKg": 0.97
+  }
+}

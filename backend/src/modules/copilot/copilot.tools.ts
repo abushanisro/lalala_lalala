@@ -2,13 +2,21 @@ import { HttpException } from '@nestjs/common';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import { modelData, modelText } from '../../common/ai/model-text';
+import { timesInWords } from '../../common/ai/time-units';
 import { MAX_PREFERENCE_CHARS, MAX_PROPOSAL_ENTRIES, type CopilotMemoryService, type MemoryProposal } from './copilot-memory.service';
+import {
+  GET_BLANK_COMPARISON, GET_INSPECTION_PLAN, GET_MEASURED_TIMES, PART_READ_DESCRIPTIONS, blankComparisonForModel, inspectionGroups, inspectionPlanForModel, measuredTimesForModel, setupsOf,
+} from './part-reads';
 import type { BOMItemResponseDto } from '../bom-items/dto/bom-item-response.dto';
 import type { CostSummaryResponseDto, ProcessLineCost } from '../bom-items/dto/cost-breakdown.dto';
 import type { RouteComparisonResponseDto } from '../bom-items/dto/route-comparison.dto';
 import type { BomItemCostDto, CostAggregationService } from '../costing/cost-aggregation.service';
 import { exWorksQuote, quoteForModel, type QuoteBases } from '../../common/quote-rates/ex-works-quote';
 import type { FactoryQuoteRates, QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
+import type { BlankCostComparison } from '../bom-items/costing/near-net/near-net-blank';
+import type { BlankModelService } from '../bom-items/services/blank-model.service';
+import type { TimeActualsService } from '../bom-items/services/time-actuals.service';
+import type { InspectionPlanService } from '../inspection-plan/inspection-plan.service';
 
 /** Hard ceiling on one tool result. Past this, lists are halved and `truncated` is set, never cut mid-JSON. */
 export const TOOL_RESULT_MAX_CHARS = 12_000;
@@ -47,7 +55,7 @@ export const COPILOT_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_route_comparison',
     description:
-      'The alternative manufacturing routes the platform costed for this part (route label, family, feasibility, data gaps, totals, cycle times, badges, warnings) and which one it recommends. Use for "which route / why this process" questions.',
+      'The alternative manufacturing routes the platform costed for this part (route label, family, feasibility, data gaps, totals, cycle times, setups, badges, warnings) and which one it recommends. `setups` is how many times the part is clamped on the route; a route over two machines gives each machine with the setups it takes (setupsByMachine). Use for "which route / why this process" questions, how many setups a route takes, and how one machine compares with another (a 5 axis mill against a 3 axis mill with a 4 axis mill).',
     input_schema: NO_INPUT,
   },
   {
@@ -89,6 +97,9 @@ export const COPILOT_TOOLS: Anthropic.Tool[] = [
       "The ex-works quote rates of the user's organization for every factory location, in percent: material overhead (of the material cost), process overhead (of the process cost), and rejection, SG&A, profit and packing (each of the part cost), and whether each factory's rates are the organization's own or the default. Use for questions about the rates, the margin or how the quote differs between factories.",
     input_schema: NO_INPUT,
   },
+  { name: GET_BLANK_COMPARISON, description: PART_READ_DESCRIPTIONS[GET_BLANK_COMPARISON], input_schema: NO_INPUT },
+  { name: GET_MEASURED_TIMES, description: PART_READ_DESCRIPTIONS[GET_MEASURED_TIMES], input_schema: NO_INPUT },
+  { name: GET_INSPECTION_PLAN, description: PART_READ_DESCRIPTIONS[GET_INSPECTION_PLAN], input_schema: NO_INPUT },
   {
     name: 'update_preferences',
     description:
@@ -122,6 +133,13 @@ export interface ToolContext {
   memoryWritesAllowed: boolean;
 }
 
+/** What the part's own page reads beside the cost, from the services that page asks: its near-net blank, its measured times, its inspection plan. */
+export interface PartReadServices {
+  blankModels: Pick<BlankModelService, 'get'>;
+  timeActuals: Pick<TimeActualsService, 'forItem' | 'study' | 'camPrograms'>;
+  inspection: Pick<InspectionPlanService, 'plan'>;
+}
+
 export interface ToolOutcome {
   content: string;
   isError: boolean;
@@ -149,11 +167,11 @@ function clipField(value: unknown, n = DETAIL_FIELD_MAX_CHARS): unknown {
  * Every tool result the model reads goes through here: database text (part
  * names, materials, machine names, warnings) is made plain one-line text
  * (common/ai/model-text), then the result is kept under TOOL_RESULT_MAX_CHARS
- * by halving the longest top-level list until it fits. The model is told
+ * by halving the longest top-level list until it fits. Every time in it is written by the time rule (common/ai/time-units). The model is told
  * (`truncated: true`) when that happened.
  */
 export function fitToBudget(result: Record<string, unknown>): string {
-  let out = modelData(result) as Record<string, unknown>;
+  let out = timesInWords(modelData(result)) as Record<string, unknown>;
   for (let i = 0; i < 20; i++) {
     const json = JSON.stringify(out);
     if (json.length <= TOOL_RESULT_MAX_CHARS) return json;
@@ -269,6 +287,9 @@ export function compactCostSummary(cs: CostSummaryResponseDto): Record<string, u
     totalProcessCost: cs.totalProcessCost,
     totalCost: cs.totalCost,
     batchSize: cs.batchSize,
+    ...setupsOf(cs),
+    // Set when the part is machined from its near-net blank (a forging or a casting): get_blank_comparison gives it against stock.
+    ...(cs.nearNetBlank ? { machinedFromItsBlank: cs.nearNetBlank.fileName ?? true } : {}),
     resolvedInputs: cs.resolvedInputs,
     drawingCadConsistency: clipField(cs.drawingCadConsistency, 1_500),
     warnings: compactWarnings(cs.warnings),
@@ -321,6 +342,7 @@ export function compactRouteComparison(rc: RouteComparisonResponseDto): Record<s
       totalProcessCost: r.totalProcessCost,
       totalCost: r.totalCost,
       cycleTimes: r.cycleTimes,
+      ...setupsOf(r),
       badges: r.badges,
       warnings: compactWarnings(r.warnings).slice(0, 5),
       machineCapabilityWarnings: compactWarnings(r.machineCapabilityWarnings).slice(0, 5),
@@ -443,6 +465,7 @@ export class CopilotToolRunner {
     private readonly costAggregation: CostAggregationService,
     private readonly results: ResultCache,
     private readonly quoteRates: QuoteRatesService,
+    private readonly reads: PartReadServices,
   ) {}
 
   async run(name: string, input: unknown): Promise<ToolOutcome> {
@@ -491,6 +514,24 @@ export class CopilotToolRunner {
         return fitToBudget(compactFeatures(this.ctx.item));
       case 'run_what_if':
         return this.runWhatIf(input);
+      case GET_BLANK_COMPARISON: {
+        // Both sides are priced with the inputs being viewed; figures are numbers in the comparison's own currency, as every tool's here.
+        const [comparison, attached] = await Promise.all([this.getBlankComparison(), this.reads.blankModels.get(this.ctx.bomItemId, this.ctx.userId, this.ctx.accessToken)]);
+        return fitToBudget(blankComparisonForModel(comparison, attached, (value) => value));
+      }
+      case GET_MEASURED_TIMES: {
+        // The study is of every measured part: when it cannot be read, the part's own times are still told.
+        // So are its CAM programs' times: when those cannot be read, it is told as a part with none.
+        const [part, study, cam] = await Promise.all([
+          this.reads.timeActuals.forItem(this.ctx.bomItemId, this.ctx.accessToken), this.reads.timeActuals.study(this.ctx.accessToken).catch(() => null),
+          this.reads.timeActuals.camPrograms(this.ctx.bomItemId, this.ctx.accessToken).catch(() => []),
+        ]);
+        return fitToBudget(measuredTimesForModel(part, study, cam));
+      }
+      case GET_INSPECTION_PLAN: {
+        const plan = await this.reads.inspection.plan(this.ctx.bomItemId, this.ctx.accessToken);
+        return fitToBudget(inspectionPlanForModel(plan, inspectionGroups(plan)));
+      }
       default:
         return JSON.stringify({ error: `unknown tool ${name}` });
     }
@@ -589,6 +630,14 @@ export class CopilotToolRunner {
       () => this.costing.getCostSummary(bomItemId, userId, accessToken, batchSize, location, productionLifeYears),
     );
     return this.costSummary;
+  }
+
+  private getBlankComparison(): Promise<BlankCostComparison> {
+    const { bomItemId, userId, accessToken, batchSize, location, productionLifeYears } = this.ctx;
+    return this.results.get(
+      ['blank', userId, bomItemId, batchSize, location, productionLifeYears].join('|'),
+      () => this.costing.blankCostComparison(bomItemId, userId, accessToken, batchSize, location, productionLifeYears),
+    );
   }
 
   private getRouteComparison(): Promise<RouteComparisonResponseDto> {

@@ -1,6 +1,7 @@
 import {
   TOOLING_CATALOGS,
   catalogItems,
+  catalogItemId,
   catalogDomains,
   catalogSourceProblem,
   parseCatalogNumber,
@@ -62,6 +63,43 @@ describe('tooling catalog', () => {
     const r = catalogItems(def, '2026-TransferDie', [{ ...TRANSFER_DIE, 'Cost (USD)': null }, { Name: null, 'Cost (USD)': 5 }]);
     expect(r.items).toEqual([]);
     expect(r.unpriced).toEqual(['aerialCamUnit', '(row 1: no name)']);
+  });
+
+  describe('the workholding items of machining (soft jaws, locators, clamps)', () => {
+    const def = TOOLING_CATALOGS.machining.find((d) => d.table === 'tblWorkholdingItemPrices')!;
+    const VISE_JAWS = { Item: 'vise_soft_jaws', Region: 'USA', SizeMinMm: 0, SizeMaxMm: 152.4, Price: 26, Currency: 'USD', PackQty: 2, Brand: 'MonsterJaws', PartNumber: '6MJV621A' };
+    const LATHE_JAWS_INDIA = { Item: 'lathe_soft_jaws', Region: 'India', SizeMinMm: 0, SizeMaxMm: 165, Price: 600, Currency: 'INR', PackQty: 3, Brand: 'Turns N Turns', PartNumber: null };
+    const REST_BUTTON = { Item: 'rest_button', Region: 'USA', SizeMinMm: 0, SizeMaxMm: 0, Price: 6.12, Currency: 'USD', PackQty: 1, Brand: 'Carr Lane', PartNumber: 'CL-5-RB' };
+    const toUsd = (amount: number, currency: string) => (currency === 'INR' ? amount / 80 : null);
+
+    it('names an item in words and tells its rows apart by maker, piece size, set and whose price it is', () => {
+      const { items } = catalogItems(def, '2026-03', [VISE_JAWS, REST_BUTTON]);
+      expect(items[0]).toEqual({
+        id: '2026-03:tblWorkholdingItemPrices:0', kind: 'Workholding', name: 'Vise soft jaws',
+        details: 'MonsterJaws 6MJV621A, for a piece up to 152.4 mm, set of 2, USA price',
+        unitCostUsd: 26, unit: 'each', typicalQuantity: null, source: { dataset: '2026-03', table: 'tblWorkholdingItemPrices', row: 0 },
+      });
+      // No piece size and one to a pack: neither is said.
+      expect(items[1]).toMatchObject({ name: 'Rest button', details: 'Carr Lane CL-5-RB, USA price', unitCostUsd: 6.12 });
+    });
+
+    it('brings a price in rupees to US dollars with the rates it is given, and keeps the price as its table states it', () => {
+      const { items, unpriced } = catalogItems(def, '2026-03', [LATHE_JAWS_INDIA], toUsd);
+      expect(unpriced).toEqual([]);
+      expect(items[0]).toMatchObject({ name: 'Lathe soft jaws', unitCostUsd: 7.5, listPrice: { amount: 600, currency: 'INR' }, details: 'Turns N Turns, for a piece up to 165 mm, set of 3, India price' });
+    });
+
+    it('lists a price in a currency with no rate on file as unpriced: rupees are never passed on as dollars', () => {
+      for (const rates of [undefined, () => null]) {
+        const { items, unpriced } = catalogItems(def, '2026-03', [LATHE_JAWS_INDIA], rates);
+        expect(items).toEqual([]);
+        expect(unpriced).toEqual(['Lathe soft jaws (priced in INR, with no rate to the US dollar on file)']);
+      }
+    });
+
+    it('builds an item\'s id from its data set, table and row', () => {
+      expect(catalogItemId('2026-03', 'tblWorkholdingItemPrices', 8)).toBe('2026-03:tblWorkholdingItemPrices:8');
+    });
   });
 
   it('covers only domains staged from memory/ (plus machining and sheet metal), each table named once', () => {

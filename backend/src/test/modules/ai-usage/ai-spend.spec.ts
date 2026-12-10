@@ -1,7 +1,7 @@
 import { ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 
 import { aiSubjectOf } from '../../../common/ai/ai-subject.decorator';
-import { projectAiSpend, type AiSpendRow } from '../../../modules/ai-usage/ai-spend';
+import { aiCalls, projectAiSpend, type AiCallRow, type AiSpendRow } from '../../../modules/ai-usage/ai-spend';
 import { AiUsageService } from '../../../modules/ai-usage/ai-usage.service';
 import { aiBudget, fakeAnthropic } from '../../support/ai-fakes';
 import { fakeClient, type Result } from '../../support/fake-db-client';
@@ -71,6 +71,43 @@ describe('AiUsageService: a project and a chat', () => {
     await expect(stranger.usage.project(PROJECT, caller)).rejects.toBeInstanceOf(ForbiddenException);
     const down = service(() => ({ data: null, error: { code: '57P01', message: 'down' } }));
     await expect(down.usage.project(PROJECT, caller)).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+});
+
+describe("a person's latest AI calls, one by one", () => {
+  const ROW: AiCallRow = {
+    id: 'c1', called_at: '2026-12-03T07:30:00+00:00', feature: 'drawing_reading', use_case: 'drawing_extraction', model: 'claude-opus-5-5',
+    uncached_input_tokens: '1200', cache_read_tokens: 4300, cache_write_tokens: 0, output_tokens: '1621', cost_usd: '0.0412',
+  };
+
+  it('are each call as it was recorded: its tokens of every kind, their sum, and its price', () => {
+    expect(aiCalls([ROW, { ...ROW, id: 'c2', feature: null, use_case: null, model: null, cost_usd: 0 }])).toEqual([
+      {
+        id: 'c1', calledAt: '2026-12-03T07:30:00.000Z', feature: 'drawing_reading', useCase: 'drawing_extraction', model: 'claude-opus-5-5',
+        tokens: 7121, uncachedInputTokens: 1200, cacheReadTokens: 4300, cacheWriteTokens: 0, outputTokens: 1621, costUsd: 0.0412,
+      },
+      {
+        id: 'c2', calledAt: '2026-12-03T07:30:00.000Z', feature: 'other', useCase: null, model: null,
+        tokens: 7121, uncachedInputTokens: 1200, cacheReadTokens: 4300, cacheWriteTokens: 0, outputTokens: 1621, costUsd: 0,
+      },
+    ]);
+    expect(aiCalls([])).toEqual([]);
+  });
+
+  it("are read as the signed-in user, their own calls in the organization the request acts for, the newest first", async () => {
+    const db = fakeClient(() => ({ data: [ROW], error: null }));
+    const database = { getUserClient: () => db.client } as unknown as DatabaseService;
+    const service = new AiUsageService(database, aiBudget(database, fakeAnthropic([]).client));
+    const calls = await service.calls({ userId: 'user-1', organizationId: 'org-1', accessToken: 'their-token' }, 20);
+    expect(calls.map((call) => [call.id, call.tokens, call.costUsd])).toEqual([['c1', 7121, 0.0412]]);
+    expect(db.calls).toEqual([{ table: 'ai_usage_calls', op: 'select', filters: [['organization_id', 'org-1'], ['user_id', 'user-1']] }]);
+  });
+
+  it('answer 503 when the calls cannot be read', async () => {
+    const db = fakeClient(() => ({ data: null, error: { message: 'down' } }));
+    const database = { getUserClient: () => db.client } as unknown as DatabaseService;
+    const service = new AiUsageService(database, aiBudget(database, fakeAnthropic([]).client));
+    await expect(service.calls({ userId: 'user-1', organizationId: 'org-1', accessToken: 'their-token' }, 20)).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });
 

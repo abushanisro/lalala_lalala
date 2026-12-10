@@ -9,7 +9,7 @@ import { ExternalLink, FileSpreadsheet, Layers3, Loader2 } from '@/components/ui
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBOM } from '@/lib/api/hooks/useBOM';
 import { useBOMItems, type BOMItem } from '@/lib/api/hooks/useBOMItems';
-import { BOM_TOTAL_CURRENCY, moneyOf } from '@/lib/bom/item-cost';
+import { bomTotalCurrency, moneyOf } from '@/lib/bom/item-cost';
 import { nestItems } from '@/lib/bom/nest-items';
 import { bomPath } from '@/lib/intake/run';
 
@@ -28,6 +28,7 @@ export function BomPanel({ projectId, bomId, onChoose }: { projectId: string; bo
   const page = bomPath({ projectId, bomId });
   const intelligence = (item: Pick<BOMItem, 'id'>) => `${page}/items/${item.id}/manufacturing-intelligence`;
   const open = (item: Pick<BOMItem, 'id' | 'itemType'>) => {
+    // A part opens beside the chat; an assembly, or a specification (a document listed in the assembly), on its own page.
     if (item.itemType === 'child_part') onChoose(item.id);
     else window.open(intelligence(item), '_blank', 'noopener,noreferrer');
   };
@@ -35,7 +36,7 @@ export function BomPanel({ projectId, bomId, onChoose }: { projectId: string; bo
   // The tree names an item's type by its enum; the API's rows carry the same words as plain text.
   const tree = useMemo(() => nestItems(items ?? []) as unknown as TreeItem[], [items]);
   const count = items?.length ?? 0;
-  const total = moneyOf(bom?.totalCost, BOM_TOTAL_CURRENCY);
+  const total = moneyOf(bom?.totalCost, bomTotalCurrency(bom));
   return (
     <section aria-label="Bill of material" className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border px-4 py-2.5">
@@ -72,7 +73,7 @@ export function BomPanel({ projectId, bomId, onChoose }: { projectId: string; bo
         </>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <BOMItemsFlat bomId={bomId} onEditItem={open} onViewItem={item => { open(item); }} {...(bom?.totalCost !== undefined ? { totalCost: bom.totalCost } : {})} />
+          <BOMItemsFlat bomId={bomId} onEditItem={open} onViewItem={item => { open(item); }} {...(bom?.totalCost !== undefined ? { totalCost: bom.totalCost, totalCostCurrency: bomTotalCurrency(bom) } : {})} />
         </div>
       )}
     </section>

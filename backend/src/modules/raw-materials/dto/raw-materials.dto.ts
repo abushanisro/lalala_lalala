@@ -298,6 +298,11 @@ export class QueryRawMaterialsDto {
   @IsString()
   search?: string;
 
+  @ApiPropertyOptional({ enum: ['USA', 'India'], default: 'USA', description: 'The location whose stock-form prices each row counts in stockFormsPriced.' })
+  @IsOptional()
+  @IsIn(['USA', 'India'])
+  stockLocation?: 'USA' | 'India';
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

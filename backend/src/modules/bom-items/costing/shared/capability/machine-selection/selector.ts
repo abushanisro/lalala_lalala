@@ -30,6 +30,7 @@ import {
   deburrCycleSec,
   deburrSecPerMm,
 } from './physics';
+import { machineRateUsd } from './machine-rate-usd';
 import { checkPress, SHOT_NOT_DERIVABLE_REASON } from './press-checks';
 import {
   EMPTY_CAPABILITY,
@@ -47,7 +48,9 @@ import {
   type MachineSelectionResult,
 } from '../../../../dto/machine-selection.dto';
 import { getCachedMachinePool, setCachedMachinePool } from './pool-cache';
+import { regionRateOverlay, type RegionRate } from '../../region/cost-region';
 import { NO_SELECTION_POLICY, narrowByPolicy, type SelectionPolicyOf, type SelectionStep } from './selection-policy';
+import { wireEdmTechOf } from '../../../machining/operation/wire-edm-time';
 
 // Fit floor: any physically capable machine keeps a meaningful score even when
 // grossly oversized, so a huge-but-only-capable machine still gets recommended.
@@ -66,7 +69,8 @@ const CAPABILITY_COLUMNS =
 
 const BASE_COLUMNS =
   'id, machine_name, commodity_code, process_group, machine_class, ' +
-  'total_machine_hour_rate, manual_mhr_value, fully_burdened_local_per_hr, ' +
+  // The rate is read in USD through machineRateUsd, which needs the row's currency and its dollar figure (machine-rate-usd.ts).
+  'total_machine_hour_rate, manual_mhr_value, is_manual_entry, mhr_usd_per_hour, currency, fully_burdened_local_per_hr, ' +
   'capacity_utilization_rate, operators, usd_lhr_total, ' +
   'press_cycle_time_s, handling_time_const_s, handling_time_mass_coeff_s_per_kg, setup_time_hr, machine_power_kw, ' +
   'cut_to_length_cycle_const_s, cut_to_length_cycle_mass_coeff_s_per_kg, cut_to_length_cut_speed_s, ' +
@@ -82,6 +86,8 @@ const BASE_COLUMNS =
   'is_preferred:specs->is_preferred, is_virtual_machine:specs->is_virtual_machine, ' +
   // The main spindle's power (migration 1165): the machining variables' spindlePowerBias compares it (selection-policy.ts).
   'spindle_power_kw:specs->spindle_power_kw, ' +
+  // A wire EDM's technology table (migration 1245): its cutting rate by thickness, skim feeds and threading time (wire-edm-time.ts).
+  'wire_edm_tech:specs->wire_edm_tech, ' +
   // The two components the canonical MHR is DEFINED as (migration 581:
   // MHR = Direct Overhead + Indirect Overhead). Carried so the benchmark
   // override guard can tell a real, self-consistent machine rate apart from
@@ -127,6 +133,9 @@ interface RawMachineRow {
   machine_class: string | null;
   total_machine_hour_rate: number | string | null;
   manual_mhr_value: number | string | null;
+  is_manual_entry?: boolean | null;
+  mhr_usd_per_hour?: number | string | null;
+  currency?: string | null;
   fully_burdened_local_per_hr: number | string | null;
   capacity_utilization_rate: number | string | null;
   operators: number | string | null;
@@ -149,6 +158,7 @@ interface RawMachineRow {
   is_preferred?: boolean | string | null;
   is_virtual_machine?: boolean | string | null;
   spindle_power_kw?: number | string | null;
+  wire_edm_tech?: unknown;
   setup_time_hr?: number | string | null;
   machine_power_kw?: number | string | null;
   direct_overhead_rate?: number | string | null;
@@ -204,10 +214,10 @@ function num(v: number | string | null | undefined): number | null {
 // burdened figure double-counts labour: once inside the "machine" rate, once again
 // as its own line item. total_machine_hour_rate / manual_mhr_value are pure machine
 // cost — the only values this function may return.
+//
+// In USD: a machine saved for a location with another currency holds its total in that currency (machine-rate-usd.ts).
 function pickRate(row: RawMachineRow): number {
-  const mhr = num(row.total_machine_hour_rate) ?? 0;
-  const man = num(row.manual_mhr_value) ?? 0;
-  return mhr > 0 ? mhr : man;
+  return machineRateUsd(row, 'total_then_manual');
 }
 
 const ALL_CLASSES_SET = new Set<string>(ALL_CLASSES);
@@ -420,26 +430,57 @@ function parseTonnageFromName(name: string | null | undefined): number | null {
 
 // ── Pool fetch ────────────────────────────────────────────────────────────────
 
+/**
+ * Every machine the caller may choose from at a location: the organization's own machines, then the shared reference machines.
+ *
+ * The two are read apart. The reference machines are the same for every caller and are cached by location. An organization's own
+ * machines are what row-level security shows this caller alone, so they are read on every call and never cached: a cache keyed by
+ * location would hand one organization's machines to the next caller, and hide a machine from its owner for as long as it lived.
+ */
 export async function fetchMachinePool(
   client: DbClient,
   location: string,
 ): Promise<MachineCandidate[]> {
+  const own = await readMachines(client, location, 'own');
+  // A part costed in a region other than the default (cost-region.ts): the reference machines at that region's rates. The cached
+  // pool holds the stored (default region) rates and is never changed: the region's are laid over a copy.
+  const overlay = await regionRateOverlay(client, location);
   const cached = getCachedMachinePool(location);
-  if (cached) return cached;
+  if (cached) return [...own, ...candidatesAtRegionRates(cached, overlay)];
+  const reference = await readMachines(client, location, 'reference');
+  if (reference === null) return own;
+  setCachedMachinePool(location, reference);
+  return [...own, ...candidatesAtRegionRates(reference, overlay)];
+}
 
-  // Every machine at the location, read in pages: one request is capped at
-  // 1000 rows, which dropped every machine past the first 1000 (all USA
+/** The candidates with the region's machine and labour rates where a machine is rated there; the list itself when there is no overlay. */
+export function candidatesAtRegionRates(candidates: MachineCandidate[], overlay: Map<string, RegionRate> | null): MachineCandidate[] {
+  if (!overlay) return candidates;
+  return candidates.map((c) => {
+    const rate = c.machineId == null ? undefined : overlay.get(c.machineId);
+    return rate ? { ...c, hourlyRate: rate.machineRateUsd, laborRateUsdHr: rate.labourRateUsd ?? c.laborRateUsdHr } : c;
+  });
+}
+
+/** The machines of one kind at a location as candidates; null when the read failed (a failed read is not cached as "no machines"). */
+async function readMachines(client: DbClient, location: string, kind: 'own'): Promise<MachineCandidate[]>;
+async function readMachines(client: DbClient, location: string, kind: 'reference'): Promise<MachineCandidate[] | null>;
+async function readMachines(client: DbClient, location: string, kind: 'own' | 'reference'): Promise<MachineCandidate[] | null> {
+  // Read in pages: one request is capped at 1000 rows, which dropped every machine past the first 1000 (all USA
   // injection presses) and left their processes with no machine to select.
   const query = (columns: string) =>
-    readAllRows<Record<string, unknown>>((from, to) =>
-      client.from('mhr_records').select(columns).eq('location', location).order('id').range(from, to) as unknown as PromiseLike<RowPage<Record<string, unknown>>>);
+    readAllRows<Record<string, unknown>>((from, to) => {
+      const rows = client.from('mhr_records').select(columns).eq('location', location);
+      const ofKind = kind === 'own' ? rows.not('organization_id', 'is', null) : rows.is('organization_id', null);
+      return ofKind.order('id').range(from, to) as unknown as PromiseLike<RowPage<Record<string, unknown>>>;
+    });
 
   let { data, error } = await query(`${BASE_COLUMNS}, ${CAPABILITY_COLUMNS}`);
   if (error && /column|schema cache/i.test(error.message)) {
     // Migration 324 not applied yet — base columns only; seed registry covers capability
     ({ data, error } = await query(BASE_COLUMNS));
   }
-  if (error || !data) return [];
+  if (error || !data) return kind === 'own' ? [] : null;
 
   const candidates: MachineCandidate[] = [];
   for (const raw of data as unknown as RawMachineRow[]) {
@@ -494,13 +535,14 @@ export async function fetchMachinePool(
       machinePowerKw: num(raw.machine_power_kw),
       preferred: flag(raw.is_preferred),
       virtual: flag(raw.is_virtual_machine),
+      own: kind === 'own',
       spindlePowerKw: num(raw.spindle_power_kw),
+      wireEdmTech: wireEdmTechOf(raw.wire_edm_tech),
       directOverheadRate: num(raw.direct_overhead_rate),
       indirectOverheadRate: num(raw.indirect_overhead_rate),
     });
   }
 
-  setCachedMachinePool(location, candidates);
   return candidates;
 }
 
@@ -1146,7 +1188,9 @@ function makeNoMachineCandidate(cls: MachineClass): MachineCandidate {
     machinePowerKw: null,
     preferred: null,
     virtual: null,
+    own: false,
     spindlePowerKw: null,
+    wireEdmTech: null,
     directOverheadRate: null,
     indirectOverheadRate: null,
   };
@@ -1322,7 +1366,7 @@ export function selectMachine(input: SelectMachineInput): MachineSelectionResult
   // Every capable machine: the ones the choice was made from first, cheapest first; then the capable machines the narrowing set aside.
   const entry = (c: MachineCandidate, chosenFrom: boolean): MachineRankEntry => ({
     machineId: c.machineId, machineName: c.machineName, hourlyRate: c.hourlyRate,
-    preferred: c.preferred, virtual: c.virtual, inPool: chosenFrom, fit: r3(fitOf.get(c)!),
+    preferred: c.preferred, virtual: c.virtual, own: c.own, inPool: chosenFrom, fit: r3(fitOf.get(c)!),
     ...(perPart ? { costPerPart: costBasis(c) / 3600 } : {}),
   });
   const ranking: MachineRankEntry[] = [...ranked.map((c) => entry(c, true)), ...outside.map((c) => entry(c, false))];

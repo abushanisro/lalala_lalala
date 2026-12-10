@@ -1,8 +1,8 @@
 /**
  * A change to the inputs of a part's cost, made from the chat beside the part, and what is kept so it can be undone.
  *
- * A change holds inputs only: the material grade, how many are made and for how long, where, the batch, a few process settings, and a
- * part's own values for calculator fields. It has no cost, price or rate in it: after the inputs are written one Apply runs and the
+ * A change holds inputs only: the material grade, how many are made and for how long, where (the country and its region), the batch, a few process settings, a
+ * part's own values for calculator fields, and the tolerances entered on its features. It has no cost, price or rate in it: after the inputs are written one Apply runs and the
  * cost engines compute the cost. What a change shows of the cost (before and after) is read from the stored cost table.
  *
  * Pure: no database, no engine.
@@ -23,7 +23,8 @@ export type SettingValue = number | string | boolean | null;
 export interface CostChange {
   /** Why, in the person's words: kept with the checkpoint, the audit event and any calculator value that is set. */
   reason: string;
-  scenario?: { materialGrade?: string; annualVolume?: number; productionLifeYears?: number; batchSize?: number | null; location?: string };
+  /** `region`: the region of the factory's country the part is costed in, by its key (cost_regions); null returns it to the country's default region. */
+  scenario?: { materialGrade?: string; annualVolume?: number; productionLifeYears?: number; batchSize?: number | null; location?: string; region?: string | null };
   /** null returns a setting to the engine's own. */
   settings?: { key: ChangeSetting; value: SettingValue }[];
   /** null returns a field to its calculator. */
@@ -35,10 +36,18 @@ export interface CostChange {
   processGroup?: string;
   /** One of the routes the part's process offers: the part is costed on it. */
   routeId?: string;
+  /**
+   * What is required of features of the part, as the Tolerance Editor enters it: a feature by its key, a category of tolerance, and its
+   * value (mm; µm for a roughness; degrees for a bend angle). null returns it to what the drawing or the model states.
+   */
+  tolerances?: { featureKey: string; category: string; value: number | null }[];
 }
 
 /** One of the part's own calculator values, as it is kept and written back. */
 export interface KeptCalculatorValue { calculator: string; field: string; value: number; reason: string }
+
+/** A tolerance entered on one of the part's features, as it is kept and written back. */
+export interface KeptTolerance { featureKey: string; category: string; value: number }
 
 /** The inputs a part's cost was applied with. Never a cost. */
 export interface CostInputs {
@@ -50,14 +59,24 @@ export interface CostInputs {
   calculatorValues: KeptCalculatorValue[];
   /** The engine route the part was costed on; null when none was applied. Absent in a checkpoint made before a route could be changed. */
   routeId?: string | null;
+  /** The tolerances entered on the part's features. Absent in a checkpoint made before a tolerance could be changed: those are left as they are. */
+  tolerances?: KeptTolerance[];
 }
 
 /** The key of the applied state inside the scenario settings: never kept, never written back. */
 const APPLIED = 'appliedScenario';
 
+/**
+ * The scenario settings that say how the cost is SHOWN: the currency, and the exchange rate taken for it. They are not inputs of the
+ * cost, so a checkpoint does not keep them and undoing a change never moves them: a person who asked for rupees keeps rupees.
+ * When a change or its undoing moves the part to a factory of another currency, the rate is taken again (CostChangeService).
+ */
+export const DISPLAY_SETTINGS = ['scenarioCurrency', 'fxSnapshot'] as const;
+const NOT_KEPT: ReadonlySet<string> = new Set([APPLIED, ...DISPLAY_SETTINGS]);
+
 /** A part's scenario settings as a checkpoint keeps them. */
 export function keptScenario(overrides: Record<string, unknown> | null | undefined): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(overrides ?? {}).filter(([key]) => key !== APPLIED));
+  return Object.fromEntries(Object.entries(overrides ?? {}).filter(([key]) => !NOT_KEPT.has(key)));
 }
 
 /** The revision of the applied cost: how many Applies succeeded. 0 before the first. */
@@ -67,10 +86,10 @@ export function appliedRevision(overrides: Record<string, unknown> | null | unde
   return typeof revision === 'number' && Number.isInteger(revision) && revision >= 0 ? revision : 0;
 }
 
-/** True when the change changes nothing: no scenario field, no setting, no calculator value, no process, no route. */
+/** True when the change changes nothing: no scenario field, no setting, no calculator value, no process, no route, no tolerance. */
 export function isEmpty(change: CostChange): boolean {
   return Object.values(change.scenario ?? {}).every(v => v === undefined) && (change.settings ?? []).length === 0 && (change.calculatorInputs ?? []).length === 0
-    && change.processGroup === undefined && change.routeId === undefined;
+    && change.processGroup === undefined && change.routeId === undefined && (change.tolerances ?? []).length === 0;
 }
 
 /** True when the route a checkpoint kept is not the route the part is costed on now. */
@@ -86,27 +105,38 @@ export function changedFields(change: CostChange): string[] {
     ...(change.calculatorInputs ?? []).map(c => `${c.calculator}.${c.field}`),
     ...(change.processGroup !== undefined ? ['processGroup'] : []),
     ...(change.routeId !== undefined ? ['route'] : []),
+    ...[...new Set((change.tolerances ?? []).map(t => `tolerance.${t.category}`))],
   ];
 }
 
 /**
  * What must be written to bring the part's inputs back to what a checkpoint kept: the scenario settings to set (null removes one that
- * was added since), the calculator values to set and to clear, and the scenario fields the Apply takes.
+ * was added since), the calculator values to set and to clear, the tolerances to enter again and to return to Auto (value null), and
+ * the scenario fields the Apply takes.
  */
 export function restorePlan(kept: CostInputs, now: CostInputs): {
-  scenarioPatch: Record<string, unknown>; setValues: KeptCalculatorValue[]; clearValues: { calculator: string; field: string }[]; changed: boolean;
+  scenarioPatch: Record<string, unknown>; setValues: KeptCalculatorValue[]; clearValues: { calculator: string; field: string }[];
+  tolerances: { featureKey: string; category: string; value: number | null }[]; changed: boolean;
 } {
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   const scenarioPatch: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(kept.scenario)) if (!same(value, now.scenario[key])) scenarioPatch[key] = value;
-  for (const key of Object.keys(now.scenario)) if (!(key in kept.scenario)) scenarioPatch[key] = null;
+  // A checkpoint made before the display settings were left out may hold them: they are not put back either way.
+  for (const [key, value] of Object.entries(kept.scenario)) if (!NOT_KEPT.has(key) && !same(value, now.scenario[key])) scenarioPatch[key] = value;
+  for (const key of Object.keys(now.scenario)) if (!NOT_KEPT.has(key) && !(key in kept.scenario)) scenarioPatch[key] = null;
   const keyOf = (v: { calculator: string; field: string }): string => `${v.calculator}\u0000${v.field}`;
   const before = new Map(kept.calculatorValues.map(v => [keyOf(v), v])), current = new Map(now.calculatorValues.map(v => [keyOf(v), v]));
   const setValues = [...before.values()].filter(v => current.get(keyOf(v))?.value !== v.value);
   const clearValues = [...current.values()].filter(v => !before.has(keyOf(v))).map(({ calculator, field }) => ({ calculator, field }));
-  const changed = Object.keys(scenarioPatch).length > 0 || setValues.length > 0 || clearValues.length > 0
+  // A checkpoint that kept no tolerances (made before one could be changed) leaves them as they are.
+  const toleranceKey = (t: { featureKey: string; category: string }): string => `${t.featureKey}\u0000${t.category}`;
+  const entered = new Map((kept.tolerances ?? []).map(t => [toleranceKey(t), t])), enteredNow = new Map((now.tolerances ?? []).map(t => [toleranceKey(t), t]));
+  const tolerances = kept.tolerances === undefined ? [] : [
+    ...[...entered.values()].filter(t => enteredNow.get(toleranceKey(t))?.value !== t.value),
+    ...[...enteredNow.values()].filter(t => !entered.has(toleranceKey(t))).map(({ featureKey, category }) => ({ featureKey, category, value: null })),
+  ];
+  const changed = Object.keys(scenarioPatch).length > 0 || setValues.length > 0 || clearValues.length > 0 || tolerances.length > 0
     || kept.annualVolume !== now.annualVolume || kept.materialGrade !== now.materialGrade || kept.materialSource !== now.materialSource;
-  return { scenarioPatch, setValues, clearValues, changed };
+  return { scenarioPatch, setValues, clearValues, tolerances, changed };
 }
 
 // ── The cost before and after, read from the stored cost table ─────────────────────────────────────────────────────────────────

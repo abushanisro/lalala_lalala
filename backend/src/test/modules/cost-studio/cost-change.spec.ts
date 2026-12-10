@@ -6,11 +6,13 @@ import {
   CHANGE_SETTINGS, appliedRevision, changedFields, changedRows, isEmpty, keptScenario, restorePlan, routeMoved, totalsOf, type CostInputs,
 } from '../../../modules/cost-studio/cost-change';
 
+import { USD_DISPLAY } from '../../../modules/bom-items/costing/shared/core/display-currency';
+
 import type { CostRow, CostTable } from '../../../modules/bom-items/costing/shared/cost-table';
 
 const row = (id: string, parentId: string | null, kind: CostRow['kind'], name: string, values: CostRow['values']): CostRow => ({ id, parentId, kind, name, status: 'ok', values });
 const table = (tooling: number, processId = 'process:R1', quote: CostTable['quote'] = null): CostTable => ({
-  currency: 'USD', columns: [], quote,
+  currency: 'USD', columns: [], quote, display: USD_DISPLAY,
   rows: [
     row('part:I1', null, 'part', 'Cover', { pieceCost: 1.362 + tooling, materialCost: 0.412, processCost: 0.9, amortizedBatchSetup: 0.05, tooling }),
     row('material:M1', 'part:I1', 'material', 'ABS, High Impact', { materialCost: 0.412, pieceCost: 0.412 }),
@@ -63,6 +65,10 @@ describe('a change holds inputs only', () => {
     for (const bad of [{ processGroup: 'Alchemy' }, { processGroup: '' }, { processGroup: 12 }, { routeId: 'a route; drop table' }, { routeId: '' }, { routeId: 'x'.repeat(81) }]) expect(await errorsOf(bad)).toBeGreaterThan(0);
     expect(isEmpty({ reason: 'x', processGroup: 'Machining' })).toBe(false);
     expect(isEmpty({ reason: 'x', routeId: 'cnc-3axis' })).toBe(false);
+    expect(isEmpty({ reason: 'x', tolerances: [] })).toBe(true);
+    expect(isEmpty({ reason: 'x', tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: null }] })).toBe(false);
+    // The audit event names what kind of tolerance was changed, once, and never a value.
+    expect(changedFields({ reason: 'x', tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }, { featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.01 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: null }] })).toEqual(['tolerance.diamTolerance', 'tolerance.flatness']);
     expect(changedFields({ reason: 'x', processGroup: 'Machining', routeId: 'cnc-3axis' })).toEqual(['processGroup', 'route']);
   });
 
@@ -87,7 +93,7 @@ describe('what a checkpoint keeps', () => {
 
 describe('restorePlan', () => {
   it('writes nothing when the inputs are as they were kept', () => {
-    expect(restorePlan(inputs(), inputs())).toEqual({ scenarioPatch: {}, setValues: [], clearValues: [], changed: false });
+    expect(restorePlan(inputs(), inputs())).toEqual({ scenarioPatch: {}, setValues: [], clearValues: [], tolerances: [], changed: false });
   });
 
   it('sets back a setting that changed, removes one that was added since, and leaves the rest', () => {
@@ -104,6 +110,21 @@ describe('restorePlan', () => {
     expect(plan.changed).toBe(true);
   });
 
+  it('enters again a tolerance that changed or was returned to Auto, and returns to Auto one entered since', () => {
+    const kept = inputs({ tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.05 }, { featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: 0.1 }] });
+    const now = inputs({ tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }, { featureKey: 'PlanarFace:1', category: 'flatness', value: 0.1 }, { featureKey: 'SimpleHole:1', category: 'positionTolerance', value: 0.1 }] });
+    const plan = restorePlan(kept, now);
+    expect(plan.tolerances).toEqual([
+      { featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.05 }, { featureKey: 'SimpleHole:2', category: 'diamTolerance', value: 0.05 },
+      { featureKey: 'SimpleHole:1', category: 'positionTolerance', value: null },
+    ]);
+    expect(plan.changed).toBe(true);
+  });
+
+  it('leaves the tolerances as they are for a checkpoint that kept none (made before one could be changed)', () => {
+    expect(restorePlan(inputs(), inputs({ tolerances: [{ featureKey: 'SimpleHole:1', category: 'diamTolerance', value: 0.01 }] }))).toMatchObject({ tolerances: [], changed: false });
+  });
+
   it('counts a change of quantity, grade or where the grade came from as a change', () => {
     expect(restorePlan(inputs(), inputs({ annualVolume: 50_000 })).changed).toBe(true);
     expect(restorePlan(inputs(), inputs({ materialGrade: 'PC/ABS Blend', materialSource: 'manual' })).changed).toBe(true);
@@ -115,7 +136,7 @@ describe('the cost before and after', () => {
     const totals = totalsOf(table(0.55));
     expect(totals).toMatchObject({ material: 0.412, process: 0.9, setup: 0.05, tooling: 0.55 });
     expect(totals.total).toBeCloseTo(1.912, 9);
-    expect(totalsOf({ currency: 'USD', columns: [], quote: null, rows: [row('part:I1', null, 'part', 'Cover', { pieceCost: 0 })] })).toEqual({ total: null, material: null, process: null, setup: null, tooling: null, quote: null });
+    expect(totalsOf({ currency: 'USD', columns: [], quote: null, display: USD_DISPLAY, rows: [row('part:I1', null, 'part', 'Cover', { pieceCost: 0 })] })).toEqual({ total: null, material: null, process: null, setup: null, tooling: null, quote: null });
   });
 
   it('carries the ex-works quote the table states, and none where the part\'s factory has no quote rates on file', () => {
@@ -136,5 +157,22 @@ describe('the cost before and after', () => {
       { id: 'process:R2', name: 'Gate Trim', kind: 'process', before: null, after: 0.04 },
       { id: 'tooling:T1', name: 'Injection mold, 1 cavity', kind: 'tooling', before: 0.55, after: null },
     ]);
+  });
+});
+
+describe('the currency a cost is shown in is not an input of the cost', () => {
+  const rupees = { scenarioCurrency: 'INR', fxSnapshot: { factoryCurrency: 'USD', scenarioCurrency: 'INR', rate: 89.9, rateType: 'reference', rateDate: '2026-12-02' } };
+
+  it('is not kept by a checkpoint, with the applied state', () => {
+    expect(keptScenario({ location: 'USA', cavityCount: 2, ...rupees, appliedScenario: { revision: 4 } })).toEqual({ location: 'USA', cavityCount: 2 });
+  });
+
+  it('is never put back or removed by an undo: not from a checkpoint made before it was left out, and not when it was set since', () => {
+    // A checkpoint of an earlier version kept the dollars the part was shown in; the person asked for rupees since.
+    const old = inputs({ scenario: { location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, scenarioCurrency: 'USD', fxSnapshot: { factoryCurrency: 'USD', scenarioCurrency: 'USD', rate: 1 } } });
+    const now = inputs({ scenario: keptScenario({ location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 7, ...rupees }) });
+    expect(restorePlan(old, now).scenarioPatch).toEqual({ productionLifeYears: 5 });
+    // Nothing but the currency differs: there is nothing to undo.
+    expect(restorePlan(inputs(), inputs({ scenario: keptScenario({ location: 'USA', processGroup: 'Plastic Molding', productionLifeYears: 5, ...rupees }) })).changed).toBe(false);
   });
 });

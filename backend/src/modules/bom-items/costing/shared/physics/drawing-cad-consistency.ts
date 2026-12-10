@@ -59,7 +59,8 @@ function buildNumeric(args: {
   // A fact neither source carries (bends on a machined part) is not an agreement: there is nothing to compare, so no row.
   if (drawing == null && cad == null) return null;
   if (drawing == null) {
-    return { fact, label, drawingValue: '—', cadValue: fmt(cad!), status: 'cad_only', severity: 'info', message: `${label}: only the 3D model has this (${fmt(cad!)}) — the drawing carries no value.` };
+    // The model's features are there to point at, whether or not the drawing states them.
+    return { fact, label, drawingValue: '—', cadValue: fmt(cad!), status: 'cad_only', severity: 'info', message: `${label}: only the 3D model has this (${fmt(cad!)}) — the drawing carries no value.`, ...(v2FeatureIds ? { v2FeatureIds } : {}) };
   }
   if (cad == null) {
     return { fact, label, drawingValue: fmt(drawing), cadValue: '—', status: 'drawing_only', severity: 'info', message: `${label}: only the drawing has this (${fmt(drawing)}) — the 3D model carries no value.` };

@@ -172,7 +172,7 @@ export function PcbSection({ pcb: p, tooling, overrides, onChange }: Props) {
       )}
 
       {!p || !b ? (
-        <p className="text-xs text-muted-foreground">Not costed as a PCB yet: upload the board files (Gerber set) and press Refresh analysis, or see the warning on the Cost tab.</p>
+        <p className="text-xs text-muted-foreground">Not costed as a PCB yet: upload the board files (Gerber set) and the board is analysed by itself, or see the warning on the Cost tab.</p>
       ) : (
         <>
           {p.routeLabel && (

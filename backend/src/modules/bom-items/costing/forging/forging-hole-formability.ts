@@ -47,7 +47,7 @@ export function directionalHoleFormability(
   const size = hole.sizeMm;
   if (size == null) return { formable: null, detail: 'hole diameter not measured' };
   if (size < minHoleMm) return { formable: false, detail: `Ø${size} mm is under the least ${rule.least} hole (${rule.minHoleVariable} ${minHoleMm} mm): drilled after ${rule.after}` };
-  if (!direction || !hole.axis) return { formable: null, detail: `the ${rule.direction} or the hole axis is not measured (Refresh analysis): whether it can be ${rule.made.split(' ')[0]} is not known` };
+  if (!direction || !hole.axis) return { formable: null, detail: `the ${rule.direction} or the hole axis is not measured: whether it can be ${rule.made.split(' ')[0]} is not known` };
   return Math.abs(dot(direction, hole.axis)) >= Math.cos((ALONG_ANGLE_DEG * Math.PI) / 180)
     ? { formable: true, detail: `${rule.made} along the ${rule.direction} (Ø${size} mm, at least ${minHoleMm} mm)` }
     : { formable: false, detail: `across the ${rule.direction}: no ${rule.tool} can ${rule.verb} it, it is drilled after ${rule.after}` };

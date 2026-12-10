@@ -3,9 +3,9 @@
  * the staged memory/Plastic Modeling rows; checked against the real files
  * migration 823 stages.
  */
-import { componentNameKey, resolvePlasticReference } from '../../../../../modules/bom-items/costing/plastic-molding/plastic-reference';
+import { componentNameKey, resolvePlasticReference, toolroomRatesFor } from '../../../../../modules/bom-items/costing/plastic-molding/plastic-reference';
 import { computeMoldToolingCost, toolingGapIds, toolingScopeWarning } from '../../../../../modules/bom-items/costing/plastic-molding/process/mold-tooling-engine';
-import { realPlasticReference } from './real-plastic-reference';
+import { realPlasticReference, realReferenceRows } from './real-plastic-reference';
 
 const REF = realPlasticReference();
 
@@ -89,5 +89,33 @@ describe('tool life (tblToolLife)', () => {
   it('reads shots per tool by material type, with the reference default for other types', () => {
     expect(REF.toolLifeShotsByType.find((t) => t.materialType === 'ABS')?.shots).toBe(144_000);
     expect(REF.defaultToolLifeShots).toBe(260_000);
+  });
+});
+
+describe('the tool room a mould is priced at', () => {
+  const rows = realReferenceRows();
+  const usa = rows.lookups['digital_factory_settings_usa']!.find((r) => r['name'] === 'Default')!;
+  const india = { ...usa, designRateUsdPerHr: 6.4733, machiningRateUsdPerHr: 8.0916, assemblyRateUsdPerHr: 3.7761, tryoutRateUsdPerHr: 16.1833, heatTreatRateUsdPerKg: 0.1942, stressReliefRateUsdPerKg: 0.1079, edmRateUsdPerHr: 7.0128 };
+  const withIndia = (settings: Record<string, unknown>) => resolvePlasticReference({ ...rows, lookups: { ...rows.lookups, digital_factory_settings_india: [settings] } }).reference!;
+
+  it('is the reference\'s for a mould made in the USA, and none for a location with no tool room on file', () => {
+    expect(toolroomRatesFor(REF, 'USA')).toBe(REF.toolroomRatesUsa);
+    expect([toolroomRatesFor(REF, 'India'), toolroomRatesFor(REF, 'China'), toolroomRatesFor(REF, null), toolroomRatesFor(REF, undefined)]).toEqual([null, null, null, null]);
+    expect(Object.keys(REF.toolroomRatesByLocation)).toEqual(['usa']);
+  });
+
+  it('is the location\'s own where one is staged, and the reference\'s is as it was', () => {
+    const ref = withIndia(india);
+    expect(toolroomRatesFor(ref, 'India')).toEqual({ designUsdPerHr: 6.4733, machiningUsdPerHr: 8.0916, assemblyUsdPerHr: 3.7761, tryoutUsdPerHr: 16.1833, heatTreatUsdPerKg: 0.1942, stressReliefUsdPerKg: 0.1079, edmUsdPerHr: 7.0128 });
+    expect(toolroomRatesFor(ref, 'USA')).toEqual(REF.toolroomRatesUsa);
+    expect(toolroomRatesFor(ref, 'China')).toBeNull();
+    // The staged tool room is part of the dataset a calculation is identified by.
+    expect(ref.datasetFingerprint).not.toBe(REF.datasetFingerprint);
+  });
+
+  it('is not offered with a figure missing: never a tool room that is half another\'s', () => {
+    for (const broken of [{ ...india, tryoutRateUsdPerHr: null }, { ...india, edmRateUsdPerHr: 0 }, { ...india, name: 'Other' }]) {
+      expect(toolroomRatesFor(withIndia(broken), 'India')).toBeNull();
+    }
   });
 });

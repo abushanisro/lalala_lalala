@@ -3,6 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { BomItemCostingService } from '../bom-items/bom-item-costing.service';
+import { BlankModelService } from '../bom-items/services/blank-model.service';
+import { TimeActualsService } from '../bom-items/services/time-actuals.service';
+import { InspectionPlanService } from '../inspection-plan/inspection-plan.service';
 import { CopilotMemoryService, type MemoryProposal } from './copilot-memory.service';
 import type { BOMItemResponseDto } from '../bom-items/dto/bom-item-response.dto';
 import { COPILOT_MODE_INSTRUCTIONS, COPILOT_SYSTEM_PROMPT } from './copilot.prompt';
@@ -60,6 +63,9 @@ export class CopilotService {
     private readonly costAggregation: CostAggregationService,
     private readonly ai: AiBudgetService,
     private readonly quoteRates: QuoteRatesService,
+    private readonly blankModels: BlankModelService,
+    private readonly timeActuals: TimeActualsService,
+    private readonly inspection: InspectionPlanService,
   ) {
     this.model = config.get<string>('COPILOT_MODEL') || DEFAULT_MODEL;
   }
@@ -108,7 +114,8 @@ export class CopilotService {
       conversationId: dto.conversationId,
       turn: dto.turn,
     };
-    const tools = new CopilotToolRunner(toolCtx, this.costing, this.memory, this.costAggregation, this.results, this.quoteRates);
+    const tools = new CopilotToolRunner(toolCtx, this.costing, this.memory, this.costAggregation, this.results, this.quoteRates,
+      { blankModels: this.blankModels, timeActuals: this.timeActuals, inspection: this.inspection });
     const messages = this.conversation(dto);
     const modeInstruction = dto.mode === 'deep_dive' || dto.mode === 'plan' ? COPILOT_MODE_INSTRUCTIONS[dto.mode] : null;
     const usage: CopilotUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, iterations: 0 };

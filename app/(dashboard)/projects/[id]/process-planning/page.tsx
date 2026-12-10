@@ -848,7 +848,8 @@ function ProcessPlanningPageContent() {
   // Only transform the selected BOM with its items
   const transformedBoms = boms.map(bom => ({
     ...bom,
-    items: bom.id === selectedBomId ? bomItems.map(item => ({
+    // A specification (a document listed in an assembly) has no process to plan.
+    items: bom.id === selectedBomId ? bomItems.filter(item => item.itemType !== 'specification').map(item => ({
       id: item.id,
       partNumber: item.partNumber || item.id,
       description: item.name || item.description || '',

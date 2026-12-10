@@ -47,7 +47,7 @@ export interface RotoBlowGeometrySummary {
 
 /** The part as the routes take it, or what the measurements lack (a part analysed before them, or as another process). */
 export function rotoBlowPart(g: RotoBlowGeometrySummary | null | undefined): { part: RotoBlowPart | null; missing: string[] } {
-  const again = 'the shell measurements: press Refresh analysis so the part is measured as a blow or roto molded shell';
+  const again = 'the shell measurements: the part is measured as a blow or roto molded shell by its analysis, which starts by itself';
   if (!g?.extractionVersion) return { part: null, missing: [again] };
   const e = g.envelopeMm ?? {};
   const [length, width, depth] = [positive(e.length), positive(e.width), positive(e.depth)];

@@ -5501,6 +5501,7 @@
       "operation": "Rough Milling",
       "machineClasses": "lathes+mills",
       "migration": 1187,
+      "supersededBy": 1209,
       "description": "Roughing a pocket or a flat with an end mill, as the Machining calculator workbook's End Milling sheet times it: n = 1000 v / (pi D), capped at the machine's spindle limit; width passes = (cut width - D / 2) / stepover and depth passes = cut depth / depth of cut, each rounded up to whole passes (the sheet leaves both fractional); time = (cut length + 10 mm + D / 2) / (feed per tooth x teeth x n) x width passes x depth passes, rounded up to whole seconds a cut. The stepover is the sheet's D - 2 mm, never less than half the cutter (below a 4 mm cutter D - 2 would leave the cutter overlapping itself, or no stepover at all). Cutting speed and feed per tooth from the workbook's milling conditions for the material; the cutter is the material's end mill (tblMillingFinishing), or the cut's width when walls confine it to less; the depth of cut is the sheet's own; the end mill's wear is costed apart, by the minutes it cuts (Machining - Tool Wear, migration 1185); until migration 1187 it was the workbook's tool price over a life in parts. (It replaces the removed volume at the material removal rate, 80 % roughed and 20 % at 0.4 of the rate.)",
       "fields": [
         {
@@ -5652,6 +5653,172 @@
       ]
     },
     {
+      "name": "Machining - Rough Milling",
+      "operation": "Rough Milling",
+      "machineClasses": "lathes+mills",
+      "migration": 1209,
+      "description": "Roughing a pocket or a flat with an end mill, as the Machining calculator workbook's End Milling sheet times it: n = 1000 v / (pi D), capped at the machine's spindle limit; width passes = (cut width - D / 2) / stepover and depth passes = cut depth / depth of cut, each rounded up to whole passes (the sheet leaves both fractional); time = (cut length + 10 mm + D / 2) / (feed per tooth x teeth x n) x width passes x depth passes, rounded up to whole seconds a cut. The stepover is the sheet's D - 2 mm, never less than half the cutter (below a 4 mm cutter D - 2 would leave the cutter overlapping itself, or no stepover at all). Cutting speed and feed per tooth from the workbook's milling conditions for the material; the cutter is the material's end mill (tblMillingFinishing), or the cut's width when walls confine it to less; the depth of cut is the sheet's own; the end mill's wear is costed apart, by the minutes it cuts (Machining - Tool Wear, migration 1185); until migration 1187 it was the workbook's tool price over a life in parts. (It replaces the removed volume at the material removal rate, 80 % roughed and 20 % at 0.4 of the rate.) From migration 1209 the feed per tooth of a cutter narrower than the material's standard end mill falls in proportion to its diameter (the workbook's own end milling table gives a smaller feed per tooth to a smaller cutter, in proportion); until then every cutter took the same feed per tooth.",
+      "fields": [
+        {
+          "name": "Cut Length",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Cut Width",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Cut Depth",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Cuts",
+          "unit": null,
+          "source": "cad"
+        },
+        {
+          "name": "Cutter Diameter",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Teeth",
+          "unit": null,
+          "source": "engine"
+        },
+        {
+          "name": "Standard Cutter Diameter",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Speed Min",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "SpeedMinMPerMin",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Speed Max",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "SpeedMaxMPerMin",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Feed per Tooth Min",
+          "unit": "mm/tooth",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "FeedPerToothMinMm",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Feed per Tooth Max",
+          "unit": "mm/tooth",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "FeedPerToothMaxMm",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Range Position",
+          "unit": null,
+          "source": "default",
+          "default": 0.3,
+          "note": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+        },
+        {
+          "name": "Max Spindle Speed",
+          "unit": "rpm",
+          "source": "machine",
+          "note": "The selected machine's own top spindle speed (mhr_records.specs spindle_speed_rpm, migration 1136). The workbook has no cap."
+        },
+        {
+          "name": "Depth of Cut",
+          "unit": "mm",
+          "source": "default",
+          "default": 2,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), End Milling sheet: 2 mm depth of cut on one pass (End Milling and Sawing!D9)."
+        },
+        {
+          "name": "Approach Length",
+          "unit": "mm",
+          "source": "default",
+          "default": 10,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), End Milling sheet: the length of cut plus 10 mm for the cutter's approach and overrun (End Milling and Sawing!M9)."
+        },
+        {
+          "name": "Cutting Speed",
+          "unit": "m/min",
+          "formula": "{Speed Min} + {Range Position} * ({Speed Max} - {Speed Min})"
+        },
+        {
+          "name": "Workbook Feed per Tooth",
+          "unit": "mm/tooth",
+          "formula": "{Feed per Tooth Min} + {Range Position} * ({Feed per Tooth Max} - {Feed per Tooth Min})"
+        },
+        {
+          "name": "Feed per Tooth",
+          "unit": "mm/tooth",
+          "formula": "{Workbook Feed per Tooth} * min(1, {Cutter Diameter} / {Standard Cutter Diameter})",
+          "note": "Below the material's standard end mill (tblMillingFinishing ToolDiameterMm) the feed per tooth falls in proportion to the cutter's diameter; at that cutter and above it is the workbook's own. Basis: the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), the Uddeholm Corrax end milling table pasted on its Slot Milling and Plunge Milling sheets (tblCorraxCutData), solid cemented carbide, slot: 0.006 to 0.01 mm/tooth for a 3 to 5 mm cutter, 0.01 to 0.02 for 5 to 10 mm, 0.02 to 0.04 for 10 to 20 mm, which is 0.2 % of the diameter in each band. The workbook's milling conditions (tblMillingConditions) give one range per material whatever the cutter, so a 0.8 mm cutter was fed as a 10 mm one is."
+        },
+        {
+          "name": "Spindle Speed",
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Cutting Speed} * 1000 / (pi * {Cutter Diameter}))"
+        },
+        {
+          "name": "Stepover",
+          "unit": "mm",
+          "formula": "max({Cutter Diameter} - 2, {Cutter Diameter} / 2)"
+        },
+        {
+          "name": "Width Passes",
+          "unit": null,
+          "formula": "max(1, ceil(({Cut Width} - {Cutter Diameter} / 2) / {Stepover}))"
+        },
+        {
+          "name": "Depth Passes",
+          "unit": null,
+          "formula": "max(1, ceil({Cut Depth} / {Depth of Cut}))"
+        },
+        {
+          "name": "Machining Time",
+          "unit": "min",
+          "formula": "({Cut Length} + {Approach Length} + {Cutter Diameter} / 2) / ({Feed per Tooth} * {Teeth} * {Spindle Speed}) * {Width Passes} * {Depth Passes}"
+        },
+        {
+          "name": "Time per Cut",
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "{Cuts} * {Time per Cut}"
+        }
+      ]
+    },
+    {
       "name": "Machining - Bulk Milling",
       "operation": "Bulk Milling",
       "machineClasses": "lathes+mills",
@@ -5665,6 +5832,7 @@
       "operation": "Bulk Milling",
       "machineClasses": "lathes+mills",
       "migration": 1158,
+      "supersededBy": 1206,
       "description": "Milling away the volume of a feature that has no operation of its own: the removed volume at the material removal rate, most of it roughed and the rest taken at the slower finishing rate (the removal model Rough Milling used before migration 1140).",
       "fields": [
         {
@@ -5695,6 +5863,189 @@
           "name": "Cycle Time",
           "unit": "s",
           "formula": "({Removed Volume} * {Roughing Share} / {Material Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Material Removal Rate} * {Finishing Rate Factor})) * 60"
+        }
+      ]
+    },
+    {
+      "name": "Machining - Bulk Milling",
+      "operation": "Bulk Milling",
+      "machineClasses": "lathes+mills",
+      "migration": 1206,
+      "supersededBy": 1208,
+      "description": "Milling away the volume of a feature that has no operation of its own: the removed volume at the rate a shop reaches over the whole operation (the material's removal rate, which is that of a cutter in full engagement, times the share of it reached on average), most of it roughed and the rest taken at the slower finishing rate.",
+      "fields": [
+        {
+          "name": "Removed Volume",
+          "unit": "mm^3",
+          "source": "cad"
+        },
+        {
+          "name": "Material Removal Rate",
+          "unit": "mm^3/min",
+          "source": "engine"
+        },
+        {
+          "name": "Roughing Share",
+          "unit": null,
+          "source": "default",
+          "default": 0.9,
+          "note": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+        },
+        {
+          "name": "Finishing Rate Factor",
+          "unit": null,
+          "source": "default",
+          "default": 0.4,
+          "note": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+        },
+        {
+          "name": "Average Rate Share",
+          "unit": null,
+          "source": "default",
+          "default": 0.2,
+          "note": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches about a fifth of the material's removal rate. That rate is the rate of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+        },
+        {
+          "name": "Average Removal Rate",
+          "unit": "mm^3/min",
+          "formula": "{Material Removal Rate} * {Average Rate Share}"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "({Removed Volume} * {Roughing Share} / {Average Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Average Removal Rate} * {Finishing Rate Factor})) * 60"
+        }
+      ]
+    },
+    {
+      "name": "Machining - Bulk Milling",
+      "operation": "Bulk Milling",
+      "machineClasses": "lathes+mills",
+      "migration": 1208,
+      "description": "Milling away the volume of a feature that has no operation of its own: the removed volume at the rate a shop reaches over the whole operation (the material's removal rate, which is that of a cutter in full engagement, times the share of it reached on average), most of it roughed and the rest taken at the slower finishing rate.",
+      "fields": [
+        {
+          "name": "Removed Volume",
+          "unit": "mm^3",
+          "source": "cad"
+        },
+        {
+          "name": "Material Removal Rate",
+          "unit": "mm^3/min",
+          "source": "engine"
+        },
+        {
+          "name": "Roughing Share",
+          "unit": null,
+          "source": "default",
+          "default": 0.9,
+          "note": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+        },
+        {
+          "name": "Finishing Rate Factor",
+          "unit": null,
+          "source": "default",
+          "default": 0.4,
+          "note": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+        },
+        {
+          "name": "Average Rate Share",
+          "unit": null,
+          "source": "default",
+          "default": 0.25,
+          "note": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+        },
+        {
+          "name": "Average Removal Rate",
+          "unit": "mm^3/min",
+          "formula": "{Material Removal Rate} * {Average Rate Share}"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "({Removed Volume} * {Roughing Share} / {Average Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Average Removal Rate} * {Finishing Rate Factor})) * 60"
+        }
+      ],
+      "supersededBy": 1213
+    },
+    {
+      "name": "Machining - Bulk Milling",
+      "operation": "Bulk Milling",
+      "machineClasses": "lathes+mills",
+      "migration": 1213,
+      "description": "Milling away the volume of a feature that has no operation of its own: the removed volume at the rate a shop reaches over the whole operation (the material's removal rate, which is that of a cutter in full engagement, times the share of it reached on average), most of it roughed and the rest taken at the slower finishing rate. Stock deeper than the standard end mill is not roughed with it: a cutter as wide as the stock is deep takes it, up to the workbook's face mill, and its removal rate grows with the square of its diameter (depth of cut and stepover in proportion to the cutter, the feed rate the same: the workbook's own relations). Stock no deeper than the standard end mill is milled at the table's rate, as before migration 1213. Until 1213 a 181 kg billet was roughed at the rate of a 10 mm end mill.",
+      "fields": [
+        {
+          "name": "Removed Volume",
+          "unit": "mm^3",
+          "source": "cad"
+        },
+        {
+          "name": "Material Removal Rate",
+          "unit": "mm^3/min",
+          "source": "engine"
+        },
+        {
+          "name": "Roughing Share",
+          "unit": null,
+          "source": "default",
+          "default": 0.9,
+          "note": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+        },
+        {
+          "name": "Finishing Rate Factor",
+          "unit": null,
+          "source": "default",
+          "default": 0.4,
+          "note": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+        },
+        {
+          "name": "Average Rate Share",
+          "unit": null,
+          "source": "default",
+          "default": 0.25,
+          "note": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+        },
+        {
+          "name": "Mean Stock Depth",
+          "unit": "mm",
+          "source": "engine",
+          "default": 0,
+          "note": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+        },
+        {
+          "name": "Standard Cutter Diameter",
+          "unit": "mm",
+          "source": "default",
+          "default": 10,
+          "note": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+        },
+        {
+          "name": "Largest Roughing Cutter",
+          "unit": "mm",
+          "source": "default",
+          "default": 60,
+          "note": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
+        },
+        {
+          "name": "Roughing Cutter Diameter",
+          "unit": "mm",
+          "formula": "min({Largest Roughing Cutter}, max({Standard Cutter Diameter}, {Mean Stock Depth}))"
+        },
+        {
+          "name": "Cutter Rate Factor",
+          "unit": null,
+          "formula": "({Roughing Cutter Diameter} / {Standard Cutter Diameter}) * ({Roughing Cutter Diameter} / {Standard Cutter Diameter})"
+        },
+        {
+          "name": "Average Removal Rate",
+          "unit": "mm^3/min",
+          "formula": "{Material Removal Rate} * {Average Rate Share} * {Cutter Rate Factor}"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "({Removed Volume} * {Roughing Share} / {Average Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Average Removal Rate} * {Finishing Rate Factor})) * 60"
         }
       ]
     },
@@ -6934,6 +7285,7 @@
       "operation": "Slot Milling",
       "machineClasses": "lathes+mills",
       "migration": 1187,
+      "supersededBy": 1209,
       "description": "Milling a slot out with an end mill, as the Machining calculator workbook's Slot Milling sheet times it: n = 1000 v / (pi D), capped at the machine's spindle limit; depth passes = slot depth / depth of cut and width passes = slot width / D, each rounded up; time = (slot length + 10 mm + D) / (feed per tooth x teeth x n) x depth passes x width passes, rounded up to whole seconds a slot. The depth of cut is the slotting depth ratio of the cutter: its whole diameter a pass, the slot milling depth of the end milling table pasted on the sheet (axial depth of cut 1 x D), which cuts the sheet's own example (6.5 mm deep with a 12 mm cutter) in its one pass. (Half the cutter until migration 1157, which took the sheet's example in two passes: 43 s for its 22 s.) Cutting speed and feed per tooth from the workbook's milling conditions for the material; the cutter is the slot's width, or the material's end mill (tblMillingFinishing) when the slot is wider; the end mill's wear is costed apart, by the minutes it cuts (Machining - Tool Wear, migration 1185); until migration 1187 it was the workbook's tool price over a life in parts. The engine also times the slot by Plunge Milling and keeps the quicker. (It replaces the slot's volume at the material removal rate plus 20 s a slot.)",
       "fields": [
         {
@@ -7046,6 +7398,172 @@
           "name": "Feed per Tooth",
           "unit": "mm/tooth",
           "formula": "{Feed per Tooth Min} + {Range Position} * ({Feed per Tooth Max} - {Feed per Tooth Min})"
+        },
+        {
+          "name": "Spindle Speed",
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Cutting Speed} * 1000 / (pi * {Cutter Diameter}))"
+        },
+        {
+          "name": "Depth of Cut",
+          "unit": "mm",
+          "formula": "{Slotting Depth Ratio} * {Cutter Diameter}"
+        },
+        {
+          "name": "Depth Passes",
+          "unit": null,
+          "formula": "max(1, ceil({Slot Depth} / {Depth of Cut}))"
+        },
+        {
+          "name": "Width Passes",
+          "unit": null,
+          "formula": "max(1, ceil({Slot Width} / {Cutter Diameter}))"
+        },
+        {
+          "name": "Machining Time",
+          "unit": "min",
+          "formula": "({Slot Length} + {Approach Length} + {Cutter Diameter}) / ({Feed per Tooth} * {Teeth} * {Spindle Speed}) * {Depth Passes} * {Width Passes}"
+        },
+        {
+          "name": "Time per Slot",
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "{Slots} * {Time per Slot}"
+        }
+      ]
+    },
+    {
+      "name": "Machining - Slot Milling",
+      "operation": "Slot Milling",
+      "machineClasses": "lathes+mills",
+      "migration": 1209,
+      "description": "Milling a slot out with an end mill, as the Machining calculator workbook's Slot Milling sheet times it: n = 1000 v / (pi D), capped at the machine's spindle limit; depth passes = slot depth / depth of cut and width passes = slot width / D, each rounded up; time = (slot length + 10 mm + D) / (feed per tooth x teeth x n) x depth passes x width passes, rounded up to whole seconds a slot. The depth of cut is the slotting depth ratio of the cutter: its whole diameter a pass, the slot milling depth of the end milling table pasted on the sheet (axial depth of cut 1 x D), which cuts the sheet's own example (6.5 mm deep with a 12 mm cutter) in its one pass. (Half the cutter until migration 1157, which took the sheet's example in two passes: 43 s for its 22 s.) Cutting speed and feed per tooth from the workbook's milling conditions for the material; the cutter is the slot's width, or the material's end mill (tblMillingFinishing) when the slot is wider; the end mill's wear is costed apart, by the minutes it cuts (Machining - Tool Wear, migration 1185); until migration 1187 it was the workbook's tool price over a life in parts. The engine also times the slot by Plunge Milling and keeps the quicker. (It replaces the slot's volume at the material removal rate plus 20 s a slot.) From migration 1209 the feed per tooth of a cutter narrower than the material's standard end mill falls in proportion to its diameter (the workbook's own end milling table gives a smaller feed per tooth to a smaller cutter, in proportion); until then every cutter took the same feed per tooth.",
+      "fields": [
+        {
+          "name": "Slot Length",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Slot Width",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Slot Depth",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Slots",
+          "unit": null,
+          "source": "cad"
+        },
+        {
+          "name": "Cutter Diameter",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Teeth",
+          "unit": null,
+          "source": "engine"
+        },
+        {
+          "name": "Standard Cutter Diameter",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Speed Min",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "SpeedMinMPerMin",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Speed Max",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "SpeedMaxMPerMin",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Feed per Tooth Min",
+          "unit": "mm/tooth",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "FeedPerToothMinMm",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Feed per Tooth Max",
+          "unit": "mm/tooth",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "FeedPerToothMaxMm",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Range Position",
+          "unit": null,
+          "source": "default",
+          "default": 0.3,
+          "note": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+        },
+        {
+          "name": "Max Spindle Speed",
+          "unit": "rpm",
+          "source": "machine",
+          "note": "The selected machine's own top spindle speed (mhr_records.specs spindle_speed_rpm, migration 1136). The workbook has no cap."
+        },
+        {
+          "name": "Slotting Depth Ratio",
+          "unit": null,
+          "source": "default",
+          "default": 1,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Slot Milling sheet: the Uddeholm Corrax end milling table pasted on the sheet gives slot milling an axial depth of cut of 1 x D, and the sheet's own example cuts 6.5 mm in one pass with a 12 mm cutter: a pass as deep as the cutter is wide."
+        },
+        {
+          "name": "Approach Length",
+          "unit": "mm",
+          "source": "default",
+          "default": 10,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Slot Milling sheet: the length of cut plus 10 mm for the cutter's approach and overrun (Slot Milling!G19)."
+        },
+        {
+          "name": "Cutting Speed",
+          "unit": "m/min",
+          "formula": "{Speed Min} + {Range Position} * ({Speed Max} - {Speed Min})"
+        },
+        {
+          "name": "Workbook Feed per Tooth",
+          "unit": "mm/tooth",
+          "formula": "{Feed per Tooth Min} + {Range Position} * ({Feed per Tooth Max} - {Feed per Tooth Min})"
+        },
+        {
+          "name": "Feed per Tooth",
+          "unit": "mm/tooth",
+          "formula": "{Workbook Feed per Tooth} * min(1, {Cutter Diameter} / {Standard Cutter Diameter})",
+          "note": "Below the material's standard end mill (tblMillingFinishing ToolDiameterMm) the feed per tooth falls in proportion to the cutter's diameter; at that cutter and above it is the workbook's own. Basis: the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), the Uddeholm Corrax end milling table pasted on its Slot Milling and Plunge Milling sheets (tblCorraxCutData), solid cemented carbide, slot: 0.006 to 0.01 mm/tooth for a 3 to 5 mm cutter, 0.01 to 0.02 for 5 to 10 mm, 0.02 to 0.04 for 10 to 20 mm, which is 0.2 % of the diameter in each band. The workbook's milling conditions (tblMillingConditions) give one range per material whatever the cutter, so a 0.8 mm cutter was fed as a 10 mm one is."
         },
         {
           "name": "Spindle Speed",
@@ -9855,6 +10373,576 @@
           "unit": "s",
           "formula": "{Faces} * {Time per Face}"
         }
+      ],
+      "supersededBy": 1210
+    },
+    {
+      "name": "Machining - End Facing",
+      "operation": "End Machining",
+      "machineClasses": "lathes",
+      "migration": 1210,
+      "description": "Facing each end of a turned part square: the stock on the end is roughed off in whole passes at the roughing depth of cut, and the last of it is taken in one finishing pass. Until migration 1210 all of the stock was taken in finishing cuts of 0.5 mm at the finishing feed (seven passes for 3.175 mm of stock), which no lathe is run at; the workbook's Facing sheet is worked for 1 mm of stock, and its Turning sheet roughs at 2 mm and finishes at 0.5 mm. Rough passes = (facing stock - finish depth of cut) / rough depth of cut, rounded up; one finishing pass always (the cleanup pass of an end with no stock to rough). Each pass as the Facing sheet times it: n = 1000 v / (pi D) at the bar diameter, capped at the machine's spindle limit; time = (length of cut + 10 mm) / (feed x n); the face's time rounded up to whole seconds; both ends. The length of cut is the tool's travel from the outside of the bar to its centre, or to the bore of a piece that is hollow when it is faced (a tube). Cutting speeds and feeds from the workbook's Turning cutting conditions (carbide), the roughing ones from the band holding the rough depth of cut and the finishing ones from the band holding the finish depth of cut, each picked at the Range Position. The spindle speed is held at the bar diameter for the whole pass, as the sheet has it: a lathe that keeps the cutting speed constant towards the centre is faster. The tool's wear is costed apart, by the minutes it cuts (Machining - Tool Wear, migration 1185).",
+      "fields": [
+        {
+          "name": "Bar Diameter",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Bore Diameter",
+          "unit": "mm",
+          "source": "engine",
+          "default": 0,
+          "note": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+        },
+        {
+          "name": "Facing Stock",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Faces",
+          "unit": null,
+          "source": "engine",
+          "default": 2,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
+        },
+        {
+          "name": "Rough Depth of Cut",
+          "unit": "mm",
+          "source": "default",
+          "default": 2,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+        },
+        {
+          "name": "Finish Depth of Cut",
+          "unit": "mm",
+          "source": "default",
+          "default": 0.5,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+        },
+        {
+          "name": "Rough Speed Min",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMinMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Rough Speed Max",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMaxMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Rough Feed Min",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMinMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Rough Feed Max",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMaxMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Speed Min",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMinMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Speed Max",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMaxMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Feed Min",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMinMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Feed Max",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMaxMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Range Position",
+          "unit": null,
+          "source": "default",
+          "default": 0.3,
+          "note": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+        },
+        {
+          "name": "Max Spindle Speed",
+          "unit": "rpm",
+          "source": "machine",
+          "note": "The selected machine's own top spindle speed (mhr_records.specs spindle_speed_rpm, migration 1136, from memory/machining/machine). The workbook has no cap; a machine cannot turn faster than its spindle."
+        },
+        {
+          "name": "Approach Length",
+          "unit": "mm",
+          "source": "default",
+          "default": 10,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: the length of cut plus 10 mm for the tool's approach and overrun (Facing!G17)."
+        },
+        {
+          "name": "Rough Cutting Speed",
+          "unit": "m/min",
+          "formula": "{Rough Speed Min} + {Range Position} * ({Rough Speed Max} - {Rough Speed Min})"
+        },
+        {
+          "name": "Rough Feed",
+          "unit": "mm/rev",
+          "formula": "{Rough Feed Min} + {Range Position} * ({Rough Feed Max} - {Rough Feed Min})"
+        },
+        {
+          "name": "Finish Cutting Speed",
+          "unit": "m/min",
+          "formula": "{Finish Speed Min} + {Range Position} * ({Finish Speed Max} - {Finish Speed Min})"
+        },
+        {
+          "name": "Finish Feed",
+          "unit": "mm/rev",
+          "formula": "{Finish Feed Min} + {Range Position} * ({Finish Feed Max} - {Finish Feed Min})"
+        },
+        {
+          "name": "Length of Cut",
+          "unit": "mm",
+          "formula": "({Bar Diameter} - {Bore Diameter}) / 2"
+        },
+        {
+          "name": "Rough Passes",
+          "unit": null,
+          "formula": "ceil(max(0, {Facing Stock} - {Finish Depth of Cut}) / {Rough Depth of Cut})"
+        },
+        {
+          "name": "Rough Spindle Speed",
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Rough Cutting Speed} * 1000 / (pi * {Bar Diameter}))"
+        },
+        {
+          "name": "Finish Spindle Speed",
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Finish Cutting Speed} * 1000 / (pi * {Bar Diameter}))"
+        },
+        {
+          "name": "Rough Machining Time",
+          "unit": "min",
+          "formula": "({Length of Cut} + {Approach Length}) / ({Rough Feed} * {Rough Spindle Speed}) * {Rough Passes}"
+        },
+        {
+          "name": "Finish Machining Time",
+          "unit": "min",
+          "formula": "({Length of Cut} + {Approach Length}) / ({Finish Feed} * {Finish Spindle Speed})"
+        },
+        {
+          "name": "Machining Time",
+          "unit": "min",
+          "formula": "{Rough Machining Time} + {Finish Machining Time}"
+        },
+        {
+          "name": "Time per Face",
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "{Faces} * {Time per Face}"
+        }
+      ],
+      "supersededBy": 1233
+    },
+    {
+      "name": "Machining - End Facing",
+      "operation": "End Facing",
+      "machineClasses": "lathes",
+      "migration": 1233,
+      "description": "Facing each end of a turned part square: the stock on the end is roughed off in whole passes at the roughing depth of cut, and the last of it is taken in one finishing pass. Until migration 1210 all of the stock was taken in finishing cuts of 0.5 mm at the finishing feed (seven passes for 3.175 mm of stock), which no lathe is run at; the workbook's Facing sheet is worked for 1 mm of stock, and its Turning sheet roughs at 2 mm and finishes at 0.5 mm. Rough passes = (facing stock - finish depth of cut) / rough depth of cut, rounded up; one finishing pass always (the cleanup pass of an end with no stock to rough). Each pass as the Facing sheet times it: n = 1000 v / (pi D) at the bar diameter, capped at the machine's spindle limit; time = (length of cut + 10 mm) / (feed x n); the face's time rounded up to whole seconds; both ends. The length of cut is the tool's travel from the outside of the bar to its centre, or to the bore of a piece that is hollow when it is faced (a tube). Cutting speeds and feeds from the workbook's Turning cutting conditions (carbide), the roughing ones from the band holding the rough depth of cut and the finishing ones from the band holding the finish depth of cut, each picked at the Range Position. The spindle speed is held at the bar diameter for the whole pass, as the sheet has it: a lathe that keeps the cutting speed constant towards the centre is faster. The tool's wear is costed apart, by the minutes it cuts (Machining - Tool Wear, migration 1185). The reference catalog calls this operation End Machining; the app names it End Facing (migrations 1232 and 1233).",
+      "fields": [
+        {
+          "name": "Bar Diameter",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Bore Diameter",
+          "unit": "mm",
+          "source": "engine",
+          "default": 0,
+          "note": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+        },
+        {
+          "name": "Facing Stock",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Faces",
+          "unit": null,
+          "source": "engine",
+          "default": 2,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
+        },
+        {
+          "name": "Rough Depth of Cut",
+          "unit": "mm",
+          "source": "default",
+          "default": 2,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+        },
+        {
+          "name": "Finish Depth of Cut",
+          "unit": "mm",
+          "source": "default",
+          "default": 0.5,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+        },
+        {
+          "name": "Rough Speed Min",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMinMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Rough Speed Max",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMaxMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Rough Feed Min",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMinMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Rough Feed Max",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMaxMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Speed Min",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMinMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Speed Max",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMaxMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Feed Min",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMinMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Feed Max",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "FeedMaxMmPerRev",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Range Position",
+          "unit": null,
+          "source": "default",
+          "default": 0.3,
+          "note": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+        },
+        {
+          "name": "Max Spindle Speed",
+          "unit": "rpm",
+          "source": "machine",
+          "note": "The selected machine's own top spindle speed (mhr_records.specs spindle_speed_rpm, migration 1136, from memory/machining/machine). The workbook has no cap; a machine cannot turn faster than its spindle."
+        },
+        {
+          "name": "Approach Length",
+          "unit": "mm",
+          "source": "default",
+          "default": 10,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: the length of cut plus 10 mm for the tool's approach and overrun (Facing!G17)."
+        },
+        {
+          "name": "Rough Cutting Speed",
+          "unit": "m/min",
+          "formula": "{Rough Speed Min} + {Range Position} * ({Rough Speed Max} - {Rough Speed Min})"
+        },
+        {
+          "name": "Rough Feed",
+          "unit": "mm/rev",
+          "formula": "{Rough Feed Min} + {Range Position} * ({Rough Feed Max} - {Rough Feed Min})"
+        },
+        {
+          "name": "Finish Cutting Speed",
+          "unit": "m/min",
+          "formula": "{Finish Speed Min} + {Range Position} * ({Finish Speed Max} - {Finish Speed Min})"
+        },
+        {
+          "name": "Finish Feed",
+          "unit": "mm/rev",
+          "formula": "{Finish Feed Min} + {Range Position} * ({Finish Feed Max} - {Finish Feed Min})"
+        },
+        {
+          "name": "Length of Cut",
+          "unit": "mm",
+          "formula": "({Bar Diameter} - {Bore Diameter}) / 2"
+        },
+        {
+          "name": "Rough Passes",
+          "unit": null,
+          "formula": "ceil(max(0, {Facing Stock} - {Finish Depth of Cut}) / {Rough Depth of Cut})"
+        },
+        {
+          "name": "Rough Spindle Speed",
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Rough Cutting Speed} * 1000 / (pi * {Bar Diameter}))"
+        },
+        {
+          "name": "Finish Spindle Speed",
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Finish Cutting Speed} * 1000 / (pi * {Bar Diameter}))"
+        },
+        {
+          "name": "Rough Machining Time",
+          "unit": "min",
+          "formula": "({Length of Cut} + {Approach Length}) / ({Rough Feed} * {Rough Spindle Speed}) * {Rough Passes}"
+        },
+        {
+          "name": "Finish Machining Time",
+          "unit": "min",
+          "formula": "({Length of Cut} + {Approach Length}) / ({Finish Feed} * {Finish Spindle Speed})"
+        },
+        {
+          "name": "Machining Time",
+          "unit": "min",
+          "formula": "{Rough Machining Time} + {Finish Machining Time}"
+        },
+        {
+          "name": "Time per Face",
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "{Faces} * {Time per Face}"
+        }
       ]
     },
     {
@@ -11323,6 +12411,235 @@
           "unit": "s",
           "formula": "{Bores} * {Time per Bore}"
         }
+      ],
+      "supersededBy": 1212
+    },
+    {
+      "name": "Machining - Internal Boring",
+      "operation": "ID Turning",
+      "machineClasses": "lathes",
+      "migration": 1212,
+      "description": "Boring a hole larger than the workbook's drills reach, from the drilled diameter (or a near-net blank's own bore) to the hole's: the stock on the radius is roughed off in whole passes at the roughing depth of cut, and the last of it is taken in one finishing pass. Until migration 1212 all of it was taken in finishing cuts of 0.5 mm, every one at the spindle speed of the drilled diameter: a Ø62 mm bore from a Ø38 mm drill was 24 passes, and a wide bore was turned many times faster than its cutting speed allows. The workbook's Internal Boring sheet is worked for 1 mm on the radius (Ø30 to Ø32, two passes of 0.5 mm); its Turning sheet roughs at 2 mm and finishes at 0.5 mm. Rough passes = (radial stock - finish depth of cut) / rough depth of cut, rounded up; one finishing pass always. Each pass is timed at the diameter it cuts: n = 1000 v / (pi D), D the mean of the drilled and the final diameter for the roughing passes and the final diameter for the finishing pass, capped at the machine's spindle limit; time = (bore length + 4 mm) / (feed x n); the bore's time rounded up to whole seconds. Cutting speeds from the workbook's Turning cutting conditions (carbide), the roughing one from the band holding the rough depth of cut and the finishing one from the band holding the finish depth of cut; feed from its boring feed by hole diameter. The sheet's own row comes to 210 s this way (the sheet, at the drilled diameter's speed for both passes: 200 s). The boring bar's wear is costed apart, by the minutes it cuts (Machining - Tool Wear, migration 1185).",
+      "fields": [
+        {
+          "name": "Initial Diameter",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Final Diameter",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Bore Length",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Bores",
+          "unit": null,
+          "source": "cad"
+        },
+        {
+          "name": "Rough Depth of Cut",
+          "unit": "mm",
+          "source": "default",
+          "default": 2,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+        },
+        {
+          "name": "Finish Depth of Cut",
+          "unit": "mm",
+          "source": "default",
+          "default": 0.5,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+        },
+        {
+          "name": "Rough Speed Min",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMinMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Rough Speed Max",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMaxMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Rough Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Speed Min",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMinMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Finish Speed Max",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblTurningConditions",
+          "column": "SpeedMaxMPerMin",
+          "group": {
+            "column": "WorkGroup",
+            "map": "TurningGroup"
+          },
+          "range": {
+            "min": "DepthMinMm",
+            "max": "DepthMaxMm",
+            "input": "Finish Depth of Cut"
+          },
+          "where": {
+            "ToolMaterial": "Carbide"
+          }
+        },
+        {
+          "name": "Feed Min",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblBoringFeed",
+          "column": "FeedMinMmPerRev",
+          "range": {
+            "min": "DiameterMinMm",
+            "max": "DiameterMaxMm",
+            "input": "Final Diameter"
+          }
+        },
+        {
+          "name": "Feed Max",
+          "unit": "mm/rev",
+          "source": "lookup",
+          "table": "tblBoringFeed",
+          "column": "FeedMaxMmPerRev",
+          "range": {
+            "min": "DiameterMinMm",
+            "max": "DiameterMaxMm",
+            "input": "Final Diameter"
+          }
+        },
+        {
+          "name": "Range Position",
+          "unit": null,
+          "source": "default",
+          "default": 0.3,
+          "note": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+        },
+        {
+          "name": "Max Spindle Speed",
+          "unit": "rpm",
+          "source": "machine",
+          "note": "The selected machine's own top spindle speed (mhr_records.specs spindle_speed_rpm, migration 1136). The workbook has no cap."
+        },
+        {
+          "name": "Approach Length",
+          "unit": "mm",
+          "source": "default",
+          "default": 4,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Internal Boring sheet: the length of cut plus 4 mm for the tool's approach and overrun (Internal Boring!G17)."
+        },
+        {
+          "name": "Rough Cutting Speed",
+          "unit": "m/min",
+          "formula": "{Rough Speed Min} + {Range Position} * ({Rough Speed Max} - {Rough Speed Min})"
+        },
+        {
+          "name": "Finish Cutting Speed",
+          "unit": "m/min",
+          "formula": "{Finish Speed Min} + {Range Position} * ({Finish Speed Max} - {Finish Speed Min})"
+        },
+        {
+          "name": "Feed",
+          "unit": "mm/rev",
+          "formula": "{Feed Min} + {Range Position} * ({Feed Max} - {Feed Min})"
+        },
+        {
+          "name": "Radial Stock",
+          "unit": "mm",
+          "formula": "max(0, ({Final Diameter} - {Initial Diameter}) / 2)"
+        },
+        {
+          "name": "Rough Passes",
+          "unit": null,
+          "formula": "ceil(max(0, {Radial Stock} - {Finish Depth of Cut}) / {Rough Depth of Cut})"
+        },
+        {
+          "name": "Rough Mean Diameter",
+          "unit": "mm",
+          "formula": "({Initial Diameter} + {Final Diameter}) / 2"
+        },
+        {
+          "name": "Rough Spindle Speed",
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Rough Cutting Speed} * 1000 / (pi * {Rough Mean Diameter}))"
+        },
+        {
+          "name": "Finish Spindle Speed",
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Finish Cutting Speed} * 1000 / (pi * {Final Diameter}))"
+        },
+        {
+          "name": "Rough Machining Time",
+          "unit": "min",
+          "formula": "({Bore Length} + {Approach Length}) / ({Feed} * {Rough Spindle Speed}) * {Rough Passes}"
+        },
+        {
+          "name": "Finish Machining Time",
+          "unit": "min",
+          "formula": "({Bore Length} + {Approach Length}) / ({Feed} * {Finish Spindle Speed})"
+        },
+        {
+          "name": "Machining Time",
+          "unit": "min",
+          "formula": "{Rough Machining Time} + {Finish Machining Time}"
+        },
+        {
+          "name": "Time per Bore",
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "{Bores} * {Time per Bore}"
+        }
       ]
     },
     {
@@ -11348,6 +12665,15 @@
       "operation": "Boring",
       "machineClasses": "mills",
       "migration": 1187,
+      "sameFieldsAs": "Machining - Internal Boring",
+      "description": "Boring a hole larger than the workbook's drills reach, on a mill: timed as Internal Boring is (the workbook's Internal Boring sheet), the boring bar turning in the spindle.",
+      "supersededBy": 1212
+    },
+    {
+      "name": "Machining - Boring",
+      "operation": "Boring",
+      "machineClasses": "mills",
+      "migration": 1212,
       "sameFieldsAs": "Machining - Internal Boring",
       "description": "Boring a hole larger than the workbook's drills reach, on a mill: timed as Internal Boring is (the workbook's Internal Boring sheet), the boring bar turning in the spindle."
     },
@@ -11708,6 +13034,7 @@
       "operation": "Plunge Milling",
       "machineClasses": "lathes+mills",
       "migration": 1187,
+      "supersededBy": 1209,
       "description": "Milling a slot out by plunging the end mill straight down, step after step along it, as the Machining calculator workbook's Plunge Milling sheet means it, corrected: the sheet copies the Slot Milling formula with a length of cut of 3.7 x 3.142 x 10 mm. Plunges = slot length / (plunge step ratio x D) and width passes = slot width / D, each rounded up; each plunge feeds the slot depth + 10 mm at feed per tooth x teeth x n; n = 1000 v / (pi D), capped at the machine's spindle limit; rounded up to whole seconds a slot. Cutting speed and feed per tooth from the workbook's milling conditions for the material; the end mill's wear is costed apart, by the minutes it cuts (Machining - Tool Wear, migration 1185); until migration 1187 it was the workbook's tool price over a life in parts. The engine times every slot both ways and keeps the quicker: plunging wins on a deep slot.",
       "fields": [
         {
@@ -11820,6 +13147,167 @@
           "name": "Feed per Tooth",
           "unit": "mm/tooth",
           "formula": "{Feed per Tooth Min} + {Range Position} * ({Feed per Tooth Max} - {Feed per Tooth Min})"
+        },
+        {
+          "name": "Spindle Speed",
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Cutting Speed} * 1000 / (pi * {Cutter Diameter}))"
+        },
+        {
+          "name": "Plunges",
+          "unit": null,
+          "formula": "max(1, ceil({Slot Length} / ({Plunge Step Ratio} * {Cutter Diameter})))"
+        },
+        {
+          "name": "Width Passes",
+          "unit": null,
+          "formula": "max(1, ceil({Slot Width} / {Cutter Diameter}))"
+        },
+        {
+          "name": "Machining Time",
+          "unit": "min",
+          "formula": "{Plunges} * {Width Passes} * ({Slot Depth} + {Approach Length}) / ({Feed per Tooth} * {Teeth} * {Spindle Speed})"
+        },
+        {
+          "name": "Time per Slot",
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)"
+        },
+        {
+          "name": "Cycle Time",
+          "unit": "s",
+          "formula": "{Slots} * {Time per Slot}"
+        }
+      ]
+    },
+    {
+      "name": "Machining - Plunge Milling",
+      "operation": "Plunge Milling",
+      "machineClasses": "lathes+mills",
+      "migration": 1209,
+      "description": "Milling a slot out by plunging the end mill straight down, step after step along it, as the Machining calculator workbook's Plunge Milling sheet means it, corrected: the sheet copies the Slot Milling formula with a length of cut of 3.7 x 3.142 x 10 mm. Plunges = slot length / (plunge step ratio x D) and width passes = slot width / D, each rounded up; each plunge feeds the slot depth + 10 mm at feed per tooth x teeth x n; n = 1000 v / (pi D), capped at the machine's spindle limit; rounded up to whole seconds a slot. Cutting speed and feed per tooth from the workbook's milling conditions for the material; the end mill's wear is costed apart, by the minutes it cuts (Machining - Tool Wear, migration 1185); until migration 1187 it was the workbook's tool price over a life in parts. The engine times every slot both ways and keeps the quicker: plunging wins on a deep slot. From migration 1209 the feed per tooth of a cutter narrower than the material's standard end mill falls in proportion to its diameter (the workbook's own end milling table gives a smaller feed per tooth to a smaller cutter, in proportion); until then every cutter took the same feed per tooth.",
+      "fields": [
+        {
+          "name": "Slot Length",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Slot Width",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Slot Depth",
+          "unit": "mm",
+          "source": "cad"
+        },
+        {
+          "name": "Slots",
+          "unit": null,
+          "source": "cad"
+        },
+        {
+          "name": "Cutter Diameter",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Teeth",
+          "unit": null,
+          "source": "engine"
+        },
+        {
+          "name": "Standard Cutter Diameter",
+          "unit": "mm",
+          "source": "engine"
+        },
+        {
+          "name": "Speed Min",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "SpeedMinMPerMin",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Speed Max",
+          "unit": "m/min",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "SpeedMaxMPerMin",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Feed per Tooth Min",
+          "unit": "mm/tooth",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "FeedPerToothMinMm",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Feed per Tooth Max",
+          "unit": "mm/tooth",
+          "source": "lookup",
+          "table": "tblMillingConditions",
+          "column": "FeedPerToothMaxMm",
+          "group": {
+            "column": "WorkMaterial",
+            "map": "MillingMaterial"
+          }
+        },
+        {
+          "name": "Range Position",
+          "unit": null,
+          "source": "default",
+          "default": 0.3,
+          "note": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+        },
+        {
+          "name": "Max Spindle Speed",
+          "unit": "rpm",
+          "source": "machine",
+          "note": "The selected machine's own top spindle speed (mhr_records.specs spindle_speed_rpm, migration 1136). The workbook has no cap."
+        },
+        {
+          "name": "Plunge Step Ratio",
+          "unit": null,
+          "source": "default",
+          "default": 0.75,
+          "note": "Sandvik Coromant, Plunge milling (sandvik.coromant.com/en-gb/knowledge/milling/milling-holes-cavities-pockets/plunge-milling): step 's = 75% DC' for a cutter overhang up to 3 x DC (50 % at a longer overhang). The workbook's Plunge Milling sheet has no plunge step."
+        },
+        {
+          "name": "Approach Length",
+          "unit": "mm",
+          "source": "default",
+          "default": 10,
+          "note": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Plunge Milling sheet: the length of cut plus 10 mm for the cutter's approach and overrun (Plunge Milling!G19)."
+        },
+        {
+          "name": "Cutting Speed",
+          "unit": "m/min",
+          "formula": "{Speed Min} + {Range Position} * ({Speed Max} - {Speed Min})"
+        },
+        {
+          "name": "Workbook Feed per Tooth",
+          "unit": "mm/tooth",
+          "formula": "{Feed per Tooth Min} + {Range Position} * ({Feed per Tooth Max} - {Feed per Tooth Min})"
+        },
+        {
+          "name": "Feed per Tooth",
+          "unit": "mm/tooth",
+          "formula": "{Workbook Feed per Tooth} * min(1, {Cutter Diameter} / {Standard Cutter Diameter})",
+          "note": "Below the material's standard end mill (tblMillingFinishing ToolDiameterMm) the feed per tooth falls in proportion to the cutter's diameter; at that cutter and above it is the workbook's own. Basis: the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), the Uddeholm Corrax end milling table pasted on its Slot Milling and Plunge Milling sheets (tblCorraxCutData), solid cemented carbide, slot: 0.006 to 0.01 mm/tooth for a 3 to 5 mm cutter, 0.01 to 0.02 for 5 to 10 mm, 0.02 to 0.04 for 10 to 20 mm, which is 0.2 % of the diameter in each band. The workbook's milling conditions (tblMillingConditions) give one range per material whatever the cutter, so a 0.8 mm cutter was fed as a 10 mm one is."
         },
         {
           "name": "Spindle Speed",

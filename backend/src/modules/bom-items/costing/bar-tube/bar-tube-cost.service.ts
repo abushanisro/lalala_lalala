@@ -73,7 +73,7 @@ export function enclosingBar(envelope: BarTubeEnvelope, reason: string): BarTube
  * measurements). A measured part that is not a length of stock is priced as the bar that encloses it (enclosingBar).
  */
 export function barTubePart(g: BarTubeGeometrySummary | null | undefined, envelope?: BarTubeEnvelope | null): { part: BarTubePart | null; missing: string[] } {
-  if (!g?.extractionVersion) return { part: null, missing: ['the bar and tube measurements: press Refresh analysis so the part is measured as a bar or tube'] };
+  if (!g?.extractionVersion) return { part: null, missing: ['the bar and tube measurements: the part is measured as a bar or tube by its analysis, which starts by itself'] };
   if (!g.stockForm) {
     const reason = g.reason ?? 'no constant cross-section along a line';
     const part = envelope ? enclosingBar(envelope, reason) : null;
@@ -86,7 +86,7 @@ export function barTubePart(g: BarTubeGeometrySummary | null | undefined, envelo
     const bl = positive(p.blank_length_mm);
     const bw = positive(p.blank_width_mm);
     const area = positive(p.face_area_mm2);
-    if (t == null || cut == null || bl == null || bw == null || area == null) return { part: null, missing: ['the plate measurements: press Refresh analysis'] };
+    if (t == null || cut == null || bl == null || bw == null || area == null) return { part: null, missing: ['the plate measurements: the next analysis measures it, and it starts by itself'] };
     return {
       part: {
         stockForm: 'PLATE',
@@ -102,7 +102,7 @@ export function barTubePart(g: BarTubeGeometrySummary | null | undefined, envelo
   const width = positive(s.width_mm);
   const height = positive(s.height_mm);
   const length = positive(g.developedLengthMm);
-  if (area == null || width == null || height == null || length == null) return { part: null, missing: ['the section or the developed length: press Refresh analysis'] };
+  if (area == null || width == null || height == null || length == null) return { part: null, missing: ['the section or the developed length: the next analysis measures it, and it starts by itself'] };
   const end = (v: unknown): 'start' | 'end' => (v === 'end' ? 'end' : 'start');
   return {
     part: {

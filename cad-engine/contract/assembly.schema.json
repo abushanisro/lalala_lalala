@@ -53,7 +53,7 @@
       "properties": {
         "definition": { "type": "string", "description": "Document-unique definition id; equals parts[].id when kind is part" },
         "name": { "type": "string" },
-        "kind": { "enum": ["part", "assembly", "empty_assembly"] },
+        "kind": { "enum": ["part", "assembly", "empty_assembly", "specification"], "description": "specification: a product listed by name only, with no solid and no surface (a specification or requirement item); it has no shape, no file and no entry in parts[]" },
         "quantity": { "type": "integer", "minimum": 1, "description": "Instances under the parent" },
         "file": { "type": "string" },
         "children": { "type": "array", "items": { "$ref": "#/$defs/node" } }

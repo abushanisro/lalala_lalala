@@ -66,7 +66,8 @@ export function useCreateProject() {
     },
     onError: (error: ApiError) => {
       if (error.statusCode === 400) {
-        toast.error('Please check that the project name and dates are valid.');
+        // The server's message names the rule that was broken (QA BUG-07); the form also shows it under the field.
+        toast.error(error.message || 'Please check that the project name and dates are valid.');
       } else if (error.statusCode === 409) {
         toast.error('A project with this name already exists.');
       } else if (error.statusCode === 403) {
@@ -91,7 +92,7 @@ export function useUpdateProject() {
     },
     onError: (error: ApiError) => {
       if (error.statusCode === 400) {
-        toast.error('Please check that all project information is valid.');
+        toast.error(error.message || 'Please check that all project information is valid.');
       } else if (error.statusCode === 404) {
         toast.error('This project no longer exists. It may have been deleted.');
       } else if (error.statusCode === 409) {

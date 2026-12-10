@@ -1,13 +1,14 @@
 import type { DbClient } from '../../common/db/postgrest-client';
-import { BadRequestException, Injectable, Logger, NotFoundException, InternalServerErrorException, ForbiddenException, ConflictException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional, NotFoundException, InternalServerErrorException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
 import { modelPreviewsChanged } from '../../common/model-preview-signal';
 import { quoteFilterValue } from '../../common/db/postgrest-filter';
 import { expandSearchTermSpellingVariants } from '../raw-materials/material-search-spelling';
-import { CreateBOMItemDto, UpdateBOMItemDto } from './dto/bom-items.dto';
+import { BOMItemType, CreateBOMItemDto, UpdateBOMItemDto } from './dto/bom-items.dto';
 import { BOM_ITEM_DTO_COLUMNS, BOMItemResponseDto, BOMItemListResponseDto } from './dto/bom-item-response.dto';
 
-import { organizationIdOf } from '../../common/exchange-rate/exchange-rate.service';
+import { ExchangeRateService, organizationIdOf } from '../../common/exchange-rate/exchange-rate.service';
+import { costDisplayOf } from './costing/shared/core/display-currency';
 import { MaterialResolutionService } from './services/material-resolution.service';
 import { orIlikeContains } from '../../common/db/postgrest-filter';
 
@@ -22,6 +23,18 @@ export const BOM_ITEM_IN_PRODUCTION_LOTS = 'BOM_ITEM_IN_PRODUCTION_LOTS';
 export interface LotBlockers {
   visibleLotIds: string[];
   hiddenLotCount: number;
+}
+
+/**
+ * Whether an update must work the part's weight out again, and from what it gives: when it sets a material grade (the density changes)
+ * or a volume (the size changes) without a weight of its own. What it does not give is read from the part. Null: the weight stays.
+ */
+export function weightRecalcNeeds(dto: Pick<UpdateBOMItemDto, 'weight' | 'materialGrade' | 'volume' | 'familyClassification'>): { grade: string; volumeMm3: number | undefined; family: string | null } | null {
+  if (dto.weight !== undefined) return null;
+  const grade = (dto.materialGrade ?? '').trim();
+  const volumeSet = typeof dto.volume === 'number' && dto.volume > 0;
+  if (!grade && !volumeSet) return null;
+  return { grade, volumeMm3: volumeSet ? dto.volume : undefined, family: dto.familyClassification ?? null };
 }
 
 @Injectable()
@@ -78,6 +91,8 @@ export class BOMItemsService {
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly materialResolutionService: MaterialResolutionService,
+    /** Writes each part's stored cost in the currency it is shown in; absent (a bare test), costs stay as stored. */
+    @Optional() private readonly exchangeRates?: ExchangeRateService,
   ) { }
 
   /**
@@ -180,8 +195,8 @@ export class BOMItemsService {
     }
 
     // Transform database rows to DTOs
-    const rows = (data || []) as unknown as Array<{ id: string }>;
-    const computed = await this.computedCosts(client, rows.map(row => row.id));
+    const rows = (data || []) as unknown as Array<{ id: string; scenario_overrides?: Record<string, unknown> | null }>;
+    const computed = await this.inShownCurrency(client, accessToken ?? null, rows, await this.computedCosts(client, rows.map(row => row.id)));
     const transformedItems = rows.map(row => {
       const dto = BOMItemResponseDto.fromDatabase(row);
       const cost = computed.get(row.id);
@@ -208,6 +223,47 @@ export class BOMItemsService {
    * that showed as a part's cost with the wrong figure and the wrong currency sign. Such an item is left without a cost, as the BOM's
    * own total already leaves it out (bom-totals.ts).
    */
+  /**
+   * Each part's stored cost in the currency its cost is shown in (display-currency.ts: the one chosen for its factory, else that
+   * factory's own, so a part made in India reads in rupees, never the dollar first), at its organization's budget rates. A cost whose
+   * rate is not on file, or every cost when the rates cannot be read, stays in the currency it is stored in.
+   */
+  private async inShownCurrency(
+    client: DbClient, accessToken: string | null, rows: ReadonlyArray<{ id: string; scenario_overrides?: Record<string, unknown> | null }>,
+    costs: Map<string, { amount: number; currency: string | null }>,
+  ): Promise<Map<string, { amount: number; currency: string | null }>> {
+    if (!this.exchangeRates || costs.size === 0) return costs;
+    try {
+      const ids = rows.filter((row) => costs.has(row.id)).map((row) => row.id);
+      const organizations = new Map<string, string | null>();
+      for (let start = 0; start < ids.length; start += 200) {
+        const { data, error } = await client.from('bom_items').select('id, organization_id').in('id', ids.slice(start, start + 200));
+        if (error) throw new Error(error.message);
+        for (const row of data ?? []) organizations.set(row.id, organizationIdOf(row));
+      }
+      const snapshots = new Map<string | null, Promise<Awaited<ReturnType<ExchangeRateService['getSnapshot']>>>>();
+      const ratesOf = (organizationId: string | null) => {
+        let pending = snapshots.get(organizationId);
+        if (!pending) { pending = this.exchangeRates!.getSnapshot(accessToken, organizationId); snapshots.set(organizationId, pending); }
+        return pending;
+      };
+      const shown = new Map(costs);
+      for (const row of rows) {
+        const cost = costs.get(row.id);
+        if (!cost?.currency) continue;
+        const rates = await ratesOf(organizations.get(row.id) ?? null);
+        const target = costDisplayOf(row.scenario_overrides, rates).currency;
+        if (target === cost.currency) continue;
+        const rate = rates.convertOptional(cost.currency, target);
+        if (rate != null && Number.isFinite(rate) && rate > 0) shown.set(row.id, { amount: cost.amount * rate, currency: target });
+      }
+      return shown;
+    } catch (error) {
+      this.logger.warn(`BOM item costs shown as stored: ${error instanceof Error ? error.message : String(error)}`);
+      return costs;
+    }
+  }
+
   private async computedCosts(client: DbClient, itemIds: string[]): Promise<Map<string, { amount: number; currency: string | null }>> {
     const costs = new Map<string, { amount: number; currency: string | null }>();
     for (let start = 0; start < itemIds.length; start += 200) {
@@ -252,12 +308,17 @@ export class BOMItemsService {
     return BOMItemResponseDto.fromDatabase(row);
   }
 
-  /** The direct children of a BOM item (an assembly's parts), read as the caller, in BOM order. */
+  /**
+   * The direct children of a BOM item that are made (an assembly's parts and sub-assemblies), read as the caller, in BOM order. A
+   * specification line listed under it (an anodizing spec, a coating requirement: no 3D body) is not one of its parts: it is not
+   * loaded, joined or costed as a component.
+   */
   async findChildren(parentId: string, accessToken?: string): Promise<BOMItemResponseDto[]> {
     const { data, error } = await this.databaseService.getUserClient(accessToken)
       .from('bom_items')
       .select(BOM_ITEM_DTO_COLUMNS)
       .eq('parent_item_id', parentId)
+      .neq('item_type', BOMItemType.SPECIFICATION)
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true });
     if (error) throw new InternalServerErrorException(`Failed to fetch the children of BOM item ${parentId}: ${error.message}`);
@@ -414,22 +475,25 @@ export class BOMItemsService {
     // committed and persist the real weight in the SAME write, rather than
     // leaving the column permanently stale and recomputing a display-only
     // number wherever it's read.
-    const gradeBeingSet = (updateBOMItemDto.materialGrade ?? '').trim();
-    if (gradeBeingSet && updateBOMItemDto.weight === undefined) {
-      let volumeMm3 = updateBOMItemDto.volume;
-      let family: string | null = null;
-      if (volumeMm3 == null) {
+    // ...and the weight follows the volume too: a part measured again (a drawing-only part re-measured, a model analysed again without a
+    // weight of its own) kept the weight of its old volume, and the material cost went on pricing the old mass (2026-12-08: a hollow
+    // housing re-measured from 137 to 59 thousand cm3 still costed 370 kg).
+    const needs = weightRecalcNeeds(updateBOMItemDto);
+    if (needs) {
+      let { volumeMm3, grade, family } = needs;
+      if (volumeMm3 == null || !grade) {
         const { data: existing } = await client
           .from('bom_items')
-          .select('volume, family_classification')
+          .select('volume, family_classification, material_grade')
           .eq('id', id)
           .maybeSingle();
-        volumeMm3 = (existing?.volume as number | null) ?? undefined;
-        family = (existing?.family_classification as string | null) ?? null;
+        volumeMm3 ??= (existing?.volume as number | null) ?? undefined;
+        family ??= (existing?.family_classification as string | null) ?? null;
+        grade ||= ((existing?.material_grade as string | null) ?? '').trim();
       }
-      if (volumeMm3 != null && volumeMm3 > 0) {
+      if (grade && volumeMm3 != null && volumeMm3 > 0) {
         const densityKgM3 = await this.materialResolutionService.resolveDensityKgM3(
-          accessToken ?? '', gradeBeingSet, family ?? undefined,
+          accessToken ?? '', grade, family ?? undefined,
         );
         if (densityKgM3 != null && densityKgM3 > 0) {
           dbData.weight = Math.round((volumeMm3 / 1e9) * densityKgM3 * 1000) / 1000;

@@ -13,7 +13,7 @@ import type { IntakeBrief, ProcessFamily } from "@/lib/api/drawing-readings";
 import type { AssemblyContext, PlanSource, PlanWork } from "@/lib/api/intake-plans";
 
 import { NEED_KINDS, type Entry } from "./conversation";
-import { modelled, type IntakePlan } from "./plan";
+import { hasOwnCad, type IntakePlan } from "./plan";
 import { bomPath, partPath, type Made } from "./run";
 
 /** A build between its first reading and its result: the plan as far as it is known, and the questions that are closed. */
@@ -125,7 +125,7 @@ function ofAnEarlierVersion(build: BuildState | null, thread: readonly Entry[]):
   if (!build) return false;
   if (thread.some(e => e.kind === "question" && e.answer === null && !NEED_KINDS.includes(e.question.need.kind))) return true;
   if (Object.keys((build.made as { items?: Record<string, string> } | undefined)?.items ?? {}).length > 0) return true;
-  return build.planner !== undefined && build.cad === undefined && !build.plan.parts.some(modelled);
+  return build.planner !== undefined && build.cad === undefined && !build.plan.parts.some(hasOwnCad);
 }
 
 /**

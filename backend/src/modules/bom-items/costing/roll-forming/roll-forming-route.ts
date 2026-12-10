@@ -467,7 +467,7 @@ export function buildRollFormingRoutes(input: RollFormingRouteInput): { routes: 
   }
   if (plan.groups.length && !plan.directionsMeasured) {
     sharedWarnings.push(`Bend directions were not measured: ${plan.groups.length} group(s) of bends within ${r2(plan.groupGapMm ?? 0)} mm are formed as flanges `
-      + '(a rib, whose turns cancel, would carry only its own span: press Refresh analysis once the cad-engine measures directions).');
+      + '(a rib, whose turns cancel, would carry only its own span: it is measured once the cad-engine measures directions).');
   }
   if (plan.levels.some((l) => l.flangeCarriedMm != null)) {
     sharedWarnings.push('A long flange takes more passes: a pass bends it no more than the stand spacing allows (rigid-plastic deformation length, Bhattacharyya et al. 1984), '

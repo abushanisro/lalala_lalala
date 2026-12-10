@@ -38,7 +38,7 @@ import {
   type ResolvedRequirement,
   type TolerancePolicy,
 } from '@/lib/api/hooks/useFeatureTolerances';
-import { GDT_CATEGORIES, formatRequirement, type GdtCategoryMeta } from '@/lib/features/gdt-categories';
+import { GDT_CATEGORIES, finerEffect, formatRequirement, heldStart, heldText, typedAgainstHeld, type GdtCategoryMeta } from '@/lib/features/gdt-categories';
 import type { FeatureGraph, FeatureNodeV2 } from '@/lib/types/manufacturing';
 
 const SOURCE_LABEL: Record<ResolvedRequirement['source'], string> = {
@@ -48,12 +48,16 @@ const SOURCE_LABEL: Record<ResolvedRequirement['source'], string> = {
   cad_model_replaced: 'CAD model (replaced)',
   auto_detected: 'Detected',
 };
+/** Where a requirement comes from, in a word: one the drawing states is named as the drawing's. */
+const sourceLabel = (r: ResolvedRequirement): string => (r.origin?.basis === 'drawing_note' || r.origin?.basis === 'drawing_reading' ? 'Drawing' : SOURCE_LABEL[r.source]);
+/** A detection on more features than a line holds is said by their number. */
+const MAX_LABELS_SHOWN = 6;
 
 const POLICY_LABEL: Record<TolerancePolicy['mode'], string> = {
   assume_achieved: 'Assume achieved by the selected operation',
   uniform: 'Use the following values',
   cad: 'Use CAD model values',
-  auto_detect: 'Detect from CAD, flag the rest',
+  auto_detect: 'Detect from the model and the drawing, flag the rest',
 };
 
 export function GcdToleranceTab({ itemId, fg, onSelectHighlight }: {
@@ -85,7 +89,7 @@ export function GcdToleranceTab({ itemId, fg, onSelectHighlight }: {
   if (instances.length === 0) {
     return (
       <div className="p-4 text-center text-xs text-muted-foreground">
-        No detected features yet. Apply Scenario analyses the part and extracts its features; each one then takes its required tolerances here.
+        No detected features yet. The part is analysed by itself when it is opened; each feature it finds then takes its required tolerances here.
       </div>
     );
   }
@@ -180,7 +184,7 @@ export function GcdToleranceTab({ itemId, fg, onSelectHighlight }: {
               {requirements.map((r) => (
                 <div key={r.category} className="flex justify-between text-[11px] text-muted-foreground pl-2">
                   <span>{formatRequirement(r.category, r.value)}</span>
-                  <span title={r.note}>{SOURCE_LABEL[r.source]}</span>
+                  <span title={r.note}>{sourceLabel(r)}</span>
                 </div>
               ))}
             </div>
@@ -218,6 +222,8 @@ export function GcdToleranceTab({ itemId, fg, onSelectHighlight }: {
           instance={editing}
           current={instances.find((i) => i.instance.label === editing.label)?.requirements ?? []}
           policy={view.policy}
+          assumed={needByLabel.get(editing.label)?.assumed ?? null}
+          costing={need?.profile.cost ?? 'none'}
           onClose={() => { setEditing(null); }}
         />
       )}
@@ -238,9 +244,9 @@ function DetectedTolerances({ view, need, onShow }: { view: FeatureTolerancesVie
   const review = detected.filter((d) => d.status === 'review');
   const undecided = (need?.decisions ?? []).filter((d) => d.decision === 'needs_review' && d.requirements.length > 0);
   if (detected.length === 0 && !general && undecided.length === 0) return null;
-  const labels = (d: DetectedTolerance) => d.labels.map((l, i) => (
+  const labels = (d: DetectedTolerance) => (d.labels.length > MAX_LABELS_SHOWN ? `${d.labels.length} features` : d.labels.map((l, i) => (
     <span key={l}>{i ? ', ' : ''}<button type="button" className="hover:text-primary hover:underline" onClick={() => { onShow(l); }}>{l}</button></span>
-  ));
+  )));
   return (
     <section aria-label="Detected tolerances" className="border-t border-border/50 pt-1.5 space-y-1.5">
       <div className="flex items-center justify-between">
@@ -257,7 +263,7 @@ function DetectedTolerances({ view, need, onShow }: { view: FeatureTolerancesVie
           <div className="text-[10px] font-semibold text-muted-foreground">{applies ? 'Applied as requirements' : 'Would apply under the Detect policy'} [{readable.length}]</div>
           {readable.map((d) => (
             <div key={d.recordId} className="pl-2 text-[11px]">
-              <span>{d.stated}</span> <span className="text-muted-foreground">on {labels(d)} · {d.basis === 'engineer_approved' ? 'engineer approved' : 'model PMI'} · {d.annotationRef}</span>
+              <span>{d.stated}</span> <span className="text-muted-foreground">on {labels(d)} · {d.basis === 'engineer_approved' ? 'engineer approved' : d.basis === 'drawing_note' || d.basis === 'drawing_reading' ? 'drawing' : 'model PMI'} · {d.annotationRef}</span>
             </div>
           ))}
         </div>
@@ -318,11 +324,15 @@ function SelectedStatus({ need, instance }: { need: FeatureMachiningNeed | undef
 
 type Draft = Record<GtolCategory, { mode: 'auto' | 'manual'; value: string }>;
 
-function EditTolerancesDialog({ itemId, instance, current, policy, onClose }: {
+function EditTolerancesDialog({ itemId, instance, current, policy, assumed, costing, onClose }: {
   itemId: string;
   instance: FeatureInstance;
   current: ResolvedRequirement[];
   policy: TolerancePolicy;
+  /** What a category left on Auto amounts to: the process that makes the feature and what it holds (machining-need). Null when not assessed. */
+  assumed: FeatureMachiningNeed['assumed'] | null;
+  /** How the part's process treats a finer tolerance: an operation that is priced, or nothing yet. */
+  costing: MachiningNeedView['profile']['cost'];
   onClose: () => void;
 }) {
   const save = useSetFeatureTolerances(itemId);
@@ -334,11 +344,15 @@ function EditTolerancesDialog({ itemId, instance, current, policy, onClose }: {
   const [draft, setDraft] = useState<Draft>(initial);
   const [error, setError] = useState<string | null>(null);
 
+  const heldOf = (c: GdtCategoryMeta) => assumed?.holds.find((h) => h.category === c.key) ?? null;
+  const finer = finerEffect(costing);
   const autoText = (c: GdtCategoryMeta) => {
     const a = auto.get(c.key);
-    if (a) return `${c.plusMinus ? '±' : ''}${a.value} ${c.unit} (${SOURCE_LABEL[a.source]})`;
+    if (a) return `${c.plusMinus ? '±' : ''}${a.value} ${c.unit} (${sourceLabel(a)})`;
     if (policy.mode === 'uniform' && policy.values[c.key] != null) return `${c.plusMinus ? '±' : ''}${policy.values[c.key]} ${c.unit} (Policy)`;
-    return '<unspecified>';
+    // Nothing is required of it: the feature comes out as the process that makes it holds.
+    const held = heldOf(c);
+    return held && assumed?.process ? heldText(c, held, assumed.process) : '<unspecified>';
   };
 
   const submit = async (close: boolean) => {
@@ -367,8 +381,15 @@ function EditTolerancesDialog({ itemId, instance, current, policy, onClose }: {
         <div className="grid grid-cols-[1fr_20rem] min-h-0" style={{ maxHeight: '68vh' }}>
           <div className="overflow-y-auto p-3 space-y-2 border-r">
             <p className="text-xs font-semibold">Set Tolerance and Roughness</p>
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              {assumed?.process
+                ? <>Auto is what <span className="font-medium text-foreground">{assumed.process}</span>, which makes this feature, holds. Choose Manual to require a value: one finer than it holds {finer.rule}</>
+                : 'No process with a tolerance capability on file makes this feature, so Auto states nothing. A Manual value is kept and listed for review.'}
+            </p>
             {GDT_CATEGORIES.map((c) => {
               const d = draft[c.key];
+              const held = heldOf(c);
+              const against = d.mode === 'manual' && held ? typedAgainstHeld(d.value, held) : null;
               return (
                 <fieldset key={c.key} className="border border-border/60 rounded px-2 py-1">
                   <legend className="text-[11px] px-1">{c.label}{c.plusMinus ? ' (±)' : ''}{c.note ? ` — ${c.note}` : ''}</legend>
@@ -377,7 +398,8 @@ function EditTolerancesDialog({ itemId, instance, current, policy, onClose }: {
                     Auto <span className="text-muted-foreground">[{autoText(c)}]</span>
                   </label>
                   <label className="flex items-center gap-2 text-xs">
-                    <input type="radio" checked={d.mode === 'manual'} onChange={() => { setDraft({ ...draft, [c.key]: { ...d, mode: 'manual' } }); }} className="accent-brand-600" />
+                    {/* Manual starts from what Auto assumes, so the value is edited rather than typed from nothing. */}
+                    <input type="radio" checked={d.mode === 'manual'} onChange={() => { setDraft({ ...draft, [c.key]: { mode: 'manual', value: d.value !== '' || !held ? d.value : heldStart(held) } }); }} className="accent-brand-600" />
                     Manual
                     <input
                       type="number" min={0} step="any"
@@ -388,6 +410,13 @@ function EditTolerancesDialog({ itemId, instance, current, policy, onClose }: {
                     />
                     <span className="w-8 text-muted-foreground">{c.unit}</span>
                   </label>
+                  {against && assumed?.process && (
+                    <p className={`pl-5 text-[11px] leading-snug ${against === 'finer' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>
+                      {against === 'finer'
+                        ? `Finer than ${assumed.process} holds: ${finer.typed}`
+                        : `${assumed.process} holds this: no other operation is needed for it.`}
+                    </p>
+                  )}
                 </fieldset>
               );
             })}
@@ -525,10 +554,11 @@ function TolerancePolicyDialog({ itemId, policy, onClose }: { itemId: string; po
             <label className="flex items-start gap-2">
               <input type="radio" checked={mode === 'auto_detect'} onChange={() => { setMode('auto_detect'); }} className="mt-0.5 accent-brand-600" />
               <span>
-                <b>Detect from CAD: apply what reads reliably, flag the rest</b>
+                <b>Detect from the part&apos;s files: apply what reads reliably, flag the rest</b>
                 <span className="block text-muted-foreground">
                   Model tolerances that are native or engineer-approved, tied to a feature and of a kind with a validated reading become that feature&apos;s
-                  requirements. Everything else is listed for review and adds no cost. A requirement adds an operation only when the part&apos;s process cannot hold it.
+                  requirements, and so does the drawing&apos;s surface finish on a machined part. Everything else is listed for review and adds no cost. A
+                  requirement adds an operation only when the part&apos;s process cannot hold it. This is what applies when no policy is chosen.
                 </span>
               </span>
             </label>

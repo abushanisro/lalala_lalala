@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ServerChat, ServerChatSummary } from "@/lib/api/intake-chats";
+import { NOT_KEPT, type ServerChat, type ServerChatSummary } from "@/lib/api/intake-chats";
 import type { Entry } from "@/lib/intake/conversation";
 import type { ChatSummary, DraftStorage, SavedDraft } from "@/lib/intake/draft";
-import { fromServer, keptWithAccount, toServer, type ChatServer } from "@/lib/intake/server-chats";
+import { fromServer, keptWithAccount, sessionNotKept, toServer, type ChatServer } from "@/lib/intake/server-chats";
 
 const file = (name: string) => new File(["drawing"], name, { type: "application/pdf" });
 const sent = (text: string, files: File[] = []): Entry => ({ kind: "user", id: 1, text, files });
@@ -128,5 +128,62 @@ describe("chats kept with the account", () => {
     await kept.remove("chat-1");
     expect(records.has("chat-1")).toBe(false);
     expect(server.rows.has("chat-1")).toBe(false);
+  });
+
+  // BUG-08 (QA 2026-12-03): the chat a tab has open is usually one nothing was sent in, which the server never has; it was asked
+  // for, and answered 404, on every page.
+  describe("a chat the server does not keep", () => {
+    /** A tab's sessionStorage. */
+    function tabStorage() {
+      const items = new Map<string, string>();
+      return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => { items.set(k, v); } };
+    }
+    /** A server that answers NOT_KEPT for a chat it has no row for, as the API does for its 404. */
+    function answeringServer() {
+      const server = fakeServer();
+      const get = vi.fn((id: string) => Promise.resolve(server.rows.get(id) ?? NOT_KEPT));
+      return Object.assign(server, { get, asked: get });
+    }
+
+    it("is asked for once in a tab, not again on the next pages", async () => {
+      const server = answeringServer();
+      const tab = tabStorage();
+      for (let page = 0; page < 3; page++) {
+        const kept = keptWithAccount(fakeBrowser().browser, server, sessionNotKept("k", tab));
+        expect(await kept.load()).toBeNull();
+      }
+      expect(server.asked).toHaveBeenCalledTimes(1);
+    });
+
+    it("is asked for again once this browser has written it there", async () => {
+      vi.useFakeTimers();
+      const server = answeringServer();
+      const tab = tabStorage();
+      const { browser } = fakeBrowser();
+      const kept = keptWithAccount(browser, server, sessionNotKept("k", tab));
+      await kept.load();
+      kept.save(draft([sent("A bracket")]));
+      await vi.advanceTimersByTimeAsync(1_500);
+
+      const nextPage = keptWithAccount(browser, server, sessionNotKept("k", tab));
+      await nextPage.load();
+      expect(server.asked).toHaveBeenCalledTimes(2);
+    });
+
+    it("is still asked for after a failed answer: only the server's own 'not kept' is remembered", async () => {
+      const server = answeringServer();
+      server.get.mockResolvedValueOnce(null);
+      const tab = tabStorage();
+      await keptWithAccount(fakeBrowser().browser, server, sessionNotKept("k", tab)).load();
+      await keptWithAccount(fakeBrowser().browser, server, sessionNotKept("k", tab)).load();
+      expect(server.asked).toHaveBeenCalledTimes(2);
+    });
+
+    it("a new tab asks again", async () => {
+      const server = answeringServer();
+      await keptWithAccount(fakeBrowser().browser, server, sessionNotKept("k", tabStorage())).load();
+      await keptWithAccount(fakeBrowser().browser, server, sessionNotKept("k", tabStorage())).load();
+      expect(server.asked).toHaveBeenCalledTimes(2);
+    });
   });
 });

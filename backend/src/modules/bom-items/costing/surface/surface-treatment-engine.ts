@@ -89,7 +89,10 @@ function plating(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, 
   } else {
     warnings.push('Part weight not known yet (no material chosen): the weight-based handling fee is not applied.');
   }
-  return priced(base, m, usd, trace, warnings);
+  // Never below the market price per plated area, where the line's row carries one (hard chrome in India, migration 1243).
+  const floor = marketFloor(m, part, areaM2);
+  const r = priced(base, m, usd, trace, warnings);
+  return floor ? chargedAtMarketPrice(r, floor, `${base.process} on ${m.name}`) : r;
 }
 
 function painting(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, pool: SecondaryMachine[]): SecondaryProcessResult {
@@ -445,7 +448,51 @@ function anodize(base: Base, part: SecondaryPartFacts, ref: SecondaryReference, 
   if (r.costPerPartUsd != null && minBatch != null && r.costPerPartUsd * batch < minBatch) {
     r.trace.push({ label: 'Minimum batch cost', value: minBatch, unit: 'USD', source: `line ${fit.m.name}: batch below the minimum, charged at it` });
     r.costPerPartUsd = Number((minBatch / batch).toFixed(4));
+    r.chargedAtLeast = `the minimum batch cost of ${fit.m.name}, ${minBatch} USD a batch, over a batch of ${batch}`;
   }
+  // Nor below the market price per area, where the line's row carries one (marketFloor).
+  const floor = marketFloor(fit.m, part);
+  return floor ? chargedAtMarketPrice(r, floor, `${type} anodizing on ${fit.m.name}`) : r;
+}
+
+/**
+ * The least a line charges for a part, where its row carries a researched market price per area (`specs.market_floor_*`): hard anodizing
+ * in India (migration 1194; the project owner's decision of 2026-12-03) and hard chrome plating in India, on the plated area (migration
+ * 1243; decision of 2026-12-09). The reference prices an anodizing line by its time and its
+ * minimum batch, which for Type III in India comes out far below what job shops quote per area. The price is in the row's own currency
+ * and is converted at the rate the result is shown with, so it reads as stated. Null: the row has none, or the part's area or that
+ * currency's rate is not known (a floor is never converted at a guessed rate).
+ */
+function marketFloor(m: SecondaryMachine, part: SecondaryPartFacts, areaM2: number | null = part.surfaceAreaMm2 == null ? null : part.surfaceAreaMm2 / 1e6) {
+  const perM2 = num(m.specs.market_floor_price_per_m2);
+  const currency = typeof m.specs.market_floor_currency === 'string' ? m.specs.market_floor_currency : null;
+  const perUsd = part.localCurrency?.code === currency ? part.localCurrency.perUsd : null;
+  if (perM2 == null || perM2 <= 0 || !currency || perUsd == null || perUsd <= 0 || areaM2 == null || areaM2 <= 0) return null;
+  return {
+    perM2, currency, perUsd,
+    lowPerM2: num(m.specs.market_floor_low_per_m2) ?? perM2,
+    highPerM2: num(m.specs.market_floor_high_per_m2) ?? perM2,
+    source: typeof m.specs.market_floor_source === 'string' ? m.specs.market_floor_source : 'researched market price',
+    usdPerPart: (areaM2 * perM2) / perUsd,
+  };
+}
+
+/**
+ * A line's result charged at its row's researched market price, where the reference's own figure for the part is lower: the price
+ * replaces it, and the line is marked provisional and names the price, its span and its source. A result at or above the floor is
+ * returned as it is.
+ */
+function chargedAtMarketPrice(r: SecondaryProcessResult, floor: NonNullable<ReturnType<typeof marketFloor>>, what: string): SecondaryProcessResult {
+  if (r.costPerPartUsd == null || r.costPerPartUsd >= floor.usdPerPart) return r;
+  const warning = `Provisional: ${what} is charged at the researched market price of ${floor.perM2} ${floor.currency} per m² `
+    + `(listings span ${floor.lowPerM2} to ${floor.highPerM2}), a published figure and not reference data; the reference's own figure for this part is ${r.costPerPartUsd.toFixed(4)} USD.`;
+  r.trace.push({ label: 'Market price per area (floor)', value: floor.perM2, unit: `${floor.currency}/m²`, source: `PROVISIONAL (not in memory/): ${floor.source}` });
+  r.trace.push({ label: 'Rate the floor is converted at', value: floor.perUsd, unit: `${floor.currency}/USD`, source: 'the exchange rate the result is shown with' });
+  r.costPerPartUsd = Number(floor.usdPerPart.toFixed(4));
+  r.chargedAtLeast = `the researched market price of ${floor.perM2} ${floor.currency} per m² (provisional)`;
+  r.provisional = true;
+  r.warnings.push(warning);
+  r.reason = `Provisional estimate, not reference data: ${r.warnings.filter((w) => w.startsWith('Provisional')).join(' ')}`;
   return r;
 }
 

@@ -51,6 +51,16 @@ export class ModelPreviewStore {
     if (error) throw new Error(`could not record the failed model preview: ${error.message}`);
   }
 
+  /**
+   * The BOM lines that show a file holding no shape under an assembly become specification lines with no 3D model (migration 1242,
+   * mark_shapeless_bom_lines): an NX specification item imported before the import knew them. Returns how many lines changed.
+   */
+  async markShapelessLines(sourcePath: string): Promise<number> {
+    const { data, error } = await this.admin.rpc('mark_shapeless_bom_lines', { p_source_path: sourcePath });
+    if (error) throw new Error(`could not mark the lines of a model with no shape: ${error.message}`);
+    return Number(data ?? 0);
+  }
+
   /** The row that covers a shown file: the preview made from it, or the preview whose mesh it is. */
   async find(shownPath: string): Promise<ModelPreviewRow | null> {
     const bySource = await this.admin.from('model_previews').select('*').eq('source_path', shownPath).limit(1);

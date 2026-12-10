@@ -14,6 +14,7 @@ insert into file_columns (tbl, col, bucket, gone_when) values
   ('bom_items', 'file_step_path', 'bom-files', null),
   ('bom_items', 'file_dxf_path', 'bom-files', null),
   ('bom_items', 'file_board_path', 'bom-files', null),
+  ('bom_items', 'blank_model_path', 'bom-files', null),
   ('cad_uploads', 'storage_path', 'bom-files', 'source_deleted_at'),
   ('cad_upload_drawings', 'storage_path', 'bom-files', null),
   ('model_previews', 'source_path', 'bom-files', null),

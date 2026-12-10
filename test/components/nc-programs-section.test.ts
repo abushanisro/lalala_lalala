@@ -1,0 +1,120 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+
+import { NcProgramsSection } from '@/components/features/manufacturing-intelligence/NcProgramsSection';
+import type { NcProgram } from '@/lib/cam/nc-programs';
+
+// A made-up program timed on a made-up mill: 63 s on the machine, 54.4 s by length over feed, three operations.
+const PROGRAM: NcProgram = {
+  id: 'p1', fileName: 'part.nc', kind: 'mill', totalSeconds: 62.962, createdAt: '2026-12-04T06:00:00Z',
+  machine: { name: 'Test Mill', machineClass: '3_axis_mill', location: 'India', sources: {
+    rapidMmMin: { value: 40000, source: 'Machine record: Test Mill (rapid_traverse_mm_per_min)', assumed: false },
+    accelMmS2: { value: 2000, source: 'Assumption: about 0.2 g', assumed: true },
+    junctionDeviationMm: { value: 0.01, source: 'Assumption: 0.01 mm', assumed: true },
+  } },
+  result: {
+    version: 'nc-time-1', complete: true, units: 'mm', totalS: 62.962, cuttingS: 47.217, rapidS: 10.346, toolChangeS: 5.4, dwellS: 0, spindleS: 0,
+    nominalS: 54.434, cuttingMm: 900, rapidMm: 400, counts: { blocks: 30, moves: 40, arcs: 0, toolChanges: 3, holes: 6 },
+    operations: [
+      { index: 0, tool: '1', label: 'FACE MILL', firstLine: 3, lastLine: 12, totalS: 23.592, cuttingS: 20, rapidS: 2, toolChangeS: 1.8, dwellS: 0, cuttingMm: 700 },
+      { index: 1, tool: '2', label: 'DRILL 6.8 MM', firstLine: 13, lastLine: 20, totalS: 23.253, cuttingS: 18, rapidS: 4, toolChangeS: 1.8, dwellS: 0, cuttingMm: 150 },
+      { index: 2, tool: '3', label: 'TAP M8', firstLine: 21, lastLine: 28, totalS: 16.117, cuttingS: 9, rapidS: 4, toolChangeS: 1.8, dwellS: 0, cuttingMm: 50 },
+    ],
+    assumptions: [], warnings: [],
+  },
+};
+
+const state = vi.hoisted((): { programs: unknown } => ({ programs: [] }));
+vi.mock('@/lib/api/hooks/useNcPrograms', () => ({
+  useNcPrograms: () => ({ data: state.programs, isLoading: false, error: null }),
+  useAddNcProgram: () => ({ isPending: false, mutate: vi.fn() }),
+  useGenerateNcPrograms: () => ({ isPending: false, mutate: vi.fn() }),
+  useRemoveNcProgram: () => ({ isPending: false, mutate: vi.fn(), variables: undefined }),
+  useNcToolpath: () => ({ data: undefined, isLoading: false, error: null }),
+}));
+
+const text = (markup: string) => markup.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+const html = (programs: NcProgram[], quoteLines: { machineName: string; cycleTimeMin: number }[] = [], fromDrawing = false) => {
+  state.programs = programs;
+  return text(renderToStaticMarkup(createElement(NcProgramsSection, { itemId: 'item', quoteLines, fromDrawing })));
+};
+
+describe('the NC Programs section of the part page', () => {
+  it('shows each program\'s machine time, the CAM-style time beside it, and the calculators\' time on the same machine', () => {
+    const out = html([PROGRAM], [{ machineName: 'Test Mill', cycleTimeMin: 1.5 }, { machineName: 'Deburr bench', cycleTimeMin: 4 }]);
+    expect(out).toContain('|part.nc|Test Mill|');
+    expect(out).toContain('|Machine time (CAM)|1 min 03 s|');
+    expect(out).toContain('|Length / feed (CAM screen)|54.4 s (+16% on the machine)|');
+    expect(out).toContain('|Calculators, same machine|1 min 30 s|');
+    expect(out).toContain('2 machine values are defaults');
+    expect(out).toContain('3 operations');
+  });
+
+  it('says when the quote has no line on the program\'s machine, and offers the upload when there is no program', () => {
+    expect(html([PROGRAM])).toContain('no line of the quote on this machine');
+    expect(html([])).toContain('Upload NC program');
+  });
+
+  it('warns when the program has something it could not read', () => {
+    const incomplete = { ...PROGRAM, result: { ...PROGRAM.result, complete: false, warnings: [{ code: 'subprogram', count: 2, firstLine: 40, text: 'a subprogram call (M98 / G65): its motion is not in this file' }] } };
+    expect(html([incomplete])).toContain('Incomplete: a subprogram call (M98 / G65): its motion is not in this file (2×, from line 40).');
+  });
+});
+
+describe('programs generated from the 3D model', () => {
+  const generated = (i: number, totalS: number): NcProgram => ({
+    ...PROGRAM, id: `g${i.toString()}`, fileName: `model-setup-${i.toString()}-top.nc`, totalSeconds: totalS,
+    result: {
+      ...PROGRAM.result, totalS,
+      generated: {
+        version: 'cam-gen-1', setup: i === 1 ? 'SETUP 1 - TOP' : 'SETUP 2 - BOTTOM, FLIPPED', frame: i === 1 ? 'top' : 'bottom', setupIndex: i, setups: 2,
+        materialGroup: 'cast_iron', tools: [{ number: 1, kind: 'face', diameterMm: 50, teeth: 4, label: 'FACE MILL D50', rpm: 1600, feedMmMin: 900 }],
+        stockMm: [104, 84, 33], unreachedPct: 6.5, holes: { drilled: 4, found: 4 },
+        assumptions: ['cutting data for cast_iron: general carbide starting values'], warnings: ['threads are not modelled as such in a 3D model'],
+      },
+    },
+  });
+
+  it('offers the generation, adds up the generated setups and says what they do not reach', () => {
+    const out = html([generated(1, 600), generated(2, 120), PROGRAM]);
+    expect(out).toContain('Generate again from 3D model');
+    expect(out).toContain('Generated from the 3D model: |2 setups, |12 min 00 s| on the machine|; about 6.5% of the material to remove is not reached by these 3-axis setups');
+    expect(out).toContain('|SETUP 1 - TOP|From the 3D model, setup 1 of 2 · Test Mill|');
+    expect(out).toContain('threads are not modelled as such in a 3D model');
+    expect(out).toContain('Cut as cast iron with 1 tools');
+    expect(out).toContain('|part.nc|Test Mill|');           // an uploaded program is shown as before
+  });
+
+  it('offers a first generation when none is kept', () => {
+    expect(html([PROGRAM])).toContain('|Generate from 3D model|');
+  });
+});
+
+describe('a part with only its 2D drawing', () => {
+  const planned: NcProgram = {
+    ...PROGRAM, id: 'd1', fileName: 'drawing-setup-1-top.nc',
+    result: {
+      ...PROGRAM.result,
+      generated: {
+        version: 'cam-gen-1', setup: 'SETUP 1 - TOP', frame: 'top', setupIndex: 1, setups: 1, source: 'drawing',
+        materialGroup: 'aluminum', tools: [{ number: 1, kind: 'face', diameterMm: 50, teeth: 4, label: 'FACE MILL D50', rpm: 1600, feedMmMin: 900 }],
+        stockMm: [104, 84, 33], unreachedPct: 0, holes: { drilled: 4, found: 4 }, assumptions: [], warnings: [],
+      },
+    },
+  };
+
+  it('has no button to generate again once its toolpaths are planned: the estimate and the upload stay', () => {
+    const out = html([planned], [], true);
+    expect(out).not.toContain('Generate again');
+    expect(out).not.toContain('Generate from 2D drawing');
+    expect(out).toContain('Estimated from the 2D drawing: |1 setup, |1 min 03 s| on the machine');
+    expect(out).toContain('Upload NC program');
+  });
+
+  it('offers the planning while none is kept, which is also the way to retry one that failed', () => {
+    expect(html([], [], true)).toContain('|Generate from 2D drawing|');
+    expect(html([PROGRAM], [], true)).toContain('|Generate from 2D drawing|');     // an uploaded program is not a planned one
+  });
+});
+

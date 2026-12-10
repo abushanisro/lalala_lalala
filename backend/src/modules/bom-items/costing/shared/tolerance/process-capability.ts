@@ -16,6 +16,16 @@
 //   roughness (Ra), roughnessRz       um.
 //   bendAngleTolerance                degrees (compared only with literal rows).
 // A requirement is held when it is no finer than the process's Best Achievable.
+//
+// The company's own rule sits on top of the reference (company_tolerance_capability, migration 1195; the project owner's rule of 2026-12-03:
+// "up to 10 to 5 micron is possible on a VMC and in turning; finer than 5 goes to grinding"). For the processes it names (the operations of
+// a machining centre and a lathe) it is the answer for a requirement in mm, in place of the grade: held from that many mm, not held finer,
+// whatever the feature's size. It says nothing of a roughness or a bend angle, and nothing of a process it does not name.
+//
+// The same table holds an ultra-precision tier (the project owner's decision of 2026-12-03: "+/-0.002 mm, conditional on validated
+// capability; do not assume every grinder can achieve it"): a row that names where it is validated ("Validated In") applies at those
+// locations only, on top of the reference and never in place of it. Where it is not validated the reference stands, and a requirement the
+// tier would hold says so, so it is reviewed as a matter of validation and not of a missing process.
 
 export const GTOL_CATEGORIES = [
   'tolerance', 'diamTolerance', 'positionTolerance', 'roughness', 'roughnessRz', 'bendAngleTolerance',
@@ -35,7 +45,17 @@ export interface CapabilityRow {
   system: 'IT' | 'literal';
   best: number;
   worst: number;
+  /** The company's rule for the process, where it has one: it holds a requirement of at least this many mm, and none finer. Only on categories stated in mm. */
+  heldFromMm?: number;
+  /** An ultra-precision tier of the process: it also holds a requirement of at least `mm`, where the shop's process is validated to it and nowhere else. */
+  tier?: { mm: number; validated: boolean };
 }
+
+/** The company's word on one process: its rule, or a tier that applies where it is validated. */
+type CompanyCapability = Pick<CapabilityRow, 'heldFromMm' | 'tier'>;
+
+/** The categories a requirement is stated in mm for: every one but the two roughnesses (um) and the bend angle (degrees). */
+const inMm = (category: string): boolean => category !== 'roughness' && category !== 'roughnessRz' && category !== 'bendAngleTolerance';
 
 const num = (v: unknown): number | null => {
   if (v === null || v === undefined || v === '') return null;
@@ -55,8 +75,28 @@ export function resolveIsoTable(rows: ReadonlyArray<Record<string, unknown>>): I
   }).sort((a, b) => a.aboveMm - b.aboveMm);
 }
 
-/** Staged tblGtolProcessCapabilities rows to the typed table (rows with no usable values dropped). */
-export function resolveCapabilityTable(rows: ReadonlyArray<Record<string, unknown>>): CapabilityRow[] {
+/**
+ * Staged company_tolerance_capability rows, per process (rows with no usable value dropped). A row that names where it is validated ("Validated In", a list of
+ * locations) is a tier, validated for `location` when the list holds it; any other row is the company's rule for the process.
+ */
+export function resolveCompanyCapability(rows: ReadonlyArray<Record<string, unknown>> | null | undefined, location?: string | null): Map<string, CompanyCapability> {
+  const here = (location ?? '').trim().toLowerCase();
+  const out = new Map<string, CompanyCapability>();
+  for (const r of rows ?? []) {
+    const process = String(r['Process'] ?? '').trim(), mm = num(r['Held From (mm)']), validatedIn = r['Validated In'];
+    if (!process || mm == null || !(mm > 0)) continue;
+    out.set(process, Array.isArray(validatedIn)
+      ? { ...out.get(process), tier: { mm, validated: here !== '' && validatedIn.some((l) => String(l).trim().toLowerCase() === here) } }
+      : { ...out.get(process), heldFromMm: mm });
+  }
+  return out;
+}
+
+/**
+ * Staged tblGtolProcessCapabilities rows to the typed table (rows with no usable values dropped). `company`: the company's rule and tier per process
+ * (resolveCompanyCapability), put on that process's rows of the categories stated in mm.
+ */
+export function resolveCapabilityTable(rows: ReadonlyArray<Record<string, unknown>>, company: ReadonlyMap<string, CompanyCapability> = new Map()): CapabilityRow[] {
   const out: CapabilityRow[] = [];
   for (const r of rows) {
     const system = String(r['Capability System'] ?? '').trim();
@@ -64,7 +104,8 @@ export function resolveCapabilityTable(rows: ReadonlyArray<Record<string, unknow
     const worst = num(r['Worst Achievable']);
     const category = String(r['GtolCategory'] ?? r['Gtol Category'] ?? '').trim();
     if ((system !== 'IT' && system !== 'literal') || best == null || worst == null || !category) continue;
-    out.push({ process: String(r['Process']).trim(), category, system, best, worst });
+    const process = String(r['Process']).trim();
+    out.push({ process, category, system, best, worst, ...(inMm(category) ? company.get(process) : {}) });
   }
   return out;
 }
@@ -82,6 +123,12 @@ export function requiredItGrade(bandMm: number, sizeMm: number, iso: readonly Is
     if (um / 1000 <= bandMm + 1e-12) grade = g;
   }
   return grade;
+}
+
+/** The width of an ISO 286-1 grade at a size, in mm (IT7 at 10 mm is 0.015); null when the table has no such size or grade. */
+export function itBandMm(grade: number, sizeMm: number, iso: readonly IsoToleranceRow[]): number | null {
+  const um = iso.find((r) => sizeMm > r.aboveMm && sizeMm <= r.upToMm)?.umByGrade.get(grade);
+  return um == null ? null : um / 1000;
 }
 
 export interface Requirement { category: GtolCategory; value: number }
@@ -105,6 +152,23 @@ export function processHolds(
 ): HoldResult {
   const row = capability.find((c) => c.process === process && c.category === req.category);
   if (!row) return { held: null, detail: `tblGtolProcessCapabilities has no ${process} ${req.category} row` };
+  // The company's rule, where the process has one, in place of the grade: the same at every size.
+  if (row.heldFromMm != null) {
+    const held = req.value >= row.heldFromMm;
+    return { held, detail: `${req.category} ${req.value} mm is ${held ? 'no finer' : 'finer'} than the ${row.heldFromMm} mm ${process} holds by the company's rule` };
+  }
+  const { tier } = row;
+  if (!tier || req.value < tier.mm) return gradedHold(row, process, req, sizeMm, iso);
+  if (tier.validated) return { held: true, detail: `${req.category} ${req.value} mm is no finer than the ${tier.mm} mm ${process} is validated to hold (ultra-precision tier)` };
+  // The tier would hold it and is not validated here: the reference decides, and a shortfall says what validating would change.
+  const graded = gradedHold(row, process, req, sizeMm, iso);
+  return graded.held === false
+    ? { held: false, detail: `${graded.detail}; within the ${tier.mm} mm ultra-precision tier of ${process}, which is not validated for this location` }
+    : graded;
+}
+
+/** What the reference alone says: a literal row by its value, a graded row by the ISO 286 grade of the requirement at the feature's size. */
+function gradedHold(row: CapabilityRow, process: string, req: Requirement, sizeMm: number | null, iso: readonly IsoToleranceRow[]): HoldResult {
   if (row.system === 'literal') {
     return req.value >= row.best
       ? { held: true, detail: `${req.category} ${req.value} ≥ ${process} best ${row.best}` }
@@ -142,7 +206,9 @@ export function processAchieves(
 ): Achieved | null {
   const row = capability.find((c) => c.process === process && c.category === category);
   if (!row) return null;
-  if (row.system === 'literal') return { category, best: row.best, worst: row.worst, unit: unitOf(category), grade: null };
+  // The finest the process holds: the company's rule where it has one, else what the reference gives, or its validated tier where that is finer.
+  const finest = (best: number) => row.heldFromMm ?? (row.tier?.validated ? Math.min(best, row.tier.mm) : best);
+  if (row.system === 'literal') return { category, best: finest(row.best), worst: row.worst, unit: unitOf(category), grade: null };
   if (sizeMm == null) return null;
   const sizes = iso.find((r) => sizeMm > r.aboveMm && sizeMm <= r.upToMm) ?? (sizeMm === 0 ? iso[0] : undefined);
   const bestUm = sizes?.umByGrade.get(Math.round(row.best));
@@ -150,5 +216,5 @@ export function processAchieves(
   if (bestUm == null || worstUm == null) return null;
   // A size tolerance is written +/- half its band; a geometric tolerance is the zone width itself.
   const value = (um: number) => (SYMMETRIC.has(category) ? um / 2000 : um / 1000);
-  return { category, best: value(bestUm), worst: value(worstUm), unit: 'mm', grade: { best: row.best, worst: row.worst } };
+  return { category, best: finest(value(bestUm)), worst: value(worstUm), unit: 'mm', grade: { best: row.best, worst: row.worst } };
 }

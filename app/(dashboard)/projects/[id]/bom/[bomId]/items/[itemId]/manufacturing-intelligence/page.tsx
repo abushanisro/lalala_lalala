@@ -1,6 +1,5 @@
 ﻿'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
 import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react';
@@ -35,7 +34,9 @@ import { MachineChoicePanel } from '@/components/features/manufacturing-intellig
 import { MachineSelector } from '@/components/features/manufacturing-intelligence/MachineSelector';
 import { MachineSpecPanel } from '@/components/features/manufacturing-intelligence/MachineSpecPanel';
 import { MachiningDfmCheckRows, MachiningDfmFindings, type DfmProcess } from '@/components/features/manufacturing-intelligence/MachiningDfmFindings';
+import { ScenarioRegionField } from '@/components/features/manufacturing-intelligence/ScenarioRegionField';
 import { SecondaryOperationsPicker } from '@/components/features/manufacturing-intelligence/SecondaryOperationsPicker';
+import { SelectedFeatureCard, SelectionNotice } from '@/components/features/manufacturing-intelligence/SelectedFeatureCard';
 import { VendorNetworkPanel } from '@/components/features/manufacturing-intelligence/VendorNetworkPanel';
 import { CalculationTracePanel } from '@/components/features/process-planning/CalculationTracePanel';
 import {
@@ -47,17 +48,19 @@ import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useSidebar } from '@/components/ui/sidebar';
-import type { HeatmapSource, HeatmapLayerType, HeatmapNormalization } from '@/components/ui/model-viewer';
 import { applyGate } from '@/lib/analysis/analysis-status';
-import { cueRefreshAnalysis } from '@/lib/analysis/refresh-analysis-cue';
-import { RefreshAnalysisButton } from '@/components/features/analysis/RefreshAnalysisButton';
+import { cueAnalysisStatus } from '@/lib/analysis/analysis-cue';
+import { AnalysisStatusChip } from '@/components/features/analysis/AnalysisStatusChip';
+import { SpecificationView } from '@/components/features/bom/SpecificationView';
 import { MachiningAllowancePanel } from '@/components/features/casting-viewer/MachiningAllowancePanel';
 import { SandCastingFeaturesPanel } from '@/components/features/casting-viewer/SandCastingFeaturesPanel';
 import { CostTablePanel } from '@/components/features/manufacturing-intelligence/CostTablePanel';
 import { cycleFields, formatFieldValue } from '@/lib/costing/cycle-fields';
 import { formatCycleMin, storableCycleSec } from '@/lib/costing/format-cycle';
 import { featureInstances, machiningCostDrivers, operationCosts, type FeatureInstance, type PricedLine } from '@/lib/features/machining-feature-detail';
+import { buildFaceCard, buildPicksCard, buildSelectedFeatureCard, looseFaceRows, shownPickedInstance } from '@/lib/features/selected-feature-card';
 import { buildApplyScenarioRequest } from '@/lib/scenario/build-apply-request';
+import { costRegionPatch, regionInScenario, savedCostRegion, type FactoryRegion } from '@/lib/scenario/cost-region';
 import { useAnalysisStatus } from '@/lib/api/hooks/useAnalysisStatus';
 import { beginProtectedJob } from '@/lib/auth/session-idle/protected-jobs';
 import {
@@ -66,17 +69,8 @@ import {
   isMaterialSettled,
   type StoredProcessRow,
 } from '@/lib/costing/stored-process-lines';
-import {
-  buildManufacturingRiskSources, buildCostDensitySources, type CostHeatmapWeights,
-  buildToleranceSources, type ToleranceHeatmapWeights,
-  buildSustainabilitySources, type SustainabilityHeatmapWeights,
-  buildThermalSources, buildToolWearSources,
-  buildIMHeatmapSources,
-} from '@/lib/heatmap/sources';
 import { costedFillTimeS } from '@/lib/flow-simulation/display';
-import type { IMHeatmapFeatures, IMHeatmapSignals } from '@/lib/heatmap/types';
 import { cn } from '@/lib/utils';
-import { downloadBomItemExcel } from '@/lib/utils/download-bom-item-excel';
 import { RouteCompareList } from '@/components/features/workflow/RouteCompareList';
 import { RouteStepEditor } from '@/components/features/workflow/RouteStepEditor';
 import { featuresOfHighlight, treePathForFeature, treePathForOccurrence } from '@/lib/features/tree-feature-path';
@@ -86,8 +80,6 @@ import { adaptRoutesToTree, RouteTreeValidationError, type RouteNode } from '@/l
 import { selectTopRoutes, type RouteSortMode } from '@/lib/routing/route-sort';
 import type { WorkflowRouteStep } from '@/lib/routing/route-step';
 import { sequenceProcessRows } from '@/lib/routing/process-sequence';
-
-
 import { ModelViewer } from '@/components/ui/model-viewer';
 import { effectiveSheetThicknessMm } from '@/lib/costing/effective-sheet-thickness';
 import { splitSandRuns } from '@/lib/costing/sand-calculations';
@@ -101,13 +93,22 @@ import { PartSummaryTab } from '@/components/features/manufacturing-intelligence
 import { PictureViewer } from '@/components/features/manufacturing-intelligence/PictureViewer';
 import { DesignGuidanceTab as PartDesignGuidance } from '@/components/features/manufacturing-intelligence/DesignGuidanceTab';
 import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features/manufacturing-intelligence/ExWorksQuoteSection';
+import { FacesInNoFeatureHint, FacesInNoFeatureToggle } from '@/components/features/manufacturing-intelligence/FacesInNoFeatureToggle';
+import { InspectionPlanSection } from '@/components/features/manufacturing-intelligence/InspectionPlanSection';
+import { CamTimePanel } from '@/components/features/manufacturing-intelligence/CamTimePanel';
+import { DrawingMeasureCard } from '@/components/features/manufacturing-intelligence/DrawingMeasureCard';
+import { NcProgramsSection, type ToolpathOverlay } from '@/components/features/manufacturing-intelligence/NcProgramsSection';
+import { NearNetBlankSection } from '@/components/features/manufacturing-intelligence/NearNetBlankSection';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
 import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/plastic-superseded';
 import { isPlasticGraph } from '@/lib/plastic/recognised-features';
 import { PullDirectionControl } from '@/components/features/manufacturing-intelligence/PullDirectionControl';
 import { QuoteValidationNote } from '@/components/features/manufacturing-intelligence/QuoteValidationNote';
-import { useBOMItem, useReanalyzeBOMItem, useDFMScores, useMaterialDensity, useUpdateBOMItem, usePatchScenarioOverrides, useCostSummary, useRouteComparison, useCostOverride, useApplyRoute, useMachineOverride, type BlankSpecDto, type DieToolingDto, type InjectionMoldingBreakdown, type ProcessLineCost, type CostSummaryDto, type RouteResultDto, type ResolvedCostingInputs , type BOMItem, type DriverImpact, usePlasticDfm, useMachiningDfm, useForgingDfm } from '@/lib/api/hooks/useBOMItems';
-import { usePmiRecords, useReviewPmiRecord } from '@/lib/api/hooks/usePmiReview';
+import { SelectedFacesList } from '@/components/features/manufacturing-intelligence/SelectedFacesList';
+import { SelectionPmiList } from '@/components/features/manufacturing-intelligence/SelectionPmiList';
+import { TimeActualsSection } from '@/components/features/manufacturing-intelligence/TimeActualsSection';
+import { useBOMItem, useDFMScores, useMaterialDensity, useUpdateBOMItem, usePatchScenarioOverrides, useCostSummary, useRouteComparison, useCostOverride, useApplyRoute, useMachineOverride, type BlankSpecDto, type DieToolingDto, type InjectionMoldingBreakdown, type ProcessLineCost, type CostSummaryDto, type RouteResultDto, type ResolvedCostingInputs , type BOMItem, type DriverImpact, usePlasticDfm, useMachiningDfm, useForgingDfm } from '@/lib/api/hooks/useBOMItems';
+import { usePmiRecords, useReviewPmiRecord, type ReviewablePmiRecord } from '@/lib/api/hooks/usePmiReview';
 import { usePrefetchProcessDialogData } from '@/lib/api/hooks/usePrefetchProcessDialog';
 import { mhrCategoryOf } from '@/lib/utils/mhrCategoryOf';
 import { groupFeaturesByType, featureSelectionKey, resolveFeatureSelection, findFeatureByFaceId } from '@/lib/features/machining-feature-tree';
@@ -133,7 +134,7 @@ import {
   isCostedProcessGroup, processGroupOptionLabel, processGroupOptionsFrom, isCastingProcessGroup, isCastingFamily, processChoiceConflict, routingFamilyOf,
 } from '@/lib/features/process-group';
 import { isCompleteRouteFamily as isCompleteRouteFamilyOf } from '@/lib/routing/complete-route-family';
-import { PROCESS_MATERIALS, initialMaterialGroup, materialPickerQuery } from '@/lib/features/material-picker-query';
+import { PROCESS_MATERIALS, catalogPricePerKg, currentMaterialIn, initialMaterialGroup, materialPickerQuery, type CatalogPriceDisplay } from '@/lib/features/material-picker-query';
 import { suggestMaterialCandidates, type MaterialSuggestion } from '@/lib/manufacturing-kb/material-candidates';
 import { featureCountSummary, featureTypeLabel, geometryFeatureGroups } from '@/lib/features/geometry-feature-rows';
 import { isMachiningTreeFamily } from '@/lib/features/process-tree-family';
@@ -154,7 +155,7 @@ import { isBend, isExtrudedHole, isPlainHole, type FeatureGraphEntryLike } from 
 import { cutLengthHighlight } from '@/lib/features/cut-length-highlight';
 import { CadEvidencePanel, type CadEvidence } from '@/components/features/process-planning/CadEvidencePanel';
 import { ConciseNote } from '@/components/ui/concise-note';
-import { ArrowLeft, Maximize2, Minimize2, ChevronDown, ChevronRight, AlertCircle, GripVertical, GripHorizontal, Calculator, ShieldCheck, Flame, Loader2, Activity, Edit, X, FileSpreadsheet, Search, Database, Zap, XCircle, AlertTriangle, Info, CheckCircle2 } from '@/components/ui/icons';
+import { ArrowLeft, Maximize2, Minimize2, ChevronDown, ChevronRight, AlertCircle, GripVertical, GripHorizontal, Calculator, Loader2, Activity, Edit, X, Search, Database, Zap, XCircle, AlertTriangle, Info, CheckCircle2 } from '@/components/ui/icons';
 import { ListSkeleton } from '@/components/ui/loading-skeleton';
 import { modelViewerMessage } from '@/lib/cad-uploads/model-viewer-message';
 import { calculationOfLine, calculationOfRecord, calculatorChangedSince, NO_CALCULATION, seedOfCalculation, tracedLineOf, type LineCalculation } from '@/lib/calculators/calculator-run';
@@ -172,16 +173,24 @@ import { type FeatureMetadata, severityClass, buildFeatureMetadata } from '@/lib
 import { Mark } from '@/components/ui/status-mark';
 import { useApplyScenario, type ScenarioApplicationResult } from '@/lib/api/hooks/useApplyScenario';
 import { useMachiningNeed } from '@/lib/api/hooks/useFeatureTolerances';
-import { useMHRPickerRows, useMHRRecord } from '@/lib/api/hooks/useMHR';
+import { useMHRPickerRows, useMHRRecord, useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { routeMachineDrift } from '@/lib/costing/applied-route';
 import { isMultiSpindleItem } from '@/lib/costing/multi-spindle-view';
 import { isRollFormingItem } from '@/lib/costing/roll-forming-view';
 import { isStockMachiningItem } from '@/lib/costing/stock-machining-view';
 import { isTwoModelPart } from '@/lib/costing/two-model-view';
 import { hasDfmRiskFactor } from '@/lib/dfm/hasRiskFactor';
+import { FACES_IN_NO_FEATURE_COLOR, facesInNoFeature, facesInNoFeatureHighlight } from '@/lib/features/faces-in-no-feature';
 import { featureOperations, operationsLabel } from '@/lib/features/feature-operations';
 import { isRightTabShown, rightTabsFor, type RightTabKey } from '@/lib/features/mi-right-tabs';
+import {
+  completedPicks, instancePicks, isFacePick, isPicksHighlight, looseFacesLike, loosePickedFaces, picksHighlight, picksKey as keyOfPicks, picksOfHighlight,
+  toggleGroup, togglePick, unpickedInstances, type ModelPick,
+} from '@/lib/features/multi-pick';
+import { pmiOfFaces } from '@/lib/features/selection-pmi';
+import { stepSetups } from '@/lib/features/step-setups';
 import { completeRouteSelectability } from '@/lib/routing/complete-route-selectability';
+import { fmtSetups } from '@/lib/routing/route-format';
 import { splitNote } from '@/lib/text/concise-note';
 import type { FeatureGraph, FeatureGraphSummary, CostDriver, DFMWarning, HoleGroup, FeatureNodeV2, DFMScoresResponse } from '@/lib/types/manufacturing';
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -832,6 +841,10 @@ function CostSummaryTab({
       {appliedRoute && (
         <div className="pt-3 pb-1 text-xs text-muted-foreground">
           Route: <span className="font-semibold text-foreground">{appliedRoute.routeLabel}</span>
+          {/* How many times the part is held on the route's machines, as the route list writes it. */}
+          {fmtSetups(appliedRoute.setupCount, appliedRoute.setupsByMachine) && (
+            <span data-testid="route-setups"> · {fmtSetups(appliedRoute.setupCount, appliedRoute.setupsByMachine)}</span>
+          )}
           {routeMachineDrift(appliedRoute.processLines, (existingProcRecords?.records ?? []).filter((r) => r.isActive)).map((d) => (
             <div key={`${d.process}-${d.applied}-${d.now}`} className="mt-0.5 text-amber-600 dark:text-amber-500">
               {d.process} is costed on {d.applied}, as applied. This route now picks {d.now} (its inputs changed since); Apply again to cost it there.
@@ -889,6 +902,10 @@ function CostSummaryTab({
           )}
         </div>
       </div>
+
+      {/* ── Ex-works quote ── right under the total it is built on: that total as the part cost, plus what this factory adds to it at its
+          quote rates, every line. It stood at the foot of the panel, below every cost section, where it was not found. ── */}
+      <ExWorksQuoteSection factory={factory} bases={quoteBases} display={quoteDisplay} partial={cost.costStatus === 'incomplete'} />
 
       {/* ── The cost sections below are the working view; the applied cost as a full table opens from here. ── */}
       <CostTablePanel itemId={item.id} refreshKey={costUpdatedAt} display={{ symbol: sym, fromUsd }} />
@@ -1144,6 +1161,8 @@ function CostSummaryTab({
         // unconditionally can only ever match what's already displayed.
         const procCost     = (setupPerPart + cyclePerPart + otherPerPart) * (1 + scrap / 100) * fromUsd;
         const cycleMin     = cycleSec ? formatCycleMin(cycleSec / 60) : null;
+        // How many times the part is held for this line, as its engine line states it (step-setups.ts): the applied route's machines.
+        const held         = stepSetups(matchedEngineLine, appliedRoute?.setupsByMachine ?? cost?.setupsByMachine);
         const isExpanded   = expandedProcs.has(`stored:${proc.id}`);
         return (
           <div key={proc.id} className="group/storedrow">
@@ -1169,6 +1188,7 @@ function CostSummaryTab({
                   <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap pl-[26px]">
                     <span className="truncate">{liveMachineName ?? machineDisplayLabel(proc)}</span>
                     {cycleMin && <span>· {cycleMin}</span>}
+                    {held && <span data-testid="line-setups" title={held.why}>· {held.text}</span>}
                     {calculatorChanged && (
                       <span
                         className="rounded bg-amber-500/10 px-1.5 py-px text-[10px] font-medium text-amber-700 dark:text-amber-300"
@@ -1211,7 +1231,10 @@ function CostSummaryTab({
                 {/* The cycle: the live calculation, each field changeable for this part where the engine applies a part's own values; else the
                     calculation saved with the line (process_cost_records.calculator_run); else, on a line applied before that was kept, the
                     phases its calculator gave (process_cost_records.cycle_phases). */}
-                {matchedEngineLine?.calculationTrace && cycleFields(matchedEngineLine.calculationTrace) ? (
+                {matchedEngineLine?.camTime ? (
+                  // A milled line its CAM program times: the program's operations, in place of the cycle-time calculator.
+                  <CamTimePanel cam={matchedEngineLine.camTime} lineMin={matchedEngineLine.cycleTimeMin} />
+                ) : matchedEngineLine?.calculationTrace && cycleFields(matchedEngineLine.calculationTrace) ? (
                   <CycleCalculator trace={matchedEngineLine.calculationTrace} bomItemId={item.id} calculator={matchedEngineLine.calculatorName ?? null} />
                 ) : savedCalculation?.calculatorRun && cycleFields(savedCalculation.calculatorRun.trace) ? (
                   // No live line: the calculation the row was saved with, as it ran (a part's own values are set on the live calculation).
@@ -1244,7 +1267,7 @@ function CostSummaryTab({
                   </div>
                 )}
                 {/* eMithran-style feature-level sub-operations — same as the live engine rows */}
-                <FeatureBreakdown items={matchedEngineLine?.featureBreakdown} fg={fg} onSelectHighlight={onSelectHighlight} />
+                {!matchedEngineLine?.camTime && <FeatureBreakdown items={matchedEngineLine?.featureBreakdown} fg={fg} onSelectHighlight={onSelectHighlight} />}
                 {matchedEngineLine?.machineChoice && (
                   <MachineChoicePanel choice={matchedEngineLine.machineChoice} currencySymbol={sym} />
                 )}
@@ -1417,7 +1440,8 @@ function CostSummaryTab({
                   </div>
                 )}
                 {/* The cutting tools a machining line uses: what its tool wear (in the consumables above) is made of. */}
-                <MachiningToolList tools={matchedEngineLine?.tools} money={(usd) => fmtL(usd * fromUsd, 4)} />
+                {/* A CAM-timed line's tools are its program's (the NC programs' tool sheet), not the calculators'. */}
+                {!matchedEngineLine?.camTime && <MachiningToolList tools={matchedEngineLine?.tools} money={(usd) => { const v = usd * fromUsd; return fmtL(v, Math.abs(v) < 1 ? 4 : 2); }} />}
 
                 {/* Real clamp/shot tonnage math for this machine — same
                     formula and per-polymer-family clamp-factor table
@@ -1594,12 +1618,6 @@ function CostSummaryTab({
         activeEvidenceLabel={activeEvidenceLabel ?? null}
       />
 
-      {/* ── PACKAGING & LOGISTICS ── */}
-      <SectionHeader label="Packaging & Logistics" />
-      <div className="-mx-4">
-        <PackagingLogisticsSection bomItemId={item.id} compact currencySymbol={sym} conversionRate={fromUsd} />
-      </div>
-
       {/* ── PROCURED PARTS ── */}
       <SectionHeader label="Procured Parts" />
       <div className="-mx-4">
@@ -1611,6 +1629,12 @@ function CostSummaryTab({
       <RouteTooling itemId={item.id} cost={cost} currencySymbol={sym} conversionRate={fromUsd} />
       <div className="-mx-4">
         <ToolingSection bomItemId={item.id} bomItem={item} partProcessGroup={partProcessGroup(item, fg)} compact currencySymbol={sym} conversionRate={fromUsd} />
+      </div>
+
+      {/* ── PACKAGING & LOGISTICS ── last of the cost sections: what the part is packed and shipped in, after everything that makes it ── */}
+      <SectionHeader label="Packaging & Logistics" />
+      <div className="-mx-4">
+        <PackagingLogisticsSection bomItemId={item.id} compact currencySymbol={sym} conversionRate={fromUsd} />
       </div>
 
       {/* Sand casting: freeze this cost for review (a different member approves or rejects it). */}
@@ -1638,9 +1662,6 @@ function CostSummaryTab({
           {showUsd && <span className="text-sm text-muted-foreground tabular-nums ml-2">{fmtUsd(grandTotal)}</span>}
         </div>
       </div>
-
-      {/* ── Ex-works quote ── the total above as the part cost, plus what this factory adds to it at its quote rates ── */}
-      <ExWorksQuoteSection factory={factory} bases={quoteBases} display={quoteDisplay} partial={cost.costStatus === 'incomplete'} />
 
       {/* override reset */}
       {hasAnyOverride && (
@@ -1681,7 +1702,7 @@ function RouteComparisonCard({
   // removed Candidate Routes panel used, so "Apply Route" here now actually
   // commits the change server-side instead of only updating local UI state.
   const applyRoute = useApplyRoute(item.id);
-  // Apply never starts an analysis: on a part that is not analysed it points at Refresh analysis (top bar).
+  // Apply never starts an analysis (it starts by itself): it waits while the part is analysed, and after a failed analysis points at the status (top bar).
   const analysisStatus = useAnalysisStatus(item.id);
   const gate = applyGate(analysisStatus.data);
 
@@ -1985,7 +2006,7 @@ function RouteComparisonCard({
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (gate.kind === 'analyse') { cueRefreshAnalysis(); toast.warning(gate.reason); return; }
+                      if (gate.kind === 'blocked') { cueAnalysisStatus(); toast.warning(gate.reason); return; }
                       if (route.routeId) {
                         applyRoute.mutate({ routeId: route.routeId, batchSize: comparison.resolvedInputs.batchSize, location: factory });
                         onAppliedRouteChange(route.routeId);
@@ -2591,20 +2612,31 @@ function VResizeHandle() {
 // ── TreeRow ────────────────────────────────────────────────────────────────────
 
 function TreeRow({
-  node, depth, expanded, selectedId, onToggle, onSelect, factory,
+  node, depth, expanded, selectedId, pickedIds, onToggle, onSelect, factory,
 }: {
   node: ProcessTreeNode; depth: number; expanded: Set<string>; selectedId: string | null;
-  onToggle: (id: string) => void; onSelect: (node: ProcessTreeNode) => void; factory: string;
+  /** The rows of the feature instances selected together on the model: lit as the selected row is. */
+  pickedIds?: ReadonlySet<string> | undefined;
+  /** `pick.additive`: the click was made with Ctrl, Cmd or Shift held, to add the row's features to what is selected. */
+  onToggle: (id: string) => void; onSelect: (node: ProcessTreeNode, pick?: { additive: boolean }) => void; factory: string;
 }) {
   const hasChildren = (node.children?.length ?? 0) > 0;
   const isExpanded = expanded.has(node.id);
-  const isSelected = selectedId === node.id;
+  const isSelected = selectedId === node.id || !!pickedIds?.has(node.id);
   return (
     <>
       <tr
         // A row selected from elsewhere (a Feature breakdown card) is brought into view; one clicked here already is.
-        ref={isSelected ? (el) => { el?.scrollIntoView({ block: 'nearest' }); } : undefined}
-        onClick={() => { onSelect(node); }}
+        ref={selectedId === node.id ? (el) => { el?.scrollIntoView({ block: 'nearest' }); } : undefined}
+        // Shift + click adds the row; without this the browser also selects the text between this row and the last one clicked.
+        onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
+        onClick={(e) => { onSelect(node, { additive: e.ctrlKey || e.metaKey || e.shiftKey }); }}
+        // On a Mac, Ctrl + click arrives as the context menu, never as a click: it adds the row all the same. A real right click is left alone.
+        onContextMenu={(e) => {
+          if (!e.ctrlKey || e.button !== 0) return;
+          e.preventDefault();
+          onSelect(node, { additive: true });
+        }}
         className={`border-b border-border/30 cursor-pointer transition-colors text-xs ${isSelected ? 'bg-primary/10' : 'hover:bg-primary/5'}`}
       >
         <td className="px-2 py-1 w-5 text-center shrink-0">
@@ -2630,6 +2662,12 @@ function TreeRow({
               node.kind === 'group' ? 'font-medium' :
               node.kind === 'operation' ? 'text-foreground' : 'text-foreground/75'
             }`}>{node.label}</span>
+            {/* How many times the part is held for the step, as the cost engine states it (step-setups.ts); its reason on hover. */}
+            {node.setups && (
+              <span data-testid="step-setups" title={node.setupsWhy} className="shrink-0 rounded bg-muted px-1 text-[10px] leading-4 text-muted-foreground">
+                {node.setups}
+              </span>
+            )}
           </div>
         </td>
         <td className="px-2 py-1 text-muted-foreground text-[11px] truncate max-w-0 w-28">
@@ -2641,7 +2679,7 @@ function TreeRow({
       </tr>
       {isExpanded && node.children?.map((child) => (
         <TreeRow key={child.id} node={child} depth={depth + 1} expanded={expanded}
-          selectedId={selectedId} onToggle={onToggle} onSelect={onSelect} factory={factory} />
+          selectedId={selectedId} pickedIds={pickedIds} onToggle={onToggle} onSelect={onSelect} factory={factory} />
       ))}
     </>
   );
@@ -3512,13 +3550,17 @@ function MatPropRow({ label, value }: { label: string; value: React.ReactNode })
 }
 
 function MaterialPickerDialog({
-  open, onClose, onSelect, processGroup,
+  open, onClose, onSelect, processGroup, current, prices,
 }: {
   open: boolean;
   onClose: () => void;
   onSelect: (grade: string) => void;
   /** The item's selected process: the group dropdown starts on "<process> materials" ("All Groups" shows every material). */
   processGroup: string | null;
+  /** The part's Material Grade (costed, or staged and not applied yet): its row opens selected, in view. */
+  current: string;
+  /** The currency the part's cost is shown in: every catalog price (kept in USD) is shown in it. Null: not costed yet, so dollars. */
+  prices: CatalogPriceDisplay | null;
 }) {
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState(() => initialMaterialGroup(processGroup));
@@ -3556,6 +3598,25 @@ function MaterialPickerDialog({
 
   const filtered = materials;
 
+  // The dialog opens on the part's own material: its row selected, its properties shown and the list scrolled to it. Looked for in the
+  // list first; a material outside the dropdown's group is found by the server's ranker, as a search for it would.
+  const { data: currentSearch } = useRawMaterials(
+    open && current.trim() ? materialPickerQuery({ processGroup, group: '', search: current.trim() }) : undefined,
+    { enabled: open && !!current.trim() && !currentMaterialIn(catalog?.items ?? [], current) },
+  );
+  const currentRow = currentMaterialIn(catalog?.items ?? [], current) ?? currentMaterialIn(currentSearch?.items ?? [], current);
+  // The current row heads the list when the dropdown's group does not hold it, so the selection is always on screen.
+  const listed = !isSearching && currentRow && !filtered.some((m) => m.id === currentRow.id) ? [currentRow, ...filtered] : filtered;
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) { opened.current = null; return; }
+    if (!currentRow || opened.current === currentRow.id) return;
+    opened.current = currentRow.id;
+    setSelected(currentRow);
+    requestAnimationFrame(() => document.querySelector(`[data-material-row="${currentRow.id}"]`)?.scrollIntoView({ block: 'center' }));
+  }, [open, currentRow]);
+  const priceLabel = prices ? `${prices.symbol}/kg` : '$/kg';
+
   const MATCH_TIER_LABEL: Record<string, string> = {
     exact: 'Exact',
     alias: 'Alias',
@@ -3571,7 +3632,7 @@ function MaterialPickerDialog({
   // selected a row leaves the OLD selection's details on screen, looking like
   // it belongs to the new search results even though nothing there was clicked.
   useEffect(() => {
-    if (selected && !filtered.some((m) => m.id === selected.id)) {
+    if (selected && !listed.some((m) => m.id === selected.id)) {
       setSelected(null);
     }
   }, [search, groupFilter]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -3597,20 +3658,23 @@ function MaterialPickerDialog({
     sel?.jisStandard  ? `JIS: ${sel.jisStandard}`   : null,
   ].filter(Boolean).join(' · ') || null;
 
-  // Each column is a real, distinct raw_materials price in THAT country's own
-  // native currency (cost_india is ₹, cost_china is ¥, ...) — never a single
-  // shared currency. Labeling every row '$' regardless of which column it
-  // came from silently mislabeled a ₹/¥/€ figure as dollars.
-  const regionalCosts: { label: string; value: number | undefined; symbol: string }[] = [
-    { label: 'India', value: sel?.costIndia, symbol: '₹' },
-    { label: 'China', value: sel?.costChina, symbol: '¥' },
-    { label: 'USA',   value: sel?.costUsa, symbol: '$' },
-    { label: 'Germany', value: sel?.costGermany, symbol: '€' },
-    { label: 'France',  value: sel?.costFrance, symbol: '€' },
-    { label: 'W. Europe', value: sel?.costWEurope, symbol: '€' },
-    { label: 'E. Europe', value: sel?.costEEurope, symbol: '€' },
-    { label: 'Mexico', value: sel?.costMexico, symbol: 'MX$' },
+  // Each column is the price at that Digital Factory location, and every one of them is kept in US dollars (backend
+  // material-location-price.ts: reading cost_india as rupees once priced a material at a hundredth of its cost). They are shown in the
+  // currency the part's cost is shown in, converted at the rate its cost uses: rupees for a part made in India.
+  const regionalCosts: { label: string; value: number | undefined }[] = [
+    { label: 'India', value: sel?.costIndia },
+    { label: 'China', value: sel?.costChina },
+    { label: 'USA',   value: sel?.costUsa },
+    { label: 'Germany', value: sel?.costGermany },
+    { label: 'France',  value: sel?.costFrance },
+    { label: 'W. Europe', value: sel?.costWEurope },
+    { label: 'E. Europe', value: sel?.costEEurope },
+    { label: 'Mexico', value: sel?.costMexico },
   ];
+  // The unit cost is in the currency its record names; a dollar figure is converted like the regional prices, any other is shown as kept.
+  const unitCost = sel ? (sel.unitCost ?? sel.cost) : undefined;
+  const unitCostShown = unitCost == null ? null
+    : !sel?.currency || sel.currency === 'USD' ? catalogPricePerKg(unitCost, prices) : `${sel.currency} ${unitCost.toFixed(2)}`;
   const hasAnyCost = regionalCosts.some((r) => r.value != null);
 
   return (
@@ -3666,12 +3730,12 @@ function MaterialPickerDialog({
           <div className="flex-1 overflow-auto border-r min-w-0">
             {isLoading ? (
               <div className="p-6 text-center text-xs text-muted-foreground">Loading materials…</div>
-            ) : filtered.length === 0 ? (
+            ) : listed.length === 0 ? (
               <div className="p-6 text-center text-xs text-muted-foreground">No materials match your search.</div>
             ) : (
               <table className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 z-10">
-                  <tr className="border-b bg-muted/60 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  <tr className="border-b bg-muted text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
                     <th className="px-2.5 py-2 text-left w-28">Group</th>
                     <th className="px-2.5 py-2 text-left w-24">Class</th>
                     <th className="px-2.5 py-2 text-left">Material</th>
@@ -3679,18 +3743,20 @@ function MaterialPickerDialog({
                     <th className="px-2.5 py-2 text-right w-20">Density</th>
                     <th className="px-2.5 py-2 text-right w-16">UTS</th>
                     <th className="px-2.5 py-2 text-right w-16">YS</th>
-                    <th className="px-2.5 py-2 text-right w-20">Cost India</th>
-                    <th className="px-2.5 py-2 text-right w-16">Cost USA</th>
+                    <th className="px-2.5 py-2 text-right w-24">India {priceLabel}</th>
+                    <th className="px-2.5 py-2 text-right w-24">USA {priceLabel}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((m) => {
+                  {listed.map((m) => {
                     const isActive = selected?.id === m.id;
+                    const isCurrent = currentRow?.id === m.id;
                     const dens = m.densityKgM3 ?? (m.density ? m.density * 1000 : undefined);
                     const disp = splitMaterialDisplay(m.material, m.materialGrade);
                     return (
                       <tr
                         key={m.id}
+                        data-material-row={m.id}
                         onClick={() => { setSelected(m); }}
                         title={isSearching ? m.matchReason : undefined}
                         className={cn(
@@ -3704,6 +3770,11 @@ function MaterialPickerDialog({
                         <td className="px-2.5 py-1.5 text-muted-foreground text-[10px]">{m.materialClass ?? '—'}</td>
                         <td className="px-2.5 py-1.5 font-medium">
                           {disp.material}
+                          {isCurrent && (
+                            <span className="ml-1.5 text-[9px] font-medium border border-primary/40 text-primary rounded px-1 py-0.5 align-middle">
+                              Current
+                            </span>
+                          )}
                           {isSearching && m.matchTier && (
                             <span className="ml-1.5 text-[9px] font-normal border border-border rounded px-1 py-0.5 text-muted-foreground align-middle">
                               {MATCH_TIER_LABEL[m.matchTier] ?? m.matchTier}
@@ -3721,10 +3792,10 @@ function MaterialPickerDialog({
                           {m.yieldTensileStrength != null ? m.yieldTensileStrength : '—'}
                         </td>
                         <td className="px-2.5 py-1.5 text-right text-muted-foreground">
-                          {m.costIndia != null ? `$${m.costIndia}` : '—'}
+                          {catalogPricePerKg(m.costIndia, prices) ?? '—'}
                         </td>
                         <td className="px-2.5 py-1.5 text-right text-muted-foreground">
-                          {m.costUsa != null ? `$${m.costUsa}` : '—'}
+                          {catalogPricePerKg(m.costUsa, prices) ?? '—'}
                         </td>
                       </tr>
                     );
@@ -3816,25 +3887,28 @@ function MaterialPickerDialog({
 
                 {/* Regional costs */}
                 <div className="border-t pt-3">
-                  <p className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Regional Cost (native currency/kg)</p>
+                  <p className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Regional Cost ({priceLabel})</p>
                   {hasAnyCost ? (
                     regionalCosts.map((r) => r.value != null ? (
                       <div key={r.label} className="flex items-center justify-between py-0.5">
                         <span className="text-[10px] text-muted-foreground">{r.label}</span>
-                        <span className="text-[10px] font-medium">{r.symbol}{r.value.toFixed(2)}/kg</span>
+                        <span className="text-[10px] font-medium">{catalogPricePerKg(r.value, prices)}/kg</span>
                       </div>
                     ) : null)
                   ) : (
                     <p className="text-[10px] text-muted-foreground/50">No cost data in database</p>
                   )}
-                  {(sel.cost != null || sel.unitCost != null) && (
+                  {unitCostShown && (
                     <div className="flex items-center justify-between py-0.5 border-t border-border/30 mt-1">
                       <span className="text-[10px] text-muted-foreground">Unit Cost</span>
-                      <span className="text-[10px] font-medium">
-                        {sel.currency ?? ''} {(sel.unitCost ?? sel.cost)!.toFixed(2)}/kg
-                      </span>
+                      <span className="text-[10px] font-medium">{unitCostShown}/kg</span>
                     </div>
                   )}
+                  <p className="text-[9px] text-muted-foreground/70 mt-1 leading-snug">
+                    {prices && prices.code !== 'USD'
+                      ? `Kept in USD, shown at 1 USD = ${prices.fromUsd.toFixed(2)} ${prices.code}, the rate this part's cost uses.`
+                      : 'Kept in USD.'}
+                  </p>
                 </div>
 
                 {/* Apply button */}
@@ -3865,6 +3939,7 @@ function CostGuidePanel({
   item, fg, summary, batchSize, productionLife, setProductionLife,
   processRouting, setProcessRouting, factory,
   factoryDraft, setFactoryDraft, batchSizeDraft, setBatchSizeDraft, effectiveBatchSize,
+  factoryRegions, shownRegion, setRegionDraft,
   batchSizeAuto, setBatchSizeAuto, resolvedInputs,
   applyScenario,
   onManualClick, selectedManualRoute, onSelectHighlight,
@@ -3887,6 +3962,9 @@ function CostGuidePanel({
   // typing a new batch size doesn't refetch the whole scenario on every change.
   // Only committing both together via "Apply Scenario" updates factory/batchSize.
   factoryDraft: string; setFactoryDraft: (v: string) => void;
+  // The regions of the staged Digital Factory (India's cities), the one the part is staged to be costed in, and its setter. A factory
+  // not rated by region has none.
+  factoryRegions: FactoryRegion[]; shownRegion: FactoryRegion | null; setRegionDraft: (region: string | null) => void;
   // null = no explicit override; the resolver's own value (derived from annual
   // volume, or the canonical default) is what prices the part.
   batchSizeDraft: number | null; setBatchSizeDraft: (v: number | null) => void;
@@ -3912,8 +3990,8 @@ function CostGuidePanel({
   type LeftTab = 'scenario' | 'geo' | 'gdt' | 'features' | 'machine';
   const [tab, setTab] = useState<LeftTab>('scenario');
   const [leftAppliedRouteId, setLeftAppliedRouteId] = useState<string | null>(null);
-  // Apply needs an analysed part: it never starts an analysis (Refresh analysis, top bar, does), waits while the casting analysis runs, and on a
-  // part that is not analysed points at Refresh analysis instead of applying.
+  // Apply needs an analysed part: it never starts an analysis (that starts by itself), waits while one runs, and after a failed analysis points
+  // at the status in the top bar (the reason and Retry) instead of applying.
   const analysisStatus = useAnalysisStatus(item.id);
   const gate = applyGate(analysisStatus.data);
   const [productLine, setProductLine] = useState('');
@@ -4043,7 +4121,10 @@ function CostGuidePanel({
   } | undefined;
   const savedAskPrice = item.scenarioOverrides?.askPrice as { amount: number; currency: string } | undefined;
 
-  const [scenarioCurrencyDraft, setScenarioCurrencyDraft] = useState(savedScenarioCurrency ?? 'USD');
+  // With no currency chosen the part's cost is shown in its factory's own (rupees for India: backend displayCurrencyOf, user rule
+  // 2026-12-07), so the selector starts there too, not on the dollar.
+  const defaultScenarioCurrency = savedScenarioCurrency ?? factoryCurrencyInfo?.code ?? 'USD';
+  const [scenarioCurrencyDraft, setScenarioCurrencyDraft] = useState(defaultScenarioCurrency);
   const [rateTypeDraft, setRateTypeDraft] = useState<FxRateType>(savedFxSnapshot?.rateType ?? 'reference');
   const [customRateDraft, setCustomRateDraft] = useState(savedFxSnapshot?.rateType === 'custom' ? String(savedFxSnapshot.rate) : '');
   const [customReasonDraft, setCustomReasonDraft] = useState(savedFxSnapshot?.customReason ?? '');
@@ -4054,7 +4135,7 @@ function CostGuidePanel({
   // today's rate, or clear and re-enter.
   const [askPriceConvertBanner, setAskPriceConvertBanner] = useState<{ from: string; to: string } | null>(null);
   useEffect(() => {
-    setScenarioCurrencyDraft(savedScenarioCurrency ?? 'USD');
+    setScenarioCurrencyDraft(defaultScenarioCurrency);
     setRateTypeDraft(savedFxSnapshot?.rateType ?? 'reference');
     setCustomRateDraft(savedFxSnapshot?.rateType === 'custom' ? String(savedFxSnapshot.rate) : '');
     setCustomReasonDraft(savedFxSnapshot?.customReason ?? '');
@@ -4062,6 +4143,10 @@ function CostGuidePanel({
     setAskPriceConvertBanner(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedScenarioCurrency, savedFxSnapshot?.rate, savedFxSnapshot?.rateType, savedFxSnapshot?.customReason, savedAskPrice?.amount, savedAskPrice?.currency]);
+  // The factory's currency arrives after the page: a part with no currency of its own follows it (and a changed Digital Factory's).
+  useEffect(() => {
+    if (!savedScenarioCurrency && factoryCurrencyInfo?.code) setScenarioCurrencyDraft(factoryCurrencyInfo.code);
+  }, [savedScenarioCurrency, factoryCurrencyInfo?.code]);
 
   const isIdentityCurrency = !!factoryCurrencyInfo && factoryCurrencyInfo.code === scenarioCurrencyDraft;
   const { data: liveFxRate, isFetching: isFxRateLoading, error: fxRateError } = useFxRate({
@@ -4124,6 +4209,7 @@ function CostGuidePanel({
   const patchScenarioOverrides = usePatchScenarioOverrides();
   // 2-Model Machining: the source component is picked among the items of the part's BOM.
   const isTwoModel = isTwoModelPart(item, cgpCostSummary);
+  // A part a CNC machine cuts (machined, or machined after forging): its NC programs can be timed and shown on the model.
   const isSandCast = cgpCostSummary?.family === 'sand_cast';
   const isCastingProcess = isCastingProcessGroup(selectedProcessGroup);
   // limit 1000 is the key the Edit Process Cost dialog reads: one shared request, not nine pages.
@@ -4189,7 +4275,7 @@ function CostGuidePanel({
       const appliedParts: string[] = [result.route.routeLabel || 'Auto-recommended route'];
       if (result.material) appliedParts.push(`Material: ${result.material.grade}`);
       if (batchSizeDraft !== null) appliedParts.push(`Batch: ${batchSizeDraft.toLocaleString()}`);
-      appliedParts.push(`Location: ${factoryDraft}`);
+      appliedParts.push(`Location: ${factoryDraft}${shownRegion ? `, ${shownRegion.name}` : ''}`);
       // The ex-works quote of what was applied, as the backend states it (USD as stored), in the currency the Cost tab shows.
       if (result.quote && cgpCostSummary?.usdToDisplayRate) {
         const quoted = result.quote.total * cgpCostSummary.usdToDisplayRate;
@@ -4207,6 +4293,13 @@ function CostGuidePanel({
   // and the guard is released whether the apply succeeds or fails.
   const applyGuard = useRef(createSingleFlight());
   const runApplyScenario = () => applyGuard.current(applyScenarioNow);
+  // Apply is asked for in one way, by its button and by a material chosen in the Material Database: nothing while the part is being analysed
+  // or an apply is running, the reason after a failed analysis, the confirmation otherwise.
+  const askToApply = () => {
+    if (isApplying || gate.kind === 'wait') return;
+    if (gate.kind === 'blocked') { cueAnalysisStatus(); toast.warning(gate.reason); return; }
+    setConfirmApplyOpen(true);
+  };
 
   return (
     <div className="flex flex-col h-full">
@@ -4243,6 +4336,9 @@ function CostGuidePanel({
                   Native factory currency: <span className="font-medium text-foreground">{factoryCurrencyInfo.code}</span> ({factoryCurrencyInfo.symbol})
                 </p>
               )}
+              {/* The region of the factory the part is costed in: its machine and labour rates are that region's. Only a factory rated
+                  by region has the choice; the chosen region's inputs are shown under it. */}
+              {shownRegion && <ScenarioRegionField regions={factoryRegions} shown={shownRegion} onPick={setRegionDraft} />}
             </Section>
 
             {/* The Process the user picked in Create/Edit BOM Item (persisted
@@ -4251,10 +4347,11 @@ function CostGuidePanel({
             {(
               <Section title="Process Group">
                 {/* The user's choice, saved as scenario_overrides.processGroup.
-                    Apply Scenario analyses the part as this process (the
+                    The part is analysed as this process by itself (the
                     backend maps it to the CAD family hint), so picking Die
                     Casting here extracts die-casting features instead of
-                    machining ones. */}
+                    machining ones. A process analysed before is answered
+                    from the engine's kept result, not computed again. */}
                 <select
                   value={selectedProcessGroup ?? ''}
                   onChange={(e) => { patchScenarioOverrides.mutate({ id: item.id, patch: { processGroup: e.target.value || null } }); }}
@@ -4272,7 +4369,7 @@ function CostGuidePanel({
                 )}
                 {analysisStatus.data?.cad === 'stale' && (
                   <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-tight mt-1">
-                    The stored features do not match this process (or are out of date): Apply Scenario analyses the part again.
+                    The stored features are of another process (or out of date): the part is being analysed for this one. It starts by itself; the top of the page shows how far it is.
                   </p>
                 )}
 
@@ -4669,6 +4766,26 @@ function CostGuidePanel({
               </Section>
             )}
 
+            {/* The forging or casting a machined part arrives as, with its own model: uploaded here, compared with the part, and the
+                part costed from it beside the same part from bar. Follows the cost summary, as the stock section above does. */}
+            {(isStockMachiningItem(item) || (cgpCostSummary?.stockMachining ?? cgpCostSummary?.nearNetBlank)) && (
+              <Section title="Near-Net Blank (Forging or Casting)">
+                <NearNetBlankSection
+                  itemId={item.id}
+                  hasStepModel={!!item.fileStepPath}
+                  batchSize={batchSize}
+                  factory={factory}
+                  onSelectHighlight={onSelectHighlight}
+                />
+              </Section>
+            )}
+
+            {/* Times measured on the shop floor beside the estimates of the part's applied lines: recorded here, compared here, and
+                summed up over every part the company has measured. Closed until asked for: it changes no cost. */}
+            <Section title="Estimated vs Measured Times" defaultOpen={false}>
+              <TimeActualsSection itemId={item.id} />
+            </Section>
+
             {(cgpCostSummary?.injectionMolding?.cavityLayouts?.length ?? 0) > 0 && (
               <Section title="Mold Cavities">
                 <MoldCavitiesSection
@@ -4946,7 +5063,14 @@ function CostGuidePanel({
         )}
 
         {tab === 'gdt' && (
-          <GcdToleranceTab itemId={item.id} fg={fg} {...(onSelectHighlight ? { onSelectHighlight } : {})} />
+          <>
+            <GcdToleranceTab itemId={item.id} fg={fg} {...(onSelectHighlight ? { onSelectHighlight } : {})} />
+            {/* Under the tolerances, how each is measured: the instrument for every tolerance of the part's features, chosen from the
+                instrument catalogue by the ten to one rule. Closed until asked for: it prices nothing. */}
+            <Section title="Inspection Plan (Gauges)" defaultOpen={false}>
+              <InspectionPlanSection itemId={item.id} onSelectHighlight={onSelectHighlight} />
+            </Section>
+          </>
         )}
 
         {tab === 'features' && (
@@ -4980,10 +5104,7 @@ function CostGuidePanel({
         )}
         <div className="flex gap-1.5">
           <button
-            onClick={() => {
-              if (gate.kind === 'analyse') { cueRefreshAnalysis(); toast.warning(gate.reason); return; }
-              setConfirmApplyOpen(true);
-            }}
+            onClick={askToApply}
             disabled={isApplying || gate.kind === 'wait'}
             title={gate.kind === 'ok' ? undefined : gate.reason}
             className="flex-1 text-xs bg-brand-600 hover:bg-brand-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded px-2 py-1 font-medium transition-colors flex items-center justify-center gap-1.5"
@@ -5021,7 +5142,7 @@ function CostGuidePanel({
                   {processRouting === 'manual' && selectedManualRoute ? selectedManualRoute.label : 'Auto-recommended'}
                 </span>
               </li>
-              <li>Location: <span className="text-foreground font-medium">{factoryDraft}</span></li>
+              <li>Location: <span className="text-foreground font-medium">{factoryDraft}{shownRegion ? `, ${shownRegion.name}` : ''}</span></li>
               <li>Process group: <span className="text-foreground font-medium">{selectedProcessGroup ?? '—'}</span></li>
               {isCastingProcess && (
                 <li>
@@ -5143,12 +5264,19 @@ function CostGuidePanel({
 
       <MaterialPickerDialog
         processGroup={selectedProcessGroup}
+        current={matInputValue}
+        prices={cgpCostSummary?.usdToDisplayRate && cgpCostSummary.currency
+          ? { code: cgpCostSummary.currency, symbol: cgpCostSummary.currencySymbol ?? cgpCostSummary.currency, fromUsd: cgpCostSummary.usdToDisplayRate }
+          : null}
         open={matPickerOpen}
         onClose={() => { setMatPickerOpen(false); }}
         onSelect={(grade) => {
-          // Stage only — committed by the main Apply flow, same as typing/picking above.
+          // Staged like a grade typed in the box, and still committed only by Apply. A material chosen in the database is a decision, so the
+          // Apply confirmation opens with it: one more press costs the part, and Cancel leaves the grade staged. The grade the part is
+          // already costed as needs no apply.
           setMatInputValue(grade);
           setMatPickerOpen(false);
+          if (grade !== costedGrade(item)) askToApply();
         }}
       />
     </div>
@@ -5325,7 +5453,7 @@ const fmtOpTime = (sec: number) => (sec < 60 ? `${sec.toFixed(1)} s` : `${(sec /
 function OperationCostRows({ lines, featureIds, currencySymbol }: { lines: readonly PricedLine[]; featureIds?: readonly string[]; currencySymbol: string }) {
   const ops = operationCosts(lines, featureIds);
   if (ops.length === 0) {
-    return <p className="text-[10px] text-muted-foreground">No priced operation yet. Apply a route, then Recalculate Cost.</p>;
+    return <p className="text-[10px] text-muted-foreground">No priced operation yet. Apply a route: the cost is then calculated by itself.</p>;
   }
   const totalSec = ops.reduce((s, o) => s + o.timeSec, 0);
   const totalCost = ops.reduce((s, o) => s + o.cost, 0);
@@ -5380,10 +5508,12 @@ const INSTANCE_COLUMNS: { key: keyof FeatureInstance; label: string; digits: num
   { key: 'minWallMm', label: 'Wall mm', digits: 2 },
 ];
 
-function MachiningFeatureInspectorPanel({ featureIds, occurrences, fg, lines, currencySymbol }: {
+function MachiningFeatureInspectorPanel({ featureIds, occurrences, fg, lines, currencySymbol, pmiRecords }: {
   featureIds: string[];
   /** The row's exact instances (a tapping or inspection row): only these are counted, not every instance of their entries. */
-  occurrences?: { featureId: string; occurrenceIndex: number }[] | undefined;
+  occurrences?: readonly { featureId: string; occurrenceIndex: number }[] | undefined;
+  /** The part's PMI records, once loaded: those on the faces shown are listed. */
+  pmiRecords?: readonly ReviewablePmiRecord[] | undefined;
   fg: FeatureGraph;
   lines: readonly PricedLine[];
   currencySymbol: string;
@@ -5460,8 +5590,10 @@ function MachiningFeatureInspectorPanel({ featureIds, occurrences, fg, lines, cu
 
       <MachiningFeatureMeasurements features={matching} />
 
+      {pmiRecords && <SelectionPmiList pmi={pmiOfFaces(pmiRecords, matching.flatMap((f) => f.occurrences.flatMap((o) => o.face_ids)))} />}
+
       <div className="px-3 py-3">
-        <div className="text-[9px] uppercase tracking-wider text-muted-foreground mb-2">Operations and cost of this feature</div>
+        <div className="text-[9px] uppercase tracking-wider text-muted-foreground mb-2">Operations and cost of {total > 1 ? 'these features' : 'this feature'}</div>
         <OperationCostRows lines={lines} featureIds={[...ids]} currencySymbol={currencySymbol} />
       </div>
     </div>
@@ -7046,7 +7178,7 @@ const MACHINING_STOCK_FORM_OPTIONS: readonly { value: string; label: string }[] 
 const BLANK_STOCK_FORM_LABELS: Record<string, string> = {
   sheet: 'Sheet', round_bar: 'Round Bar', hex_bar: 'Hex Bar',
   rectangular_bar: 'Rect Bar', square_bar: 'Square Bar', plate: 'Plate', round_tube: 'Round Tube', billet: 'Billet',
-  extrusion: 'Extrusion', casting: 'Casting', granules: 'Granules',
+  extrusion: 'Extrusion', casting: 'Casting', granules: 'Granules', near_net_blank: 'Near-Net Blank',
 };
 
 // Cavities per mold or die (injection molding, die casting): the reference
@@ -7308,10 +7440,12 @@ function BlankStockSection({
 function AnalysisTabsPanel({
   projectId,
   item, fg, batchSize, productionLife, factory, selectedMachiningFeatureKey, onMachiningFeatureSelect,
-  file3dUrl, onFile3dUrlExpired, activeTab, onTabChange, treeProcessNames, vendorHotspotContext,
-  onSelectHighlight, onShowEvidence, activeEvidenceLabel, addProcessRequest,
+  file3dUrl, onFile3dUrlExpired, activeTab, onTabChange, treeProcessNames,
+  onSelectHighlight, onShowEvidence, activeEvidenceLabel, addProcessRequest, onToolpath,
 }: {
   addProcessRequest?: AddProcessRequest | null;
+  /** Draws a program's toolpath on the 3D model, or nothing. */
+  onToolpath?: (overlay: ToolpathOverlay | null) => void;
   projectId: string;
   item: BOMItem; fg: FeatureGraph | null;
   batchSize: number | undefined; productionLife: number | null; factory: string;
@@ -7323,7 +7457,6 @@ function AnalysisTabsPanel({
   activeTab: RightTabKey;
   onTabChange: (tab: RightTabKey) => void;
   treeProcessNames: string[];
-  vendorHotspotContext: { layer: HeatmapLayerType; riskLevel: string } | null;
   onSelectHighlight?: (node: FeatureNodeV2 | null) => void;
   onShowEvidence?: (evidence: CadEvidence | null) => void;
   activeEvidenceLabel?: string | null;
@@ -7393,6 +7526,18 @@ function AnalysisTabsPanel({
           />
         )}
 
+        {/* CAM: the part's toolpaths generated from its own 3D model (and any uploaded NC program), each timed as the machine runs it,
+            with the first setup played on the model. Changes no cost. */}
+        {tab === 'cam' && (
+          ['milled', 'turned', 'mill_turn', 'forged'].includes(summaryForPartTab?.family ?? item.familyClassification ?? '') ? (
+            <div className="p-3">
+              <NcProgramsSection itemId={item.id} quoteLines={summaryForPartTab?.processLines ?? []} onToolpath={onToolpath} autoGenerate fromDrawing={!item.file3dPath && !item.fileStepPath && !!item.file2dPath} />
+            </div>
+          ) : (
+            <p className="p-3 text-xs text-muted-foreground">CAM toolpaths are for machined parts: this part&apos;s process is not machining.</p>
+          )
+        )}
+
         {tab === 'investment' && (
           <InvestmentTab
             item={item}
@@ -7412,7 +7557,6 @@ function AnalysisTabsPanel({
             batchSize={effBatchSize}
             processNames={treeProcessNames}
             {...(item?.materialGrade ? { material: item.materialGrade } : {})}
-            {...(vendorHotspotContext ? { hotspotContext: vendorHotspotContext } : {})}
           />
         )}
 
@@ -7424,11 +7568,11 @@ function AnalysisTabsPanel({
 // ── ProcessTreePanel ───────────────────────────────────────────────────────────
 
 function ProcessTreePanel({
-  item, fg, tree, expanded, selectedId, onToggle, onSelect, factory, maximized, onMaximize,
+  item, fg, tree, expanded, selectedId, pickedIds, onToggle, onSelect, factory, maximized, onMaximize,
 }: {
   item: BOMItem; fg: FeatureGraph | null; tree: ProcessTreeNode;
-  expanded: Set<string>; selectedId: string | null;
-  onToggle: (id: string) => void; onSelect: (node: ProcessTreeNode) => void;
+  expanded: Set<string>; selectedId: string | null; pickedIds?: ReadonlySet<string> | undefined;
+  onToggle: (id: string) => void; onSelect: (node: ProcessTreeNode, pick?: { additive: boolean }) => void;
   factory: string; maximized: PanelId | null; onMaximize: (id: PanelId | null) => void;
 }) {
   const family = resolveDisplayFamily(item, fg);
@@ -7469,7 +7613,7 @@ function ProcessTreePanel({
             </tr>
           </thead>
           <tbody>
-            <TreeRow node={tree} depth={0} expanded={expanded} selectedId={selectedId}
+            <TreeRow node={tree} depth={0} expanded={expanded} selectedId={selectedId} pickedIds={pickedIds}
               onToggle={onToggle} onSelect={onSelect} factory={factory} />
           </tbody>
         </table>
@@ -7665,8 +7809,14 @@ function PlasticCostDriverList({ drivers, impacts, currencySymbol }: { drivers: 
 
 function GeometricCostDriversPanel({
   tree, summary, fg, selectedId, onSelect, maximized, onMaximize,
-  selectedHoleGroup, selectedBend, dfmWarnings, item, onSelectHighlight, driverImpacts, currencySymbol, processLines,
+  selectedHoleGroup, selectedBend, dfmWarnings, item, onSelectHighlight, driverImpacts, currencySymbol, processLines, picks, pmiRecords,
 }: {
+  /**
+   * What is selected on the model with no tree row of its own to show it (several things picked together, or a face in no feature):
+   * the Selected tab shows these, feature instances and loose faces alike.
+   */
+  picks?: readonly ModelPick[] | undefined;
+  pmiRecords?: readonly ReviewablePmiRecord[] | undefined;
   tree: ProcessTreeNode;
   summary: FeatureGraphSummary;
   fg: FeatureGraph | null;
@@ -7764,6 +7914,16 @@ function GeometricCostDriversPanel({
     if (isThreadFeatureSelected) setTab('detail');
   }, [isThreadFeatureSelected, selectedId]);
 
+  // Instances picked together on the model open the Selected tab as a selected row does; a pick added or taken back opens it again.
+  const hasPicks = (picks?.length ?? 0) > 0;
+  const picksKey = keyOfPicks(picks ?? []);
+  const pickedInstances = instancePicks(picks ?? []);
+  const pickedFaceRows = looseFaceRows(loosePickedFaces(picks ?? []), fg?.face_graph);
+  const pickedInstancesFound = pickedInstances.some((p) => (fg?.feature_graph_v2?.features ?? []).some((f) => f.id === p.featureId && !!f.occurrences[p.occurrenceIndex]));
+  useEffect(() => {
+    if (picksKey) setTab('detail');
+  }, [picksKey]);
+
   return (
     <div className="flex flex-col h-full overflow-hidden border-l">
       <PanelHeader title="Geometric Cost Drivers" panelId="drivers" maximized={maximized} onMaximize={onMaximize} />
@@ -7774,7 +7934,7 @@ function GeometricCostDriversPanel({
           ['geo', 'Geometry'],
           ['cost', 'Cost Drivers'],
           ['props', 'Properties'],
-          ['detail', (isFeatureSelected || isMachiningFeatureSelected || isThreadFeatureSelected) ? '● Selected' : 'Selected'],
+          ['detail', (hasPicks || isFeatureSelected || isMachiningFeatureSelected || isThreadFeatureSelected) ? '● Selected' : 'Selected'],
           ['design', 'Design / DFM'],
         ] as [GCDTab, string][]).map(([key, label]) => (
           <button key={key} onClick={() => { setTab(key); }}
@@ -8061,7 +8221,28 @@ function GeometricCostDriversPanel({
       {/* Selected feature detail */}
       {tab === 'detail' && (
         <div className="flex-1 overflow-y-auto min-h-0">
-          {isThreadFeatureSelected && selectedId ? (
+          {hasPicks && fg ? (
+            // What is picked on the model: the feature instances counted, measured, totalled and costed together, then the faces in no feature.
+            <div className="divide-y divide-border/50">
+              {pickedInstancesFound && (
+                <MachiningFeatureInspectorPanel
+                  featureIds={[]}
+                  occurrences={pickedInstances}
+                  fg={fg}
+                  lines={processLines ?? []}
+                  currencySymbol={currencySymbol ?? '$'}
+                  pmiRecords={pmiRecords}
+                />
+              )}
+              <SelectedFacesList rows={pickedFaceRows} />
+              {pickedFaceRows.length > 0 && pmiRecords && <SelectionPmiList pmi={pmiOfFaces(pmiRecords, pickedFaceRows.map((r) => r.faceId))} />}
+              {pickedFaceRows.length === 0 && !pickedInstancesFound && (
+                <div className="p-4 text-center text-[11px] text-muted-foreground">
+                  What was selected is not in the current analysis (the part was analysed again since). Click the model to select it again.
+                </div>
+              )}
+            </div>
+          ) : isThreadFeatureSelected && selectedId ? (
             <ThreadFeatureInspectorPanel selectedId={selectedId} item={item} />
           ) : isMachiningFeatureSelected && fg && selectedId ? (
             // The row's features, however it names them (a group's entries, one entry, or exact instances), then the row's own properties.
@@ -8072,6 +8253,7 @@ function GeometricCostDriversPanel({
                 fg={fg}
                 lines={processLines ?? []}
                 currencySymbol={currencySymbol ?? '$'}
+                pmiRecords={pmiRecords}
               />
               {selected?.attrs?.length ? (
                 <div className="p-2 space-y-0.5">
@@ -8133,14 +8315,17 @@ export default function ManufacturingIntelligencePage() {
     return () => { setOpen(true); };
   }, [setOpen]);
 
-  const queryClient = useQueryClient();
   const { data: item, isLoading } = useBOMItem(itemId);
   const [file3dUrl, setFile3dUrl] = useState<string | null>(null);
   const [cadEvidence, setCadEvidence] = useState<CadEvidence | null>(null);
   const [file3dUrlError, setFile3dUrlError] = useState<string | null>(null);
   const [file3dUrlRetryToken, setFile3dUrlRetryToken] = useState(0);
   const [file2dUrl, setFile2dUrl] = useState<string | null>(null);
-  const [viewerTab, setViewerTab] = useState<'3d' | '2d'>('3d');
+  const [chosenViewerTab, setViewerTab] = useState<'3d' | '2d'>('3d');
+  // A part with only its 2D drawing has no 3D model to show (none is made from a drawing): the viewer shows the drawing alone.
+  const drawingOnly = !!item && !item.file3dPath && !!item.file2dPath && item.itemType === 'child_part';
+  const viewerTab: '3d' | '2d' = drawingOnly ? '2d' : chosenViewerTab;
+  const drawingMeasure = drawingOnly ? item.featureGraph?.summary?.drawingMeasure : undefined;
   const [file2dFailed, setFile2dFailed] = useState(false);
   // The drawing is downloaded only once someone looks at it (the 2D tab, or at
   // once when there is no 3D model to show instead), then kept for this item
@@ -8195,6 +8380,15 @@ export default function ManufacturingIntelligencePage() {
   // Workflow Builder can also see scenarioDirty and refuse to apply a route
   // against a scenario that isn't actually the one committed yet.
   const [factoryDraft, setFactoryDraft] = useState(factory);
+  // The region of the Digital Factory the part is costed in (scenario_overrides.costRegion; none saved = the factory's default region).
+  // regionDraft is the user's unapplied pick; null = not touched. Changing the factory drops it: a region belongs to its factory.
+  const [regionDraft, setRegionDraft] = useState<string | null>(null);
+  const { data: factoryRegions = [] } = useMHRRegions(factoryDraft);
+  const savedRegion = savedCostRegion(item?.scenarioOverrides);
+  const shownRegion = regionInScenario(factoryRegions, regionDraft, factoryDraft === factory ? savedRegion : null);
+  const stageFactory = (location: string) => { setFactoryDraft(location); setRegionDraft(null); };
+  // No regions read for the factory the part is saved at says nothing (a failed read looks the same): the saved region is kept.
+  const regionPatch = factoryRegions.length === 0 && factoryDraft === factory ? null : costRegionPatch(shownRegion, savedRegion);
   const [batchSizeDraft, setBatchSizeDraft] = useState<number | null>(null);
   // The machine list and calculator list of the Edit Process Cost dialog, read before it is opened.
   usePrefetchProcessDialogData(factory);
@@ -8325,6 +8519,7 @@ export default function ManufacturingIntelligencePage() {
   // change and leave the Apply banner showing forever.
   const scenarioDirty =
     factoryDraft !== factory
+    || regionPatch !== null
     || (batchSizeDraft !== null && batchSizeDraft !== effectiveBatchSize)
     || batchSizeAuto
     // Production Life now reaches the costing engine (tooling amortisation), so
@@ -8353,7 +8548,8 @@ export default function ManufacturingIntelligencePage() {
       processRouting,
       manualRoute: selectedManualRoute,
       routePickKey: routePickKeyOf(item, item.familyClassification ?? fg?.classification.family),
-      ...(staged.scenarioPatch ? { scenarioPatch: staged.scenarioPatch } : {}),
+      // The region rides with the scenario's own patch: written only when it differs from the saved one.
+      ...(staged.scenarioPatch || regionPatch ? { scenarioPatch: { ...(regionPatch ?? {}), ...(staged.scenarioPatch ?? {}) } } : {}),
       ...(appliedRevision !== undefined ? { expectedRevision: appliedRevision } : {}),
     });
     if (!built.ok) {
@@ -8366,6 +8562,7 @@ export default function ManufacturingIntelligencePage() {
       const result = await applyScenarioRequest.mutateAsync(built.request);
       // Applied: what was staged is now the committed scenario.
       setFactory(factoryDraft);
+      setRegionDraft(null);
       if (batchSizeDraft !== null) setBatchSize(batchSizeDraft);
       else if (batchSizeAuto) setBatchSize(undefined);
       setBatchSizeAuto(false);
@@ -8391,40 +8588,7 @@ export default function ManufacturingIntelligencePage() {
   // An operation the engineer added by hand in the Workflow Builder: handed to the Cost tab, which opens it as a new line.
   const [addProcessRequest, setAddProcessRequest] = useState<AddProcessRequest | null>(null);
 
-  // ── Vendor hotspot context — set when user jumps from inspector to Vendor tab ─
-  const [vendorHotspotContext, setVendorHotspotContext] = useState<{
-    layer: HeatmapLayerType; riskLevel: 'critical' | 'high' | 'medium' | 'low';
-  } | null>(null);
-
-  // ── Heatmap state ─────────────────────────────────────────────────────────────
-  const [heatmapMode, setHeatmapMode] = useState(false);
-  const [heatmapLayer, setHeatmapLayer] = useState<HeatmapLayerType>('manufacturing_risk');
-  const [heatmapNorm, setHeatmapNorm] = useState<HeatmapNormalization>('relative');
-  const [heatmapInspector, setHeatmapInspector] = useState<{
-    worldPos: [number, number, number];
-    riskValue: number;
-    riskLevel: 'critical' | 'high' | 'medium' | 'low';
-    contributors: {
-      featureId: string;
-      occurrenceIndex: number;
-      contribution: number;
-      contributionPct: number;
-      label: string;
-      confidence: 'measured' | 'heuristic' | 'signal';
-    }[];
-    nearbyFeatures: { id: string; type: string; distanceMm: number; riskLevel: string }[];
-    manufacturingImpact: { code: string; label: string; severity: 'critical' | 'high' | 'medium' | 'low' }[];
-    recommendations: { label: string; priority: 'high' | 'medium' | 'low' }[];
-  } | null>(null);
-
-  // Clear inspector whenever the user switches layers — stale data from the previous layer is misleading
-  useEffect(() => { setHeatmapInspector(null); }, [heatmapLayer]);
-
-  // Scroll right panel to top when inspector is set so the user sees it immediately
   const rightPanelScrollRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (heatmapInspector) rightPanelScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [heatmapInspector]);
 
   const pmiRecordsQuery = usePmiRecords(item?.id);
   const reviewPmi = useReviewPmiRecord(item?.id);
@@ -8452,11 +8616,11 @@ export default function ManufacturingIntelligencePage() {
   // silently defaulted to 'USA' (useCostSummary's own fallback), running a
   // third wasted full cost computation on every load/Apply regardless of the
   // real Digital Factory.
-  const { data: costForHeatmap } = useCostSummary(item?.id ?? '', batchSize, factory);
+  const { data: partCost } = useCostSummary(item?.id ?? '', batchSize, factory);
   // The Workflow Builder lists the routes of the family the part is costed as: an assembly or a weldment has none from CAD (or one from an
   // analysis as another process), so its routes are the costed family's; a hydroformed part's are its Process's two complete routes.
-  const routingFamily = routingFamilyOf(fg?.classification.family, costForHeatmap?.family, item?.scenarioOverrides?.processGroup);
-  // costForHeatmap.processLines always reflects the cost engine's OWN default-
+  const routingFamily = routingFamilyOf(fg?.classification.family, partCost?.family, item?.scenarioOverrides?.processGroup);
+  // partCost.processLines always reflects the cost engine's OWN default-
   // recommended route (e.g. Fiber Laser Cutting), never whatever route the
   // engineer actually applied (e.g. Waterjet Cutting) -- same root cause
   // already fixed for Direct Process Costs in CostSummaryTab (see
@@ -8600,12 +8764,19 @@ export default function ManufacturingIntelligencePage() {
     }
     return null;
   }, [procRecordsForTree, comparisonForTree]);
-  const effectiveCostForHeatmap = useMemo(() => {
-    if (!costForHeatmap || !persistedAppliedRouteIdForTree) return costForHeatmap;
+  const appliedRouteCost = useMemo(() => {
+    if (!partCost || !persistedAppliedRouteIdForTree) return partCost;
     // An applied route the part can no longer take has no lines: the tree shows the current quote then (appliedRouteForTree).
     const appliedRoute = appliedRouteForTree(comparisonForTree?.routes, persistedAppliedRouteIdForTree);
-    return appliedRoute ? { ...costForHeatmap, processLines: appliedRoute.processLines } : costForHeatmap;
-  }, [costForHeatmap, comparisonForTree, persistedAppliedRouteIdForTree]);
+    // The applied route's lines, and with them its own setups: the quote's are those of the route the engine would pick.
+    return appliedRoute
+      ? {
+        ...partCost, processLines: appliedRoute.processLines,
+        ...(appliedRoute.setupCount !== undefined ? { setupCount: appliedRoute.setupCount } : {}),
+        ...(appliedRoute.setupsByMachine ? { setupsByMachine: appliedRoute.setupsByMachine } : {}),
+      }
+      : partCost;
+  }, [partCost, comparisonForTree, persistedAppliedRouteIdForTree]);
   // The substitution above only fixes MACHINE/rate lookups. The tree's actual
   // STEP NAMES (baseRecs inside buildProcessTree) come from fg.processRecommendations
   // — a CAD-classification default with zero awareness of Route Comparison/Apply
@@ -8668,8 +8839,8 @@ export default function ManufacturingIntelligencePage() {
   const { data: secondaryForTree } = useSecondaryProcesses(item?.id, batchSize, factory);
 
   const tree = useMemo(
-    () => (item && summary) ? buildProcessTree(item, fg, summary, factory, effectiveOverrideProcesses, effectiveCostForHeatmap, materialDensityGcm3, storedRecordsForTree, secondaryForTree ? [...secondaryForTree.lines, ...secondaryForTree.surfaceLines, ...secondaryForTree.heatTreatmentLines, ...secondaryForTree.chemicalMillingLines] : null) : null,
-    [item, fg, summary, factory, effectiveOverrideProcesses, effectiveCostForHeatmap, materialDensityGcm3, storedRecordsForTree, secondaryForTree],
+    () => (item && summary) ? buildProcessTree(item, fg, summary, factory, effectiveOverrideProcesses, appliedRouteCost, materialDensityGcm3, storedRecordsForTree, secondaryForTree ? [...secondaryForTree.lines, ...secondaryForTree.surfaceLines, ...secondaryForTree.heatTreatmentLines, ...secondaryForTree.chemicalMillingLines] : null) : null,
+    [item, fg, summary, factory, effectiveOverrideProcesses, appliedRouteCost, materialDensityGcm3, storedRecordsForTree, secondaryForTree],
   );
 
   // Process groups and machine-class steps (Machining > 3 Axis Mill > Drilling)
@@ -8756,10 +8927,141 @@ export default function ManufacturingIntelligencePage() {
   }, [fg, selectedHoleGroup, selectedBend, selectedMachiningV2Feature, selectedDirectV2Feature]);
 
   const [selectedOccurrenceIndex, setSelectedOccurrenceIndex] = useState<number | null>(null);
+  // An NC program's toolpath shown on the model (the Cost Guide's NC Programs section), or none.
+  const [toolpathOverlay, setToolpathOverlay] = useState<ToolpathOverlay | null>(null);
 
   useEffect(() => {
     setSelectedOccurrenceIndex(null);
   }, [selectedV2Feature]);
+
+  // Why a click on the model shows no feature (a face no feature owns, a model never analysed, an STL): shown beside the click instead,
+  // so a click never silently does nothing. Gone after a few seconds, or at the next pick.
+  const [pickNotice, setPickNotice] = useState<{ title: string; detail: string } | null>(null);
+  // The feature instance last clicked on the model. The card shows it while the model still lights it, whatever the click also selected
+  // (its row in the Manufacturing Process tree lights that row's whole group); a click on a tree row forgets it.
+  const [pickedFeature, setPickedFeature] = useState<{ featureId: string; occurrenceIndex: number } | null>(null);
+  // A face clicked outside every extracted feature (a turned part's end face, a keyway flat): its own measured facts are shown instead.
+  const [pickedFace, setPickedFace] = useState<number | null>(null);
+  // Several things picked on the model together: feature instances and faces in no feature (a click with Ctrl, Cmd or Shift held adds
+  // one or takes it back; the card's "Select all" takes the whole feature, or every such face). The model lights them as one selection
+  // (lib/features/multi-pick.ts picksHighlight), and the card and the Selected tab read them all. Empty: the ordinary one-thing-at-a-time selection.
+  const [multiPicks, setMultiPicks] = useState<ModelPick[]>([]);
+  // Any other selection (a tree row, the Features tab, a plain click, the empty space) replaces the picks.
+  useEffect(() => {
+    if (!isPicksHighlight(selectedDirectV2Feature?.id)) setMultiPicks((prev) => (prev.length > 0 ? [] : prev));
+  }, [selectedDirectV2Feature]);
+  const selectPicks = useCallback((next: ModelPick[]) => {
+    const lit = picksHighlight(next, fg?.feature_graph_v2?.features ?? []);
+    setPickNotice(null);
+    setPickedFace(null);
+    setPickedFeature(null);
+    setSelectedNodeId(null);
+    setOperationVisual(null);
+    setVizLabel(null);
+    setSelectedMachiningFeatureKey(null);
+    setSelectedOccurrenceIndex(null);
+    setMultiPicks(lit ? next : []);
+    setSelectedDirectV2Feature(lit);
+  }, [fg]);
+  // The rows of the Manufacturing Process tree that stand for the picks: lit together, and their parents opened so they can be seen.
+  const pickedRowPaths = useMemo(
+    () => instancePicks(multiPicks).flatMap((p) => { const path = treePathForOccurrence(tree, p.featureId, p.occurrenceIndex); return path?.length ? [path] : []; }),
+    [multiPicks, tree],
+  );
+  const pickedRowIds = useMemo(() => new Set(pickedRowPaths.flatMap((path) => path.slice(-1))), [pickedRowPaths]);
+  useEffect(() => {
+    const parents = pickedRowPaths.flatMap((path) => path.slice(0, -1));
+    if (parents.length > 0) setExpandedNodes((prev) => (parents.every((id) => prev.has(id)) ? prev : new Set([...prev, ...parents])));
+  }, [pickedRowPaths]);
+  // A feature chosen in the Features tab replaces a clicked face: the face's own highlight would otherwise stay on top of it.
+  useEffect(() => {
+    setPickedFace(null);
+    setSelectedDirectV2Feature((prev) => (prev?.id.startsWith('face:') ? null : prev));
+  }, [selectedMachiningFeatureKey]);
+  useEffect(() => {
+    if (!pickNotice) return;
+    const t = setTimeout(() => { setPickNotice(null); }, 6000);
+    return () => { clearTimeout(t); };
+  }, [pickNotice]);
+
+  // The engine's extraction of the feature on show, beside it on the viewer: the instance clicked on the model while the model still lights
+  // it, else the selected feature (none for an operation row's own highlight, which is no one feature).
+  const pmiRecords = pmiRecordsQuery.data?.records;
+  const selectedFeatureCard = useMemo(() => {
+    const features = fg?.feature_graph_v2?.features ?? [];
+    const lines = pageCostSummary?.processLines ?? [];
+    const shown = operationVisual?.highlight ?? selectedV2Feature;
+    // Several things picked together: one card for all of them.
+    if (multiPicks.length > 0 && !operationVisual && isPicksHighlight(selectedV2Feature?.id)) {
+      return buildPicksCard(multiPicks, features, fg?.face_graph, lines, pmiRecords);
+    }
+    if (pickedFace !== null && shown?.occurrences.some((o) => o.face_ids.includes(pickedFace))) {
+      const faceCard = buildFaceCard(pickedFace, fg?.face_graph, features);
+      if (faceCard) return pmiRecords ? { ...faceCard, pmi: pmiOfFaces(pmiRecords, [pickedFace]) } : faceCard;
+    }
+    const picked = shownPickedInstance(pickedFeature, shown, features);
+    if (picked) return buildSelectedFeatureCard(picked, features, null, lines, pmiRecords);
+    return operationVisual ? null : buildSelectedFeatureCard(selectedV2Feature, features, selectedOccurrenceIndex, lines, pmiRecords);
+  }, [multiPicks, pickedFace, pickedFeature, operationVisual, selectedV2Feature, fg, selectedOccurrenceIndex, pageCostSummary, pmiRecords]);
+  // What the Selected tab shows of the model's own selection: the things picked together; or the one instance clicked, when no row of
+  // the Manufacturing Process tree stands for it (a row that does is selected, and shows it); or the one face clicked in no feature.
+  const pickedStillLit = !!shownPickedInstance(pickedFeature, operationVisual?.highlight ?? selectedV2Feature, fg?.feature_graph_v2?.features ?? []);
+  const pickedFaceLit = pickedFace !== null && !operationVisual && selectedV2Feature?.id === `face:${String(pickedFace)}`;
+  const shownPicks = useMemo<readonly ModelPick[]>(
+    () => (multiPicks.length > 0 ? multiPicks
+      : pickedFeature && pickedStillLit && !selectedNodeId ? [pickedFeature]
+        : pickedFace !== null && pickedFaceLit ? [{ faceId: pickedFace }] : []),
+    [multiPicks, pickedFeature, pickedStillLit, selectedNodeId, pickedFace, pickedFaceLit],
+  );
+  // What a modifier click adds to: the picks; else the one thing an ordinary click selected on the model, while the model still lights
+  // it; else every instance of what is selected elsewhere (a row of the tree, a feature of the Features tab), so a click adds to that.
+  const cardPicks = useMemo<ModelPick[]>(
+    () => (multiPicks.length > 0 ? multiPicks
+      : pickedFeature && pickedStillLit ? [pickedFeature]
+        : pickedFace !== null && pickedFaceLit ? [{ faceId: pickedFace }]
+          : picksOfHighlight(operationVisual?.highlight ?? selectedV2Feature, fg?.feature_graph_v2?.features ?? [])),
+    [multiPicks, pickedFeature, pickedStillLit, pickedFace, pickedFaceLit, operationVisual, selectedV2Feature, fg],
+  );
+  // The faces no extracted feature owns: what the viewer's toggle lights, and what "select all such faces" chooses from.
+  const facesOutsideFeatures = useMemo(() => facesInNoFeature(fg), [fg]);
+  // The rest, one click away: the feature's other instances while some but not all are picked; for faces in no feature, every such
+  // face of the same kind of surface (all the flats of a pin).
+  const restOfFeature = unpickedInstances(cardPicks, fg?.feature_graph_v2?.features ?? []);
+  const alikeFaces = cardPicks.length > 0 && cardPicks.every(isFacePick)
+    ? looseFacesLike(loosePickedFaces(cardPicks), fg?.face_graph, facesOutsideFeatures?.faceIds ?? [])
+    : [];
+  const selectAllAction = restOfFeature > 0
+    ? {
+        label: `Select all ${String(instancePicks(cardPicks).length + restOfFeature)}`,
+        title: 'Select every instance of this feature together',
+        onClick: () => { selectPicks(completedPicks(cardPicks, fg?.feature_graph_v2?.features ?? [])); },
+      }
+    : alikeFaces.length > cardPicks.length
+      ? {
+          label: `Select all ${String(alikeFaces.length)} such faces`,
+          title: 'Select every face of this kind that is in no feature, together',
+          onClick: () => { selectPicks(alikeFaces.map((faceId) => ({ faceId }))); },
+        }
+      : null;
+  const selectionDetail = pickNotice
+    ? <SelectionNotice title={pickNotice.title} detail={pickNotice.detail} />
+    : selectedFeatureCard
+      ? <SelectedFeatureCard card={selectedFeatureCard} currencySymbol={pageCostSummary?.currencySymbol ?? '$'} {...(selectAllAction ? { action: selectAllAction } : {})} />
+      : undefined;
+
+  // The faces no extracted feature owns, for the viewer's "Faces in no feature" toggle: null without an analysis, and the toggle is not shown.
+  const [showFacesInNoFeature, setShowFacesInNoFeature] = useState(false);
+  // Whatever is selected (a tree row, a cost row, a feature or a face clicked on the model) is what the model lights, as before the toggle.
+  // The toggle goes off with it: it never says on while its faces are not coloured.
+  const selectionHighlight = operationVisual?.highlight ?? selectedV2Feature;
+  useEffect(() => {
+    if (selectionHighlight) setShowFacesInNoFeature(false);
+  }, [selectionHighlight]);
+  // Given to the viewer as any other highlight (highlightOccurrences), in a colour of its own (highlightColor).
+  const facesInNoFeatureShown = useMemo(
+    () => (showFacesInNoFeature && !selectionHighlight ? facesInNoFeatureHighlight(facesOutsideFeatures) : null),
+    [showFacesInNoFeature, selectionHighlight, facesOutsideFeatures],
+  );
 
   const faceMap = fg?.feature_graph_v2?.metadata?.face_map
     ?? fg?.machining_features?.face_map
@@ -8773,355 +9075,7 @@ export default function ManufacturingIntelligencePage() {
   const { data: dfmScores } = useDFMScores(item?.id);
   const selectedFeatureScores = dfmScores?.features.find((f) => f.featureId === selectedV2Feature?.id)?.occurrences;
 
-  // Heatmap weights — all derived from backend-computed values, no frontend cost constants.
-  // costForHeatmap is declared above (reused by the Properties tree too; useCostSummary
-  // is React Query deduplicated, so this is free once either place has loaded it).
-  const pierceCount = Math.max(item?.pierceCount ?? fg?.summary?.pierceCount ?? 1, 1);
-  const bendCount   = Math.max(item?.bendCount   ?? fg?.summary?.bendCount   ?? 1, 1);
-
-  const costHeatmapWeights = useMemo((): CostHeatmapWeights => {
-    const laserLine = costForHeatmap?.processLines.find((l) => l.process === 'Laser Cutting');
-    const brakeLine = costForHeatmap?.processLines.find((l) => l.process === 'Press Brake');
-    return {
-      laserCostPerPierce: laserLine ? laserLine.totalCost / pierceCount : null,
-      brakeCostPerBend:   brakeLine ? brakeLine.totalCost / bendCount   : null,
-    };
-  }, [costForHeatmap, pierceCount, bendCount]);
-
-  const sustainabilityHeatmapWeights = useMemo((): SustainabilityHeatmapWeights => {
-    const co2 = costForHeatmap?.sustainability?.processCo2Breakdown;
-    const laserCo2 = co2?.find((p) => p.process === 'Laser Cutting');
-    const brakeCo2 = co2?.find((p) => p.process === 'Press Brake');
-    return {
-      laserCo2PerPierce: laserCo2 ? laserCo2.co2Kg / pierceCount : null,
-      brakeCo2PerBend:   brakeCo2 ? brakeCo2.co2Kg / bendCount   : null,
-    };
-  }, [costForHeatmap, pierceCount, bendCount]);
-
-  const toleranceHeatmapWeights = useMemo((): ToleranceHeatmapWeights => ({
-    tightestToleranceMm: item?.tightestToleranceMm ?? item?.drawingIntelligence?.tightest_tolerance_mm ?? null,
-  }), [item?.tightestToleranceMm, item?.drawingIntelligence?.tightest_tolerance_mm]);
-
   const isInjectionMolded = fg?.classification?.family === 'plastic_molded';
-  const imFeatures = (fg?.imHeatmapFeatures ?? null) as IMHeatmapFeatures | null;
-
-  const imSignals = useMemo((): IMHeatmapSignals | null => {
-    if (!isInjectionMolded) return null;
-    const wn = summary?.wallThicknessNominalMm ?? 2.0;
-    return {
-      wallThicknessNominalMm: wn,
-      wallThicknessMaxMm: summary?.wallThicknessMaxMm ?? wn * 1.2,
-      wallUniformityRatio: summary?.wallUniformityRatio ?? 0.15,
-      undercutFaceCount: summary?.undercutFaceCount ?? 0,
-      undraftedFaceCount: summary?.undraftedFaceCount ?? 0,
-      blindFeatureCount: summary?.blindFeatureCount ?? 0,
-      partingComplexity: summary?.partingComplexity ?? 0,
-      avgDraftAngleDeg: summary?.avgDraftAngleDeg ?? 1.5,
-      ribCount: summary?.ribCountProxy ?? 0,
-      bboxMm: [
-        fg?.bboxX ?? fg?.bounding_box?.x ?? 100,
-        fg?.bboxY ?? fg?.bounding_box?.y ?? 80,
-        fg?.bboxZ ?? fg?.bounding_box?.z ?? 20,
-      ],
-    };
-  }, [isInjectionMolded, summary, fg]);
-
-  const heatmapSources = useMemo((): HeatmapSource[] => {
-    if (!heatmapMode || !fg?.feature_graph_v2) return [];
-    // IM parts use localized per-feature source builders
-    if (isInjectionMolded && imSignals) {
-      return buildIMHeatmapSources(fg, imSignals, imFeatures, heatmapLayer, costForHeatmap?.injectionMolding?.flowClass ?? null);
-    }
-    const thk = item?.sheetThicknessMm ?? 1;
-    switch (heatmapLayer) {
-      case 'manufacturing_risk':
-        if (!dfmScores?.features?.length) return [];
-        return buildManufacturingRiskSources(dfmScores, fg);
-      case 'cost_density':
-        return buildCostDensitySources(fg, thk, costHeatmapWeights);
-      case 'tolerance_risk':
-        return buildToleranceSources(fg, toleranceHeatmapWeights);
-      case 'sustainability':
-        return buildSustainabilitySources(fg, sustainabilityHeatmapWeights);
-      case 'thermal':
-        return buildThermalSources(fg, thk);
-      case 'tool_wear':
-        return buildToolWearSources(fg, thk);
-      default:
-        return [];
-    }
-  }, [heatmapMode, heatmapLayer, dfmScores, fg, item?.sheetThicknessMm, costHeatmapWeights, toleranceHeatmapWeights, sustainabilityHeatmapWeights, isInjectionMolded, imSignals, imFeatures, costForHeatmap?.injectionMolding?.flowClass]);
-
-
-  const handleHeatmapInspect = useCallback((
-    worldPos: [number, number, number],
-    _triangleIndex: number,
-    riskValue: number,
-  ) => {
-    if (!heatmapSources.length) return;
-    const [wx, wy, wz] = worldPos;
-
-    const withContributions = heatmapSources.map((src) => {
-      const dx = wx - src.centroid[0], dy = wy - src.centroid[1], dz = wz - src.centroid[2];
-      const d2 = dx * dx + dy * dy + dz * dz;
-      const contribution = src.amplitude * Math.exp(-d2 / (2 * src.sigma * src.sigma));
-      return { featureId: src.featureId ?? '', occurrenceIndex: src.occurrenceIndex ?? 0, contribution, reason: src.reason };
-    });
-
-    const map = new Map<string, (typeof withContributions)[0]>();
-    for (const c of withContributions) {
-      const key = `${c.featureId}:${c.occurrenceIndex}`;
-      const existing = map.get(key);
-      if (!existing || existing.contribution < c.contribution) map.set(key, c);
-    }
-
-    const sorted = Array.from(map.values())
-      .filter((c) => c.contribution > 0.02)
-      .sort((a, b) => b.contribution - a.contribution)
-      .slice(0, 5);
-
-    const totalContribution = sorted.reduce((s, c) => s + c.contribution, 0) || 1;
-
-    const contributors = sorted.map((c) => {
-      const v2 = fg?.feature_graph_v2?.features.find((f) => f.id === c.featureId);
-      const label = v2
-        ? isPlainHole(v2) ? `Ø${v2.diameter_mm ?? '?'}mm hole · occ ${c.occurrenceIndex + 1}`
-          : isBend(v2) ? `R${v2.radius_mm ?? '?'}mm bend · occ ${c.occurrenceIndex + 1}`
-          : `${v2.feature_type} · occ ${c.occurrenceIndex + 1}`
-        : (c.reason ?? (c.featureId || 'Global signal'));
-
-      // Confidence tier: measured = from real CAD geometry, heuristic = IM physics blob,
-      // signal = global proxy with no spatial anchor
-      const confidence: 'measured' | 'heuristic' | 'signal' =
-        v2 ? 'measured'
-        : c.reason ? 'heuristic'
-        : 'signal';
-
-      return {
-        ...c,
-        label,
-        contributionPct: Math.round((c.contribution / totalContribution) * 100),
-        confidence,
-      };
-    });
-
-    // Non-risk layers — show layer-specific context, skip DFM processing
-    if (heatmapLayer !== 'manufacturing_risk') {
-      const level: 'critical' | 'high' | 'medium' | 'low' =
-        riskValue > 0.75 ? 'critical' : riskValue > 0.50 ? 'high' : riskValue > 0.25 ? 'medium' : 'low';
-
-      const impact: { code: string; label: string; severity: 'critical' | 'high' | 'medium' | 'low' }[] = [];
-      const recs: { label: string; priority: 'high' | 'medium' | 'low' }[] = [];
-      const seenTypes = new Set<string>();
-      const thk = item?.sheetThicknessMm ?? 2;
-
-      for (const c of contributors) {
-        const v2 = fg?.feature_graph_v2?.features.find((f) => f.id === c.featureId);
-        if (!v2 || seenTypes.has(v2.feature_type)) continue;
-        seenTypes.add(v2.feature_type);
-
-        if (heatmapLayer === 'cost_density') {
-          if (isPlainHole(v2)) {
-            const occ2 = v2.occurrences[c.occurrenceIndex];
-            const ldRatio = occ2?.ld_ratio ?? 0;
-            if (thk === 0) {
-              impact.push({ code: 'DRILL_COST', label: ldRatio > 5 ? `Deep hole L/D ${ldRatio.toFixed(1)} — peck drilling required, higher cost` : ldRatio > 3 ? `Moderate depth L/D ${ldRatio.toFixed(1)} — standard drilling` : 'Shallow hole — standard drilling', severity: ldRatio > 5 ? 'high' : ldRatio > 3 ? 'medium' : 'low' });
-              if (occ2?.tapped) impact.push({ code: 'TAP_COST', label: `Tapped${occ2.spec ? ` ${occ2.spec}` : ''} — tapping adds cycle time`, severity: 'medium' });
-              if (ldRatio > 8) recs.push({ label: 'Consider gun-drilling or step-boring for very deep holes', priority: 'high' });
-            } else {
-              const pp = costHeatmapWeights.laserCostPerPierce;
-              impact.push({ code: 'PIERCE', label: pp != null ? `Pierce: $${pp.toFixed(2)}/hole (laser)` : 'Laser pierce — run cost analysis for exact figure', severity: (pp ?? 0) > 5 ? 'high' : 'medium' });
-              if ((item?.holeCount ?? 0) > 100) recs.push({ label: 'Consider gang punch tooling to reduce per-hole cost', priority: 'medium' });
-              if (v2.diameter_mm != null && v2.diameter_mm < 2 * thk) recs.push({ label: `Small hole Ø${v2.diameter_mm}mm — increase to ≥ 2× thickness if tolerance allows`, priority: 'high' });
-            }
-          } else if (isBend(v2)) {
-            const pb = costHeatmapWeights.brakeCostPerBend;
-            impact.push({ code: 'BEND', label: pb != null ? `Bend: $${pb.toFixed(2)}/bend (press brake)` : 'Press brake — run cost analysis for exact figure', severity: (pb ?? 0) > 10 ? 'high' : 'medium' });
-            if ((item?.bendCount ?? 0) > 20) recs.push({ label: 'High bend count — review if bends can be eliminated', priority: 'medium' });
-          }
-        } else if (heatmapLayer === 'tolerance_risk') {
-          const tol = toleranceHeatmapWeights.tightestToleranceMm;
-          if (isPlainHole(v2)) {
-            impact.push({ code: 'TOL', label: tol != null ? `Tightest tolerance: ±${tol}mm` : 'No drawing data — tolerance unknown', severity: (tol ?? 1) <= 0.05 ? 'critical' : (tol ?? 1) <= 0.1 ? 'high' : 'medium' });
-            if (v2.diameter_mm != null && v2.diameter_mm < 4) recs.push({ label: `Ø${v2.diameter_mm}mm hole — verify with go/no-go gauge or CMM`, priority: 'high' });
-            if ((tol ?? 1) <= 0.05) recs.push({ label: '±0.05mm or tighter — CMM inspection required', priority: 'high' });
-          } else if (isBend(v2)) {
-            impact.push({ code: 'BEND_TOL', label: 'Bend angle tolerance — typically ±0.5° to ±1°', severity: 'low' });
-            recs.push({ label: 'Use angle gauge for critical assembly bends', priority: 'low' });
-          }
-        } else if (heatmapLayer === 'sustainability') {
-          if (isPlainHole(v2)) {
-            const cp = sustainabilityHeatmapWeights.laserCo2PerPierce;
-            impact.push({ code: 'CO2_PIERCE', label: cp != null ? `Laser pierce: ${(cp * 1000).toFixed(2)} g CO₂e/hole` : 'Run cost analysis for CO₂ data', severity: 'medium' });
-            if ((item?.holeCount ?? 0) > 100) recs.push({ label: 'Reduce hole count or consolidate with punching to cut process CO₂', priority: 'medium' });
-          } else if (isBend(v2)) {
-            const cb = sustainabilityHeatmapWeights.brakeCo2PerBend;
-            impact.push({ code: 'CO2_BEND', label: cb != null ? `Press brake: ${(cb * 1000).toFixed(2)} g CO₂e/bend` : 'Run cost analysis for CO₂ data', severity: 'low' });
-            recs.push({ label: 'Increase batch size to amortise press brake setup energy', priority: 'low' });
-          }
-        } else if (heatmapLayer === 'thermal') {
-          if (isPlainHole(v2)) {
-            const occ = v2.occurrences[c.occurrenceIndex];
-            const density = occ?.local_feature_density ?? 0;
-            impact.push({ code: 'THERMAL', label: density > 5 ? `Dense cluster — ${density} holes within 30mm radius` : 'Pierce heat accumulation area', severity: density > 8 ? 'high' : density > 4 ? 'medium' : 'low' });
-            if (density > 5) recs.push({ label: 'Optimise pierce sequence to allow cooling between adjacent holes', priority: 'medium' });
-            if (v2.diameter_mm != null && v2.diameter_mm < 2 * thk) recs.push({ label: `Small hole Ø${v2.diameter_mm}mm — higher laser dwell time, higher local heat`, priority: 'medium' });
-          }
-          impact.push({ code: 'NOTE', label: 'Estimated from feature density — not FEA simulation', severity: 'low' });
-        } else if (heatmapLayer === 'tool_wear') {
-          if (isPlainHole(v2)) {
-            const occ = v2.occurrences[c.occurrenceIndex];
-            const density = occ?.local_feature_density ?? 0;
-            const ldRatio = occ?.ld_ratio ?? 0;
-            if (thk === 0) {
-              const wearSev = ldRatio > 8 ? 'critical' : ldRatio > 5 ? 'high' : ldRatio > 3 ? 'medium' : 'low';
-              impact.push({ code: 'DRILL_WEAR', label: ldRatio > 8 ? `L/D ${ldRatio.toFixed(1)} — very deep, chip packing → drill breakage risk` : ldRatio > 5 ? `L/D ${ldRatio.toFixed(1)} — deep, peck drill required, faster drill wear` : ldRatio > 3 ? `L/D ${ldRatio.toFixed(1)} — moderate depth, standard wear` : 'Shallow hole — minimal wear', severity: wearSev });
-              if (occ?.tapped) impact.push({ code: 'TAP_WEAR', label: `Tapped — tap wear is cumulative; inspect after every 200 parts`, severity: 'medium' });
-              if (ldRatio > 8) recs.push({ label: 'Use peck cycle + high-pressure coolant; replace drill after 50 holes', priority: 'high' });
-              else if (ldRatio > 5) recs.push({ label: 'Peck drilling recommended; check for chip build-up', priority: 'medium' });
-              if (density > 5) recs.push({ label: 'Dense hole cluster — rotate tool more frequently in this zone', priority: 'medium' });
-            } else {
-              const isSmall = v2.diameter_mm != null && v2.diameter_mm < 2 * thk;
-              impact.push({ code: 'WEAR', label: isSmall ? `Small hole Ø${v2.diameter_mm ?? '?'}mm — highest nozzle wear` : 'Pierce concentration — moderate wear', severity: isSmall ? 'high' : density > 5 ? 'high' : 'medium' });
-              if (isSmall) recs.push({ label: `Increase Ø${v2.diameter_mm ?? '?'}mm to ≥ ${(2 * thk).toFixed(1)}mm where tolerance allows`, priority: 'high' });
-              if (density > 5) recs.push({ label: 'Schedule nozzle inspection every 500 pierces in this zone', priority: 'medium' });
-            }
-          }
-          impact.push({ code: 'NOTE', label: 'Estimated from geometry — not actual tool life data', severity: 'low' });
-        }
-      }
-
-      setHeatmapInspector({ worldPos, riskValue, riskLevel: level, contributors, nearbyFeatures: [], manufacturingImpact: impact, recommendations: recs });
-      return;
-    }
-
-    const nearbyFeatures: { id: string; type: string; distanceMm: number; riskLevel: string }[] = [];
-    for (const feat of dfmScores?.features ?? []) {
-      const v2 = fg?.feature_graph_v2?.features.find((f) => f.id === feat.featureId);
-      if (!v2) continue;
-      for (const occ of feat.occurrences) {
-        const c = v2.occurrences[occ.occurrenceIndex]?.centroid;
-        if (!c) continue;
-        const dx = wx - c[0], dy = wy - c[1], dz = wz - c[2];
-        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (dist < 50) {
-          nearbyFeatures.push({ id: feat.featureId, type: v2.feature_type, distanceMm: Math.round(dist), riskLevel: occ.riskLevel });
-        }
-      }
-    }
-    nearbyFeatures.sort((a, b) => a.distanceMm - b.distanceMm);
-
-    const riskLevel: 'critical' | 'high' | 'medium' | 'low' =
-      riskValue > 0.75 ? 'critical' : riskValue > 0.50 ? 'high' : riskValue > 0.25 ? 'medium' : 'low';
-
-    const IMPACT_MAP: Record<string, { label: string; severity: 'critical' | 'high' | 'medium' | 'low' }> = {
-      // Sheet metal
-      EDGE_TEAR_CRITICAL:    { label: 'Edge tear / burr formation risk', severity: 'critical' },
-      EDGE_TEAR_HIGH:        { label: 'Burr formation risk', severity: 'high' },
-      BEND_PROXIMITY_HIGH:   { label: 'Hole distortion at bend line', severity: 'high' },
-      BEND_PROXIMITY_WARNING:{ label: 'Potential hole distortion near bend', severity: 'medium' },
-      CLUSTER_DENSE:         { label: 'Tool wear concentration', severity: 'high' },
-      PUNCH_INTERFERENCE:    { label: 'Punch interference / web collapse risk', severity: 'high' },
-      CRACK_RISK:            { label: 'Crack / fracture at bend', severity: 'critical' },
-      FLANGE_TEAR:           { label: 'Flange edge tear risk', severity: 'high' },
-      SPRINGBACK_COMPOUND:   { label: 'Springback / angular deviation', severity: 'medium' },
-      BEND_HOLE_PROXIMITY:   { label: 'Hole elongation at bend', severity: 'high' },
-      // CNC
-      LD_CRITICAL:           { label: 'Very deep hole (L/D > 8) — chip evacuation critical', severity: 'critical' },
-      LD_HIGH:               { label: 'Deep hole (L/D > 5) — peck drilling required', severity: 'high' },
-      LD_MEDIUM:             { label: 'Moderate hole depth (L/D > 3)', severity: 'medium' },
-      TAPPED:                { label: 'Tapped hole — tap breakage risk increases with L/D', severity: 'medium' },
-      SMALL_BORE:            { label: 'Small diameter bore — fragile drill, slow feed required', severity: 'medium' },
-    };
-
-    const REC_MAP: Record<string, { label: string; priority: 'high' | 'medium' | 'low' }> = {
-      // Sheet metal
-      EDGE_TEAR_CRITICAL:    { label: 'Increase edge clearance to ≥ 1× sheet thickness', priority: 'high' },
-      EDGE_TEAR_HIGH:        { label: 'Increase edge clearance to ≥ 1× sheet thickness', priority: 'medium' },
-      BEND_PROXIMITY_HIGH:   { label: 'Move hole ≥ 2× material thickness from bend line', priority: 'high' },
-      BEND_PROXIMITY_WARNING:{ label: 'Move hole ≥ 2× material thickness from bend line', priority: 'medium' },
-      CLUSTER_DENSE:         { label: 'Reduce local feature density or use gang punch tooling', priority: 'medium' },
-      PUNCH_INTERFERENCE:    { label: 'Increase hole spacing to ≥ 2× hole diameter', priority: 'high' },
-      CRACK_RISK:            { label: 'Increase bend radius to ≥ 1× material thickness', priority: 'high' },
-      FLANGE_TEAR:           { label: 'Increase flange height to ≥ 1× material thickness', priority: 'high' },
-      SPRINGBACK_COMPOUND:   { label: 'Compensate for springback with overbend correction', priority: 'medium' },
-      BEND_HOLE_PROXIMITY:   { label: 'Move hole ≥ 3× material thickness from bend line', priority: 'high' },
-      // CNC
-      LD_CRITICAL:           { label: 'Use peck drilling + high-pressure coolant; replace drill after 50 holes', priority: 'high' },
-      LD_HIGH:               { label: 'Use peck drilling cycle; monitor chip evacuation', priority: 'high' },
-      LD_MEDIUM:             { label: 'Standard drilling with coolant; verify chip clearance', priority: 'medium' },
-      TAPPED:                { label: 'Use spiral-flute tap with rigid tapping; inspect tap every 200 parts', priority: 'medium' },
-      SMALL_BORE:            { label: 'Reduce feed rate; use centre-drill pilot; check runout', priority: 'medium' },
-    };
-
-    const impactSeen = new Map<string, { code: string; label: string; severity: 'critical' | 'high' | 'medium' | 'low' }>();
-    const recSeen = new Map<string, { label: string; priority: 'high' | 'medium' | 'low' }>();
-
-    for (const c of contributors) {
-      const dfmFeat = dfmScores?.features.find((f) => f.featureId === c.featureId);
-      const occ = dfmFeat?.occurrences[c.occurrenceIndex];
-      if (!occ) continue;
-      for (const rf of occ.riskFactors) {
-        if (!impactSeen.has(rf.code)) {
-          const mapped = IMPACT_MAP[rf.code] ?? { label: rf.label, severity: 'medium' as const };
-          impactSeen.set(rf.code, { code: rf.code, ...mapped });
-        }
-        if (!recSeen.has(rf.code) && REC_MAP[rf.code]) recSeen.set(rf.code, REC_MAP[rf.code]!);
-      }
-    }
-
-    const severityOrder = { critical: 0, high: 1, medium: 2, low: 3 } as const;
-    const priorityOrder = { high: 0, medium: 1, low: 2 } as const;
-    const manufacturingImpact = Array.from(impactSeen.values())
-      .sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
-    const recommendations = Array.from(recSeen.values())
-      .sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]);
-
-    setHeatmapInspector({ worldPos, riskValue, riskLevel, contributors, nearbyFeatures: nearbyFeatures.slice(0, 6), manufacturingImpact, recommendations });
-  }, [heatmapSources, fg, dfmScores, heatmapLayer, costHeatmapWeights, toleranceHeatmapWeights, sustainabilityHeatmapWeights, item?.holeCount, item?.bendCount, item?.sheetThicknessMm]);
-
-  const [recalculating, setRecalculating] = useState(false);
-  const [downloadingReport, setDownloadingReport] = useState(false);
-
-  // NOTE: this page deliberately does NOT auto-capture a 3D thumbnail (unlike
-  // process-planning page's handleScreenshotReady). Doing so requires passing
-  // onScreenshotReady into ModelViewer, which flips on WebGL's
-  // preserveDrawingBuffer for this page's viewer (see edrawings-viewer.tsx) —
-  // that caused the live 3D viewer to render blank here. Until there's a
-  // capture method that doesn't need persistent preserveDrawingBuffer, the
-  // Excel cost report's part image only populates for parts that have been
-  // opened on the process-planning page (where this already works safely).
-
-  const handleDownloadCostReport = async () => {
-    if (downloadingReport || !item?.id) return;
-    setDownloadingReport(true);
-    try {
-      await downloadBomItemExcel(item.id, `${item.partNumber ?? item.name ?? 'cost-report'}-Cost-Report.xlsx`, { ...(batchSize !== undefined ? { batchSize } : {}), location: factory });
-    } catch (e) {
-      console.error('Cost report download failed', e);
-      toast.error('Failed to download cost report');
-    } finally {
-      setDownloadingReport(false);
-    }
-  };
-
-  // Re-runs the CAD analysis on the stored 3D file, so a part analysed before the engine learned to record something
-  // (the faces behind a measurement, say) gets it, then refreshes the item and everything computed from its geometry.
-  const reanalyze = useReanalyzeBOMItem(itemId);
-  const rerunningDfm = reanalyze.isPending;
-  const handleRerunDfm = () => { if (!rerunningDfm) reanalyze.mutate(); };
-
-  const handleRecalculateCost = async () => {
-    if (recalculating) return;
-    setRecalculating(true);
-    try {
-      await queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'cost-summary'] });
-      await queryClient.invalidateQueries({ queryKey: ['bom-items', itemId, 'route-comparison'] });
-      toast.success('Cost recalculated');
-    } finally {
-      setRecalculating(false);
-    }
-  };
 
   useEffect(() => {
     if (!item?.file3dPath) return;
@@ -9187,13 +9141,26 @@ export default function ManufacturingIntelligencePage() {
     return next;
   }); };
 
-  const handleTreeSelect = useCallback((node: ProcessTreeNode) => {
+  const handleTreeSelect = useCallback((node: ProcessTreeNode, pick?: { additive: boolean }) => {
+    // A click with Ctrl, Cmd or Shift held adds every feature instance the row stands for to what is picked (or takes them back when all
+    // are picked already), as the same click on the model adds one. A row that stands for no feature is selected the ordinary way.
+    if (pick?.additive) {
+      const all = fg?.feature_graph_v2?.features ?? [];
+      const lit = node.kind === 'operation' ? computeOperationVisual(node.label, all, faceMap ?? []) : computeFeatureNodeVisual(node, all, faceMap ?? []);
+      const group = picksOfHighlight(lit?.highlight, all);
+      if (group.length > 0) {
+        selectPicks(toggleGroup(cardPicks, group));
+        return;
+      }
+    }
     // A prior click on a Cost-tab "Feature breakdown" row (Cut path, Pierces...)
     // sets selectedDirectV2Feature, which wins top priority in the selectedV2Feature
     // memo — without clearing it here, it permanently masks every later Process
     // Tree selection (e.g. clicking a hole group would silently keep showing the
     // old cut-path highlight instead of that group's own occurrences).
     setSelectedDirectV2Feature(null);
+    setPickedFeature(null);
+    setPickedFace(null);
     setSelectedNodeId(node.id);
     // Plastic molding: the recognised features (the catalog operations in the tree point at them by id) highlight like feature_graph_v2 ones.
     const plasticGraph = (fg?.summary as { plasticFeatureGraph?: unknown } | undefined)?.plasticFeatureGraph;
@@ -9230,7 +9197,7 @@ export default function ManufacturingIntelligencePage() {
       setOperationVisual(null);
       setVizLabel(null);
     }
-  }, [fg, faceMap]);
+  }, [fg, faceMap, cardPicks, selectPicks]);
 
   // A click on the empty space around the model takes the selection back: the row in the Manufacturing Process tree, a feature picked in
   // the Features tab, on a cost row or on the model, and with them the highlight on the model and what is shown about it.
@@ -9241,29 +9208,104 @@ export default function ManufacturingIntelligencePage() {
     setSelectedMachiningFeatureKey(null);
     setSelectedDirectV2Feature(null);
     setSelectedOccurrenceIndex(null);
+    setPickedFeature(null);
+    setPickedFace(null);
+    setPickNotice(null);
+    setMultiPicks([]);
   }, []);
 
   // Click on the part in 3D -> select the feature occurrence that owns the picked B-Rep face (face_map). A machined part selects it in the
   // feature tree; every other part (a casting, a forging, a powder metal or sheet metal part) selects the occurrence's own row in the
-  // Manufacturing Process tree, revealed and highlighted as a click on the row does. Faces no feature owns select nothing.
-  const handleBrepFacePick = useCallback((faceId: number) => {
+  // Manufacturing Process tree, revealed and highlighted as a click on the row does (the instance itself when no row stands for it). A face no
+  // feature owns says so beside the click.
+  const handleBrepFacePick = useCallback((faceId: number, pick?: { additive: boolean }) => {
     const hit = findFeatureByFaceId(faceId, fg?.feature_graph_v2?.features ?? []);
-    if (!hit) return;
+    if (!hit) {
+      // The face the engineer pointed at is in no extracted feature (a turned part's end face, say): the face itself is selected and lit, and
+      // the card shows what the engine measured on it. Only an analysis with no face attributes falls back to the note.
+      if (fg?.face_graph?.face_attributes[faceId]) {
+        // With Ctrl, Cmd or Shift held the face joins what is picked (or leaves it): several such faces, or faces and features, together.
+        if (pick?.additive) {
+          selectPicks(togglePick(cardPicks, { faceId }));
+          return;
+        }
+        setPickNotice(null);
+        setOperationVisual(null);
+        setVizLabel(null);
+        setPickedFeature(null);
+        setPickedFace(faceId);
+        setSelectedDirectV2Feature({
+          id: `face:${faceId}`,
+          feature_type: 'PlanarFace' as FeatureNodeV2['feature_type'],
+          occurrences: [{ centroid: [0, 0, 0], face_ids: [faceId] }],
+        });
+        return;
+      }
+      setPickNotice({
+        title: 'Not part of an extracted feature',
+        detail: 'The CAD analysis assigned this face to no feature. If it is a hole, pocket, slot or thread, the extraction missed it.',
+      });
+      return;
+    }
+    setPickNotice(null);
+    setPickedFace(null);
+    const picked = { featureId: hit.feature.id, occurrenceIndex: hit.occurrenceIndex };
+    // A click with Ctrl, Cmd or Shift held adds this instance to what is picked on the model (or takes it back), and all are lit together.
+    if (pick?.additive) {
+      selectPicks(togglePick(cardPicks, picked));
+      return;
+    }
     if (fg?.machining_features) {
+      // The click is the new selection: an operation row's highlight picked earlier in the tree (Bulk Milling lights every feature)
+      // would otherwise stay on top of it and hide its card, so a face with no row of its own (a top or bottom face) seemed unpickable.
+      setOperationVisual(null);
+      setVizLabel(null);
       setSelectedDirectV2Feature(null);
       setSelectedMachiningFeatureKey(featureSelectionKey.occurrence(hit.feature.id, hit.occurrenceIndex));
+      setPickedFeature(picked);
       return;
     }
     const path = tree ? treePathForOccurrence(tree, hit.feature.id, hit.occurrenceIndex) : null;
     const node = path && tree ? findNode(tree, path.at(-1)!) : null;
-    if (!path || !node) return;
-    setExpandedNodes((prev) => new Set([...prev, ...path.slice(0, -1)]));
-    handleTreeSelect(node);
-  }, [fg, tree, handleTreeSelect]);
+    if (path && node) {
+      setExpandedNodes((prev) => new Set([...prev, ...path.slice(0, -1)]));
+      handleTreeSelect(node);
+    } else {
+      // No row stands for this feature (a plain top or bottom face, say): the picked instance lights itself, rather than nothing happening.
+      setOperationVisual(null);
+      setVizLabel(null);
+      setSelectedDirectV2Feature(resolveFeatureSelection(featureSelectionKey.occurrence(hit.feature.id, hit.occurrenceIndex), fg?.feature_graph_v2?.features ?? [], null));
+    }
+    // After handleTreeSelect, which forgets the last pick.
+    setPickedFeature(picked);
+  }, [fg, tree, handleTreeSelect, cardPicks, selectPicks]);
+  // A click on a model with no face map: nothing to resolve it to, and the note says why.
+  const handleModelPickWithoutFaces = useCallback(() => {
+    const meshOnly = /\.(stl|obj)$/i.test(item?.file3dPath ?? '') && !item?.fileStepPath;
+    setPickNotice(meshOnly
+      ? { title: 'No CAD faces in this model', detail: 'An STL is a mesh of triangles with no faces or features to pick. Upload the STEP model to inspect what is extracted.' }
+      : { title: 'Features not extracted yet', detail: 'This model has no feature analysis yet. It is analysed by itself: click a feature once the top bar says Analysed.' });
+  }, [item]);
+  // Turning the toggle on takes back what is selected, as a click on the empty space around the model does: the model lights one thing at a time.
+  const toggleFacesInNoFeature = (on: boolean) => {
+    if (on) clearSelection();
+    setShowFacesInNoFeature(on);
+  };
   const maximize = (id: PanelId | null) => { setMaximized((prev) => (prev === id ? null : id)); };
 
   if (isLoading) {
     return <div className="flex items-center justify-center h-screen text-sm text-muted-foreground">Loading…</div>;
+  }
+  // A specification line (a document the assembly lists with no 3D body) is not a part: no model, analysis or cost, only its page.
+  if (item?.itemType === 'specification') {
+    const parentId = item.parentItemId;
+    return (
+      <SpecificationView
+        item={item}
+        onBack={() => { router.push(`/projects/${projectId}/bom/${bomId}`); }}
+        onOpenAssembly={parentId ? () => { router.push(`/projects/${projectId}/bom/${bomId}/items/${parentId}/manufacturing-intelligence`); } : undefined}
+      />
+    );
   }
   if (!item || !summary || !tree) {
     return (
@@ -9316,56 +9358,8 @@ export default function ManufacturingIntelligencePage() {
 
       <div className="w-px h-4 bg-border mx-0.5 shrink-0" />
 
-      {/* Action buttons */}
-      <RefreshAnalysisButton itemId={item.id} hasFile={!!item.file3dPath} />
-      <button
-        onClick={() => { void handleRecalculateCost(); }}
-        disabled={recalculating}
-        className="flex items-center gap-1.5 text-[11px] px-2 py-1 rounded border border-border hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-      >
-        <Calculator className={`h-3 w-3 ${recalculating ? 'animate-spin' : ''}`} />
-        Recalculate Cost
-      </button>
-      <button
-        onClick={handleRerunDfm}
-        disabled={rerunningDfm || !item.file3dPath}
-        className="flex items-center gap-1.5 text-[11px] px-2 py-1 rounded border border-border hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-      >
-        <ShieldCheck className={`h-3 w-3 ${rerunningDfm ? 'animate-pulse' : ''}`} />
-        Re-run DFM
-      </button>
-      <button
-        onClick={() => { void handleDownloadCostReport(); }}
-        disabled={downloadingReport}
-        title="Download Part Cost Report (.xlsx)"
-        className="flex items-center gap-1.5 text-[11px] px-2 py-1 rounded border border-border hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-      >
-        {downloadingReport
-          ? <Loader2 className="h-3 w-3 animate-spin" />
-          : <FileSpreadsheet className="h-3 w-3" />}
-        Download Cost Report
-      </button>
-
-      <div className="w-px h-4 bg-border mx-0.5 shrink-0" />
-
-      <button
-        onClick={() => {
-          // Opening the heatmap on an injection-molded part starts on Flow Analysis
-          if (!heatmapMode && isInjectionMolded) setHeatmapLayer('flow_analysis');
-          setHeatmapMode((m) => !m);
-          setHeatmapInspector(null);
-        }}
-        disabled={!fg?.feature_graph_v2}
-        title={fg?.feature_graph_v2 ? 'Toggle heatmap overlay' : 'Upload and analyze a 3D model to enable heatmaps'}
-        className={cn(
-          'flex items-center gap-1.5 text-[11px] px-2 py-1 rounded border transition-colors shrink-0',
-          heatmapMode ? 'bg-brand-600 text-white border-primary/40' : 'border-border hover:bg-muted',
-          !fg?.feature_graph_v2 && 'opacity-40 cursor-not-allowed',
-        )}
-      >
-        <Flame className="h-3 w-3" />
-        Heatmap
-      </button>
+      {/* The analysis starts by itself: this says where it stands */}
+      <AnalysisStatusChip itemId={item.id} />
 
       {isInjectionMolded && (
         <button
@@ -9379,208 +9373,22 @@ export default function ManufacturingIntelligencePage() {
         </button>
       )}
 
-      {heatmapMode && (
-        <select
-          value={heatmapLayer}
-          onChange={(e) => { setHeatmapLayer(e.target.value as HeatmapLayerType); setHeatmapInspector(null); }}
-          className="text-[10px] bg-background border border-border text-foreground rounded px-1.5 py-0.5 shrink-0"
-        >
-          {isInjectionMolded && <option value="flow_analysis">Flow Analysis (IM, estimate)</option>}
-          <option value="manufacturing_risk">Manufacturing Risk</option>
-          <option value="tool_wear">Tooling Stress</option>
-          <option value="thermal">Heat Concentration</option>
-          <option value="cost_density">Cost Density</option>
-          <option value="tolerance_risk">Tolerance Sensitivity (Beta)</option>
-          <option value="sustainability">Sustainability Impact (Beta)</option>
-          {isInjectionMolded && <option value="sink_mark">Sink Mark Risk (IM)</option>}
-        </select>
-      )}
     </header>
   );
 
   const actionToolbar = null;
 
-  const heatmapLegend = heatmapMode && heatmapSources.length > 0 ? (
-    <div className="flex items-center gap-3 px-4 py-1.5 border-b bg-background/60 shrink-0">
-      <div className="flex flex-col gap-0.5">
-        <div className="h-2 w-36 rounded-sm" style={{ background: 'linear-gradient(to right, #22c55e, #eab308, #f97316, #ef4444)' }} />
-        <div className="flex justify-between text-[9px] text-muted-foreground w-36">
-          <span>0</span><span>25</span><span>50</span><span>75</span><span>100</span>
-        </div>
-      </div>
-      <div className="flex gap-1">
-        {(['absolute', 'relative'] as const).map((mode) => (
-          <button key={mode} onClick={() => { setHeatmapNorm(mode); }}
-            className={cn('px-1.5 py-0.5 rounded border text-[9px] capitalize',
-              heatmapNorm === mode ? 'bg-muted-foreground/50 text-foreground border-border' : 'text-muted-foreground border-border hover:bg-muted')}>
-            {mode}
-          </button>
-        ))}
-      </div>
-      <span className="text-[9px] text-muted-foreground">
-        {isInjectionMolded
-          ? (heatmapLayer === 'manufacturing_risk' ? 'Wall variation, rib/boss risk, draft defects & undercuts'
-            : heatmapLayer === 'tool_wear' ? 'Core slenderness, side-action stress & injection pressure'
-            : heatmapLayer === 'thermal' ? 'Heat concentration: boss bases, thick walls & rib junctions'
-            : heatmapLayer === 'cost_density' ? 'Cooling time, tool complexity & material volume drivers'
-            : heatmapLayer === 'tolerance_risk' ? 'Warpage, differential shrinkage & ejection distortion'
-            : heatmapLayer === 'sink_mark' ? 'Sink mark probability: rib/wall ratio, boss diameter & thick zones'
-            : heatmapLayer === 'flow_analysis' ? 'Estimated fill difficulty, flow length/thickness, pressure & cooling imbalance (not a simulation)'
-            : 'Cooling energy, material volume & regrind complexity')
-          : heatmapLayer === 'cost_density'
-          ? (heatmapNorm === 'relative' ? 'Cost — scaled to highest zone' : 'Cost intensity (Low → High)')
-          : heatmapLayer === 'tolerance_risk'
-          ? (heatmapNorm === 'relative' ? 'Tolerance — scaled to tightest zone' : 'Tolerance sensitivity (Low → High)')
-          : heatmapLayer === 'sustainability'
-          ? (heatmapNorm === 'relative' ? 'CO₂ — scaled to highest zone' : 'CO₂ intensity (Low → High)')
-          : heatmapLayer === 'thermal'
-          ? (heatmapNorm === 'relative' ? 'Heat concentration — scaled to densest zone' : 'Heat concentration proxy (Low → High)')
-          : heatmapLayer === 'tool_wear'
-          ? (heatmapNorm === 'relative' ? 'Tooling stress — scaled to worst zone' : 'Tooling stress proxy (Low → High)')
-          : (heatmapNorm === 'relative' ? 'Scaled to worst area' : 'Absolute risk (0–100)')}
-      </span>
-    </div>
+  // In the viewer's header beside its 3D / 2D tabs, in both layouts: only for an analysed part, and only over the 3D model.
+  const facesInNoFeatureToggle = facesOutsideFeatures && viewerTab === '3d' ? (
+    <FacesInNoFeatureToggle
+      faces={facesOutsideFeatures}
+      checked={showFacesInNoFeature}
+      onCheckedChange={toggleFacesInNoFeature}
+    />
   ) : null;
-
-  const heatmapInspectorPanel = heatmapInspector && heatmapMode ? (
-    <div className="border border-primary/60 rounded-md bg-card p-3 text-xs mb-3 shrink-0">
-      <div className="flex items-center justify-between mb-2">
-        <span className="font-semibold text-foreground text-[11px]">Heatmap Inspector</span>
-        <button onClick={() => { setHeatmapInspector(null); }} className="text-muted-foreground hover:text-foreground/80 text-[10px] leading-none"><X className="h-3 w-3" /></button>
-      </div>
-
-      {/* Score bar */}
-      <div className="mb-3">
-        <div className="flex justify-between text-muted-foreground mb-1 text-[10px]">
-          <span>
-            {isInjectionMolded
-              ? (heatmapLayer === 'thermal' ? 'Heat concentration at location'
-                : heatmapLayer === 'tool_wear' ? 'Tooling stress at location'
-                : heatmapLayer === 'cost_density' ? 'Cost intensity at location'
-                : heatmapLayer === 'tolerance_risk' ? 'Warpage / shrinkage risk at location'
-                : heatmapLayer === 'sustainability' ? 'Cooling energy at location'
-                : heatmapLayer === 'sink_mark' ? 'Sink mark probability at location'
-                : heatmapLayer === 'flow_analysis' ? 'Estimated flow risk at location'
-                : 'Manufacturing risk at location')
-              : heatmapLayer === 'cost_density' ? 'Cost intensity at location'
-              : heatmapLayer === 'tolerance_risk' ? 'Tolerance sensitivity at location'
-              : heatmapLayer === 'sustainability' ? 'CO₂ intensity at location'
-              : heatmapLayer === 'thermal' ? 'Heat concentration at location'
-              : heatmapLayer === 'tool_wear' ? 'Tooling stress at location'
-              : 'Risk at location'}
-          </span>
-          <span className={cn('font-bold capitalize',
-            heatmapInspector.riskLevel === 'critical' ? 'text-red-400' : heatmapInspector.riskLevel === 'high' ? 'text-orange-400'
-            : heatmapInspector.riskLevel === 'medium' ? 'text-yellow-400' : 'text-green-400')}>
-            {Math.round(heatmapInspector.riskValue * 100)} / 100 · {heatmapInspector.riskLevel}
-          </span>
-        </div>
-        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-          <div className="h-full rounded-full" style={{
-            width: `${heatmapInspector.riskValue * 100}%`,
-            background: 'linear-gradient(to right, #22c55e, #eab308, #f97316, #ef4444)',
-            backgroundSize: '400px 100%',
-            backgroundPosition: `${-400 * (1 - heatmapInspector.riskValue)}px 0`,
-          }} />
-        </div>
-      </div>
-
-      {/* Dominant contributors */}
-      {heatmapInspector.contributors.length > 0 && (
-        <div className="mb-2">
-          <div className="text-muted-foreground text-[10px] mb-1 font-medium">Dominant Contributors</div>
-          {heatmapInspector.contributors.map((c, i) => (
-            <div key={i} className="flex items-start gap-1 text-foreground/80 text-[10px] py-0.5">
-              <span className="shrink-0 mt-0.5">•</span>
-              <span className="flex-1 min-w-0 truncate">{c.label}</span>
-              <span className="tabular-nums text-muted-foreground shrink-0">{c.contributionPct}%</span>
-              <span
-                className="shrink-0 flex gap-px"
-                title={c.confidence === 'measured' ? 'From CAD geometry' : c.confidence === 'heuristic' ? 'Physics estimate' : 'Global proxy'}
-              >
-                {([0, 1, 2] as const).map((j) => (
-                  <span key={j} className={cn('text-[7px]',
-                    c.confidence === 'measured' ? 'text-emerald-400'
-                    : c.confidence === 'heuristic' && j < 2 ? 'text-yellow-400'
-                    : c.confidence === 'signal' && j < 1 ? 'text-muted-foreground'
-                    : 'text-foreground')}>●</span>
-                ))}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Manufacturing impact / Cost drivers */}
-      {heatmapInspector.manufacturingImpact.length > 0 && (
-        <div className="mb-2">
-          <div className="text-muted-foreground text-[10px] mb-1 font-medium">
-            {heatmapLayer === 'cost_density' ? 'Cost Drivers'
-              : heatmapLayer === 'tolerance_risk' ? 'Tolerance Impact'
-              : heatmapLayer === 'sustainability' ? 'CO₂ Drivers'
-              : heatmapLayer === 'thermal' ? 'Heat Notes'
-              : heatmapLayer === 'tool_wear' ? 'Tooling Notes'
-              : heatmapLayer === 'sink_mark' ? 'Sink Mark Analysis'
-              : heatmapLayer === 'flow_analysis' ? 'Flow Analysis (estimate)'
-              : 'Manufacturing Impact'}
-          </div>
-          {heatmapInspector.manufacturingImpact.map((imp, i) => (
-            <div key={i} className="flex items-start gap-1 text-[10px] py-0.5">
-              <span className={cn('mt-0.5 shrink-0',
-                imp.severity === 'critical' ? 'text-red-400' : imp.severity === 'high' ? 'text-orange-400'
-                : imp.severity === 'medium' ? 'text-yellow-400' : 'text-green-400')}>▲</span>
-              <span className="text-foreground/80">{imp.label}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Recommendations */}
-      {heatmapInspector.recommendations.length > 0 && (
-        <div className="mb-2">
-          <div className="text-muted-foreground text-[10px] mb-1 font-medium">Recommendations</div>
-          {heatmapInspector.recommendations.map((rec, i) => (
-            <div key={i} className="flex items-start gap-1 text-[10px] py-0.5">
-              <span className={cn('mt-0.5 shrink-0',
-                rec.priority === 'high' ? 'text-primary' : rec.priority === 'medium' ? 'text-muted-foreground' : 'text-muted-foreground')}>→</span>
-              <span className="text-foreground/80">{rec.label}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Nearby features */}
-      {heatmapInspector.nearbyFeatures.length > 0 && (
-        <div className="mb-2">
-          <div className="text-muted-foreground text-[10px] mb-1 font-medium">Nearby Features</div>
-          {heatmapInspector.nearbyFeatures.map((f, i) => (
-            <div key={i} className="flex justify-between text-foreground/80 text-[10px] py-0.5">
-              <span>• {f.type} — {f.distanceMm}mm</span>
-              <span className={cn('capitalize',
-                f.riskLevel === 'critical' ? 'text-red-400' : f.riskLevel === 'high' ? 'text-orange-400'
-                : f.riskLevel === 'medium' ? 'text-yellow-400' : 'text-green-400')}>
-                {f.riskLevel}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Bridge to Vendor Network tab */}
-      {VENDORS_TAB_SHOWN && treeProcessNames.length > 0 && (
-        <button
-          onClick={() => {
-            setRightTab('vendor_network');
-            setVendorHotspotContext({ layer: heatmapLayer, riskLevel: heatmapInspector.riskLevel });
-            rightPanelScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          className="w-full mt-1 text-[9px] text-primary hover:text-primary border border-primary/50 hover:border-primary/60 rounded px-2 py-1 transition-colors text-left"
-        >
-          Find vendors for this risk → Vendor Network
-        </button>
-      )}
-    </div>
-  ) : null;
+  const facesInNoFeatureHint = facesOutsideFeatures && facesInNoFeatureShown && viewerTab === '3d'
+    ? <FacesInNoFeatureHint faces={facesOutsideFeatures} />
+    : null;
 
   // Shared by both panels' "click a detected feature to highlight it in the 3D
   // viewer" rows (Cost tab's Feature breakdown, and the Cost Guide's Detected
@@ -9599,7 +9407,8 @@ export default function ManufacturingIntelligencePage() {
   const costGuideProps = {
     item, fg, summary, batchSize, setBatchSize, productionLife, setProductionLife,
     processRouting, setProcessRouting, factory, setFactory,
-    factoryDraft, setFactoryDraft, batchSizeDraft, setBatchSizeDraft, effectiveBatchSize,
+    factoryDraft, setFactoryDraft: stageFactory, batchSizeDraft, setBatchSizeDraft, effectiveBatchSize,
+    factoryRegions, shownRegion, setRegionDraft,
     batchSizeAuto, setBatchSizeAuto, resolvedInputs,
     applyScenario,
     onManualClick: () => { setRouteDialogOpen(true); },
@@ -9607,17 +9416,17 @@ export default function ManufacturingIntelligencePage() {
     dfmScores,
   };
   const analysisProps = {
-    projectId, addProcessRequest,
+    projectId, addProcessRequest, onToolpath: setToolpathOverlay,
     item, fg, batchSize, productionLife, factory,
     selectedMachiningFeatureKey, onMachiningFeatureSelect: setSelectedMachiningFeatureKey,
     file3dUrl,
     onFile3dUrlExpired: () => { setFile3dUrlError(null); setFile3dUrlRetryToken((n) => n + 1); },
     activeTab: rightTab, onTabChange: setRightTab,
-    treeProcessNames, vendorHotspotContext,
+    treeProcessNames,
     onSelectHighlight, onShowEvidence: setCadEvidence, activeEvidenceLabel: cadEvidence?.fieldLabel ?? null,
   };
-  const treeProps = { item, fg, tree, expanded: expandedNodes, selectedId: selectedNodeId, onToggle: toggleNode, onSelect: handleTreeSelect, factory, maximized, onMaximize: maximize };
-  const driversProps = { tree, summary, fg, selectedId: selectedNodeId, onSelect: setSelectedNodeId, maximized, onMaximize: maximize, selectedHoleGroup, selectedBend, dfmWarnings: fg?.dfmWarnings ?? [], item, onSelectHighlight, driverImpacts: pageCostSummary?.driverImpacts, currencySymbol: pageCostSummary?.currencySymbol, processLines: pageCostSummary?.processLines };
+  const treeProps = { item, fg, tree, expanded: expandedNodes, selectedId: selectedNodeId, pickedIds: pickedRowIds, onToggle: toggleNode, onSelect: handleTreeSelect, factory, maximized, onMaximize: maximize };
+  const driversProps = { tree, summary, fg, selectedId: selectedNodeId, onSelect: setSelectedNodeId, maximized, onMaximize: maximize, selectedHoleGroup, selectedBend, dfmWarnings: fg?.dfmWarnings ?? [], item, onSelectHighlight, driverImpacts: pageCostSummary?.driverImpacts, currencySymbol: pageCostSummary?.currencySymbol, processLines: pageCostSummary?.processLines, picks: shownPicks, pmiRecords };
 
   // ── Maximized view ──────────────────────────────────────────────────────────
   if (maximized) {
@@ -9628,11 +9437,13 @@ export default function ManufacturingIntelligencePage() {
       <div className="flex flex-col h-screen bg-background">
         {sharedHeader}
         {actionToolbar}
-        {heatmapLegend}
       <div className="flex-1 overflow-hidden flex flex-col min-h-0">
           {needsOuterHeader && (
-            <PanelHeader title={outerTitle[maximized] ?? ''} panelId={maximized} maximized={maximized} onMaximize={maximize} />
+            <PanelHeader title={outerTitle[maximized] ?? ''} panelId={maximized} maximized={maximized} onMaximize={maximize}>
+              {maximized === 'center' && facesInNoFeatureToggle && <div className="flex justify-end">{facesInNoFeatureToggle}</div>}
+            </PanelHeader>
           )}
+          {maximized === 'center' && facesInNoFeatureHint}
           <div className="flex-1 overflow-hidden min-h-0 [&>div]:min-h-0 flex flex-col">
             {maximized === 'left' && <CostGuidePanel {...costGuideProps} />}
             {maximized === 'center' && (
@@ -9640,30 +9451,29 @@ export default function ManufacturingIntelligencePage() {
                 ? <Drawing2d url={file2dUrl} path={item.file2dPath} />
                 : file3dUrl
                   ? <ModelViewer key={file3dUrl} fileUrl={file3dUrl} fileName={(item.file3dPath?.split('/').pop() ?? 'model').replace(/^\d+_/, '')} fileType={item.file3dPath?.split('.').pop() ?? 'stl'} bomItemId={item.id}
-                      highlightOccurrences={operationVisual?.highlight ?? selectedV2Feature}
-                      {...(operationVisual?.color ? { highlightColor: operationVisual.color } : {})}
+                      highlightOccurrences={operationVisual?.highlight ?? selectedV2Feature ?? facesInNoFeatureShown}
+                      toolpath={toolpathOverlay}
+                      {...(operationVisual?.color ? { highlightColor: operationVisual.color } : facesInNoFeatureShown ? { highlightColor: FACES_IN_NO_FEATURE_COLOR } : {})}
                       selectedOccurrenceIndex={selectedOccurrenceIndex}
                       onOccurrenceSelect={setSelectedOccurrenceIndex}
+                      {...(selectionDetail ? { selectionDetail } : {})}
+                      {...(!faceMap?.length ? { onModelPickWithoutFaces: handleModelPickWithoutFaces } : {})}
                       faceMap={faceMap}
                       {...(item.featureGraph ? { annotationSource: item.featureGraph } : {})}
                       {...(pmiReviewProps ? { pmiReview: pmiReviewProps } : {})}
                       sheetThickness={effectiveSheetThicknessMm(item)}
                       {...(setupAxes.length ? { setupAxes } : {})}
                       {...(selectedFeatureScores !== undefined && !operationVisual ? { dfmOccurrenceScores: selectedFeatureScores } : {})}
-                      heatmapActive={heatmapMode}
-                      heatmapSources={heatmapSources}
-                      heatmapNormalization={heatmapNorm}
-                      onHeatmapInspect={handleHeatmapInspect}
                       {...(faceMap?.length ? { onBrepFacePick: handleBrepFacePick } : {})}
                       onEmptySpaceClick={clearSelection}
                       nestQuantity={batchSize}
-                      nestSheetWidthMm={costForHeatmap?.blankSpec?.sheetWidthMm}
-                      nestSheetLengthMm={costForHeatmap?.blankSpec?.sheetLengthMm}
-                      nestKerfMm={costForHeatmap?.blankSpec?.kerfMm}
-                      nestKerfSource={costForHeatmap?.blankSpec?.kerfSource}
-                      nestEdgeMarginMm={costForHeatmap?.blankSpec?.edgeMarginMm}
-                      nestSheetSource={costForHeatmap?.blankSpec?.sheetSource}
-                      nestCandidateSheets={costForHeatmap?.blankSpec?.candidateSheets}
+                      nestSheetWidthMm={partCost?.blankSpec?.sheetWidthMm}
+                      nestSheetLengthMm={partCost?.blankSpec?.sheetLengthMm}
+                      nestKerfMm={partCost?.blankSpec?.kerfMm}
+                      nestKerfSource={partCost?.blankSpec?.kerfSource}
+                      nestEdgeMarginMm={partCost?.blankSpec?.edgeMarginMm}
+                      nestSheetSource={partCost?.blankSpec?.sheetSource}
+                      nestCandidateSheets={partCost?.blankSpec?.candidateSheets}
                       nestMaterialLabel={item.material ?? undefined}
                       nestGradeLabel={item.materialGrade ?? undefined}
                       processConflict={processChoiceConflict(item.featureGraph?.classification)}
@@ -9698,7 +9508,7 @@ export default function ManufacturingIntelligencePage() {
             {maximized === 'drivers' && <GeometricCostDriversPanel {...driversProps} />}
           </div>
         </div>
-        {isInjectionMolded && <FlowSimulationDialog open={flowSimulationOpen} onClose={() => { setFlowSimulationOpen(false); }} itemId={item.id} partName={item.name} costFillTimeS={costedFillTimeS(costForHeatmap?.processLines)} runner={costForHeatmap?.injectionMolding?.runnerSystemType ?? null} />}
+        {isInjectionMolded && <FlowSimulationDialog open={flowSimulationOpen} onClose={() => { setFlowSimulationOpen(false); }} itemId={item.id} partName={item.name} costFillTimeS={costedFillTimeS(partCost?.processLines)} runner={partCost?.injectionMolding?.runnerSystemType ?? null} />}
         <RouteSelectionDialog
           open={routeDialogOpen}
           onClose={() => {
@@ -9725,7 +9535,7 @@ export default function ManufacturingIntelligencePage() {
             setSelectedManualRoute(route);
             setProcessRouting('manual');
           }}
-          cost={costForHeatmap ?? null}
+          cost={partCost ?? null}
           factory={scenarioDirty ? factoryDraft : factory}
           itemId={item?.id}
           // REQUEST batch size, not the display one. displayBatchSize falls back
@@ -9751,7 +9561,6 @@ export default function ManufacturingIntelligencePage() {
     <div className="flex flex-col h-screen bg-background">
       {sharedHeader}
       {actionToolbar}
-      {heatmapLegend}
 
       <div className="flex-1 overflow-hidden min-h-0">
         <PanelGroup id="mi-root" direction="horizontal" className="h-full">
@@ -9784,8 +9593,9 @@ export default function ManufacturingIntelligencePage() {
                             ? (vizLabel ? `Showing: ${vizLabel}` : (item.file3dPath?.split('/').pop() ?? '').replace(/^\d+_/, '').replace(/_/g, ' '))
                             : (item.file2dPath?.split('/').pop() ?? '').replace(/^\d+_/, '').replace(/_/g, ' ')}
                         </span>
-                        {/* 3D / 2D tab pills — right-aligned, only shown when 2D drawing exists */}
-                        {item.file2dPath && (
+                        {facesInNoFeatureToggle}
+                        {/* 3D / 2D tab pills — right-aligned, only shown when the part has both a 3D model and a 2D drawing */}
+                        {item.file2dPath && !drawingOnly && (
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
                               type="button"
@@ -9813,37 +9623,42 @@ export default function ManufacturingIntelligencePage() {
                         )}
                       </div>
                     </PanelHeader>
-                    <div className="flex-1 overflow-hidden min-h-0 bg-muted/10 [&>div]:min-h-0">
+                    {facesInNoFeatureHint}
+                    <div className="relative flex-1 overflow-hidden min-h-0 bg-muted/10 [&>div]:min-h-0">
+                      {drawingMeasure && file2dUrl && (
+                        <div className="absolute bottom-3 right-3 top-3 z-10 flex items-end">
+                          <DrawingMeasureCard measure={drawingMeasure} densityKgM3={partCost?.blankSpec?.densityKgM3 ?? null} materialName={item.materialGrade ?? item.material ?? null} />
+                        </div>
+                      )}
                       {viewerTab === '3d' ? (
                         file3dUrl ? (
                           <ModelViewer key={file3dUrl} fileUrl={file3dUrl}
                             fileName={(item.file3dPath?.split('/').pop() ?? 'model').replace(/^\d+_/, '')}
                             fileType={item.file3dPath?.split('.').pop() ?? 'stl'}
                             bomItemId={item.id}
-                            highlightOccurrences={operationVisual?.highlight ?? selectedV2Feature}
-                            {...(operationVisual?.color ? { highlightColor: operationVisual.color } : {})}
+                            highlightOccurrences={operationVisual?.highlight ?? selectedV2Feature ?? facesInNoFeatureShown}
+                      toolpath={toolpathOverlay}
+                            {...(operationVisual?.color ? { highlightColor: operationVisual.color } : facesInNoFeatureShown ? { highlightColor: FACES_IN_NO_FEATURE_COLOR } : {})}
                             selectedOccurrenceIndex={selectedOccurrenceIndex}
                             onOccurrenceSelect={setSelectedOccurrenceIndex}
+                            {...(selectionDetail ? { selectionDetail } : {})}
+                            {...(!faceMap?.length ? { onModelPickWithoutFaces: handleModelPickWithoutFaces } : {})}
                             faceMap={faceMap}
                             {...(item.featureGraph ? { annotationSource: item.featureGraph } : {})}
                       {...(pmiReviewProps ? { pmiReview: pmiReviewProps } : {})}
                             sheetThickness={effectiveSheetThicknessMm(item)}
                             {...(setupAxes.length ? { setupAxes } : {})}
                             {...(selectedFeatureScores !== undefined && !operationVisual ? { dfmOccurrenceScores: selectedFeatureScores } : {})}
-                            heatmapActive={heatmapMode}
-                            heatmapSources={heatmapSources}
-                            heatmapNormalization={heatmapNorm}
-                            onHeatmapInspect={handleHeatmapInspect}
                             {...(faceMap?.length ? { onBrepFacePick: handleBrepFacePick } : {})}
                             onEmptySpaceClick={clearSelection}
                             nestQuantity={batchSize}
-                            nestSheetWidthMm={costForHeatmap?.blankSpec?.sheetWidthMm}
-                            nestSheetLengthMm={costForHeatmap?.blankSpec?.sheetLengthMm}
-                            nestKerfMm={costForHeatmap?.blankSpec?.kerfMm}
-                            nestKerfSource={costForHeatmap?.blankSpec?.kerfSource}
-                            nestEdgeMarginMm={costForHeatmap?.blankSpec?.edgeMarginMm}
-                            nestSheetSource={costForHeatmap?.blankSpec?.sheetSource}
-                            nestCandidateSheets={costForHeatmap?.blankSpec?.candidateSheets}
+                            nestSheetWidthMm={partCost?.blankSpec?.sheetWidthMm}
+                            nestSheetLengthMm={partCost?.blankSpec?.sheetLengthMm}
+                            nestKerfMm={partCost?.blankSpec?.kerfMm}
+                            nestKerfSource={partCost?.blankSpec?.kerfSource}
+                            nestEdgeMarginMm={partCost?.blankSpec?.edgeMarginMm}
+                            nestSheetSource={partCost?.blankSpec?.sheetSource}
+                            nestCandidateSheets={partCost?.blankSpec?.candidateSheets}
                             nestMaterialLabel={item.material ?? undefined}
                             nestGradeLabel={item.materialGrade ?? undefined}
                       processConflict={processChoiceConflict(item.featureGraph?.classification)}
@@ -9929,14 +9744,13 @@ export default function ManufacturingIntelligencePage() {
           <Panel defaultSize={33} minSize={18} className="flex flex-col overflow-hidden border-l">
             <PanelHeader title="Analysis" panelId="right" maximized={maximized} onMaximize={maximize} />
             <div ref={rightPanelScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden min-h-0">
-              {heatmapInspectorPanel && <div className="p-2">{heatmapInspectorPanel}</div>}
               <AnalysisTabsPanel {...analysisProps} />
             </div>
           </Panel>
 
         </PanelGroup>
       </div>
-      {isInjectionMolded && <FlowSimulationDialog open={flowSimulationOpen} onClose={() => { setFlowSimulationOpen(false); }} itemId={item.id} partName={item.name} costFillTimeS={costedFillTimeS(costForHeatmap?.processLines)} runner={costForHeatmap?.injectionMolding?.runnerSystemType ?? null} />}
+      {isInjectionMolded && <FlowSimulationDialog open={flowSimulationOpen} onClose={() => { setFlowSimulationOpen(false); }} itemId={item.id} partName={item.name} costFillTimeS={costedFillTimeS(partCost?.processLines)} runner={partCost?.injectionMolding?.runnerSystemType ?? null} />}
       <RouteSelectionDialog
         open={routeDialogOpen}
         onClose={() => {
@@ -9963,7 +9777,7 @@ export default function ManufacturingIntelligencePage() {
           setSelectedManualRoute(route);
           setProcessRouting('manual');
         }}
-        cost={costForHeatmap ?? null}
+        cost={partCost ?? null}
         factory={scenarioDirty ? factoryDraft : factory}
         itemId={item?.id}
         // Same request-vs-display distinction as the other render site above.

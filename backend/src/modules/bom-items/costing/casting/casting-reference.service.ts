@@ -29,7 +29,8 @@ import { PLASTIC_REFERENCE_SOURCE_VERSION } from '../plastic-molding/plastic-ref
 import { CORE_LOOKUP_KEYS, CORE_TEXT_VARIABLE_KEYS, CORE_VARIABLE_KEYS, resolveCoreReference, type CoreReference } from './coremaking';
 import type { FinishingMachine } from './casting-finishing';
 import { escapeLikePattern, quoteFilterValue } from '../../../../common/db/postgrest-filter';
-import { resolveToolShop, type ToolShop } from './tool-shop';
+import { regionRateOverlay, rowAtRegionRates } from '../shared/region/cost-region';
+import { REFERENCE_TOOL_SHOP_LOCATION, resolveToolShop, toolShopKeysOf, toolShopRowsFor, type StagedToolShopRow, type ToolShop } from './tool-shop';
 
 /** HR Rates machine class of the High Pressure Die Casting machines (migration 845). */
 const HPDC_MACHINE_CLASS = 'die_casting_high_pressure_die_casting';
@@ -98,9 +99,10 @@ export class CastingReferenceService {
     return resolved;
   }
 
-  private cachedTooling: { reference: DieToolingReference | null; missing: string[] } | null = null;
+  /** By the location whose tool shop the reference holds: a location with a tool shop of its own has a reference of its own. */
+  private readonly cachedTooling = new Map<string, { reference: DieToolingReference | null; missing: string[] }>();
   private cachedCores: { reference: CoreReference | null; missing: string[] } | null = null;
-  private cachedToolShop: { shop: ToolShop | null; missing: string[] } | null = null;
+  private readonly cachedToolShop = new Map<string, { shop: ToolShop | null; missing: string[] }>();
 
   /** The sand-core reference (coremaking.ts): memory/Die Casting variables and lookups. */
   async getCoreReference(): Promise<{ reference: CoreReference | null; missing: string[] }> {
@@ -130,8 +132,10 @@ export class CastingReferenceService {
    * Plastic Modeling/process and the Die Casting processDefaults name as the
    * die-casting tool shop (staged with source_version 2026-Plastic, migration 823).
    */
-  async getDieToolingReference(): Promise<{ reference: DieToolingReference | null; missing: string[] }> {
-    if (this.cachedTooling) return this.cachedTooling;
+  async getDieToolingReference(location?: string | null): Promise<{ reference: DieToolingReference | null; missing: string[] }> {
+    const cacheKey = location ?? REFERENCE_TOOL_SHOP_LOCATION;
+    const held = this.cachedTooling.get(cacheKey);
+    if (held) return held;
     const db = this.referenceDb;
     const [vars, lookups, shop] = await Promise.all([
       db.from('machining_reference_data').select('key, value')
@@ -140,39 +144,47 @@ export class CastingReferenceService {
       db.from('machining_reference_data').select('key, raw')
         .eq('category', 'lookup_table').eq('source_version', CASTING_REFERENCE_SOURCE_VERSION)
         .in('key', [...DIE_TOOLING_LOOKUP_KEYS]),
+      // The reference's tool shop and, where one is staged, the costing location's own (toolShopRowsFor).
       db.from('machining_reference_data').select('key, raw')
         .eq('category', 'lookup_table').eq('source_version', PLASTIC_REFERENCE_SOURCE_VERSION)
-        .in('key', [...TOOL_SHOP_LOOKUP_KEYS]),
+        .in('key', this.toolShopKeys(location)),
     ]);
     const error = vars.error ?? lookups.error ?? shop.error;
     if (error) return { reference: null, missing: [`Die tooling reference data (${error.message})`] };
     const rowsOf = (data: any[] | null) =>
       Object.fromEntries((data ?? []).map((r: any) => [r.key, Array.isArray(r.raw?.rows) ? r.raw.rows : Array.isArray(r.raw) ? r.raw : undefined]));
+    const toolShop = toolShopRowsFor((shop.data ?? []) as StagedToolShopRow[], location);
     const resolved = resolveDieToolingReference({
       variables: vars.data ?? [],
       lookups: rowsOf(lookups.data),
-      toolShop: rowsOf(shop.data),
+      toolShop: toolShop.rows,
+      toolShopLocation: toolShop.location,
     });
-    if (resolved.reference) this.cachedTooling = resolved;
+    if (resolved.reference) this.cachedTooling.set(cacheKey, resolved);
     return resolved;
   }
 
+  /** The staged keys to read for a costing location's tool shop: the reference's two tables and the location's own two, if it could have any. */
+  private toolShopKeys(location: string | null | undefined): string[] {
+    const own = toolShopKeysOf(location);
+    return [...TOOL_SHOP_LOOKUP_KEYS, ...(own ? [own.settings, own.materials] : [])];
+  }
+
   /**
-   * The Digital Factory USA Default tool shop on its own (tool-shop.ts): its rates and its default tool steel, for a tool priced at a tool shop
-   * that is not a die-casting die (a hydroform tool). Read once; a read error or a missing value is reported, not cached.
+   * The Default tool shop on its own (tool-shop.ts): its rates and its default tool steel, for a tool priced at a tool shop that is not a
+   * die-casting die (a hydroform tool). `location` is the costing location: its own tool shop where one is staged, else the reference's
+   * (USA). Read once per location; a read error or a missing value is reported, not cached.
    */
-  async getToolShop(): Promise<{ shop: ToolShop | null; missing: string[] }> {
-    if (this.cachedToolShop) return this.cachedToolShop;
+  async getToolShop(location?: string | null): Promise<{ shop: ToolShop | null; missing: string[] }> {
+    const cacheKey = location ?? REFERENCE_TOOL_SHOP_LOCATION;
+    const held = this.cachedToolShop.get(cacheKey);
+    if (held) return held;
     const { data, error } = await this.referenceDb.from('machining_reference_data').select('key, raw')
-      .eq('category', 'lookup_table').eq('source_version', PLASTIC_REFERENCE_SOURCE_VERSION).in('key', [...TOOL_SHOP_LOOKUP_KEYS]);
+      .eq('category', 'lookup_table').eq('source_version', PLASTIC_REFERENCE_SOURCE_VERSION).in('key', this.toolShopKeys(location));
     if (error) return { shop: null, missing: [`the tool shop (${error.message})`] };
-    const tableRows = (raw: unknown): Record<string, unknown>[] | undefined => {
-      const inner: unknown = raw != null && typeof raw === 'object' && 'rows' in raw ? raw.rows : raw;
-      return Array.isArray(inner) ? (inner as Record<string, unknown>[]) : undefined;
-    };
-    const rows = Object.fromEntries((data as { key: string; raw: unknown }[]).map((r) => [r.key, tableRows(r.raw)]));
-    const resolved = resolveToolShop(rows);
-    if (resolved.shop) this.cachedToolShop = resolved;
+    const own = toolShopRowsFor(data as StagedToolShopRow[], location);
+    const resolved = resolveToolShop(own.rows, 'Default', own.location);
+    if (resolved.shop) this.cachedToolShop.set(cacheKey, resolved);
     return resolved;
   }
 
@@ -214,7 +226,8 @@ export class CastingReferenceService {
       .order('id');
     if (error) return [];
     const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-    return (data ?? []).map((r: any) => ({
+    const overlay = await regionRateOverlay(client, location);
+    return (data ?? []).map((row: any) => rowAtRegionRates(row, overlay)).map((r: any) => ({
       id: String(r.id),
       name: String(r.machine_name),
       machineRatePerHr: num(r.mhr_usd_per_hour),
@@ -239,7 +252,8 @@ export async function readFinishingMachines(client: DbClient, machineClass: stri
     .eq('machine_class', machineClass).eq('location', location).order('id');
   if (error) return [];
   const n = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-  return (data ?? []).map((r: any) => ({
+  const overlay = await regionRateOverlay(client, location);
+  return (data ?? []).map((row: any) => rowAtRegionRates(row, overlay)).map((r: any) => ({
     id: String(r.id), name: String(r.machine_name),
     machineRatePerHr: n(r.mhr_usd_per_hour), labourRatePerHr: n(r.usd_labor_rate_per_hr),
     operators: n(r.operators), setupTimeHr: n(r.setup_time_hr), specs: (r.specs ?? {}) as Record<string, unknown>,

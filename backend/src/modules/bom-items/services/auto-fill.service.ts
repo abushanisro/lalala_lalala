@@ -30,6 +30,16 @@ import { plasticCostDrivers } from '../costing/plastic-molding/plastic-cost-driv
 import { parseFlatPatternBlanks, type FlatPatternBlank } from '../costing/sheet-metal/machine/flat-pattern-blanks';
 import type { MachiningStockSummary } from '../costing/stock/stock-envelope';
 
+/** The engine answers a progress read in milliseconds unless one long geometry call holds it; then this read is skipped, not waited for. */
+const CAD_PROGRESS_TIMEOUT_MS = 1_500;
+
+/** The CAD engine's own account of an analysis in progress. */
+export interface CadAnalysisProgress {
+  step: string;
+  percent: number | null;
+  remainingSeconds: number | null;
+}
+
 export interface RawGeometry {
   volume: number;
   surfaceArea: number;
@@ -334,6 +344,9 @@ export class AutoFillService {
     accessToken: string,
     location?: string,
     familyHint?: string,
+    // The dropped file as the STEP that is analysed: given by the caller for a file that is converted first (a Parasolid file, an
+    // STL mesh), so that the conversion is part of the job and not of the request that starts it.
+    asStep?: (file: { originalname: string; buffer: Buffer }) => Promise<{ name: string; buffer: Buffer }>,
   ): string {
     // Sweep stale jobs on each new start — bounds Map growth without a background timer.
     const now = Date.now();
@@ -344,7 +357,8 @@ export class AutoFillService {
     const jobId = crypto.randomUUID();
     this.jobs.set(jobId, { status: 'processing', createdAt: now });
 
-    this.analyzeAndSuggest(fileBuffer, fileName, userId, accessToken, location, false, familyHint)
+    (asStep ? asStep({ originalname: fileName, buffer: fileBuffer }) : Promise.resolve({ name: fileName, buffer: fileBuffer }))
+      .then((model) => this.analyzeAndSuggest(model.buffer, model.name, userId, accessToken, location, false, familyHint))
       .then((result) => this.jobs.set(jobId, { status: 'ready', result, createdAt: now }))
       .catch((e: any) => {
         // Background job: nothing else ever sees this error, so log it with
@@ -374,6 +388,8 @@ export class AutoFillService {
     familyHint?: string,
     // The engineer's mold-opening axis (x | y | z) for a plastic part; absent, the engine chooses it.
     pullDirection?: string,
+    // The caller's id for this analysis, to follow it while it runs (cadAnalysisProgress).
+    runId?: string,
   ): Promise<AutoFillResponseDto> {
     // 1. The CAD engine is the only source of geometry and features. When it
     // cannot analyse the file there is nothing real to return, so the request
@@ -386,7 +402,7 @@ export class AutoFillService {
     // itself from that, and a re-analysis wrote it over a real analysis.
     let cadResult: any;
     try {
-      cadResult = await this.callCADEngineStateless(fileBuffer, fileName, forceReanalysis, familyHint, pullDirection);
+      cadResult = await this.callCADEngineStateless(fileBuffer, fileName, forceReanalysis, familyHint, pullDirection, runId);
     } catch (e) {
       const reason = (e.response?.data?.detail as string | undefined) || e.message;
       this.logger.warn(`CAD engine could not analyse ${fileName} (${reason})`);
@@ -529,10 +545,6 @@ export class AutoFillService {
       ?? (cadResult as any)?.machining_features?.feature_graph_v2
       ?? null;
     const machiningFeatures: any = (cadResult as any)?.machining_features ?? null;
-    const imHeatmapFeatures: any =
-      cadResult?.geometry_features?.manufacturing_features
-        ?.manufacturing_intelligence?.features?.heatmap_features
-      ?? null;
 
     // STL ordering verification: compare face_map triangle total to STL header count.
     // STL header count is logged by /convert-step as X-STL-Triangle-Count.
@@ -790,13 +802,13 @@ export class AutoFillService {
         // What every sheet-metal part is measured for hydroforming (cad-engine sheet_metal/features/hydroform.py): the press axis, forming
         // depth, plan, projected and developed area, the main surface, the drawn form, the blank, the straight and curved flanges and the
         // holes. The Sheet Metal - Hydroforming cost routes and prices from it; null until the part is analysed by an engine that measures
-        // it (press Refresh analysis). See hydroformGeometry().
+        // it (its next analysis). See hydroformGeometry().
         //
         // What every sheet-metal part is measured for roll forming (cad-engine sheet_metal/features/roll_form.py): the long axis and length,
         // whether it is one section along it, the section, the strip width, the cross-section bends in order across the strip with the flat
         // before each and their level, the curve along the length, the punched features at their stations and the end cuts. The Sheet Metal
-        // Roll Forming cost prices from it; null when the part is not a profile, or until it is analysed by an engine that measures it (press
-        // Refresh analysis). See rollFormGeometry().
+        // Roll Forming cost prices from it; null when the part is not a profile, or until it is analysed by an engine that measures it (its
+        // next analysis). See rollFormGeometry().
         ...(isSheetMetal ? {
           hydroformGeometry: hydroformGeometry((cadMI as { features?: { hydroform?: unknown } } | undefined)?.features?.hydroform),
           rollFormGeometry: rollFormGeometry((cadMI as { features?: { roll_form?: unknown } } | undefined)?.features?.roll_form),
@@ -804,7 +816,7 @@ export class AutoFillService {
         // What every machined part is measured for its raw stock (cad-engine machining/stock_envelope.py): the axis the stock runs along, its
         // length, the round, rectangle and hexagon around the part, a through bore, the end faces and the faces already on the stock's
         // surface; and, as a piece cut out of plate, its outline seen along its thinnest direction (plate). The Stock Machining cost
-        // chooses and prices the stock from it. Absent until the part is analysed by an engine that measures it (press Refresh analysis);
+        // chooses and prices the stock from it. Absent until the part is analysed by an engine that measures it (its next analysis);
         // null when that engine could not. See machiningStock().
         ...(machiningFeatures && 'stock' in machiningFeatures ? { machiningStock: machiningStock(machiningFeatures.stock) } : {}),
         // A bar, tube or profile (cad-engine bar_tube/feature_extractor.py): its stock form and section, the centreline's developed length, the
@@ -875,7 +887,6 @@ export class AutoFillService {
       ...(cadResult?.pmi ? { pmi: cadResult.pmi } : {}),
       // Per-face attributes + edge convexity (cad-engine shared/face_attributes.py)
       ...(cadResult?.face_graph ? { face_graph: cadResult.face_graph } : {}),
-      ...(imHeatmapFeatures ? { imHeatmapFeatures } : {}),
       ...(cadResult?.geometry_features?.manufacturing_features?.component_features
         ? { component_features: cadResult.geometry_features.manufacturing_features.component_features }
         : {}),
@@ -1239,12 +1250,35 @@ export class AutoFillService {
     };
   }
 
+  /**
+   * Where the CAD analysis started with this run id is (cad-engine GET /analyze/progress/:id); null when the engine has no such run (not
+   * started yet, over, or answered from a kept result) or does not answer in time. A plain request, outside the circuit breaker: the
+   * engine is busy by definition while this is asked, and a slow answer here says nothing about its health.
+   */
+  async cadAnalysisProgress(runId: string): Promise<CadAnalysisProgress | null> {
+    try {
+      const { data } = await axios.get<{ step?: unknown; percent?: unknown; elapsed_seconds?: unknown; remaining_seconds?: unknown }>(
+        `${this.cadEngineUrl}/analyze/progress/${encodeURIComponent(runId)}`,
+        { headers: { ...(this.cadEngineApiKey && { 'X-API-Key': this.cadEngineApiKey }) }, timeout: CAD_PROGRESS_TIMEOUT_MS },
+      );
+      if (typeof data?.step !== 'string') return null;
+      return {
+        step: data.step,
+        percent: typeof data.percent === 'number' ? data.percent : null,
+        remainingSeconds: typeof data.remaining_seconds === 'number' ? data.remaining_seconds : null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   private async callCADEngineStateless(
     fileBuffer: Buffer,
     fileName: string,
     forceReanalysis = false,
     familyHint?: string,
     pullDirection?: string,
+    runId?: string,
   ): Promise<any> {
     const ext = path.extname(fileName).toLowerCase().replace('.', '') || 'step';
     const contentTypeMap: Record<string, string> = {
@@ -1274,6 +1308,9 @@ export class AutoFillService {
     // The engineer's pull axis: the engine analyses the part along it instead of choosing one (cad-engine main.py pull_direction).
     if (pullDirection) {
       form.append('pull_direction', pullDirection);
+    }
+    if (runId) {
+      form.append('run_id', runId);
     }
 
     const response = await cadEngineHttp.post(

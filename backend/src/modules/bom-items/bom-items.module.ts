@@ -31,7 +31,9 @@ import { BomItemStarsController } from './bom-item-stars.controller';
 import { BomItemStarsService } from './services/bom-item-stars.service';
 import { RawMaterialsModule } from '../raw-materials/raw-materials.module';
 import { MaterialCostSnapshotService } from './services/material-cost-snapshot.service';
+import { TimeActualsService } from './services/time-actuals.service';
 import { ToolingCostSnapshotService } from './services/tooling-cost-snapshot.service';
+import { TimeAccuracyController, TimeActualsController } from './time-actuals.controller';
 import { ToolingCostsModule } from '../tooling-costs/tooling-costs.module';
 import { CostTableService } from './services/cost-table.service';
 import { ScenarioApplicationService } from './services/scenario-application.service';
@@ -39,6 +41,9 @@ import { RouteApplicationService } from './services/route-application.service';
 import { AnalysisRunService } from './services/analysis-run.service';
 import { BomItemReanalysisService } from './services/bom-item-reanalysis.service';
 import { FillSimulationService } from './services/fill-simulation.service';
+import { BlankModelService } from './services/blank-model.service';
+import { NcProgramService } from './services/nc-program.service';
+import { GeneratedNcProgramsController, NcProgramToolpathController, NcProgramsController } from './nc-programs.controller';
 import { PlasticPullDirectionService } from './services/plastic-pull-direction.service';
 import { PlasticCatalogOperationsService } from './costing/plastic-molding/operation/plastic-catalog-operations.service';
 import { SheetMetalCatalogOperationsService } from './costing/sheet-metal/operation/catalog-operations.service';
@@ -98,8 +103,8 @@ import { BoardExtractionClient } from './costing/pcb/board-graph/board-extractio
 
 @Module({
   imports: [DatabaseModule, LoggerModule, ConfigModule, ManufacturingKnowledgeModule, ManufacturingRulesModule, ExchangeRateModule, MHRModule, SandCastingModule, RawMaterialsModule, ToolingCostsModule, QuoteRatesModule],
-  controllers: [CadPreviewsController, BOMItemsController, BomItemStarsController, BomItemPullDirectionController, BomItemFillSimulationController, SandVariableOverridesController, CalculatorFieldOverridesController, SandSnapshotsController, SandSnapshotReviewController],
-  providers: [BOMItemsService, BomItemCostingService, NestingCostService, GdtAnalysisService, CostOverridesService, MachineRateService, FileStorageService, StepConverterService, PartModelFileService, BomItemCostService, CADAnalysisService, AutoFillService, DFMScoringService, MaterialIntelligenceService, BlankOptimizerService, SheetMetalLookupService, MachiningLookupService, RateResolutionService, CalculatorCatalogService, MaterialResolutionService, MachineDiscoveryService, SecondaryProcessService, NreService, PlasticReferenceService, PlasticDfmService, MachiningDfmService, ForgingDfmService, PowderMetalCostService, CompositesCostService, AdditiveCostService, BarTubeCostService, RotoBlowCostService, AssemblyCostService, PartAssemblyCostService, InsertMoldingService, VacuumCastingService, MultiShotService, MultiSpindleCostService, PartSummaryService, DesignGuidanceService, PlasticRouteComparisonService, CastingReferenceService, SandReferenceService, SandMachineService, SandCostService, InvestmentReferenceService, InvestmentCostService, ForgingCostService, SandCatalogOperationsService, MachiningAllowanceService, SandVariableOverridesService, CalculatorFieldOverridesService, SandSnapshotsService, FeatureToleranceService, PmiReviewService, ToleranceReferenceService, SheetMetalCatalogOperationsService, PlasticCatalogOperationsService, PlasticPullDirectionService, BomItemReanalysisService, FillSimulationService, AnalysisRunService, RouteApplicationService, MaterialCostSnapshotService, ToolingCostSnapshotService, ScenarioApplicationService, CostTableService, HydroformingCostService, RollFormingCostService, StockMachiningCostService, AnalysisStatusService, BomItemStarsService, PcbBoardAnalysisService, BoardExtractionClient, PcbCostService],
+  controllers: [CadPreviewsController, NcProgramsController, GeneratedNcProgramsController, NcProgramToolpathController, BOMItemsController, TimeActualsController, TimeAccuracyController, BomItemStarsController, BomItemPullDirectionController, BomItemFillSimulationController, SandVariableOverridesController, CalculatorFieldOverridesController, SandSnapshotsController, SandSnapshotReviewController],
+  providers: [BlankModelService, NcProgramService, TimeActualsService, BOMItemsService, BomItemCostingService, NestingCostService, GdtAnalysisService, CostOverridesService, MachineRateService, FileStorageService, StepConverterService, PartModelFileService, BomItemCostService, CADAnalysisService, AutoFillService, DFMScoringService, MaterialIntelligenceService, BlankOptimizerService, SheetMetalLookupService, MachiningLookupService, RateResolutionService, CalculatorCatalogService, MaterialResolutionService, MachineDiscoveryService, SecondaryProcessService, NreService, PlasticReferenceService, PlasticDfmService, MachiningDfmService, ForgingDfmService, PowderMetalCostService, CompositesCostService, AdditiveCostService, BarTubeCostService, RotoBlowCostService, AssemblyCostService, PartAssemblyCostService, InsertMoldingService, VacuumCastingService, MultiShotService, MultiSpindleCostService, PartSummaryService, DesignGuidanceService, PlasticRouteComparisonService, CastingReferenceService, SandReferenceService, SandMachineService, SandCostService, InvestmentReferenceService, InvestmentCostService, ForgingCostService, SandCatalogOperationsService, MachiningAllowanceService, SandVariableOverridesService, CalculatorFieldOverridesService, SandSnapshotsService, FeatureToleranceService, PmiReviewService, ToleranceReferenceService, SheetMetalCatalogOperationsService, PlasticCatalogOperationsService, PlasticPullDirectionService, BomItemReanalysisService, FillSimulationService, AnalysisRunService, RouteApplicationService, MaterialCostSnapshotService, ToolingCostSnapshotService, ScenarioApplicationService, CostTableService, HydroformingCostService, RollFormingCostService, StockMachiningCostService, AnalysisStatusService, BomItemStarsService, PcbBoardAnalysisService, BoardExtractionClient, PcbCostService],
   exports: [
     BOMItemsService, BomItemCostingService, NestingCostService, CostOverridesService, AnalysisStatusService, FileStorageService, BomItemCostService, CADAnalysisService, AutoFillService, SheetMetalLookupService, MachiningLookupService,
     // The cost workspace (modules/cost-studio) changes a part's inputs through these, the services that own them.
@@ -108,6 +113,15 @@ import { BoardExtractionClient } from './costing/pcb/board-graph/board-extractio
     PartModelFileService, BomItemReanalysisService, AnalysisRunService,
     // The model preview queue (modules/model-previews) makes the mesh a browser shows from a stored model.
     StepConverterService,
+    // The chat beside a part (modules/cost-studio) reads the part's design-for-manufacturing findings from the engines the part's own page asks.
+    MachiningDfmService, ForgingDfmService, PlasticDfmService,
+    // It reads what is required of a part's features, and what its process makes of it, from the service the part's own page asks.
+    FeatureToleranceService,
+    BlankModelService,
+    // The chats read a part's measured cycle times against their estimates from the service the part's own page asks.
+    TimeActualsService,
+    // The chat says a part's mass from its volume and its material's density, matched as the costing matches it.
+    MaterialResolutionService,
   ],
 })
 export class BOMItemsModule {}

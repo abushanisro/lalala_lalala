@@ -25,6 +25,6 @@ export function describeRejection(rejected: readonly RejectedFile[], maxMb: numb
     title: tooLarge ? 'File too large' : 'File type not supported',
     description: `${names}: ${tooLarge
       ? `the limit is ${maxMb} MB per file.`
-      : 'this form takes STEP (.step, .stp) for 3D parts, DXF or DWG for drawings, and a circuit board\'s Gerber, drill and Pick Place files (or one .zip of them).'}`,
+      : 'this form takes STEP (.step, .stp), STL (.stl) or Parasolid (.x_t, .x_b) for 3D parts, DXF or DWG for drawings, and a circuit board\'s Gerber, drill and Pick Place files (or one .zip of them).'}`,
   };
 }

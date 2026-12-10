@@ -22,6 +22,7 @@ import { composeFeatureDrivenOperations, composeOperationSequence } from '../../
 import { computeLaserCuttingCost } from '../../sheet-metal/process/laser-cutting-engine';
 import { overlayRejectionReason, type PersistedCostCurrencyBasis } from './persisted-currency-contract';
 import { calculationOfRow } from '../calculator-run';
+import type { WireEdmTech } from '../../machining/operation/wire-edm-time';
 
 // Where a line's labour rate came from. Labour is only ever the selected
 // machine's own usd_lhr_total (memory/-backed mhr_records row, migration 805);
@@ -85,6 +86,8 @@ export interface MHRRateInput {
   // n = 1000 v / (pi D) at these; null when the machine has none staged.
   maxSpindleRpm?: number | null;
   liveToolingMaxRpm?: number | null;
+  // The selected wire EDM's technology table (mhr_records.specs.wire_edm_tech, migration 1245): the Wire EDM line's time from it.
+  wireEdmTech?: WireEdmTech | null;
   // The selected machine's rapid traverse rate (mm/min, mhr_records.specs, migration 1141): the milling line's rapids between features.
   rapidTraverseMmPerMin?: number | null;
   // The selected machine's time to replace a worn cutting tool (s, mhr_records.specs, migration 1183): what each tool life used costs the machine.

@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from '../../../common/database/database.service';
+import { ExchangeRateService } from '../../../common/exchange-rate/exchange-rate.service';
 import { flattenMachiningLookupTable, MACHINING_REFERENCE_SOURCE_VERSION } from '../../bom-items/costing/machining/lookup/machining-lookup-tables';
 import {
   TOOLING_CATALOGS,
@@ -21,16 +22,20 @@ export interface ToolingCatalog {
   missingTables: string[];
 }
 
-/** The priced tooling items of a domain, read from its staged reference tables (both are public-read, so the caller's own client is used). */
+/**
+ * The priced tooling items of a domain, read from its staged reference tables (both are public-read, so the caller's own client is used).
+ * A table priced in the seller's own currency (the workholding items) is brought to US dollars with the organization's budget
+ * exchange rates, the default rates when no organization is given: the rates the cost engines convert with.
+ */
 @Injectable()
 export class ToolingCatalogService {
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(private readonly databaseService: DatabaseService, private readonly exchangeRates: ExchangeRateService) {}
 
   domains() {
     return catalogDomains();
   }
 
-  async catalog(domain: string, accessToken: string): Promise<ToolingCatalog> {
+  async catalog(domain: string, accessToken: string, organizationId: string | null = null): Promise<ToolingCatalog> {
     const defs = TOOLING_CATALOGS[domain];
     const known = catalogDomains();
     if (!defs) {
@@ -38,13 +43,19 @@ export class ToolingCatalogService {
     }
     const db = this.databaseService.getClient(accessToken);
     const result: ToolingCatalog = { domain, label: known.find((d) => d.key === domain)!.label, items: [], unpriced: [], missingTables: [] };
+    // Read only for a domain that has a table in another currency: the others need no exchange rate.
+    const rates = defs.some((d) => d.currencyColumn) ? await this.exchangeRates.getSnapshot(accessToken, organizationId) : null;
+    const toUsd = (amount: number, currency: string): number | null => {
+      const rate = rates?.convertOptional(currency, 'USD') ?? null;
+      return rate === null ? null : amount * rate;
+    };
     for (const def of defs) {
       const loaded = await this.rows(db, domain, def);
       if (!loaded) {
         result.missingTables.push(def.table);
         continue;
       }
-      const { items, unpriced } = catalogItems(def, loaded.dataset, loaded.rows);
+      const { items, unpriced } = catalogItems(def, loaded.dataset, loaded.rows, toUsd);
       result.items.push(...items);
       result.unpriced.push(...unpriced.map((name) => ({ table: def.table, name })));
     }

@@ -21,6 +21,7 @@
   "src/modules/bom-items/services/file-storage.service.ts": 1,
   "src/modules/bom-items/services/machine-rate.service.ts": 1,
   "src/modules/bom-items/services/nre.service.ts": 2,
+  "src/modules/bom-items/services/nc-program.service.ts": 1,
   "src/modules/bom-items/services/plastic-pull-direction.service.ts": 1,
   "src/modules/bom-items/services/secondary-process.service.ts": 2,
   "src/modules/cad-uploads/cad-upload-runner.ts": 1,
@@ -42,5 +43,6 @@
   "src/modules/raw-materials/services/raw-material-editor.service.ts": 1,
   "src/modules/sand-casting/casting-analysis-runner.ts": 1,
   "src/modules/sand-casting/casting-retention.ts": 1,
-  "src/modules/sand-casting/sand-casting.service.ts": 1
+  "src/modules/sand-casting/sand-casting.service.ts": 1,
+  "src/modules/material-prices/material-price.store.ts": 1
 }

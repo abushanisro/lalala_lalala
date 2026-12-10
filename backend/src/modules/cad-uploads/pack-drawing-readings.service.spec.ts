@@ -11,7 +11,7 @@ const caller = { userId: 'user-1', organizationId: 'org-1', accessToken: 'their-
 const reading = (material: string) => ({ isDrawing: true, material, weightG: 39, finish: 'VDI 27', notes: [], unsure: [] });
 const row = (over: Partial<CadUploadDrawingRow>): CadUploadDrawingRow => ({
   id: 'd1', upload_id: 'up-1', organization_id: 'org-1', path: 'Pack/cover.pdf', sha256: 'a'.repeat(64), size_bytes: 100, storage_path: 'u/p/2d/cover.pdf',
-  paired_by: 'same_name', paired_file: 'Pack/cover.step', paired_definition: '0:1', paired_name: 'cover', reason: null, bom_item_id: 'item-1', created_at: '',
+  paired_by: 'same_name', paired_file: 'Pack/cover.step', paired_definition: '0:1', paired_name: 'cover', reason: null, bom_item_id: 'item-1', created_at: '', earlier_readings: [],
   reading: null, reader: null, read_at: null, read_by: null, read_error: null, ...over,
 });
 
@@ -97,7 +97,9 @@ describe("PackDrawingReadingsService: a pack's drawings read for the person who 
         { read: name => { if (++asked >= 2) throw refusal; return reading(`material of ${name}`); }, before: { ['d'.repeat(64)]: reading('read last month') } },
       );
       const read = await service.read('up-1', caller);
-      expect(reader.read).toHaveBeenCalledTimes(2);                      // the second was refused; the third was not tried
+      // The readings run two at once (the person's AI limit): the third starts only once a slot is free, after the second was refused,
+      // and is not tried; the fourth has an earlier reading and asks the AI nothing.
+      expect(reader.read).toHaveBeenCalledTimes(2)
       expect(table.map(r => [r.id, r.reading !== null, r.read_error])).toEqual([['d1', true, null], ['d2', false, null], ['d3', false, null], ['d4', true, null]]);
       expect(read.note).toBe(`Not every drawing was read: ${refusal.message}`);
     }
@@ -152,3 +154,25 @@ describe("PackDrawingReadingsService: a pack's drawings read for the person who 
     await expect(service.read('up-1', caller)).resolves.toMatchObject({ note: null });
   });
 });
+
+describe('PackDrawingReadingsService: many drawings', () => {
+  it('reads as many at once as the person may run AI requests, never more, and starts none after the AI budget stops it', async () => {
+    let running = 0, most = 0, asked = 0;
+    const rows = Array.from({ length: 12 }, (_, i) => row({ id: `d${i}`, path: `Pack/p${String(i).padStart(2, '0')}.pdf`, sha256: String(i % 10).repeat(64).slice(0, 64) }));
+    const { service, reader } = world(rows, {
+      read: async name => {
+        asked++;
+        running++; most = Math.max(most, running);
+        await new Promise<void>(r => setTimeout(r, 5));
+        running--;
+        if (asked === 6) throw new AiBudgetExceededException('month');
+        return reading(`material of ${name}`);
+      },
+    });
+    await service.read('up-1', caller);
+    expect(most).toBe(2);                                             // the person's AI limit (AI_MAX_CONCURRENT_PER_USER, 2)
+    expect(reader.read.mock.calls.length).toBeLessThanOrEqual(6 + 1);   // what was under way when the sixth was refused, and nothing after
+    expect(reader.read.mock.calls.length).toBeLessThan(12);
+  });
+});
+

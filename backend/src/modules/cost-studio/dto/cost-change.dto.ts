@@ -6,9 +6,12 @@ import {
 
 import { LOCATION_INFO } from '../../bom-items/costing/shared/core/default-rates.constants';
 import { costedProcessGroups } from '../../bom-items/costing/shared/core/part-family-process-group';
+import { GTOL_CATEGORIES } from '../../bom-items/costing/shared/tolerance/process-capability';
 import { CHANGE_SETTINGS, type ChangeSetting, type SettingValue } from '../cost-change';
 
 const SUPPORTED_LOCATIONS = Object.keys(LOCATION_INFO);
+/** The most tolerances one change enters: a requirement on every feature of a kind, of a part with many. */
+export const MAX_TOLERANCE_CHANGES = 200;
 
 /** The scenario fields a change may set. Each is an input of the cost; none is a cost. */
 export class ScenarioChangeDto {
@@ -27,6 +30,10 @@ export class ScenarioChangeDto {
 
   @ApiPropertyOptional() @IsOptional() @IsIn(SUPPORTED_LOCATIONS)
   location?: string;
+
+  @ApiPropertyOptional({ nullable: true, description: "The region of the factory's country the part is costed in, by its key (GET /machine-rates/regions); null returns it to the country's default region." })
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsString() @MinLength(1) @MaxLength(80)
+  region?: string | null;
 }
 
 export class SettingChangeDto {
@@ -46,6 +53,18 @@ export class CalculatorInputChangeDto {
   field!: string;
 
   @ApiProperty({ nullable: true, description: 'The part\'s own value for the field; null returns the field to its calculator.' })
+  @ValidateIf((_o, v) => v !== null) @IsNumber() @IsPositive()
+  value!: number | null;
+}
+
+export class ToleranceChangeDto {
+  @ApiProperty({ description: "The feature, by its key in the part's tolerances (GET /bom-items/:id/feature-tolerances)." }) @IsString() @MinLength(1) @MaxLength(200)
+  featureKey!: string;
+
+  @ApiProperty({ enum: GTOL_CATEGORIES }) @IsIn(GTOL_CATEGORIES)
+  category!: string;
+
+  @ApiProperty({ nullable: true, description: 'The required value (mm; µm for a roughness; degrees for a bend angle); null returns it to what the drawing or the model states.' })
   @ValidateIf((_o, v) => v !== null) @IsNumber() @IsPositive()
   value!: number | null;
 }
@@ -71,6 +90,10 @@ export class CostChangeBodyDto {
   @ApiPropertyOptional({ description: "One of the routes the part's process offers: the part is costed on it." })
   @IsOptional() @IsString() @MaxLength(80) @Matches(/^[a-z0-9][a-z0-9_-]*$/i)
   routeId?: string;
+
+  @ApiPropertyOptional({ type: [ToleranceChangeDto], description: "What is required of features of the part, as the Tolerance Editor enters it." })
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_TOLERANCE_CHANGES) @ValidateNested({ each: true }) @Type(() => ToleranceChangeDto)
+  tolerances?: ToleranceChangeDto[];
 }
 
 /** A change to the inputs of one part's cost, as the route takes it. */

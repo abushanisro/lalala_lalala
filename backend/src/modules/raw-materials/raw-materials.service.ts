@@ -11,6 +11,7 @@ import {
   expandSearchTermSpellingVariants,
 } from './material-search-spelling';
 import { orderByRelevance, rankableFromDbRow } from './material-search-ranking';
+import { designationUnits, matchStatedMaterial, type StatedMaterialMatch } from './stated-material';
 import { MOLDING_PROCESS_GROUPS, moldingCostableFilter, moldingFeedstockFilter } from './material-moldability';
 import { ilikeContains } from '../../common/db/postgrest-filter';
 
@@ -184,7 +185,7 @@ export class RawMaterialsService {
         matchIsBest: isBest,
       }));
       return {
-        items: await this.withStockCoverage(items.slice(offset, offset + limit), accessToken), total: count || 0,
+        items: await this.withStockCoverage(items.slice(offset, offset + limit), accessToken, query.stockLocation), total: count || 0,
         ...(processMaterialGroups ? { processMaterialGroups } : {}),
       };
     }
@@ -192,9 +193,31 @@ export class RawMaterialsService {
     const items = rows.map(row => RawMaterialResponseDto.fromDatabase(row));
 
     return {
-      items: await this.withStockCoverage(items, accessToken), total: count || 0,
+      items: await this.withStockCoverage(items, accessToken, query.stockLocation), total: count || 0,
       ...(processMaterialGroups ? { processMaterialGroups } : {}),
     };
+  }
+
+  /**
+   * The database material a material is stated to be ("AL 6061-T6" on a drawing), among a process's materials (stated-material.ts): the
+   * one it is; or the ones it could be; or, when the database holds it for another process only, this process's materials closest to
+   * it by type and properties; or that the database does not hold it. The rest of the database is read only when the process has none of it.
+   */
+  async matchStated(stated: string, processGroup: string, userId?: string, accessToken?: string): Promise<StatedMaterialMatch<RawMaterialResponseDto>> {
+    const text = stated.trim().slice(0, 200);
+    const ofProcess = (await this.findAll({ processGroup, limit: 1000 } as QueryRawMaterialsDto, userId, accessToken)).items;
+    const aliases = await Promise.all([text, ...designationUnits(text)].map((term) => this.resolveAliasId(term, accessToken)));
+    const aliasRowIds = new Set(aliases.filter((id): id is string => !!id));
+    const here = matchStatedMaterial(text, ofProcess, [], aliasRowIds);
+    if (here.found === 'in_process') return here;
+    const all: RawMaterialResponseDto[] = [];
+    for (let page = 1; ; page++) {
+      const got = await this.findAll({ limit: 1000, page } as QueryRawMaterialsDto, userId, accessToken);
+      all.push(...got.items);
+      if (got.items.length === 0 || all.length >= got.total) break;
+    }
+    const mine = new Set(ofProcess.map((m) => m.id));
+    return matchStatedMaterial(text, ofProcess, all.filter((m) => !mine.has(m.id)), aliasRowIds);
   }
 
   /** Every process group <-> material group link (process_material_groups, migration 879). */
@@ -219,17 +242,18 @@ export class RawMaterialsService {
     return (data ?? []).map((r: { material_group: string }) => r.material_group);
   }
 
-  // Adds how many USA stock forms each listed material has priced (migration 864). The key is the
-  // one the costing uses: grade, falling back to the name.
+  // Adds how many stock forms each listed material has priced at a location (migration 864; USA unless the caller names
+  // another). The key is the one the costing uses: grade, falling back to the name.
   private async withStockCoverage<T extends { materialGrade?: string; material: string; stockFormsPriced?: number }>(
     items: T[],
     accessToken?: string,
+    location: 'USA' | 'India' = 'USA',
   ): Promise<T[]> {
     const keys = [...new Set(items.map((i) => i.materialGrade || i.material))];
     if (keys.length === 0) return items;
     const { data, error } = await this.databaseService
       .getUserClient(accessToken)
-      .rpc('material_stock_coverage', { p_keys: keys, p_location: 'USA' });
+      .rpc('material_stock_coverage', { p_keys: keys, p_location: location });
     if (error) throw new InternalServerErrorException(`Failed to read stock coverage: ${error.message}`);
     const counts = new Map((data ?? []).map((r: { reference_material: string; priced_forms: number }) => [r.reference_material, r.priced_forms]));
     return items.map((i) => ({ ...i, stockFormsPriced: counts.get(i.materialGrade || i.material) ?? 0 }));

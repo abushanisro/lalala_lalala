@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 
-import { ScenarioApplicationService } from '../../../modules/bom-items/services/scenario-application.service';
+import { drawingMaterial, ScenarioApplicationService } from '../../../modules/bom-items/services/scenario-application.service';
 
 const READY = { cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
 
@@ -140,6 +140,20 @@ describe('ScenarioApplicationService.apply', () => {
     expect(r.warnings).toContain('"Generic PETG Copol" is priced as "Aluminum, ANSI 6061", a material of the part\'s process (the cost summary says why).');
   });
 
+  it('writes the material for the grade the part is costed as when the request names none: another factory, quantity or route moves the engine\'s material too', async () => {
+    const { svc, materials, bomItems } = build();
+    bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Frame', volume: 10, weight: 1, materialGrade: ' ABS ' });
+    const r = await svc.apply(input({}));
+    expect(materials.ensure).toHaveBeenCalledWith(expect.objectContaining({ grade: 'ABS', location: 'USA' }));
+    expect(r.material).toMatchObject({ grade: 'ABS', action: 'replaced' });
+    // The grade itself is not touched: it was not this Apply's to set.
+    expect(bomItems.update).not.toHaveBeenCalled();
+    // A part with no grade at all has no material to record.
+    const none = build();
+    expect((await none.svc.apply(input({}))).material).toBeNull();
+    expect(none.materials.ensure).not.toHaveBeenCalled();
+  });
+
   it('an assembly or a weldment with parts under it keeps no material record of its own: an earlier one is retired, with or without a grade', async () => {
     {
       const withGrade = build({ children: [{ id: 'a' }, { id: 'b' }], materialOfParts: true });
@@ -188,6 +202,38 @@ describe('ScenarioApplicationService.apply', () => {
     expect(bomItems.update).not.toHaveBeenCalled();
   });
 
+  it('a part with no material whose drawing names one is costed in it, from the drawing, and the outcome says so', async () => {
+    const { svc, bomItems, materials } = build();
+    bomItems.findOne.mockResolvedValue({ id: 'i1', name: 'Clip', volume: 10, weight: 1, drawingIntelligence: { material: 'Ti 6Al 4V', material_confidence: 0.85 } });
+    const r = await svc.apply(input({}));
+    expect(bomItems.update).toHaveBeenCalledWith('i1', { materialGrade: 'Ti 6Al 4V', materialSource: 'drawing' }, 'u', 't');
+    expect(materials.ensure).toHaveBeenCalledWith(expect.objectContaining({ grade: 'Ti 6Al 4V' }));
+    expect(r.warnings).toContain("No material was set: costed in Ti 6Al 4V, the material on the part's drawing (its title block).");
+  });
+
+  it('a grade picked on Apply, or the part\'s own, wins over the drawing\'s; a drawing that names none changes nothing', async () => {
+    const picked = build();
+    picked.bomItems.findOne.mockResolvedValue({ id: 'i1', volume: 10, weight: 1, drawingIntelligence: { material: 'Ti 6Al 4V' } });
+    await picked.svc.apply(input({ materialGrade: 'ABS' }));
+    expect(picked.bomItems.update).toHaveBeenCalledWith('i1', { materialGrade: 'ABS', materialSource: 'manual' }, 'u', 't');
+    const own = build();
+    own.bomItems.findOne.mockResolvedValue({ id: 'i1', volume: 10, weight: 1, materialGrade: 'ABS', drawingIntelligence: { material: 'Ti 6Al 4V' } });
+    await own.svc.apply(input({}));
+    expect(own.bomItems.update).not.toHaveBeenCalled();
+    const none = build();
+    none.bomItems.findOne.mockResolvedValue({ id: 'i1', volume: 10, weight: 1, drawingIntelligence: { material: 'Not specified' } });
+    await none.svc.apply(input({}));
+    expect(none.bomItems.update).not.toHaveBeenCalled();
+  });
+
+  it('the drawing\'s material counts only when it names one with the reader\'s confidence', () => {
+    expect(drawingMaterial({ material: ' AA6061 ', material_confidence: 0.85 })).toBe('AA6061');
+    expect(drawingMaterial({ material: 'SS416' })).toBe('SS416');
+    for (const said of ['', 'Unknown', 'Not specified', 'None', 'N/A', 'REFER NOTES', 'Refer note', 'see notes', '--']) expect(drawingMaterial({ material: said })).toBeNull();
+    expect(drawingMaterial({ material: 'AA6061', material_confidence: 0.3 })).toBeNull();
+    expect(drawingMaterial(null)).toBeNull();
+  });
+
   it('batchSize null clears the override; omitted leaves it', async () => {
     const a = build(); await a.svc.apply(input({ batchSize: null }));
     expect(a.patches[0]).toMatchObject({ batchSize: null });
@@ -195,7 +241,7 @@ describe('ScenarioApplicationService.apply', () => {
     expect(b.patches[0]).not.toHaveProperty('batchSize');
   });
 
-  it('refuses a part that is not analysed, without running the analysis: nothing is written and no state moves (Refresh analysis runs it)', async () => {
+  it('refuses a part that is not analysed, without running the analysis: nothing is written and no state moves (it starts by itself)', async () => {
     const { svc, calls, patches } = build({ analysis: { ...READY, cad: 'none', ready: false, missing: ['cad_features'] } });
     await expect(svc.apply(input({}))).rejects.toMatchObject({ response: { code: 'analysis_not_ready' } });
     expect(calls).toEqual(['analysis']);

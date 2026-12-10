@@ -138,7 +138,7 @@ export interface CompositeStack {
  */
 export function plyStack(part: CompositePart, plyThicknessMm: number, coreStockMm: number | null, overrides: CompositeOverrides = {}): CompositeStack | { missing: string } {
   const levels = [...part.levels].sort((a, b) => a.thicknessMm - b.thicknessMm);
-  if (levels.length === 0) return { missing: 'the laminate thickness (no bag-side face was measured): press Refresh analysis so the part is measured as a laminate' };
+  if (levels.length === 0) return { missing: 'the laminate thickness (no bag-side face was measured): the part is measured as a laminate by its analysis, which starts by itself' };
   if (!(plyThicknessMm > 0)) return { missing: 'the material\'s cured ply thickness (cured_thickness)' };
   const notes: string[] = [];
   let core: CompositeCore | null = null;

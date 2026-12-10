@@ -13,16 +13,18 @@ import os
 import logging
 import tempfile
 import hashlib
+import re
 import hmac
 import importlib.metadata
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Request, Security, Form, Depends
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
@@ -39,6 +41,8 @@ from shared.services import StepReader, ShapeMesher, StlWriter, ConversionServic
 from shared.validators import CONVERTIBLE_EXTENSIONS, FileValidator
 from shared.analysis_gate import AnalysisGate
 from shared.assembly_report import build_report, export_parts
+from shared.analysis_progress import AnalysisProgress
+from shared.kept_results import KeptResults, analysis_key
 from shared.part_analysis import ComponentFeatureCache, analyze_part
 from shared.memory_optimizer import AdvancedCADMemoryOptimizer
 from shared.exceptions import (
@@ -52,6 +56,8 @@ from shared import telemetry
 from shared.error_reporting import report_failure
 from shared import sldprt_converter
 from parasolid.convert import PARASOLID_EXTENSIONS, ParasolidRefused, ParasolidUnavailable, convert_to_step, looks_like_parasolid
+from mesh.convert import MESH_EXTENSIONS, UNITS as MESH_UNITS, MeshRefused, convert_to_step as convert_mesh_to_step
+from mesh.triangles import looks_like_stl
 from shared.drawing_analyzer import router as drawing_router
 from pcb.extraction.board import ExtractionError, extract_board
 from pcb.extraction.render import render_board
@@ -118,6 +124,14 @@ async def lifespan(app: FastAPI):
     logger.info(f"Temp directory: {config.temp_dir}")
 
     app.state.component_cache = ComponentFeatureCache(Path(config.temp_dir) / "cf_disk_cache")
+    # A finished analysis is kept under what it was made from (kept_results.analysis_key), so the same model asked the same way is answered
+    # from the file. What each step of an analysis took is kept beside it: the next one's progress is measured against it.
+    app.state.analysis_results = KeptResults(
+        Path(config.temp_dir) / "analysis_results", ttl_seconds=config.kept_analysis_days * 24 * 3600, max_files=config.kept_analyses,
+    )
+    app.state.analysis_progress = AnalysisProgress(
+        KeptResults(Path(config.temp_dir) / "analysis_steps", ttl_seconds=365 * 24 * 3600, max_files=200, in_memory=50),
+    )
     analysis_gate.start_watchdog()
 
     # Initialize services with dependency injection
@@ -267,6 +281,8 @@ async def root() -> Dict[str, Any]:
 # restarts the process if one hangs (see shared/analysis_gate.py).
 analysis_gate = AnalysisGate(config.max_concurrent_analyses, config.queue_wait_seconds, config.analysis_hard_limit_seconds)
 analysis_slot = analysis_gate.slot
+# The same slot for a handler that takes it part way through, not for its whole request.
+holding_analysis_slot = contextmanager(analysis_gate.slot)
 MAX_ASSEMBLY_FILES = 500
 
 
@@ -335,6 +351,8 @@ async def health() -> Dict[str, Any]:
         },
         # Parasolid transmit files are converted to STEP (POST /convert/parasolid-to-step); "unknown" where this build has no parser.
         "parasolid": {"extensions": sorted(PARASOLID_EXTENSIONS), "parser": _package_version("parasolid-kit")},
+        # STL meshes are rebuilt as solids and converted to STEP (POST /convert/mesh-to-step); an STL file has no unit, the caller names it.
+        "mesh": {"extensions": sorted(MESH_EXTENSIONS), "units": sorted(MESH_UNITS)},
         "performance_targets": {
             "analysis_time_large_files": "< 10 seconds",
             "memory_reduction": "50-80%",
@@ -527,6 +545,74 @@ def convert_parasolid_to_step(
         raise HTTPException(status_code=500, detail="Internal server error during conversion")
 
 
+def mesh_refusal(refused: MeshRefused) -> HTTPException:
+    """The 422 for an STL mesh that is not converted: the refusal's own code and sentence."""
+    return HTTPException(status_code=422, detail={"code": refused.code, "message": refused.message})
+
+
+@app.post("/convert/mesh-to-step")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def convert_mesh_to_step_route(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    unit: str = Form("mm"),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> FileResponse:
+    """
+    Convert an STL mesh to the STEP file every other route reads.
+
+    An STL file is triangles only. The faces of the part they were cut from (planes, cylinders, cones, spheres, tori) are found
+    again and the solid is built from them (mesh/convert.py), so the part family, the features and the costs that follow are
+    worked out from an STL part exactly as from a STEP part. The STEP is returned only when the built solid passes every check
+    there and reads back as the same solid; otherwise 422 with the reason and its code (an open mesh, a free-form or scanned
+    skin, faces that do not close into a solid). The report of what was built goes in the X-Conversion-Report header (JSON).
+
+    `unit` is what one of the file's numbers is (mm, cm, m, in, ft): an STL file does not say. Millimetres when not given.
+
+    A plain `def` holding an analysis slot, like every heavy OpenCascade route.
+    """
+    file_validator: FileValidator = request.app.state.file_validator
+    file_ext, content = read_checked_upload(file, file_validator, MESH_EXTENSIONS)
+    if unit not in MESH_UNITS:
+        raise HTTPException(status_code=422, detail={"code": "unknown_unit", "message": f"unit must be one of {', '.join(sorted(MESH_UNITS))}"})
+    if not looks_like_stl(content):
+        raise HTTPException(status_code=400, detail="File content does not match the STL format. Please upload a valid .stl file.")
+
+    logger.info(f"Received mesh conversion request: {file.filename} from {get_remote_address(request)}")
+    source_path = None
+    step_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_source:
+            source_path = temp_source.name
+            temp_source.write(content)
+        step_path = str(Path(source_path).with_suffix(".step"))
+        stem = Path(file.filename or "part").stem
+        try:
+            made = convert_mesh_to_step(source_path, step_path, stem, unit)
+        except MeshRefused as refused:
+            # The engine's own refusal: its code and its sentence were written for the caller (mesh/convert.py), no library's text.
+            cleanup_files(source_path, step_path)
+            logger.warning(f"Mesh conversion refused ({refused.code}): {refused.message}")
+            raise mesh_refusal(refused)
+
+        logger.info(f"Mesh conversion successful: {file.filename} → STEP ({made.report.get('faces')} faces from {made.report.get('triangles')} triangles, {made.report.get('seconds')} s)")
+        background_tasks.add_task(cleanup_files, source_path, step_path)
+        return FileResponse(
+            step_path,
+            media_type="model/step",
+            filename=stem + ".step",
+            headers={"X-Conversion-Report": json.dumps(made.report, separators=(",", ":"))},
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        cleanup_files(source_path, step_path)
+        logger.error(f"Unexpected error in mesh conversion: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error during conversion")
+
+
 @app.post("/convert/step-to-stl-base64")
 @limiter.limit(f"{config.rate_limit_per_minute}/minute")
 def convert_step_to_stl_base64(
@@ -632,11 +718,16 @@ def analyze_geometry_advanced(
     user_processes: str = Form(""),
     family_hint: str = Form(""),
     pull_direction: str = Form(""),
+    run_id: str = Form(""),
     _auth: None = Security(require_api_key),
-    _slot: None = Depends(analysis_slot),
-) -> Dict[str, Any]:
+) -> JSONResponse:
     """
     Advanced geometry analysis with DFM insights and memory optimization.
+
+    The same model asked the same way (family_hint, pull_direction, strategy, user_processes) by the same engine code is analysed once: the
+    answer is kept and given again (shared/kept_results.py). `force_reanalysis` works it again and keeps the new answer.
+
+    With a `run_id` (letters, digits and dashes, the caller's own) the analysis can be followed while it runs: GET /analyze/progress/{run_id}.
 
     Accepts optional `user_processes` as a JSON string — array of process objects
     from the calling application's process database. When provided, the AI DFM
@@ -676,59 +767,101 @@ def analyze_geometry_advanced(
 
     step_path = None
     file_ext, content = read_checked_upload(file, file_validator)
+    file_hash = hashlib.sha256(content).hexdigest()
 
-    try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
-            step_path = temp_step.name
-            file_hash = hashlib.sha256(content).hexdigest()
-            temp_step.write(content)
-            temp_step.flush()
+    results: KeptResults = request.app.state.analysis_results
+    result_key = analysis_key(
+        file_hash, filename=file.filename, family_hint=family_hint, pull_direction=pull_axis_vector, strategy=strategy,
+        user_processes=parsed_processes, face_graph_max_faces=config.face_graph_max_faces,
+    )
+    if not force_reanalysis:
+        kept = results.get(result_key)
+        if kept is not None:
+            logger.info(f"Analysis of {file.filename} answered from the kept result {result_key[:12]}")
+            return JSONResponse(content=kept)
+
+    # Only an analysis holds a slot (analysis_gate): the kept answer above is a read, and never waits behind another part's analysis.
+    with holding_analysis_slot():
+        progress: AnalysisProgress = request.app.state.analysis_progress
+        followed = run_id if _RUN_ID.fullmatch(run_id) else ""
+        following = progress.begin(followed, family_hint or "auto", "Reading the model", len(content)) if followed else None
+        completed = False
 
         try:
-            validated_ext, file_size = file_validator.validate_file(step_path, file.filename)
-            logger.info(f"File validated for analysis: {file.filename} ({file_size} bytes)")
-        except FileValidationError as e:
-            cleanup_files(step_path)
-            raise HTTPException(status_code=400, detail=str(e))
+            with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
+                step_path = temp_step.name
+                temp_step.write(content)
+                temp_step.flush()
 
-        # SolidWorks files need FreeCAD conversion to STEP before OpenCascade can read them
-        converted_path = None
-        if file_ext == '.sldprt':
             try:
-                converted_path = sldprt_converter.convert(step_path, config.temp_dir)
+                validated_ext, file_size = file_validator.validate_file(step_path, file.filename)
+                logger.info(f"File validated for analysis: {file.filename} ({file_size} bytes)")
+            except FileValidationError as e:
                 cleanup_files(step_path)
-                step_path = converted_path
-                converted_path = None  # ownership transferred to step_path
-            except RuntimeError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+
+            # SolidWorks files need FreeCAD conversion to STEP before OpenCascade can read them
+            converted_path = None
+            if file_ext == '.sldprt':
+                try:
+                    converted_path = sldprt_converter.convert(step_path, config.temp_dir)
+                    cleanup_files(step_path)
+                    step_path = converted_path
+                    converted_path = None  # ownership transferred to step_path
+                except RuntimeError as e:
+                    cleanup_files(step_path)
+                    raise HTTPException(status_code=422, detail=str(e))
+
+            try:
+                step_reader = StepReader()
+                with telemetry.stage("step_load", expected=(StepReadError,)):
+                    shape = step_reader.read(step_path)
+                logger.info("STEP file successfully read for analysis")
+            except Exception as e:
                 cleanup_files(step_path)
-                raise HTTPException(status_code=422, detail=str(e))
+                raise _internal_error("Reading the STEP file", status_code=422)
 
-        try:
-            step_reader = StepReader()
-            with telemetry.stage("step_load", expected=(StepReadError,)):
-                shape = step_reader.read(step_path)
-            logger.info("STEP file successfully read for analysis")
-        except Exception as e:
+            try:
+                response = analyze_part(
+                    pull_direction=pull_axis_vector,
+                    shape=shape, step_path=step_path, filename=file.filename, file_hash=file_hash,
+                    memory_optimizer=memory_optimizer, component_cache=request.app.state.component_cache,
+                    face_graph_max_faces=config.face_graph_max_faces, strategy=strategy,
+                    # Worked afresh, always: the kept result above is the one answer that is reused, and its key names the engine's code. The
+                    # caches further in are keyed by hand-kept versions and must not answer for code that has changed since they were written.
+                    force_reanalysis=True, user_processes=parsed_processes, family_hint=family_hint,
+                )
+                logger.info(f"Advanced analysis completed for {file.filename}")
+                # Encoded once: what is kept is exactly what is sent, now and every time it is asked for again.
+                answer = jsonable_encoder(response)
+                results.put(result_key, answer)
+                completed = True
+                return JSONResponse(content=answer)
+
+            except Exception:
+                cleanup_files(step_path)
+                raise _internal_error("Analysis")
+
+        finally:
+            if following is not None:
+                progress.end(followed, following, completed)
             cleanup_files(step_path)
-            raise _internal_error("Reading the STEP file", status_code=422)
 
-        try:
-            response = analyze_part(
-                pull_direction=pull_axis_vector,
-                shape=shape, step_path=step_path, filename=file.filename, file_hash=file_hash,
-                memory_optimizer=memory_optimizer, component_cache=request.app.state.component_cache,
-                face_graph_max_faces=config.face_graph_max_faces, strategy=strategy,
-                force_reanalysis=force_reanalysis, user_processes=parsed_processes, family_hint=family_hint,
-            )
-            logger.info(f"Advanced analysis completed for {file.filename}")
-            return response
 
-        except Exception:
-            cleanup_files(step_path)
-            raise _internal_error("Analysis")
+@app.get("/analyze/progress/{run_id}")
+def read_analysis_progress(run_id: str, request: Request, _auth: None = Security(require_api_key)) -> Dict[str, Any]:
+    """
+    Where the analysis started with this run_id is: its step, the seconds it has taken, and, once an analysis of its kind has been timed
+    before, the percent done and the seconds left (both null until then). 404 when no analysis is running under the id: it has not started,
+    it is over, or it was answered from a kept result.
+    """
+    state = request.app.state.analysis_progress.read(run_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="No analysis is running under this id")
+    return state
 
-    finally:
-        cleanup_files(step_path)
+
+_RUN_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 
 def _pull_axis_vector(axis: str) -> Optional[Tuple[float, float, float]]:
@@ -892,6 +1025,365 @@ def _stage_step_uploads(request: Request, files: List[UploadFile], paths: List[s
             raise HTTPException(status_code=400, detail=str(e))
         named.append((upload.filename, tmp.name))
     return named
+
+
+@app.post("/analyze/near-net")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def analyze_near_net(
+    request: Request,
+    target: UploadFile = File(...),
+    source: UploadFile = File(...),
+    sensitivity: float = Form(82.0),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    Near-net machining: compares a finished part (`target`) with the blank it is machined from (`source`: the forging or casting as
+    it arrives), both STEP files in one coordinate frame. Returns whether they are aligned (the part inside the blank, within the
+    misalignment sensitivity, 0-100), the volume machined off, and every face of the part as left as supplied, carrying stock (with
+    the allowance on it) or cut from solid metal (near_net/compare.py). Two models that are not aligned are reported, never aligned
+    by guess.
+    """
+    from near_net.compare import compare_models  # type: ignore
+
+    file_validator: FileValidator = request.app.state.file_validator
+    paths: List[str] = []
+    try:
+        shapes = []
+        for upload in (target, source):
+            file_ext, content = read_checked_upload(upload, file_validator)
+            with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
+                paths.append(temp_step.name)
+                temp_step.write(content)
+            try:
+                file_validator.validate_file(paths[-1], upload.filename)
+            except FileValidationError as e:
+                raise HTTPException(status_code=400, detail=f"{upload.filename}: {e}")
+            if file_ext == '.sldprt':
+                raise HTTPException(status_code=422, detail=f"{upload.filename}: send the STEP file of each model")
+            try:
+                shapes.append(StepReader().read(paths[-1]))
+            except Exception:
+                raise _internal_error(f"Reading {upload.filename}", status_code=422)
+        try:
+            return compare_models(shapes[0], shapes[1], sensitivity)
+        except Exception:
+            raise _internal_error("Comparing the two models")
+    finally:
+        cleanup_files(*paths)
+
+
+class NcMachine(BaseModel):
+    """A machine's dynamics for timing an NC program (cam/motion.py MachineLimits). Speeds mm/min, acceleration mm/s^2, jerk mm/s^3."""
+    rapid_mm_min: float
+    max_feed_mm_min: float
+    accel_mm_s2: float
+    jerk_mm_s3: Optional[float] = None
+    junction_deviation_mm: float
+    tool_change_s: float
+    block_rate_per_s: Optional[float] = None
+    spindle_start_s: float = 0.0
+
+
+# The largest NC program read in one request: a long 3D finishing program runs to tens of megabytes of text.
+NC_PROGRAM_MAX_BYTES = 50 * 1024 * 1024
+
+
+@app.post("/cam/nc-time")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_nc_time(
+    request: Request,
+    program: UploadFile = File(...),
+    machine: str = Form(...),
+    kind: str = Form("mill"),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    spindle_limit_rpm: Optional[float] = Form(None),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    An NC program's machining time on one machine (cam/nc_time.py): in total, by operation and by tool, with the CAM system's own
+    estimate (length over programmed feed) beside it, what was assumed and what could not be read. `machine` is the machine's dynamics
+    as JSON (NcMachine); `kind` is mill or lathe. A program with a part the model does not read is timed as far as it goes and says so
+    (`complete` false), never guessed. `spindle_limit_rpm` is the machine's top spindle speed: a
+    program written for a faster spindle is timed at it, its feeds slowed in proportion (gcode.parse).
+    """
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.nc_time import nc_program_time  # type: ignore
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    try:
+        limits = MachineLimits(**NcMachine.model_validate_json(machine).model_dump())
+    except Exception:
+        raise HTTPException(status_code=422, detail="machine: the machine's dynamics as JSON (rapid_mm_min, max_feed_mm_min, accel_mm_s2, junction_deviation_mm, tool_change_s)")
+    if spindle_limit_rpm is not None and not (0 < spindle_limit_rpm <= 200_000):
+        raise HTTPException(status_code=422, detail="spindle_limit_rpm: the machine's top spindle speed, above 0 and at most 200000 rpm")
+    if min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0 or limits.junction_deviation_mm < 0 or limits.tool_change_s < 0:
+        raise HTTPException(status_code=422, detail="machine: speeds and acceleration must be positive")
+    content = await program.read(NC_PROGRAM_MAX_BYTES + 1)
+    if len(content) > NC_PROGRAM_MAX_BYTES:
+        raise HTTPException(status_code=413, detail=f"the NC program is larger than {NC_PROGRAM_MAX_BYTES // (1024 * 1024)} MB")
+    if b"\x00" in content[:65536]:
+        raise HTTPException(status_code=422, detail="the file is not a text NC program")
+    text = content.decode("utf-8", errors="replace")
+    try:
+        return await run_in_threadpool(nc_program_time, text, limits, kind, peck_clearance_mm, tapping_reverse_s, spindle_limit_rpm)
+    except Exception:
+        raise _internal_error("Timing the NC program")
+
+
+class NcMachineAt(BaseModel):
+    """A machine to time programs on (POST /cam/nc-times): the caller's key for it, its dynamics and its top spindle speed."""
+    key: str
+    limits: NcMachine
+    spindle_limit_rpm: Optional[float] = None
+
+
+# A part's programs on the machines its routes are priced on, in one call: the engine allows the backend a few calls a minute.
+NC_TIMES_MAX_PROGRAMS = 24
+NC_TIMES_MAX_MACHINES = 16
+NC_TIMES_MAX_BYTES = 4 * NC_PROGRAM_MAX_BYTES
+
+
+@app.post("/cam/nc-times")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_nc_times(
+    request: Request,
+    programs: List[UploadFile] = File(...),
+    machines: str = Form(...),
+    kind: str = Form("mill"),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    Several NC programs, each timed on several machines, in one call (cam/nc_time.py nc_program_times): `machines` is a JSON list of
+    {key, limits (NcMachine), spindle_limit_rpm}. The answer lists the programs in the order sent, each with its time on every machine
+    by key, as /cam/nc-time answers for one.
+    """
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.nc_time import nc_program_times  # type: ignore
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if not 1 <= len(programs) <= NC_TIMES_MAX_PROGRAMS:
+        raise HTTPException(status_code=422, detail=f"programs: 1 to {NC_TIMES_MAX_PROGRAMS} NC programs")
+    try:
+        import json as _json
+        raw = _json.loads(machines)
+        if not isinstance(raw, list):
+            raise ValueError("not a list")
+        at = [NcMachineAt.model_validate(m) for m in raw]
+    except Exception:
+        raise HTTPException(status_code=422, detail="machines: a JSON list of {key, limits, spindle_limit_rpm}")
+    if not 1 <= len(at) <= NC_TIMES_MAX_MACHINES or len({m.key for m in at}) != len(at):
+        raise HTTPException(status_code=422, detail=f"machines: 1 to {NC_TIMES_MAX_MACHINES}, each with its own key")
+    timed_on = []
+    for m in at:
+        limits = MachineLimits(**m.limits.model_dump())
+        if min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0 or limits.junction_deviation_mm < 0 or limits.tool_change_s < 0:
+            raise HTTPException(status_code=422, detail=f"machines[{m.key}]: speeds and acceleration must be positive")
+        if m.spindle_limit_rpm is not None and not (0 < m.spindle_limit_rpm <= 200_000):
+            raise HTTPException(status_code=422, detail=f"machines[{m.key}]: spindle_limit_rpm above 0 and at most 200000 rpm")
+        timed_on.append((m.key, limits, m.spindle_limit_rpm))
+    texts = []
+    total = 0
+    for upload in programs:
+        content = await upload.read(NC_PROGRAM_MAX_BYTES + 1)
+        total += len(content)
+        if len(content) > NC_PROGRAM_MAX_BYTES or total > NC_TIMES_MAX_BYTES:
+            raise HTTPException(status_code=413, detail=f"the NC programs are larger than this call takes ({NC_PROGRAM_MAX_BYTES // (1024 * 1024)} MB each, {NC_TIMES_MAX_BYTES // (1024 * 1024)} MB in all)")
+        if b"\x00" in content[:65536]:
+            raise HTTPException(status_code=422, detail=f"{upload.filename}: the file is not a text NC program")
+        texts.append((upload.filename, content.decode("utf-8", errors="replace")))
+
+    def run() -> List[Dict[str, Any]]:
+        return [{"name": name, "times": nc_program_times(text, timed_on, kind, peck_clearance_mm, tapping_reverse_s)} for name, text in texts]
+
+    try:
+        return {"programs": await run_in_threadpool(run)}
+    except Exception:
+        raise _internal_error("Timing the NC programs")
+
+
+@app.post("/cam/nc-toolpath")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+async def cam_nc_toolpath(
+    request: Request,
+    program: UploadFile = File(...),
+    machine: str = Form(...),
+    kind: str = Form("mill"),
+    max_points: int = Form(200_000),
+    peck_clearance_mm: float = Form(0.5),
+    tapping_reverse_s: float = Form(0.0),
+    _auth: None = Security(require_api_key),
+) -> Dict[str, Any]:
+    """
+    An NC program's toolpath for the 3D viewer (cam/toolpath.py): runs of rapid or cutting motion by operation, each point with the
+    machine time the tool reaches it (the same motion model as /cam/nc-time), arcs as chords within 0.05 mm, thinned to `max_points`.
+    In the program's own coordinates: a lathe's are a radius and Z.
+    """
+    from cam.gcode import parse  # type: ignore
+    from cam.motion import MachineLimits  # type: ignore
+    from cam.toolpath import toolpath  # type: ignore
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if not 1000 <= max_points <= 1_000_000:
+        raise HTTPException(status_code=422, detail="max_points must be 1000 to 1000000")
+    try:
+        limits = MachineLimits(**NcMachine.model_validate_json(machine).model_dump())
+    except Exception:
+        raise HTTPException(status_code=422, detail="machine: the machine's dynamics as JSON (rapid_mm_min, max_feed_mm_min, accel_mm_s2, junction_deviation_mm, tool_change_s)")
+    if min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0:
+        raise HTTPException(status_code=422, detail="machine: speeds and acceleration must be positive")
+    content = await program.read(NC_PROGRAM_MAX_BYTES + 1)
+    if len(content) > NC_PROGRAM_MAX_BYTES:
+        raise HTTPException(status_code=413, detail=f"the NC program is larger than {NC_PROGRAM_MAX_BYTES // (1024 * 1024)} MB")
+    if b"\x00" in content[:65536]:
+        raise HTTPException(status_code=422, detail="the file is not a text NC program")
+    text = content.decode("utf-8", errors="replace")
+
+    def run() -> Dict[str, Any]:
+        from cam.generate import read_frame  # type: ignore
+        # A program generated from the model carries its setup frame: its toolpath is then given in the model's coordinates.
+        frame = read_frame(text)
+        return toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), limits, kind, max_points, frame)
+
+    try:
+        return await run_in_threadpool(run)
+    except Exception:
+        raise _internal_error("Reading the NC program's toolpath")
+
+
+@app.post("/cam/generate")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def cam_generate(
+    request: Request,
+    file: UploadFile = File(...),
+    material: str = Form("steel"),
+    max_rpm: float = Form(12000.0),
+    max_feed_mm_min: float = Form(10000.0),
+    kind: str = Form("mill"),
+    threads: Optional[str] = Form(None),
+    spindle_kw: Optional[float] = Form(None),
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    `kind` lathe: the part's lathe programs instead (cam/turning.py), two ops about its turning axis.
+
+    `threads`: the tapped (internal) threads the part's drawing calls for, a JSON list of {size, nominal_mm, pitch_mm, count, length_mm?}
+    (a 3D model carries no thread); milling matches them to the model's holes and taps them. Absent: no drawing was read, no tapping.
+    `spindle_kw`: the machine's spindle power, which caps the roughing removal rate (absent: an assumed machining centre's).
+
+    A part's NC programs generated from its 3D model (cam/generate.py): 3-axis milling in setups (top, flipped bottom, a side for each
+    direction with holes), as Fanuc-style G-code carrying its setup frame, so /cam/nc-time and /cam/nc-toolpath time and draw it like an
+    uploaded program. `material` is a cutting-data group (aluminium, steel, stainless, titanium, cast_iron); the machine's spindle and
+    feed limits clamp the cutting data. Says what it assumed and what it does not generate.
+    """
+    from cam.generate import CUTTING, Thread, generate  # type: ignore
+
+    called: Optional[List[Thread]] = None
+    if threads is not None:
+        try:
+            raw = json.loads(threads)
+            if not isinstance(raw, list) or len(raw) > 200:
+                raise ValueError
+            called = []
+            for t in raw:
+                nominal, pitch, count = float(t["nominal_mm"]), float(t["pitch_mm"]), int(t["count"])
+                length = t.get("length_mm")
+                if not (0.5 <= nominal <= 200 and 0.1 <= pitch <= 10 and pitch < nominal and 1 <= count <= 1000):
+                    raise ValueError
+                if length is not None and not (0 < float(length) <= 2000):
+                    raise ValueError
+                called.append(Thread(str(t["size"])[:40], nominal, pitch, count, float(length) if length is not None else None))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise HTTPException(status_code=422, detail="threads must be a JSON list of {size, nominal_mm, pitch_mm, count, length_mm?}")
+
+    if kind not in ("mill", "lathe"):
+        raise HTTPException(status_code=422, detail="kind must be mill or lathe")
+    if material not in CUTTING:
+        raise HTTPException(status_code=422, detail=f"material must be one of {', '.join(sorted(CUTTING))}")
+    if spindle_kw is not None and not (0.5 <= spindle_kw <= 500.0):
+        raise HTTPException(status_code=422, detail="spindle_kw must be 0.5 to 500")
+    if not (100.0 <= max_rpm <= 100_000.0) or not (100.0 <= max_feed_mm_min <= 200_000.0):
+        raise HTTPException(status_code=422, detail="max_rpm must be 100 to 100000 and max_feed_mm_min 100 to 200000")
+    file_validator: FileValidator = request.app.state.file_validator
+    file_ext, content = read_checked_upload(file, file_validator)
+    paths: List[str] = []
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
+            paths.append(temp_step.name)
+            temp_step.write(content)
+        try:
+            file_validator.validate_file(paths[0], file.filename)
+        except FileValidationError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if file_ext == '.sldprt':
+            try:
+                paths.append(sldprt_converter.convert(paths[0], config.temp_dir))
+            except RuntimeError as e:
+                raise HTTPException(status_code=422, detail=str(e))
+        try:
+            shape = StepReader().read(paths[-1])
+        except Exception:
+            raise _internal_error("Reading the STEP file", status_code=422)
+        try:
+            if kind == "lathe":
+                from cam.turning import generate_turning  # type: ignore
+                return generate_turning(shape, material, max_rpm, max_feed_mm_min)
+            return generate(shape, material, max_rpm, max_feed_mm_min, called, spindle_kw)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        except Exception:
+            raise _internal_error("Generating the NC programs")
+    finally:
+        cleanup_files(*paths)
+
+
+class DrawingCamRequest(BaseModel):
+    form: Dict[str, Any]
+    features: List[Dict[str, Any]] = []
+    material: str = "steel"
+    max_rpm: float = 12000.0
+    max_feed_mm_min: float = 10000.0
+    spindle_kw: Optional[float] = None
+
+
+@app.post("/cam/generate-from-drawing")
+@limiter.limit(f"{config.rate_limit_per_minute}/minute")
+def cam_generate_from_drawing(
+    request: Request,
+    body: DrawingCamRequest,
+    _auth: None = Security(require_api_key),
+    _slot: None = Depends(analysis_slot),
+) -> Dict[str, Any]:
+    """
+    A part's NC programs planned from its 2D drawing alone (cam/drawing_cam.py), to estimate its cycle time when it has no 3D model:
+    `form` a block {kind: block, length_mm, width_mm, height_mm} or a turned part {kind: turned, segments: [{diameter_mm, length_mm}]
+    from the front end, bore_diameter_mm?, bore_depth_mm?}; `features` [{kind: pocket|slot|step|hole, face: top|bottom|front|back|left|
+    right, count?, length_mm?, width_mm?, depth_mm? (absent: through), corner_radius_mm?, diameter_mm?, thread?: {size, nominal_mm,
+    pitch_mm, length_mm?}, ream?}]. The same planner, cutting data and G-code writer as /cam/generate, so /cam/nc-time and /cam/nc-times
+    time the programs on any machine. The programs carry no model frame and say they are an estimate; feature positions are assumed.
+    """
+    from cam.drawing_cam import generate_from_drawing  # type: ignore
+    from cam.generate import CUTTING  # type: ignore
+
+    if body.material not in CUTTING:
+        raise HTTPException(status_code=422, detail=f"material must be one of {', '.join(sorted(CUTTING))}")
+    if body.spindle_kw is not None and not (0.5 <= body.spindle_kw <= 500.0):
+        raise HTTPException(status_code=422, detail="spindle_kw must be 0.5 to 500")
+    if not (100.0 <= body.max_rpm <= 100_000.0) or not (100.0 <= body.max_feed_mm_min <= 200_000.0):
+        raise HTTPException(status_code=422, detail="max_rpm must be 100 to 100000 and max_feed_mm_min 100 to 200000")
+    try:
+        return generate_from_drawing(body.form, body.features, body.material, body.max_rpm, body.max_feed_mm_min, body.spindle_kw)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception:
+        raise _internal_error("Planning the NC programs from the drawing")
 
 
 @app.post("/analyze/assembly")

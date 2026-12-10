@@ -1,0 +1,31 @@
+{
+  "engine": "forging",
+  "description": "A ring 200 mm outside, 120 mm bore, 50 mm high, the bore along the die direction: the routes a ring can take, ring rolling among them.",
+  "input": {
+    "material": "Steel, AISI 4140, Medium-Carbon",
+    "part": {
+      "volumeMm3": 1005309.649,
+      "projectedAreaMm2": 20106.193,
+      "partingPerimeterMm": 628.319,
+      "dieDepthMm": 50,
+      "planLengthMm": 200,
+      "planWidthMm": 200,
+      "holes": [
+        {
+          "diameterMm": 120,
+          "depthMm": 50,
+          "angleToDieDeg": 0,
+          "variant": "through"
+        }
+      ]
+    },
+    "scenario": {
+      "batchSize": 1000,
+      "complexity": null,
+      "route": null,
+      "lifetimeVolume": 50000
+    },
+    "toolShopMachiningUsdPerHr": 75,
+    "materialCostPerKg": 0.97
+  }
+}

@@ -27,6 +27,12 @@ describe('what dropping one BOM item on another does', () => {
     expect(dropIntent(cannula, frame, ITEMS)).toMatchObject({ kind: 'into', parentId: 'frame', bomLevel: 'L1' });
   });
 
+  it('a specification moves into another assembly as a part does, and nothing goes into a specification', () => {
+    const spec = i('anodize spec', 'specification', 'cannula', 'L2');
+    expect(dropIntent(spec, chassis, [...ITEMS, spec])).toMatchObject({ kind: 'into', parentId: 'chassis', bomLevel: 'L2' });
+    expect(dropIntent(mount, spec, [...ITEMS, spec])).toEqual({ kind: 'invalid', label: "A child part can't go into a specification" });
+  });
+
   it('where it already is: nothing to do', () => {
     expect(dropIntent(left, cannula, ITEMS)).toEqual({ kind: 'none', label: 'Already in “cannula”' });
     expect(dropIntent(left, left, ITEMS).kind).toBe('none');

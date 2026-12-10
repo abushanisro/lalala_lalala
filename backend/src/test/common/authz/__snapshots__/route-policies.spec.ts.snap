@@ -7,11 +7,14 @@ org:member      DELETE /api/v1/benchmark-sessions/:id  BenchmarkSessionsControll
 org:viewer      DELETE /api/v1/bom-item-stars/:bomItemId  BomItemStarsController.unstar
 org:member      DELETE /api/v1/bom-items/:bomItemId/process-specifications  ProcessPlanningController.deleteSpecifications
 org:member      DELETE /api/v1/bom-items/:id  BOMItemsController.remove
+org:member      DELETE /api/v1/bom-items/:id/blank-model  BOMItemsController.removeBlankModel
 org:member      DELETE /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.clear
 org:member      DELETE /api/v1/bom-items/:id/draw-direction  BomItemDrawDirectionController.clear
 org:admin       DELETE /api/v1/bom-items/:id/force  BOMItemsController.forceRemove
+org:member      DELETE /api/v1/bom-items/:id/nc-programs/:programId  NcProgramsController.remove
 org:member      DELETE /api/v1/bom-items/:id/pull-direction  BomItemPullDirectionController.clear
 org:member      DELETE /api/v1/bom-items/:id/sand-variable-overrides/:variable  SandVariableOverridesController.clear
+org:member      DELETE /api/v1/bom-items/:id/time-actuals/:actualId  TimeActualsController.remove
 org:member      DELETE /api/v1/boms/:id  BOMsController.remove
 org:admin       DELETE /api/v1/calculators/:id  CalculatorsController.remove
 org:admin       DELETE /api/v1/calculators/:id/fields/:fieldId  CalculatorsController.removeField
@@ -69,6 +72,7 @@ platform_admin  GET /api/health/db  HealthController.checkDatabase
 public          GET /api/health/live  HealthController.live
 public          GET /api/health/ready  HealthController.ready
 authenticated   GET /api/v1/ai-account-totals  AiAccountController.totals
+org:viewer      GET /api/v1/ai-usage-calls  AiUsageCallsController.calls
 org:viewer      GET /api/v1/ai-usage-projects/:projectId  AiUsageProjectsController.project
 org:viewer      GET /api/v1/ai-usage-totals  AiUsageController.summary
 org:admin       GET /api/v1/audit-events  AuditController.list
@@ -82,6 +86,8 @@ org:viewer      GET /api/v1/bom-items  BOMItemsController.findAll
 org:viewer      GET /api/v1/bom-items/:bomItemId/process-specifications  ProcessPlanningController.getSpecificationsByBomItem
 org:viewer      GET /api/v1/bom-items/:id  BOMItemsController.findOne
 org:viewer      GET /api/v1/bom-items/:id/analysis-status  BOMItemsController.getAnalysisStatus
+org:viewer      GET /api/v1/bom-items/:id/blank-model  BOMItemsController.getBlankModel
+org:viewer      GET /api/v1/bom-items/:id/blank-model/cost-comparison  BOMItemsController.getBlankCostComparison
 org:viewer      GET /api/v1/bom-items/:id/cad-analysis  BOMItemsController.getBOMItemCADAnalysis
 org:viewer      GET /api/v1/bom-items/:id/cad-analysis/history  BOMItemsController.getBOMItemAnalysisHistory
 org:viewer      GET /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.list
@@ -100,6 +106,7 @@ org:viewer      GET /api/v1/bom-items/:id/file-url/dxf  BOMItemsController.getDx
 org:viewer      GET /api/v1/bom-items/:id/fill-simulation-inputs  BomItemFillSimulationController.inputs
 org:viewer      GET /api/v1/bom-items/:id/forging-dfm  BOMItemsController.getForgingDfm
 org:viewer      GET /api/v1/bom-items/:id/gdt-analysis  BOMItemsController.getGdtAnalysis
+org:viewer      GET /api/v1/bom-items/:id/inspection-plan  InspectionPlanController.plan
 org:viewer      GET /api/v1/bom-items/:id/machining-dfm  BOMItemsController.getMachiningDfm
 org:viewer      GET /api/v1/bom-items/:id/machining-need  BOMItemsController.getMachiningNeed
 org:viewer      GET /api/v1/bom-items/:id/manufacturing-implications  BOMItemsController.getManufacturingImplications
@@ -107,6 +114,7 @@ org:viewer      GET /api/v1/bom-items/:id/material-intelligence  BOMItemsControl
 org:viewer      GET /api/v1/bom-items/:id/material-strengths  BOMItemsController.getMaterialStrengths
 org:viewer      GET /api/v1/bom-items/:id/material-usage  BOMItemsController.getMaterialUsage
 org:viewer      GET /api/v1/bom-items/:id/model-preview  ModelPreviewsController.get
+org:viewer      GET /api/v1/bom-items/:id/nc-programs  NcProgramsController.list
 org:viewer      GET /api/v1/bom-items/:id/nre  BOMItemsController.getNre
 org:viewer      GET /api/v1/bom-items/:id/part-summary  BOMItemsController.getPartSummary
 org:viewer      GET /api/v1/bom-items/:id/plastic-dfm  BOMItemsController.getPlasticDfm
@@ -117,6 +125,7 @@ org:viewer      GET /api/v1/bom-items/:id/sand-dfm  BOMItemsController.getSandDf
 org:viewer      GET /api/v1/bom-items/:id/sand-snapshots  SandSnapshotsController.list
 org:viewer      GET /api/v1/bom-items/:id/sand-variable-overrides  SandVariableOverridesController.list
 org:viewer      GET /api/v1/bom-items/:id/secondary-processes  BOMItemsController.getSecondaryProcesses
+org:viewer      GET /api/v1/bom-items/:id/time-actuals  TimeActualsController.list
 org:viewer      GET /api/v1/bom-items/:id/true-nest  BOMItemsController.getTrueNest
 org:viewer      GET /api/v1/bom-items/analysis-version  BOMItemsController.getAnalysisVersion
 org:viewer      GET /api/v1/bom-items/autofill-analysis-jobs/:jobId  BOMItemsController.getAnalyzeForAutoFillStatus
@@ -159,6 +168,7 @@ org:viewer      GET /api/v1/labour-rates/effective-rate  LHRController.getEffect
 org:viewer      GET /api/v1/machine-capabilities  ManufacturingKnowledgeController.getMachineCapabilities
 org:viewer      GET /api/v1/machine-rates  MHRController.findAll
 org:viewer      GET /api/v1/machine-rates/:id  MHRController.findOne
+org:viewer      GET /api/v1/machine-rates/:id/rate-basis  MHRController.getRateBasis
 org:viewer      GET /api/v1/machine-rates/:id/reference-detail  MHRController.getReferenceDetail
 org:viewer      GET /api/v1/machine-rates/benchmark  MHRController.getBenchmarkRates
 org:viewer      GET /api/v1/machine-rates/categories  MHRController.getCategories
@@ -168,8 +178,11 @@ org:viewer      GET /api/v1/machine-rates/locations  MHRController.getLocations
 org:viewer      GET /api/v1/machine-rates/manufacturer-countries  MHRController.getManufacturerCountries
 org:viewer      GET /api/v1/machine-rates/picker  MHRController.findPickerRows
 org:viewer      GET /api/v1/machine-rates/process-groups  MHRController.getProcessGroups
+org:viewer      GET /api/v1/machine-rates/region-rates  MHRController.getRegionRates
+org:viewer      GET /api/v1/machine-rates/regions  MHRController.getRegions
 org:viewer      GET /api/v1/machine-rates/wage-grades  MHRController.getWageGrades
 org:viewer      GET /api/v1/model-views  ModelViewsController.list
+org:viewer      GET /api/v1/nc-programs/:programId/toolpath  NcProgramToolpathController.toolpath
 org:viewer      GET /api/v1/organizations/:id/members  OrganizationsController.members
 org:viewer      GET /api/v1/organizations/:id/workspaces  OrganizationsController.workspaces
 authenticated   GET /api/v1/organizations/mine  OrganizationsController.mine
@@ -246,6 +259,7 @@ org:viewer      GET /api/v1/raw-materials/enhanced  RawMaterialsController.getEn
 org:viewer      GET /api/v1/raw-materials/filter-options  RawMaterialsController.getFilterOptions
 org:viewer      GET /api/v1/raw-materials/grouped  RawMaterialsController.getGrouped
 org:viewer      GET /api/v1/raw-materials/process-material-groups  RawMaterialsController.getProcessMaterialGroups
+org:viewer      GET /api/v1/raw-materials/stated-match  RawMaterialsController.matchStated
 org:viewer      GET /api/v1/raw-materials/stock-forms  RawMaterialsController.stockForms
 org:viewer      GET /api/v1/raw-materials/stock-prices  RawMaterialsController.getStockPrices
 org:viewer      GET /api/v1/remarks  RemarkController.getRemarks
@@ -276,6 +290,7 @@ org:viewer      GET /api/v1/supplier-nominations/:nominationId/vendor-ratings/:v
 org:viewer      GET /api/v1/supplier-nominations/approved-vendors/bom-part/:bomPartId  SupplierNominationsController.getApprovedVendorsByBomPart
 org:viewer      GET /api/v1/supplier-nominations/evaluations/:evaluationId/scores  SupplierNominationsController.getEvaluationScores
 org:viewer      GET /api/v1/supplier-nominations/project/:projectId  SupplierNominationsController.findByProject
+org:viewer      GET /api/v1/time-actuals/accuracy  TimeAccuracyController.study
 org:viewer      GET /api/v1/tooling-catalogs  ToolingCatalogController.list
 org:viewer      GET /api/v1/tooling-catalogs/:domain  ToolingCatalogController.findOne
 org:viewer      GET /api/v1/tooling-costs  ToolingCostController.findAll
@@ -319,15 +334,18 @@ org:member      POST /api/v1/bom-items/:id/custom-route-applications  BOMItemsCo
 org:member      POST /api/v1/bom-items/:id/drawing-analyses  BOMItemsController.analyzeDrawing
 org:member      POST /api/v1/bom-items/:id/files  BOMItemsController.uploadFiles
 org:member      POST /api/v1/bom-items/:id/fill-simulations  BomItemFillSimulationController.run
+org:member      POST /api/v1/bom-items/:id/generated-nc-programs  GeneratedNcProgramsController.create
 org:member      POST /api/v1/bom-items/:id/machine-override  BOMItemsController.setMachineOverride
 org:member      POST /api/v1/bom-items/:id/machining-allowances  BOMItemsController.decideMachiningAllowance
 org:member      POST /api/v1/bom-items/:id/machining-calculator-inputs  BOMItemsController.resolveMachiningCalculatorInputs
 org:member      POST /api/v1/bom-items/:id/model-preview/retries  ModelPreviewsController.retry
+org:member      POST /api/v1/bom-items/:id/nc-programs  NcProgramsController.add
 org:member      POST /api/v1/bom-items/:id/pmi-records/review  BOMItemsController.reviewPmiRecord
 org:member      POST /api/v1/bom-items/:id/reanalyze  BOMItemsController.reanalyze
 org:member      POST /api/v1/bom-items/:id/route-applications  BOMItemsController.applyRoute
 org:member      POST /api/v1/bom-items/:id/sand-snapshots  SandSnapshotsController.create
 org:member      POST /api/v1/bom-items/:id/scenario-applications  BOMItemsController.applyScenario
+org:member      POST /api/v1/bom-items/:id/time-actuals  TimeActualsController.record
 org:member      POST /api/v1/bom-items/autofill-analyses  BOMItemsController.analyzeForAutoFill
 org:member      POST /api/v1/bom-items/autofill-analysis-jobs  BOMItemsController.startAnalyzeForAutoFill
 org:member      POST /api/v1/bom-items/cad-analysis-batches  BOMItemsController.batchAnalyzeCAD
@@ -353,6 +371,8 @@ org:member      POST /api/v1/cost-studio-changes  CostStudioChangesController.ch
 org:member      POST /api/v1/cost-studio-checkpoints/:id/restorations  CostStudioCheckpointsController.restore
 org:member      POST /api/v1/cost-studio-turns  CostStudioTurnsController.turn
 org:member      POST /api/v1/drawing-readings  DrawingReadingsController.read
+org:member      POST /api/v1/drawing-readings/parts/:id/machining  DrawingReadingsController.readPartMachining
+org:member      POST /api/v1/drawing-readings/parts/:id/readings  DrawingReadingsController.readPart
 platform_admin  POST /api/v1/exchange-rates/refresh  FxController.refresh
 org:member      POST /api/v1/feature-process-mappings  ManufacturingKnowledgeController.createFeatureProcessMapping
 org:member      POST /api/v1/intake-answers  IntakeAnswersController.ask
@@ -452,8 +472,10 @@ org:member      PUT /api/v1/benchmark-sessions/:id  BenchmarkSessionsController.
 org:viewer      PUT /api/v1/bom-item-stars/:bomItemId  BomItemStarsController.star
 org:member      PUT /api/v1/bom-items/:bomItemId/process-specifications  ProcessPlanningController.updateSpecifications
 org:member      PUT /api/v1/bom-items/:id  BOMItemsController.update
+org:member      PUT /api/v1/bom-items/:id/blank-model  BOMItemsController.putBlankModel
 org:member      PUT /api/v1/bom-items/:id/calculator-field-overrides  CalculatorFieldOverridesController.set
 org:member      PUT /api/v1/bom-items/:id/draw-direction  BomItemDrawDirectionController.set
+org:member      PUT /api/v1/bom-items/:id/drawing-reading  BOMItemsController.keepDrawingReading
 org:member      PUT /api/v1/bom-items/:id/feature-tolerances/:featureKey  BOMItemsController.setFeatureTolerances
 org:member      PUT /api/v1/bom-items/:id/pull-direction  BomItemPullDirectionController.set
 org:member      PUT /api/v1/bom-items/:id/sand-variable-overrides/:variable  SandVariableOverridesController.set

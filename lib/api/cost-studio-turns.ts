@@ -1,5 +1,7 @@
 import { notifyAiUsage } from "@/lib/ai/usage-events";
+import type { CostDisplay } from "@/lib/costing/cost-table";
 import { sseFrames } from "@/lib/workspace/sse";
+import type { StudioView } from "@/lib/workspace/view";
 
 import { BFF_PATH } from "./bff";
 import { apiClient } from "./client";
@@ -16,6 +18,8 @@ export interface TurnCostChange {
   revision: number;
   before: TurnCostTotals;
   after: TurnCostTotals;
+  /** How the part's scenario showed that cost before and shows it after: the currency, and what a dollar is in it. Absent in a change kept by an earlier version: dollars. */
+  display?: { before: CostDisplay; after: CostDisplay };
   rows: TurnCostRowChange[];
   warnings: string[];
 }
@@ -30,9 +34,17 @@ export interface ShownFeatures {
   label: string; faces: number[][]; occurrence: number | null;
   /** The ids of what is shown (PartFeature.id). What is shown is what is selected: they go back with the next message. */
   ids: string[];
+  /**
+   * Set when `faces` are only some of the occurrences of `ids` (an entry of a card about one hole of six, or about the places of one
+   * design-for-manufacturing finding): an occurrence then counts among `faces`, not among the features' own, so it is not sent back.
+   */
+  partial?: true;
 }
-/** What a message is about: the ids of what is selected in the 3D model, and the occurrence zoomed in on (counted from 0). */
-export interface StudioAbout { ids: string[]; occurrence: number | null }
+/**
+ * What a message is about: the ids of what is selected in the 3D model, the occurrence zoomed in on (counted from 0), and what the
+ * selection is named where it was chosen (a feature's own name, or the title of the entry of a card in the chat).
+ */
+export interface StudioAbout { ids: string[]; occurrence: number | null; label?: string }
 
 export type StudioErrorCode = "rate_limited" | "budget_exhausted" | "upstream_unavailable" | "refused" | "tool_limit" | "cut_short" | "internal";
 /** What one turn of the chat beside a part tells the page, in order (backend cost-studio/studio-turn.ts). */
@@ -42,6 +54,10 @@ export type StudioEvent =
   | ({ type: "change"; summary: string } & TurnCostChange)
   | { type: "question"; text: string; options: string[] }
   | ({ type: "show" } & ShownFeatures)
+  /** The part's cost is shown in another currency now (the cost itself is the same): what shows the part reads it again. */
+  | { type: "display"; bomItemId: string; currency: string; symbol: string }
+  /** A view the chat composed for the panel beside it (backend cost-studio/studio-view.ts). */
+  | ({ type: "view"; bomItemId: string } & StudioView)
   | { type: "usage" }
   | { type: "done" }
   | { type: "error"; code: StudioErrorCode };
@@ -80,7 +96,11 @@ export const costStudioTurnsApi = {
         if (done) break;
         const read = sseFrames(buffer + decoder.decode(value, { stream: true }));
         buffer = read.rest;
-        for (const event of read.events) onEvent(event as StudioEvent);
+        for (const event of read.events) {
+          // Each model call of the answer has been recorded when its usage event arrives: the usage on show is read again at once.
+          if ((event as StudioEvent).type === "usage") notifyAiUsage();
+          onEvent(event as StudioEvent);
+        }
       }
     } finally {
       notifyAiUsage();

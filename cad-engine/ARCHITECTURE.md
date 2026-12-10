@@ -15,7 +15,13 @@ STEP upload (backend runner, or the browser through the backend)
               shared/assembly_report.py measures each distinct part and returns the contract JSON
         -> POST /assembly/parts   : a zip with one STEP per requested part id (same files, same order as /analyze/assembly)
         -> POST /analyze/geometry : shared/part_analysis.py analyze_part() (one part: features, DFM, PMI, component features)
+              a model already analysed the same way by this engine code is answered from the kept result (below)
+        -> GET  /analyze/progress/{run_id} : where the /analyze/geometry request sent with that run_id is (not gated)
         -> POST /measure/geometry : volume, area, bounding box only
+        -> POST /analyze/near-net : near_net/compare.py compares a finished part with the blank it is machined from (a forging
+              or casting, its own STEP, same coordinate frame): the volume machined off, and every face of the part as left as
+              supplied, carrying stock (with the allowance on it) or cut from solid metal, with each model's exact box (how far
+              the blank runs past the part's ends reads off the two). Measurements only
         -> POST /simulate/fill    : injection fill simulation of one part (injection_molding/FILL_SIMULATION.md); numpy only,
               stops itself after 150 s, off unless FILL_SIMULATION_ENABLED (a 404, never a 5xx, when off)
 ```
@@ -31,11 +37,58 @@ STEP upload (backend runner, or the browser through the backend)
   `MAX_CONCURRENT_ANALYSES` and the container memory limit together; the compose files default to 1.
 - **Limits.** `MAX_FILE_SIZE_MB` (default 100) is the engine's per-file limit and matches the backend
   (`backend/src/common/upload-limits.ts`) and the upload UI.
+- **A model is analysed once per way of asking.** `/analyze/geometry` keeps each complete answer (`shared/kept_results.py`,
+  JSON files under `TEMP_DIR/analysis_results`) under the SHA-256 of the uploaded bytes, everything else the analysis
+  is given (file name, family hint, pull direction, strategy, the user's processes, the face-graph limit) and
+  `engine_digest()`: a digest of the engine's code, the reference data it reads (`.json`) and its pinned libraries
+  (`requirements.txt`). The
+  same model asked the same way again (Machining, then Forging, then Machining) is read back in milliseconds; any change
+  to any of those changes the key, so an answer of older code is never served and no version is bumped by hand. A
+  miss always computes in full (`force_reanalysis=True` inside), so the older hand-versioned caches never answer in its
+  place. A kept answer is a read: it takes no analysis slot, so it never waits behind another part's analysis. `force_reanalysis` from a caller skips the read and replaces the kept answer. `KEPT_ANALYSES` (default 300 files)
+  and `KEPT_ANALYSIS_DAYS` (default 30) bound it; the oldest go first. The files are a cache: losing them (a new
+  container, an emptied temp dir) only means the next request computes.
+- **Progress.** A caller that sends `run_id` can read `GET /analyze/progress/{run_id}` while the analysis runs:
+  `{step, elapsed_seconds, percent, remaining_seconds}` (`shared/analysis_progress.py`). The analysis names its steps
+  (`analysis_progress.step(...)`); the engine keeps what each step took the last time an analysis of that family
+  finished for a model of that size (the file's size to the nearest doubling: a 300 kB bracket does not set the
+  estimate of a 3 MB housing), and estimates from the one of this model's size, or of the nearest size there is, scaled
+  by how much slower or faster the finished steps of this run were. Until a family has finished once, `percent` and
+  `remaining_seconds` are `null`, and a step that outruns what it took last
+  time has no `remaining_seconds`: no number is invented. A long measurement is a step of its own
+  (`@analysis_progress.named("Measuring the wall thickness")`): the step around it goes on when it returns, and a
+  step gone into again is timed as a separate part, so the parts keep one order. A measurement that works through a
+  known number of items says how many are done (`analysis_progress.share(done, of)`); what that step takes is then
+  worked out from this run, which is what keeps the percent right on a part much larger than the last one. The time left for a model
+  analysed for the first time is an estimate from another model: within a few seconds when the two are alike, and out by
+  as much as the run takes when one spends its time in a step the other does not (many faces against many features).
+  Six ways of scaling were tried on recorded runs; the one kept had the smallest error. Runs are in
+  the process's memory (one process), and the read is answered by another thread, so it waits while one long
+  OpenCascade call holds the interpreter; callers keep the last answer.
 - **Component-features cache.** `ComponentFeatureCache` (memory LRU + disk, 7 days) is keyed by geometry hash plus a
   digest of `component_feature_analyzer.py`, so a code change invalidates it without a hand-bumped version.
 - **Not done on purpose.** A shared topology index for the extractors: typical parts analyse in 0.02–0.8 s, so the
   rewrite of the 4,265-line sheet-metal extractor would risk costing inputs for no measured gain. Revisit only if
   profiling larger parts shows a hot spot.
+- **Mesh searches go through a grid** (2026-12-08). Profiling a 950-face part showed where the minutes went: the plastic
+  wall thickness tested every triangle for every ray and every ball, the undercut and parting-line readings sampled
+  triangles one point at a time in Python, and the casting wall search rebuilt its distance tool for every point.
+  `injection_molding/recognition/triangle_grid.py` (triangles binned by bounding box, several cell sizes) now narrows
+  each ray and ball to the triangles near it, `triangle_samples.py` samples triangles as arrays, and
+  `casting_geometry._thickest_wall_by_sphere` loads the boundary once. Each only narrows or batches the same
+  arithmetic: the exact tests are unchanged, and the analysis output was compared field by field with the previous
+  code on seven models (identical). Measured on that part: the full analysis of one family went from about 150-170 s
+  to about 40-55 s.
+- **Parts of thousands of features** (2026-12-08). A 2,500-face model analysed as a forging still took minutes after the
+  grid, in three places that grow with the square of the feature count. The relations between features
+  (`component_feature_analyzer._compute_gcd_relations`) wrote one relation for every pair of features (16 million) and
+  returned the first 300: the pairs are now gone through until 300 are written. Its edge midpoints were clustered by
+  measuring each against every cluster: they are found through cells (`_clusters_of_midpoints`). The size of each
+  feature (`feature_extent.annotate_occurrence_extents`) gave every occurrence's faces to the mesher, twice: a face is
+  given once, in the order the occurrences come. (Meshing all the named faces together is faster still and was tried:
+  it moves 5 extents in 662 by up to 0.006 mm, because a face's mesh depends on the order its neighbours are meshed in,
+  so it was not kept.) The hole grouping compares radii before axis lines. Output compared field by field on 20
+  analyses of seven models: identical.
 - **Upload pipeline** (backend side): `backend/src/modules/cad-uploads`, queue table `cad_uploads` (migration 917).
 
 ## Layout

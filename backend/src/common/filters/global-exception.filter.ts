@@ -10,6 +10,7 @@ import { Request, Response } from 'express';
 import { clientIp } from '../client-ip';
 import { TryAgainLaterException } from '../http/try-again-later.exception';
 import { STATUS_CODES } from 'node:http';
+import { randomUUID } from 'node:crypto';
 
 /**
  * A client error raised by Express middleware before Nest sees the request, such as the body parser's 413 (body over the limit,
@@ -22,6 +23,26 @@ function clientErrorFromMiddleware(exception: unknown): HttpException | null {
   if (typeof status !== 'number' || status < 400 || status > 499 || expose !== true || typeof type !== 'string') return null;
   const message = status === HttpStatus.PAYLOAD_TOO_LARGE ? 'Request body is too large.' : 'The request body could not be read.';
   return new HttpException(message, status);
+}
+
+/**
+ * A server error (5xx) is answered with this, not the handler's message: many services put the database's own words into it
+ * ("Could not find the table 'public.factory_quote_rates' in the schema cache", "column bom_items.blank_model_path does not
+ * exist"), which told users about tables and columns (QA BUG-06). The full message is logged with the same reference.
+ */
+function serverErrorMessage(reference: string): string {
+  return `Something went wrong on our side. Please try again in a moment. If it keeps happening, contact support and quote reference ${reference}.`;
+}
+
+/**
+ * A 5xx whose message was written for the user keeps it: a TryAgainLaterException ("at capacity, retry after"), and an
+ * HttpException built with an explicit `code` (e.g. { code: 'AI_DISABLED', message: 'AI features are switched off...' }).
+ */
+function isWrittenForTheUser(exception: unknown): boolean {
+  if (exception instanceof TryAgainLaterException) return true;
+  if (!(exception instanceof HttpException)) return false;
+  const response = exception.getResponse();
+  return typeof response === 'object' && response !== null && typeof (response as { code?: unknown }).code === 'string';
 }
 
 // Extend Request interface to include user property
@@ -150,7 +171,12 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<AuthenticatedRequest>();
 
     const httpStatus = this.getHttpStatus(exception);
-    const userFriendlyMessage = this.getUserFriendlyMessage(exception);
+    const serverError = httpStatus >= 500 && !isWrittenForTheUser(exception);
+    // A server error always gets a reference, so the message the user quotes matches a log line.
+    const incomingRequestId = request.headers['x-request-id'];
+    const requestId =
+      typeof incomingRequestId === 'string' && incomingRequestId !== '' ? incomingRequestId : serverError ? randomUUID() : undefined;
+    const userFriendlyMessage = serverError ? serverErrorMessage(requestId as string) : this.getUserFriendlyMessage(exception);
     const timestamp = new Date().toISOString();
     // Path only: the query string can carry a session token (?token= for SSE); it is logged below.
     const path = String(request.url ?? '').split('?')[0];
@@ -175,7 +201,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         timestamp,
         path,
         method,
-        requestId: request.headers['x-request-id'] as string || undefined,
+        requestId,
       },
       ...(process.env.NODE_ENV === 'development' && {
         debug: {
@@ -194,6 +220,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       userAgent,
       ip,
       userId: request.user?.id,
+      requestId,
     });
 
     // Send response
@@ -250,7 +277,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       if (typeof response === 'object' && response !== null && 'message' in response) {
         const message = (response as any).message;
         if (Array.isArray(message)) {
-          // Class-validator errors - join them into a readable format
+          // Class-validator errors - join them into a readable format. CustomValidationPipe's messages (it sends fieldErrors) are
+          // already whole sentences that name their field, so they are not reworded.
+          if (this.pipeFieldErrors(response)) return message.length === 1 ? String(message[0]) : `Please check the following: ${message.join('; ')}`;
           return this.formatValidationMessages(message);
         }
         return typeof message === 'string' ? message : 'An error occurred';
@@ -389,9 +418,19 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     return statusCodeMap[status] || 'UNKNOWN_ERROR';
   }
 
+  /** CustomValidationPipe's messages keyed by the field's own path, if this response came from it. */
+  private pipeFieldErrors(response: unknown): Record<string, string[]> | null {
+    if (typeof response !== 'object' || response === null || !('fieldErrors' in response)) return null;
+    const fieldErrors = (response as { fieldErrors: unknown }).fieldErrors;
+    return typeof fieldErrors === 'object' && fieldErrors !== null && !Array.isArray(fieldErrors) ? (fieldErrors as Record<string, string[]>) : null;
+  }
+
   private extractValidationErrors(exception: unknown): Record<string, string[]> | null {
     if (exception instanceof HttpException) {
       const response = exception.getResponse();
+      // Keyed by the real field ("name"), not by a message's first word ("Project" from "Project name must be ..."): QA BUG-07.
+      const fromPipe = this.pipeFieldErrors(response);
+      if (fromPipe) return fromPipe;
       if (typeof response === 'object' && response !== null && 'message' in response) {
         const message = (response as any).message;
         if (Array.isArray(message)) {
@@ -454,7 +493,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       return;
     }
     const logLevel = context.httpStatus >= 500 ? 'error' : 'warn';
-    const logMessage = `${context.method} ${context.path} - ${context.httpStatus}`;
+    // A server error's line carries its reference and the original message: the client was given only the reference, and the
+    // file log keeps the message text, not the context object.
+    const reference = context.requestId ? ` [ref ${context.requestId}]` : '';
+    const cause = context.httpStatus >= 500 ? `: ${this.sanitizeErrorMessage(this.getOriginalErrorMessage(exception))}` : '';
+    const logMessage = `${context.method} ${context.path} - ${context.httpStatus}${reference}${cause}`;
     
     const logContext = {
       ...context,

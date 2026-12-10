@@ -20,9 +20,15 @@
 // lines and says which value is absent.
 
 import { MACHINING_REFERENCE_SOURCE_VERSION } from './lookup/machining-lookup-tables';
+import type { GrindingCamRules } from './operation/grinding-time';
 
 export const CAPABILITY_RULES_SOURCE_VERSION = MACHINING_REFERENCE_SOURCE_VERSION;
-export const CAPABILITY_VARIABLE_KEYS = ['finishGrindingDepth', 'jigBoreMaxPosTol'] as const;
+// The grinding values the workbook does not have (migration 1246, the project's decision of 2026-12-09): the stock each grinding takes and
+// the grinder's motion past the part. Read with the others; when one is missing only the grinding CAM time is off (grindingCam null).
+export const GRINDING_CAM_VARIABLE_KEYS = [
+  'surfaceGrindingStock', 'internalGrindingStock', 'cylindricalGrindingStock', 'grindingOvertravel', 'grindingSparkOutPasses',
+] as const;
+export const CAPABILITY_VARIABLE_KEYS = ['finishGrindingDepth', 'jigBoreMaxPosTol', ...GRINDING_CAM_VARIABLE_KEYS] as const;
 export const CAPABILITY_GTOL_TABLE = 'tblGtolProcessCapabilities';
 
 export interface MachiningCapabilityRules {
@@ -37,6 +43,8 @@ export interface MachiningCapabilityRules {
   jigBoringRepetitions: number;
   /** tblGtol Jig Grind positionTolerance Num Repetitions. */
   jigGrindRepetitions: number;
+  /** The grinding stock and motion (GRINDING_CAM_VARIABLE_KEYS); null when one is not staged: grinding is then timed by its calculators. */
+  grindingCam?: GrindingCamRules | null;
 }
 
 type GtolRow = Record<string, unknown>;
@@ -67,6 +75,11 @@ export function resolveMachiningCapabilityRules(
   const jigBoringRepetitions = field('Jig Boring', 'positionTolerance', 'Num Repetitions');
   const jigGrindRepetitions = field('Jig Grind', 'positionTolerance', 'Num Repetitions');
   if (missing.length > 0) return { rules: null, missing };
+  const optional = (k: string) => { const v = byKey.get(k); return Number.isFinite(v) && v! >= 0 ? v! : null; };
+  const [surface, internal, cylindrical, overtravel, sparkOut] = GRINDING_CAM_VARIABLE_KEYS.map(optional);
+  const grindingCam: GrindingCamRules | null = surface && internal && cylindrical && overtravel != null && sparkOut != null
+    ? { surfaceStockMm: surface, internalStockMm: internal, cylindricalStockMm: cylindrical, overtravelMm: overtravel, sparkOutPasses: Math.round(sparkOut) }
+    : null;
   return {
     rules: {
       finishGrindingDepthMm,
@@ -74,6 +87,7 @@ export function resolveMachiningCapabilityRules(
       grindingRaTriggerUm: Math.min(turningRa, millingRa),
       jigBoringRepetitions,
       jigGrindRepetitions,
+      grindingCam,
     },
     missing: [],
   };

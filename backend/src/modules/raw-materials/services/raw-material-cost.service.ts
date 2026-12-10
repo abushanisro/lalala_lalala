@@ -350,6 +350,12 @@ export class RawMaterialCostService {
      * currency provenance (migration 708), as create() records the conversion it makes. Not part of the request DTO.
      */
     declaredCurrency?: string,
+    /**
+     * The cost engine's price per kg (USD), when the caller is the Apply that sets the unit cost to it (or found it already there): recorded
+     * as engine_unit_cost_usd (migration 1244), so a later Apply can tell the engine's own price from one a person set. Not part of the
+     * request DTO: a request can change the unit cost, never claim it is the engine's.
+     */
+    engineUnitCostUsd?: number,
   ): Promise<RawMaterialCostResponseDto> {
     this.logger.log(`Updating raw material cost: ${id}`, 'RawMaterialCostService');
 
@@ -413,6 +419,7 @@ export class RawMaterialCostService {
     if (updateDto.isActive !== undefined) updateData.is_active = updateDto.isActive;
     if (updateDto.notes !== undefined) updateData.notes = updateDto.notes;
     if (declaredCurrency) Object.assign(updateData, declareCostRecordCurrency({ declaredCurrency }));
+    if (engineUnitCostUsd !== undefined) updateData.engine_unit_cost_usd = engineUnitCostUsd;
     if (updateDto.grossUsageIsOverridden !== undefined) {
       updateData.gross_usage_is_overridden = updateDto.grossUsageIsOverridden;
       updateData.gross_usage_override_reason = updateDto.grossUsageIsOverridden ? (updateDto.grossUsageOverrideReason ?? null) : null;

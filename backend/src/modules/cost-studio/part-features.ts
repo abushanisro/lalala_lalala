@@ -19,8 +19,13 @@ export interface PartFeature {
 
 /** What the analysis measured of one occurrence, as it stored it: sizes, angles, a kind. Never a position or a face number. */
 type Facts = Record<string, number | string | boolean>;
-/** An entry with what the analysis says of it: its own words for the feature, and the facts of each occurrence. */
-interface Entry extends PartFeature { detail: string | null; facts: Facts[] }
+/** Which of the analysis's own features an occurrence of an entry is (feature_graph_v2): its id there and its place among that feature's occurrences. */
+export interface OccurrenceSource { featureId: string; occurrenceIndex: number }
+/**
+ * An entry with what the analysis says of it: its own words for the feature, the facts of each occurrence, and which of the analysis's
+ * features each occurrence is (null for a surface, which is no feature).
+ */
+interface Entry extends PartFeature { detail: string | null; facts: Facts[]; sources: (OccurrenceSource | null)[] }
 
 /** A longer list is one nobody reads: the features with the most occurrences stay. */
 export const MAX_PART_FEATURES = 60;
@@ -74,23 +79,34 @@ function labelOf(feature: Row): string {
   return [[featureTypeWords(type), size].filter(Boolean).join(' '), variant].filter(Boolean).join(', ');
 }
 
+/** The faces the part's 3D model draws, by the number the model gives each (its face map). None: nothing of the part can be pointed at. */
+export function drawnFaces(featureGraph: unknown): Set<number> {
+  const graph = row(featureGraph), v2 = row(graph['feature_graph_v2']);
+  const map = list(row(v2['metadata'])['face_map']).length > 0 ? list(row(v2['metadata'])['face_map']) : list(row(graph['machining_features'])['face_map']);
+  return new Set(map.map(entry => row(entry)['face_id']).filter((id): id is number => Number.isInteger(id)));
+}
+
 /** The entries of the part with what the analysis says of each: see partFeatures for which there are. */
 function entriesOf(featureGraph: unknown): Entry[] {
   const graph = row(featureGraph), v2 = row(graph['feature_graph_v2']);
-  const map = list(row(v2['metadata'])['face_map']).length > 0 ? list(row(v2['metadata'])['face_map']) : list(row(graph['machining_features'])['face_map']);
-  const drawn = new Set(map.map(entry => row(entry)['face_id']).filter((id): id is number => Number.isInteger(id)));
+  const drawn = drawnFaces(featureGraph);
   if (drawn.size === 0) return [];
 
-  const byLabel = new Map<string, { occurrences: number[][]; facts: Facts[]; detail: string | null }>();
+  const byLabel = new Map<string, { occurrences: number[][]; facts: Facts[]; sources: (OccurrenceSource | null)[]; detail: string | null }>();
   for (const feature of list(v2['features']).map(row)) {
+    const featureId = typeof feature['id'] === 'string' ? feature['id'] : null;
     const found = list(feature['occurrences']).map(row)
-      .map(occurrence => ({ faces: list(occurrence['face_ids']).filter((id): id is number => typeof id === 'number' && drawn.has(id)), facts: factsOf(occurrence) }))
+      .map((occurrence, occurrenceIndex) => ({
+        faces: list(occurrence['face_ids']).filter((id): id is number => typeof id === 'number' && drawn.has(id)), facts: factsOf(occurrence),
+        source: featureId === null ? null : { featureId, occurrenceIndex },
+      }))
       .filter(occurrence => occurrence.faces.length > 0);
     if (found.length === 0) continue;
     const label = labelOf(feature), was = byLabel.get(label);
     const detail = typeof feature['description'] === 'string' && feature['description'].trim() !== '' ? feature['description'].trim().slice(0, 300) : null;
     byLabel.set(label, {
-      occurrences: [...(was?.occurrences ?? []), ...found.map(o => o.faces)], facts: [...(was?.facts ?? []), ...found.map(o => o.facts)], detail: was?.detail ?? detail,
+      occurrences: [...(was?.occurrences ?? []), ...found.map(o => o.faces)], facts: [...(was?.facts ?? []), ...found.map(o => o.facts)],
+      sources: [...(was?.sources ?? []), ...found.map(o => o.source)], detail: was?.detail ?? detail,
     });
   }
   const features = [...byLabel].sort((a, b) => b[1].occurrences.length - a[1].occurrences.length).slice(0, MAX_PART_FEATURES).sort((a, b) => a[0].localeCompare(b[0]))
@@ -108,7 +124,7 @@ function entriesOf(featureGraph: unknown): Entry[] {
   });
   const surfaces = [...SURFACES, FREE_FORM].flatMap(([kind, label]): Entry[] => {
     const entry = byKind.get(kind);
-    return entry ? [{ id: `s:${kind}`, kind: 'surface', label, detail: null, ...entry }] : [];
+    return entry ? [{ id: `s:${kind}`, kind: 'surface', label, detail: null, sources: entry.occurrences.map(() => null), ...entry }] : [];
   });
   return [...features, ...surfaces];
 }
@@ -123,17 +139,45 @@ export function partFeatures(featureGraph: unknown): PartFeature[] {
 }
 
 /**
+ * Which of the analysis's own features each occurrence of a recognised feature is, by the entry's id: how an engine's record of a
+ * feature (its tolerances) is found for an entry, exactly, and never by a face two features share. A surface is no feature and is not here.
+ */
+export function featureSources(featureGraph: unknown): Map<string, (OccurrenceSource | null)[]> {
+  return new Map(entriesOf(featureGraph).filter(entry => entry.kind === 'feature').map(entry => [entry.id, entry.sources]));
+}
+
+/**
+ * The entries that hold any of these faces: what a set of faces is of, in the part's own list. Recognised features where one holds a
+ * face, else the kinds of surface the faces are. At most MAX_SELECTED, the entries holding the most of the faces first.
+ */
+export function entriesHolding(features: readonly PartFeature[], faces: readonly number[]): string[] {
+  const wanted = new Set(faces);
+  const holding = features.map(feature => ({ feature, held: feature.occurrences.reduce((n, occurrence) => n + occurrence.filter(face => wanted.has(face)).length, 0) })).filter(entry => entry.held > 0);
+  const recognised = holding.filter(entry => entry.feature.kind === 'feature');
+  return (recognised.length > 0 ? recognised : holding).sort((a, b) => b.held - a.held).slice(0, MAX_SELECTED).map(entry => entry.feature.id);
+}
+
+/** How long the name of a selection may be: the title of the card's entry it was chosen from. */
+export const MAX_SELECTION_NAME = 160;
+
+/**
  * What the person has selected in the 3D model, in words for the chat: each selected entry with how many there are and what the
  * analysis says of it, and for one occurrence what was measured of it. `occurrence` counts from 0 and needs exactly one id. An id
  * the part does not have (the part was analysed again since) is left out; null when nothing of the selection is the part's.
+ * `named` is what the selection is called where the person chose it (the title of an entry of a card in the chat): said as well when
+ * it is not the entries' own name, so "this" can be matched to the card.
  */
-export function selectionWords(featureGraph: unknown, ids: readonly string[], occurrence: number | null): string | null {
+export function selectionWords(featureGraph: unknown, ids: readonly string[], occurrence: number | null, named: string | null = null): string | null {
   const entries = entriesOf(featureGraph);
   const selected = [...new Set(ids)].slice(0, MAX_SELECTED).flatMap(id => entries.filter(entry => entry.id === id));
   if (selected.length === 0) return null;
   const one = selected.length === 1 ? selected[0] : undefined;
   const at = one && occurrence !== null && Number.isInteger(occurrence) && occurrence >= 0 && occurrence < one.occurrences.length ? occurrence : null;
-  return selected.map(entry => {
+  // One line, with nothing that could close the quotation it is written in.
+  const name = (named ?? '').replace(/["\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_SELECTION_NAME);
+  const own = selected.map(entry => entry.label);
+  const card = name !== '' && name !== own.join(', ') && !own.includes(name) ? `Chosen from a card in the chat, where it is named "${name}". It is of:\n` : '';
+  return card + selected.map(entry => {
     const facts = entry === one && at !== null ? Object.entries(entry.facts[at] ?? {}).map(([key, value]) => `${key} ${String(value)}`).join(', ') : '';
     return [
       `${entry.label} (id ${entry.id}; ${entry.occurrences.length} in the part).`,

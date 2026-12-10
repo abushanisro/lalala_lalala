@@ -205,6 +205,48 @@ export function useMHRCurrencies() {
   });
 }
 
+/**
+ * The regions of a location whose machines have their own cost (India: its states and Hosur). A location with none, or a failed
+ * read, gives an empty list: the page then shows the location's stored rates only.
+ */
+export function useMHRRegions(location: string) {
+  return useQuery({
+    queryKey: [...mhrKeys.all, 'regions', location],
+    queryFn: () => mhrApi.getRegions(location),
+    enabled: !!location,
+    staleTime: 1000 * 60 * 30,
+    retry: false,
+    refetchOnWindowFocus: false,
+    throwOnError: false,
+  });
+}
+
+/** Every machine's rates in one region of a location, in the region's currency. */
+export function useMHRRegionRates(location: string, region: string | null | undefined) {
+  return useQuery({
+    queryKey: [...mhrKeys.all, 'region-rates', location, region ?? ''],
+    queryFn: () => mhrApi.getRegionRates(location, region ?? ''),
+    enabled: !!location && !!region,
+    staleTime: 1000 * 60 * 5,
+    retry: false,
+    refetchOnWindowFocus: false,
+    throwOnError: false,
+  });
+}
+
+/** How one machine's hour rate in a region is worked out, with its sources. Read when the view is opened, fresh each time. */
+export function useMHRRateBasis(id: string | null, region: string | null | undefined) {
+  return useQuery({
+    queryKey: [...mhrKeys.all, 'rate-basis', id ?? '', region ?? ''],
+    queryFn: () => mhrApi.getRateBasis(id ?? '', region),
+    enabled: !!id,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    throwOnError: false,
+  });
+}
+
 export function useCreateMHR() {
   const queryClient = useQueryClient();
 

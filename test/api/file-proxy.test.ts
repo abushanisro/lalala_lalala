@@ -53,6 +53,21 @@ describe('file proxy destination boundary', () => {
     expect(await response.text()).toBe('pdf-bytes');
   });
 
+  it('answers 502, not 500, when the store cannot be reached, and does not name the host it tried', async () => {
+    fetchMock.mockRejectedValue(new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED 10.0.0.5:443') }));
+    const response = await GET(request({ url: storageUrl }));
+    expect(response.status).toBe(502);
+    const body = await response.text();
+    expect(body).toContain('Storage is unreachable');
+    expect(body).not.toContain('10.0.0.5');
+  });
+
+  it('answers 504 when the store does not answer in time', async () => {
+    fetchMock.mockRejectedValue(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    const response = await GET(request({ url: storageUrl }));
+    expect(response.status).toBe(504);
+  });
+
   it.each([301, 302, 303, 307, 308])('does not follow a storage redirect (%s)', async (status) => {
     fetchMock.mockResolvedValue(new Response(null, {
       status, headers: { Location: 'http://127.0.0.1/private' },

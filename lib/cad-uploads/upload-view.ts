@@ -17,6 +17,9 @@ const FAILURES: Record<string, string> = {
   parasolid_not_converted: 'The Parasolid file could not be converted to a solid.',
   parasolid_no_reader: 'This installation cannot read Parasolid files yet.',
   not_parasolid: 'The file is named as a Parasolid file but is not one.',
+  stl_not_converted: 'The STL mesh could not be rebuilt as a solid.',
+  stl_no_reader: 'This installation cannot read STL meshes yet.',
+  not_stl: 'The file is named as an STL file but is not one.',
 };
 
 // The backend's lists (cad-uploads/check-upload.ts NATIVE_CAD, common/archive/expand-archive.ts PACKED_ARCHIVE): the server is the authority, this only spares
@@ -37,6 +40,14 @@ export const NATIVE_CAD_FORMATS: Readonly<Record<string, string>> = {
  */
 export const PARASOLID_EXTENSIONS: readonly string[] = ['x_t', 'x_b'];
 export const isParasolid = (fileName: string): boolean => PARASOLID_EXTENSIONS.includes(extensionOf(fileName));
+/**
+ * An STL mesh: triangles only, what every CAD system and 3D printing tool writes. The server has the CAD engine find the part's
+ * faces again and build its solid (backend cad-uploads/check-upload.ts STL), so it too is read like a STEP file.
+ */
+export const MESH_EXTENSIONS: readonly string[] = ['stl'];
+export const isMesh = (fileName: string): boolean => MESH_EXTENSIONS.includes(extensionOf(fileName));
+/** The single files that are converted to STEP on the way in, with their dots: what a chooser offers beside .step and .stp. */
+const CONVERTED_EXTENSIONS: readonly string[] = [...PARASOLID_EXTENSIONS, ...MESH_EXTENSIONS].map(extension => `.${extension}`);
 /** The archives that are not read: only a .zip is opened. */
 export const PACKED_ARCHIVES: readonly string[] = ['rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'tbz', 'tbz2', 'xz', 'txz', 'zst', 'cab', 'arj', 'lzh'];
 
@@ -46,8 +57,8 @@ export const extensionOf = (fileName: string): string => /\.([^.]+)$/.exec(fileN
 export const nativeCadFormat = (fileName: string): string | null => NATIVE_CAD_FORMATS[extensionOf(fileName)] ?? null;
 export const isPackedArchive = (fileName: string): boolean => PACKED_ARCHIVES.includes(extensionOf(fileName));
 
-/** Whether the import reads the file: a .zip of STEP and Parasolid files, or a STEP or Parasolid file. */
-export const isReadUpload = (fileName: string): boolean => /\.(zip|step|stp|x_t|x_b)$/i.test(fileName);
+/** Whether the import reads the file: a .zip of STEP, Parasolid and STL files, or one such file. */
+export const isReadUpload = (fileName: string): boolean => /\.(zip|step|stp|x_t|x_b|stl)$/i.test(fileName);
 
 /**
  * What the upload card's file chooser offers: the files the import reads, and the native CAD files and other archives too, so they
@@ -57,7 +68,8 @@ export const isReadUpload = (fileName: string): boolean => /\.(zip|step|stp|x_t|
 export const UPLOAD_CARD_ACCEPT: Readonly<Record<string, string[]>> = {
   'application/zip': ['.zip'],
   'application/step': ['.step', '.stp'],
-  'application/octet-stream': ['.step', '.stp', ...PARASOLID_EXTENSIONS.map(extension => `.${extension}`), ...Object.keys(NATIVE_CAD_FORMATS).map(extension => `.${extension}`), ...PACKED_ARCHIVES.map(extension => `.${extension}`)],
+  'model/stl': ['.stl'],
+  'application/octet-stream': ['.step', '.stp', ...CONVERTED_EXTENSIONS, ...Object.keys(NATIVE_CAD_FORMATS).map(extension => `.${extension}`), ...PACKED_ARCHIVES.map(extension => `.${extension}`)],
 };
 
 /** Why a file dropped on the upload card is not sent: the same words the server would answer with. */
@@ -66,7 +78,7 @@ export function rejectedFileMessage(file: { name: string; size: number }, maxMb:
   if (isPackedArchive(file.name)) return `${file.name} is a ${extension} archive, which is not read. Unpack it and upload a .zip of the STEP files.`;
   if (nativeCadFormat(file.name) !== null) return `${file.name} is a native CAD file. Export it as STEP (AP242) and upload that.`;
   if (isReadUpload(file.name) && file.size > maxMb * 1024 * 1024) return `${file.name} is larger than ${maxMb} MB.`;
-  return `${file.name}: upload a .zip of STEP files, or a .step / .stp file (a Parasolid .x_t / .x_b file is read too).`;
+  return `${file.name}: upload a .zip of STEP files, or a .step / .stp file (a Parasolid .x_t / .x_b file and an .stl mesh are read too).`;
 }
 
 const DETAIL_IS_COMPLETE: ReadonlySet<string> = new Set(['no_step_files', 'archive_empty']);
@@ -79,11 +91,34 @@ export function describeFailure(upload: Pick<CadUpload, 'errorCode' | 'errorDeta
   return upload.errorDetail && upload.errorDetail !== base ? `${base} ${upload.errorDetail}` : base;
 }
 
+const UNIT_NAMES: Readonly<Record<string, string>> = { mm: 'millimetres', cm: 'centimetres', m: 'metres', in: 'inches', ft: 'feet' };
+const counted = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+/**
+ * What to say of an STL mesh that was rebuilt as a solid. A mesh says less than a model does, and the line says which of that was
+ * filled in: its unit (an STL file has none: the numbers are taken as millimetres), and the faces that lie on no exact surface.
+ * "bracket.stl was rebuilt from its STL mesh (1,760 triangles, read as millimetres): 43 faces, 2 of them free-form."
+ * When pieces of a curved face stayed flat triangles, a second sentence says how many, as features found on them are not the part's.
+ */
+function meshLine(made: ConvertedFile): string {
+  const mesh = made.mesh;
+  const unit = mesh?.unit ?? 'mm';
+  const held = [
+    mesh?.triangles != null ? counted(mesh.triangles, 'triangle') : '',
+    `read as ${UNIT_NAMES[unit] ?? unit}`,
+  ].filter(Boolean).join(', ');
+  const faces = made.faces !== null ? `: ${counted(made.faces, 'face')}${mesh?.freeFormFaces ? `, ${mesh.freeFormFaces.toLocaleString('en-US')} of them free-form` : ''}` : '';
+  // Triangles of a curved face that could not be rebuilt stay flat faces of their own: what is found on them is not the part's.
+  const left = mesh?.piecesLeftFlat ? ` ${counted(mesh.piecesLeftFlat, 'small piece')} of curved faces could not be rebuilt and stayed flat: check the features found there.` : '';
+  return `${made.path} was rebuilt from its STL mesh (${held})${faces}.${left}`;
+}
+
 /**
  * What to say of a file that was converted to STEP: where its model came from and how exactly it was built, so the person knows the
  * part is costed from a converted model. "Front Top Cover.x_t was converted from Parasolid (SOLIDWORKS 2021): 595 faces, within 0.062 mm."
  */
 export function convertedLine(made: ConvertedFile): string {
+  if (made.from === 'stl') return meshLine(made);
   const by = made.writtenBy ? ` (${made.writtenBy.replace(/-\d+$/, '')})` : '';
   const facts = [
     made.faces !== null ? `${made.faces.toLocaleString('en-US')} face${made.faces === 1 ? '' : 's'}` : '',
@@ -118,11 +153,15 @@ export function summarize(upload: CadUpload): UploadSummary {
   return { items: upload.createdItemIds.length, distinctParts: report?.parts.length ?? 0, drawings: (upload.drawings ?? []).filter((drawing) => drawing.attached).length, warnings };
 }
 
-/** What a done upload made, in one line: "5 BOM items created from 5 distinct parts · 2 drawings kept with their parts". */
+/**
+ * What a done upload made, in one line: "5 BOM items created from 5 distinct parts · 2 drawings kept with their parts". A zip of
+ * drawings alone creates no item: its drawings went to parts the BOM already had, and the line says only that.
+ */
 export function madeLine(summary: UploadSummary): string {
   const made = `${summary.items} BOM items created from ${summary.distinctParts} distinct parts`;
   if (summary.drawings === 0) return made;
-  return `${made} · ${summary.drawings === 1 ? '1 drawing kept with its part' : `${summary.drawings} drawings kept with their parts`}`;
+  const kept = summary.drawings === 1 ? '1 drawing kept with its part' : `${summary.drawings} drawings kept with their parts`;
+  return summary.items === 0 && summary.distinctParts === 0 ? kept : `${made} · ${kept}`;
 }
 
 export interface TreeRow {

@@ -7,7 +7,8 @@ import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft, newEntryId as newId } from "@/lib/intake/draft";
 
 import { aboutOf, aboutWords } from "./features";
-import { money } from "./mini-mi";
+import { displayOf, money } from "./mini-mi";
+import { inChat, viewWords } from "./view";
 
 import type { WorkspacePart } from "./workspace";
 
@@ -18,6 +19,8 @@ export interface AgentDeps {
   changed(itemId: string): void;
   /** The chat pointed at something of the part: the 3D model beside it lights that up (no faces: clears it). */
   show(itemId: string, shown: ShownFeatures): void;
+  /** The chat composed a view for the panel: the panel turns to it. `entryId` is the view's entry in the conversation. A card in the conversation is drawn there and does not turn the panel. */
+  view(itemId: string, entryId: number): void;
 }
 
 export const MAX_MESSAGES = 12;
@@ -46,6 +49,7 @@ export function historyOf(thread: readonly Entry[]): StudioMessage[] {
     if (entry.kind === "agent" || entry.kind === "say") return entry.text.trim() ? [{ role: "assistant", content: entry.text.trim() }] : [];
     if (entry.kind === "ask") return [{ role: "assistant", content: entry.text }];
     if (entry.kind === "change") return [{ role: "assistant", content: `(A change was made: ${entry.summary}${entry.undone ? ". It was undone since." : "."})` }];
+    if (entry.kind === "view") return [{ role: "assistant", content: viewWords(entry) }];
     return [];
   });
   return said.slice(-MAX_MESSAGES).map(m => ({ ...m, content: m.content.slice(0, MAX_MESSAGE_CHARS) }));
@@ -102,6 +106,14 @@ export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemI
       words = null;
     } else if (event.type === "question") {
       push({ kind: "ask", id: newId(), text: event.text, options: event.options });
+    } else if (event.type === "view") {
+      const { type: _type, bomItemId, ...view } = event, id = newId();
+      push({ kind: "view", id, itemId: bomItemId, ...view });
+      if (!inChat(view)) deps.view(bomItemId, id);
+      words = null;
+    } else if (event.type === "display") {
+      // The cost is shown in another currency: the preview reads the part again. Nothing was costed, so there is no change to undo.
+      deps.changed(event.bomItemId);
     } else if (event.type === "show") {
       deps.show(part.itemId, { label: event.label, faces: event.faces, occurrence: event.occurrence, ids: event.ids });
     } else if (event.type === "error") {
@@ -139,7 +151,7 @@ export async function undoChange(entryId: number, deps: AgentDeps, force = false
     const undone = await deps.restore(entry.checkpointId, force);
     // The checkpoint's change and every later change of the same part are no longer in the part.
     intakeDraft.setThread(thread => thread.map(e => (e.kind === "change" && e.itemId === entry.itemId && e.id >= entry.id ? { ...e, undone: true } : e)));
-    push({ kind: "say", id: newId(), text: `Undone: "${entry.summary}". The cost per part is ${money(undone.after.total)} again.${undone.warnings.length > 0 ? ` ${undone.warnings.join(" ")}` : ""}` });
+    push({ kind: "say", id: newId(), text: `Undone: "${entry.summary}". The cost per part is ${money(undone.after.total, displayOf(undone.display?.after))} again.${undone.warnings.length > 0 ? ` ${undone.warnings.join(" ")}` : ""}` });
     deps.changed(entry.itemId);
     return null;
   } catch (error) {

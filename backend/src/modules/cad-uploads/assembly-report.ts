@@ -6,7 +6,8 @@ import { ASSEMBLY_SCHEMA } from './assembly-schema.generated';
 export interface AssemblyNode {
   definition: string;
   name: string;
-  kind: 'part' | 'assembly' | 'empty_assembly';
+  /** specification: a product listed by name only (no solid, no surface): a specification or requirement line, with no file and no part. */
+  kind: 'part' | 'assembly' | 'empty_assembly' | 'specification';
   quantity: number;
   file: string;
   children: AssemblyNode[];

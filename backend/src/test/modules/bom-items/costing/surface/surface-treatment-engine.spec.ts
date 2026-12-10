@@ -194,6 +194,53 @@ describe('anodize (one loadbar per Load Window Time)', () => {
   });
 });
 
+// Hard anodizing in India: the line's row carries a researched market price per area (migration 1194), and a part is never charged less.
+describe('anodize: a market price per area on the line is a floor', () => {
+  const FLOOR = {
+    market_floor_price_per_m2: 2325, market_floor_currency: 'INR', market_floor_low_per_m2: 1550, market_floor_high_per_m2: 3100,
+    market_floor_source: 'job-work listings read on 2026-12-02: 1.50 INR per square inch',
+  };
+  const lines = (floor: Record<string, unknown> | null) =>
+    pool.map((m) => (floor && m.specs.anodizing_type === 'Type III' ? { ...m, specs: { ...m.specs, ...floor } } : m));
+  const anodize = (part: SecondaryPartFacts, floor: Record<string, unknown> | null = FLOOR) => {
+    const r = computeSurfaceTreatments(part, reference, lines(floor)).find((x) => x.process === 'Anodize');
+    if (!r) throw new Error('no Anodize result');
+    return r;
+  };
+  // The 200 x 100 plate has 0.04 m2 of surface; a rupee rate of 90 per dollar is the rate the result is shown with.
+  const hard: SecondaryPartFacts = { ...plate, surfaceCallout: 'Hard anodize, Type III', batchSize: 2500, localCurrency: { code: 'INR', perUsd: 90 } };
+
+  it('charges the area at the market price when the reference figure is lower, and says the price is researched', () => {
+    const reference = anodize(hard, null);
+    expect(reference.costPerPartUsd).toBe(0.1); // the line minimum batch cost of 250 USD over 2,500 parts
+    const r = anodize(hard);
+    expect(r.costPerPartUsd).toBeCloseTo((0.04 * 2325) / 90, 4); // 93 INR, shown as 93 INR at the same rate
+    expect(r.provisional).toBe(true);
+    expect(r.reason).toMatch(/^Provisional estimate, not reference data/);
+    expect(step(r, 'Market price per area (floor)')).toBe(2325);
+    expect(r.warnings.join(' ')).toMatch(/researched market price of 2325 INR per m²/);
+    expect(r.warnings.join(' ')).toMatch(/reference's own figure for this part is 0\.1000 USD/);
+  });
+
+  it('keeps the reference figure when it is the higher one, and that line is not provisional', () => {
+    const r = anodize({ ...hard, batchSize: 1 });
+    expect(r.costPerPartUsd).toBe(250);
+    expect(r.provisional).toBeUndefined();
+  });
+
+  it('is never converted at a guessed rate: no rate for the line currency, no floor', () => {
+    expect(anodize({ ...hard, localCurrency: null }).costPerPartUsd).toBe(0.1);
+    expect(anodize({ ...hard, localCurrency: { code: 'USD', perUsd: 1 } }).costPerPartUsd).toBe(0.1);
+  });
+
+  it('touches only the lines that carry a market price: Type II is priced from the reference alone', () => {
+    const r = anodize({ ...hard, surfaceCallout: 'Anodize Type II' });
+    expect(r.machine?.name).toMatch(/^Type II Line/);
+    expect(r.costPerPartUsd).toBe(0.1);
+    expect(r.provisional).toBeUndefined();
+  });
+});
+
 describe('wet coat line (one loadbar per Load Window Time + paint)', () => {
   it('times the part on the default line and prices the paint from coverage', () => {
     const r = one(plate, 'Wet Coat Line');
@@ -548,5 +595,49 @@ describe('laser engraving and conveyor conversion coating on a metal part', () =
     const none = computeSurfaceTreatments(casting, reference, lasers).find((x) => x.process === 'Conveyor Conversion Coating')!;
     expect(none.status).toBe('gap');
     expect(none.reason).toMatch(/No conveyor pretreatment washer is on file/);
+  });
+});
+
+// Hard chrome plating in India: the line's row carries a researched market price per area (migration 1243), and the plated area is never
+// charged less. The mechanism is the plating line's, whichever metal: it is shown here on the zinc line the reference files give.
+describe('plating: a market price per area on the line is a floor', () => {
+  const FLOOR = {
+    market_floor_price_per_m2: 5425, market_floor_currency: 'INR', market_floor_low_per_m2: 3100, market_floor_high_per_m2: 10850,
+    market_floor_source: 'job-work listings read on 2026-12-09: 3.50 INR per square inch',
+  };
+  const lines = (floor: Record<string, unknown> | null) => pool.map((m) => (floor && m.name === 'Default Zinc Plating' ? { ...m, specs: { ...m.specs, ...floor } } : m));
+  const plated = (part: SecondaryPartFacts, floor: Record<string, unknown> | null = FLOOR) => {
+    const r = computeSurfaceTreatments(part, reference, lines(floor)).find((x) => x.process === 'Zinc Plating');
+    if (!r) throw new Error('no Zinc Plating result');
+    return r;
+  };
+  const rupees: SecondaryPartFacts = { ...plate, localCurrency: { code: 'INR', perUsd: 90 } };
+  const platedM2 = (plate.surfaceAreaMm2! / 1e6) * (v('defaultPercentageOfSurfaceAreaElectroplated') / 100);
+
+  it('charges the plated area at the market price when the reference figure is lower, and says the price is researched', () => {
+    const own = plated(rupees, null);
+    const r = plated(rupees);
+    expect(own.costPerPartUsd!).toBeLessThan((platedM2 * 5425) / 90);
+    expect(r.costPerPartUsd).toBeCloseTo((platedM2 * 5425) / 90, 4);
+    expect(r.provisional).toBe(true);
+    expect(r.reason).toMatch(/^Provisional estimate, not reference data/);
+    expect(r.trace.find((t) => t.label === 'Market price per area (floor)')?.value).toBe(5425);
+    expect(r.warnings.join(' ')).toMatch(/Zinc Plating on Default Zinc Plating is charged at the researched market price of 5425 INR per m²/);
+    expect(r.warnings.join(' ')).toMatch(new RegExp(`reference's own figure for this part is ${own.costPerPartUsd!.toFixed(4).replace('.', '\\.')} USD`));
+    expect(r.chargedAtLeast).toMatch(/5425 INR per m² \(provisional\)/);
+  });
+
+  it('keeps the reference figure when it is the higher one, and that line is not provisional', () => {
+    const own = plated(rupees, null);
+    const r = plated(rupees, { ...FLOOR, market_floor_price_per_m2: 900 });
+    expect(r.costPerPartUsd).toBe(own.costPerPartUsd);
+    expect(r.provisional).toBeUndefined();
+    expect(r.chargedAtLeast).toBeUndefined();
+  });
+
+  it('is never converted at a guessed rate: no rate for the line currency, no floor', () => {
+    const own = plated(rupees, null).costPerPartUsd;
+    expect(plated({ ...rupees, localCurrency: null }).costPerPartUsd).toBe(own);
+    expect(plated({ ...rupees, localCurrency: { code: 'USD', perUsd: 1 } }).costPerPartUsd).toBe(own);
   });
 });

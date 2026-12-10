@@ -3,6 +3,7 @@ import type { DbClient } from '../../../../../common/db/postgrest-client';
 import { MHRService } from '../../../../mhr/mhr.service';
 import { cachedRead } from '../../shared/core/request-cache';
 import { sandMachineFromRow, type SandMachine } from './sand-machines';
+import { currentCostRegion, regionRateOverlay, rowAtRegionRates } from '../../shared/region/cost-region';
 
 /** The mhr_records columns a sand machine is read from. The whole row is read only for a machine with no stored rate (the engine prices it). */
 const SLIM = 'id, machine_name, machine_class, location, mhr_usd_per_hour, usd_labor_rate_per_hr, operators, setup_time_hr, machine_power_kw, specs';
@@ -24,11 +25,14 @@ export class SandMachineService {
     client: DbClient, machineClasses: readonly string[], location: string, typedColumns: readonly string[] = [],
   ): Promise<Record<string, SandMachine[]>> {
     const columns = [SLIM, ...typedColumns].join(', ');
-    return cachedRead(`sand-machines:${location}:${machineClasses.join(',')}:${typedColumns.join(',')}`, async () => {
+    // The region a part is costed in is part of what is read: its rates are laid over the rows (cost-region.ts).
+    const region = currentCostRegion(location)?.region ?? '';
+    return cachedRead(`sand-machines:${location}:${region}:${machineClasses.join(',')}:${typedColumns.join(',')}`, async () => {
       const { data, error } = await client.from('mhr_records').select(columns).in('machine_class', [...machineClasses]).eq('location', location).order('id');
       const out: Record<string, SandMachine[]> = Object.fromEntries(machineClasses.map((c) => [c, []]));
       if (error) return out;
-      const rows = (data ?? []) as Array<Record<string, any>>;
+      const overlay = await regionRateOverlay(client, location);
+      const rows = ((data ?? []) as Array<Record<string, any>>).map((r) => rowAtRegionRates(r, overlay));
       const unpriced = rows.filter((r) => !(Number(r.mhr_usd_per_hour) > 0)).map((r) => r.id);
       const full = new Map<string, Record<string, any>>();
       if (unpriced.length) {

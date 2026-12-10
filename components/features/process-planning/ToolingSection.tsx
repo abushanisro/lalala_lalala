@@ -36,6 +36,8 @@ interface ToolingRowView {
   usagePercentage?: number | string | null;
   isCustom?: boolean | null;
   catalogSource?: string | null;
+  /** A tool the applied route's cost engine wrote: the engine's, never labelled a custom item. */
+  fromAppliedRoute?: boolean | null;
 }
 const row = (item: unknown): ToolingRowView => item as ToolingRowView;
 /** A tool's name: its description, else its record type, else "Tooling" (an empty text is no name). */
@@ -311,7 +313,7 @@ export function ToolingSection({ bomItemId, bomItem, partProcessGroup = null, co
                                   <div>
                                     <div className="flex items-center gap-2">
                                       <span className="font-medium">{item.toolingType?.replace('_', ' ') || 'Tooling'}</span>
-                                      {item.isCustom && (
+                                      {item.isCustom && !row(item).fromAppliedRoute && (
                                         <Badge variant="secondary" className="text-xs">Custom</Badge>
                                       )}
                                     </div>

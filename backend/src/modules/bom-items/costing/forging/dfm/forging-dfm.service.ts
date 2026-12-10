@@ -39,7 +39,7 @@ export class ForgingDfmService {
     const graph = req.featureGraph as Graph;
     const s = graph?.summary ?? {};
     if (s['forgingExtractionVersion'] == null && s['forgingProjectedAreaMm2'] == null) {
-      return { status: 'no_analysis', result: null, reasons: ['The part has no forging analysis: set its Process to Forging and use Refresh analysis.'] };
+      return { status: 'no_analysis', result: null, reasons: ['The part has no forging analysis: set its Process to Forging and it is analysed as a forging by itself.'] };
     }
     const [{ reference }, material, need] = await Promise.all([
       this.forging.reference(),

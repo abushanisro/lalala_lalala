@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import main
+from shared import analysis_progress
 
 STEP = {"file": ("part.step", b"ISO-10303-21;", "application/step")}
 
@@ -44,3 +45,53 @@ def test_a_failed_analysis_returns_an_error_id_and_logs_the_traceback(client, mo
     assert len(error_id) == 32
     logged = [r for r in caplog.records if error_id in r.getMessage()]
     assert logged and logged[0].exc_info is not None and "secret detail" in str(logged[0].exc_info[1])
+
+
+def test_the_same_model_asked_the_same_way_is_analysed_once(client, monkeypatch, tmp_path):
+    calls = []
+
+    def analyse(**kwargs):
+        calls.append(kwargs["family_hint"])
+        return {"success": True, "family": kwargs["family_hint"], "analysis": len(calls)}
+
+    monkeypatch.setattr(main.config, "temp_dir", str(tmp_path))
+    monkeypatch.setattr(main.StepReader, "read", lambda self, path: object())
+    monkeypatch.setattr(main, "analyze_part", analyse)
+    key = {"X-API-Key": main._CAD_API_KEY}
+    with client:
+        monkeypatch.setattr(client.app.state.file_validator, "validate_file", lambda *a: (".step", 1))
+
+        def ask(hint, **more):
+            return client.post("/analyze/geometry", files=STEP, data={"family_hint": hint, **more}, headers=key).json()
+
+        machined = ask("machined")
+        forged = ask("forged")
+        # back to a process already analysed, and to the other: neither is worked again, and each gets its own answer
+        assert ask("machined") == machined and ask("forged") == forged
+        assert calls == ["machined", "forged"]
+        # another model, or the same one along a fixed pull axis, is another analysis
+        other = client.post("/analyze/geometry", files={"file": ("part.step", b"ISO-10303-21; other", "application/step")}, data={"family_hint": "machined"}, headers=key)
+        assert other.json()["analysis"] == 3 and ask("machined", pull_direction="z")["analysis"] == 4
+        # and it is worked again when asked to be
+        assert ask("machined", force_reanalysis="true")["analysis"] == 5 and ask("machined")["analysis"] == 5
+
+
+def test_an_analysis_can_be_followed_by_its_run_id_while_it_runs(client, monkeypatch, tmp_path):
+    seen = {}
+    key = {"X-API-Key": main._CAD_API_KEY}
+
+    def analyse(**kwargs):
+        analysis_progress.step("Measuring the geometry")
+        seen["during"] = client.get("/analyze/progress/run-1", headers=key).json()
+        return {"success": True}
+
+    monkeypatch.setattr(main.config, "temp_dir", str(tmp_path))
+    monkeypatch.setattr(main.StepReader, "read", lambda self, path: object())
+    monkeypatch.setattr(main, "analyze_part", analyse)
+    with client:
+        monkeypatch.setattr(client.app.state.file_validator, "validate_file", lambda *a: (".step", 1))
+        assert client.get("/analyze/progress/run-1", headers=key).status_code == 404
+        assert client.post("/analyze/geometry", files=STEP, data={"run_id": "run-1"}, headers=key).status_code == 200
+        assert seen["during"]["step"] == "Measuring the geometry" and seen["during"]["percent"] is None
+        assert client.get("/analyze/progress/run-1", headers=key).status_code == 404   # over
+        assert client.get("/analyze/progress/run-1").status_code == 403

@@ -12,6 +12,7 @@ import { WorkPicker } from '@/components/features/intake/WorkPicker';
 import { BomPanel } from '@/components/features/workspace/BomPanel';
 import { AskOptions, ChangeCard, type UndoRefusal } from '@/components/features/workspace/ChangeCard';
 import { CostWorkspace } from '@/components/features/workspace/CostWorkspace';
+import { ChatView, ViewCard } from '@/components/features/workspace/GeneratedView';
 import { MiniMI } from '@/components/features/workspace/MiniMI';
 import { PartSwitcher } from '@/components/features/workspace/PartSwitcher';
 import { Button } from '@/components/ui/button';
@@ -24,9 +25,11 @@ import { cadUploadsApi } from '@/lib/api/cad-uploads';
 import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { drawingReadingsApi } from '@/lib/api/drawing-readings';
 import { useFactories } from '@/lib/api/hooks/useFx';
+import { mhrKeys, useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
-import { rawMaterialsListQuery, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
+import { rawMaterialsListQuery, statedMaterialMatch, useRawMaterials } from '@/lib/api/hooks/useRawMaterials';
 import { intakePlansApi, type AssemblyPartContext, type PickedWork, type PlanDecisionFrom, type WrittenAssemblyPlan, type WrittenPlan } from '@/lib/api/intake-plans';
+import { mhrApi } from '@/lib/api/mhr';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
 import { isCostedProcessGroup, processGroupOptionsFrom } from '@/lib/features/process-group';
 import { useDictation } from '@/lib/hooks/useDictation';
@@ -38,20 +41,23 @@ import { withDictation } from '@/lib/intake/dictation';
 import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
 import { before, dropsBuild, whyNotEditable, type UserEntry } from '@/lib/intake/edit';
 import { ASK_PLACEHOLDER, DEFAULT_INTAKE_MODE, INTAKE_BOX, INTAKE_MODES, INTAKE_SEND, intakeModeFrom, intakeModeOf, type IntakeMode } from '@/lib/intake/modes';
+import { partsCardBom, partsCardStep } from '@/lib/intake/parts-card';
 import { pastedNames, pasteIsOfFiles } from '@/lib/intake/paste';
 import { FIRST_HELD_TICK, placeholderAt, STILL_PLACEHOLDER, TYPING } from '@/lib/intake/placeholder';
 import {
-  carriesFiles, costable, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, refusedFiles, shapeSummary, type IntakePlan, type PlanPart,
+  carriesFiles, costable, fileFacts, INTAKE_ACCEPT, intakeFileKind, isPicture, planBlockers, refusedFiles, shapeSummary, tolerancesSummary, type IntakePlan, type PlanPart,
 } from '@/lib/intake/plan';
 import { stopPlanner } from '@/lib/intake/planner';
 import { passedBy } from '@/lib/intake/process-review';
 import { beginIntake, runIntake } from '@/lib/intake/run';
-import { isOnePartStep } from '@/lib/intake/step-file';
+import { CONFIGURED_START, NOWHERE, planAt, regionOfPlan, startIn } from '@/lib/intake/start-in';
+import { isOnePartStep, stepMaterial } from '@/lib/intake/step-file';
 import { cutBack, holdsIn, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
 import { cn } from '@/lib/utils';
 import { sendToAgent, stopAgent, undoChange, type AgentDeps } from '@/lib/workspace/agent';
 import { aboutWords } from '@/lib/workspace/features';
+import { inChat, viewsOf, type ViewEntry } from '@/lib/workspace/view';
 import { shownPart, workspaceParts } from '@/lib/workspace/workspace';
 
 import { ChatMenu, ChatTitleEdit } from './ChatMenu';
@@ -134,6 +140,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const dropped = editing !== null && dropsBuild(thread, editing.entry.id);
   // The fixed questions end in a form to check. The planner's plan is written in the conversation, and corrected by typing.
   const plan = build?.review === 'ready' && !build.planner && !dropped ? build.plan : null;
+  /** The regions of the country the plan's parts are made in: the form offers them when the country has any. */
+  const { data: planRegions = [] } = useMHRRegions(plan?.location ?? '');
   /** Plan mode's planner is making this plan (planner.ts): what is typed goes to it. */
   const planning = build?.planner !== undefined && !dropped;
   /** The planner's plan waits: it is created with Create project, or corrected by typing. */
@@ -159,6 +167,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     const result = [...shown].reverse().find((e): e is Extract<Entry, { kind: 'result' }> => e.kind === 'result');
     return result && result.result.cadImported > 0 ? { projectId: result.result.projectId, bomId: result.result.bomId } : null;
   }, [shown, importing]);
+  /** The BOM whose parts the chat shows as a card under the build's steps: a CAD file's, or the parts made from drawings. */
+  const cardBom = useMemo(() => partsCardBom(shown, importing), [shown, importing]);
   // The file's parts are created, and later costed, one after the other: while that goes on the BOM beside the chat is read again
   // every few seconds (less often the larger it is), and once more when the work pauses or ends, so each part and each cost shows
   // as it arrives.
@@ -190,6 +200,9 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const [shownIn, setShownIn] = useState<{ itemId: string; shown: ShownFeatures; at: number } | null>(null);
   /** When the person last asked for a part to be shown in the preview (a part of an imported file, opened from its box): a narrow screen turns to it. */
   const [previewAsked, setPreviewAsked] = useState(0);
+  /** The view the chat composed that the panel shows, and of which part; none: the panel shows the part's applied cost. `at` is when it was opened. */
+  const [openView, setOpenView] = useState<{ itemId: string; id: number; at: number } | null>(null);
+  const showView = (itemId: string, id: number | null): void => { setOpenView(id === null ? null : { itemId, id, at: Date.now() }); };
   /** A message typed now is about the part that was made: no file is being added, no question of the build is open, no plan waits, and the build is not still on its way to the part's cost. */
   const aboutPart = part !== null && files.length === 0 && !open && plan === null && !(build?.made !== undefined && !dropped);
   const [typedWhy, setTypedWhy] = useState<string | null>(null);
@@ -239,6 +252,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const foot = useRef<HTMLDivElement>(null);
   useEffect(() => { if (thread.length > 0) foot.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [thread]);
 
+  /** The regions of a country, read once and kept: empty for a country costed with one set of rates, and when they cannot be read. */
+  const regionsOf = (location: string) => queryClient.query({ queryKey: [...mhrKeys.all, 'regions', location], queryFn: () => mhrApi.getRegions(location), staleTime: 1000 * 60 * 30 }).catch(() => []);
   /** What a build calls: the page's own catalogs and the app's existing endpoints. */
   const buildDeps = (): BuildDeps => ({
     read: async (file, said) => (await drawingReadingsApi.read(file, said)).reading,
@@ -248,7 +263,13 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       const list = await queryClient.query(rawMaterialsListQuery(materialPickerQuery({ processGroup, group: PROCESS_MATERIALS })));
       return [...new Set(list.items.map(m => m.material))].sort((a, b) => a.localeCompare(b));
     },
+    matchMaterial: statedMaterialMatch,
     madeIn: madeInChoice.now(),
+    // A new job is costed in the starting country and region (start-in.ts) without being asked: its regions are read first.
+    startIn: async () => {
+      const list = factories ?? [];
+      return list.some(f => f.location === CONFIGURED_START.location) ? startIn(list, await regionsOf(CONFIGURED_START.location)) : NOWHERE;
+    },
     brief: async (said, places) => (await drawingReadingsApi.brief({ said, places })).brief,
     // A pick the stated material rules out comes back empty with the reason: it is said in the chat, once.
     pick: async request => { const got = await drawingReadingsApi.pick(request); if (got.ruledOut) sayOnce(got.ruledOut); return got.picks; },
@@ -267,10 +288,13 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
     begin: (planned, onEvent) => beginIntake(planned, intakeApi, onEvent).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),
     onePartStep: isOnePartStep,
+    stepMaterial,
     create: async (made, byName, onEvent, stopped, first) => {
       if (made.location) madeInChoice.choose(made.location);
+      // The region is one of the country the parts are made in: a region of another country (the place was changed since) is left out.
+      const placed = planAt(made, made.location, made.location ? regionOfPlan(made, await regionsOf(made.location)) : null);
       try {
-        return await runIntake(made, byName, intakeApi, onEvent, undefined, stopped, first);
+        return await runIntake(placed, byName, intakeApi, onEvent, undefined, stopped, first);
       } finally {
         // The BOM a CAD file was imported into first is already beside the chat: its parts, its rows and its total are read again now
         // they have their costs.
@@ -293,11 +317,13 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
       for (const key of [['bom-items', 'detail', itemId], ['bom-items', itemId], ['projects'], ['cost-analytics']]) void queryClient.invalidateQueries({ queryKey: key });
     },
     show: (itemId, shown) => { setShownIn(shown.faces.length > 0 ? { itemId, shown, at: Date.now() } : null); },
+    view: showView,
   });
   /** What is lit up in the shown part's 3D model: it is what is selected, and the next message is about it. */
   const selected = part && shownIn?.itemId === part.itemId ? shownIn.shown : null;
   const about = aboutPart ? aboutWords(selected) : '';
-  const toAgent = (said: string) => { if (part) void sendToAgent(said, part, agentDeps(), selected); };
+  /** A message about the part. The panel beside the chat goes back to the part's cost, which is what a change is seen in: a view is shown there only when this message asks for one. */
+  const toAgent = (said: string) => { if (!part) return; setOpenView(null); void sendToAgent(said, part, agentDeps(), selected); };
   const undo = (id: number, force: boolean): Promise<UndoRefusal> => undoChange(id, agentDeps(), force);
 
   /**
@@ -530,11 +556,19 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         </div>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Field label="Made in">
-            <select aria-label="Made in" className={SELECT} value={plan.location} onChange={event => { setPlan(current => ({ ...current, location: event.target.value })); }}>
+            <select aria-label="Made in" className={SELECT} value={plan.location} onChange={event => { setPlan(current => planAt(current, event.target.value, null)); }}>
               <option value="">Choose a location</option>
               {(factories ?? []).map(f => <option key={f.location} value={f.location}>{f.location} ({f.code})</option>)}
             </select>
           </Field>
+          {planRegions.length > 0 && (
+            <Field label="Region">
+              <select aria-label="Region" className={SELECT} value={regionOfPlan(plan, planRegions)?.region ?? ''}
+                onChange={event => { setPlan(current => planAt(current, current.location, planRegions.find(r => r.region === event.target.value) ?? null)); }}>
+                {planRegions.map(r => <option key={r.region} value={r.region}>{r.name}</option>)}
+              </select>
+            </Field>
+          )}
           <Field label="Annual volume"><Input inputMode="numeric" placeholder="Not stated" defaultValue={plan.annualVolume ?? ''} onChange={event => { setPlan(current => ({ ...current, annualVolume: wholeNumber(event.target.value) })); }} /></Field>
           <Field label="Production life (years)"><Input inputMode="decimal" placeholder="Engine's own" defaultValue={plan.productionLifeYears ?? ''} onChange={event => { setPlan(current => ({ ...current, productionLifeYears: yearsOf(event.target.value) })); }} /></Field>
           <Field label="Batch size"><Input inputMode="numeric" placeholder="Engine's own" defaultValue={plan.batchSize ?? ''} onChange={event => { setPlan(current => ({ ...current, batchSize: wholeNumber(event.target.value) })); }} /></Field>
@@ -576,8 +610,18 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
             <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onApprove={approve} onUndo={undo} onChoose={toAgent} onEdit={edit}
+              openView={openView?.id ?? null} onOpenView={entry => { showView(entry.itemId, entry.id); if (parts.some(p => p.itemId === entry.itemId)) setChosenPart(entry.itemId); }}
+              shown={shownIn} onShow={(itemId, lit) => {
+                // An entry of a card, pressed: the 3D model beside the chat lights up that entry alone (and turns to its part, when the chat made several).
+                setShownIn(lit ? { itemId, shown: lit, at: Date.now() } : null);
+                if (lit && parts.some(p => p.itemId === itemId)) setChosenPart(itemId);
+              }}
               onOpenFile={setPreviewing}
-              imported={importedBom ? { ...importedBom, working, onOpen: itemId => { setFromBom(itemId); setPreviewAsked(Date.now()); } } : null}
+              imported={cardBom ? {
+                ...cardBom, working,
+                // A part of the BOM beside the chat opens there; a part made from a drawing is shown beside the chat as the part it is.
+                onOpen: itemId => { if (importedBom) setFromBom(itemId); else setChosenPart(itemId); setPreviewAsked(Date.now()); },
+              } : null}
               written={{ ready: writtenReady && !working, blocker: build && writtenReady ? planBlockers(build.plan)[0] ?? null : null, onCreate: () => { void createPlanned(buildDeps()); }, onStartOver: reset }} />
             {planCard}
             <div ref={foot} />
@@ -608,9 +652,10 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     }
     return beside
       ? (
-        <CostWorkspace chat={conversation} previewAt={Math.max(shownIn?.itemId === beside.itemId ? shownIn.at : 0, previewAsked)}
+        <CostWorkspace chat={conversation} previewAt={Math.max(shownIn?.itemId === beside.itemId ? shownIn.at : 0, openView?.itemId === beside.itemId ? openView.at : 0, previewAsked)}
           preview={(
             <MiniMI key={beside.itemId} part={beside} shown={shownIn?.itemId === beside.itemId ? shownIn.shown : null}
+              views={viewsOf(thread, beside.itemId)} openView={openView?.itemId === beside.itemId ? openView.id : null} onOpenView={id => { showView(beside.itemId, id); }}
               onShown={lit => { setShownIn(was => (lit ? { itemId: beside.itemId, shown: lit, at: was?.itemId === beside.itemId ? was.at : 0 } : null)); }}
               parts={part ? parts : madeSoFar} onChoose={setChosenPart}
               {...(parts.length > 1 ? { others: <PartSwitcher parts={parts} shown={beside.itemId} onChoose={setChosenPart} /> } : {})} />
@@ -851,8 +896,12 @@ function AssemblyPlanCard({ written, parts, partsTotal, current, carried, blocke
   );
 }
 
-function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, onChoose, onEdit, onOpenFile, written, imported }: {
+function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, onChoose, onEdit, onOpenFile, written, imported, openView, onOpenView, shown, onShow }: {
   thread: Entry[]; busy: boolean; /** A plan is waiting to be checked: the box is the plan's. */ planWaits: boolean;
+  /** The view the panel beside the chat shows (its entry's id), and what a press on a view's card does. */
+  openView: number | null; onOpenView: (entry: ViewEntry) => void;
+  /** What the 3D model beside the chat lights up, and of which part; and what a press on an entry of a card in the chat does (null clears it). */
+  shown: { itemId: string; shown: ShownFeatures } | null; onShow: (itemId: string, shown: ShownFeatures | null) => void;
   onAnswer: (id: number, answer: Answer) => Promise<string | null>;
   /** The OK on a review of processes, with the process chosen for each of its parts. */
   onApprove: (id: number, chosen: (string | null)[]) => Promise<string | null>;
@@ -862,11 +911,11 @@ function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, on
   onOpenFile: (file: File) => void;
   /** The planner's plan: whether the last one written waits to be created, what keeps it from being created, and its two buttons. */
   written: { ready: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void };
-  /** A CAD file's BOM: its parts are shown in the chat as boxes under the file's step, and open beside the chat. */
+  /** The BOM of a CAD file or of parts made from drawings: its parts are shown in the chat as boxes under the build's last step, and open beside the chat. */
   imported?: { projectId: string; bomId: string; working: boolean; onOpen: (itemId: string) => void } | null;
 }) {
-  /** The step of the CAD file being imported (or imported last): its parts are shown under it. */
-  const lastImport = thread.reduce((found, entry) => (entry.kind === 'step' && entry.key.includes('cad:') ? entry.id : found), -1);
+  /** The step of the CAD file being imported (or imported last), or of the last part made from a drawing: its parts are shown under it. */
+  const lastImport = partsCardStep(thread);
   const lastPlan = thread.reduce((found, entry) => (entry.kind === 'plan' || entry.kind === 'assembly_plan' ? entry.id : found), -1);
   return (
     <div aria-label="Conversation" className="space-y-5">
@@ -891,7 +940,13 @@ function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, on
         if (entry.kind === 'model') return null;
         if (entry.kind === 'report') return <ReportCard key={entry.id} report={entry.report} />;
         if (entry.kind === 'processes') return <ProcessReviewCard key={entry.id} review={entry.review} from={entry.from} approved={entry.approved} passed={passedBy(thread, entry.id)} busy={busy} onApprove={chosen => onApprove(entry.id, chosen)} />;
-        if (entry.kind === 'say') return <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
+        // What was read off a drawing is shown as its points, one to a line (the line breaks are kept), with the whole reading behind
+        // "more"; anything else said, as it is.
+        if (entry.kind === 'say') {
+          return entry.points
+            ? <DrawingPoints key={entry.id} points={entry.points} full={entry.text} />
+            : <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
+        }
         if (entry.kind === 'question') return <QuestionCard key={entry.id} entry={entry} onAnswer={given => onAnswer(entry.id, given)} />;
         if (entry.kind === 'plan') {
           return <WrittenPlanCard key={entry.id} written={entry.written} current={written.ready && entry.id === lastPlan} blocker={written.blocker} onCreate={written.onCreate} onStartOver={written.onStartOver} />;
@@ -910,6 +965,12 @@ function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, on
         }
         if (entry.kind === 'change') return <ChangeCard key={entry.id} entry={entry} busy={busy} onUndo={force => onUndo(entry.id, force)} />;
         if (entry.kind === 'ask') return <AskOptions key={entry.id} entry={entry} busy={busy} onChoose={onChoose} />;
+        if (entry.kind === 'view') {
+          // A card the chat put in the conversation is drawn here in full; a view of the panel is a card that opens it there again.
+          return inChat(entry)
+            ? <ChatView key={entry.id} entry={entry} shown={shown?.itemId === entry.itemId ? shown.shown : null} onShow={lit => { onShow(entry.itemId, lit); }} />
+            : <ViewCard key={entry.id} entry={entry} open={openView === entry.id} onOpen={() => { onOpenView(entry); }} />;
+        }
         return null;
       })}
     </div>
@@ -1141,19 +1202,43 @@ function Line({ state, title, detail }: { state: 'running' | 'done' | 'failed'; 
   );
 }
 
+
+/**
+ * What was read off a drawing, in the chat: its two or three points, and behind "more" the whole reading (every tolerance it states
+ * and every point that was not clear), so the count of points to check is never all a person can see of them.
+ */
+function DrawingPoints({ points, full }: { points: string; full: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <p className="whitespace-pre-wrap text-sm text-foreground">
+      {open ? full : points}
+      <button type="button" className="ml-1 underline underline-offset-2 opacity-70 hover:opacity-100" onClick={() => { setOpen(!open); }}>
+        {open ? 'less' : 'more'}
+      </button>
+    </p>
+  );
+}
 /** One part of the plan: what was read, and the two choices a cost needs (the process and the material grade). */
 function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[]; onChange: (change: Partial<PlanPart>) => void }) {
   const { data: materials, isLoading } = useRawMaterials(
     materialPickerQuery({ processGroup: part.processGroup, group: PROCESS_MATERIALS }), { enabled: !!part.processGroup });
   const grades = useMemo(() => [...new Set((materials?.items ?? []).map(m => m.material))].sort((a, b) => a.localeCompare(b)), [materials]);
-  // The grade the drawing's material names, once the grades of the chosen process are in: offered, not imposed.
+  // The grade the database names for the drawing's material, once the grades of the chosen process are in: offered, not imposed.
+  // Only a grade the database decides by itself is filled in; anything less is left for the person to choose.
   const matched = useRef<string | null>(null);
   useEffect(() => {
-    if (!part.processGroup || grades.length === 0 || matched.current === part.processGroup) return;
-    matched.current = part.processGroup;
-    if (!part.grade || !grades.includes(part.grade)) onChange({ grade: gradeFor(part.materialRead, grades) });
+    const processGroup = part.processGroup;
+    if (!processGroup || grades.length === 0 || matched.current === processGroup) return;
+    matched.current = processGroup;
+    if (part.grade && grades.includes(part.grade)) return;
+    if (!part.materialRead) { onChange({ grade: null }); return; }
+    void statedMaterialMatch(part.materialRead, processGroup)
+      .then(match => { if (matched.current === processGroup) onChange({ grade: match.material && grades.includes(match.material) ? match.material : null }); })
+      .catch(() => { if (matched.current === processGroup) onChange({ grade: null }); });
   }, [grades, part.processGroup, part.grade, part.materialRead, onChange]);
   const cost = costable(part);
+  // The chat shows a drawing's reading as its two or three points: every tolerance it states and every unclear point are here in full.
+  const tolerances = tolerancesSummary(part);
 
   return (
     <li className="space-y-3 p-4">
@@ -1180,6 +1265,13 @@ function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[];
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Material on the drawing</dt><dd className="text-foreground">{part.materialRead ?? 'Not stated'}</dd></div>
         <div className="flex gap-2"><dt className="shrink-0 text-muted-foreground">Quantity</dt><dd className="tabular-nums text-foreground">{part.quantity}</dd></div>
         {part.processReason && <div className="flex gap-2 sm:col-span-2"><dt className="shrink-0 text-muted-foreground">Why this process</dt><dd className="text-foreground">{part.processReason}</dd></div>}
+        {tolerances && <div className="flex gap-2 sm:col-span-2"><dt className="shrink-0 text-muted-foreground">Tolerances on the drawing</dt><dd className="text-foreground">{tolerances}</dd></div>}
+        {part.unsure.length > 0 && (
+          <div className="flex gap-2 sm:col-span-2">
+            <dt className="shrink-0 text-muted-foreground">Not clear on the drawing</dt>
+            <dd className="text-foreground"><ul className="list-disc space-y-1 pl-5">{part.unsure.map(point => <li key={point}>{point}</li>)}</ul></dd>
+          </div>
+        )}
       </dl>
       <p className={`text-sm ${cost.ok ? 'text-success' : 'text-muted-foreground'}`}>
         {cost.ok ? `Will be costed from your 3D model (${part.model ?? ''}).` : cost.why}

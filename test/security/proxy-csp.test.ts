@@ -67,6 +67,23 @@ describe('production CSP', () => {
     expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https:");
   });
 
+  it('in development, shows images from a local http file store, as the 3D viewer loads its posters from it', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('TRUSTED_STORAGE_HOSTS', '127.0.0.1');
+    const csp = await cspOf();
+    expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https: http://127.0.0.1:* https://127.0.0.1");
+    vi.stubEnv('TRUSTED_STORAGE_HOSTS', '');
+    expect(directive(await cspOf(), 'img-src')).toBe("img-src 'self' data: blob: https:");
+  });
+
+  it('in development, names a file store entry that has its port on that port', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('TRUSTED_STORAGE_HOSTS', '127.0.0.1:8333');
+    const csp = await cspOf();
+    expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https: http://127.0.0.1:8333 https://127.0.0.1:8333");
+    expect(directive(csp, 'connect-src')).toContain('http://127.0.0.1:8333 https://127.0.0.1:8333');
+  });
+
   it('names no outside host at all where the file store has no host of its own', async () => {
     vi.stubEnv('TRUSTED_STORAGE_HOSTS', '');
     const csp = await cspOf();
@@ -74,13 +91,11 @@ describe('production CSP', () => {
     expect(directive(csp, 'connect-src')).toBe("connect-src 'self'");
   });
 
-  it('allows the Speed Insights script on a Vercel deployment only, where the layout renders it', async () => {
+  it('loads no outside script, whatever host the app runs on', async () => {
     vi.stubEnv('TRUSTED_STORAGE_HOSTS', '');
-    expect(scriptSrc(await cspOf())).not.toContain('vercel');
     vi.stubEnv('VERCEL', '1');
-    expect(outsideHosts(await cspOf())).toEqual(['https://va.vercel-scripts.com']);
-    const layout = fs.readFileSync(path.resolve(process.cwd(), 'app/layout.tsx'), 'utf8');
-    expect(layout).toContain("process.env.VERCEL === '1' && <SpeedInsights");
+    expect(outsideHosts(await cspOf())).toEqual([]);
+    expect(scriptSrc(await cspOf())).not.toContain('vercel');
   });
 
   it('the layout asks the browser to connect to no outside host: the fonts are built into the app', () => {

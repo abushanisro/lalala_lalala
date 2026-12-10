@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DrawingReading } from "@/lib/api/drawing-readings";
 import {
-  carriesFiles, costable, modelOnly, modelOnlyParts, fileFacts, gradeFor, INTAKE_ACCEPT, intakeFileKind, isPicture, modelled, namedAfter, namelessFile, pairWithModels, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, type IntakePlan,
+  carriesFiles, costable, fromDrawing, hasOwnCad, modelOnly, modelOnlyParts, fileFacts, INTAKE_ACCEPT, intakeFileKind, isPicture, namedAfter, namelessFile, pairWithModels, planBlockers, planPart, processGroupFor, refusedFiles, shapeSummary, sized, type IntakePlan,
   NO_CAD_FILE, type PlanPart,
 } from "@/lib/intake/plan";
 
@@ -18,7 +18,7 @@ const bracket: DrawingReading = {
 describe("intakeFileKind", () => {
   it("sends drawings to the reader and CAD files to the import, and takes nothing else", () => {
     expect(["bracket.PNG", "scan.jpeg", "shaft.pdf", "photo.webp"].map(intakeFileKind)).toEqual(["drawing", "drawing", "drawing", "drawing"]);
-    expect(["part.step", "PART.STP", "assembly.zip", "Front Top Cover.x_t", "BRACKET.X_B"].map(intakeFileKind)).toEqual(["cad", "cad", "cad", "cad", "cad"]);
+    expect(["part.step", "PART.STP", "assembly.zip", "Front Top Cover.x_t", "BRACKET.X_B", "bracket.STL"].map(intakeFileKind)).toEqual(["cad", "cad", "cad", "cad", "cad", "cad"]);
     expect(["notes.docx", "model.sldprt", "noextension"].map(intakeFileKind)).toEqual([null, null, null]);
   });
 });
@@ -27,12 +27,12 @@ describe("the files the picker offers and the box does not take", () => {
   const offered = INTAKE_ACCEPT.split(",");
 
   it("offers what the box reads, and the CAD files and archives it does not read, so none is greyed out without a word", () => {
-    for (const read of [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip", ".x_t", ".x_b"]) expect(offered).toContain(read);
+    for (const read of [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".step", ".stp", ".zip", ".x_t", ".x_b", ".stl"]) expect(offered).toContain(read);
     // a folder of parts exported from a CAD system: every one of them can be chosen, and each is then answered
     for (const unread of [".sldprt", ".sldasm", ".catpart", ".prt", ".ipt", ".3dm", ".rar", ".7z"]) expect(offered).toContain(unread);
     expect(new Set(offered).size).toBe(offered.length);
     // offered is not taken: what is not read stays out of the files that are sent
-    expect(offered.filter(extension => intakeFileKind(`part${extension}`) !== null).sort()).toEqual([".gif", ".jpeg", ".jpg", ".pdf", ".png", ".step", ".stp", ".webp", ".x_b", ".x_t", ".zip"]);
+    expect(offered.filter(extension => intakeFileKind(`part${extension}`) !== null).sort()).toEqual([".gif", ".jpeg", ".jpg", ".pdf", ".png", ".step", ".stl", ".stp", ".webp", ".x_b", ".x_t", ".zip"]);
   });
 
   it("says of several native CAD files of one format what they are and what to add instead, in one line", () => {
@@ -96,7 +96,7 @@ describe("a drawing and the STEP of the same part", () => {
     const alone = modelOnlyParts(["Bracket.step", "pack.zip", "frame.stp"], name => name !== "frame.stp");
     expect(alone.parts).toEqual([{ file: "Bracket.step", model: "Bracket.step", name: "Bracket", partNumber: "Bracket", quantity: 1, materialRead: null, grade: null, processGroup: null, processReason: null, shape: null, holes: [], unsure: [] }]);
     expect(alone.cadFiles).toEqual(["pack.zip", "frame.stp"]);
-    expect(modelled(alone.parts[0] ?? drawn("x"))).toBe(true);
+    expect(hasOwnCad(alone.parts[0] ?? drawn("x"))).toBe(true);
     expect(modelOnly(alone.parts[0] ?? drawn("x"))).toBe(true);
     expect(modelOnly(drawn("a.pdf", { model: "a.step" }))).toBe(false);
   });
@@ -111,8 +111,8 @@ describe("a drawing and the STEP of the same part", () => {
 
   it("is costed from its model: a part with its own model needs no stated size, only its process and its grade", () => {
     const own = drawn("Back cover.pdf", { model: "Back cover.STEP" });
-    expect(modelled(own)).toBe(true);
-    expect(modelled(drawn("Back cover.pdf"))).toBe(false);
+    expect(hasOwnCad(own)).toBe(true);
+    expect(sized(drawn("Back cover.pdf"))).toBe(false);
     expect(costable(own)).toEqual({ ok: false, why: "Choose the process to cost this part." });
     expect(costable({ ...own, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })).toEqual({ ok: true });
     expect(costable(drawn("Back cover.pdf", { processGroup: "Plastic Molding", grade: "ABS, General Purpose" }))).toMatchObject({ ok: false });   // no model at all
@@ -164,22 +164,6 @@ describe("processGroupFor", () => {
   });
 });
 
-describe("gradeFor", () => {
-  const grades = ["Generic Aluminum, ANSI 6061 (LD30)", "Aluminum, ANSI 6061", "Aluminum, ANSI 7050", "Generic Stainless Steel, 416", "Steel, AISI 4140"];
-  it("finds the grade that carries the drawing's designation number, the plainest name first", () => {
-    expect(gradeFor("AL 6061-T6", grades)).toBe("Aluminum, ANSI 6061");
-    expect(gradeFor("SS 416", grades)).toBe("Generic Stainless Steel, 416");
-    expect(gradeFor("4140 steel, hardened", grades)).toBe("Steel, AISI 4140");
-  });
-
-  it("does not guess: no designation number, or none in the database, is no grade", () => {
-    expect(gradeFor("Aluminium", grades)).toBeNull();
-    expect(gradeFor("AL 2024-T3", grades)).toBeNull();
-    expect(gradeFor("6061", ["Steel 16061"])).toBeNull();                   // a number inside another number is not it
-    expect(gradeFor(null, grades)).toBeNull();
-  });
-});
-
 describe("planPart", () => {
   it("turns a reading into a part to create, with the process the drawing indicates and no grade until one is matched", () => {
     expect(planPart("bracket.png", bracket, GROUPS)).toEqual({
@@ -193,6 +177,15 @@ describe("planPart", () => {
     expect(planPart("flange rev2.pdf", { ...bracket, partName: null, partNumber: null, quantity: null, process: null }, GROUPS))
       .toMatchObject({ name: "flange rev2", partNumber: "flange rev2", quantity: 1, processGroup: null, processReason: null });
     expect(planPart("cat.jpg", { ...bracket, isDrawing: false }, GROUPS)).toBeNull();
+  });
+
+  it("carries the tolerances the drawing states and its general tolerance, and neither when the drawing states none", () => {
+    const tolerance = { kind: "size" as const, stated: "2X Ø8 ±0.01", characteristic: null, nominalMm: 8, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false };
+    expect(planPart("bracket.png", { ...bracket, tolerances: [tolerance], generalTolerance: "ISO 2768-mK" }, GROUPS)).toMatchObject({ tolerances: [tolerance], generalTolerance: "ISO 2768-mK" });
+    const none = planPart("bracket.png", { ...bracket, tolerances: [], generalTolerance: null }, GROUPS);
+    expect(none).not.toHaveProperty("tolerances");
+    expect(none).not.toHaveProperty("generalTolerance");
+    expect(planPart("bracket.png", bracket, GROUPS)).not.toHaveProperty("tolerances");      // a reading made before tolerances were read
   });
 
   it("keeps what the drawing states as facts, and nothing a 3D model would be made from", () => {
@@ -229,17 +222,23 @@ describe("what a plan still needs", () => {
     expect(costable(part({ grade: null }))).toEqual({ ok: false, why: "Choose the material grade to cost this part." });
   });
 
-  it("never costs a part that has only a drawing or a picture, whatever size it states: no 3D model is made from one", () => {
-    expect(modelled(part())).toBe(true);
-    expect(modelled(drawnOnly())).toBe(false);
-    expect(costable(drawnOnly())).toEqual({ ok: false, why: NO_CAD_FILE });
-    expect(NO_CAD_FILE).toBe("It has no CAD file, so it has no 3D model and no cost: no model is made from a picture or a drawing. Add the part's STEP or Parasolid file to cost it.");
+  it("costs a part with no CAD file from its drawing only when the drawing dimensions its overall form", () => {
+    expect(sized(part())).toBe(true);
+    expect(hasOwnCad(drawnOnly())).toBe(false);
+    expect(fromDrawing(drawnOnly())).toBe(true);
+    expect(sized(drawnOnly())).toBe(true);
+    expect(costable(drawnOnly())).toEqual({ ok: true });
+    const sizeless = { ...drawnOnly(), shape: null };
+    expect(sized(sizeless)).toBe(false);
+    expect(costable(sizeless)).toEqual({ ok: false, why: NO_CAD_FILE });
+    expect(NO_CAD_FILE).toBe("It has no CAD file, and its overall size was neither on its drawing nor given, so its volume and surface area cannot be worked out and it has no cost. Give its size in a new chat, or add the part's STEP or Parasolid file.");
   });
 
   it("is ready with names and, when anything is to be costed, a place of manufacture", () => {
     expect(planBlockers(plan())).toEqual([]);
     expect(planBlockers(plan({ projectName: " ", location: "" }))).toEqual(["Give the project a name.", "Choose where the parts are made."]);
-    expect(planBlockers(plan({ location: "", parts: [drawnOnly()] }))).toEqual([]);                        // nothing to cost: no location needed
+    expect(planBlockers(plan({ location: "", parts: [{ ...drawnOnly(), shape: null }] }))).toEqual([]);   // nothing to cost: no location needed
+    expect(planBlockers(plan({ location: "", parts: [drawnOnly()] }))).toEqual(["Choose where the parts are made."]);   // an estimated model is costed
     expect(planBlockers(plan({ parts: [], cadFiles: [] }))).toEqual(["Nothing to create: no part was read and no CAD file was added."]);
     expect(planBlockers(plan({ parts: [], cadFiles: ["a.step"], location: "" }))).toEqual([]);
     expect(planBlockers(plan({ parts: [part({ name: "" })] }))).toEqual(["Every part needs a name and a part number."]);

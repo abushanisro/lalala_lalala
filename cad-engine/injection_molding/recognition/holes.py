@@ -22,6 +22,8 @@ import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Sequence, Tuple
 
+from shared import analysis_progress
+
 from .mesh import FaceMesh
 from .vec import Vec, angle_between_axes_deg, canonical, cross, dot, line_distance, scale, sub, unit
 
@@ -112,11 +114,15 @@ def cylinders(meshes: Sequence[FaceMesh]) -> List[Cylinder]:
     for f in revolved:
         for g in groups:
             h = g[0]
-            if h.surface != f.surface or not _same_line(h.revolved, f.revolved):
+            if h.surface != f.surface:
                 continue
+            # The radius (or half angle) first: it is one subtraction, and most groups are of another size. Whether the two share an
+            # axis line is worked out only for the few that are left.
             if f.surface == "cylinder" and abs(h.revolved.radius - f.revolved.radius) > RADIUS_TOL_MM:
                 continue
             if f.surface == "cone" and abs(abs(h.revolved.half_angle) - abs(f.revolved.half_angle)) > math.radians(0.5):
+                continue
+            if not _same_line(h.revolved, f.revolved):
                 continue
             g.append(f)
             break
@@ -180,6 +186,7 @@ def _closing_face(meshes: Sequence[FaceMesh], members: Sequence[Cylinder], axis:
     return False
 
 
+@analysis_progress.named("Finding the holes")
 def recognize_holes(meshes: Sequence[FaceMesh], pull: Vec) -> Dict[str, Any]:
     cyls = cylinders(meshes)
     holes_raw = [c for c in cyls if c.concave and c.sweep_deg >= FULL_SWEEP_DEG]

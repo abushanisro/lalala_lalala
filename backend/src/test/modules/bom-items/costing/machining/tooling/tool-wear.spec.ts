@@ -42,7 +42,7 @@ const context = (matClass: MaterialClass, over: Partial<ToolWearContext> = {}): 
 const ROUGH_TURNING = { 'Turned Diameter': 40, 'Turned Length': 100, 'Bar Diameter': 50, 'Rough Speed Min': 100, 'Rough Speed Max': 200, 'Rough Feed Min': 0.2, 'Rough Feed Max': 0.4, 'Max Spindle Speed': 4000 };
 // Today's timing calculators still carry the workbook's tool price over a life in parts (tblCuttingToolCost): the wiring retires those fields.
 const DRILLING = { 'Hole Diameter': 10, 'Hole Depth': 25, Holes: 4, 'Speed Min': 20, 'Speed Max': 30, Feed: 0.2, 'Max Spindle Speed': 6000, 'Tool Price': 624.8, 'Tool Life': 600 };
-const ROUGH_MILLING = { 'Cut Length': 80, 'Cut Width': 30, 'Cut Depth': 6, Cuts: 2, 'Cutter Diameter': 10, Teeth: 4, 'Speed Min': 80, 'Speed Max': 120, 'Feed per Tooth Min': 0.03, 'Feed per Tooth Max': 0.06, 'Max Spindle Speed': 8000, 'Tool Price': 1337.5, 'Tool Life': 1000 };
+const ROUGH_MILLING = { 'Cut Length': 80, 'Cut Width': 30, 'Cut Depth': 6, Cuts: 2, 'Cutter Diameter': 10, 'Standard Cutter Diameter': 10, Teeth: 4, 'Speed Min': 80, 'Speed Max': 120, 'Feed per Tooth Min': 0.03, 'Feed per Tooth Max': 0.06, 'Max Spindle Speed': 8000, 'Tool Price': 1337.5, 'Tool Life': 1000 };
 const FACING = { 'Face Length': 120, 'Face Width': 80, 'Stock Depth': 2, Faces: 1, 'Speed Min': 100, 'Speed Max': 150, 'Feed per Tooth Min': 0.1, 'Feed per Tooth Max': 0.2, 'Max Spindle Speed': 8000 };
 const TAPPING = { 'Thread Diameter': 6, 'Thread Depth': 12, Threads: 4, 'Thread Pitch': 1, 'Speed Min': 6, 'Speed Max': 10, 'Max Spindle Speed': 3000 };
 
@@ -131,6 +131,20 @@ describe('tool wear of one operation', () => {
     expect(use).toMatchObject({ toolLifeMin: 83, priceBasis: 'regional', construction: 'Solid', diameterMm: 10 });
     expect(use.toolLifeCostUsd).toBeCloseTo(28.53, 10);
     expect(use.wearCostUsd).toBeCloseTo(must(use.minutesInCut) / 83 * 28.53, 10);
+  });
+
+  it('bulk milling: timed by a removal rate it names no cutter, so its wear is priced for the material\'s own end mill, for the whole time it cuts', () => {
+    const run = timed('Bulk Milling', { 'Removed Volume': 26584, 'Material Removal Rate': 60000 });
+    const use = must(toolWearOf({ calculator: 'Machining - Bulk Milling', operation: 'Bulk Milling', run }, context('aluminum', { standardEndMillMm: 10 })));
+    expect(use.notCosted).toBeUndefined();
+    expect(use).toMatchObject({ toolType: 'Flat End Mill', diameterMm: 10, toolLifeMin: 83 });
+    expect(must(use.minutesInCut)).toBeCloseTo(must(run.sec) / 60, 10);
+    expect(use.wearCostUsd).toBeGreaterThan(0);
+    expect(use.notes?.join(' ')).toContain('names no cutter');
+    // a material whose table has no end mill row is named, not guessed
+    const none = must(toolWearOf({ calculator: 'Machining - Bulk Milling', operation: 'Bulk Milling', run }, context('aluminum', { standardEndMillMm: null })));
+    expect(none).toMatchObject({ wearCostUsd: 0 });
+    expect(none.notCosted).toContain('no end mill on file');
   });
 
   it('facing: a face mill wears all its inserts together, so one life of the cutter is one edge of each insert', () => {

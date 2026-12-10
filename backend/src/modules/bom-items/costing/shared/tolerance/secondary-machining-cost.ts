@@ -2,19 +2,26 @@
 // for every feature machining-need.ts marks needs_machining, time each capable
 // candidate operation with its database calculator (runMachiningCalculator,
 // the same calculators the machining engine runs) and keep the cheapest per
-// feature on its real HR Rates machine. Pure.
+// feature on its real HR Rates machine. On a machined part (alreadySetUp) an
+// operation the part's own machine runs comes before any on another machine:
+// it needs no second setup and no move of the part. Pure.
 //
 // Calculator for a candidate: the one named after the catalog operation, else
 // the one named after its capability process (Finish Traverse Grinding ->
-// Surface Grinding). Inputs come from the feature's own CAD measurements:
+// Surface Grinding). An operation that grinds an inside diameter takes Internal
+// Grinding: the reference has one capability, Cylindrical Grinding, for outside
+// and inside, and the calculator of that name grinds an outside diameter.
+// Inputs come from the feature's own CAD measurements:
 //   hole calculators (Drilling, Reaming, Jig Boring, Gun Drilling, Deep Bore
 //   Machine)   Hole Diameter, Hole Depth, Holes = 1, plus the operation's
 //              lookup-table speed/feed (machiningLookupSeeds)
 //   Surface Grinding   Grind Length / Width = the face's oriented-box sides
 //   Internal Grinding  Grind Diameter = bore diameter, Grind Length = depth
-// A calculator whose inputs the feature does not have (Cylindrical Grinding
-// needs an outside diameter; no calculator exists for Boring or Milling) leaves
-// that candidate unpriced, with the reason; it never prices on a stand-in.
+//   Cylindrical Grinding  Grind Diameter = a turned diameter (a Ring), Grind
+//              Length = its length along the axis
+// A calculator whose inputs the feature does not have (a diameter is measured
+// on a hole and on a Ring only; no calculator exists for Boring or Milling)
+// leaves that candidate unpriced, with the reason; it never prices on a stand-in.
 //
 // Machine per calculator follows the machining engine (cost-machining-engine.ts):
 // Drilling and Reaming on the part's milling machine; Jig Boring, Gun Drilling,
@@ -28,12 +35,14 @@ import { MACHINE_REGISTRY } from '../core/default-rates.constants';
 import { eMithranTerms, resolveSetupMinutes, type EMithranTermsArgs } from '../core/engine-kernel';
 import { runMachiningCalculator, type CalcRun, type CalcSeed, type MachiningCalculators } from '../../machining/calculators/machining-calculator';
 import { machiningLookupSeeds, type MachiningLookupContext } from '../../machining/calculators/machining-lookup-seeds';
+import { cutterRunSeeds, finishingTableSeed } from '../../machining/operation/operation-sequencer';
 import { spindleLimitSeed, workbookSeeds } from '../../machining/process/cost-machining-engine';
 import { sumRuns } from '../../machining/process/machining-trace';
 import { runOnLine } from '../calculators/reference-calculator';
 
+import { INSIDE_DIAMETER_GRINDING, type MachiningNeedResult } from './machining-need';
+
 import type { FeatureInstance } from './feature-tolerances';
-import type { MachiningNeedResult } from './machining-need';
 
 const HOLE_CALCULATORS = new Set(['Drilling', 'Reaming', 'Step Drilling', 'Jig Boring', 'Gun Drilling', 'Deep Bore Machine']);
 /** The hole calculators timed on the machining workbook (migration 1139). */
@@ -83,6 +92,9 @@ function instanceRef(inst: FeatureInstance): SourceRef | undefined {
   return inst.faceIds.length > 0 ? { kind: 'faces', label: inst.label, faceIds: [...inst.faceIds] } : undefined;
 }
 
+/** The milling calculators that finish a face or a wall by its CAD area. */
+const MILLED_SURFACE_CALCULATORS: ReadonlySet<string> = new Set(['Fine Finish Milling', 'Contouring']);
+
 function seedsFor(calculator: string, inst: FeatureInstance, ctx: MachiningLookupContext): { seeds: Record<string, CalcSeed>; missing: string[] } {
   const missing: string[] = [];
   const seeds: Record<string, CalcSeed> = {};
@@ -102,10 +114,35 @@ function seedsFor(calculator: string, inst: FeatureInstance, ctx: MachiningLooku
     seeds['Grind Width'] = cad(wid!, `CAD: ${inst.label} oriented-box width`);
     seeds['Faces'] = cad(1, `CAD: ${inst.label}`);
   } else if (calculator === 'Internal Grinding') {
-    if (inst.sizeMm == null || inst.depthMm == null) return { seeds, missing: ['the bore has no measured diameter and depth'] };
+    // A size that is a measured diameter: any other feature's size is the longest side of its faces.
+    if (inst.sizeMm == null || inst.sizeSource !== 'diameter_mm' || inst.depthMm == null) return { seeds, missing: ['the bore has no measured diameter and depth'] };
     seeds['Grind Diameter'] = cad(inst.sizeMm, `CAD: ${inst.label} diameter`);
     seeds['Grind Length'] = cad(inst.depthMm, `CAD: ${inst.label} depth`);
     seeds['Surfaces'] = cad(1, `CAD: ${inst.label}`);
+  } else if (calculator === 'Cylindrical Grinding') {
+    // A turned diameter: the analysis measures a Ring's diameter and, as its depth, its length along the turning axis.
+    if (inst.featureType !== 'Ring' || inst.sizeMm == null || inst.sizeSource !== 'diameter_mm' || inst.depthMm == null) {
+      return { seeds, missing: ['the feature is not a turned diameter with a measured diameter and length'] };
+    }
+    seeds['Grind Diameter'] = cad(inst.sizeMm, `CAD: ${inst.label} diameter`);
+    seeds['Grind Length'] = cad(inst.depthMm, `CAD: ${inst.label} length`);
+    seeds['Surfaces'] = cad(1, `CAD: ${inst.label}`);
+  } else if (MILLED_SURFACE_CALCULATORS.has(calculator)) {
+    // A face or wall the primary process leaves for the mill: a finishing pass over its CAD area at the material's end mill and how it runs
+    // there (tblMillingFinishing), as the machining engine times the same feature on a machined part (operation-sequencer.ts faceFinishOp, contourOp).
+    if (inst.areaMm2 == null) return { seeds, missing: [`${inst.label} has no measured area`] };
+    if (!ctx.finishing) return { seeds, missing: [`tblMillingFinishing has no end mill for ${ctx.matClass}`] };
+    const wall = inst.featureType === 'CurvedWall';
+    if (calculator === 'Fine Finish Milling') {
+      seeds['Floor Area'] = cad(inst.areaMm2, `CAD: area of ${inst.label}`);
+      seeds['Wall Area'] = cad(0, 'A planar face has no wall');
+    } else {
+      seeds['Wall Area'] = cad(wall ? inst.areaMm2 : 0, wall ? `CAD: area of ${inst.label}` : 'The feature is a surface, not a wall');
+      seeds['Surface Area'] = cad(wall ? 0 : inst.areaMm2, wall ? 'The feature is a wall, not a free-form surface' : `CAD: area of ${inst.label}`);
+    }
+    seeds['Faces'] = cad(1, `CAD: ${inst.label}`);
+    seeds['Tool Diameter'] = finishingTableSeed(ctx.matClass, ctx.finishing.toolDiameterMm, 'ToolDiameterMm');
+    Object.assign(seeds, cutterRunSeeds(ctx.finishing, ctx.matClass, ctx.machinabilityFactor ?? 1));
   } else {
     return { seeds, missing: [`the ${calculator} calculator's inputs are not measured for a ${inst.featureType}`] };
   }
@@ -122,6 +159,9 @@ const SOURCE_LABEL: Record<string, string> = {
   cad_model_replaced: 'model PMI, replaced by the policy value', auto_detected: 'model PMI (detected)',
 };
 
+/** A requirement the drawing states is said to be the drawing's, whatever policy applied it. */
+const BASIS_WORDS: Partial<Record<string, string>> = { drawing_note: "the drawing's surface finish note", drawing_reading: 'the drawing' };
+
 /** The requirement, its source and the reason a feature is machined after the primary process, for its cost entry. */
 export function machiningBasis(f: MachiningNeedResult['features'][number]): NonNullable<FeatureOp['basis']> {
   if (f.requirements.length === 0) {
@@ -129,7 +169,7 @@ export function machiningBasis(f: MachiningNeedResult['features'][number]): NonN
   }
   return {
     requirement: f.requirements.map((r) => `${r.category} ${r.value}${r.origin ? ` (${r.origin.stated}, ${r.origin.annotationRef})` : ''}`).join('; '),
-    source: [...new Set(f.requirements.map((r) => `${SOURCE_LABEL[r.source] ?? r.source}${r.origin ? `, ${r.origin.basis === 'native_pmi' ? 'native' : 'engineer approved'}` : ''}`))].join('; '),
+    source: [...new Set(f.requirements.map((r) => (r.origin && BASIS_WORDS[r.origin.basis]) ?? `${SOURCE_LABEL[r.source] ?? r.source}${r.origin ? `, ${r.origin.basis === 'native_pmi' ? 'native' : 'engineer approved'}` : ''}`))].join('; '),
     reason: f.reasons.join('; '),
   };
 }
@@ -161,6 +201,13 @@ export function priceSecondaryMachining(input: {
   };
   /** Per machine class: part handling added once to its first line (reorienting the part between setups). */
   handling?: Record<string, { sec: number; name: string }>;
+  /**
+   * Machine classes the part is already set up on (a machined part's own machine): a line on one charges no setup and no handling again, and an operation
+   * on one is chosen before a cheaper-running one on another machine.
+   */
+  alreadySetUp?: readonly string[];
+  /** What a feature that could not be priced is said to need, in its warning. Default: machining (after a casting or a forging). */
+  needs?: string;
 }): SecondaryMachiningResult {
   const byKey = new Map(input.instances.filter((i) => i.key).map((i) => [i.key!, i]));
   const byLabel = new Map(input.instances.map((i) => [i.label, i]));
@@ -172,8 +219,10 @@ export function priceSecondaryMachining(input: {
     const priced: PricedCandidate[] = [];
     const unpriced: FeatureMachiningChoice['unpriced'] = [];
     const price = (c: { operation: string; capabilityProcess: string }): PricedCandidate | null => {
-      const calculator = input.calculators?.[c.operation] ? c.operation : input.calculators?.[c.capabilityProcess] ? c.capabilityProcess : null;
-      if (!calculator) { unpriced.push({ operation: c.operation, reason: `no calculator for ${c.operation} or ${c.capabilityProcess}` }); return null; }
+      // An inside diameter is ground on the internal grinder, which has its own calculator.
+      const ofProcess = INSIDE_DIAMETER_GRINDING.has(c.operation) ? 'Internal Grinding' : c.capabilityProcess;
+      const calculator = input.calculators?.[c.operation] ? c.operation : input.calculators?.[ofProcess] ? ofProcess : null;
+      if (!calculator) { unpriced.push({ operation: c.operation, reason: `no calculator for ${c.operation} or ${ofProcess}` }); return null; }
       const machine = input.machineFor(calculator);
       if (!machine || machine.source !== 'mhr_database') { unpriced.push({ operation: c.operation, reason: `no HR Rates machine for ${calculator}` }); return null; }
       // A stepped hole is drilled step by step: one hole-calculator run per
@@ -208,11 +257,12 @@ export function priceSecondaryMachining(input: {
       if (p) chosen.push(p); else complete = false;
     }
     if (f.candidates.length > 0) {
-      const finishing = f.candidates.map(price).filter((p): p is PricedCandidate => p != null).sort((a, b) => a.runCost - b.runCost);
+      const elsewhere = (p: PricedCandidate) => (input.alreadySetUp?.includes(p.machine.machineClass) ? 0 : 1);
+      const finishing = f.candidates.map(price).filter((p): p is PricedCandidate => p != null).sort((a, b) => elsewhere(a) - elsewhere(b) || a.runCost - b.runCost);
       if (finishing[0]) chosen.push(finishing[0]); else complete = false;
     }
     if (!complete || chosen.length === 0) {
-      warnings.push(`${f.label} needs machining but ${chosen.length ? 'not every operation' : 'no operation'} could be priced: ${unpriced.map((u) => `${u.operation} (${u.reason})`).join('; ') || 'no operation on file'}.`);
+      warnings.push(`${f.label} needs ${input.needs ?? 'machining'} but ${chosen.length ? 'not every operation' : 'no operation'} could be priced: ${unpriced.map((u) => `${u.operation} (${u.reason})`).join('; ') || 'no operation on file'}.`);
     }
     features.push({
       label: f.label, featureType: f.featureType, chosen: complete ? chosen : [],
@@ -237,7 +287,7 @@ export function priceSecondaryMachining(input: {
   // Why each feature is machined: its requirements with where each was read, and the assessment's own reasons.
   const basisOf = new Map(input.need.features.filter((x) => x.verdict === 'needs_machining').map((x) => [x.label, machiningBasis(x)]));
   const lines: ProcessLineCost[] = [];
-  const setupCharged = new Set<string>();
+  const setupCharged = new Set<string>(input.alreadySetUp);
   // runs: the calculator runs the line's time is (one per feature it machines): their calculation goes on the line, so the saved line can
   // reopen its calculator with the inputs it was costed from. None for a step timed from a reference time (a bench step).
   const lineFor = (machine: MHRRateInput, operation: string, sec: number, breakdown: FeatureOp[], referenceSetupTimeHr?: number | null, runs: readonly { label: string; run: CalcRun }[] = []): ProcessLineCost => {

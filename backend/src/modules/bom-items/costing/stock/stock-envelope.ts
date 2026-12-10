@@ -1,7 +1,7 @@
 /**
  * The stock envelope a Stock Machining part is priced from: the cad-engine's "stock" result for a machined part (machining/stock_envelope.py,
  * in machining_features), stored as feature_graph.summary.machiningStock (auto-fill.service machiningStock()). An analysis carrying another
- * version (or none) is measured again by Refresh analysis.
+ * version (or none) is measured again by the part's next analysis, which starts by itself.
  */
 export const MACHINING_STOCK_EXTRACTION_VERSION = 'stk_v1';
 

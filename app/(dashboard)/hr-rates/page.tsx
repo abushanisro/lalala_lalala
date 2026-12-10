@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useMemo, Fragment } from 'react';
 
+import { MachineRateBasisDialog } from '@/components/features/mhr/MachineRateBasisDialog';
 import { MHRFormDialog } from '@/components/features/mhr/MHRFormDialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -12,6 +13,7 @@ import {
   Edit,
   Trash2,
   Calculator,
+  Eye,
   Upload,
   Loader2,
   ChevronDown,
@@ -36,14 +38,26 @@ import {
 } from '@/components/ui/table';
 import {
   useMHRRecords,
-  useMHRCurrencies,
   useMHRProcessGroups,
   useMHRLocations,
+  useMHRRegions,
+  useMHRRegionRates,
   useDeleteMHR,
   useImportMHRFromExcel,
 } from '@/lib/api/hooks';
 import { useFxRatesForCurrencies } from '@/lib/api/hooks/useFx';
 import { isProcessGroupInScope, SCOPED_PROCESS_GROUPS } from '@/lib/features/modules';
+import {
+  componentsLine,
+  dayLabel,
+  formatPrice,
+  formatRate,
+  processGroupToOpenOn,
+  regionToShow,
+  shownRates,
+  typicalHourWithOperator,
+  type DisplayCurrency,
+} from '@/lib/mhr/hr-rates-display';
 import {
   filterHrRatesRows,
   buildHrRatesIndex,
@@ -52,49 +66,9 @@ import {
 import { getCurrencyForLocation } from '@/lib/utils/currency-locale';
 import { mhrCategoryOf } from '@/lib/utils/mhrCategoryOf';
 
-// Symbol/currency-code lookup is the shared, non-hardcoded one (also used by
-// MHRFormDialog/mhr-database) — never a local fuzzy-match duplicate. The FX
-// RATE itself is never hardcoded here either: it comes from the live
-// ECB/Frankfurter reference rate (useFxRatesForCurrencies), passed in by the
-// caller — see fxRates in HRRatesPage. `?? 1` is only the safe "still
-// loading" render state (same convention MHRFormDialog's own useFxRate call
-// already uses), not a fabricated rate.
-function mhrCurrencyOf(record: { location: string }, fxRates: Record<string, number | undefined>) {
-  const { currency, symbol } = getCurrencyForLocation(record.location);
-  const fxRate = currency === 'USD' ? 1 : (fxRates[currency] ?? 1);
-  return { symbol, code: currency, fxRate };
-}
-
-// Real machine_library category (e.g. "Fiber Laser Cutting Machine"),
-
-// `mhrUsdPerHour` is the only field mhr.service.ts guarantees is USD (it's
-// computed explicitly from the local rate + live FX at save time).
-// `manualMHRValue`/`calculations.totalMachineHourRate` are fundamentally
-// LOCAL-currency fields (see CreateMHRDto's own "(INR)"-labeled field docs)
-// — treating them as USD is exactly the bug found in migration 365's
-// cnc_lathe_live/cnc_mill_turn seed rows (real local rates, e.g. India's
-// ₹5500/hr or UK's £105.40/hr, both shown with a hardcoded "$" prefix).
-// Never blend the two: an unconverted local figure with no confirmed USD
-// value returns usd: null rather than guessing.
-function mhrTotalRate(
-  record: {
-    mhrUsdPerHour?: number;
-    manualMHRValue?: number;
-    calculations: { totalMachineHourRate: number };
-    location: string;
-  },
-  fxRates: Record<string, number | undefined>,
-): { usd: number | null; local: number | null; symbol: string; code: string; fxRate: number } {
-  const { symbol, code, fxRate } = mhrCurrencyOf(record, fxRates);
-  if (record.mhrUsdPerHour != null) {
-    return { usd: record.mhrUsdPerHour, local: record.mhrUsdPerHour * fxRate, symbol, code, fxRate };
-  }
-  const localFallback = record.manualMHRValue ?? record.calculations.totalMachineHourRate;
-  if (localFallback) {
-    return { usd: code === 'USD' ? localFallback : null, local: localFallback, symbol, code, fxRate };
-  }
-  return { usd: null, local: null, symbol, code, fxRate };
-}
+// Money on this page is shown in the location's own currency first (rupees for India), with US dollars as the other choice. The
+// figures, the conversion and the per-state rates are worked out in lib/mhr/hr-rates-display.ts; the exchange rate is the live
+// reference rate (useFxRatesForCurrencies), never a number written here.
 
 export default function HRRatesPage() {
   const router = useRouter();
@@ -103,22 +77,20 @@ export default function HRRatesPage() {
 
   // ─── MHR state ────────────────────────────────────────────────────────────
   const [mhrSearch, setMhrSearch] = useState('');
-  // Defaults to USA — the reference/canonical location for this app's Sheet
-  // Metal data (see the multi-location machine-rate reconciliation this
-  // session did against it). "All Locations" combines USA/India/China/
-  // Mexico/France's now-largely-overlapping machine names into one list,
-  // making every category look duplicated (5x the real per-location count).
-  // The user still switches location manually via the Select below.
-  const [mhrLocation, setMhrLocation] = useState('USA');
-  const [mhrCurrency, setMhrCurrency] = useState('');
-  // Defaults to Sheet Metal — this repo's current domain focus (see
-  // docs/ENGINEERING.md: Machining/Injection Molding haven't started as domains yet).
-  // The real CNC Machining/Injection Molding/Turning/Inspection rows stay in
-  // the DB (the live cost engine reads them) but don't clutter this page's
-  // default view — "All Process Groups" still reaches them on request.
-  const [mhrProcessGroupFilter, setMhrProcessGroupFilter] = useState(SCOPED_PROCESS_GROUPS[0] ?? 'Sheet Metal');
+  // Opens on India, in rupees. One location at a time: "all locations" would list every machine once per location (the same
+  // names in USA, India, China, Mexico and France), so there is no such choice.
+  const [mhrLocation, setMhrLocation] = useState('India');
+  // The currency the figures are shown in. Nothing chosen = the location's own currency.
+  const [currencyChoice, setCurrencyChoice] = useState<DisplayCurrency | null>(null);
+  // The state (region) asked for. Nothing chosen = the location's default one.
+  const [askedRegion, setAskedRegion] = useState('');
+  // Defaults to the first process group in scope. The other groups' rows stay in the database (the cost engine reads them) and
+  // are reached through the select.
+  const [mhrProcessGroupFilter, setMhrProcessGroupFilter] = useState(() => processGroupToOpenOn(SCOPED_PROCESS_GROUPS));
   const [isMhrFormOpen, setIsMhrFormOpen] = useState(false);
   const [editingMhrId, setEditingMhrId] = useState<string | null>(null);
+  // The machine whose rate is being explained (the eye on its row); null when the view is closed.
+  const [explained, setExplained] = useState<{ id: string; name: string } | null>(null);
 
   // Load every record of the selected process group in one page — the table
   // itself scrolls, so there's no pagination UI and no limit should hide rows.
@@ -132,11 +104,9 @@ export default function HRRatesPage() {
   // server it refetched the whole group (several MB) on every keystroke.
   const { data: mhrData, isLoading: isMhrLoading } = useMHRRecords({
     ...(mhrLocation ? { location: mhrLocation } : {}),
-    ...(mhrCurrency ? { currency: mhrCurrency } : {}),
     ...(mhrProcessGroupFilter ? { processGroup: mhrProcessGroupFilter } : {}),
     limit: 10000,
   });
-  const { data: mhrCurrencies = [] } = useMHRCurrencies();
   const { data: mhrLocations = [] } = useMHRLocations();
   const { data: mhrServerProcessGroups = [] } = useMHRProcessGroups();
 
@@ -157,11 +127,30 @@ export default function HRRatesPage() {
     [mhrServerProcessGroups, mhrData?.records, mhrProcessGroupFilter],
   );
 
-  // Live ECB/Frankfurter reference rates for every distinct currency the
-  // currently-loaded rows actually need — never a hardcoded rate table.
-  const fxRates = useFxRatesForCurrencies(
-    filteredMhrRecords.map(r => getCurrencyForLocation(r.location).currency),
-  );
+  // ─── Currency and state ───────────────────────────────────────────────────
+  const { currency: localCode, symbol: localSymbol } = getCurrencyForLocation(mhrLocation);
+  const localIsUsd = localCode === 'USD';
+  const display: DisplayCurrency = localIsUsd ? 'usd' : (currencyChoice ?? 'local');
+  const shownCode = display === 'usd' ? 'USD' : localCode;
+  const shownSymbol = display === 'usd' ? '$' : localSymbol;
+  // The live reference rate for the location's currency: never a number written here.
+  const localPerUsd = useFxRatesForCurrencies([localCode])[localCode];
+
+  // The states of the location whose machines have their own cost (India), and every machine's rate in the chosen one.
+  const { data: regions = [] } = useMHRRegions(mhrLocation);
+  const region = regionToShow(regions, askedRegion);
+  const defaultRegion = regions.find((r) => r.isDefault) ?? null;
+  const { data: regionRates = [], isLoading: isRegionRatesLoading } = useMHRRegionRates(mhrLocation, region?.region);
+
+  const mhrRows = useMemo(() => {
+    const rateOf = new Map(regionRates.map((rate) => [rate.machineId, rate]));
+    return filteredMhrRecords.map((record) => ({
+      record,
+      shown: shownRates(record, { display, localCode, localPerUsd, regionRate: region ? rateOf.get(record.id) : undefined }),
+    }));
+  }, [filteredMhrRecords, regionRates, region, display, localCode, localPerUsd]);
+  const anyRatedByRegion = mhrRows.some((row) => row.shown.basis === 'region');
+
   const deleteMhrMutation = useDeleteMHR();
   const importMhrMutation = useImportMHRFromExcel();
 
@@ -177,17 +166,17 @@ export default function HRRatesPage() {
     });
   };
   const groupedMhrRecords = useMemo(() => {
-    const byCategory = new Map<string, typeof filteredMhrRecords>();
-    for (const r of filteredMhrRecords) {
-      const cat = mhrCategoryOf(r);
-      if (!byCategory.has(cat)) byCategory.set(cat, []);
-      byCategory.get(cat)!.push(r);
+    const byCategory = new Map<string, typeof mhrRows>();
+    for (const row of mhrRows) {
+      const cat = mhrCategoryOf(row.record);
+      const rows = byCategory.get(cat);
+      if (rows) rows.push(row); else byCategory.set(cat, [row]);
     }
     return [...byCategory.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [filteredMhrRecords]);
+  }, [mhrRows]);
   const allCategoriesCollapsed = groupedMhrRecords.length > 0 && groupedMhrRecords.every(([category]) => collapsedCategories.has(category));
-  const expandAllCategories = () => setCollapsedCategories(new Set());
-  const collapseAllCategories = () => setCollapsedCategories(new Set(groupedMhrRecords.map(([category]) => category)));
+  const expandAllCategories = () => { setCollapsedCategories(new Set()); };
+  const collapseAllCategories = () => { setCollapsedCategories(new Set(groupedMhrRecords.map(([category]) => category))); };
 
   const handleMhrCreate = () => { setEditingMhrId(null); setIsMhrFormOpen(true); };
   const handleMhrEdit = (id: string) => { setEditingMhrId(id); setIsMhrFormOpen(true); };
@@ -210,13 +199,19 @@ export default function HRRatesPage() {
     }
   };
 
+  // The process group column only says something when every group is listed together.
+  const showProcessGroupColumn = !mhrProcessGroupFilter;
+  const columnCount = showProcessGroupColumn ? 8 : 7;
+  const unit = `${shownSymbol.trim()}/hr`;
+  const regionInputsDay = dayLabel(region?.asOf);
+
   // ─── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="flex flex-col gap-4 animate-fade-in min-h-0">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => router.push('/')}>
+          <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => { router.push('/'); }}>
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
               <path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path>
             </svg>
@@ -227,9 +222,12 @@ export default function HRRatesPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => fileInputRef.current?.click()} disabled={isImporting}>
+          <Button size="sm" variant="outline" onClick={() => { fileInputRef.current?.click(); }} disabled={isImporting}>
             {isImporting ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1.5" />}
             {isImporting ? 'Importing...' : 'Import Excel/CSV'}
+          </Button>
+          <Button size="sm" onClick={handleMhrCreate}>
+            <Plus className="h-3.5 w-3.5 mr-1.5" />Add MHR
           </Button>
         </div>
         <input
@@ -237,20 +235,20 @@ export default function HRRatesPage() {
           type="file"
           accept=".xlsx,.xls,.csv"
           className="hidden"
-          onChange={handleExcelImport}
+          onChange={(e) => { void handleExcelImport(e); }}
         />
       </div>
 
       {/* MHR content */}
-      <div className="space-y-4 mt-4">
-        {/* Toolbar: one centred line, Add MHR last */}
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <div className="relative w-full min-w-[200px] sm:w-64">
+      <div className="space-y-3">
+        {/* Filters on the left in the order they narrow the list (what, where, which state, which currency); the list's own action on the right */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input aria-label="Search machines" placeholder="Search by machine name..." value={mhrSearch} onChange={e => setMhrSearch(e.target.value)} className="pl-9 h-9" />
+            <Input aria-label="Search machines" placeholder="Search by machine name..." value={mhrSearch} onChange={e => { setMhrSearch(e.target.value); }} className="pl-9 h-9" />
           </div>
-          <Select value={mhrProcessGroupFilter || 'all'} onValueChange={v => setMhrProcessGroupFilter(v === 'all' ? '' : v)}>
-            <SelectTrigger className="h-9 w-[150px] text-xs">
+          <Select value={mhrProcessGroupFilter || 'all'} onValueChange={v => { setMhrProcessGroupFilter(v === 'all' ? '' : v); }}>
+            <SelectTrigger aria-label="Process group" className="h-9 w-auto min-w-[150px] gap-2 text-xs">
               <SelectValue placeholder="All Process Groups" />
             </SelectTrigger>
             <SelectContent>
@@ -260,33 +258,42 @@ export default function HRRatesPage() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={mhrLocation} onValueChange={setMhrLocation}>
-            <SelectTrigger className="h-9 w-[140px] text-xs">
+          <Select value={mhrLocation} onValueChange={(v) => { setMhrLocation(v); setAskedRegion(''); setCurrencyChoice(null); }}>
+            <SelectTrigger aria-label="Location" className="h-9 w-auto min-w-[120px] gap-2 text-xs">
               <SelectValue placeholder="Select location" />
             </SelectTrigger>
             <SelectContent>
-              {mhrLocations.map(loc => (
+              {optionsKeepingSelection(mhrLocations, mhrLocation).map(loc => (
                 <SelectItem key={loc} value={loc}>{loc}</SelectItem>
               ))}
             </SelectContent>
           </Select>
-          {mhrCurrencies.length > 0 && (
-            <Select value={mhrCurrency || 'all'} onValueChange={v => setMhrCurrency(v === 'all' ? '' : v)}>
-              <SelectTrigger className="h-9 w-[120px] text-xs">
-                <SelectValue placeholder="All Currencies" />
+          {region && (
+            <Select value={region.region} onValueChange={setAskedRegion}>
+              <SelectTrigger aria-label="State" className="h-9 w-auto min-w-[170px] gap-2 text-xs">
+                <SelectValue placeholder="Select state" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Currencies</SelectItem>
-                {mhrCurrencies.map(cur => (
-                  <SelectItem key={cur} value={cur}>{cur}</SelectItem>
+                {regions.map(r => (
+                  <SelectItem key={r.region} value={r.region}>{r.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           )}
+          <Select value={display} onValueChange={(v) => { setCurrencyChoice(v as DisplayCurrency); }} disabled={localIsUsd}>
+            <SelectTrigger aria-label="Currency" className="h-9 w-auto min-w-[100px] gap-2 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {!localIsUsd && <SelectItem value="local">{localSymbol.trim()} {localCode}</SelectItem>}
+              <SelectItem value="usd">$ USD</SelectItem>
+            </SelectContent>
+          </Select>
           {groupedMhrRecords.length > 0 && (
             <Button
               size="sm"
               variant="outline"
+              className="ml-auto"
               onClick={allCategoriesCollapsed ? expandAllCategories : collapseAllCategories}
             >
               {allCategoriesCollapsed ? (
@@ -296,20 +303,35 @@ export default function HRRatesPage() {
               )}
             </Button>
           )}
-          <div className="flex shrink-0 items-center">
-            <Button size="sm" onClick={handleMhrCreate}>
-              <Plus className="h-3.5 w-3.5 mr-1.5" />Add MHR
-            </Button>
-          </div>
         </div>
 
-        {/* Summary strip */}
-        {filteredMhrRecords.length > 0 && (
-          <div className="flex flex-wrap gap-3">
-            <Card className="p-3 min-w-[90px]">
-              <p className="text-[11px] text-muted-foreground uppercase tracking-wide">Total</p>
-              <p className="text-2xl font-bold">{filteredMhrRecords.length}</p>
-            </Card>
+        <MachineRateBasisDialog machineId={explained?.id ?? null} machineName={explained?.name ?? null} region={region?.region ?? null} onClose={() => { setExplained(null); }} />
+
+        {/* What is listed, and for a state: the inputs its rates come from */}
+        {(filteredMhrRecords.length > 0 || region) && (
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-1 text-xs text-muted-foreground" data-testid="hr-rates-summary">
+            <span><span className="text-sm font-semibold text-foreground tabular-nums">{filteredMhrRecords.length.toLocaleString('en-IN')}</span> {filteredMhrRecords.length === 1 ? 'machine' : 'machines'}</span>
+            {region && (
+              <>
+                <span><span className="font-medium text-foreground">{region.name}</span> · {region.cluster}</span>
+                {region.electricityPerKwh != null && region.currency && (
+                  <span>Power <span className="font-medium text-foreground tabular-nums">{formatRate(region.electricityPerKwh, region.currency)}</span>/kWh</span>
+                )}
+                {region.rentPerM2Month != null && region.currency && (
+                  <span>Factory rent <span className="font-medium text-foreground tabular-nums">{formatPrice(region.rentPerM2Month, region.currency)}</span>/m² a month</span>
+                )}
+                {regionInputsDay && <span>as of {regionInputsDay}</span>}
+              </>
+            )}
+            {region && !isMhrLoading && !isRegionRatesLoading && filteredMhrRecords.length > 0 && (
+              <span className="basis-full">
+                {!anyRatedByRegion
+                  ? `These machines are not rated by state yet: they show ${mhrLocation}'s stored rates, the same in every state.`
+                  : region.isDefault
+                    ? `Part costing uses ${region.name}'s rates for ${mhrLocation}.`
+                    : `Shown to compare: part costing uses ${defaultRegion?.name ?? 'the default state'}'s rates for ${mhrLocation}.`}
+              </span>
+            )}
           </div>
         )}
 
@@ -319,50 +341,53 @@ export default function HRRatesPage() {
             {isMhrLoading ? (
               <TableSkeleton rows={6} columns={5} label="Loading rates…" />
             ) : filteredMhrRecords.length > 0 ? (
-              /* ─ Rate Table (simplified Combined format view) ─ */
+              /* Rate table: the machine's name takes the free width, so every figure is on screen without scrolling sideways.
+                 Location and category are not columns: the location is the filter above and the category is the group's heading. */
               (
-                <Table wrapperClassName="overflow-x-auto max-h-[calc(100vh-400px)]" className="w-max min-w-full text-xs">
+                <Table wrapperClassName="overflow-x-auto max-h-[calc(100vh-300px)]" className="w-full min-w-[780px] text-xs">
                   <TableHeader className="sticky top-0 z-20 bg-card">
                     <TableRow className="bg-card hover:bg-card border-b-2">
-                      <TableHead className="h-9 px-2 text-xs w-[36px] text-center">#</TableHead>
-                      <TableHead className="h-9 px-2 text-xs w-[80px]">Location</TableHead>
-                      <TableHead className="h-9 px-2 text-xs w-[110px]">Process Group</TableHead>
-                      <TableHead className="h-9 px-2 text-xs w-[150px]">Category</TableHead>
-                      <TableHead className="h-9 px-2 text-xs sticky left-0 bg-card z-20 w-[160px] border-r border-border">Machine Name</TableHead>
-                      <TableHead className="h-9 px-2 text-xs w-[100px]">Wage Grade</TableHead>
-                      <TableHead className="h-9 px-2 text-xs text-right w-[88px] text-primary">Direct OH ($/hr)</TableHead>
-                      <TableHead className="h-9 px-2 text-xs text-right w-[92px] text-primary">Indirect OH ($/hr)</TableHead>
-                      <TableHead className="h-9 px-2 text-xs text-right w-[90px] text-primary">MHR ($/hr)</TableHead>
-                      <TableHead className="h-9 px-2 text-xs text-right w-[100px] text-green-600">LHR (USD/hr)</TableHead>
-                      <TableHead className="h-9 px-2 text-xs text-right w-[100px]">Machine Price ($)</TableHead>
-                      <TableHead className="h-9 px-2 text-xs sticky right-0 bg-card z-20 w-[72px] border-l border-border text-center">Actions</TableHead>
+                      <TableHead className="h-9 px-2 text-xs w-[40px] text-center">#</TableHead>
+                      <TableHead className="h-9 px-2 text-xs sm:sticky sm:left-0 bg-card z-20 min-w-[240px]">Machine Name</TableHead>
+                      {showProcessGroupColumn && <TableHead className="h-9 px-2 text-xs w-[130px]">Process Group</TableHead>}
+                      <TableHead className="h-9 px-2 text-xs w-[96px] whitespace-nowrap">Wage Grade</TableHead>
+                      <TableHead className="h-9 px-2 text-xs text-right w-[112px] whitespace-nowrap text-primary">MHR ({unit})</TableHead>
+                      <TableHead className="h-9 px-2 text-xs text-right w-[100px] whitespace-nowrap text-green-600">LHR ({unit})</TableHead>
+                      <TableHead className="h-9 px-2 text-xs text-right w-[132px] whitespace-nowrap">Machine Price ({shownSymbol.trim()})</TableHead>
+                      <TableHead className="h-9 px-2 text-xs sticky right-0 bg-card z-20 w-[104px] border-l border-border text-center">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {groupedMhrRecords.map(([category, records]) => {
+                    {groupedMhrRecords.map(([category, rows]) => {
                       const isCollapsed = collapsedCategories.has(category);
+                      const typical = typicalHourWithOperator(rows);
                       return (
                         <Fragment key={category}>
-                          <TableRow className="bg-muted/60 hover:bg-muted/70 cursor-pointer border-b" onClick={() => toggleCategory(category)}>
-                            <TableCell colSpan={12} className="py-1.5 px-2">
-                              <div className="flex items-center gap-1.5 text-xs font-semibold">
-                                {isCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                                {category}
-                                <span className="text-muted-foreground font-normal">({records.length})</span>
+                          <TableRow className="bg-muted/60 hover:bg-muted/70 cursor-pointer border-b" onClick={() => { toggleCategory(category); }}>
+                            <TableCell colSpan={columnCount} className="py-1.5 px-2">
+                              <div className="flex items-center justify-between gap-3 text-xs">
+                                <div className="flex items-center gap-1.5 font-semibold">
+                                  {isCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                                  {category}
+                                  <span className="text-muted-foreground font-normal">({rows.length})</span>
+                                </div>
+                                {typical != null && (
+                                  <span className="text-muted-foreground whitespace-nowrap" title="The middle machine of this group: its machine hour rate plus the labour rate of its operators">
+                                    Typical hour with operator <span className="font-semibold text-foreground tabular-nums">{formatRate(typical, shownCode, shownSymbol)}</span>
+                                  </span>
+                                )}
                               </div>
                             </TableCell>
                           </TableRow>
-                          {!isCollapsed && records.map((record, idx) => {
-                            const mhrRate = mhrTotalRate(record, fxRates);
+                          {!isCollapsed && rows.map(({ record, shown }, idx) => {
+                            const parts = componentsLine(shown.components, shownCode, shownSymbol);
+                            const sameInEveryState = !!region && anyRatedByRegion && shown.basis === 'stored';
                             return (
                               <TableRow key={record.id} className="hover:bg-muted/50">
-                                <TableCell className="py-1.5 px-2 text-center text-muted-foreground">{idx + 1}</TableCell>
-                                <TableCell className="py-1.5 px-2">{record.location}</TableCell>
-                                <TableCell className="py-1.5 px-2">{record.processGroup || record.commodityCode || '-'}</TableCell>
-                                <TableCell className="py-1.5 px-2 truncate" title={mhrCategoryOf(record)}>{mhrCategoryOf(record)}</TableCell>
-                                <TableCell className="py-1 px-1.5 font-medium sticky left-0 bg-card z-10 border-r border-border">
+                                <TableCell className="py-1.5 px-2 text-center text-muted-foreground tabular-nums">{idx + 1}</TableCell>
+                                <TableCell className="py-1.5 px-2 font-medium sm:sticky sm:left-0 bg-card z-10">
                                   <div className="flex items-center gap-1.5">
-                                    <span className="truncate">{record.machineName}</span>
+                                    <span className="break-words">{record.machineName}</span>
                                     {!record.userId && (
                                       <span
                                         className="shrink-0 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 text-[9px] font-medium px-1.5 py-0.5"
@@ -373,50 +398,46 @@ export default function HRRatesPage() {
                                     )}
                                   </div>
                                 </TableCell>
-                                <TableCell className="py-1.5 px-2">{record.wageGrade || '-'}</TableCell>
-                                <TableCell className="py-1.5 px-2 text-right text-primary">{record.directOverheadRate != null ? `$${record.directOverheadRate.toFixed(2)}` : '-'}</TableCell>
-                                <TableCell className="py-1.5 px-2 text-right text-primary">{record.indirectOverheadRate != null ? `$${record.indirectOverheadRate.toFixed(2)}` : '-'}</TableCell>
-                                <TableCell className="py-1.5 px-2 text-right text-primary">
-                                  {/* Canonical MHR (2026-08-27) = Direct OH + Indirect OH (the standalone
-                                      "Total OH" column was removed as a duplicate of this same value),
-                                      FX-converted to this row's local currency where applicable
-                                      (mhrRate.usd/local both come from mhr_usd_per_hour, which
-                                      mhr.service.ts now derives from that same sum). calculatedMhrUsdHr
-                                      (migration 580's bottom-up machine-economics estimate) does not drive
-                                      MHR or live costing — it stays a secondary "ref" badge whenever a real
-                                      canonical value already exists.
-                                      Root-caused 2026-08-31 (live bug report): when NEITHER mhrRate.usd nor
-                                      .local exists (e.g. Plasma Punch — the real source data never had a
-                                      Direct/Indirect breakdown at all, only capex/lifecycle fields), this used
-                                      to render a bare "-" with the real, sourced calculatedMhrUsdHr value
-                                      hidden inside a hover-only tooltip on a tiny "ref" superscript — easy to
-                                      misread as "no data on file" when real, derived data actually exists.
-                                      Now shows that real number directly (muted, still tagged "ref") instead
-                                      of hiding it behind a dash. */}
-                                  {mhrRate.usd != null
-                                    ? <span>${mhrRate.usd.toFixed(2)}</span>
-                                    : mhrRate.local != null
-                                      ? <span title={`No confirmed USD conversion on file — showing local currency (${mhrRate.code})`}>{mhrRate.symbol}{mhrRate.local.toFixed(2)}</span>
-                                      : record.calculatedMhrUsdHr != null
-                                        ? <span className="text-muted-foreground" title="No Direct/Indirect overhead breakdown on file for this machine — showing the bottom-up machine-economics estimate (price, life, salvage, maintenance, installation, supplies, uptime, utilization) instead, independent of overhead and labor.">${record.calculatedMhrUsdHr.toFixed(2)}</span>
-                                        : '-'}
-                                  {record.calculatedMhrUsdHr != null && (
+                                {showProcessGroupColumn && <TableCell className="py-1.5 px-2">{[record.processGroup, record.commodityCode].find(Boolean) ?? '-'}</TableCell>}
+                                <TableCell className="py-1.5 px-2 whitespace-nowrap">{record.wageGrade?.trim() ? record.wageGrade : '-'}</TableCell>
+                                <TableCell className="py-1.5 px-2 text-right text-primary font-semibold tabular-nums whitespace-nowrap">
+                                  {/* MHR = Direct OH + Indirect OH (the two are not columns: the eye and the Edit dialog show them). A machine with neither (only price and life on file) shows the bottom-up
+                                      machine-economics estimate instead, muted, so real derived data is not hidden behind a dash; where a
+                                      machine has both, the estimate stays a "ref" mark that never drives the rate or costing. */}
+                                  <span
+                                    className={shown.machineIsReference ? 'text-muted-foreground font-normal' : undefined}
+                                    title={shown.machineIsReference
+                                      ? 'No Direct/Indirect overhead breakdown on file for this machine — showing the bottom-up machine-economics estimate (price, life, salvage, maintenance, installation, supplies, uptime, utilization) instead, independent of overhead and labor.'
+                                      : sameInEveryState ? 'Not rated by state: the stored rate, the same in every state' : parts ?? undefined}
+                                  >
+                                    {formatRate(shown.machine, shownCode, shownSymbol)}
+                                  </span>
+                                  {shown.reference != null && (
                                     <span
                                       className="ml-1 text-[9px] font-medium text-muted-foreground align-middle cursor-help"
-                                      title={`Reference only, not used for MHR: bottom-up machine-economics estimate $${record.calculatedMhrUsdHr.toFixed(2)}/hr (price, life, salvage, maintenance, installation, supplies, uptime, utilization) — independent of overhead and labor.`}
+                                      title={`Reference only, not used for MHR: bottom-up machine-economics estimate ${formatRate(shown.reference, shownCode, shownSymbol)}/hr (price, life, salvage, maintenance, installation, supplies, uptime, utilization) — independent of overhead and labor.`}
                                     >
                                       ref
                                     </span>
                                   )}
                                 </TableCell>
-                                <TableCell className="py-1.5 px-2 text-right text-green-600">{record.usdLhrTotal != null ? `$${record.usdLhrTotal.toFixed(2)}` : '-'}</TableCell>
-                                <TableCell className="py-1.5 px-2 text-right">{record.machinePriceUsd != null ? `$${record.machinePriceUsd.toLocaleString()}` : '-'}</TableCell>
-                                <TableCell className="py-1.5 px-2 sticky right-0 bg-card z-10 border-l border-border">
+                                <TableCell className="py-1.5 px-2 text-right text-green-600 tabular-nums whitespace-nowrap">{formatRate(shown.labour, shownCode, shownSymbol)}</TableCell>
+                                <TableCell className="py-1.5 px-2 text-right tabular-nums whitespace-nowrap">{formatPrice(shown.price, shownCode, shownSymbol)}</TableCell>
+                                <TableCell className="py-1 px-2 sticky right-0 bg-card z-10 border-l border-border">
                                   <div className="flex justify-center gap-1">
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleMhrEdit(record.id)}><Edit className="h-3.5 w-3.5" /></Button>
                                     <Button
                                       variant="ghost" size="icon" className="h-7 w-7"
-                                      onClick={() => handleMhrDelete(record.id)}
+                                      aria-label={`How the rate of ${record.machineName} is worked out`}
+                                      title="How this rate is worked out, with its sources"
+                                      onClick={() => { setExplained({ id: record.id, name: record.machineName }); }}
+                                    >
+                                      <Eye className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${record.machineName}`} onClick={() => { handleMhrEdit(record.id); }}><Edit className="h-3.5 w-3.5" /></Button>
+                                    <Button
+                                      variant="ghost" size="icon" className="h-7 w-7"
+                                      aria-label={`Delete ${record.machineName}`}
+                                      onClick={() => { void handleMhrDelete(record.id); }}
                                       disabled={deleteMhrMutation.isPending || !record.userId}
                                       title={!record.userId ? 'Global reference machines can’t be deleted here' : undefined}
                                     >
@@ -444,7 +465,7 @@ export default function HRRatesPage() {
           </CardContent>
         </Card>
 
-        <MHRFormDialog open={isMhrFormOpen} onOpenChange={setIsMhrFormOpen} editingId={editingMhrId} />
+        <MHRFormDialog open={isMhrFormOpen} onOpenChange={setIsMhrFormOpen} editingId={editingMhrId} region={region?.region ?? null} displayCurrency={display} />
       </div>
     </div>
   );

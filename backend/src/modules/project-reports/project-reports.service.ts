@@ -20,7 +20,7 @@ export class ProjectReportsService {
     userId: string,
   ): Promise<BalloonDiagramResponseDto> {
     try {
-      const database = this.databaseService.getClient(userId);
+      const database = this.databaseService.getUserClient();
 
       const { data, error } = await database
         .from('balloon_diagrams')
@@ -56,7 +56,7 @@ export class ProjectReportsService {
     userId: string,
   ): Promise<BalloonDiagramResponseDto[]> {
     try {
-      const database = this.databaseService.getClient(userId);
+      const database = this.databaseService.getUserClient();
 
       const { data, error } = await database
         .from('balloon_diagrams')
@@ -89,7 +89,7 @@ export class ProjectReportsService {
     userId: string,
   ): Promise<BalloonDiagramResponseDto> {
     try {
-      const database = this.databaseService.getClient(userId);
+      const database = this.databaseService.getUserClient();
 
       const { data, error } = await database
         .from('balloon_diagrams')
@@ -125,7 +125,7 @@ export class ProjectReportsService {
     userId: string,
   ): Promise<BalloonDiagramResponseDto> {
     try {
-      const database = this.databaseService.getClient(userId);
+      const database = this.databaseService.getUserClient();
 
       const { data, error } = await database
         .from('balloon_diagrams')
@@ -161,7 +161,7 @@ export class ProjectReportsService {
 
   async deleteBalloonDiagram(id: string, userId: string): Promise<void> {
     try {
-      const database = this.databaseService.getClient(userId);
+      const database = this.databaseService.getUserClient();
 
       const { error } = await database
         .from('balloon_diagrams')
@@ -181,7 +181,7 @@ export class ProjectReportsService {
     userId: string,
   ): Promise<any> {
     try {
-      const database = this.databaseService.getClient(userId);
+      const database = this.databaseService.getUserClient();
 
       const { data, error } = await database
         .from('diagram_annotations')
@@ -216,7 +216,7 @@ export class ProjectReportsService {
     userId: string,
   ): Promise<any> {
     try {
-      const database = this.databaseService.getClient(userId);
+      const database = this.databaseService.getUserClient();
 
       const { data, error } = await database
         .from('diagram_annotations')
@@ -251,7 +251,7 @@ export class ProjectReportsService {
     userId: string,
   ): Promise<void> {
     try {
-      const database = this.databaseService.getClient(userId);
+      const database = this.databaseService.getUserClient();
 
       const { error } = await database
         .from('diagram_annotations')
@@ -272,7 +272,7 @@ export class ProjectReportsService {
     options: { partName?: string; drawingNumber?: string } = {},
   ): Promise<InspectionReportDto> {
     try {
-      const database = this.databaseService.getClient(userId);
+      const database = this.databaseService.getUserClient();
 
       const { data: projectData, error: projectError } = await database
         .from('projects')
@@ -285,17 +285,10 @@ export class ProjectReportsService {
 
       const { data: inspectionData, error: inspectionError } = await database
         .from('quality_inspections')
+        // quality_inspection_results has no bom_item_id, so it cannot embed bom_items: PostgREST failed the whole query on it.
         .select(`
           *,
-          quality_inspection_results (
-            *,
-            bom_item:bom_items(
-              name,
-              part_number,
-              material,
-              quantity
-            )
-          )
+          quality_inspection_results (*)
         `)
         .eq('project_id', projectId)
         .eq('status', 'completed');
@@ -327,14 +320,18 @@ export class ProjectReportsService {
         for (const inspection of inspectionData) {
           if (inspection.quality_inspection_results) {
             for (const result of inspection.quality_inspection_results) {
+              // Only what the inspection recorded: no tolerance, value or reading is assumed when a result doesn't carry one.
+              const tolerance = typeof result.tolerance === 'number' ? result.tolerance : 0;
               inspectionDetails.push({
                 s_no: serialNumber++,
-                description: result.measurement_type || 'DIMENSION',
-                specification: `${result.expected_value || 'N/A'} ±${result.tolerance || '0.1'}`,
-                gt: result.tolerance || 0.1,
-                lt: -(result.tolerance || 0.1),
+                description: result.measurement_type || result.description || 'DIMENSION',
+                specification:
+                  result.expected_value != null ? `${result.expected_value} ±${tolerance}` : '',
+                gt: tolerance,
+                lt: -tolerance,
                 uom: result.unit || 'mm',
-                measurements: result.actual_values || [result.actual_value || 0],
+                measurements:
+                  result.actual_values || (result.actual_value != null ? [result.actual_value] : []),
                 remarks: result.result === 'pass' ? 'OK' : result.notes || 'Check required',
               });
             }
@@ -342,50 +339,30 @@ export class ProjectReportsService {
         }
       }
 
-      if (inspectionDetails.length === 0) {
-        inspectionDetails.push(
-          {
-            s_no: 1,
-            description: 'LENGTH',
-            specification: '40 ±0.1',
-            gt: 0.1,
-            lt: -0.1,
-            uom: 'mm',
-            measurements: [40.04, 40.04],
-            remarks: 'OK',
-          },
-          {
-            s_no: 2,
-            description: 'WIDTH',
-            specification: '33.5 ±0.1',
-            gt: 0.1,
-            lt: -0.1,
-            uom: 'mm',
-            measurements: [33.58, 33.58],
-            remarks: 'OK',
-          }
-        );
-      }
+      // BUG (QA 2026-12-07): with no completed inspection the report used to invent two readings (LENGTH 40.04, WIDTH 33.58), an
+      // inspector and an approver, and fill missing project fields with sample values ('Camera Holder', 'Aluminium 6061-T6', ...).
+      // A report is a quality record, so anything not recorded is left empty and the page shows that it is.
+      const latestInspection = [...(inspectionData || [])].sort((a, b) =>
+        String(b.actual_end_date || b.updated_at || '').localeCompare(String(a.actual_end_date || a.updated_at || '')),
+      )[0];
+      const inspectedOn = latestInspection?.actual_end_date || latestInspection?.updated_at;
 
       const report: InspectionReportDto = {
-        company_name: projectData.company_name || 'EMuski',
-        part_name: options.partName || projectData.name || 'Camera Holder',
-        part_number: projectData.part_number || 'Camera Holder',
-        drawing_no: options.drawingNumber || projectData.drawing_number || 'A4',
-        revision: projectData.revision || 'A',
-        material: projectData.material || 'Aluminium 6061-T6',
-        surface_treatment: projectData.surface_treatment || 'Black Anodized',
-        inspection_date: new Date().toLocaleDateString('en-GB'),
-        general_notes: [
-          'Dimensions and tolerances mentioned are final.',
-          'Check all dimensions before manufacturing.',
-          'Follow drawing for reference.',
-          'Do not scale the drawing.',
-        ],
+        company_name: projectData.company_name || '',
+        part_name: options.partName || projectData.name || '',
+        part_number: projectData.part_number || '',
+        drawing_no: options.drawingNumber || projectData.drawing_number || '',
+        revision: projectData.revision || '',
+        material: projectData.material || '',
+        surface_treatment: projectData.surface_treatment || '',
+        inspection_date: (inspectedOn ? new Date(inspectedOn) : new Date()).toLocaleDateString('en-GB'),
+        // No notes are recorded for a project: the same four sample notes were printed on every report as if they were the
+        // drawing's. A part's own drawing notes belong to that part, not to a project-wide report, so none are filled in.
+        general_notes: [],
         inspection_details: inspectionDetails,
-        raw_material: projectData.material || 'Aluminium 6061-T6',
-        inspected_by: 'Thiru',
-        approved_by: 'Kishore',
+        raw_material: projectData.material || '',
+        inspected_by: latestInspection?.inspector || '',
+        approved_by: latestInspection?.approved_by_name || '',
         balloon_diagram: balloonDiagram ? this.transformBalloonDiagramResponse(balloonDiagram) : undefined,
       };
 
@@ -409,7 +386,8 @@ export class ProjectReportsService {
           part_name: inspectionReport.part_name,
           drawing_no: inspectionReport.drawing_no,
           general_notes: inspectionReport.general_notes,
-          section: 'A–A',
+          // No section view is recorded; "A–A" was printed on every report.
+          section: '',
         },
         final_inspection_report: inspectionReport,
         balloon_diagrams: balloonDiagrams,

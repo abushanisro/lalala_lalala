@@ -86,6 +86,27 @@ export interface DeriveMaterialUsageInput {
   moldingGrossKg?: number | null;
 }
 
+const r4 = (n: number) => parseFloat(n.toFixed(4));
+/** A cost summary states the gross weight to the gram: less than a gram's worth between it and the engine's cost is rounding. */
+const GRAM_KG = 0.001;
+
+/**
+ * What a material record needs for its total to be the engine's material cost, at the engine's price per kg. The engine's cost is its
+ * gross weight at that price, less what it credits for the scrap (a machined part's chips, a sheet's offcut):
+ *  - a cost more than a gram's worth below the gross weight at the price is that credit: the gross stays the stock bought, and the
+ *    credit is the record's reclaim, per kg of scrap;
+ *  - anything else is the summary's rounding of the weight: the gross is the cost over the price, to the 0.1 g a record keeps, and
+ *    nothing is reclaimed.
+ * Without a price, a cost or a weight there is nothing to fit: the usage is returned as it is.
+ */
+export function usageAtEngineCost(usage: Pick<MaterialUsage, 'grossUsage' | 'netUsage'>, pricePerKg: number, engineCost: number): { grossUsage: number; reclaimRate: number } {
+  const { grossUsage, netUsage } = usage;
+  if (!(pricePerKg > 0) || !(engineCost > 0) || !(grossUsage > 0)) return { grossUsage, reclaimRate: 0 };
+  const credit = grossUsage * pricePerKg - engineCost, scrapKg = grossUsage - netUsage;
+  if (credit > GRAM_KG * pricePerKg && scrapKg > 0) return { grossUsage, reclaimRate: r6(credit / scrapKg) };
+  return { grossUsage: r4(Math.max(engineCost / pricePerKg, netUsage)), reclaimRate: 0 };
+}
+
 /**
  * Net/Gross/Scrap for a Raw Material record, in order of trustworthiness:
  * real sheet nesting, then real machining stock, then a disclosed

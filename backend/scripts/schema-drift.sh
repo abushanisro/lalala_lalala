@@ -17,7 +17,7 @@ set -euo pipefail
 baseline="${1:?usage: schema-drift.sh <schema-only-baseline-dir> <read-only-connection-url> [<diff-file>]}"
 live="${2:?usage: schema-drift.sh <schema-only-baseline-dir> <read-only-connection-url> [<diff-file>]}"
 diff_file="${3:-}"
-IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b}"
+IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73}"
 here="$(cd "$(dirname "$0")" && pwd)"
 migrations="$(cd "${MIGRATIONS_DIR:-$here/../migrations}" && pwd)"
 [ -f "$baseline/db.dump" ] || { echo "no schema-only baseline at $baseline (expected db.dump from baseline-dump.sh --schema-only)" >&2; exit 2; }

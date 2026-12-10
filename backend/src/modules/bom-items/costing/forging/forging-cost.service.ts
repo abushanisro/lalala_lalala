@@ -58,6 +58,8 @@ export interface ForgingCostRequest {
   measurements: {
     volumeMm3: number | null; projectedAreaMm2: number | null; partingPerimeterMm: number | null;
     dieDepthMm: number | null; planLengthMm: number | null; planWidthMm: number | null; holes: readonly ForgingHole[];
+    /** The area (mm2) of the faces and walls the forging leaves to be machined: the blank carries the forging data's finishAllowance of stock over each. */
+    machinedAreaMm2?: number | null;
   };
   /** Price the part on this route (the route comparison prices each); else the Cost Guide's, else the cheapest complete. */
   forceRoute?: string;
@@ -82,12 +84,17 @@ export interface ForgingCostResult {
   warnings: string[];
 }
 
+/** The stock (mm3) a forging carries over the faces it leaves to be machined: their area x the finishing allowance; 0 when either is not a positive number. */
+export function machiningStockMm3(areaMm2: number | null | undefined, allowanceMm: number | null | undefined): number {
+  return areaMm2 != null && areaMm2 > 0 && allowanceMm != null && allowanceMm > 0 ? areaMm2 * allowanceMm : 0;
+}
+
 /** The part as the route takes it, or what the measurements lack (a part analysed before the forging measurements, or as another process). */
 export function forgingPart(m: ForgingCostRequest['measurements']): { part: ForgingPart | null; missing: string[] } {
   const missing = [
     ...(positive(m.volumeMm3) == null ? ['the part volume'] : []),
     ...(positive(m.projectedAreaMm2) == null || positive(m.partingPerimeterMm) == null
-      ? ['the outline along the die direction (projected area and parting line): press Refresh analysis so the part is measured as a forging'] : []),
+      ? ['the outline along the die direction (projected area and parting line): the part is measured as a forging by its analysis, which starts by itself'] : []),
   ];
   return missing.length ? { part: null, missing } : {
     part: {
@@ -164,9 +171,15 @@ export class ForgingCostService {
       this.catalog.loadForgingCalculators(req.accessToken),
       this.machines.getMachinesByClass(req.client, FORGING_ROUTE_CLASSES, req.location),
       this.getMaterial(req.client, req.grade),
-      this.castingReference.getDieToolingReference(),
+      this.castingReference.getDieToolingReference(req.location),
     ]);
     if (!reference) return none(...refMissing);
+    // The stock the machined faces are cut from: finishAllowance (the depth of cut of a finishing pass, memory/Forging forging_variables) over their area is
+    // forged on, so the mult, the die cavity and the material cost carry it.
+    const allowanceMm = reference.number('finishAllowance');
+    const stockMm3 = machiningStockMm3(req.measurements.machinedAreaMm2, allowanceMm);
+    const stocked: ForgingPart = stockMm3 > 0 ? { ...part, volumeMm3: part.volumeMm3 + stockMm3 } : part;
+    if (stockMm3 > 0) warnings.push(`Machining stock: the forging carries ${Math.round(stockMm3)} mm³ on the ${Math.round(req.measurements.machinedAreaMm2!)} mm² of faces machined after it (${allowanceMm} mm, forging variable finishAllowance).`);
     if (!material) return none(`"${req.grade ?? '(no material)'}" is not a forging material in Raw Materials (material group ${FORGING_PROCESS_GROUP}): choose one in Material Grade`);
     const spec = loadForgingCalculatorSpec();
     const absent = spec.calculators.filter((c) => !calculators[c.name]).map((c) => c.name);
@@ -181,8 +194,9 @@ export class ForgingCostService {
     const keyOf = (v: unknown): ForgingRouteKey | null => FORGING_ROUTES.find((r) => r.key === v)?.key ?? null;
     const chosen = keyOf(req.forceRoute) ?? keyOf(o[FORGING_ROUTE_KEY]);
     const { routes, gaps, missing } = buildForgingRoutes({
-      ref: reference, spec, calculators, material, part, machinesByClass: machines, costContext: req.costContext,
+      ref: reference, spec, calculators, material, part: stocked, machinesByClass: machines, costContext: req.costContext,
       toolShopMachiningUsdPerHr: machiningRate != null && Number.isFinite(machiningRate) ? machiningRate : null,
+      ...(tooling.reference ? { toolShopLocation: tooling.reference.toolShop.location } : {}),
       scenario: {
         batchSize: req.batchSize, lifetimeVolume: lifetime,
         complexity: complexity != null && Number.isInteger(complexity) && complexity >= 1 && complexity <= 12 ? complexity : null,

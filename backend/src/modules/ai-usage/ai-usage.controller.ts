@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 
 import { AiUsageService } from './ai-usage.service';
@@ -10,7 +10,7 @@ import { CurrentOrganization } from '../../common/decorators/current-organizatio
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OrganizationContextGuard } from '../../common/guards/organization-context.guard';
 
-import type { ProjectAiSpend } from './ai-spend';
+import type { AiCall, ProjectAiSpend } from './ai-spend';
 import type { AiUsageSummary } from './ai-usage';
 import type { AiAccount } from '../../common/ai/ai-account';
 
@@ -56,6 +56,35 @@ export class AiUsageProjectsController {
     @AccessToken() token: string,
   ): Promise<ProjectAiSpend> {
     return this.usage.project(projectId, { userId: user.id, organizationId, accessToken: token });
+  }
+}
+
+/** How many of a person's latest calls are given when no number is asked for, and the most that can be asked for. */
+const CALLS_SHOWN = 20;
+const MAX_CALLS = 50;
+
+/**
+ * A person's own latest model calls, one by one: what each prompt spent, the moment it finished. Read-only: it spends no AI itself.
+ * A member sees their own calls only (the table's row policy), never another member's.
+ */
+@ApiTags('AI usage')
+@ApiBearerAuth()
+@OrgRole('viewer')
+@UseGuards(OrganizationContextGuard)
+@Controller({ path: 'ai-usage-calls', version: '1' })
+export class AiUsageCallsController {
+  constructor(private readonly usage: AiUsageService) {}
+
+  @Get()
+  @ApiOperation({ summary: "The caller's own latest AI calls in this organization, the newest first: tokens of each kind and dollars, per call." })
+  calls(
+    @CurrentUser() user: { id: string },
+    @CurrentOrganization() organizationId: string,
+    @AccessToken() token: string,
+    @Query('limit') limit?: string,
+  ): Promise<AiCall[]> {
+    const asked = Number.parseInt(limit ?? '', 10);
+    return this.usage.calls({ userId: user.id, organizationId, accessToken: token }, Number.isFinite(asked) && asked > 0 ? Math.min(asked, MAX_CALLS) : CALLS_SHOWN);
   }
 }
 

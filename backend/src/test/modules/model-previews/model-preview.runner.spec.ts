@@ -33,6 +33,7 @@ function setup(queue: ModelPreviewRow[], stored: Record<string, Buffer> = { [STE
     finish: jest.fn().mockResolvedValue(true),
     fail: jest.fn().mockResolvedValue(undefined),
     waitingCount: jest.fn().mockResolvedValue(0),
+    markShapelessLines: jest.fn().mockResolvedValue(1),
   };
   const files = {
     download: jest.fn(async (path: string) => stored[path] ?? null),
@@ -92,6 +93,17 @@ describe('ModelPreviewRunner', () => {
     large.converter.convertStepToStl.mockRejectedValue(new MeshTooLargeError('too large'));
     await large.runner.tick();
     expect(large.store.fail).toHaveBeenCalledWith(STEP, expect.objectContaining({ code: 'mesh_too_large', retryInSeconds: null }));
+  });
+
+  it('never sends a STEP with no shape to the engine: its lines under an assembly become specification lines, and it is closed as no_geometry', async () => {
+    // How NX writes a specification item (an anodizing spec) listed in an assembly: a product whose representation is a placement only.
+    const nameOnly = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1 = PRODUCT('ANODIZE COATING FOR','',' ',(#2));\n#3 = SHAPE_REPRESENTATION('',(#4),#5);\n#4 = AXIS2_PLACEMENT_3D('',#6,#7,#8);\nENDSEC;\nEND-ISO-10303-21;\n";
+    const { runner, store, converter } = setup([job()], { [STEP]: Buffer.from(nameOnly) });
+    await runner.tick();
+    expect(converter.convertStepToStl).not.toHaveBeenCalled();
+    expect(store.markShapelessLines).toHaveBeenCalledWith(STEP);
+    expect(store.fail).toHaveBeenCalledWith(STEP, expect.objectContaining({ code: 'no_geometry', retryInSeconds: null }));
+    expect(store.finish).not.toHaveBeenCalled();
   });
 
   it('leaves a model for a later attempt when the engine is down, and goes on with the next one', async () => {

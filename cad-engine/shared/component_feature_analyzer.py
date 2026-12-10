@@ -17,9 +17,61 @@ from shared.part_family import MILLED, MILL_TURN, PLASTIC_MOLDED, SHEET_METAL, T
 
 logger = logging.getLogger(__name__)
 
+# The relations of a part that are returned: about nine types, each with its own data per feature.
+_MOST_RELATIONS = 300
+
+
+def _clusters_of_midpoints(face_edges: List[tuple], tolerance: float) -> List[List[tuple]]:
+    """
+    The (face, edge midpoint) pairs grouped by where the midpoint is: each joins the first cluster made whose first midpoint is within
+    `tolerance` of it, or starts a cluster.
+
+    The clusters are found by the cell their first midpoint is in, so a midpoint is measured against the clusters around it and not against
+    every cluster of the part. The cells are twice the tolerance wide and two points within the tolerance are at most one cell apart, so
+    the first cluster found is the first there is.
+    """
+    clusters: List[List[tuple]] = []
+    cell = 2.0 * tolerance
+    clusters_in_cell: Dict[Tuple[int, int, int], List[int]] = {}
+    for fi, mid in face_edges:
+        at = (mid.X(), mid.Y(), mid.Z())
+        # A midpoint that is not a number is within the tolerance of nothing: it is a cluster of its own that nothing joins.
+        home = tuple(math.floor(c / cell) for c in at) if all(math.isfinite(c) for c in at) else None
+        first: Optional[int] = None
+        if home is not None:
+            for x in (home[0] - 1, home[0], home[0] + 1):
+                for y in (home[1] - 1, home[1], home[1] + 1):
+                    for z in (home[2] - 1, home[2], home[2] + 1):
+                        for k in clusters_in_cell.get((x, y, z), ()):       # in the order the clusters were made
+                            if first is not None and k > first:
+                                break
+                            if clusters[k][0][1].Distance(mid) < tolerance:
+                                first = k
+                                break
+        if first is not None:
+            clusters[first].append((fi, mid))
+            continue
+        if home is not None:
+            clusters_in_cell.setdefault(home, []).append(len(clusters))
+        clusters.append([(fi, mid)])
+    return clusters
+
 # A part filling less of its bounding box than this is hollow enough to be formed from sheet (a box, a rolled or drawn shell); one filling
 # more is not. The milled -> sheet-metal cross-check (memory_optimizer.smf_override_verdict) and the round-bar evidence below share it.
 SHEET_SHELL_MAX_FILL = 0.15
+
+
+# A turned outer diameter less than half of what the part sweeps about its axis is a minor feature, not what the part is turned to. The
+# project's own choice (2026-12-04), not a published figure: a turned part with lugs or a flange keeps well over half (a 100 mm ring
+# with lugs to 130 mm: 0.77), and a block with one round boss falls well under.
+MINOR_TURNED_OD_RATIO = 0.5
+
+# The version of detect_part_family's rules, written into every analysis (classificationSignals.classification_version). Bump it with
+# every change to the rules: the backend treats an analysis made by an older version as out of date and analyses the part again when it
+# is opened (backend analysis-status.ts CLASSIFICATION_VERSION, kept equal by a test), so a fix reaches parts analysed before it.
+#   v6: the scored classifier (2026-09); v7: a turned diameter under MINOR_TURNED_OD_RATIO of the part's swing is milled (#1151,
+#   2026-12-04: a 1060 x 910 mm block with a 640 mm boss was kept mill-turn, bought as a 1000 mm round bar and turned).
+CLASSIFICATION_VERSION = "v7"
 
 
 def detect_part_family(
@@ -37,6 +89,7 @@ def detect_part_family(
     volume_mm3: float = 0.0,
     turned_od_count: Optional[int] = None,
     within_turned_od: Optional[bool] = None,
+    turned_od_swing_ratio: Optional[float] = None,
 ) -> Tuple[str, float, List[str]]:
     """
     Heuristic family classification from bounding-box geometry + cylindrical face signals.
@@ -96,6 +149,11 @@ def detect_part_family(
       was cut from round bar of that diameter and turned: turned (mill_turn with secondary features) whatever the box's proportions. A
       shaft two diameters long is neither a disc nor a rod to the bounding-box gates (Lead Screw side shaft, Ø14 x 32, was milled), and
       a bar as thick as it is wide is not flat, however long. False or None = no such evidence: the other gates decide as before.
+
+    turned_od_swing_ratio: the part's largest turned outer diameter over the diameter it sweeps about the turning axis
+      (shared.machining_geometry.turned_envelope). Under MINOR_TURNED_OD_RATIO the round face is a minor feature of a part that
+      reaches far beyond it (a 640 mm boss on a 1060 x 910 mm block: 0.46): a lathe would swing the whole part to turn it, and such a
+      part is milled, as one with no turned outer diameter is. None = not measured: the other gates decide as before.
 
     draft_face_ratio: fraction of "vertical" walls (relative to the shortest bbox axis, the
       likely mold pull direction) sitting at a small non-zero angle (roughly 0.3°–5°) off
@@ -297,7 +355,8 @@ def detect_part_family(
     # rotational_face_ratio > 0.30 guards against round milled housings / pipe manifolds
     # where a few through-holes make cyl_axis_alignment look high.
     # A lathe turns a part about an outer diameter: none measured, none of the rotational gates below applies (turned_od_count).
-    no_turned_od = turned_od_count == 0
+    minor_turned_od = turned_od_swing_ratio is not None and turned_od_swing_ratio < MINOR_TURNED_OD_RATIO
+    no_turned_od = turned_od_count == 0 or minor_turned_od
     if (circularity > 0.80
             and cyl_axis_alignment > 0.60
             and rotational_face_ratio > 0.30
@@ -397,7 +456,11 @@ def detect_part_family(
         f"cyl_alignment={cyl_axis_alignment:.2f}, "
         f"rot_ratio={rotational_face_ratio:.2f})",
     ]
-    if no_turned_od:
+    if minor_turned_od:
+        milled_reasons.append(
+            f"its largest turned outer diameter is {turned_od_swing_ratio:.0%} of the diameter the part sweeps about that axis "
+            f"(under {MINOR_TURNED_OD_RATIO:.0%}): a minor round face of a part a lathe would have to swing whole, so it is milled")
+    elif no_turned_od:
         milled_reasons.append("no turned outer diameter: no convex cylindrical face on the part's axis, so a lathe has nothing to turn")
     candidates.append((MILLED, 0.65, milled_reasons))
 
@@ -979,17 +1042,7 @@ class ComponentFeatureAnalyzer:
                         pass
                     _ee.Next()
 
-            # Cluster edge midpoints by physical location (greedy O(N×G))
-            edge_clusters: List[List[tuple]] = []
-            for fi, mid in all_face_edges:
-                placed = False
-                for cluster in edge_clusters:
-                    if cluster[0][1].Distance(mid) < _EDGE_TOL:
-                        cluster.append((fi, mid))
-                        placed = True
-                        break
-                if not placed:
-                    edge_clusters.append([(fi, mid)])
+            edge_clusters = _clusters_of_midpoints(all_face_edges, _EDGE_TOL)
 
             # Emit one entity-pair adjacency per unique cluster.
             # Skip clusters where all faces belong to the same entity (internal
@@ -1205,11 +1258,16 @@ class ComponentFeatureAnalyzer:
                     "source_id": "blank_1",
                     "target_id": inst["id"],
                 })
-        # Feature-to-feature volume overlap (sphere proxy)
+        # Feature-to-feature volume overlap (sphere proxy). Every pair gives one relation and only the first _MOST_RELATIONS relations
+        # are returned, so the pairs are gone through until that many are written: a part of thousands of features has millions of pairs.
         n = len(instances)
         for i in range(n):
+            if len(relations) >= _MOST_RELATIONS:
+                break
             a = instances[i]
             for j in range(i + 1, n):
+                if len(relations) >= _MOST_RELATIONS:
+                    break
                 b = instances[j]
                 dist = math.sqrt(
                     (a["cx"] - b["cx"]) ** 2
@@ -1325,4 +1383,4 @@ class ComponentFeatureAnalyzer:
                     "area_mm2": round(math.pi * inst["radius"] ** 2, 1),
                 })
 
-        return relations[:300]  # 300 entries: ~9 types × richer per-feature data
+        return relations[:_MOST_RELATIONS]

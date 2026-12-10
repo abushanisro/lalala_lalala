@@ -3,7 +3,7 @@
 import type { CostSummaryDto } from '../../dto/cost-breakdown.dto';
 
 /** Marks a tooling record as written by an apply: the apply replaces these and never touches one the user added. */
-export const ROUTE_TOOLING_NOTE_PREFIX = 'auto_fill_from_scenario:';
+export { ROUTE_TOOLING_NOTE_PREFIX } from '../../../tooling-costs/route-tooling-note';
 /**
  * The currency every route tooling item is in: each is read from a figure of the engine's cost summary that is in US dollars by
  * construction (moldCostUsd, totalToolingUsd, costUsd). The record written from it says so, and so can be added into the part's total.
@@ -20,7 +20,17 @@ export interface RouteToolingItem {
   investmentUsd: number;
   /** Parts the investment is spread over: annual volume x production life. */
   amortizationParts: number;
+  /**
+   * The process the tool belongs to, as a tooling catalog domain (tooling-costs/catalog TOOLING_CATALOGS), so the Cost Guide shows it
+   * under its process. Null for a tool of a process that has no tooling catalog.
+   */
+  manufacturingProcess: string | null;
+  /** The catalog row the engine priced the tool from (dataset:table:row). Null for a tool the engine worked out itself (a mold, a die). */
+  catalogSource: string | null;
 }
+
+/** Where a tool belongs: its process, and its catalog row when the engine priced it from one. */
+interface Belongs { process?: string | null; source?: string | null }
 
 /**
  * A tool the engine reports as an investment and a cost per part. When the engine also reports the part count it amortised over, that count is
@@ -29,12 +39,13 @@ export interface RouteToolingItem {
  */
 function fromPerPart(
   key: string, toolingType: string, description: string, specifications: string,
-  investmentUsd: number | null | undefined, perPartUsd: number | null | undefined, parts?: number | null,
+  investmentUsd: number | null | undefined, perPartUsd: number | null | undefined, parts?: number | null, belongs: Belongs = {},
 ): RouteToolingItem[] {
   if (!(investmentUsd != null && investmentUsd > 0)) return [];
-  if (parts != null && parts >= 1) return [{ key, toolingType, description, specifications, investmentUsd, amortizationParts: Math.round(parts) }];
+  const where = { manufacturingProcess: belongs.process ?? null, catalogSource: belongs.source ?? null };
+  if (parts != null && parts >= 1) return [{ key, toolingType, description, specifications, investmentUsd, amortizationParts: Math.round(parts), ...where }];
   if (!(perPartUsd != null && perPartUsd >= 0.05)) return [];
-  return [{ key, toolingType, description, specifications, investmentUsd, amortizationParts: Math.round(investmentUsd / perPartUsd) }];
+  return [{ key, toolingType, description, specifications, investmentUsd, amortizationParts: Math.round(investmentUsd / perPartUsd), ...where }];
 }
 
 /**
@@ -48,11 +59,12 @@ export function routeToolingItems(summary: Pick<CostSummaryDto, 'tooling' | 'fam
     items.push(...fromPerPart(
       'die', 'die', `Die casting die (${die.complexity})`,
       `${die.diesRequired ?? 1} die(s)${die.dieSizeMm ? `, ${die.dieSizeMm.map((v) => Math.round(v)).join(' x ')} mm` : ''}${die.shotsPerDie != null ? `; one lasts ${die.shotsPerDie.toLocaleString('en-US')} shots` : ''}.`,
-      die.totalToolingUsd ?? die.dieCostUsd, die.perPartUsd,
+      die.totalToolingUsd ?? die.dieCostUsd, die.perPartUsd, null, { process: 'die_casting' },
     ));
   }
   const box = summary.coreboxTooling;
-  if (box) items.push(...fromPerPart('corebox', 'die', `Corebox (${box.boxes})`, box.detail, box.costUsd, box.perPartUsd));
+  // A corebox is a sand casting's or a die casting's: the summary's own family says which.
+  if (box) items.push(...fromPerPart('corebox', 'die', `Corebox (${box.boxes})`, box.detail, box.costUsd, box.perPartUsd, null, { process: summary.family === 'sand_cast' ? 'sand_casting' : 'die_casting' }));
   const pattern = summary.patternTooling;
   if (pattern) items.push(...fromPerPart('wax-pattern-die', 'die', `Wax pattern die (${pattern.tools})`, pattern.detail, pattern.costUsd, pattern.perPartUsd));
   const dies = summary.forgingDies;
@@ -72,15 +84,16 @@ export function routeToolingItems(summary: Pick<CostSummaryDto, 'tooling' | 'fam
   // The hydroform tools the job wears out (its costUsd is that whole investment, over the parts the engine spread it); the blanking die, not
   // costed, is not written.
   for (const t of summary.hydroformingTooling ?? []) {
-    items.push(...fromPerPart(`hydroforming-${t.key}`, 'die', t.description, t.detail, t.costUsd, t.perPartUsd, t.amortizationParts));
+    items.push(...fromPerPart(`hydroforming-${t.key}`, 'die', t.description, t.detail, t.costUsd, t.perPartUsd, t.amortizationParts, { process: 'hydroforming' }));
   }
   // The mill's rolls and the press dies the roll forming job wears out (costUsd: that whole investment, over the parts the engine spread it).
   for (const t of summary.rollFormingTooling ?? []) {
-    items.push(...fromPerPart(`roll-forming-${t.key}`, 'die', t.description, t.detail, t.costUsd, t.perPartUsd, t.amortizationParts));
+    items.push(...fromPerPart(`roll-forming-${t.key}`, 'die', t.description, t.detail, t.costUsd, t.perPartUsd, t.amortizationParts, { process: 'sheet_roll_forming' }));
   }
   // The workholding made for a machined part: its soft jaws and its mandrel (an item not costed has no investment, and is not written).
   for (const t of summary.machiningTooling ?? []) {
-    items.push(...fromPerPart(`machining-${t.key}`, 'fixture', t.description, t.detail, t.costUsd, t.perPartUsd, t.amortizationParts));
+    // Soft jaws are a row of the workholding prices, which the machining catalog lists: the record names that row.
+    items.push(...fromPerPart(`machining-${t.key}`, 'fixture', t.description, t.detail, t.costUsd, t.perPartUsd, t.amortizationParts, { process: 'machining', source: t.catalogSource ?? null }));
   }
   const fai = summary.firstArticleInspection;
   if (fai) items.push(...fromPerPart('first-article-inspection', 'inspection', 'First article inspection (CMM)', fai.detail, fai.costUsd, fai.perPartUsd));
@@ -95,6 +108,8 @@ export function routeToolingItems(summary: Pick<CostSummaryDto, 'tooling' | 'fam
         specifications: `${t.moldsRequired ?? 1} mold(s); one lasts ${(t.moldToolLifeShots ?? 0).toLocaleString('en-US')} shots. Components ${(t.moldBomSubtotalUsd ?? 0).toFixed(2)} USD plus toolroom labour; excludes mold-base steel (no price table on file).`,
         investmentUsd: t.moldCostUsd,
         amortizationParts: parts,
+        manufacturingProcess: 'injection_molding',
+        catalogSource: null,
       });
     }
   }

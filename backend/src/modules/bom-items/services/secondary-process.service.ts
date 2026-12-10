@@ -283,7 +283,13 @@ export class SecondaryProcessService {
     const wall = num(fg?.summary?.wallThicknessNominalMm) ?? num(fg?.summary?.castingWallNominalMm)
       ?? (family === 'sheet_metal' ? num(item.sheetThicknessMm ?? fg?.summary?.sheetThicknessMm) : null);
 
+    // The factory currency and its rate, before the engines run: a line may state a price in it (a market floor), and the result is shown with it.
+    const { currency } = getCurrencyForLocation(location);
+    const fx = await this.exchangeRates.getSnapshot(accessToken, input.organizationId);
+    const usdToLocal = fx.convertStrict('USD', currency);
+
     const part: SecondaryPartFacts = {
+      localCurrency: { code: currency, perUsd: usdToLocal },
       bboxMm: dims.every((d) => d != null && d > 0) ? { length: dims[0]!, width: dims[1]!, height: dims[2]! } : null,
       surfaceAreaMm2: num(item.surfaceArea),
       weightKg: num(item.weight) && num(item.weight)! > 0 ? num(item.weight) : null,
@@ -326,9 +332,6 @@ export class SecondaryProcessService {
         : unstaged(CHEMICAL_MILLING_PROCESSES, '639 / 743 / 748');
     }
 
-    const { currency } = getCurrencyForLocation(location);
-    const fx = await this.exchangeRates.getSnapshot(accessToken, input.organizationId);
-    const usdToLocal = fx.convertStrict('USD', currency);
     const toLocal = (v: number | null | undefined) => (v == null ? null : Number((v * usdToLocal).toFixed(4)));
 
     const withLocal = (r: SecondaryProcessResult): SecondaryProcessLine => ({

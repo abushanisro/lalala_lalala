@@ -7,7 +7,7 @@ import type { IntakeBrief } from "@/lib/api/drawing-readings";
 import type { PlanErrorCode, PlanEvent, PlanState, PlannedPart, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 
 import { intakeDraft, newEntryId as newId, type BuildState } from "./draft";
-import { intakeFileKind, modelOnly, modelled, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { hasOwnCad, intakeFileKind, modelOnly, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
 import { approvedFrom, approvedInWords, passedBy, reviewInWords } from "./process-review";
 
 import type { Entry, Question } from "./conversation";
@@ -36,7 +36,7 @@ export const PLANNER_SKIP = "Skip this: decide it yourself, and say in the plan 
  * The planner plans one part that has its own CAD file (given beside its drawing or picture). A job of several files keeps the fixed
  * questions, and a part with no CAD file is not planned: it has no 3D model, so no cost to plan.
  */
-export const plannerFits = (plan: IntakePlan): boolean => plan.parts.length === 1 && plan.cadFiles.length === 0 && plan.parts.every(modelled);
+export const plannerFits = (plan: IntakePlan): boolean => plan.parts.length === 1 && plan.cadFiles.length === 0 && plan.parts.every(hasOwnCad);
 
 /** A question of the planner as the conversation's question card takes it: its answers offered with their reasons, the first recommended, and any typed answer taken. */
 export function plannerQuestion(asked: { text: string; why: string; options: { label: string; why: string }[] }): Question {

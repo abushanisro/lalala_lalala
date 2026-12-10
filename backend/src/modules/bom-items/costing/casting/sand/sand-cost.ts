@@ -8,7 +8,8 @@ import { costGuideEnergyRef } from '../casting-source-refs';
 import type { CoreRegion } from './sand-cores';
 import { COAT_CHOICES, DRY_METHODS } from './sand-refractory';
 import { MOULDING_PROCESSES, type SandPartInput, type SandRoute, type SandScenario } from './sand-route';
-import type { SandMaterial } from './sand-steps';
+import { SAND_PRICE_COLUMN, type SandMaterial } from './sand-steps';
+import { LOCATION_INFO } from '../../shared/core/default-rates.constants';
 
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const positive = (v: unknown): number | null => {
@@ -149,12 +150,29 @@ export const SAND_MATERIAL_COLUMNS = [
   'density_kg_m3', 'heat_of_fusion_j_kg', 'specific_heat_rt_j_kg_k', 'specific_heat_solidus_j_kg_k', 'injection_temp_c', 'liquidus_temp_c', 'cut_code', 'cost_usa',
 ] as const;
 
-export function sandMaterialFromRow(row: Record<string, any>): SandMaterial {
+/**
+ * The raw_materials price column of a costing location (cost_india for India), or null where the location is the USA, is not
+ * known, or has no column of its own. raw_materials holds every location's price in USD per kg.
+ */
+export function sandLocationPriceColumn(location: string | null | undefined): string | null {
+  const column = location ? LOCATION_INFO[location]?.materialCol : undefined;
+  return column && column !== SAND_PRICE_COLUMN ? column : null;
+}
+
+/**
+ * A sand material from its raw_materials row. `locationPriceColumn` is the costing location's price column, when the row was
+ * read with it: the metal is priced from it where the material has a price there, and from the USA price otherwise.
+ */
+export function sandMaterialFromRow(row: Record<string, any>, locationPriceColumn?: string | null): SandMaterial {
+  const columns: Record<string, number | null> = Object.fromEntries(SAND_MATERIAL_COLUMNS.map((k) => [k, num(row[k])]));
+  const local = locationPriceColumn ? num(row[locationPriceColumn]) : null;
+  if (locationPriceColumn && local != null && local > 0) columns[locationPriceColumn] = local;
   return {
     id: String(row.id ?? ''),
     name: String(row.name ?? row.grade ?? ''), // migration 865: name was material_grade, grade was material
     materialType: row.material_type ? String(row.material_type) : null,
-    columns: Object.fromEntries(SAND_MATERIAL_COLUMNS.map((k) => [k, num(row[k])])),
+    columns,
+    ...(locationPriceColumn && local != null && local > 0 ? { priceColumn: locationPriceColumn } : {}),
   };
 }
 

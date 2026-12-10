@@ -1006,7 +1006,7 @@
             "Wire EDM"
           ],
           "operations": [
-            "End Machining",
+            "End Facing",
             "No Cost Feature",
             "Reciprocating Surface Grinder",
             "Rotary Surface Grinder"

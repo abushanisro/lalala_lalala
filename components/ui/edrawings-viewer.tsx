@@ -44,17 +44,17 @@ import { BodyEdges, SetupAxisArrows } from '@/components/viewer/body-overlays';
 import { DimensionOverlay, DimensionOverlayCtx } from '@/components/viewer/dimension-overlay';
 import { PmiPanel } from '@/components/viewer/pmi-panel';
 import type { PmiReviewProps } from '@/components/viewer/pmi-review-list';
+import { ToolpathLines } from '@/components/viewer/toolpath-lines';
+import type { ToolpathOverlay } from '@/lib/cam/nc-programs';
 import { buildDimensionAnnotations, visibleAnnotations, type AnnotationMode, type AnnotationSource } from '@/lib/features/dimension-annotations';
 import { highlightLabel, uniqueOccurrenceTriangles, withFaceCentroids } from '@/lib/features/highlight-display';
 import { faceIdForTriangle } from '@/lib/features/machining-feature-tree';
+import { isPicksHighlight } from '@/lib/features/multi-pick';
 import { layoutPmi, type PmiDatumMark, type PmiFrame } from '@/lib/features/pmi-frames';
 import { buildPmiGraphicsBuffers } from '@/lib/features/pmi-graphics';
 import { fitCameraToBox } from '@/lib/geometry/camera-fit';
 import { centreGeometry } from '@/lib/geometry/centre-geometry';
 import { freshWorldBoundsOf } from '@/lib/geometry/scene-bounds';
-import { computeHeatmap } from '@/lib/heatmap/engine';
-import { MANUFACTURING_RISK_RAMP } from '@/lib/heatmap/ramps';
-import type { HeatmapSource, HeatmapNormalization } from '@/lib/heatmap/types';
 import type { FlatPatternBlank } from '@/lib/types/manufacturing';
 import { CLICK_MAX_DRAG_PX, MODEL_PICK_HOLD_MS, centreOf, zoomOnto } from '@/lib/viewer/feature-zoom';
 
@@ -139,6 +139,11 @@ interface EDrawingsViewerProps {
   highlightOccurrences?: FeatureNodeV2HL | null;
   selectedOccurrenceIndex?: number | null;
   onOccurrenceSelect?: (index: number | null) => void;
+  /** Shown beside the last click on the model (top left without one), in place of the highlight's name-and-count label: the page's card
+   * of what was extracted for the picked feature, or its note on why there is none. */
+  selectionDetail?: React.ReactNode;
+  /** A plain click on the model when it has no face map (never analysed, or a mesh with no B-Rep faces): nothing to resolve the click to. */
+  onModelPickWithoutFaces?: () => void;
   /** face_map from feature_graph_v2.metadata — enables exact face highlighting */
   faceMap?: FaceMapEntry[] | null;
   /** The part's stored feature graph: diameter and radius callouts are built from it (needs faceMap). */
@@ -149,13 +154,12 @@ interface EDrawingsViewerProps {
   sheetThickness?: number;
   /** Per-occurrence DFM risk scores — drives highlight color when provided */
   dfmOccurrenceScores?: Array<{ occurrenceIndex: number; riskLevel: string }>;
-  /** Heatmap sources — when non-empty, vertex color heatmap replaces flat feature highlights */
-  heatmapSources?: import('@/lib/heatmap/types').HeatmapSource[];
-  heatmapNormalization?: import('@/lib/heatmap/types').HeatmapNormalization;
-  /** Called when user clicks the model surface while heatmap is active */
-  onHeatmapInspect?: (worldPos: [number, number, number], triangleIndex: number, riskValue: number) => void;
   /** Called with the B-Rep face id (face_map) under a plain click on the model — requires faceMap. */
-  onBrepFacePick?: (faceId: number) => void;
+  /**
+   * A plain click on the model: the B-Rep face under it. `pick.additive` says the click was made with Ctrl, Cmd or Shift held, which a
+   * host page reads as "add this to what is selected" (or take it back).
+   */
+  onBrepFacePick?: (faceId: number, pick?: { additive: boolean }) => void;
   /** A plain click on the empty space around the model (not a drag that turns the view): the host clears what it has selected. */
   onEmptySpaceClick?: () => void;
   /** The model's file has been read: it is on screen, or its failure is. The host takes away what it showed meanwhile (a picture of the part). */
@@ -164,6 +168,8 @@ interface EDrawingsViewerProps {
   highlightColor?: string;
   /** Real setup-axis directions to draw as arrows (both ends, pointing at the part). */
   setupAxes?: Array<[number, number, number]>;
+  /** An NC program's toolpath to draw over the model and the machine time shown (the part page's NC Programs section). */
+  toolpath?: ToolpathOverlay | null;
   /** BOM item id — required for the Nest toolbar toggle to fetch a true nest; omit to hide that button entirely. */
   bomItemId?: string;
   /** Order quantity for the Nest view's sheets-required figure — defaults to 1 if omitted. */
@@ -1030,6 +1036,8 @@ function FaceHighlight({ triangleIndices, geometry, color, opacity = 0.45 }: {
 
 /** Real setup-axis directions to draw as arrows (empty unless the engine proved some). */
 const SetupAxesCtx = React.createContext<Array<[number, number, number]>>([]);
+/** An NC program's toolpath drawn over the model (the part page's NC Programs section), or nothing. */
+const ToolpathCtx = React.createContext<ToolpathOverlay | null>(null);
 
 /** Selected-occurrence highlight: solid orange fill + BackSide glow ring from normal-expanded geometry. */
 function SelectedFaceHighlight({
@@ -1547,11 +1555,6 @@ function STLModel({
   riskGroups = [],
   selectedOccurrenceColor = '#f97316',
   groupHighlightColor,
-  heatmapActive = false,
-  heatmapSources,
-  heatmapNormalization,
-  heatmapRiskValuesRef,
-  onHeatmapInspect,
   onTrianglePick,
   onLoadStatus,
 }: {
@@ -1594,22 +1597,16 @@ function STLModel({
   selectedOccurrenceColor: string;
   /** Override the fallback amber (#d97706) group-face color — used for operation-specific visualization */
   groupHighlightColor?: string | undefined;
-  /** When true, vertex color heatmap is active — material uses vertexColors */
-  heatmapActive?: boolean | undefined;
-  /** Heatmap sources — when provided, STLModel computes and applies vertex colors */
-  heatmapSources?: HeatmapSource[];
-  /** Normalization mode for heatmap engine */
-  heatmapNormalization?: HeatmapNormalization;
-  /** Ref holding per-triangle risk values (0–1) from heatmap engine — for inspector */
-  heatmapRiskValuesRef?: React.RefObject<Float32Array | null> | undefined;
-  /** Called when user clicks model surface while heatmap is active */
-  onHeatmapInspect?: ((worldPos: [number, number, number], triangleIndex: number, riskValue: number) => void) | undefined;
-  /** Called with the picked STL triangle index on a plain (non-heatmap, non-measure) click. */
+  /** Called with the picked STL triangle index on a plain (non-measure) click. */
   onTrianglePick?: ((triangleIndex: number) => void) | undefined;
   /** Load progress / failure, drawn by the viewer as a DOM overlay outside the Canvas. */
   onLoadStatus?: ((status: ModelLoadStatus) => void) | undefined;
 }) {
   const setupAxes = React.useContext(SetupAxesCtx);
+  const toolpathOverlay = React.useContext(ToolpathCtx);
+  // Where the model's box centre was in the file's own coordinates before it was centred: an NC program written in those coordinates
+  // is moved by the same amount to sit on the part.
+  const [modelCentre, setModelCentre] = useState<[number, number, number]>([0, 0, 0]);
   const [geometry, setGeometry] = useState<THREE.BufferGeometry | null>(null);
   const [explodedParts, setExplodedParts] = useState<ExplodedPart[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -2297,6 +2294,9 @@ function STLModel({
     // vertices as they are at that moment; centring later (the measurements effect used to
     // be the first to do it) moved the mesh and left those overlays at the file's original
     // coordinates, off the model by the part's distance from the origin.
+    loadedGeometry.computeBoundingBox();
+    const fileCentre = loadedGeometry.boundingBox?.getCenter(new THREE.Vector3());
+    if (fileCentre) setModelCentre([fileCentre.x, fileCentre.y, fileCentre.z]);
     centreGeometry(loadedGeometry);
 
     setIsLoading(false);
@@ -2485,7 +2485,8 @@ function STLModel({
           errorMessage = `Loading failed: ${msg}`;
         }
         setLoadingError(errorMessage);
-        console.error('Error loading STL:', error);
+        // A missing or forbidden file is already explained in the viewer; log only what is not.
+        if (!msg.includes('404') && !msg.includes('403')) console.error('Error loading STL:', error);
       },
     );
 
@@ -2501,51 +2502,6 @@ function STLModel({
     normalsRef.current = computeTriangleNormals(pos, triCount);
     adjRef.current = buildTriangleAdjacency(pos, triCount);
   }, [geometry]);
-
-  // ─── Heatmap vertex colour computation ────────────────────────────────────
-  // Runs inside STLModel so we have access to both geometry AND materialRef.
-  // After setting the colour attribute we MUST call material.needsUpdate = true;
-  // otherwise Three.js uses the already-compiled shader that omitted USE_COLOR
-  // because the attribute did not exist at first compile time.
-  useEffect(() => {
-    if (!geometry) return;
-    const posAttr = geometry.attributes.position as THREE.BufferAttribute | undefined;
-    if (!posAttr) return;
-
-    if (!heatmapSources?.length) {
-      if (geometry.hasAttribute('color')) {
-        geometry.deleteAttribute('color');
-        if (materialRef.current) materialRef.current.needsUpdate = true;
-      }
-      return;
-    }
-
-    const positions = posAttr.array as Float32Array;
-    geometry.computeBoundingBox();
-    const bboxCenter = new THREE.Vector3();
-    geometry.boundingBox?.getCenter(bboxCenter);
-
-    const offsetSources = heatmapSources.map((s) => ({
-      ...s,
-      centroid: [
-        s.centroid[0] + bboxCenter.x,
-        s.centroid[1] + bboxCenter.y,
-        s.centroid[2] + bboxCenter.z,
-      ] as [number, number, number],
-    }));
-
-    const { colors, riskValues } = computeHeatmap({
-      positions,
-      sources: offsetSources,
-      colorRamp: MANUFACTURING_RISK_RAMP,
-      normalization: heatmapNormalization ?? 'relative',
-    });
-
-    if (heatmapRiskValuesRef) heatmapRiskValuesRef.current = riskValues;
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geometry.attributes.color!.needsUpdate = true;
-    if (materialRef.current) materialRef.current.needsUpdate = true;
-  }, [heatmapSources, heatmapNormalization, geometry, heatmapRiskValuesRef]);
 
   // ─── Measurements ────────────────────────────────────────────────────────
 
@@ -2691,16 +2647,6 @@ function STLModel({
           onClick={(e) => {
             // A press that moved (rotating or panning the view) and ended on the part is not a click on it.
             if (e.delta > CLICK_MAX_DRAG_PX) return;
-            // Heatmap inspector — fires when heatmap is active (takes priority over measurement)
-            if (heatmapActive && onHeatmapInspect && e.intersections.length > 0) {
-              e.stopPropagation();
-              const hit = e.intersections[0]!;
-              const triIndex = hit.faceIndex ?? 0;
-              const riskValue = heatmapRiskValuesRef?.current?.[triIndex] ?? 0;
-              const wp = hit.point;
-              onHeatmapInspect([wp.x, wp.y, wp.z], triIndex, riskValue);
-              return;
-            }
             const isMeasuring = measureMode === 'PICKING_A' || measureMode === 'PICKING_B';
             if (isMeasuring && e.intersections.length > 0) {
               e.stopPropagation();
@@ -2713,6 +2659,17 @@ function STLModel({
               e.stopPropagation();
               onTrianglePick(pickHit.faceIndex);
             }
+          }}
+          // On a Mac, Ctrl + click never arrives as a click: the browser makes it the context menu. It is the same "add this to the
+          // selection" click as on any other machine, so it picks the face, and the menu stays closed. A real right click is left alone.
+          onContextMenu={(e) => {
+            const native = e.nativeEvent;
+            const pickHit = e.intersections[0];
+            if (!native.ctrlKey || native.button !== 0 || !onTrianglePick || pickHit?.faceIndex == null) return;
+            if (measureMode === 'PICKING_A' || measureMode === 'PICKING_B') return;
+            native.preventDefault();
+            e.stopPropagation();
+            onTrianglePick(pickHit.faceIndex);
           }}
           onPointerMove={(e) => {
             const isMeasuring = measureMode === 'PICKING_A' || measureMode === 'PICKING_B';
@@ -2733,16 +2690,15 @@ function STLModel({
         >
           <meshStandardMaterial
             ref={materialRef}
-            vertexColors={heatmapActive}
-            color={heatmapActive ? 'white' : isDimmed ? '#1a3050' : showFeatures ? '#8899aa' : color}
+            color={isDimmed ? '#1a3050' : showFeatures ? '#8899aa' : color}
             metalness={0.05}
             roughness={0.6}
             polygonOffset
             polygonOffsetFactor={1}
             polygonOffsetUnits={1}
             side={THREE.DoubleSide}
-            transparent={!heatmapActive && (isDimmed || isTransparent || !!showFeatures)}
-            opacity={heatmapActive ? 1 : isDimmed ? 0.50 : isTransparent ? 0.3 : showFeatures ? 0.22 : 1}
+            transparent={isDimmed || isTransparent || !!showFeatures}
+            opacity={isDimmed ? 0.50 : isTransparent ? 0.3 : showFeatures ? 0.22 : 1}
             wireframe={isWireframe}
           />
         </mesh>
@@ -2873,19 +2829,20 @@ function STLModel({
         />
       )}
 
-      {/* Group highlights — suppressed when heatmap is active (heatmap encodes risk spatially) */}
-      {!heatmapActive && riskGroups.length > 0 && geometry && riskGroups.map(({ level, indices }) =>
+      {/* Group highlights */}
+      {riskGroups.length > 0 && geometry && riskGroups.map(({ level, indices }) =>
         indices.length > 0 && (
           <FaceHighlight key={`risk-${level}`} triangleIndices={indices} geometry={geometry}
             color={RISK_HIGHLIGHT_COLORS[level] ?? '#d97706'} opacity={0.60}
           />
         )
       )}
-      {!heatmapActive && riskGroups.length === 0 && groupFaceIndices && groupFaceIndices.length > 0 && geometry && (
+      {riskGroups.length === 0 && groupFaceIndices && groupFaceIndices.length > 0 && geometry && (
         <FaceHighlight triangleIndices={groupFaceIndices} geometry={geometry} color={groupHighlightColor ?? '#d97706'} opacity={0.65} />
       )}
-      {!heatmapActive && !isWireframe && geometry && <BodyEdges geometry={geometry} />}
+      {!isWireframe && geometry && <BodyEdges geometry={geometry} />}
       {geometry && setupAxes.length > 0 && <SetupAxisArrows geometry={geometry} axes={setupAxes} />}
+      {toolpathOverlay && <ToolpathLines overlay={toolpathOverlay} modelCentre={modelCentre} />}
 
       {/* Selected occurrence — risk-colored fill + glow ring */}
       {occurrenceFaceIndices && occurrenceFaceIndices.length > 0 && geometry && (
@@ -2944,7 +2901,7 @@ function Scene({
   selectedOccurrenceIndex,
   occurrenceFaceIndices, groupFaceIndices,
   riskGroups, selectedOccurrenceColor, groupHighlightColor,
-  heatmapActive, heatmapSources, heatmapNormalization, heatmapRiskValuesRef, onHeatmapInspect, onTrianglePick,
+  onTrianglePick,
   onLoadStatus, modelPickAtRef,
 }: {
   fileUrl: string; modelColor: string; showGrid: boolean;
@@ -2976,11 +2933,6 @@ function Scene({
   riskGroups: Array<{ level: string; indices: number[] }>;
   selectedOccurrenceColor: string;
   groupHighlightColor?: string | undefined;
-  heatmapActive?: boolean | undefined;
-  heatmapSources?: HeatmapSource[] | undefined;
-  heatmapNormalization?: HeatmapNormalization | undefined;
-  heatmapRiskValuesRef?: React.RefObject<Float32Array | null> | undefined;
-  onHeatmapInspect?: ((worldPos: [number, number, number], triangleIndex: number, riskValue: number) => void) | undefined;
   /** When a feature was last picked on the model (performance.now()): the selection it causes does not move the camera. */
   modelPickAtRef?: React.MutableRefObject<number> | undefined;
   onTrianglePick?: ((triangleIndex: number) => void) | undefined;
@@ -3014,8 +2966,9 @@ function Scene({
         />
       )}
 
-      {/* Zoom camera to selected occurrence centroid, or all-occurrences bbox if none selected */}
-      {highlightOccurrences && (() => {
+      {/* Zoom camera to selected occurrence centroid, or all-occurrences bbox if none selected. A selection built click by click
+          (several things picked together) keeps the view the engineer chose: the camera never moves under the next click. */}
+      {highlightOccurrences && !isPicksHighlight(highlightOccurrences.id) && (() => {
         const selOcc = selectedOccurrenceIndex !== null
           ? highlightOccurrences.occurrences[selectedOccurrenceIndex]
           : null;
@@ -3079,11 +3032,6 @@ function Scene({
             riskGroups={riskGroups}
             selectedOccurrenceColor={selectedOccurrenceColor}
             groupHighlightColor={groupHighlightColor}
-            heatmapActive={heatmapActive}
-            {...(heatmapSources !== undefined ? { heatmapSources } : {})}
-            {...(heatmapNormalization !== undefined ? { heatmapNormalization } : {})}
-            heatmapRiskValuesRef={heatmapRiskValuesRef}
-            onHeatmapInspect={onHeatmapInspect}
             onTrianglePick={onTrianglePick}
             onLoadStatus={onLoadStatus}
           />
@@ -3110,17 +3058,15 @@ export const EDrawingsViewer = React.memo(function EDrawingsViewer({
   onMeasurements, manufacturingFeatures, selectedFeature, onFeatureSelect,
   selectedBOMItems, showOnlySelected = false, hoveredBOMItem, onPartsDetected, dfmAnalysisData,
   cameraPreset, onScreenshotReady,
-  highlightOccurrences, selectedOccurrenceIndex = null,
+  highlightOccurrences, selectedOccurrenceIndex = null, selectionDetail, onModelPickWithoutFaces,
   faceMap, sheetThickness, annotationSource, pmiReview,
   dfmOccurrenceScores,
-  heatmapSources,
-  heatmapNormalization = 'absolute',
-  onHeatmapInspect,
   onBrepFacePick,
   onEmptySpaceClick,
   onModelSettled,
   highlightColor,
   setupAxes,
+  toolpath,
   bomItemId, nestQuantity = 1, nestSheetWidthMm, nestSheetLengthMm, nestKerfMm, nestKerfSource, nestEdgeMarginMm, nestSheetSource, nestCandidateSheets, nestMaterialLabel, nestGradeLabel, processConflict,
   flatPatternPartName, flatPatternOutlinePointsMm, flatPatternHolesMm, flatPatternOutlineSource,
   flatPatternBoundingLengthMm, flatPatternBoundingWidthMm, flatPatternCutLengthMm, flatPatternBendCount,
@@ -3264,16 +3210,68 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   // Plain click on the model -> the B-Rep face under it (face_map triangle
   // ranges), so a host page can select the feature that owns that face.
   const modelPickAtRef = useRef(0);
+  // Where the last press on the viewer was (container pixels), and where the selection card opens: beside the face that was clicked.
+  const lastPointerRef = useRef<{ x: number; y: number; additive?: boolean } | null>(null);
+  const [selectionAnchor, setSelectionAnchor] = useState<{ x: number; y: number } | null>(null);
   const pickTriangle = useMemo(() => {
-    if (!onBrepFacePick || !faceMap?.length) return undefined;
+    if (!onBrepFacePick || !faceMap?.length) {
+      if (!onModelPickWithoutFaces) return undefined;
+      return () => {
+        modelPickAtRef.current = performance.now();
+        setSelectionAnchor(lastPointerRef.current);
+        onModelPickWithoutFaces();
+      };
+    }
     const sorted = [...faceMap].sort((a, b) => a.tri_start - b.tri_start);
     return (triangleIndex: number) => {
       const faceId = faceIdForTriangle(sorted, triangleIndex);
       if (faceId == null) return;
       modelPickAtRef.current = performance.now();
-      onBrepFacePick(faceId);
+      const additive = lastPointerRef.current?.additive ?? false;
+      // A click that adds to the selection leaves the card where it is: following every click, it would cover the next face to pick.
+      if (!additive) setSelectionAnchor(lastPointerRef.current);
+      onBrepFacePick(faceId, { additive });
     };
-  }, [onBrepFacePick, faceMap]);
+  }, [onBrepFacePick, faceMap, onModelPickWithoutFaces]);
+  // A selection made anywhere but on the model (the feature tree, a cost row) has no click to sit beside: the card goes back to the corner.
+  useEffect(() => {
+    if (performance.now() - modelPickAtRef.current > 600) setSelectionAnchor(null);
+  }, [highlightOccurrences]);
+  /** The card beside the click, kept inside the viewer (flipped left near the right edge); the top left corner when there is no click. */
+  // Where the engineer dragged the card to (container pixels): it stays there for the next picks, until the selection is cleared.
+  const [movedCardPos, setMovedCardPos] = useState<{ top: number; left: number } | null>(null);
+  const cardDragRef = useRef<{ dx: number; dy: number } | null>(null);
+  const hasSelectionDetail = selectionDetail != null;
+  useEffect(() => {
+    if (!hasSelectionDetail) setMovedCardPos(null);
+  }, [hasSelectionDetail]);
+  const startCardDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    cardDragRef.current = { dx: e.clientX - e.currentTarget.offsetLeft, dy: e.clientY - e.currentTarget.offsetTop };
+  };
+  const moveCard = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = cardDragRef.current;
+    const box = canvasContainerRef.current;
+    if (!drag || !box) return;
+    const el = e.currentTarget;
+    setMovedCardPos({
+      left: Math.max(0, Math.min(e.clientX - drag.dx, box.clientWidth - el.offsetWidth)),
+      top: Math.max(0, Math.min(e.clientY - drag.dy, box.clientHeight - el.offsetHeight)),
+    });
+  };
+  const endCardDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    cardDragRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+  const selectionCardStyle = (): React.CSSProperties => {
+    const box = canvasContainerRef.current;
+    if (!selectionAnchor || !box) return { top: 48, left: 16 };
+    const CARD_W = 256, GAP = 16, TALLEST = 360;
+    const left = selectionAnchor.x + GAP + CARD_W > box.clientWidth - 8 ? Math.max(8, selectionAnchor.x - GAP - CARD_W) : selectionAnchor.x + GAP;
+    const top = Math.max(8, Math.min(selectionAnchor.y - 24, box.clientHeight - TALLEST));
+    return { top, left };
+  };
 
   const faceMapIndex = useMemo((): Map<number, FaceMapEntry> => {
     if (!faceMap?.length) return new Map();
@@ -3286,13 +3284,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     if (!highlightOccurrences?.centroidFromFaces || !position || !faceMapIndex.size) return highlightOccurrences;
     return withFaceCentroids(highlightOccurrences, position.array as ArrayLike<number>, currentGeometry?.index?.array ?? null, faceMapIndex);
   }, [highlightOccurrences, currentGeometry, faceMapIndex]);
-
-  // ─── Heatmap Engine ───────────────────────────────────────────────────────────
-  const heatmapActive = !!heatmapSources?.length;
-  const heatmapRiskValuesRef = useRef<Float32Array | null>(null);
-
-  // Computation and colour attribute are now managed inside STLModel (where materialRef lives).
-  // EDrawingsViewer only needs to reset the ref when heatmap is off.
 
   // Group highlight: all occurrences EXCEPT the selected one (amber — secondary, fallback)
   const groupFaceIndices = useMemo((): number[] => {
@@ -3813,11 +3804,11 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     xAxis.set(1, 0, 0).applyMatrix4(matrix).normalize();
     yAxis.set(0, 1, 0).applyMatrix4(matrix).normalize();
     zAxis.set(0, 0, 1).applyMatrix4(matrix).normalize();
-    setAxesRotation({
-      x: Math.atan2(xAxis.y, xAxis.x),
-      y: Math.atan2(yAxis.y, yAxis.x),
-      z: Math.atan2(zAxis.y, zAxis.x),
-    });
+    const next = { x: Math.atan2(xAxis.y, xAxis.x), y: Math.atan2(yAxis.y, yAxis.x), z: Math.atan2(zAxis.y, zAxis.x) };
+    // Called every frame by the gizmo: the state is set only when the view has turned, so a still camera renders nothing.
+    setAxesRotation((prev) => (
+      Math.abs(prev.x - next.x) < 1e-4 && Math.abs(prev.y - next.y) < 1e-4 && Math.abs(prev.z - next.z) < 1e-4 ? prev : next
+    ));
   }, []);
 
   const handleFit = (distance: number, center: THREE.Vector3) => {
@@ -4060,7 +4051,15 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
       {/* Main Content */}
       <div className="flex-1 flex relative min-h-0 overflow-hidden">
         {/* 3D Viewport */}
-        <div ref={canvasContainerRef} className="flex-1 relative bg-linear-to-b from-[#e6f0e7] to-[#b4d2b7]">
+        <div
+          ref={canvasContainerRef}
+          className="flex-1 relative bg-linear-to-b from-[#e6f0e7] to-[#b4d2b7]"
+          onPointerDownCapture={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            // Ctrl, Cmd or Shift held at the press: the click adds to the selection instead of replacing it.
+            lastPointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top, additive: e.ctrlKey || e.metaKey || e.shiftKey };
+          }}
+        >
           {showsPmi && <PmiPanel layout={pmiLayout} records={annotationSource?.pmi?.records} review={pmiReview ?? undefined} onSelectRecord={setReviewHighlightFaces} />}
           {bomItemId && (
             // Popup rather than an inline overlay: Nest's own sheet-size
@@ -4126,6 +4125,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
             </Dialog>
           )}
           <SetupAxesCtx.Provider value={setupAxesValue}>
+          <ToolpathCtx.Provider value={toolpath ?? null}>
           <DimensionOverlayCtx.Provider value={dimensionOverlay}>
           <FeatureOverlayCtx.Provider value={{ featureType: highlightOccurrences?.feature_type ?? '', sheetThickness: sheetThickness ?? 2 }}>
           <Canvas
@@ -4142,6 +4142,8 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
             // A click that lands on nothing in the scene. Only a plain click on the canvas itself counts: not a right click or a double
             // click, not a click on a label drawn over the view, and not one made while measuring (it belongs to the measurement).
             onPointerMissed={(e) => {
+              // A click with Ctrl, Cmd or Shift held is adding to the selection: one that just misses the model must not take it all back.
+              if (e.ctrlKey || e.metaKey || e.shiftKey) return;
               if (e.type === 'click' && e.target instanceof HTMLCanvasElement && measureMode === 'IDLE') onEmptySpaceClick?.();
             }}
             onCreated={(state) => {
@@ -4221,11 +4223,6 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
               riskGroups={riskGroups}
               selectedOccurrenceColor={selectedOccurrenceColor}
               groupHighlightColor={highlightColor}
-              heatmapActive={heatmapActive}
-              heatmapSources={heatmapSources}
-              heatmapNormalization={heatmapNormalization}
-              heatmapRiskValuesRef={heatmapRiskValuesRef}
-              {...(onHeatmapInspect ? { onHeatmapInspect } : {})}
               {...(pickTriangle ? { onTrianglePick: pickTriangle } : {})}
               modelPickAtRef={modelPickAtRef}
               onLoadStatus={reportModelLoadStatus}
@@ -4243,6 +4240,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
           </Canvas>
           </FeatureOverlayCtx.Provider>
           </DimensionOverlayCtx.Provider>
+          </ToolpathCtx.Provider>
           </SetupAxesCtx.Provider>
 
           <ModelLoadStatusOverlay status={modelLoadStatus} />
@@ -4290,7 +4288,19 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
             <p className="break-all text-[10px] text-white font-medium">{fileName}</p>
           </div>
 
-          {highlightOccurrences && (
+          {selectionDetail ? (
+            <div
+              className={`absolute z-10 cursor-grab touch-none select-none active:cursor-grabbing ${movedCardPos ? '' : 'transition-[top,left] duration-150'}`}
+              style={movedCardPos ?? selectionCardStyle()}
+              title="Drag to move"
+              onPointerDown={startCardDrag}
+              onPointerMove={moveCard}
+              onPointerUp={endCardDrag}
+              onPointerCancel={endCardDrag}
+            >
+              {selectionDetail}
+            </div>
+          ) : highlightOccurrences && (
             <div className="absolute top-12 left-4 z-10 bg-black/70 backdrop-blur-sm border border-white/20 rounded px-2.5 py-1 text-xs flex items-center gap-2 pointer-events-none">
               <span className="w-2 h-2 rounded-full bg-brand-400 shrink-0" />
               <span className="font-medium text-white">

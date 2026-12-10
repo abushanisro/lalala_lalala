@@ -1,3 +1,4 @@
+import { DRAWING_MEASURE_VERSION } from '../drawing-readings/drawing-measure';
 import { castingProcessOfFamily } from './costing/casting/casting-cost-summary';
 import { HYDROFORM_EXTRACTION_VERSION } from './costing/hydroforming/hydroforming-part';
 import { PCB_GEOMETRY_VERSION } from './costing/pcb/board-graph/pcb-geometry';
@@ -19,9 +20,9 @@ export type AnalysisKindStatusOrNotRequired = AnalysisKindStatus | 'not_required
 
 export type MissingAnalysis = 'cad_features' | 'casting_analysis';
 
-/** What to tell the user to run, for each missing analysis. */
+/** What is still to finish, for each missing analysis. The analysis starts by itself (AnalysisRunService.start): nobody is told to run it. */
 export const MISSING_ANALYSIS_TEXT: Readonly<Record<MissingAnalysis, string>> = {
-  cad_features: 'the CAD features must be extracted (Refresh analysis does this)',
+  cad_features: 'the CAD features must be extracted',
   casting_analysis: 'the casting analysis must finish',
 };
 
@@ -36,6 +37,38 @@ export interface AnalysisStatus {
   ready: boolean;
   /** What to run, in order, when not ready. */
   missing: MissingAnalysis[];
+}
+
+/**
+ * Where a run in progress is. `step` and `elapsedSeconds` are always known. `percent` and `remainingSeconds` are the CAD engine's estimate,
+ * measured against what an analysis of the same kind took before; null until one has been timed, and for the steps after the CAD analysis.
+ */
+export interface AnalysisProgress {
+  step: string;
+  percent: number | null;
+  elapsedSeconds: number;
+  remainingSeconds: number | null;
+}
+
+/**
+ * The status with what only the running server knows (AnalysisRunService): whether a run is in progress for the item, and why the last one
+ * left the part as it still is unanalysed. The kinds above stay what the stored data says; these two say what is being done about it.
+ */
+export interface LiveAnalysisStatus extends AnalysisStatus {
+  running: boolean;
+  /** Where the run in progress is; null when none is running. */
+  progress: AnalysisProgress | null;
+  /** Why the last run could not make the part's analysis current; null when it did, when none ran, or when the part has changed since. */
+  failure: string | null;
+}
+
+/** What a run was given to analyse. A failure is remembered against it, so it stops counting once a file, the process or the engine changes. */
+export function analysisRunFingerprint(item: {
+  file3dPath?: string | null; fileStepPath?: string | null; fileBoardPath?: string | null; file2dPath?: string | null; scenarioOverrides?: unknown;
+}): string {
+  const group = (item.scenarioOverrides as Record<string, unknown> | null | undefined)?.['processGroup'];
+  return JSON.stringify([item.file3dPath ?? null, item.fileStepPath ?? null, item.fileBoardPath ?? null, item.file2dPath ?? null,
+    typeof group === 'string' ? group : null, currentFeatureGraphVersion()]);
 }
 
 /** The status of an item's casting analysis for its current file and draw direction, from the stored rows' statuses (any order). */
@@ -81,22 +114,34 @@ export function predatesProcessMeasurement(
   return (m.extractionVersion ?? m.extraction_version ?? m.version) !== need.version;
 }
 
+/**
+ * The version of the CAD engine's part-family rules (cad-engine shared/component_feature_analyzer.py CLASSIFICATION_VERSION, kept equal by
+ * a test). An analysis whose classification states an older one is out of date: the family it gave may be the one a later rule
+ * corrects (v7, 2026-12-04: a 1060 x 910 mm block with a 640 mm boss stayed mill-turn, was bought as a 1000 mm round bar and turned).
+ * An analysis that states none predates the stamp and is left as it is: there is no telling which rules made it.
+ */
+export const CLASSIFICATION_VERSION = 'v7';
+
 /** The feature-graph version the CAD engine currently writes. */
 export function currentFeatureGraphVersion(): number {
   return parseInt(process.env.FEATURE_GRAPH_VERSION ?? '4', 10);
 }
 
 export interface AnalysisStatusInput {
+  /** A specification line (an anodizing spec listed in an assembly, no 3D body) is never analysed: its PDF is a document, not a drawing. */
+  itemType?: string | null;
   file3dPath?: string | null;
   /** The part's board set (Gerber, drill, Pick Place): measured into feature_graph.summary.pcbGeometry. */
   fileBoardPath?: string | null;
   file2dPath?: string | null;
   featureGraph?: {
-    classification?: { family?: string | null } | null;
+    classification?: { family?: string | null; classificationSignals?: { classification_version?: string | null } | null } | null;
     feature_graph_version?: number | null;
     summary?: Readonly<Record<string, unknown>> | null;
   } | null;
   drawingIntelligence?: unknown;
+  /** The part's volume as stored: with no 3D model and no drawing measurement, one entered by hand is what it is costed from. */
+  volume?: number | null;
   familyClassification?: string | null;
   manufacturingFamilyOverride?: string | null;
   /**
@@ -120,6 +165,7 @@ export function deriveAnalysisStatus(
   currentVersion: number,
   castingWorker = true,
 ): AnalysisStatus {
+  if (item.itemType === 'specification') return { cad: 'not_required', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] };
   const family = (item.manufacturingFamilyOverride ?? '').trim()
     || item.featureGraph?.classification?.family
     || item.familyClassification
@@ -132,13 +178,16 @@ export function deriveAnalysisStatus(
     // A featureGraph without a classification (geometry only, or a cache) is not an analysis.
     if (!item.featureGraph?.classification?.family) cad = 'none';
     else cad = (item.featureGraph.feature_graph_version ?? 0) < currentVersion ? 'stale' : 'ready';
+    // A family given by older part-family rules than the engine's (CLASSIFICATION_VERSION) is read again.
+    const classifiedBy = item.featureGraph?.classification?.classificationSignals?.classification_version;
+    if (cad === 'ready' && classifiedBy && classifiedBy !== CLASSIFICATION_VERSION) cad = 'stale';
     // The chosen process has its own CAD extractor but the stored features came from another one (Die Casting chosen, machining features stored):
     // they are not this process's features. This rule used to live in the page; the status is the one place that says whether to analyse.
     const analysedFamily = item.featureGraph?.classification?.family;
     // A 2-Model Machining part (hint two_model) is stored as the machining family it was analysed as: that is its own analysis, not another's.
     if (cad === 'ready' && item.chosenFamilyHint && analysedFamily && !familiesAnalysedForHint(item.chosenFamilyHint).includes(analysedFamily)) cad = 'stale';
     // The chosen process is priced from a measurement this analysis predates (a part set to Sheet Metal - Hydroforming, analysed as sheet
-    // metal before the hydroform measurement existed): Refresh analysis measures it. Without this, Apply took the part as analysed.
+    // metal before the hydroform measurement existed): the next run measures it. Without this, Apply took the part as analysed.
     if (cad === 'ready' && predatesProcessMeasurement(item.featureGraph?.summary, item.chosenProcessGroup, analysedFamily)) cad = 'stale';
   }
 
@@ -149,6 +198,19 @@ export function deriveAnalysisStatus(
     const board: AnalysisKindStatus = !measured ? 'none' : measured.extractionVersion === PCB_GEOMETRY_VERSION ? 'ready' : 'stale';
     if (!hasModel) cad = board;
     else if (cad === 'ready' && board !== 'ready') cad = 'stale';
+  }
+
+  // A part with only its 2D drawing is measured from the sizes the drawing states (feature_graph.summary.drawingMeasure): that measurement is
+  // its analysis. Not measured yet, it is not analysed, unless a volume was entered for it by hand: it is never priced from no size at all.
+  if (!hasModel && !item.fileBoardPath && item.file2dPath) {
+    const measured = item.featureGraph?.summary?.drawingMeasure as { extractionVersion?: unknown } | null | undefined;
+    if (measured) {
+      cad = measured.extractionVersion === DRAWING_MEASURE_VERSION ? 'ready' : 'stale';
+      const analysedFamily = item.featureGraph?.classification?.family;
+      if (cad === 'ready' && item.chosenFamilyHint && analysedFamily && !familiesAnalysedForHint(item.chosenFamilyHint).includes(analysedFamily)) cad = 'stale';
+    } else if (!((item.volume ?? 0) > 0)) {
+      cad = 'none';
+    }
   }
 
   const needsCasting = castingWorker && hasModel && !!family && castingProcessOfFamily(family) === 'sand_casting';

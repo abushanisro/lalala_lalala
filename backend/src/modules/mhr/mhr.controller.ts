@@ -22,11 +22,15 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { MHRService } from './mhr.service';
 import { CreateMHRDto, UpdateMHRDto, QueryMHRDto } from './dto/mhr.dto';
 import { MHRResponseDto, MHRListResponseDto, MHRReferenceDetailDto, MHRPickerRowDto } from './dto/mhr-response.dto';
+import { CostRegionDto, MachineRegionRateDto } from './dto/region-rates.dto';
+import { MachineRateBasisDto } from './dto/rate-basis.dto';
+import { MhrRegionRatesService } from './mhr-region-rates.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { AuditService } from '../../common/audit/audit.service';
 import { requireBulkDeleteConfirmation } from '../../common/http/bulk-delete';
 import { OrgRole } from '../../common/authz/authz-policy';
+import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
 
 @ApiTags('MHR')
 @ApiBearerAuth()
@@ -35,7 +39,11 @@ import { OrgRole } from '../../common/authz/authz-policy';
 export class MHRController {
   private readonly logger = new Logger(MHRController.name);
 
-  constructor(private readonly mhrService: MHRService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly mhrService: MHRService,
+    private readonly audit: AuditService,
+    private readonly regionRates: MhrRegionRatesService,
+  ) {}
 
   @OrgRole('viewer')
   @Get()
@@ -105,6 +113,28 @@ export class MHRController {
   }
 
   @OrgRole('viewer')
+  @Get('regions')
+  @ApiOperation({ summary: 'The regions of a location whose machines have their own cost (India: its states and Hosur), with power price and rent' })
+  @ApiResponse({ status: 200, type: [CostRegionDto] })
+  async getRegions(@Query('location') location: string | undefined, @AccessToken() token: string): Promise<CostRegionDto[]> {
+    if (!location?.trim()) throw new BadRequestException('location is required');
+    return this.regionRates.regions(location.trim(), token);
+  }
+
+  @OrgRole('viewer')
+  @Get('region-rates')
+  @ApiOperation({ summary: 'Every machine\'s hour rate, labour rate and price in one region of a location, in the region currency' })
+  @ApiResponse({ status: 200, type: [MachineRegionRateDto] })
+  async getRegionRates(
+    @Query('location') location: string | undefined,
+    @Query('region') region: string | undefined,
+    @AccessToken() token: string,
+  ): Promise<MachineRegionRateDto[]> {
+    if (!location?.trim() || !region?.trim()) throw new BadRequestException('location and region are required');
+    return this.regionRates.machineRates(location.trim(), region.trim(), token);
+  }
+
+  @OrgRole('viewer')
   @Get('currencies')
   @ApiOperation({ summary: 'Get distinct currencies from MHR records' })
   async getCurrencies(@AccessToken() token: string): Promise<string[]> {
@@ -139,6 +169,15 @@ export class MHRController {
   }
 
   @OrgRole('viewer')
+  @Get(':id/rate-basis')
+  @ApiOperation({ summary: 'Everything a machine\'s hour rate in a region is worked out from, with the source of each input' })
+  @ApiResponse({ status: 200, type: MachineRateBasisDto })
+  async getRateBasis(@Param('id') id: string, @Query('region') region: string | undefined, @AccessToken() token: string): Promise<MachineRateBasisDto> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('Invalid MHR record ID format');
+    return this.regionRates.rateBasis(id, region?.trim() || undefined, token);
+  }
+
+  @OrgRole('viewer')
   @Get(':id/reference-detail')
   @ApiOperation({ summary: 'Get full machine_library reference detail for an MHR record (read-only)' })
   @ApiResponse({ status: 200, description: 'Reference detail lookup result', type: MHRReferenceDetailDto })
@@ -150,10 +189,15 @@ export class MHRController {
   @Post()
   @ApiOperation({ summary: 'Create new MHR record' })
   @ApiResponse({ status: 201, description: 'MHR record created successfully', type: MHRResponseDto })
-  async create(@Body() createMHRDto: CreateMHRDto, @CurrentUser() user: User, @AccessToken() token: string): Promise<MHRResponseDto> {
+  async create(
+    @Body() createMHRDto: CreateMHRDto,
+    @CurrentUser() user: User,
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+  ): Promise<MHRResponseDto> {
     try {
       this.logger.log(`Creating MHR record '${createMHRDto.machineName}' for user ${user.id}`);
-      return await this.mhrService.create(createMHRDto, user.id, token);
+      return await this.mhrService.create(createMHRDto, user.id, token, organizationId);
     } catch (error) {
       this.logger.error(`Failed to create MHR record: ${error.message}`, error.stack);
       throw error;
@@ -210,9 +254,10 @@ export class MHRController {
     @UploadedFile() file: Express.Multer.File,
     @CurrentUser() user: User,
     @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
   ) {
     if (!file) throw new BadRequestException('No file uploaded');
     this.logger.log(`Importing MHR records from Excel for user ${user.id}`);
-    return this.mhrService.importFromExcel(file.buffer, user.id, token);
+    return this.mhrService.importFromExcel(file.buffer, user.id, token, organizationId);
   }
 }

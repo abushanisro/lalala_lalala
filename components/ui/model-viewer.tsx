@@ -10,15 +10,14 @@ import { Loader2, Download, RotateCcw, AlertTriangle, FileText } from '@/compone
 import type { PmiReviewProps } from '@/components/viewer/pmi-review-list';
 import { ApiError } from '@/lib/api/client';
 import { modelPreviewApi, modelPreviewKey, useModelPreview } from '@/lib/api/model-preview';
+import type { ToolpathOverlay } from '@/lib/cam/nc-programs';
 import type { AnnotationSource } from '@/lib/features/dimension-annotations';
-import type { HeatmapSource, HeatmapNormalization } from '@/lib/heatmap/types';
 import { modelFileKind } from '@/lib/models/model-view';
 import type { FlatPatternBlank } from '@/lib/types/manufacturing';
 import { isWebGLAvailable } from '@/lib/utils/webgl';
 
 import type { ReactNode } from 'react';
 
-export type { HeatmapSource, HeatmapNormalization, HeatmapLayerType } from '@/lib/heatmap/types';
 
 /**
  * Production-Ready 3D Model Viewer
@@ -162,6 +161,10 @@ interface ModelViewerProps {
   onScreenshotReady?: (dataUrl: string) => void;
   highlightOccurrences?: FeatureNodeV2HL | null;
   selectedOccurrenceIndex?: number | null;
+  /** Shown beside the last click on the model, in place of the highlight's name-and-count label (forwarded to EDrawingsViewer). */
+  selectionDetail?: ReactNode;
+  /** A plain click on a model with no face map (forwarded to EDrawingsViewer). */
+  onModelPickWithoutFaces?: () => void;
   onOccurrenceSelect?: (index: number | null) => void;
   /** A plain click on the empty space around the model (forwarded to EDrawingsViewer). */
   onEmptySpaceClick?: () => void;
@@ -172,16 +175,14 @@ interface ModelViewerProps {
   pmiReview?: PmiReviewProps | null;
   sheetThickness?: number;
   dfmOccurrenceScores?: Array<{ occurrenceIndex: number; riskLevel: string }>;
-  heatmapActive?: boolean;
-  heatmapSources?: HeatmapSource[];
-  heatmapNormalization?: HeatmapNormalization;
-  onHeatmapInspect?: (worldPos: [number, number, number], triangleIndex: number, riskValue: number) => void;
   /** B-Rep face id under a plain click (via faceMap) — forwarded to EDrawingsViewer. */
-  onBrepFacePick?: (faceId: number) => void;
+  onBrepFacePick?: (faceId: number, pick?: { additive: boolean }) => void;
   /** Override the amber group-face highlight color — used for operation-specific visualization */
   highlightColor?: string;
   /** Real setup-axis directions to draw as arrows. */
   setupAxes?: Array<[number, number, number]>;
+  /** An NC program's toolpath to draw over the model (forwarded to EDrawingsViewer). */
+  toolpath?: ToolpathOverlay | null;
   /** Nest toolbar toggle (visualization only) — order quantity + the sheet already selected by the existing cost-authoritative nesting result. */
   nestQuantity?: number | undefined;
   nestSheetWidthMm?: number | undefined;
@@ -230,6 +231,8 @@ export function ModelViewer({
   onScreenshotReady,
   highlightOccurrences,
   selectedOccurrenceIndex,
+  selectionDetail,
+  onModelPickWithoutFaces,
   onOccurrenceSelect,
   onEmptySpaceClick,
   faceMap,
@@ -237,13 +240,10 @@ export function ModelViewer({
   pmiReview,
   sheetThickness,
   dfmOccurrenceScores,
-  heatmapActive,
-  heatmapSources,
-  heatmapNormalization,
-  onHeatmapInspect,
   onBrepFacePick,
   highlightColor,
   setupAxes,
+  toolpath,
   nestQuantity,
   nestSheetWidthMm,
   nestSheetLengthMm,
@@ -393,6 +393,8 @@ export function ModelViewer({
               {...(onScreenshotReady ? { onScreenshotReady } : {})}
               {...(highlightOccurrences !== undefined ? { highlightOccurrences } : {})}
               {...(selectedOccurrenceIndex !== undefined ? { selectedOccurrenceIndex } : {})}
+              {...(selectionDetail !== undefined ? { selectionDetail } : {})}
+              {...(onModelPickWithoutFaces ? { onModelPickWithoutFaces } : {})}
               {...(onOccurrenceSelect ? { onOccurrenceSelect } : {})}
               {...(onEmptySpaceClick ? { onEmptySpaceClick } : {})}
               {...(faceMap !== undefined ? { faceMap } : {})}
@@ -400,13 +402,10 @@ export function ModelViewer({
               {...(pmiReview ? { pmiReview } : {})}
               {...(sheetThickness !== undefined ? { sheetThickness } : {})}
               {...(dfmOccurrenceScores !== undefined ? { dfmOccurrenceScores } : {})}
-              {...(heatmapActive !== undefined ? { heatmapActive } : {})}
-              {...(heatmapSources !== undefined ? { heatmapSources } : {})}
-              {...(heatmapNormalization !== undefined ? { heatmapNormalization } : {})}
-              {...(onHeatmapInspect ? { onHeatmapInspect } : {})}
               {...(onBrepFacePick ? { onBrepFacePick } : {})}
               {...(highlightColor !== undefined ? { highlightColor } : {})}
               {...(setupAxes !== undefined ? { setupAxes } : {})}
+              {...(toolpath ? { toolpath } : {})}
               {...(bomItemId ? { bomItemId } : {})}
               {...(nestQuantity !== undefined ? { nestQuantity } : {})}
               {...(nestSheetWidthMm !== undefined ? { nestSheetWidthMm } : {})}
@@ -571,6 +570,8 @@ export function ModelViewer({
               {...(onScreenshotReady ? { onScreenshotReady } : {})}
               {...(highlightOccurrences !== undefined ? { highlightOccurrences } : {})}
               {...(selectedOccurrenceIndex !== undefined ? { selectedOccurrenceIndex } : {})}
+              {...(selectionDetail !== undefined ? { selectionDetail } : {})}
+              {...(onModelPickWithoutFaces ? { onModelPickWithoutFaces } : {})}
               {...(onOccurrenceSelect ? { onOccurrenceSelect } : {})}
               {...(onEmptySpaceClick ? { onEmptySpaceClick } : {})}
               {...(faceMap !== undefined ? { faceMap } : {})}
@@ -578,13 +579,10 @@ export function ModelViewer({
               {...(pmiReview ? { pmiReview } : {})}
               {...(sheetThickness !== undefined ? { sheetThickness } : {})}
               {...(dfmOccurrenceScores !== undefined ? { dfmOccurrenceScores } : {})}
-              {...(heatmapActive !== undefined ? { heatmapActive } : {})}
-              {...(heatmapSources !== undefined ? { heatmapSources } : {})}
-              {...(heatmapNormalization !== undefined ? { heatmapNormalization } : {})}
-              {...(onHeatmapInspect ? { onHeatmapInspect } : {})}
               {...(onBrepFacePick ? { onBrepFacePick } : {})}
               {...(highlightColor !== undefined ? { highlightColor } : {})}
               {...(setupAxes !== undefined ? { setupAxes } : {})}
+              {...(toolpath ? { toolpath } : {})}
               {...(bomItemId ? { bomItemId } : {})}
               {...(nestQuantity !== undefined ? { nestQuantity } : {})}
               {...(nestSheetWidthMm !== undefined ? { nestSheetWidthMm } : {})}

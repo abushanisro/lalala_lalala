@@ -1,0 +1,1587 @@
+{
+  "materialCost": 4.1558,
+  "materialGrade": "AISI 1018",
+  "grossWeightKg": 3.778,
+  "materialCostPerKg": 1.1,
+  "materialSource": "db",
+  "processLines": [
+    {
+      "process": "3 Axis Mill",
+      "setupCost": 0.14400000000000002,
+      "runCost": 18.400000000000002,
+      "totalCost": 18.544,
+      "machineCostPerPart": 18.400000000000002,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 23,
+      "hourlyRate": 48,
+      "rateSource": "mhr_database",
+      "machineClass": "3_axis_mill",
+      "machineName": "Reference VMC",
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 45,
+      "setupTimeSource": "machine",
+      "calculationTrace": [
+        {
+          "fieldName": "Bulk Milling · Removed Volume",
+          "displayLabel": "Bulk Milling · Removed Volume (mm^3)",
+          "kind": "input",
+          "value": 60000,
+          "unit": "mm^3",
+          "source": "Stock volume less the CAD part volume",
+          "ref": {
+            "kind": "calculation",
+            "name": "Stock volume less the part",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Stock piece volume",
+                "displayLabel": "Stock piece volume (mm^3)",
+                "kind": "input",
+                "value": 480000,
+                "unit": "mm^3",
+                "source": "The stock chosen for the part: 200×120×20 billet"
+              },
+              {
+                "fieldName": "Part volume",
+                "displayLabel": "Part volume (mm^3)",
+                "kind": "input",
+                "value": 420000,
+                "unit": "mm^3",
+                "source": "CAD: the part's volume"
+              },
+              {
+                "fieldName": "Removed Volume",
+                "displayLabel": "Removed Volume (mm^3)",
+                "kind": "calculated",
+                "value": 60000,
+                "unit": "mm^3",
+                "formula": "Stock piece volume - Part volume",
+                "stepType": "physics"
+              }
+            ]
+          },
+          "group": "Bulk Milling",
+          "groupField": "Removed Volume"
+        },
+        {
+          "fieldName": "Bulk Milling · Material Removal Rate",
+          "displayLabel": "Bulk Milling · Material Removal Rate (mm^3/min)",
+          "kind": "input",
+          "value": 12000,
+          "unit": "mm^3/min",
+          "source": "tblMillingRemovalRate: mild_steel 12000 mm^3/min x machinability factor 1",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblMillingRemovalRate",
+            "column": "RemovalRateMm3PerMin",
+            "row": {
+              "MaterialClass": "mild_steel"
+            }
+          },
+          "group": "Bulk Milling",
+          "groupField": "Material Removal Rate"
+        },
+        {
+          "fieldName": "Bulk Milling · Roughing Share",
+          "displayLabel": "Bulk Milling · Roughing Share",
+          "kind": "input",
+          "value": 0.9,
+          "unit": null,
+          "source": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Bulk Milling",
+            "field": "Roughing Share",
+            "defaults": [
+              {
+                "field": "Roughing Share",
+                "value": 0.9,
+                "unit": null,
+                "source": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+              },
+              {
+                "field": "Finishing Rate Factor",
+                "value": 0.4,
+                "unit": null,
+                "source": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+              },
+              {
+                "field": "Average Rate Share",
+                "value": 0.25,
+                "unit": null,
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+              },
+              {
+                "field": "Mean Stock Depth",
+                "value": 0,
+                "unit": "mm",
+                "source": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+              },
+              {
+                "field": "Standard Cutter Diameter",
+                "value": 10,
+                "unit": "mm",
+                "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+              },
+              {
+                "field": "Largest Roughing Cutter",
+                "value": 60,
+                "unit": "mm",
+                "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
+              }
+            ]
+          },
+          "group": "Bulk Milling",
+          "groupField": "Roughing Share"
+        },
+        {
+          "fieldName": "Bulk Milling · Finishing Rate Factor",
+          "displayLabel": "Bulk Milling · Finishing Rate Factor",
+          "kind": "input",
+          "value": 0.4,
+          "unit": null,
+          "source": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Bulk Milling",
+            "field": "Finishing Rate Factor",
+            "defaults": [
+              {
+                "field": "Roughing Share",
+                "value": 0.9,
+                "unit": null,
+                "source": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+              },
+              {
+                "field": "Finishing Rate Factor",
+                "value": 0.4,
+                "unit": null,
+                "source": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+              },
+              {
+                "field": "Average Rate Share",
+                "value": 0.25,
+                "unit": null,
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+              },
+              {
+                "field": "Mean Stock Depth",
+                "value": 0,
+                "unit": "mm",
+                "source": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+              },
+              {
+                "field": "Standard Cutter Diameter",
+                "value": 10,
+                "unit": "mm",
+                "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+              },
+              {
+                "field": "Largest Roughing Cutter",
+                "value": 60,
+                "unit": "mm",
+                "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
+              }
+            ]
+          },
+          "group": "Bulk Milling",
+          "groupField": "Finishing Rate Factor"
+        },
+        {
+          "fieldName": "Bulk Milling · Average Rate Share",
+          "displayLabel": "Bulk Milling · Average Rate Share",
+          "kind": "input",
+          "value": 0.25,
+          "unit": null,
+          "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Bulk Milling",
+            "field": "Average Rate Share",
+            "defaults": [
+              {
+                "field": "Roughing Share",
+                "value": 0.9,
+                "unit": null,
+                "source": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+              },
+              {
+                "field": "Finishing Rate Factor",
+                "value": 0.4,
+                "unit": null,
+                "source": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+              },
+              {
+                "field": "Average Rate Share",
+                "value": 0.25,
+                "unit": null,
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+              },
+              {
+                "field": "Mean Stock Depth",
+                "value": 0,
+                "unit": "mm",
+                "source": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+              },
+              {
+                "field": "Standard Cutter Diameter",
+                "value": 10,
+                "unit": "mm",
+                "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+              },
+              {
+                "field": "Largest Roughing Cutter",
+                "value": 60,
+                "unit": "mm",
+                "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
+              }
+            ]
+          },
+          "group": "Bulk Milling",
+          "groupField": "Average Rate Share"
+        },
+        {
+          "fieldName": "Bulk Milling · Mean Stock Depth",
+          "displayLabel": "Bulk Milling · Mean Stock Depth (mm)",
+          "kind": "input",
+          "value": 0.968,
+          "unit": "mm",
+          "source": "The stock around the part over the part's surface area (CAD)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Mean Stock Depth",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Removed Volume",
+                "displayLabel": "Removed Volume (mm^3)",
+                "kind": "input",
+                "value": 60000,
+                "unit": "mm^3",
+                "source": "The stock around the part"
+              },
+              {
+                "fieldName": "Part surface area",
+                "displayLabel": "Part surface area (mm^2)",
+                "kind": "input",
+                "value": 62000,
+                "unit": "mm^2",
+                "source": "CAD: the part's surface area"
+              },
+              {
+                "fieldName": "Mean Stock Depth",
+                "displayLabel": "Mean Stock Depth (mm)",
+                "kind": "calculated",
+                "value": 0.968,
+                "unit": "mm",
+                "formula": "Removed Volume / Part surface area",
+                "stepType": "physics"
+              }
+            ]
+          },
+          "group": "Bulk Milling",
+          "groupField": "Mean Stock Depth"
+        },
+        {
+          "fieldName": "Bulk Milling · Standard Cutter Diameter",
+          "displayLabel": "Bulk Milling · Standard Cutter Diameter (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Bulk Milling",
+            "field": "Standard Cutter Diameter",
+            "defaults": [
+              {
+                "field": "Roughing Share",
+                "value": 0.9,
+                "unit": null,
+                "source": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+              },
+              {
+                "field": "Finishing Rate Factor",
+                "value": 0.4,
+                "unit": null,
+                "source": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+              },
+              {
+                "field": "Average Rate Share",
+                "value": 0.25,
+                "unit": null,
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+              },
+              {
+                "field": "Mean Stock Depth",
+                "value": 0,
+                "unit": "mm",
+                "source": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+              },
+              {
+                "field": "Standard Cutter Diameter",
+                "value": 10,
+                "unit": "mm",
+                "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+              },
+              {
+                "field": "Largest Roughing Cutter",
+                "value": 60,
+                "unit": "mm",
+                "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
+              }
+            ]
+          },
+          "group": "Bulk Milling",
+          "groupField": "Standard Cutter Diameter"
+        },
+        {
+          "fieldName": "Bulk Milling · Largest Roughing Cutter",
+          "displayLabel": "Bulk Milling · Largest Roughing Cutter (mm)",
+          "kind": "input",
+          "value": 60,
+          "unit": "mm",
+          "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Bulk Milling",
+            "field": "Largest Roughing Cutter",
+            "defaults": [
+              {
+                "field": "Roughing Share",
+                "value": 0.9,
+                "unit": null,
+                "source": "Closest published basis: Otsuka et al., JSAE 1997 (osti.gov/etdeweb/biblio/625205): 'Primary Roughing, which cut out 90% of the stock'. Neither the workbook nor memory gives a roughing share."
+              },
+              {
+                "field": "Finishing Rate Factor",
+                "value": 0.4,
+                "unit": null,
+                "source": "No published source found: no tool maker or text gives a ratio of finishing to roughing removal rate (finishing is costed by finish-limited feeds, not a ratio; research 2026-11-25). The engine's own value, kept."
+              },
+              {
+                "field": "Average Rate Share",
+                "value": 0.25,
+                "unit": null,
+                "source": "The project owner's figure of 2026-12-03: over a whole roughing operation a shop reaches a quarter of the rate in the removal-rate table (tblMillingRemovalRate). It replaces the fifth staged the same day by migration 1206. A share is taken because the table's rate is that of a cutter in full engagement; the cutter is not in the cut all the time, and not at full engagement when it is (entries, exits, corners, the moves between cuts). No published source states this share (research 2026-12-03): it is the owner's figure, to be replaced by measured times where a shop records them."
+              },
+              {
+                "field": "Mean Stock Depth",
+                "value": 0,
+                "unit": "mm",
+                "source": "The stock around the part spread over the part's surface: the removed volume over the part's surface area. 0 when the area is not known: the standard end mill's rate is then used."
+              },
+              {
+                "field": "Standard Cutter Diameter",
+                "value": 10,
+                "unit": "mm",
+                "source": "The end mill the removal-rate table's rates are for: the workbook's 10 mm carbide end mill (tblMillingFinishing ToolDiameterMm 10; tblMillingRemovalRate is the eMithran baseline for it)."
+              },
+              {
+                "field": "Largest Roughing Cutter",
+                "value": 60,
+                "unit": "mm",
+                "source": "The workbook's face mill, the widest cutter it times a cut with (the Machining - Facing calculator's Cutter Diameter 60 mm, Face Milling sheet)."
+              }
+            ]
+          },
+          "group": "Bulk Milling",
+          "groupField": "Largest Roughing Cutter"
+        },
+        {
+          "fieldName": "Bulk Milling · Roughing Cutter Diameter",
+          "displayLabel": "Bulk Milling · Roughing Cutter Diameter (mm)",
+          "kind": "calculated",
+          "value": 10,
+          "unit": "mm",
+          "formula": "min({Largest Roughing Cutter}, max({Standard Cutter Diameter}, {Mean Stock Depth}))",
+          "stepType": "physics",
+          "group": "Bulk Milling",
+          "groupField": "Roughing Cutter Diameter"
+        },
+        {
+          "fieldName": "Bulk Milling · Cutter Rate Factor",
+          "displayLabel": "Bulk Milling · Cutter Rate Factor",
+          "kind": "calculated",
+          "value": 1,
+          "unit": null,
+          "formula": "({Roughing Cutter Diameter} / {Standard Cutter Diameter}) * ({Roughing Cutter Diameter} / {Standard Cutter Diameter})",
+          "stepType": "physics",
+          "group": "Bulk Milling",
+          "groupField": "Cutter Rate Factor"
+        },
+        {
+          "fieldName": "Bulk Milling · Average Removal Rate",
+          "displayLabel": "Bulk Milling · Average Removal Rate (mm^3/min)",
+          "kind": "calculated",
+          "value": 3000,
+          "unit": "mm^3/min",
+          "formula": "{Material Removal Rate} * {Average Rate Share} * {Cutter Rate Factor}",
+          "stepType": "physics",
+          "group": "Bulk Milling",
+          "groupField": "Average Removal Rate"
+        },
+        {
+          "fieldName": "Bulk Milling · Cycle Time",
+          "displayLabel": "Bulk Milling · Cycle Time (s)",
+          "kind": "calculated",
+          "value": 1380,
+          "unit": "s",
+          "formula": "({Removed Volume} * {Roughing Share} / {Average Removal Rate} + {Removed Volume} * (1 - {Roughing Share}) / ({Average Removal Rate} * {Finishing Rate Factor})) * 60",
+          "stepType": "physics",
+          "group": "Bulk Milling",
+          "groupField": "Cycle Time"
+        },
+        {
+          "fieldName": "3 Axis Mill cycle time",
+          "displayLabel": "3 Axis Mill cycle time",
+          "kind": "calculated",
+          "value": 1380,
+          "unit": "s",
+          "formula": "Facing + Bulk Milling + Boring",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "derived"
+    },
+    {
+      "process": "Drilling",
+      "hostMachineClass": "3_axis_mill",
+      "setupCost": 0,
+      "runCost": 1.6,
+      "totalCost": 1.6,
+      "machineCostPerPart": 1.6,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 2,
+      "hourlyRate": 48,
+      "rateSource": "mhr_database",
+      "machineClass": "3_axis_mill",
+      "machineName": "Reference VMC",
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 0,
+      "setupTimeSource": "none",
+      "calculationTrace": [
+        {
+          "fieldName": "Drilling · Hole Diameter",
+          "displayLabel": "Drilling · Hole Diameter (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "CAD: hole diameter",
+          "group": "Drilling",
+          "groupField": "Hole Diameter"
+        },
+        {
+          "fieldName": "Drilling · Hole Depth",
+          "displayLabel": "Drilling · Hole Depth (mm)",
+          "kind": "input",
+          "value": 20,
+          "unit": "mm",
+          "source": "CAD: hole depth",
+          "group": "Drilling",
+          "groupField": "Hole Depth"
+        },
+        {
+          "fieldName": "Drilling · Holes",
+          "displayLabel": "Drilling · Holes",
+          "kind": "input",
+          "value": 8,
+          "unit": null,
+          "source": "CAD: holes of this diameter",
+          "group": "Drilling",
+          "groupField": "Holes"
+        },
+        {
+          "fieldName": "Drilling · Speed Min",
+          "displayLabel": "Drilling · Speed Min (m/min)",
+          "kind": "input",
+          "value": 9,
+          "unit": "m/min",
+          "source": "tblDrillReamData: STEEL-LOW & MEDIUM STRENGTH WROUGHT, Hole Diameter 10 in 10-13, Operation Drilling",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblDrillReamData",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "Operation": "Drilling",
+              "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+              "DiameterMinMm": 10
+            }
+          },
+          "group": "Drilling",
+          "groupField": "Speed Min"
+        },
+        {
+          "fieldName": "Drilling · Speed Max",
+          "displayLabel": "Drilling · Speed Max (m/min)",
+          "kind": "input",
+          "value": 25,
+          "unit": "m/min",
+          "source": "tblDrillReamData: STEEL-LOW & MEDIUM STRENGTH WROUGHT, Hole Diameter 10 in 10-13, Operation Drilling",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblDrillReamData",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "Operation": "Drilling",
+              "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+              "DiameterMinMm": 10
+            }
+          },
+          "group": "Drilling",
+          "groupField": "Speed Max"
+        },
+        {
+          "fieldName": "Drilling · Feed",
+          "displayLabel": "Drilling · Feed (mm/rev)",
+          "kind": "input",
+          "value": 0.28,
+          "unit": "mm/rev",
+          "source": "tblDrillReamData: STEEL-LOW & MEDIUM STRENGTH WROUGHT, Hole Diameter 10 in 10-13, Operation Drilling",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblDrillReamData",
+            "column": "FeedMmPerRev",
+            "row": {
+              "Operation": "Drilling",
+              "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+              "DiameterMinMm": 10
+            }
+          },
+          "group": "Drilling",
+          "groupField": "Feed"
+        },
+        {
+          "fieldName": "Drilling · Range Position",
+          "displayLabel": "Drilling · Range Position",
+          "kind": "input",
+          "value": 0.3,
+          "unit": null,
+          "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Drilling",
+            "field": "Range Position",
+            "defaults": [
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Drilling sheet: the length of cut plus 10 mm for the tool's approach and overrun (Drilling!G14)."
+              }
+            ]
+          },
+          "group": "Drilling",
+          "groupField": "Range Position"
+        },
+        {
+          "fieldName": "Drilling · Max Spindle Speed",
+          "displayLabel": "Drilling · Max Spindle Speed (rpm)",
+          "kind": "input",
+          "value": 8000,
+          "unit": "rpm",
+          "source": "Machine: Reference VMC specs.spindle_speed_rpm (mhr_records)",
+          "group": "Drilling",
+          "groupField": "Max Spindle Speed"
+        },
+        {
+          "fieldName": "Drilling · Approach Length",
+          "displayLabel": "Drilling · Approach Length (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Drilling sheet: the length of cut plus 10 mm for the tool's approach and overrun (Drilling!G14).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Drilling",
+            "field": "Approach Length",
+            "defaults": [
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Drilling sheet: the length of cut plus 10 mm for the tool's approach and overrun (Drilling!G14)."
+              }
+            ]
+          },
+          "group": "Drilling",
+          "groupField": "Approach Length"
+        },
+        {
+          "fieldName": "Drilling · Cutting Speed",
+          "displayLabel": "Drilling · Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 13.8,
+          "unit": "m/min",
+          "formula": "{Speed Min} + {Range Position} * ({Speed Max} - {Speed Min})",
+          "stepType": "physics",
+          "group": "Drilling",
+          "groupField": "Cutting Speed"
+        },
+        {
+          "fieldName": "Drilling · Spindle Speed",
+          "displayLabel": "Drilling · Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 439.27,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Cutting Speed} * 1000 / (pi * {Hole Diameter}))",
+          "stepType": "physics",
+          "group": "Drilling",
+          "groupField": "Spindle Speed"
+        },
+        {
+          "fieldName": "Drilling · Machining Time",
+          "displayLabel": "Drilling · Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.2439,
+          "unit": "min",
+          "formula": "({Hole Depth} + {Approach Length}) / ({Feed} * {Spindle Speed})",
+          "stepType": "physics",
+          "group": "Drilling",
+          "groupField": "Machining Time"
+        },
+        {
+          "fieldName": "Drilling · Time per Hole",
+          "displayLabel": "Drilling · Time per Hole (s)",
+          "kind": "calculated",
+          "value": 15,
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)",
+          "stepType": "physics",
+          "group": "Drilling",
+          "groupField": "Time per Hole"
+        },
+        {
+          "fieldName": "Drilling · Cycle Time",
+          "displayLabel": "Drilling · Cycle Time (s)",
+          "kind": "calculated",
+          "value": 120,
+          "unit": "s",
+          "formula": "{Holes} * {Time per Hole}",
+          "stepType": "physics",
+          "group": "Drilling",
+          "groupField": "Cycle Time"
+        },
+        {
+          "fieldName": "Drilling cycle time",
+          "displayLabel": "Drilling cycle time",
+          "kind": "calculated",
+          "value": 120,
+          "unit": "s",
+          "formula": "Each hole group drilled by the Drilling calculator",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "derived",
+      "featureBreakdown": [
+        {
+          "name": "Drilling // Hole Ø10 mm ×8",
+          "timeSec": 120,
+          "featureType": "drill",
+          "count": 8
+        }
+      ]
+    },
+    {
+      "process": "Tapping",
+      "setupCost": 0.048,
+      "runCost": 0.21333333333333332,
+      "totalCost": 0.2613333333333333,
+      "machineCostPerPart": 0.21333333333333332,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 0.26666666666666666,
+      "hourlyRate": 48,
+      "rateSource": "mhr_database",
+      "machineClass": "tapping",
+      "machineName": "Reference VMC",
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 15,
+      "setupTimeSource": "machine",
+      "calculationTrace": [
+        {
+          "fieldName": "Thread Diameter",
+          "displayLabel": "Thread Diameter (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "Thread size M10",
+          "ref": {
+            "kind": "calculation",
+            "name": "M10 thread callout",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Thread size",
+                "displayLabel": "Thread size",
+                "kind": "input",
+                "value": "M10",
+                "unit": null,
+                "source": "The drawing's thread callout (drawing analysis)"
+              },
+              {
+                "fieldName": "Threads",
+                "displayLabel": "Threads",
+                "kind": "input",
+                "value": 4,
+                "unit": null,
+                "source": "The drawing's thread callout (drawing analysis): threads of this size"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Thread Depth",
+          "displayLabel": "Thread Depth (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "Thread engagement rule: 1 x the 10 mm nominal diameter in mild steel (Project Materials, Thread engagement; Tameson, Thread engagement chart: 1 x D steel, 1.5 x D cast iron and brass, 2 x D aluminium); no tapped hole of this size in the CAD",
+          "ref": {
+            "kind": "calculation",
+            "name": "Thread engagement depth",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Nominal diameter",
+                "displayLabel": "Nominal diameter (mm)",
+                "kind": "input",
+                "value": 10,
+                "unit": "mm",
+                "source": "Thread size M10",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "M10 thread callout",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Thread size",
+                      "displayLabel": "Thread size",
+                      "kind": "input",
+                      "value": "M10",
+                      "unit": null,
+                      "source": "The drawing's thread callout (drawing analysis)"
+                    },
+                    {
+                      "fieldName": "Threads",
+                      "displayLabel": "Threads",
+                      "kind": "input",
+                      "value": 4,
+                      "unit": null,
+                      "source": "The drawing's thread callout (drawing analysis): threads of this size"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Engagement factor",
+                "displayLabel": "Engagement factor",
+                "kind": "input",
+                "value": 1,
+                "unit": null,
+                "source": "Thread engagement in mild steel: Project Materials, Thread engagement; Tameson, Thread engagement chart: 1 x D steel, 1.5 x D cast iron and brass, 2 x D aluminium"
+              },
+              {
+                "fieldName": "Thread Depth",
+                "displayLabel": "Thread Depth (mm)",
+                "kind": "calculated",
+                "value": 10,
+                "unit": "mm",
+                "formula": "Engagement factor x Nominal diameter",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Threads",
+          "displayLabel": "Threads",
+          "kind": "input",
+          "value": 4,
+          "unit": null,
+          "source": "CAD/drawing: threads of this size",
+          "ref": {
+            "kind": "calculation",
+            "name": "M10 thread callout",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Thread size",
+                "displayLabel": "Thread size",
+                "kind": "input",
+                "value": "M10",
+                "unit": null,
+                "source": "The drawing's thread callout (drawing analysis)"
+              },
+              {
+                "fieldName": "Threads",
+                "displayLabel": "Threads",
+                "kind": "input",
+                "value": 4,
+                "unit": null,
+                "source": "The drawing's thread callout (drawing analysis): threads of this size"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Thread Pitch",
+          "displayLabel": "Thread Pitch (mm)",
+          "kind": "input",
+          "value": 1.5,
+          "unit": "mm",
+          "source": "ISO 261 coarse pitch of M10",
+          "ref": {
+            "kind": "calculation",
+            "name": "ISO 261 coarse pitch of M10",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Nominal diameter",
+                "displayLabel": "Nominal diameter (mm)",
+                "kind": "input",
+                "value": 10,
+                "unit": "mm",
+                "source": "Thread size M10",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "M10 thread callout",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Thread size",
+                      "displayLabel": "Thread size",
+                      "kind": "input",
+                      "value": "M10",
+                      "unit": null,
+                      "source": "The drawing's thread callout (drawing analysis)"
+                    },
+                    {
+                      "fieldName": "Threads",
+                      "displayLabel": "Threads",
+                      "kind": "input",
+                      "value": 4,
+                      "unit": null,
+                      "source": "The drawing's thread callout (drawing analysis): threads of this size"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Thread Pitch",
+                "displayLabel": "Thread Pitch (mm)",
+                "kind": "calculated",
+                "value": 1.5,
+                "unit": "mm",
+                "formula": "The coarse pitch of the nominal diameter in ISO 261 (no pitch on the CAD or the drawing)",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Speed Min",
+          "displayLabel": "Speed Min (m/min)",
+          "kind": "input",
+          "value": 11,
+          "unit": "m/min",
+          "source": "tblHssHoleSpeeds: Mild steels, Operation Tapping",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblHssHoleSpeeds",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "Operation": "Tapping",
+              "WorkGroup": "Mild steels"
+            }
+          }
+        },
+        {
+          "fieldName": "Speed Max",
+          "displayLabel": "Speed Max (m/min)",
+          "kind": "input",
+          "value": 12,
+          "unit": "m/min",
+          "source": "tblHssHoleSpeeds: Mild steels, Operation Tapping",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblHssHoleSpeeds",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "Operation": "Tapping",
+              "WorkGroup": "Mild steels"
+            }
+          }
+        },
+        {
+          "fieldName": "Range Position",
+          "displayLabel": "Range Position",
+          "kind": "input",
+          "value": 0.3,
+          "unit": null,
+          "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rigid Tapping",
+            "field": "Range Position",
+            "defaults": [
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 4,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Tapping sheet: the length of cut plus 4 mm for the tool's approach and overrun (Tapping!G8)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Max Spindle Speed",
+          "displayLabel": "Max Spindle Speed (rpm)",
+          "kind": "input",
+          "value": 8000,
+          "unit": "rpm",
+          "source": "Machine: Reference VMC specs.spindle_speed_rpm (mhr_records)"
+        },
+        {
+          "fieldName": "Approach Length",
+          "displayLabel": "Approach Length (mm)",
+          "kind": "input",
+          "value": 4,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Tapping sheet: the length of cut plus 4 mm for the tool's approach and overrun (Tapping!G8).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rigid Tapping",
+            "field": "Approach Length",
+            "defaults": [
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 4,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Tapping sheet: the length of cut plus 4 mm for the tool's approach and overrun (Tapping!G8)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Cutting Speed",
+          "displayLabel": "Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 11.3,
+          "unit": "m/min",
+          "formula": "{Speed Min} + {Range Position} * ({Speed Max} - {Speed Min})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Spindle Speed",
+          "displayLabel": "Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 359.69,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Cutting Speed} * 1000 / (pi * {Thread Diameter}))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Machining Time",
+          "displayLabel": "Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.0519,
+          "unit": "min",
+          "formula": "2 * ({Thread Depth} + {Approach Length}) / ({Thread Pitch} * {Spindle Speed})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Time per Thread",
+          "displayLabel": "Time per Thread (s)",
+          "kind": "calculated",
+          "value": 4,
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 16,
+          "unit": "s",
+          "formula": "{Threads} * {Time per Thread}",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "derived",
+      "calculatorId": "Machining - Rigid Tapping",
+      "calculatorVersion": 1,
+      "lookupMatches": {
+        "Speed Min": {
+          "table": "tblHssHoleSpeeds",
+          "row": {
+            "Operation": "Tapping",
+            "WorkGroup": "Mild steels"
+          }
+        },
+        "Speed Max": {
+          "table": "tblHssHoleSpeeds",
+          "row": {
+            "Operation": "Tapping",
+            "WorkGroup": "Mild steels"
+          }
+        }
+      }
+    },
+    {
+      "process": "Deburring",
+      "setupCost": 0.0088,
+      "runCost": 0.8633569739952718,
+      "totalCost": 0.8721569739952718,
+      "machineCostPerPart": 0.8633569739952718,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 2.35461,
+      "hourlyRate": 22,
+      "rateSource": "mhr_database",
+      "machineClass": "deburring",
+      "machineName": null,
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 6,
+      "setupTimeSource": "machine",
+      "calculationTrace": [
+        {
+          "fieldName": "Sharp Edge Length",
+          "displayLabel": "Sharp Edge Length (mm)",
+          "kind": "input",
+          "value": 2656,
+          "unit": "mm",
+          "source": "CAD: total length of sharp B-Rep edges (seams and tangent edges excluded)"
+        },
+        {
+          "fieldName": "Edge Speed",
+          "displayLabel": "Edge Speed (mm/s)",
+          "kind": "input",
+          "value": 18.8,
+          "unit": "mm/s",
+          "source": "tblDeburring: mild_steel",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblDeburring",
+            "column": "linear_speed_mm_s",
+            "row": null
+          }
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 141.28,
+          "unit": "s",
+          "formula": "{Sharp Edge Length} / {Edge Speed}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Setup time",
+          "displayLabel": "Setup time",
+          "kind": "input",
+          "value": 6,
+          "unit": "min",
+          "source": "Machine: selected machine setup_time_hr (mhr_records)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Setup time",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Machine setup_time_hr",
+                "displayLabel": "Machine setup_time_hr (min)",
+                "kind": "input",
+                "value": 6,
+                "unit": "min",
+                "source": "The machine: no HR Rates record is selected for this line, so no setup time is read (not costed)"
+              },
+              {
+                "fieldName": "Setup time",
+                "displayLabel": "Setup time (min)",
+                "kind": "calculated",
+                "value": 6,
+                "unit": "min",
+                "formula": "The machine's setup_time_hr x 60",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Batch size",
+          "displayLabel": "Batch size",
+          "kind": "input",
+          "value": 250,
+          "unit": null,
+          "source": "BOM: batch size",
+          "ref": {
+            "kind": "costingInput",
+            "field": "batchSize"
+          }
+        },
+        {
+          "fieldName": "Setup per part",
+          "displayLabel": "Setup per part",
+          "kind": "calculated",
+          "value": 0.024,
+          "unit": "min",
+          "formula": "Setup time / Batch size",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "verified",
+      "calculatorId": "Machining - Deburring",
+      "calculatorVersion": 1,
+      "featureBreakdown": [
+        {
+          "name": "Sharp edges (2656 mm)",
+          "timeSec": 141.27659574468083,
+          "featureType": "deburring",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "process": "Inspection",
+      "setupCost": 0.056,
+      "runCost": 0.01583333333333333,
+      "totalCost": 0.07183333333333333,
+      "machineCostPerPart": 0.011666666666666665,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 0.02,
+      "hourlyRate": 35,
+      "rateSource": "mhr_database",
+      "machineClass": "cmm",
+      "machineName": null,
+      "commodityCode": null,
+      "labourRate": null,
+      "setupTimeMin": 24,
+      "setupTimeSource": "machine",
+      "calculationTrace": [
+        {
+          "fieldName": "Batch Inspection Time",
+          "displayLabel": "Batch Inspection Time (s)",
+          "kind": "input",
+          "value": 60,
+          "unit": "s",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet L5: Time/batch 60 s, the time to inspect one sample of the batch (Part inspection quantity H4).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Inspection",
+            "field": "Batch Inspection Time",
+            "defaults": [
+              {
+                "field": "Batch Inspection Time",
+                "value": 60,
+                "unit": "s",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet L5: Time/batch 60 s, the time to inspect one sample of the batch (Part inspection quantity H4)."
+              },
+              {
+                "field": "Sample Quantity",
+                "value": 5,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H4: Part inspection quantity 5."
+              },
+              {
+                "field": "Sample Lot Size",
+                "value": 50,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H5: Batch size 50; the sample quantity is taken from every lot of this size."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Sample Quantity",
+          "displayLabel": "Sample Quantity (parts)",
+          "kind": "input",
+          "value": 5,
+          "unit": "parts",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H4: Part inspection quantity 5.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Inspection",
+            "field": "Sample Quantity",
+            "defaults": [
+              {
+                "field": "Batch Inspection Time",
+                "value": 60,
+                "unit": "s",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet L5: Time/batch 60 s, the time to inspect one sample of the batch (Part inspection quantity H4)."
+              },
+              {
+                "field": "Sample Quantity",
+                "value": 5,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H4: Part inspection quantity 5."
+              },
+              {
+                "field": "Sample Lot Size",
+                "value": 50,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H5: Batch size 50; the sample quantity is taken from every lot of this size."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Sample Lot Size",
+          "displayLabel": "Sample Lot Size (parts)",
+          "kind": "input",
+          "value": 50,
+          "unit": "parts",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H5: Batch size 50; the sample quantity is taken from every lot of this size.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Inspection",
+            "field": "Sample Lot Size",
+            "defaults": [
+              {
+                "field": "Batch Inspection Time",
+                "value": 60,
+                "unit": "s",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet L5: Time/batch 60 s, the time to inspect one sample of the batch (Part inspection quantity H4)."
+              },
+              {
+                "field": "Sample Quantity",
+                "value": 5,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H4: Part inspection quantity 5."
+              },
+              {
+                "field": "Sample Lot Size",
+                "value": 50,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H5: Batch size 50; the sample quantity is taken from every lot of this size."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Batch Size",
+          "displayLabel": "Batch Size (parts)",
+          "kind": "input",
+          "value": 250,
+          "unit": "parts",
+          "source": "BOM: the batch size, the batch the sample is taken from",
+          "ref": {
+            "kind": "costingInput",
+            "field": "batchSize"
+          }
+        },
+        {
+          "fieldName": "Tool Price",
+          "displayLabel": "Tool Price (INR)",
+          "kind": "input",
+          "value": 3500,
+          "unit": "INR",
+          "source": "tblCuttingToolCost: , Tool Inspection gauge",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblCuttingToolCost",
+            "column": "PriceInr",
+            "row": {
+              "Tool": "Inspection gauge"
+            }
+          }
+        },
+        {
+          "fieldName": "Tool Life",
+          "displayLabel": "Tool Life (parts)",
+          "kind": "input",
+          "value": 10000,
+          "unit": "parts",
+          "source": "tblCuttingToolCost: , Tool Inspection gauge",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblCuttingToolCost",
+            "column": "ToolLifeParts",
+            "row": {
+              "Tool": "Inspection gauge"
+            }
+          }
+        },
+        {
+          "fieldName": "Sampled Parts",
+          "displayLabel": "Sampled Parts (parts)",
+          "kind": "calculated",
+          "value": 25,
+          "unit": "parts",
+          "formula": "min({Batch Size}, {Sample Quantity} * ceil({Batch Size} / {Sample Lot Size}))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Time per Sampled Part",
+          "displayLabel": "Time per Sampled Part (s)",
+          "kind": "calculated",
+          "value": 12,
+          "unit": "s",
+          "formula": "{Batch Inspection Time} / {Sample Quantity}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Tool Cost per Part",
+          "displayLabel": "Tool Cost per Part (INR)",
+          "kind": "calculated",
+          "value": 0.35,
+          "unit": "INR",
+          "formula": "{Tool Price} / {Tool Life}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 1.2,
+          "unit": "s",
+          "formula": "{Sampled Parts} * {Time per Sampled Part} / {Batch Size}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Setup time",
+          "displayLabel": "Setup time",
+          "kind": "input",
+          "value": 24,
+          "unit": "min",
+          "source": "Machine: selected machine setup_time_hr (mhr_records)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Setup time",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Machine setup_time_hr",
+                "displayLabel": "Machine setup_time_hr (min)",
+                "kind": "input",
+                "value": 24,
+                "unit": "min",
+                "source": "The machine: no HR Rates record is selected for this line, so no setup time is read (not costed)"
+              },
+              {
+                "fieldName": "Setup time",
+                "displayLabel": "Setup time (min)",
+                "kind": "calculated",
+                "value": 24,
+                "unit": "min",
+                "formula": "The machine's setup_time_hr x 60",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Batch size",
+          "displayLabel": "Batch size",
+          "kind": "input",
+          "value": 250,
+          "unit": null,
+          "source": "BOM: batch size",
+          "ref": {
+            "kind": "costingInput",
+            "field": "batchSize"
+          }
+        },
+        {
+          "fieldName": "Setup per part",
+          "displayLabel": "Setup per part",
+          "kind": "calculated",
+          "value": 0.096,
+          "unit": "min",
+          "formula": "Setup time / Batch size",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "derived",
+      "calculatorId": "Machining - Inspection",
+      "calculatorVersion": 1,
+      "lookupMatches": {
+        "Tool Price": {
+          "table": "tblCuttingToolCost",
+          "row": {
+            "Tool": "Inspection gauge"
+          }
+        },
+        "Tool Life": {
+          "table": "tblCuttingToolCost",
+          "row": {
+            "Tool": "Inspection gauge"
+          }
+        }
+      },
+      "otherCostPerPart": 0.004166666666666666,
+      "otherCostPerPartUsd": 0.004166666666666666,
+      "otherCostDetail": "tool wear ₹0.3500 per part"
+    }
+  ],
+  "totalProcessCost": 21.34932364066194,
+  "totalCost": 25.50512364066194,
+  "cycleTimes": {
+    "laserMin": 23,
+    "pressBrakeMin": 0.18,
+    "tappingMin": 0.27,
+    "deburrMin": 2.35,
+    "totalMin": 27.64
+  },
+  "batchSize": 250,
+  "family": "milled",
+  "warnings": [
+    "Reference VMC: no operator count on file, operator labour not costed on its lines.",
+    "deburring: no operator count on file, operator labour not costed on its lines.",
+    "cmm: no operator count on file, operator labour not costed on its lines."
+  ],
+  "ratesSource": "Location benchmark rates v2 (2026)",
+  "sustainability": {
+    "netWeightKg": 3.3,
+    "scrapKg": 0.478,
+    "wasteCostInr": 0.53,
+    "materialUtilizationPct": 87.35,
+    "materialCo2Kg": 7.556,
+    "materialCo2PerKg": 2,
+    "materialCo2Source": "default",
+    "processCo2Breakdown": [
+      {
+        "process": "3 Axis Mill",
+        "machineClass": "3_axis_mill",
+        "energyKwh": 2.875,
+        "co2Kg": 2.059,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Drilling",
+        "machineClass": "3_axis_mill",
+        "energyKwh": 0.25,
+        "co2Kg": 0.179,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Tapping",
+        "machineClass": "tapping",
+        "energyKwh": 0.007,
+        "co2Kg": 0.005,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Deburring",
+        "machineClass": "deburring",
+        "energyKwh": 0.029,
+        "co2Kg": 0.021,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Inspection",
+        "machineClass": "cmm",
+        "energyKwh": 0,
+        "co2Kg": 0,
+        "energySource": "lookup"
+      }
+    ],
+    "totalProcessEnergyKwh": 3.161,
+    "totalProcessCo2Kg": 2.264,
+    "totalCo2Kg": 9.82,
+    "co2PerKgPart": 2.976,
+    "co2Contributors": [
+      {
+        "label": "Material Production",
+        "co2Kg": 7.556,
+        "pct": 76.95
+      },
+      {
+        "label": "3 Axis Mill",
+        "co2Kg": 2.059,
+        "pct": 20.97
+      },
+      {
+        "label": "Drilling",
+        "co2Kg": 0.179,
+        "pct": 1.82
+      },
+      {
+        "label": "Deburring",
+        "co2Kg": 0.021,
+        "pct": 0.21
+      },
+      {
+        "label": "Tapping",
+        "co2Kg": 0.005,
+        "pct": 0.05
+      },
+      {
+        "label": "Inspection",
+        "co2Kg": 0,
+        "pct": 0
+      }
+    ],
+    "recyclabilityPct": 85,
+    "sustainabilityScore": 72,
+    "scoreBreakdown": {
+      "materialEfficiency": 26.2,
+      "carbonIntensity": 21.1,
+      "recyclability": 17,
+      "processEnergy": 7.4
+    },
+    "opportunities": [
+      "Improve nesting layout — 13% scrap overhead currently",
+      "Material production is 77% of total CO₂ — consider recycled-content steel",
+      "High process energy (3.16 kWh) — review process sequence for consolidation"
+    ],
+    "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
+  },
+  "setupCount": 3,
+  "materialRemoval": {
+    "billetWeightKg": 3.778,
+    "finishedWeightKg": 3.3,
+    "utilizationPct": 87.35,
+    "chipScrapPct": 12.65
+  }
+}

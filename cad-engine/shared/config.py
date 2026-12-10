@@ -41,6 +41,8 @@ class AppConfig:
 
     # Storage
     temp_dir: str
+    kept_analyses: int        # finished analyses kept on disk (the oldest go first); a part's analysis is 1 to 3 MB of JSON
+    kept_analysis_days: int   # and for how long
 
     # Logging
     log_level: str
@@ -84,6 +86,8 @@ class AppConfig:
             angular_deflection=angular_deflection,
             face_graph_max_faces=int(os.getenv("FACE_GRAPH_MAX_FACES", "20000")),
             temp_dir=os.getenv("TEMP_DIR", os.getenv("TMPDIR", "/tmp/cad-files")),
+            kept_analyses=int(os.getenv("KEPT_ANALYSES", "300")),
+            kept_analysis_days=int(os.getenv("KEPT_ANALYSIS_DAYS", "30")),
             log_level=os.getenv("LOG_LEVEL", "info").upper()
         )
     

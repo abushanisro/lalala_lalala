@@ -1,13 +1,12 @@
 import { test, expect } from '@playwright/test';
 
+import { anyPartUrl } from './reference-parts';
+
 // Read-only: the Material Database picker on a part lists every process group's materials;
 // Ferrous and Non-Ferrous are separated by a Class filter and a Class column.
-const PART_URL =
-  '/projects/2c1918e2-ce1e-4ef5-a5dc-bf9420b9701d/bom/287bd252-8f92-4608-b6e0-53b60cada3e0' +
-  '/items/b035cccf-8fd2-45cf-97b6-9cce68d53d6a/manufacturing-intelligence';
 
 test('material picker: every process group is listed, Ferrous and Non-Ferrous separated', async ({ page }) => {
-  await page.goto(PART_URL);
+  await page.goto(await anyPartUrl(page)); // any part: the picker is the same on each
   await page.getByRole('button', { name: 'Browse' }).first().click();
   const dialog = page.getByRole('dialog').filter({ hasText: 'Material Database' });
   await expect(dialog).toBeVisible();
@@ -25,7 +24,10 @@ test('material picker: every process group is listed, Ferrous and Non-Ferrous se
     await classSelect.selectOption(cls);
     await expect(dialog.locator('tbody tr').first()).toBeVisible({ timeout: 60_000 });
     await expect.poll(async () => {
-      const cells = await dialog.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => tr.querySelectorAll('td')[1]?.textContent?.trim()));
+      // The part's current material heads the list whatever the filter, so the selection stays on screen: it is not a filter result.
+      const cells = await dialog.locator('tbody tr').evaluateAll((trs) => trs
+        .filter((tr) => !(tr.querySelectorAll('td')[2]?.textContent.trim() ?? '').endsWith('Current')) // its "Current" badge
+        .map((tr) => tr.querySelectorAll('td')[1]?.textContent?.trim()));
       return cells.length > 0 && cells.every((c) => c === cls);
     }).toBe(true);
   }

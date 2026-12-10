@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { NO_BRIEF, type DrawingReading } from "@/lib/api/drawing-readings";
-import { answeredFromList, applyAnswer, matchChoice, matchesNone, narrative, NEED_KINDS, needKey, nextNeed, quantityFrom, questionFor, withBrief, type Lists, type Need } from "@/lib/intake/conversation";
+import { NO_BRIEF, type DrawingReading, type DrawingTolerance } from "@/lib/api/drawing-readings";
+import { answeredFromList, applyAnswer, matchChoice, matchesNone, narrative, narrativePoints, NEED_KINDS, needKey, nextNeed, quantityFrom, questionFor, sizeFrom, withBrief, type Lists, type Need } from "@/lib/intake/conversation";
 import type { IntakePlan, PlanPart } from "@/lib/intake/plan";
 
 const LISTS: Lists = {
@@ -32,18 +32,44 @@ describe("nextNeed", () => {
   });
 
   it("never asks the size or the wall of a part: both are in its CAD file, whatever the drawing states and however it is made", () => {
-    expect(NEED_KINDS).toEqual(["process", "grade", "location", "volume", "life", "ask"]);
+    expect(NEED_KINDS).toEqual(["overall", "process", "grade", "location", "volume", "life", "ask"]);
     for (const processGroup of ["Plastic Molding", "Die Casting", "Machining", "Sheet Metal"]) {
       for (const shape of [null, block]) expect(nextNeed(plan([part({ processGroup, shape })]), [])).toEqual({ kind: "grade", part: "mirror.png" });
     }
   });
 
-  it("asks nothing about a part that has only a drawing or a picture: it has no 3D model, so no cost a question could serve", () => {
-    expect(nextNeed(plan([drawn()]), [])).toBeNull();
-    expect(nextNeed(plan([drawn({ shape: block, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), [])).toBeNull();   // not even where it is made
-    // Beside a part that has its CAD file, only that part is asked about.
+  it("asks the overall size of a part that has only a drawing that does not settle it, and nothing more about it once that is skipped", () => {
+    expect(nextNeed(plan([drawn()]), [])).toEqual({ kind: "overall", part: "mirror.png" });
+    const skipped = [needKey({ kind: "overall", part: "mirror.png" })];
+    expect(nextNeed(plan([drawn({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), skipped)).toBeNull();   // not even where it is made
+    // A drawing that states the part's size is measured from it, so it is asked about like a part with a CAD file.
+    expect(nextNeed(plan([drawn({ shape: block })]), [])).toEqual({ kind: "process", part: "mirror.png" });
+    expect(nextNeed(plan([drawn({ shape: block, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), [])).toEqual({ kind: "location", part: null });
+    // Beside a part that has its CAD file, the drawn part's size is asked first, in the order the parts came.
     const two = plan([drawn(), part({ file: "bracket.pdf", name: "Bracket", model: "bracket.step" })]);
-    expect(nextNeed(two, [])).toEqual({ kind: "process", part: "bracket.pdf" });
+    expect(nextNeed(two, [])).toEqual({ kind: "overall", part: "mirror.png" });
+    expect(nextNeed(two, skipped)).toEqual({ kind: "process", part: "bracket.pdf" });
+  });
+
+  it("takes the size as people type it, and measures the part from it", () => {
+    expect(sizeFrom("584 x 584 x 417 mm")).toEqual({ kind: "block", lengthMm: 584, widthMm: 584, heightMm: 417 });
+    expect(sizeFrom("16.4 × 23 × 23 in")).toEqual({ kind: "block", lengthMm: 584.2, widthMm: 584.2, heightMm: 416.56 });
+    expect(sizeFrom('23" x 23" x 16.40"')).toEqual({ kind: "block", lengthMm: 584.2, widthMm: 584.2, heightMm: 416.56 });
+    expect(sizeFrom("20 x 10 x 5 cm")).toEqual({ kind: "block", lengthMm: 200, widthMm: 100, heightMm: 50 });
+    expect(sizeFrom("Ø80 x 120 mm")).toEqual({ kind: "turned", segments: [{ diameterMm: 80, lengthMm: 120 }], boreDiameterMm: null, boreDepthMm: 0 });
+    expect(sizeFrom("dia 3 x 5 in")).toEqual({ kind: "turned", segments: [{ diameterMm: 76.2, lengthMm: 127 }], boreDiameterMm: null, boreDepthMm: 0 });
+    for (const wrong of ["", "about a foot", "584 x 584", "0 x 10 x 10", "1 x 2 x 3 x 4", "30000 x 10 x 10"]) expect(sizeFrom(wrong)).toBeNull();
+    const question = questionFor({ kind: "overall", part: "mirror.png" }, plan([drawn({ unsure: ["Overall size not clearly established: 23.00 in is the overall length.", "Ra 0.8 on the bores."] })]), { groups: [], grades: [], locations: [] });
+    expect(question.text).toBe("What is the overall size of Car side mirror cover?");
+    expect(question.hint).toContain("The drawing does not settle it: Overall size not clearly established: 23.00 in is the overall length.");
+    expect(question.hint).not.toContain("Ra 0.8");
+    expect(question.options).toEqual([]);
+    const answered = applyAnswer(plan([drawn()]), question, "23 x 23 x 16.4 in");
+    if ("error" in answered) throw new Error(answered.error);
+    expect(answered.said).toBe("Block 584.2 × 584.2 × 416.56 mm");
+    expect(answered.plan.parts[0]?.shape).toEqual({ kind: "block", lengthMm: 584.2, widthMm: 584.2, heightMm: 416.56 });
+    const refused = applyAnswer(plan([drawn()]), question, "big");
+    expect("error" in refused && refused.error.startsWith("Type three sizes")).toBe(true);
   });
 
   it("goes on to the production life when the yearly quantity is skipped, and asks neither once the place is skipped: there is then no cost", () => {
@@ -110,11 +136,10 @@ describe("questionFor", () => {
     expect(questionFor({ kind: "life", part: null }, job, LISTS).options.map(o => o.value)).toEqual(["1 year", "3 years", "5 years", "7 years", "10 years"]);
   });
 
-  it("offers the grades the drawing's material names, the exact one as the pick; with no material, it asks to search", () => {
+  it("lists the grades that share a word with the drawing's material, picking none by itself; with no material, it asks to search", () => {
     const named = questionFor({ kind: "grade", part: "mirror.png" }, plan([part({ materialRead: "AL 6061-T6", processGroup: "Machining" })]), LISTS);
-    expect(named.pick).toBe("Aluminum, ANSI 6061");
-    expect(named.options.map(o => o.value)).toEqual(["Aluminum, ANSI 6061", "Generic Aluminum, ANSI 6061 (LD30)"]);
-    expect(named.options[0]?.why).toBe('The drawing says "AL 6061-T6".');
+    expect(named.pick).toBeNull();
+    expect(named.options).toEqual([{ value: "Aluminum, ANSI 6061" }, { value: "Generic Aluminum, ANSI 6061 (LD30)" }]);
     const silent = questionFor({ kind: "grade", part: "mirror.png" }, plan([part({ processGroup: "Plastic Molding" })]), LISTS);
     expect(silent.options).toEqual([]);
     expect(silent.pick).toBeNull();
@@ -139,12 +164,24 @@ describe("questionFor", () => {
     expect(questionFor({ kind: "grade", part: "mirror.png" }, moulded, lists).hint).toBe("The drawing names no material. Type a grade to search the Plastic Molding materials.");
   });
 
-  it("keeps the grade the drawing names as the pick, ahead of what is suggested", () => {
+  it("offers what the database gives in place of a stated material it could not decide: its closest grades first, in its own words", () => {
+    const stated = plan([part({ processGroup: "Machining", materialRead: "AL 6063-T5" })]);
+    const lists = { ...LISTS, grades: ["Aluminum, ANSI 6061", "Aluminum, ANSI 7050"], stated: '"AL 6063-T5" is in the database as Aluminum, ANSI 6063 (Sheet Metal), which is not a material of this process. These are the process\'s materials closest to it.' };
+    const closest = [{ choice: "Aluminum, ANSI 6061", why: "Same type (Aluminum): density 2700 against 2700 kg/m³." }, { choice: "Aluminum, ANSI 7050", why: "Same type (Aluminum): density 2830 against 2700 kg/m³." }];
+    const asked = questionFor({ kind: "grade", part: "mirror.png" }, stated, lists, null, closest);
+    expect(asked.pick).toBe("Aluminum, ANSI 6061");
+    // The reasons are the database's: nothing here is a suggestion of the model's.
+    expect(asked.options).toEqual([{ value: "Aluminum, ANSI 6061", why: closest[0]!.why }, { value: "Aluminum, ANSI 7050", why: closest[1]!.why }]);
+    expect(asked.hint).toBe(`The drawing says "AL 6063-T5". ${lists.stated}`);
+  });
+
+  it("matches no grade to a stated material by itself: a grade is offered only as the database, or a suggestion, gave it", () => {
     const named = plan([part({ processGroup: "Machining", materialRead: "AL 6061-T6" })]);
     const lists = { ...LISTS, grades: ["Aluminum, ANSI 6061", "Aluminum, ANSI 7050"] };
     const asked = questionFor({ kind: "grade", part: "mirror.png" }, named, lists, null, [{ choice: "Aluminum, ANSI 7050", why: "Stronger." }]);
-    expect(asked.pick).toBe("Aluminum, ANSI 6061");
-    expect(asked.options.slice(0, 2)).toEqual([{ value: "Aluminum, ANSI 6061", why: 'The drawing says "AL 6061-T6".' }, { value: "Aluminum, ANSI 7050", why: "Suggested. Stronger." }]);
+    expect(asked.pick).toBe("Aluminum, ANSI 7050");
+    expect(asked.options[0]).toEqual({ value: "Aluminum, ANSI 7050", why: "Suggested. Stronger." });
+    expect(asked.hint).toBe('The drawing says "AL 6061-T6". Choose the grade it means, or type one to search.');
   });
 
   it("knows which typed words are worth asking the model about: no listed answer holds them, and the answers are a list", () => {
@@ -212,6 +249,127 @@ describe("narrative", () => {
 
   it("says when a file is not a part at all", () => {
     expect(narrative(reading({ isDrawing: false }), "cat.png")).toBe("cat.png is not a drawing or a picture of a manufactured part, so it is left out.");
+  });
+
+  it("says the tolerances the drawing states, as written, and names apart the ones it could not read clearly", () => {
+    const tolerance = (over: object) => ({ kind: "size" as const, stated: "Ø4.46 ±0.01", characteristic: null, nominalMm: 4.46, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false, ...over });
+    const text = narrative(reading({
+      generalTolerance: "ISO 2768-mK",
+      tolerances: [
+        tolerance({}),
+        tolerance({ kind: "geometric", stated: "flatness 0.05", characteristic: "flatness", nominalMm: null, diameter: false, bandMm: 0.05, count: 1 }),
+        tolerance({ kind: "geometric", stated: "position Ø0.05 A B", characteristic: "position", bandMm: 0.05, count: 1, unsure: true }),
+      ],
+    }), "bracket.pdf");
+    expect(text).toContain(" Tolerances: Ø4.46 ±0.01 (×2), flatness 0.05; general ISO 2768-mK. To check: position Ø0.05 A B.");
+    // A drawing that states none, and a reading made before tolerances were read, say nothing of them.
+    expect(narrative(reading({ tolerances: [], generalTolerance: null }), "bracket.pdf")).not.toContain("Tolerances");
+    expect(narrative(reading(), "bracket.pdf")).not.toContain("Tolerances");
+  });
+});
+
+describe("narrativePoints", () => {
+  /** A dimensioned drawing of a made-up part that names its material. */
+  const reading = (over: Partial<DrawingReading> = {}): DrawingReading => ({
+    isDrawing: true, partName: "Hinge bracket", partNumber: "HB-204", revision: null, material: "AL 6061-T6", units: "mm", quantity: null,
+    process: { family: "machining", reason: "Note 2 calls for all machined surfaces to Ra 1.6." }, shape: block,
+    holes: [{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }], tightestToleranceMm: null, surfaceFinishRaUm: null, notes: [], unsure: [], ...over,
+  });
+  const tolerance = (over: Partial<DrawingTolerance> = {}): DrawingTolerance =>
+    ({ kind: "size", stated: "Ø4.46 ±0.01", characteristic: null, nominalMm: 4.46, diameter: true, bandMm: 0.02, fit: null, count: 2, unsure: false, ...over });
+  const geometric = (stated: string, bandMm: number, over: Partial<DrawingTolerance> = {}): DrawingTolerance =>
+    tolerance({ kind: "geometric", stated, characteristic: "position", nominalMm: null, diameter: false, bandMm, count: 1, ...over });
+  const UNSURE = [
+    "The depth of the four counterbores is not dimensioned in any view, so they are read as through holes.",
+    "Datum C is called out in the feature control frame but is not marked on any view of the drawing.",
+    "The radius in detail B reads as either R3 or R8: the print is smudged there.",
+    "The revision block gives two dates and it is not clear which one applies to this sheet.",
+    "Note 5 refers to a finishing specification that is not attached to the drawing.",
+  ];
+  const everything = reading({
+    surfaceFinishRaUm: 1.6, generalTolerance: "UNLESS OTHERWISE SPECIFIED: X.X ±0.2 MM, X.XX ±0.1 MM, ANGLES ±1°, BREAK ALL SHARP EDGES",
+    tolerances: [geometric("⊥ 0.05 A", 0.05), tolerance(), geometric("⏥ 0.05", 0.05), geometric("All holes to ⌖ 0.05 A-B-C", 0.05, { count: 5, unsure: true })],
+    unsure: UNSURE,
+  });
+  /** The sentences of the points: none may run on. */
+  const sentences = (text: string): string[] => text.split("\n").flatMap(line => line.replace(/^- /, "").split(/(?<=[.…]) (?=[A-Z0-9])/));
+
+  it("names the part, then gives three points of a drawing that has everything: what it is made of and its size, its tightest tolerance, and what to check", () => {
+    expect(narrativePoints(everything, "hinge.pdf")).toBe([
+      "Hinge bracket (HB-204)",
+      "- Material: AL 6061-T6. Size: Block 250 × 120 × 90 mm, 4 holes.",
+      "- Tightest tolerance: Ø4.46 ±0.01 (×2). General: X.X ±0.2 MM, X.XX ±0.1 MM, ANGLES ±1°…",
+      "- 6 points to check, first: All holes to ⌖ 0.05 A-B-C (×5).",
+    ].join("\n"));
+    // One tolerance and one point to check are named, never the list: the rest is in the whole reading, which is unchanged.
+    expect(narrativePoints(everything, "hinge.pdf")).not.toContain("⊥ 0.05 A");
+    expect(narrativePoints(everything, "hinge.pdf")).not.toContain("Datum C");
+    const whole = narrative(everything, "hinge.pdf");
+    expect(whole).toContain(" Tolerances: ⊥ 0.05 A, Ø4.46 ±0.01 (×2), ⏥ 0.05; general UNLESS OTHERWISE SPECIFIED: X.X ±0.2 MM, X.XX ±0.1 MM, ANGLES ±1°, BREAK ALL SHARP EDGES. To check: All holes to ⌖ 0.05 A-B-C (×5).");
+    expect(whole.endsWith(` Not clear to me: ${UNSURE.join(" ")}`)).toBe(true);
+  });
+
+  it("gives no point to check when nothing was unclear, and the surface finish when the drawing states no tolerance", () => {
+    expect(narrativePoints(reading({ surfaceFinishRaUm: 1.6, generalTolerance: "ISO 2768-mK", holes: [] }), "hinge.pdf")).toBe([
+      "Hinge bracket (HB-204)",
+      "- Material: AL 6061-T6. Size: Block 250 × 120 × 90 mm.",
+      "- Surface finish: Ra 1.6 µm. General: ISO 2768-mK.",
+    ].join("\n"));
+    // With nothing called for at all, the part and what it is made of are all there is to say.
+    expect(narrativePoints(reading({ holes: [] }), "hinge.pdf")).toBe("Hinge bracket (HB-204)\n- Material: AL 6061-T6. Size: Block 250 × 120 × 90 mm.");
+  });
+
+  it("says that the drawing gives no material and no overall size, and names the only point to check", () => {
+    expect(narrativePoints(reading({ material: null, shape: null, holes: [], unsure: ["The drill depth is not stated."] }), "hinge.pdf")).toBe([
+      "Hinge bracket (HB-204)",
+      "- No material and no overall size given.",
+      "- 1 point to check: The drill depth is not stated.",
+    ].join("\n"));
+    expect(narrativePoints(reading({ shape: null, holes: [] }), "hinge.pdf")).toBe("Hinge bracket (HB-204)\n- Material: AL 6061-T6. No overall size given.");
+    expect(narrativePoints(reading({ material: null, holes: [] }), "hinge.pdf")).toBe("Hinge bracket (HB-204)\n- No material named. Size: Block 250 × 120 × 90 mm.");
+    // A picture with no title block has no name to give, and a form kept from an earlier version is no size.
+    expect(narrativePoints(reading({ partName: null, partNumber: null, material: null, shape: null, holes: [] }), "photo.png")).toBe("A picture of a part\n- No material and no overall size given.");
+    expect(narrativePoints(reading({ shape: { kind: "shell" } as never, holes: [] }), "hinge.pdf")).toBe("Hinge bracket (HB-204)\n- Material: AL 6061-T6. No overall size given.");
+  });
+
+  it("says in the same one sentence as before that a file is not a part at all", () => {
+    expect(narrativePoints(reading({ isDrawing: false }), "cat.png")).toBe("cat.png is not a drawing or a picture of a manufactured part, so it is left out.");
+    expect(narrativePoints(reading({ isDrawing: false }), "cat.png")).toBe(narrative(reading({ isDrawing: false }), "cat.png"));
+  });
+
+  it("names one thing the drawing calls for: the narrowest band read clearly, else what there is to go by", () => {
+    const called = (over: Partial<DrawingReading>): string | undefined => narrativePoints(reading({ holes: [], ...over }), "hinge.pdf").split("\n")[2];
+    // A tolerance that could not be read clearly is never the tightest: it is a point to check.
+    expect(narrativePoints(reading({ holes: [], tolerances: [geometric("⌖ 0.01 A", 0.01, { unsure: true }), geometric("⏥ 0.05", 0.05)] }), "hinge.pdf").split("\n").slice(2))
+      .toEqual(["- Tightest tolerance: ⏥ 0.05.", "- 1 point to check: ⌖ 0.01 A."]);
+    // With no band to compare (a fit), the first tolerance stated is named, and not called the tightest.
+    expect(called({ tolerances: [tolerance({ stated: "Ø20 H7", bandMm: null, fit: "H7", count: 1 })] })).toBe("- Tolerance: Ø20 H7.");
+    // A reading made before each tolerance was read has only the narrowest band, kept to the thousandth.
+    expect(called({ tightestToleranceMm: 0.005, surfaceFinishRaUm: 0.8 })).toBe("- Tightest tolerance band: 0.005 mm.");
+    expect(called({ finish: "VDI 27" })).toBe("- Finish: VDI 27.");
+    expect(called({ generalTolerance: "unless otherwise stated ±0.1" })).toBe("- General tolerance: ±0.1.");
+    expect(called({})).toBeUndefined();
+  });
+
+  it("keeps every point to one short line, however much the drawing writes: a long value is cut at a word", () => {
+    const wordy = reading({
+      partName: "Housing, gearbox, front, machined from the casting, with the bearing seats and the cover face finished", partNumber: "GH-7781-REV-C",
+      material: "ALUMINIUM ALLOY 6061-T6 TO BS EN 573-3, SOLUTION TREATED AND ARTIFICIALLY AGED, OR AN APPROVED EQUIVALENT",
+      generalTolerance: "UNLESS OTHERWISE STATED, LINEAR DIMENSIONS\n±0.25, ANGULAR DIMENSIONS ±0.5°, SURFACE ROUGHNESS Ra 3.2",
+      tolerances: [tolerance({ stated: "Ø62 +0.030/0 BEARING SEAT, CONCENTRIC TO DATUM A WITHIN 0.02, BOTH ENDS OF THE BORE", count: 1 })],
+      unsure: UNSURE,
+    });
+    const points = narrativePoints(wordy, "housing.pdf");
+    expect(points.split("\n")).toEqual([
+      "Housing, gearbox, front, machined from the casting, with the bearing seats and the cover…",
+      "- Material: ALUMINIUM ALLOY 6061-T6 TO BS EN 573-3, SOLUTION… Size: Block 250 × 120 × 90 mm, 4 holes.",
+      "- Tightest tolerance: Ø62 +0.030/0 BEARING SEAT, CONCENTRIC TO DATUM A… General: LINEAR DIMENSIONS ±0.25, ANGULAR…",
+      "- 5 points to check, first: The depth of the four counterbores is not dimensioned in any…",
+    ]);
+    for (const text of [points, narrativePoints(everything, "hinge.pdf")]) {
+      expect(text.split("\n").length).toBeLessThanOrEqual(4);
+      for (const sentence of sentences(text)) expect(sentence.length).toBeLessThanOrEqual(90);
+    }
   });
 });
 

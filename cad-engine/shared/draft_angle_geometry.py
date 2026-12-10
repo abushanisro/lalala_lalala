@@ -139,7 +139,6 @@ def analyze_draft_angles(
     # matching the face_map ordinal every other detector in this codebase uses.
     undercut_dfm: List[Dict[str, Any]] = []
     undrafted_dfm: List[Dict[str, Any]] = []
-    all_draft_faces_hm: List[Dict[str, Any]] = []
 
     face_index = 0
     explorer = TopExp_Explorer(shape, TopAbs_FACE)
@@ -199,17 +198,13 @@ def analyze_draft_angles(
             if dot < undercut_neg_dot_threshold:
                 undercut_count += 1
                 undercut_dfm.append({"face_id": current_face_index, "centroid": centroid, "back_angle_deg": round(draft_deg, 2)})
-                all_draft_faces_hm.append({"centroid": centroid, "draft_deg": round(draft_deg, 2), "classification": "undercut"})
             elif abs(dot) < undrafted_abs_dot_threshold:
                 undrafted_count += 1
                 undrafted_dfm.append({"face_id": current_face_index, "centroid": centroid, "angle_deg": round(draft_deg, 2)})
-                all_draft_faces_hm.append({"centroid": centroid, "draft_deg": round(draft_deg, 2), "classification": "undrafted"})
             elif draft_deg <= undercut_threshold_deg:
                 drafted_count += 1
-                all_draft_faces_hm.append({"centroid": centroid, "draft_deg": round(draft_deg, 2), "classification": "drafted"})
             else:
                 overdrafted_count += 1
-                all_draft_faces_hm.append({"centroid": centroid, "draft_deg": round(draft_deg, 2), "classification": "overdrafted"})
         except Exception:
             pass
         explorer.Next()
@@ -245,6 +240,5 @@ def analyze_draft_angles(
         "_dfm_face_groups": {
             "undercut": undercut_dfm,
             "undrafted": undrafted_dfm,
-            "_all_draft_faces": all_draft_faces_hm,
         },
     }

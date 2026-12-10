@@ -38,6 +38,17 @@ These need a value the reference does not contain. The audit searched every file
 
 Anodize (the anodizing type), Mask-Bench, Mask-Spray, Screen Printing (what is masked, the printed area). These are requirements of the drawing, not CAD facts; they cost as soon as the callout is entered.
 
+## A researched market floor: hard anodizing in India
+
+The reference prices an anodizing line by its time and its minimum batch cost. For Type III (hard anodizing) in India that is far below what job shops quote per area, so the three India Type III lines carry a market price per area in `specs` (`market_floor_*`, migration 1194): 2,325 INR per m² (1.50 INR per square inch; listings read on 2026-12-02 span 1 to 2). A part is charged at least its surface at that price. The price is kept in rupees and converted at the rate the result is shown with. A line priced by it is provisional and names the source; when the reference's own figure is the higher one, that figure stands. The project owner's decision of 2026-12-03.
+
+The same floor, on two more India services (migration 1243; the project owner's decision of 2026-12-09, from job-work listings read that day):
+
+- **Hard chrome plating:** the India row's price per area is 5.04 USD per m² (about 474 INR), where platers ask 2 to 7 INR per square inch. The row carries 5,425 INR per m² (3.50 INR per square inch), applied to the plated area (`marketFloor` in `surface-treatment-engine.ts`, now used by every plating line that carries a price).
+- **Gas carburising:** the India row's price is 0.1346 USD per kg (about 12.6 INR), where heat treaters ask 32 to 40 INR per kg. The row carries 35 INR per kg (`specs.market_floor_price_per_kg`), applied to the service price; handling is charged on top as before (`weightFloor` in `heat-treatment-engine.ts`, for any service priced by weight that carries a price).
+
+Vacuum hardening (17.5 INR per kg on the India row) and cryogenic treatment (8.7 INR per kg) are also far below what little is published (no ask was found for vacuum hardening; one ask of 200 INR per kg for cryogenic treatment): they are not changed until better figures are found.
+
 ## To make the rest cost
 
 Each row above names the value to add. They are values the reference tool holds and the exports in `memory/` do not carry (the export has the machine files, not these process times). Supplying them as staged reference data (a variable or a lookup row with its unit) lets the engine cost the operation with no code guess: the engines already have the structure for each.

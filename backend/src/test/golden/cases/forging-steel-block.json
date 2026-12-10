@@ -1,0 +1,24 @@
+{
+  "engine": "forging",
+  "description": "A 150 cm3 block of AISI 4140 (100 x 70 mm in plan, 40 mm deep in the die), batches of 1,000, 50,000 over its life: the cheapest route is quoted and every route is listed.",
+  "input": {
+    "material": "Steel, AISI 4140, Medium-Carbon",
+    "part": {
+      "volumeMm3": 150000,
+      "projectedAreaMm2": 6000,
+      "partingPerimeterMm": 320,
+      "dieDepthMm": 40,
+      "planLengthMm": 100,
+      "planWidthMm": 70,
+      "holes": []
+    },
+    "scenario": {
+      "batchSize": 1000,
+      "complexity": null,
+      "route": null,
+      "lifetimeVolume": 50000
+    },
+    "toolShopMachiningUsdPerHr": 75,
+    "materialCostPerKg": 0.97
+  }
+}

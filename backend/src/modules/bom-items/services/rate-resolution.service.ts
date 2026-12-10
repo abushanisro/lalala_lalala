@@ -6,6 +6,7 @@ import {
   LOCATION_INFO, classifyInspectionResource, DEFAULT_COSTING_LOCATION,
 } from '../costing/shared/core/default-rates.constants';
 import type { MachineClass } from '../costing/shared/core/default-rates.constants';
+import { MACHINE_RATE_COLUMNS, machineRateUsd } from '../costing/shared/capability/machine-selection/machine-rate-usd';
 import { mhrRateFromCandidate } from '../costing/shared/capability/machine-selection/rate-from-candidate';
 import { fetchMachinePool, selectMachine } from '../costing/shared/capability/machine-selection/selector';
 import { selectionPolicyOf } from '../costing/shared/capability/machine-selection/selection-policy';
@@ -14,6 +15,7 @@ import { SheetMetalLookupService } from '../costing/sheet-metal/lookup/sheet-met
 import type { MachineRequirement } from '../costing/shared/capability/machine-selection/physics';
 import type { RateSnapshot } from '../../../common/exchange-rate/exchange-rate.service';
 import { cachedRead } from '../costing/shared/core/request-cache';
+import { currentCostRegion, regionRateOverlay, rowAtRegionRates } from '../costing/shared/region/cost-region';
 
 /**
  * Every machine class an MHR (machine-hour rate) is resolved for, in one pass.
@@ -493,24 +495,29 @@ export class RateResolutionService {
     warnings: string[],
   ): Promise<MHRRateInput> {
     const client = this.databaseService.getClient(accessToken);
+    // HR Rates holds a machine in USD (machineRateUsd); the line it is charged on is in the factory's currency, like the inspector's
+    // labour beside it. Returned in dollars, an Indian CMM was charged at about 3 rupees an hour.
+    const usdToLocal = rates.convertStrict('USD', (LOCATION_INFO[location] ?? LOCATION_INFO['Other']).code);
 
     try {
       // Shared with the sibling inspection-rate resolver, which reads the same
       // cmm pool and differs only in its in-memory CMM/non-CMM filter.
-      const realRows = await cachedRead(`mhr:cmm:${location}`, async () => {
+      const realRows = await cachedRead(`mhr:cmm:${location}:${currentCostRegion(location)?.region ?? ''}`, async () => {
         const { data } = await client
           .from('mhr_records')
-          .select('id, machine_name, machine_class, total_machine_hour_rate, manual_mhr_value, is_manual_entry, commodity_code, setup_time_hr')
+          .select(`id, machine_name, machine_class, ${MACHINE_RATE_COLUMNS}, commodity_code, setup_time_hr`)
           .eq('machine_class', 'cmm')
           .eq('location', location);
-        return data;
+        // A part costed in a region other than the default: the machines at that region's rates (cost-region.ts).
+        const overlay = await regionRateOverlay(client, location);
+        return data ? (data as Record<string, unknown>[]).map((row) => rowAtRegionRates(row, overlay)) : data;
       });
       const realCmm = (realRows ?? [])
         .filter((r: any) => classifyInspectionResource(r.machine_class, r.machine_name) === 'CMM')
         .map((r: any) => ({
           id: r.id as string,
           machineName: r.machine_name as string,
-          rate: Number(r.is_manual_entry ? r.manual_mhr_value : r.total_machine_hour_rate) || 0,
+          rate: machineRateUsd(r, 'manual_when_flagged') * usdToLocal,
           commodityCode: r.commodity_code ?? null,
           // Real per-CMM program/fixture/datum-alignment setup time, when
           // staged — was selected nowhere in this resolver before, so a real
@@ -575,6 +582,8 @@ export class RateResolutionService {
     warnings: string[],
   ): Promise<MHRRateInput> {
     const client = this.databaseService.getClient(accessToken);
+    // In the factory's currency, as resolveCmmSpecificRate's.
+    const usdToLocal = rates.convertStrict('USD', (LOCATION_INFO[location] ?? LOCATION_INFO['Other']).code);
     const gap: MHRRateInput = { rate: 0, source: 'no_db_rate', machineClass: 'cmm', machineName: null, commodityCode: null };
 
     try {
@@ -583,20 +592,22 @@ export class RateResolutionService {
       // Column list must match resolveCmmSpecificRate's exactly -- both share
       // the `mhr:cmm:${location}` cache key/entry, so whichever of the two
       // resolvers runs first determines what's cached for the other.
-      const realRows = await cachedRead(`mhr:cmm:${location}`, async () => {
+      const realRows = await cachedRead(`mhr:cmm:${location}:${currentCostRegion(location)?.region ?? ''}`, async () => {
         const { data } = await client
           .from('mhr_records')
-          .select('id, machine_name, machine_class, total_machine_hour_rate, manual_mhr_value, is_manual_entry, commodity_code, setup_time_hr')
+          .select(`id, machine_name, machine_class, ${MACHINE_RATE_COLUMNS}, commodity_code, setup_time_hr`)
           .eq('machine_class', 'cmm')
           .eq('location', location);
-        return data;
+        // A part costed in a region other than the default: the machines at that region's rates (cost-region.ts).
+        const overlay = await regionRateOverlay(client, location);
+        return data ? (data as Record<string, unknown>[]).map((row) => rowAtRegionRates(row, overlay)) : data;
       });
       const realBench = (realRows ?? [])
         .filter((r: any) => classifyInspectionResource(r.machine_class, r.machine_name) !== 'CMM')
         .map((r: any) => ({
           id: r.id as string,
           machineName: r.machine_name as string,
-          rate: Number(r.is_manual_entry ? r.manual_mhr_value : r.total_machine_hour_rate) || 0,
+          rate: machineRateUsd(r, 'manual_when_flagged') * usdToLocal,
           commodityCode: r.commodity_code ?? null,
         }))
         .filter((r) => r.rate > 0)
@@ -612,19 +623,20 @@ export class RateResolutionService {
       // memory/Machining/machine/inspection_usa.csv, class machining_inspection, is the machine for
       // checks that need no CMM. Its own class is kept so the line, the machine list and the
       // process catalog all agree on what the machine is.
-      const benchRows = await cachedRead(`mhr:machining_inspection:${location}`, async () => {
+      const benchRows = await cachedRead(`mhr:machining_inspection:${location}:${currentCostRegion(location)?.region ?? ''}`, async () => {
         const { data } = await client
           .from('mhr_records')
-          .select('id, machine_name, machine_class, total_machine_hour_rate, manual_mhr_value, is_manual_entry, commodity_code, setup_time_hr')
+          .select(`id, machine_name, machine_class, ${MACHINE_RATE_COLUMNS}, commodity_code, setup_time_hr`)
           .eq('machine_class', 'machining_inspection')
           .eq('location', location);
-        return data;
+        const overlay = await regionRateOverlay(client, location);
+        return data ? (data as Record<string, unknown>[]).map((row) => rowAtRegionRates(row, overlay)) : data;
       });
       const inspectionDefault = (benchRows ?? [])
         .map((r: any) => ({
           id: r.id as string,
           machineName: r.machine_name as string,
-          rate: Number(r.is_manual_entry ? r.manual_mhr_value : r.total_machine_hour_rate) || 0,
+          rate: machineRateUsd(r, 'manual_when_flagged') * usdToLocal,
           commodityCode: r.commodity_code ?? null,
           setupTimeHr: r.setup_time_hr != null ? Number(r.setup_time_hr) || null : null,
         }))

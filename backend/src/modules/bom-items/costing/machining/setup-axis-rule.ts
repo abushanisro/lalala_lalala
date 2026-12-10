@@ -150,6 +150,152 @@ export function partSetups(features: ReadonlyArray<AxisFeatureLike> | null | und
 }
 
 /**
+ * The setups a mill of this class cannot take by the reference rule, the ones with the least work in them: on a 3 or 4 axis mill every
+ * oblique setup beyond maxOblique4AMSetups, and on a 3 axis mill the perpendicular setups beyond perpendicularCountFor3AM. A 5 axis mill
+ * leaves none, and neither does a class the rule does not rank (a lathe). What is reached in these setups is made on a machine that takes them.
+ */
+export function setupsBeyondClass(setups: readonly PartSetup[], machineClass: string, rule: SetupAxisRule): PartSetup[] {
+  if (machineClass !== '3_axis_mill' && machineClass !== '4_axis_mill') return [];
+  const leastWorkFirst = (list: PartSetup[]) => [...list].sort((a, b) => a.members.length - b.members.length);
+  const beyond = (list: PartSetup[], taken: number) => leastWorkFirst(list).slice(0, Math.max(0, list.length - taken));
+  return [
+    ...beyond(setups.filter((s) => !s.principal), rule.maxOblique4AMSetups),
+    ...(machineClass === '3_axis_mill' ? beyond(setups.filter((s) => s.principal), rule.perpendicularCountFor3AM) : []),
+  ];
+}
+
+/** An approach direction a machine is given to cut along (a PartSetup without its members). */
+export type SetupApproach = Pick<PartSetup, 'axis' | 'principal'>;
+
+/** The angle within which two directions are one, for the rule: its own allowance plus what the engine's rounding can add. */
+export const setupAngleToleranceDeg = (rule: SetupAxisRule): number => rule.allowedAngleDeviationDeg + ENGINE_ROUNDING_NOISE_DEG;
+
+/** How many times a part is clamped on a mill to be cut along its approach directions, and why, in words. */
+export interface MillClampings { clampings: number; basis: string }
+
+const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sides = (n: number) => `${n} side${n === 1 ? '' : 's'}`;
+
+/**
+ * How many times the part is clamped on a mill of this class to be cut along `approaches`, read from the machine's axes and not from a
+ * figure per class:
+ *   - 3 axis: its spindle has one line, so each side is a clamping of its own;
+ *   - 4 axis: the sides square to its rotary axis are reached in one clamping, by indexing; each other side is a clamping of its own.
+ *     The part is laid with the rotary axis along the line that leaves the fewest clampings;
+ *   - 5 axis: every side is reached in one clamping except one that looks into the fixture. One clamping when the part can be held on
+ *     a side with no work (all its approaches lie in one half of space), two otherwise.
+ * Null for a class the setup rule does not rank (a lathe), and with no approach to read: the count is then not taken from tool axes.
+ * Whether a fixture exists that holds the part so is not read here.
+ */
+export function clampingsOnMill(approaches: readonly SetupApproach[], machineClass: string, toleranceDeg: number): MillClampings | null {
+  const axes = approaches.map((a) => unit(a.axis)).filter((v): v is Vec => v !== null);
+  // The line square to two sides, once per pair that is not on one line.
+  const squareLines = axes.flatMap((a, i) => axes.slice(i + 1).flatMap((b) => { const line = unit(cross(a, b)); return line ? [line] : []; }));
+  const n = axes.length;
+  if (n === 0) return null;
+  // Two directions are square when the angle between them is within the tolerance of 90 degrees.
+  const slack = Math.sin((toleranceDeg * Math.PI) / 180) + 1e-9;
+  if (machineClass === '3_axis_mill') return { clampings: n, basis: `${sides(n)} to cut, each a clamping of its own on a 3 axis mill` };
+  if (machineClass === '4_axis_mill') {
+    // Rotary lines worth trying: the line square to each pair of sides (squareLines); sides all on one line index round any line square to it.
+    const squareTo = (line: Vec) => axes.filter((a) => Math.abs(dot(a, line)) <= slack).length;
+    const indexed = squareLines.length > 0 ? Math.max(...squareLines.map(squareTo)) : n;
+    const alone = n - indexed;
+    return {
+      clampings: 1 + alone,
+      basis: alone === 0
+        ? `${sides(n)} to cut, all square to the rotary axis of a 4 axis mill: reached in one clamping by indexing`
+        : `${sides(n)} to cut: ${indexed} square to the rotary axis of a 4 axis mill share one clamping, the other ${alone === 1 ? 'one is a clamping of its own' : `${alone} are a clamping each`}`,
+    };
+  }
+  if (machineClass === '5_axis_mill') {
+    // The part is held on a side with outward normal `hold`; a side is reached unless its approach looks into the fixture.
+    const holds = [...axes.map(neg), ...squareLines.flatMap((line) => [line, neg(line)])];
+    const oneClamping = holds.some((hold) => axes.every((a) => dot(a, hold) <= slack));
+    return oneClamping
+      ? { clampings: 1, basis: `${sides(n)} to cut, all reached in one clamping on a 5 axis mill: the part is held on a side with no work` }
+      : { clampings: 2, basis: `${sides(n)} to cut, on every side of the part: a 5 axis mill reaches all but the side it is held on, so the part is turned over once` };
+  }
+  return null;
+}
+
+/**
+ * The features with only the occurrences reached in these setups ('only'), or with every other occurrence ('rest'). A feature left with
+ * no occurrence is dropped. One that lists no occurrences, or is reached in no setup (an edge, a surface region), is of the rest.
+ */
+export function featuresBySetups<F extends { id?: string; occurrences?: readonly unknown[] }>(features: readonly F[], setups: readonly PartSetup[], keep: 'only' | 'rest'): F[] {
+  const reached = new Set(setups.flatMap((s) => s.members.map((m) => `${m.featureId}#${m.occurrenceIndex}`)));
+  return features.flatMap((f) => {
+    const all = f.occurrences ?? [];
+    if (all.length === 0) return keep === 'rest' ? [f] : [];
+    const occurrences = all.filter((_, index) => reached.has(`${f.id}#${index}`) === (keep === 'only'));
+    return occurrences.length > 0 ? [{ ...f, occurrences }] : [];
+  });
+}
+
+/** A face of the part as the CAD engine describes it (face_graph.face_attributes, by face id): a plane's outward normal, a cylinder's or a cone's axis. */
+export interface FaceDirection { surface_type?: string | null; normal?: readonly number[] | null; axis?: readonly number[] | null }
+
+/** The engine rounds a face's normal and axis to this step (face_attributes.py). */
+const ENGINE_FACE_ROUNDING = 1e-3;
+/** Feature types that are edges: an edge is broken wherever the part happens to be held, and is placed in no setup. */
+const EDGE_FEATURES: ReadonlySet<string> = new Set(['Edge', 'SharpEdge']);
+
+/**
+ * Whether a setup reaches a face, by direction alone. A plane that looks at the spindle (its outward normal along the setup's approach) is face
+ * milled; one that stands along the approach (its normal square to it) is milled with the cutter's side. A cylinder or a cone whose axis is the
+ * setup's line is milled round. A face of another kind, or one with no direction on file, is not said to be reached. Whether anything stands in
+ * the cutter's way is not read here.
+ */
+export function setupReachesFace(setupAxis: readonly number[], face: FaceDirection | null | undefined, rule: SetupAxisRule): boolean {
+  const approach = unit(setupAxis);
+  if (!approach || !face) return false;
+  const tol = rule.allowedAngleDeviationDeg + (Math.sqrt(3) * ENGINE_FACE_ROUNDING * 180) / Math.PI;
+  if (face.surface_type === 'plane') {
+    const normal = face.normal ? unit(face.normal) : null;
+    if (!normal) return false;
+    const angle = angleDeg(approach, normal);
+    return angle <= tol || Math.abs(angle - 90) <= tol;
+  }
+  if (face.surface_type === 'cylinder' || face.surface_type === 'cone') {
+    const line = face.axis ? unit(face.axis) : null;
+    return line !== null && (angleDeg(approach, line) <= tol || angleDeg(approach, neg(line)) <= tol);
+  }
+  return false;
+}
+
+interface FaceFeatureLike {
+  id?: string;
+  feature_type?: string;
+  occurrences?: ReadonlyArray<{ tool_axis?: readonly number[] | null; face_ids?: readonly number[] | null }>;
+}
+
+/**
+ * The part's setups with the faces that state no approach of their own placed in them (flat faces, walls), so featuresBySetups moves each
+ * with the setup that reaches it. A face goes to the first setup that reaches every face of it by direction (setupReachesFace), the `preferred`
+ * setups first; `unreached` are the faces no setup reaches. Edges, and features that carry their own approach, are left as they are.
+ */
+export function placeFaces(
+  setups: readonly PartSetup[], features: readonly FaceFeatureLike[], faces: ReadonlyArray<FaceDirection | null | undefined>, rule: SetupAxisRule,
+  preferred: (setup: PartSetup, index: number) => boolean = () => true,
+): { setups: PartSetup[]; unreached: PartSetup['members'] } {
+  const placed = setups.map((s) => ({ ...s, members: [...s.members] }));
+  const order = [...placed.keys()].sort((a, b) => Number(preferred(setups[b]!, b)) - Number(preferred(setups[a]!, a)) || a - b);
+  const unreached: PartSetup['members'] = [];
+  for (const feature of features) {
+    if (EDGE_FEATURES.has(feature.feature_type ?? '')) continue;
+    (feature.occurrences ?? []).forEach((occurrence, occurrenceIndex) => {
+      const ids = occurrence.face_ids ?? [];
+      if (occurrence.tool_axis || ids.length === 0) return;
+      const member = { featureId: feature.id ?? null, occurrenceIndex };
+      const at = order.find((index) => ids.every((id) => setupReachesFace(placed[index]!.axis, faces[id], rule)));
+      if (at === undefined) unreached.push(member); else placed[at]!.members.push(member);
+    });
+  }
+  return { setups: placed, unreached };
+}
+
+/**
  * Distinct setup directions the features need, then the least machine class
  * that can take them: any oblique setup beyond maxOblique4AMSetups needs a
  * 5 axis mill; more principal (perpendicular) setups than

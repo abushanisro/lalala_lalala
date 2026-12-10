@@ -44,6 +44,7 @@ function deps(turns: PlanEvent[][], over: Partial<BuildDeps> = {}) {
     read: () => Promise.resolve(photo),
     groups: ["Die Casting", "Machining", "Plastic Molding"], locations: ["India", "USA"],
     grades: () => Promise.resolve(["Aluminum, ANSI 6061"]),
+    matchMaterial: stated => Promise.resolve({ found: "nowhere" as const, material: null, reason: `"${stated}" is not in the database.`, options: [] }),
     madeIn: "",
     onePartStep: () => Promise.resolve(true),
     create: plan => { created.push(plan); return Promise.resolve(made); },
@@ -146,7 +147,8 @@ describe("what the planner is sent and what comes of its plan", () => {
       plan: job([part({ name: "Flange Boss", unsure: ["No material is given."], shape: { kind: "block", lengthMm: 100, widthMm: 62, heightMm: 34 }, holes: [{ diameterMm: 6.6, depthMm: null, count: 4, thread: null }] })]), files: [], reads: {}, closed: [],
       stated: { ...NO_BRIEF, process: "machining", annualVolume: 5000, location: "India" }, review: "asking", planner: { searchesUsed: 2, sources: written.sources },
     };
-    const said: Entry[] = [{ kind: "user", id: 1, text: "cost this", files: [], via: "plan" }, { kind: "say", id: 2, text: "This is a picture of a part. A plate with a bored boss." }];
+    // What the chat shows of the reading (its points) is not what the planner is told: it is told the whole reading, the entry's text.
+    const said: Entry[] = [{ kind: "user", id: 1, text: "cost this", files: [], via: "plan" }, { kind: "say", id: 2, text: "This is a picture of a part. A plate with a bored boss.", points: "A picture of a part\n- No material and no overall size given." }];
     expect(plannerState(said, build, { groups: ["Machining"], locations: ["India", "USA"], webResearch: false })).toEqual({
       messages: [{ role: "user", content: "cost this" }],
       part: {
@@ -214,6 +216,10 @@ describe("Plan mode with the planner", () => {
       part: { name: "Flange Boss", model: "flange.step", sizeRead: "", stated: ["made by Machining"], unsure: photo.unsure },
       searchesUsed: 0, webResearch: true, processGroups: ["Die Casting", "Machining", "Plastic Molding"],
     });
+    // The chat shows the reading as its points; the planner is told the whole reading, with every point that was not clear, as before.
+    const WHOLE = "This is a picture of a part. A plate with a bored boss. It names no material. It gives no overall size. Not clear to me: No material is given. The bore tolerance is not legible.";
+    expect(thread()[2]).toMatchObject({ kind: "say", text: WHOLE, points: "A picture of a part\n- No material and no overall size given.\n- 2 points to check, first: No material is given." });
+    expect(sent[0]?.state.part.seen).toBe(WHOLE);
   });
 
   it("sends what the planner looked up and searched back with the plan's next turn, and keeps it when the count of searches is told after it", async () => {
@@ -358,13 +364,15 @@ describe("Plan mode with the planner", () => {
     expect(openQuestion().question.need.kind).toBe("grade");
   });
 
-  it("does not plan a part that has only a picture: it has no CAD file, so no 3D model and no cost, and the planner is never asked", async () => {
+  it("does not plan a part that has only a picture: it has no CAD file, so the planner is never asked; its size is, and skipped it has no cost", async () => {
     const { all, sent, created } = deps([[{ type: "question", question }]]);
     await startBuild("What would this part cost? It is machined.", [file("Pasted image 1.png")], all, "plan");
     expect(sent).toHaveLength(0);
     expect(draft().build).not.toHaveProperty("planner");
-    expect(thread().some(e => e.kind === "question")).toBe(false);          // nothing is asked for a cost that cannot be made
-    expect(thread().some(e => e.kind === "say" && e.text.includes('has no CAD file. No 3D model is made from a picture or a drawing'))).toBe(true);
+    // Only its overall size is asked (the planner plans parts with a CAD file); skipped, there is no cost to plan.
+    expect(thread().flatMap(e => (e.kind === "question" ? [e.question.need.kind] : []))).toEqual(["overall"]);
+    expect(thread().some(e => e.kind === "say" && e.text.includes("has no CAD file and its drawing does not settle its overall size"))).toBe(true);
+    await answerQuestion(openQuestion().id, { action: "skip" }, all);
     // Plan mode still waits for the person before anything is created: the part is then created with its picture, and no cost.
     expect(draft().build?.review).toBe("ready");
     expect(created).toHaveLength(0);

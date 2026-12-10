@@ -135,7 +135,7 @@ describe('the machine pool and line rate carry the spindle limits (mhr_records.s
     { id: 'b', machine_name: 'Lathe with nothing on file', machine_class: '2_axis_lathe', process_group: 'Machining', total_machine_hour_rate: 50 },
   ];
   const client = {
-    from: () => ({ select: (columns: string) => { selects.push(columns); return { eq: () => ({ order: () => ({ range: async () => ({ data: rows, error: null }) }) }) }; } }),
+    from: () => ({ select: (columns: string) => { selects.push(columns); return { eq: () => ({ not: () => ({ order: () => ({ range: () => Promise.resolve({ data: [], error: null }) }) }), is: () => ({ order: () => ({ range: async () => ({ data: rows, error: null }) }) }) }) }; } }),
   };
 
   it('reads only the two specs keys, and a machine with none staged has no limit (not a made-up one)', async () => {

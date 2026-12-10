@@ -1,4 +1,7 @@
-import { castingStatusOf, deriveAnalysisStatus, type AnalysisStatusInput } from './analysis-status';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+import { CLASSIFICATION_VERSION, castingStatusOf, deriveAnalysisStatus, type AnalysisStatusInput } from './analysis-status';
 
 const CURRENT = 4;
 const analysed = (family: string, version = CURRENT): AnalysisStatusInput['featureGraph'] => ({
@@ -35,7 +38,7 @@ describe('deriveAnalysisStatus', () => {
 
   it('features from another process\'s extractor are stale; a 2-Model Machining part analysed as machined is its own analysis', () => {
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'die_cast' }), 'none', CURRENT).cad).toBe('stale');
-    // Cannula Holder Left: Process 2-Model Machining (hint two_model), stored as milled. It was stale for ever: Refresh analysis said the
+    // Cannula Holder Left: Process 2-Model Machining (hint two_model), stored as milled. It was stale for ever: each run said the
     // features could not be extracted and Apply was blocked.
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'two_model' }), 'none', CURRENT)).toMatchObject({ cad: 'ready', ready: true });
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'two_model', featureGraph: analysed('turned') }), 'none', CURRENT).cad).toBe('ready');
@@ -54,9 +57,9 @@ describe('deriveAnalysisStatus', () => {
     expect(deriveAnalysisStatus(part({ chosenFamilyHint: 'turned', featureGraph: analysed('milled') }), 'none', CURRENT).cad).toBe('stale');
   });
 
-  it('a part set to a process priced from a measurement its analysis predates is stale until Refresh analysis measures it', () => {
+  it('a part set to a process priced from a measurement its analysis predates is stale until its analysis measures it', () => {
     // Cannula Holder bottom: Process Sheet Metal - Hydroforming, analysed as sheet metal (feature graph v4) before the hydroform measurement
-    // existed. It was taken as analysed: Apply wrote $0 "press Refresh analysis" lines and the page never asked for the refresh.
+    // existed. It was taken as analysed: Apply wrote $0 "not measured" lines and nothing analysed the part again.
     const sheet = (summary: Record<string, unknown> | undefined) => ({ ...analysed('sheet_metal'), ...(summary ? { summary } : {}) });
     const hydro = (summary: Record<string, unknown> | undefined) => part({ featureGraph: sheet(summary), chosenFamilyHint: 'sheet_metal', chosenProcessGroup: 'Sheet Metal - Hydroforming' });
     expect(deriveAnalysisStatus(hydro({ bendCount: 6 }), 'none', CURRENT)).toMatchObject({ cad: 'stale', ready: false, missing: ['cad_features'] });
@@ -70,7 +73,7 @@ describe('deriveAnalysisStatus', () => {
     expect(deriveAnalysisStatus(part({ featureGraph: sheet({ bendCount: 6 }) }), 'none', CURRENT).cad).toBe('ready');
   });
 
-  it('a part set to Sheet Metal Roll Forming is stale until Refresh analysis measures it for roll forming (rf_v3)', () => {
+  it('a part set to Sheet Metal Roll Forming is stale until its analysis measures it for roll forming (rf_v3)', () => {
     const sheet = (summary: Record<string, unknown> | undefined) => ({ ...analysed('sheet_metal'), ...(summary ? { summary } : {}) });
     const rolled = (summary: Record<string, unknown> | undefined) => part({ featureGraph: sheet(summary), chosenFamilyHint: 'sheet_metal', chosenProcessGroup: 'Sheet Metal Roll Forming' });
     // Analysed as sheet metal before the roll-forming measurement existed (it has the hydroforming one, not this).
@@ -89,7 +92,7 @@ describe('deriveAnalysisStatus', () => {
     expect(deriveAnalysisStatus(hydro, 'none', CURRENT).cad).toBe('stale');
   });
 
-  it('a part set to Stock Machining is stale until Refresh analysis measures its stock (stk_v1)', () => {
+  it('a part set to Stock Machining is stale until its analysis measures its stock (stk_v1)', () => {
     const machined = (family: string, summary: Record<string, unknown> | undefined) => ({ ...analysed(family), ...(summary ? { summary } : {}) });
     const stock = (summary: Record<string, unknown> | undefined, family = 'milled') => part({ featureGraph: machined(family, summary), chosenProcessGroup: 'Stock Machining' });
     // Analysed as a machined part before the stock envelope existed.
@@ -179,6 +182,27 @@ describe('deriveAnalysisStatus: a part with board files', () => {
   });
 });
 
+// A part with only its 2D drawing is measured from the sizes the drawing states (drawing-measure.ts): that is its analysis.
+describe('deriveAnalysisStatus: a part with only its drawing', () => {
+  const drawing = 'u/p/bom-items/item/2d/1_ring.pdf';
+  const measured = (extractionVersion: string, family = 'turned') => ({ classification: { family }, summary: { drawingMeasure: { extractionVersion } } });
+
+  it('is analysed once its drawing is measured at the current version; before, it is not, so it is never priced from no size', () => {
+    expect(deriveAnalysisStatus({ file2dPath: drawing }, 'none', 4)).toMatchObject({ cad: 'none', ready: false, missing: ['cad_features'] });
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v3') }, 'none', 4)).toMatchObject({ cad: 'ready', ready: true });
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v0') }, 'none', 4).cad).toBe('stale');
+  });
+
+  it('is measured again when the chosen process is costed as another family', () => {
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v3'), chosenFamilyHint: 'machined' }, 'none', 4).cad).toBe('ready');
+    expect(deriveAnalysisStatus({ file2dPath: drawing, featureGraph: measured('dm_v3'), chosenFamilyHint: 'forged' }, 'none', 4).cad).toBe('stale');
+  });
+
+  it('is costed from a volume entered by hand when its drawing was never measured', () => {
+    expect(deriveAnalysisStatus({ file2dPath: drawing, volume: 1200 }, 'none', 4)).toMatchObject({ cad: 'not_required', ready: true });
+  });
+});
+
 describe('castingStatusOf', () => {
   it('no rows is not requested, never ready', () => {
     expect(castingStatusOf([])).toBe('none');
@@ -190,5 +214,23 @@ describe('castingStatusOf', () => {
   it('in flight beats failed, and failed is reported when nothing else exists', () => {
     expect(castingStatusOf(['failed', 'queued'])).toBe('running');
     expect(castingStatusOf(['failed'])).toBe('failed');
+  });
+
+  it('asks for nothing on a specification line, even with its document attached: it is not a part to analyse or cost', () => {
+    expect(deriveAnalysisStatus({ itemType: 'specification', file2dPath: 'org/anodize-spec.pdf' }, 'none', CURRENT))
+      .toEqual({ cad: 'not_required', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] });
+  });
+
+  it('is out of date when the part was classified by older part-family rules than the engine has, so a classifier fix reaches it', () => {
+    const classified = (v?: string) => part({ featureGraph: { feature_graph_version: CURRENT, classification: { family: 'mill_turn', ...(v ? { classificationSignals: { classification_version: v } } : {}) } } });
+    expect(deriveAnalysisStatus(classified('v6'), 'none', CURRENT)).toMatchObject({ cad: 'stale', ready: false, missing: ['cad_features'] });
+    expect(deriveAnalysisStatus(classified(CLASSIFICATION_VERSION), 'none', CURRENT).cad).toBe('ready');
+    // No stamp at all: no telling which rules made it, left as it is.
+    expect(deriveAnalysisStatus(classified(), 'none', CURRENT).cad).toBe('ready');
+  });
+
+  it('states the version the CAD engine stamps (cad-engine component_feature_analyzer.py CLASSIFICATION_VERSION)', () => {
+    const engine = readFileSync(join(__dirname, '../../../../cad-engine/shared/component_feature_analyzer.py'), 'utf8');
+    expect(engine.match(/^CLASSIFICATION_VERSION = "([^"]+)"/m)?.[1]).toBe(CLASSIFICATION_VERSION);
   });
 });

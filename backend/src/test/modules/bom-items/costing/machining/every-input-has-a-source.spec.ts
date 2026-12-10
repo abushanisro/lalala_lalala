@@ -197,9 +197,9 @@ describe('what the eyes open', () => {
   const input = (process: string, field: string) => lathe.find((l) => l.process === process)!.calculationTrace!.find((st) => st.kind === 'input' && st.fieldName === field)!;
 
   it('a calculator default: its source is the spec\'s note (never "Assumption: ... default value (database)"), and it opens the calculator\'s defaults', () => {
-    const depth = input('End Machining', 'Depth of Cut');
+    const depth = input('End Facing', 'Finish Depth of Cut');
     expect(depth.source).toMatch(/Facing and Internal Boring sheets: depth of cut 0\.5 mm/);
-    expect(depth.ref).toMatchObject({ kind: 'calculatorField', calculator: 'Machining - End Facing', field: 'Depth of Cut' });
+    expect(depth.ref).toMatchObject({ kind: 'calculatorField', calculator: 'Machining - End Facing', field: 'Finish Depth of Cut' });
     const defaults = (depth.ref as Extract<SourceRef, { kind: 'calculatorField' }>).defaults;
     expect(defaults.find((d) => d.field === 'Approach Length')).toMatchObject({ value: 10, unit: 'mm', source: expect.stringMatching(/Facing sheet: the length of cut plus 10 mm/) });
     expect(defaults.find((d) => d.field === 'Faces')).toMatchObject({ value: 2, source: expect.stringMatching(/No of uses 2, both ends of the part/) });
@@ -207,7 +207,7 @@ describe('what the eyes open', () => {
   });
 
   it('the bar a lathe turns from: how the stock model chose it, down to its tblPreferredSizes row', () => {
-    const bar = input('End Machining', 'Bar Diameter').ref as Extract<SourceRef, { kind: 'calculation' }>;
+    const bar = input('End Facing', 'Bar Diameter').ref as Extract<SourceRef, { kind: 'calculation' }>;
     expect(bar).toMatchObject({ kind: 'calculation', name: 'Bar Diameter: the stock chosen for the part' });
     expect(bar.steps.find((st) => st.fieldName === 'Stock allowance on each side')!.ref).toEqual({ kind: 'variable', domain: 'stock_machining', name: 'percentStockAllowance' });
     expect(bar.steps.find((st) => st.fieldName === 'Stock size')!.ref).toEqual({ kind: 'lookup', domain: 'stock_machining', table: 'tblPreferredSizes', column: 'sizeMm', row: { sizeMm: BAR.aMm } });
@@ -215,8 +215,8 @@ describe('what the eyes open', () => {
   });
 
   it('the batch opens the part\'s costing inputs; a setup time the machine\'s HR Rates record at setup_time_hr', () => {
-    expect(input('End Machining', 'Batch size').ref).toEqual({ kind: 'costingInput', field: 'batchSize' });
-    expect(input('End Machining', 'Setup time').ref).toMatchObject({ kind: 'machine', machineId: 'mhr-1', machineName: 'Haas DS-30Y', column: 'setup_time_hr' });
+    expect(input('End Facing', 'Batch size').ref).toEqual({ kind: 'costingInput', field: 'batchSize' });
+    expect(input('End Facing', 'Setup time').ref).toMatchObject({ kind: 'machine', machineId: 'mhr-1', machineName: 'Haas DS-30Y', column: 'setup_time_hr' });
   });
 
   it('a milled pocket\'s CAD values light exactly the pockets of its size', () => {

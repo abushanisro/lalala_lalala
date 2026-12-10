@@ -17,7 +17,9 @@ namespace gw {
 
 constexpr int kMaxDepth = 64;  // real product trees are a few levels deep; this stops a hostile file exhausting the stack
 
-enum class Kind { Part, Assembly, EmptyAssembly };
+// Specification: a product listed by name only, with no solid and no surface (a CAD system's specification, requirement or
+// note item, written as a placement and nothing else). A line of the bill of materials with no shape and no file of its own.
+enum class Kind { Part, Assembly, EmptyAssembly, Specification };
 
 struct Node {
   std::string definition;  // document-unique id (label entry, with the file prefix) of the definition this node instances

@@ -174,6 +174,16 @@ class EnvironmentVariables {
   @IsIn(['true', 'false'])
   AI_DISABLED: string = 'false';
 
+  /**
+   * Whether a file (a drawing as a PDF, a picture) may be sent to the AI service. 'false': no request that carries one leaves this
+   * server, whatever feature makes it; the AI then works from text only (part names, measurements, questions). An installation on a
+   * customer's own server sets 'false' until the customer has authorized sending their drawings (docker-compose.onprem.yml).
+   */
+  @IsString()
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  AI_SEND_FILES: string = 'true';
+
   /** Tokens one user may spend per UTC day, across every organization and AI feature. */
   @IsNumber()
   @IsOptional()
@@ -253,6 +263,20 @@ class EnvironmentVariables {
   @Max(4)
   @IsOptional()
   MODEL_PREVIEW_CONCURRENCY: number = 1;
+
+  // The material price runner (modules/material-prices) reads the public price indices the catalog's material prices follow
+  // (World Bank, BLS) about once a day and reprices the catalog. Set to 'off' on replicas that should only serve the API, and
+  // on an installation with no way out to the internet (its prices then keep their last value and say since when they are stale).
+  @IsString()
+  @IsOptional()
+  @IsIn(['on', 'off'])
+  MATERIAL_PRICE_RUNNER: string = 'on';
+
+  // Optional BLS registration key (free, bls.gov/developers): 500 queries a day instead of the 25 an address gets without one.
+  // The runner makes one query a day, so it works without.
+  @IsString()
+  @IsOptional()
+  BLS_API_KEY?: string;
 
   // True-shape nesting: 'python' (cad-engine /nest) or 'rust' (the `nester` binary, docs/ASSEMBLY_CORE.md). With 'rust' an unavailable
   // binary falls back to the Python engine until the Rust nester has run in production.

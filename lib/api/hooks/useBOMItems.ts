@@ -2,6 +2,8 @@ import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tansta
 import type { SandGatingLayout } from '@/lib/casting/gating-layout';
 import type { CalculatorRun } from '@/lib/costing/sand-calculations';
 import { apiClient, ApiError } from '../client';
+import { analysisStatusKey } from './useAnalysisStatus';
+import type { ConvertedFile } from '../cad-uploads';
 import { useAuthEnabledWith } from './useAuthEnabled';
 import { toast } from 'sonner';
 import { runProtectedJob } from '@/lib/auth/session-idle/protected-jobs';
@@ -17,7 +19,8 @@ export interface BOMItem {
   name: string;
   partNumber?: string;
   description?: string;
-  itemType: 'assembly' | 'sub_assembly' | 'child_part';
+  /** specification: a line listed in an assembly with no 3D body (a spec or requirement document): no model, analysis or cost. */
+  itemType: 'assembly' | 'sub_assembly' | 'child_part' | 'specification';
   quantity: number;
   /** Parts per year, or `null` when genuinely not on file (see migration 705). */
   annualVolume: number | null;
@@ -157,7 +160,7 @@ export interface CreateBOMItemDto {
   name: string;
   partNumber: string;
   description?: string | undefined;
-  itemType: 'assembly' | 'sub_assembly' | 'child_part';
+  itemType: 'assembly' | 'sub_assembly' | 'child_part' | 'specification';
   quantity: number;
   /** Optional: omit when nobody has stated the volume. Never send a stand-in. */
   annualVolume?: number | undefined;
@@ -180,7 +183,7 @@ export interface UpdateBOMItemDto {
   name?: string | undefined;
   partNumber?: string | undefined;
   description?: string | undefined;
-  itemType?: 'assembly' | 'sub_assembly' | 'child_part' | undefined;
+  itemType?: 'assembly' | 'sub_assembly' | 'child_part' | 'specification' | undefined;
   quantity?: number | undefined;
   annualVolume?: number | undefined;
   unit?: string | undefined;
@@ -281,6 +284,8 @@ export function invalidateBOMItemUpdateQueries(queryClient: QueryClient, data: B
   queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'dfm-scores'] });
   queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'plastic-dfm'] });
   queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'part-summary'] });
+  // A saved file or process can leave the analysis out of date: the status is read again, and a run starts by itself when it is (useAutoAnalysis).
+  void queryClient.invalidateQueries({ queryKey: analysisStatusKey(data.id) });
 }
 
 // A re-analysis replaces the item's geometry (feature graph, flat-pattern outline), so on top of what any item update
@@ -296,7 +301,17 @@ export function useReanalyzeBOMItem(itemId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     // The engine can take minutes on a large STEP file; the backend allows the same.
-    mutationFn: () => apiClient.post<BOMItem>(`/bom-items/${itemId}/reanalyze`, undefined, { timeout: 180_000 }),
+    mutationFn: async () => {
+      try {
+        return await apiClient.post<BOMItem>(`/bom-items/${itemId}/reanalyze`, undefined, { timeout: 180_000 });
+      } catch (error: unknown) {
+        // A part with only a drawing whose reading holds no overall size: the drawing is read again (one AI reading), kept, and measured.
+        if (error instanceof ApiError && error.code === 'drawing_not_read') {
+          return apiClient.post<BOMItem>(`/drawing-readings/parts/${itemId}/readings`, undefined, { timeout: 240_000 });
+        }
+        throw error;
+      }
+    },
     onSuccess: (data) => {
       invalidateBOMItemReanalysisQueries(queryClient, data);
       toast.success('CAD analysis re-run');
@@ -353,6 +368,8 @@ export function usePatchScenarioOverrides() {
         queryClient.invalidateQueries({ queryKey: bomItemKeys.detail(data.id) });
         queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'cost-summary'] });
         queryClient.invalidateQueries({ queryKey: ['bom-items', data.id, 'route-comparison'] });
+        // Another Process can need another analysis: the status is read again, and a run starts by itself when it does (useAutoAnalysis).
+        void queryClient.invalidateQueries({ queryKey: analysisStatusKey(data.id) });
       }
     },
     onError: () => {
@@ -422,6 +439,8 @@ function sleep(ms: number): Promise<void> {
 export interface MeasureResponse {
   suggestions: { name: string; partNumber: string };
   geometry: { volume: number; surfaceArea: number; boundingBox: { length: number; width: number; height: number } };
+  /** Present when the model was not STEP and was converted to it (a Parasolid file, an STL mesh): what it was made from. */
+  converted?: ConvertedFile;
 }
 
 /** Measure a 3D model (volume, surface area, bounding box) with no process: no classification, no features. */
@@ -1011,6 +1030,16 @@ export interface ProcessLineCost {
   mhrId?: string | null;
   benchmarkMhrId?: string | null;
   featureBreakdown?: FeatureOp[];
+  /** A milled line timed by the part's CAM programs (backend cam-time.ts) in place of its calculators: the programs' operations, and the
+   *  calculators' minutes for comparison. */
+  camTime?: {
+    source: 'uploaded' | 'generated';
+    programs: string[];
+    machineName: string | null;
+    operations: { name: string; program: string; timeSec: number; holes: number }[];
+    calculatorMin: number | null;
+    unreachedPct: number;
+  };
   /** Casting: the catalog operation each feature receives (operation null = undetermined). */
   featureOperations?: Array<{
     operation: string | null;
@@ -1023,6 +1052,8 @@ export interface ProcessLineCost {
   catalogOperations?: CatalogOperation[];
   /** The step acts on the whole part (a sand casting's melting, pouring, cooling, ...): the process tree highlights all of it. */
   actsOnWholePart?: boolean;
+  /** Machining: how many of its machine's setups the features this line makes are reached in, and why (backend line-setups.ts). */
+  setups?: { count: number; basis: string };
   /** The step forms the part's shape (a forging's press or hammer, a powder metal compaction): the tree lists every feature under it. */
   formsPartFeatures?: boolean;
   /** GD&T callouts this line (Inspection) covers — see GdtCallout above. */
@@ -1186,7 +1217,10 @@ export interface CostSummaryDto {
   /** Every costing input this result was computed at, with provenance. */
   resolvedInputs: ResolvedCostingInputs;
   family: string;
+  /** Machining: the quoted route's setups, each a clamping of the part on its machine. */
   setupCount?: number;
+  /** The quoted route's machines in the order they work, each with the setups it takes: a mill's clampings, a lathe's chuckings. */
+  setupsByMachine?: { machineClass: string; label: string; setups: number }[];
   materialRemoval?: {
     billetWeightKg: number;
     finishedWeightKg: number;
@@ -1276,7 +1310,7 @@ export interface CostSummaryDto {
   };
   assembly?: {
     route: string | null; routeLabel: string | null; complete: boolean;
-    components: Array<{ id: string; name: string; quantity: number; massKg: number | null; massSource: 'weight' | 'volume' | null; maxDimensionMm: number | null; threadedHoles: number }>;
+    components: Array<{ id: string; name: string; quantity: number; massKg: number | null; massSource: 'weight' | 'volume' | null; massAtMostKg?: number | null; maxDimensionMm: number | null; threadedHoles: number }>;
     joints: Array<{
       id: string; process: string; routeProcess: string | null; operation: string | null; label: string; count: number;
       source: 'derived' | 'engineer'; enabled: boolean; componentId: string | null; featureIds: string[];
@@ -1356,6 +1390,19 @@ export interface CostSummaryDto {
     partsPerBar: number | null; materialMassKg: number | null; partMassKg: number | null; stockPricePerKg: number | null; stockMissing: string | null;
     complete: boolean;
     options: Array<{ route: string; label: string; complete: boolean; totalCost: number | null; reason: string | null }>;
+  };
+  /**
+   * Set when the part is machined from its own near-net blank (a forging or casting with its CAD model) instead of stock: what the
+   * blank leaves on the part, and how its metal is priced (backend costing/near-net NearNetBlankSummary). Volumes in mm³, stock in mm.
+   */
+  nearNetBlank?: {
+    fileName: string | null;
+    blankVolumeMm3: number;
+    partVolumeMm3: number;
+    removedVolumeMm3: number;
+    faces: { asSupplied: number; allowance: number; cutFromSolid: number; notRead: number };
+    allowanceMm: { min: number; mean: number | null; max: number } | null;
+    priceBasis: string;
   };
   /**
    * A machined part's stock (Machining and Stock Machining alike): the stock bought for the part and, for a Stock Machining part, the band
@@ -1859,11 +1906,11 @@ export function useCostSummary(itemId: string | undefined, batchSize: number | u
     //
     // staleTime above already refetches once the data is 5 minutes old, which
     // covers the out-of-band edit case on any normal navigation. For the case it
-    // was really aimed at — a tab left open across an edit — the page has an
-    // explicit "Recalculate Cost" action, and every mutation that can change
-    // this result already invalidates the key by prefix
-    // (invalidateBOMItemUpdateQueries). Forcing a full recompute on every mount
-    // on top of all three was redundant.
+    // was really aimed at — a tab left open across an edit — every mutation
+    // that can change this result already invalidates the key by prefix
+    // (invalidateBOMItemUpdateQueries), a finished analysis does too
+    // (useAutoAnalysis), and reloading the page reads it again. Forcing a full
+    // recompute on every mount on top of those was redundant.
     refetchOnMount: false,
   });
 }
@@ -2052,7 +2099,10 @@ export interface RouteResultDto {
   warnings: string[];
   ratesSource: string;
   sustainability?: RouteResultSustainability;
+  /** The route's setups: each a clamping of the part on its machine. */
   setupCount?: number;
+  /** The route's machines in the order they work, each with the setups it takes (a mill's clampings, a lathe's chuckings); two entries for a route made on two mills. */
+  setupsByMachine?: { machineClass: string; label: string; setups: number }[];
   machineCapabilityWarnings?: string[];
   routeComplexityScore?: number;
   /** Real clamp-tonnage/shot-capacity sizing detail — set only on IM tonnage-tier routes. */
@@ -2206,9 +2256,9 @@ export function useRouteComparison(itemId: string | undefined, batchSize: number
     staleTime: 1000 * 60 * 5,
     retry: false,
     refetchOnWindowFocus: false,
-    // Same reasoning as useCostSummary above: staleTime, prefix invalidation on
-    // every relevant mutation, and the explicit Recalculate action already cover
-    // out-of-band edits. This is an 8-18s call; remounting should not re-run it.
+    // Same reasoning as useCostSummary above: staleTime and prefix invalidation on
+    // every relevant mutation and finished analysis already cover out-of-band
+    // edits. This is an 8-18s call; remounting should not re-run it.
     refetchOnMount: false,
   });
   // A failed refetch keeps the last good data in the cache. Those are the routes of the part as it was: after its Process changed to one the

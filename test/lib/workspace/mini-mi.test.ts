@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CostRow, CostTable } from "@/lib/costing/cost-table";
-import { appliedRevision, cycle, miniInputs, miniMiFrom, money } from "@/lib/workspace/mini-mi";
+import { USD_DISPLAY, appliedRevision, currencyNote, cycle, displayOf, miniInputs, miniMiFrom, money } from "@/lib/workspace/mini-mi";
 
 const row = (id: string, parentId: string | null, kind: CostRow["kind"], name: string, values: CostRow["values"], over: Partial<CostRow> = {}): CostRow =>
   ({ id, parentId, kind, name, status: "ok", values, ...over });
@@ -82,6 +82,13 @@ describe("the inputs a cost was applied with", () => {
 
   it("say what is used when one was never set", () => {
     expect(miniInputs({}).map(i => i.value)).toEqual(["Not chosen", "Not chosen", "Not chosen", "Not stated", "Engine's own", "From the quantity"]);
+    // A country with regions: "Made in" names the region whose rates the cost uses: the one the part names, else the country's default.
+    const regions = [{ region: "Maharashtra", name: "Pune (Maharashtra)", isDefault: true }, { region: "Hosur", name: "Hosur (Tamil Nadu)", isDefault: false }];
+    const madeIn = (scenarioOverrides: Record<string, unknown>) => miniInputs({ scenarioOverrides }, regions).find(i => i.label === "Made in")?.value;
+    expect(madeIn({ location: "India", costRegion: "Hosur" })).toBe("India · Hosur (Tamil Nadu)");
+    expect(madeIn({ location: "India" })).toBe("India · Pune (Maharashtra)");
+    expect(madeIn({ location: "India", costRegion: "Texas" })).toBe("India · Pune (Maharashtra)");
+    expect(miniInputs({ scenarioOverrides: { location: "USA", costRegion: "Hosur" } }).find(i => i.label === "Made in")?.value).toBe("USA");
     expect(miniInputs({ scenarioOverrides: { productionLifeYears: 1, batchSize: null } }).slice(4).map(i => i.value)).toEqual(["1 year", "From the quantity"]);
   });
 
@@ -103,7 +110,65 @@ describe("figures in words", () => {
     expect([1.912, 27500, 0.412, 0, null].map(money)).toEqual(["$1.91", "$27,500.00", "$0.412", "$0.00", "—"]);
   });
 
-  it("writes a cycle in seconds below two minutes, else in minutes", () => {
-    expect([38.4, 119, 150, null].map(cycle)).toEqual(["38.4 s", "119 s", "2.5 min", "—"]);
+  it("writes a cycle in seconds under a minute, minutes under an hour, else hours", () => {
+    expect([38.4, 119, 150, 10404, null].map(cycle)).toEqual(["38.4 s", "2 min", "2.5 min", "2.89 h", "—"]);
+  });
+});
+
+describe("the currency the cost is shown in", () => {
+  const rupees = { currency: "INR", symbol: "₹", fromUsd: 90, note: "1 USD = 90.00 INR, the reference rate of 2026-12-02" };
+
+  it("is the one the table names, and the dollar when it names none or one that cannot convert", () => {
+    expect(miniMiFrom(table)?.display).toBe(USD_DISPLAY);
+    expect(miniMiFrom({ ...table, display: rupees })?.display).toEqual(rupees);
+    for (const broken of [null, {}, { currency: "INR", symbol: "₹" }, { ...rupees, fromUsd: 0 }, { ...rupees, fromUsd: Number.NaN }]) expect(displayOf(broken)).toBe(USD_DISPLAY);
+    expect(displayOf({ currency: "EUR", symbol: "€", fromUsd: 0.92 })).toEqual({ currency: "EUR", symbol: "€", fromUsd: 0.92, note: null });
+  });
+
+  it("writes money from the stored dollars in that currency, as the chat's tools write it", () => {
+    // The same figures as the backend's moneyIn (display-currency.spec.ts): what the chat says is what the panel shows.
+    expect([6.25, 27500, 0.001].map(value => money(value, rupees))).toEqual(["₹562.50", "₹2,475,000.00", "₹0.090"]);
+    expect(money(6.25, USD_DISPLAY)).toBe("$6.25");
+    expect(money(null, rupees)).toBe("—");
+  });
+
+  it("says which currency and at what rate, and nothing for the dollar", () => {
+    expect(currencyNote(USD_DISPLAY)).toBeNull();
+    expect(currencyNote(rupees)).toBe("Shown in INR. 1 USD = 90.00 INR, the reference rate of 2026-12-02.");
+    expect(currencyNote({ ...rupees, note: null })).toBe("Shown in INR.");
+  });
+});
+
+describe("the ex-works quote", () => {
+  // The factory's rates on the part's stored totals, as the backend's cost table states them (one line per addition).
+  const quote = {
+    location: "India", source: "organization" as const, partCost: 4, additions: 0.675, total: 4.675,
+    lines: [
+      { key: "materialOverhead" as const, label: "Material overhead", pct: 2, base: "material" as const, baseAmount: 1, amount: 0.02 },
+      { key: "processOverhead" as const, label: "Process overhead", pct: 3, base: "process" as const, baseAmount: 2.5, amount: 0.075 },
+      { key: "rejection" as const, label: "Rejection", pct: 2, base: "partCost" as const, baseAmount: 4, amount: 0.08 },
+      { key: "sga" as const, label: "SG&A", pct: 12.5, base: "partCost" as const, baseAmount: 4, amount: 0.5 },
+    ],
+  };
+
+  it("is the one the table states: the part cost, each addition with its rate in words, and the price they add up to", () => {
+    expect(miniMiFrom({ ...table, quote })?.quote).toEqual({
+      factory: "India", own: true, partCost: 4, total: 4.675,
+      lines: [
+        { key: "materialOverhead", label: "Material overhead", of: "2% of material cost", amount: 0.02 },
+        { key: "processOverhead", label: "Process overhead", of: "3% of process cost", amount: 0.075 },
+        { key: "rejection", label: "Rejection", of: "2% of part cost", amount: 0.08 },
+        { key: "sga", label: "SG&A", of: "12.5% of part cost", amount: 0.5 },
+      ],
+    });
+    expect(miniMiFrom({ ...table, quote: { ...quote, source: "default" } })?.quote?.own).toBe(false);
+  });
+
+  it("is not shown where the table has none, where it comes without its lines, or for a part with no cost applied", () => {
+    expect(miniMiFrom(table)?.quote).toBeNull();
+    expect(miniMiFrom({ ...table, quote: null })?.quote).toBeNull();
+    expect(miniMiFrom({ ...table, quote: { location: "India", source: "default", partCost: 4, additions: 0.675, total: 4.675 } })?.quote).toBeNull();
+    const uncosted = { ...table, rows: table.rows.filter(r => r.kind === "part"), quote };
+    expect(miniMiFrom(uncosted)?.quote).toBeNull();
   });
 });

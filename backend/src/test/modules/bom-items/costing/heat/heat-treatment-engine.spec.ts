@@ -242,3 +242,57 @@ describe('heat treatment calculators', () => {
     expect(r.materialUsdPerPart).toBeCloseTo(num((machines.find((m) => m.machineClass === 'heat_treat_standard_anneal')!.specs as any).unit_weight_cost_usd_per_kg) * steelPart.weightKg!, 4);
   });
 });
+
+// Gas carburising in India: the service's row carries a researched market price per kg (migration 1243), and the service is never priced
+// below it. Handling is charged on top, as it is on the reference's own price.
+describe('priced by weight: a market price per kg on the service is a floor', () => {
+  const floorOf = (perKg: number) => ({
+    market_floor_price_per_kg: perKg, market_floor_currency: 'INR', market_floor_low_per_kg: 32, market_floor_high_per_kg: 40,
+    market_floor_source: 'job-work listings read on 2026-12-09: 32 to 40 INR per kg',
+  });
+  const carburize = (p: HeatTreatmentFacts, perKg: number | null) => {
+    const pool = perKg == null ? machines : machines.map((m) => (m.machineClass === 'heat_treat_carburize' ? { ...m, specs: { ...m.specs, ...floorOf(perKg) } } : m));
+    const r = computeHeatTreatments(p, reference, pool, calculators).find((x) => x.process === 'Carburize');
+    if (!r) throw new Error('no Carburize result');
+    return r;
+  };
+  // A rupee rate of 90 per dollar is the rate the result is shown with.
+  const rupees: HeatTreatmentFacts = { ...steelPart, localCurrency: { code: 'INR', perUsd: 90 } };
+
+  it('prices the service at the market price when the reference price is lower, says the price is researched, and still charges handling', () => {
+    const own = carburize(rupees, null);
+    // The reference's own price here is the USA service's, in dollars: a floor of 350 INR per kg is above it, the 35 of India below.
+    const r = carburize(rupees, 350);
+    const floorUsd = (steelPart.weightKg! * 350) / 90;
+    expect(own.materialUsdPerPart!).toBeLessThan(floorUsd);
+    expect(r.materialUsdPerPart).toBeCloseTo(floorUsd, 4);
+    expect(r.costPerPartUsd! - r.materialUsdPerPart!).toBeCloseTo(own.costPerPartUsd! - own.materialUsdPerPart!, 4);
+    expect(r.provisional).toBe(true);
+    expect(r.reason).toMatch(/^Provisional estimate, not reference data/);
+    expect(r.trace.find((t) => t.label === 'Market price per kg (floor)')?.value).toBe(350);
+    expect(r.warnings.join(' ')).toMatch(/Carburize at .+ is charged at the researched market price of 350 INR per kg \(listings span 32 to 40\)/);
+    expect(r.chargedAtLeast).toMatch(/350 INR per kg \(provisional\)/);
+  });
+
+  it('keeps the reference price when it is the higher one, and that line is not provisional', () => {
+    const own = carburize(rupees, null);
+    const r = carburize(rupees, 35);
+    expect(r.materialUsdPerPart).toBe(own.materialUsdPerPart);
+    expect(r.costPerPartUsd).toBe(own.costPerPartUsd);
+    expect(r.provisional).toBeUndefined();
+    expect(r.reason).toBe('Priced by weight from the reference service, plus handling at its labour and overhead.');
+  });
+
+  it('is never converted at a guessed rate: no rate for the service currency, no floor', () => {
+    const own = carburize(rupees, null).costPerPartUsd;
+    expect(carburize({ ...rupees, localCurrency: null }, 350).costPerPartUsd).toBe(own);
+    expect(carburize({ ...rupees, localCurrency: { code: 'USD', perUsd: 1 } }, 350).costPerPartUsd).toBe(own);
+  });
+
+  it('touches only the service that carries a market price', () => {
+    const others = (perKg: number | null) => computeHeatTreatments(rupees, reference,
+      perKg == null ? machines : machines.map((m) => (m.machineClass === 'heat_treat_carburize' ? { ...m, specs: { ...m.specs, ...floorOf(perKg) } } : m)), calculators)
+      .filter((x) => x.process !== 'Carburize').map((x) => [x.process, x.costPerPartUsd, x.provisional]);
+    expect(others(350)).toEqual(others(null));
+  });
+});

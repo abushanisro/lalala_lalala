@@ -47,6 +47,38 @@ export interface ProjectAiSpend {
   boms: (AiSpend & { bomId: string })[];
 }
 
+/** One row of ai_usage_calls (migration 1175), as the person who made the call may read it. */
+export interface AiCallRow {
+  id: string;
+  called_at: string;
+  feature: string | null;
+  use_case: string | null;
+  model: string | null;
+  uncached_input_tokens: number | string;
+  cache_read_tokens: number | string;
+  cache_write_tokens: number | string;
+  output_tokens: number | string;
+  cost_usd: number | string;
+}
+
+/**
+ * One model call as the app shows it: when it finished, what it was for, on which model, its tokens of each kind as the model's own
+ * response reported them, and its price at the model's published prices. A prompt in a chat is often several calls: each is one of these.
+ */
+export interface AiCall {
+  id: string;
+  calledAt: string;
+  feature: string;
+  useCase: string | null;
+  model: string | null;
+  tokens: number;
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
 const count = (value: number | string | null | undefined): number => {
   const n = Number(value ?? 0);
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -81,4 +113,16 @@ export function projectAiSpend(projectId: string, rows: readonly AiSpendRow[], c
     project,
     boms: [...boms].map(([bomId, spend]) => ({ bomId, ...spend })).sort((a, b) => b.costUsd - a.costUsd || b.tokens - a.tokens || a.bomId.localeCompare(b.bomId)),
   };
+}
+
+/** Recorded calls as the app shows them, in the order given. */
+export function aiCalls(rows: readonly AiCallRow[]): AiCall[] {
+  return rows.map((row) => {
+    const uncached = count(row.uncached_input_tokens), read = count(row.cache_read_tokens), written = count(row.cache_write_tokens), output = count(row.output_tokens);
+    return {
+      id: row.id, calledAt: new Date(row.called_at).toISOString(), feature: row.feature ?? 'other', useCase: row.use_case, model: row.model,
+      tokens: uncached + read + written + output,
+      uncachedInputTokens: uncached, cacheReadTokens: read, cacheWriteTokens: written, outputTokens: output, costUsd: usd(count(row.cost_usd)),
+    };
+  });
 }

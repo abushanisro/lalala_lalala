@@ -245,7 +245,8 @@
             "enum": [
               "assembly",
               "sub_assembly",
-              "child_part"
+              "child_part",
+              "specification"
             ],
             "example": "assembly",
             "type": "string"
@@ -458,6 +459,11 @@
           "totalCost": {
             "example": 0,
             "type": "number"
+          },
+          "totalCostCurrency": {
+            "description": "The currency totalCost is in: its parts' factory currency, USD where they differ.",
+            "example": "INR",
+            "type": "string"
           },
           "totalItems": {
             "example": 0,
@@ -1162,6 +1168,13 @@
               "$ref": "#/components/schemas/SettingChangeDto"
             },
             "type": "array"
+          },
+          "tolerances": {
+            "description": "What is required of features of the part, as the Tolerance Editor enters it.",
+            "items": {
+              "$ref": "#/components/schemas/ToleranceChangeDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1239,6 +1252,61 @@
       },
       "CostOverrideDto": {
         "properties": {},
+        "type": "object"
+      },
+      "CostRegionDto": {
+        "properties": {
+          "asOf": {
+            "description": "The date the inputs are of (YYYY-MM-DD)",
+            "nullable": true,
+            "type": "object"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "currency": {
+            "nullable": true,
+            "type": "object"
+          },
+          "electricityPerKwh": {
+            "description": "All-in price per kWh, in the region currency",
+            "nullable": true,
+            "type": "object"
+          },
+          "isDefault": {
+            "description": "The region whose rates machine costing uses for the location",
+            "type": "boolean"
+          },
+          "location": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "rentPerM2Month": {
+            "description": "Factory rent per square metre a month, in the region currency",
+            "nullable": true,
+            "type": "object"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "region",
+          "name",
+          "state",
+          "cluster",
+          "isDefault",
+          "currency",
+          "electricityPerKwh",
+          "rentPerM2Month",
+          "asOf"
+        ],
         "type": "object"
       },
       "CostVendorValueDto": {
@@ -1393,7 +1461,8 @@
             "enum": [
               "assembly",
               "sub_assembly",
-              "child_part"
+              "child_part",
+              "specification"
             ],
             "example": "assembly",
             "type": "string"
@@ -1470,6 +1539,8 @@
           },
           "quantity": {
             "example": 2,
+            "exclusiveMinimum": true,
+            "minimum": 0,
             "type": "number"
           },
           "sheetThicknessMm": {
@@ -5888,6 +5959,135 @@
         "properties": {},
         "type": "object"
       },
+      "MachineRateBasisDto": {
+        "properties": {
+          "classEconomics": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisClassDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "labour": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisLabourDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "machine": {
+            "$ref": "#/components/schemas/RateBasisMachineDto"
+          },
+          "market": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisMarketDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "parameters": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisParametersDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "rate": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisRateDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "rated": {
+            "type": "boolean"
+          },
+          "region": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RateBasisRegionDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "rated",
+          "machine",
+          "region",
+          "parameters",
+          "classEconomics",
+          "rate",
+          "labour",
+          "market"
+        ],
+        "type": "object"
+      },
+      "MachineRegionRateDto": {
+        "properties": {
+          "components": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "The parts of the direct rate: depreciation, interest, maintenance, insurance, space, energy, consumables",
+            "type": "object"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "directRate": {
+            "type": "number"
+          },
+          "indirectRate": {
+            "type": "number"
+          },
+          "labourRate": {
+            "nullable": true,
+            "type": "object"
+          },
+          "localPerUsd": {
+            "description": "Units of the region currency in one US dollar, as used for the figures machine costing reads",
+            "nullable": true,
+            "type": "object"
+          },
+          "machineId": {
+            "type": "string"
+          },
+          "machinePrice": {
+            "type": "number"
+          },
+          "machineRate": {
+            "type": "number"
+          },
+          "region": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "machineId",
+          "region",
+          "currency",
+          "machinePrice",
+          "directRate",
+          "indirectRate",
+          "machineRate",
+          "labourRate",
+          "components",
+          "localPerUsd"
+        ],
+        "type": "object"
+      },
       "MachiningCalculatorInputsRequestDto": {
         "properties": {
           "batchSize": {
@@ -7266,6 +7466,446 @@
         ],
         "type": "object"
       },
+      "RateBasisClassDto": {
+        "properties": {
+          "asOf": {
+            "description": "YYYY-MM-DD",
+            "nullable": true,
+            "type": "object"
+          },
+          "basis": {
+            "description": "listed (read on a price page), derived or estimate",
+            "nullable": true,
+            "type": "object"
+          },
+          "consumablesPerHour": {
+            "type": "number"
+          },
+          "energyInRate": {
+            "type": "boolean"
+          },
+          "footprintM2": {
+            "nullable": true,
+            "type": "object"
+          },
+          "labourGrade": {
+            "nullable": true,
+            "type": "object"
+          },
+          "loadFactor": {
+            "type": "number"
+          },
+          "machineClass": {
+            "type": "string"
+          },
+          "machinesInClass": {
+            "description": "Machines of the class (same location and process group) the place is taken among",
+            "type": "number"
+          },
+          "placeInClass": {
+            "description": "This machine's place among them by reference price: 0 the cheapest, 1 the dearest; null for one machine or no price",
+            "nullable": true,
+            "type": "object"
+          },
+          "placement": {
+            "description": "How a machine is placed in the class: rank (its place among the machines by reference price) or price (where its reference price lies between the cheapest, the middle and the dearest machine, on a ratio scale)",
+            "enum": [
+              "rank",
+              "price"
+            ],
+            "type": "string"
+          },
+          "priceBasis": {
+            "description": "local_make or imported",
+            "type": "string"
+          },
+          "priceHigh": {
+            "nullable": true,
+            "type": "object"
+          },
+          "priceLow": {
+            "nullable": true,
+            "type": "object"
+          },
+          "priceTypical": {
+            "nullable": true,
+            "type": "object"
+          },
+          "runningKwHigh": {
+            "nullable": true,
+            "type": "object"
+          },
+          "runningKwLow": {
+            "nullable": true,
+            "type": "object"
+          },
+          "runningKwTypical": {
+            "nullable": true,
+            "type": "object"
+          },
+          "source": {
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "basis",
+          "source",
+          "asOf",
+          "machineClass",
+          "priceBasis",
+          "priceLow",
+          "priceTypical",
+          "priceHigh",
+          "runningKwLow",
+          "runningKwTypical",
+          "runningKwHigh",
+          "loadFactor",
+          "consumablesPerHour",
+          "energyInRate",
+          "footprintM2",
+          "labourGrade",
+          "placement",
+          "machinesInClass",
+          "placeInClass"
+        ],
+        "type": "object"
+      },
+      "RateBasisLabourDto": {
+        "properties": {
+          "asOf": {
+            "description": "YYYY-MM-DD",
+            "nullable": true,
+            "type": "object"
+          },
+          "basis": {
+            "description": "listed (read on a price page), derived or estimate",
+            "nullable": true,
+            "type": "object"
+          },
+          "burdenPct": {
+            "type": "number"
+          },
+          "grossPerMonth": {
+            "type": "number"
+          },
+          "hoursPerYear": {
+            "description": "Hours a year the pay is spread over",
+            "type": "number"
+          },
+          "ratePerHour": {
+            "type": "number"
+          },
+          "role": {
+            "type": "string"
+          },
+          "source": {
+            "nullable": true,
+            "type": "object"
+          },
+          "wageGrade": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "basis",
+          "source",
+          "asOf",
+          "wageGrade",
+          "role",
+          "grossPerMonth",
+          "burdenPct",
+          "hoursPerYear",
+          "ratePerHour"
+        ],
+        "type": "object"
+      },
+      "RateBasisMachineDto": {
+        "properties": {
+          "footprintM2": {
+            "description": "Length x width, m2; null where the reference gives no size",
+            "nullable": true,
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lifeYears": {
+            "description": "Years the machine is written off over (10 where the reference gives none)",
+            "type": "number"
+          },
+          "location": {
+            "type": "string"
+          },
+          "machineClass": {
+            "nullable": true,
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "operators": {
+            "nullable": true,
+            "type": "object"
+          },
+          "processGroup": {
+            "nullable": true,
+            "type": "object"
+          },
+          "ratedPowerKw": {
+            "nullable": true,
+            "type": "object"
+          },
+          "referencePriceUsd": {
+            "description": "The reference list price, USD",
+            "nullable": true,
+            "type": "object"
+          },
+          "wageGrade": {
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "machineClass",
+          "processGroup",
+          "location",
+          "wageGrade",
+          "operators",
+          "referencePriceUsd",
+          "lifeYears",
+          "footprintM2",
+          "ratedPowerKw"
+        ],
+        "type": "object"
+      },
+      "RateBasisMarketDto": {
+        "properties": {
+          "asOf": {
+            "description": "YYYY-MM-DD",
+            "nullable": true,
+            "type": "object"
+          },
+          "basis": {
+            "description": "listed (read on a price page), derived or estimate",
+            "nullable": true,
+            "type": "object"
+          },
+          "marginPct": {
+            "description": "The margin a job shop's price carries over its cost, percent",
+            "type": "number"
+          },
+          "rateHigh": {
+            "type": "number"
+          },
+          "rateLow": {
+            "type": "number"
+          },
+          "rateTypical": {
+            "type": "number"
+          },
+          "source": {
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "basis",
+          "source",
+          "asOf",
+          "rateLow",
+          "rateTypical",
+          "rateHigh",
+          "marginPct"
+        ],
+        "type": "object"
+      },
+      "RateBasisParametersDto": {
+        "properties": {
+          "asOf": {
+            "description": "YYYY-MM-DD",
+            "nullable": true,
+            "type": "object"
+          },
+          "baseFx": {
+            "description": "Units of the location's currency in a US dollar when the inputs were researched",
+            "type": "number"
+          },
+          "basis": {
+            "description": "listed (read on a price page), derived or estimate",
+            "nullable": true,
+            "type": "object"
+          },
+          "capitalRatePct": {
+            "type": "number"
+          },
+          "importLandedPct": {
+            "type": "number"
+          },
+          "installationPct": {
+            "type": "number"
+          },
+          "insurancePct": {
+            "type": "number"
+          },
+          "maintenancePct": {
+            "type": "number"
+          },
+          "productiveHours": {
+            "description": "Machine hours a year: the class's own where it has them, else the location's",
+            "type": "number"
+          },
+          "salvagePct": {
+            "type": "number"
+          },
+          "shopOverheadPct": {
+            "type": "number"
+          },
+          "source": {
+            "nullable": true,
+            "type": "object"
+          },
+          "spaceAllowance": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "basis",
+          "source",
+          "asOf",
+          "capitalRatePct",
+          "maintenancePct",
+          "insurancePct",
+          "installationPct",
+          "importLandedPct",
+          "salvagePct",
+          "productiveHours",
+          "shopOverheadPct",
+          "spaceAllowance",
+          "baseFx"
+        ],
+        "type": "object"
+      },
+      "RateBasisRateDto": {
+        "properties": {
+          "components": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "computedAt": {
+            "nullable": true,
+            "type": "object"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "directRate": {
+            "type": "number"
+          },
+          "indirectRate": {
+            "type": "number"
+          },
+          "labourRate": {
+            "nullable": true,
+            "type": "object"
+          },
+          "localPerUsd": {
+            "description": "Units of the currency in a US dollar the stored dollar figures were worked out at",
+            "nullable": true,
+            "type": "object"
+          },
+          "machinePrice": {
+            "type": "number"
+          },
+          "machineRate": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "currency",
+          "machinePrice",
+          "directRate",
+          "indirectRate",
+          "machineRate",
+          "labourRate",
+          "components",
+          "computedAt",
+          "localPerUsd"
+        ],
+        "type": "object"
+      },
+      "RateBasisRegionDto": {
+        "properties": {
+          "asOf": {
+            "description": "YYYY-MM-DD",
+            "nullable": true,
+            "type": "object"
+          },
+          "basis": {
+            "description": "listed (read on a price page), derived or estimate",
+            "nullable": true,
+            "type": "object"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "electricityBasis": {
+            "type": "string"
+          },
+          "electricityPerKwh": {
+            "type": "number"
+          },
+          "electricitySource": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "rentBasis": {
+            "type": "string"
+          },
+          "rentPerM2Month": {
+            "type": "number"
+          },
+          "rentSource": {
+            "type": "string"
+          },
+          "source": {
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "basis",
+          "source",
+          "asOf",
+          "region",
+          "name",
+          "cluster",
+          "isDefault",
+          "currency",
+          "electricityPerKwh",
+          "electricityBasis",
+          "electricitySource",
+          "rentPerM2Month",
+          "rentBasis",
+          "rentSource"
+        ],
+        "type": "object"
+      },
       "RawMaterialCostListResponseDto": {
         "properties": {
           "limit": {
@@ -7324,6 +7964,11 @@
           "effectiveCostPerUnit": {
             "description": "Effective cost per unit (based on net usage) in INR",
             "example": 128.02,
+            "type": "number"
+          },
+          "engineUnitCostUsd": {
+            "description": "The cost engine's price per kg (USD) the unit cost was set to by an Apply; null when the unit cost is a catalog price the engine did not use or a person's own",
+            "nullable": true,
             "type": "number"
           },
           "grossMaterialCost": {
@@ -7545,6 +8190,42 @@
           "costIndia": {
             "type": "number"
           },
+          "costIndiaAsOf": {
+            "description": "The month of the oldest index value in costIndia (YYYY-MM-DD), or the research date when no index moves it.",
+            "nullable": true,
+            "type": "object"
+          },
+          "costIndiaConfidence": {
+            "description": "How the researched price behind costIndia was found: listed (a dated Indian price list or listing), derived (from metal content or a foreign price), estimate (no price found).",
+            "enum": [
+              "listed",
+              "derived",
+              "estimate"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "costIndiaKind": {
+            "description": "What kind of price costIndia is. estimated_regional: a researched Indian price moved by public price indices. Null: entered by hand, nothing recorded.",
+            "enum": [
+              "market_benchmark",
+              "estimated_regional",
+              "supplier_quote",
+              "customer_approved"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "costIndiaSource": {
+            "description": "Where costIndia comes from, in words: the research date and the indices that moved it.",
+            "nullable": true,
+            "type": "object"
+          },
+          "costIndiaStaleSince": {
+            "description": "Set (YYYY-MM-DD) when an index behind costIndia stopped being published on time, or a hand-refreshed price is over a year old: the price is the last known one.",
+            "nullable": true,
+            "type": "object"
+          },
           "costMexico": {
             "type": "number"
           },
@@ -7723,6 +8404,58 @@
           "userId",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "RecordTimeActualDto": {
+        "properties": {
+          "actualCycleSec": {
+            "description": "The measured cycle time, in seconds for one part.",
+            "maximum": 604800,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "machineClass": {
+            "description": "The machine class of that line. Needed only when the part has the operation on two machines.",
+            "type": "string"
+          },
+          "measuredOn": {
+            "description": "The day it was measured (YYYY-MM-DD).",
+            "format": "date",
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "operation": {
+            "description": "The applied cost line the time belongs to, by its name (as the part's cost lists it).",
+            "type": "string"
+          },
+          "partsMeasured": {
+            "description": "How many parts the time is the mean of.",
+            "minimum": 1,
+            "type": "number"
+          },
+          "shopMachine": {
+            "description": "The shop's own machine the time was measured on.",
+            "type": "string"
+          },
+          "source": {
+            "description": "How the time was measured.",
+            "enum": [
+              "time_study",
+              "machine_log",
+              "operator_report",
+              "cam_simulation"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "actualCycleSec",
+          "source",
+          "measuredOn"
         ],
         "type": "object"
       },
@@ -8295,6 +9028,11 @@
           },
           "productionLifeYears": {
             "type": "number"
+          },
+          "region": {
+            "description": "The region of the factory's country the part is costed in, by its key (GET /machine-rates/regions); null returns it to the country's default region.",
+            "nullable": true,
+            "type": "object"
           }
         },
         "type": "object"
@@ -8619,6 +9357,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "label": {
+            "description": "What the selection is named where it was chosen: the title of the entry of a card in the chat.",
+            "type": "string"
           },
           "occurrence": {
             "description": "The occurrence zoomed in on, counted from 0; left out or null for all of them.",
@@ -9135,6 +9877,48 @@
         ],
         "type": "object"
       },
+      "ToleranceChangeDto": {
+        "properties": {
+          "category": {
+            "enum": [
+              "tolerance",
+              "diamTolerance",
+              "positionTolerance",
+              "roughness",
+              "roughnessRz",
+              "bendAngleTolerance",
+              "circularity",
+              "concentricity",
+              "cylindricity",
+              "flatness",
+              "parallelism",
+              "perpendicularity",
+              "profileOfSurface",
+              "runout",
+              "totalRunout",
+              "straightness",
+              "symmetry",
+              "angularity"
+            ],
+            "type": "string"
+          },
+          "featureKey": {
+            "description": "The feature, by its key in the part's tolerances (GET /bom-items/:id/feature-tolerances).",
+            "type": "string"
+          },
+          "value": {
+            "description": "The required value (mm; µm for a roughness; degrees for a bend angle); null returns it to what the drawing or the model states.",
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "featureKey",
+          "category",
+          "value"
+        ],
+        "type": "object"
+      },
       "ToolingCostListResponseDto": {
         "properties": {
           "limit": {
@@ -9203,6 +9987,10 @@
           "description": {
             "description": "Description of the tooling item",
             "type": "string"
+          },
+          "fromAppliedRoute": {
+            "description": "True for a tool an applied route's cost engine priced and wrote; its notes are the engine's own marker, not a reason a person gave",
+            "type": "boolean"
           },
           "id": {
             "description": "Record ID",
@@ -9301,6 +10089,7 @@
           "manufacturingProcess",
           "subProcess",
           "catalogSource",
+          "fromAppliedRoute",
           "isActive",
           "costCurrencyBasis",
           "createdAt",
@@ -9435,7 +10224,8 @@
             "enum": [
               "assembly",
               "sub_assembly",
-              "child_part"
+              "child_part",
+              "specification"
             ],
             "example": "assembly",
             "type": "string"
@@ -9512,6 +10302,8 @@
           },
           "quantity": {
             "example": 2,
+            "exclusiveMinimum": true,
+            "minimum": 0,
             "type": "number"
           },
           "sheetThicknessMm": {
@@ -12889,6 +13681,35 @@
         ]
       }
     },
+    "/api/v1/ai-usage-calls": {
+      "get": {
+        "operationId": "AiUsageCallsController_calls_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's own latest AI calls in this organization, the newest first: tokens of each kind and dollars, per call.",
+        "tags": [
+          "AI usage"
+        ]
+      }
+    },
     "/api/v1/ai-usage-chats/{chatId}": {
       "put": {
         "operationId": "AiUsageChatsController_link_v1",
@@ -14182,11 +15003,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "false: start the run and answer at once (analysis-status then says when it has ended); otherwise answer when the run is done",
+            "in": "query",
+            "name": "wait",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "What ran, and the analysis status after it"
+            "description": "What ran, and the analysis status after it; with wait=false nothing has run yet and the status says a run is in progress"
           }
         },
         "security": [
@@ -14223,7 +15057,135 @@
             "bearer": []
           }
         ],
-        "summary": "Whether the item's required analyses (CAD features, and the casting analysis for a sand-cast part) are finished and current; what to run when not",
+        "summary": "Whether the item's required analyses (CAD features, and the casting analysis for a sand-cast part) are finished and current; what is missing when not; whether a run is in progress, and why the last one failed",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/blank-model": {
+      "delete": {
+        "operationId": "BOMItemsController_removeBlankModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Take the blank's model away from the part, with its comparison and its file",
+        "tags": [
+          "BOM Items"
+        ]
+      },
+      "get": {
+        "operationId": "BOMItemsController_getBlankModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The model of the blank this part is machined from, and its comparison with the part's own model (null fields when the part has none)",
+        "tags": [
+          "BOM Items"
+        ]
+      },
+      "put": {
+        "operationId": "BOMItemsController_putBlankModel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Keep a STEP file as the blank this part is machined from and compare it with the part's own model (multipart field `file`)",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/blank-model/cost-comparison": {
+      "get": {
+        "operationId": "BOMItemsController_getBlankCostComparison_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batchSize",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "productionLifeYears",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The same part machined from its near-net blank and from stock, side by side: the piece each starts from, the metal bought and removed, machining time, setups and cost",
         "tags": [
           "BOM Items"
         ]
@@ -14920,6 +15882,35 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/drawing-reading": {
+      "put": {
+        "operationId": "BOMItemsController_keepDrawingReading_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Keep what the reading of the part's drawing states with the part: { tolerances, generalTolerance, holes, unsure, material, shape }",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/dxf-content": {
       "get": {
         "operationId": "BOMItemsController_getDxfContent_v1",
@@ -15304,6 +16295,64 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/generated-nc-programs": {
+      "post": {
+        "operationId": "GeneratedNcProgramsController_create_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Generate NC programs from the part's 3D model, one per setup, and time them on the part's applied machine or on `machineId`; they replace the part's earlier generated programs",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/inspection-plan": {
+      "get": {
+        "operationId": "InspectionPlanController_plan_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "For every tolerance of the part's features, the measuring instrument that checks it, chosen from the instrument catalogue by the 10 to 1 rule, with the reason and the source",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/machine-override": {
       "post": {
         "operationId": "BOMItemsController_setMachineOverride_v1",
@@ -15670,6 +16719,99 @@
         "summary": "Try again to prepare a model that could not be prepared. A model that is ready or being prepared is left as it is.",
         "tags": [
           "Model previews"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/nc-programs": {
+      "get": {
+        "operationId": "NcProgramsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The part's NC programs, newest first, each with the machine it was timed on and its time by operation and by tool",
+        "tags": [
+          "BOM Items"
+        ]
+      },
+      "post": {
+        "operationId": "NcProgramsController_add_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Keep an NC program (multipart field `file`) with the part and time it on the part's applied machine, or on `machineId` (an HR Rates machine record)",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/nc-programs/{programId}": {
+      "delete": {
+        "operationId": "NcProgramsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "programId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Take an NC program away from the part, with its time and its file",
+        "tags": [
+          "BOM Items"
         ]
       }
     },
@@ -16440,6 +17582,109 @@
         ]
       }
     },
+    "/api/v1/bom-items/{id}/time-actuals": {
+      "get": {
+        "operationId": "TimeActualsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The part's applied cost lines with their latest measured cycle time, every measurement of the part, and how close its estimates were",
+        "tags": [
+          "BOM Items"
+        ]
+      },
+      "post": {
+        "operationId": "TimeActualsController_record_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordTimeActualDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record one measured cycle time against an applied cost line of the part; the estimate it is compared with is that line's, read by the server",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/time-actuals/{actualId}": {
+      "delete": {
+        "operationId": "TimeActualsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actualId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove one measured cycle time of the part",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
     "/api/v1/bom-items/{id}/tolerance-policy": {
       "put": {
         "operationId": "BOMItemsController_setTolerancePolicy_v1",
@@ -16894,7 +18139,7 @@
             "bearer": []
           }
         ],
-        "summary": "Upload a .zip of STEP and Parasolid files, or one STEP or Parasolid (.x_t / .x_b) file; it is processed in the background",
+        "summary": "Upload a .zip of STEP, Parasolid and STL files, or one STEP, Parasolid (.x_t / .x_b) or STL file; it is processed in the background",
         "tags": [
           "CAD uploads"
         ]
@@ -18541,6 +19786,64 @@
         ]
       }
     },
+    "/api/v1/drawing-readings/parts/{id}/machining": {
+      "post": {
+        "operationId": "DrawingReadingsController_readPartMachining_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a 3D-less part's machined features (pockets, slots, steps, keyways, flats, grooves) and the drawing's open questions off its stored drawing, keep them with the part and measure it again.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/drawing-readings/parts/{id}/readings": {
+      "post": {
+        "operationId": "DrawingReadingsController_readPart_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a 3D-less part's stored drawing, keep the reading with the part and measure its volume, area and size from it.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
     "/api/v1/exchange-rates": {
       "get": {
         "operationId": "FxController_listExchangeRates_v1",
@@ -19796,6 +21099,66 @@
         ]
       }
     },
+    "/api/v1/machine-rates/region-rates": {
+      "get": {
+        "operationId": "MHRController_getRegionRates_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MachineRegionRateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every machine's hour rate, labour rate and price in one region of a location, in the region currency",
+        "tags": [
+          "MHR"
+        ]
+      }
+    },
+    "/api/v1/machine-rates/regions": {
+      "get": {
+        "operationId": "MHRController_getRegions_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CostRegionDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The regions of a location whose machines have their own cost (India: its states and Hosur), with power price and rent",
+        "tags": [
+          "MHR"
+        ]
+      }
+    },
     "/api/v1/machine-rates/wage-grades": {
       "get": {
         "operationId": "MHRController_getWageGrades_v1",
@@ -19926,6 +21289,42 @@
         ]
       }
     },
+    "/api/v1/machine-rates/{id}/rate-basis": {
+      "get": {
+        "operationId": "MHRController_getRateBasis_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineRateBasisDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Everything a machine's hour rate in a region is worked out from, with the source of each input",
+        "tags": [
+          "MHR"
+        ]
+      }
+    },
     "/api/v1/machine-rates/{id}/reference-detail": {
       "get": {
         "operationId": "MHRController_getReferenceDetail_v1",
@@ -19994,6 +21393,35 @@
         "summary": "The shown model file and the picture of up to 100 parts, for the rows of a list whose model is being prepared.",
         "tags": [
           "Model previews"
+        ]
+      }
+    },
+    "/api/v1/nc-programs/{programId}/toolpath": {
+      "get": {
+        "operationId": "NcProgramToolpathController_toolpath_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "programId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A kept NC program's toolpath for the 3D viewer: runs of rapid or cutting motion by operation, each point with the machine time the tool reaches it, in the program's own coordinates",
+        "tags": [
+          "BOM Items"
         ]
       }
     },
@@ -25554,6 +26982,20 @@
             }
           },
           {
+            "description": "The location whose stock-form prices each row counts in stockFormsPriced.",
+            "in": "query",
+            "name": "stockLocation",
+            "required": false,
+            "schema": {
+              "default": "USA",
+              "enum": [
+                "USA",
+                "India"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "materialGroup",
             "required": false,
@@ -25921,6 +27363,43 @@
           }
         ],
         "summary": "Process group <-> material group links",
+        "tags": [
+          "Raw Materials"
+        ]
+      }
+    },
+    "/api/v1/raw-materials/stated-match": {
+      "get": {
+        "operationId": "RawMaterialsController_matchStated_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "stated",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "processGroup",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The database material a stated material is, among the materials of a process",
         "tags": [
           "Raw Materials"
         ]
@@ -29208,6 +30687,35 @@
         "summary": "Batch update rating matrix - ATOMIC ENTERPRISE OPERATION",
         "tags": [
           "supplier-nominations"
+        ]
+      }
+    },
+    "/api/v1/time-actuals/accuracy": {
+      "get": {
+        "operationId": "TimeAccuracyController_study_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "location",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Estimated against measured cycle times: in all, by machine class and by operation, with how many measurements and parts each figure rests on",
+        "tags": [
+          "BOM Items"
         ]
       }
     },

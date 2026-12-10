@@ -24,6 +24,12 @@
  * material the file holds, by the volumes measured and the quantities used, the drawing is kept with that part as well as with the
  * assembly. Where no part is that much of it, or a part was not measured, it stays with the assembly alone.
  *
+ * Drawings sent on their own: an assembly's models are often sent in one zip and its drawings in another. The second zip holds no
+ * model, so its drawings are paired with the parts the BOM already holds (`linesOfBom`), by the same rules. Such a part also goes
+ * by its own name and its part number (`sameAs`): a drawing named exactly as either is its drawing by rule 1, as one named as its
+ * model file is. Its model lies in no folder of the zip, so no drawing is beside it: the folder steps of rules 1 and 3 are left
+ * out, and the reasons say "of the BOM" where they say "of the pack" (`IN_BOM`).
+ *
  * How: three maps built once from the pack's lines (name key -> model files, by folder and for the pack; word -> candidates), so
  * each drawing is answered by lookups of its own words. For d drawings and n lines of w words each: O((d + n) x w).
  *
@@ -43,8 +49,65 @@ export type DrawingPairing =
   | { path: string; paired: true; target: DrawingTarget; by: PairedBy }
   | { path: string; paired: false; reason: string };
 
-/** A line of the import as far as pairing reads it. */
-export type PairableItem = Pick<PlannedItem, 'key' | 'parentKey' | 'name' | 'file' | 'definition' | 'quantity' | 'measured'>;
+/**
+ * A line of the import as far as pairing reads it. `sameAs`: other names a drawing may carry to be this line's by the same-name
+ * rule, beside its model file's. A pack's lines have none (the part numbers an import gives its lines are made from their names);
+ * a part that is already in a BOM has its own name and its part number.
+ */
+export type PairableItem = Pick<PlannedItem, 'key' | 'parentKey' | 'name' | 'file' | 'definition' | 'quantity' | 'measured'> & { sameAs?: readonly string[] };
+
+/** What drawings are paired among: the lines of their own pack, or the parts a BOM already holds. */
+export interface PairedAmong {
+  /**
+   * Whether the model files lie in the folders the drawings lie in. True of a pack's own models, where a drawing beside a model is
+   * that model's before any other of the name. False of the models of parts made earlier: they lie in no folder of this pack, so
+   * no drawing is beside one of them.
+   */
+  beside: boolean;
+  /** What several lines of one name are, in a reason: "2 <sameName> have its name". */
+  sameName: string;
+  /** What several lines that fit equally are: "its name fits 2 <parts> equally". */
+  parts: string;
+  /** The whole reason of a drawing no line answers to. */
+  none: string;
+}
+export const IN_PACK: PairedAmong = { beside: true, sameName: 'model files of the pack', parts: 'parts of the pack', none: 'no part or model file of the pack shares its name' };
+export const IN_BOM: PairedAmong = { beside: false, sameName: 'parts of the BOM', parts: 'parts of the BOM', none: 'no part of the BOM shares its name' };
+
+/** A part a BOM already holds, as far as a drawing sent after it is paired with it. */
+export interface BomPart {
+  id: string;
+  /** The assembly it hangs from, by that part's id; null at the top. */
+  parentId: string | null;
+  name: string;
+  partNumber: string | null;
+  quantity: number;
+  /** The name its 3D model was sent under ("bracket.step"), when it has one. */
+  modelFile: string | null;
+  /** Where its 3D model is stored. Lines that are one part share one stored model, so a drawing of the part is kept with each. */
+  modelPath: string | null;
+}
+
+/**
+ * The parts of a BOM as lines to pair drawings with. A line's key is the part's id. A part goes by its model file, when it has
+ * one, and by its own name and part number. Its `definition` is its id, or the id of the first line that shares its stored model:
+ * an import stores a part used on several lines once, and its drawing belongs on each of them.
+ */
+export function linesOfBom(parts: readonly BomPart[]): PairableItem[] {
+  const known = new Set(parts.map((part) => part.id));
+  const firstWith = new Map<string, string>();
+  for (const part of parts) if (part.modelPath !== null && !firstWith.has(part.modelPath)) firstWith.set(part.modelPath, part.id);
+  return parts.map((part) => ({
+    key: part.id,
+    parentKey: part.parentId !== null && known.has(part.parentId) ? part.parentId : null,
+    name: part.name,
+    file: part.modelFile ?? '',
+    definition: (part.modelPath === null ? undefined : firstWith.get(part.modelPath)) ?? part.id,
+    quantity: part.quantity,
+    measured: null,
+    sameAs: [part.name, ...(part.partNumber ? [part.partNumber] : [])],
+  }));
+}
 
 /** How much of the material of a file of several parts one part must be for the file's drawing to be that part's too. */
 export const MAIN_PART_SHARE = 0.9;
@@ -77,6 +140,24 @@ interface Candidate {
   names: string[][];
   /** The model file it is the line of; null for a part inside a file. */
   file: string | null;
+  /** The other names a drawing may carry whole to be its drawing (a line's `sameAs`). */
+  sameAs: readonly string[];
+}
+
+/**
+ * The words of a name that are identifiers (a part number: they hold a digit), without a revision ("r2", "rev3", "v2"), which says which issue of a part, not which part.
+ * Two names whose identifiers each hold one the other lacks ("p01" and "p29") are of two parts: a drawing is never given to the only model on the strength of having
+ * no better home.
+ */
+/** A revision written short, as a word of its own: "r2", "rev3", "v2". */
+const SHORT_REVISION = /^(?:r|rev|v)\d{1,3}$/;
+const identifiers = (words: readonly string[]): string[] => words.filter((word) => /\d/.test(word) && !SHORT_REVISION.test(word));
+function ofAnotherPart(drawingWords: readonly string[], names: readonly (readonly string[])[]): string | null {
+  const theirs = new Set(names.flat());
+  const mine = new Set(drawingWords);
+  const extra = identifiers(drawingWords).filter((word) => !theirs.has(word));
+  const lacked = identifiers([...theirs]).filter((word) => !mine.has(word));
+  return extra.length > 0 && lacked.length > 0 ? extra[0]! : null;
 }
 
 const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
@@ -101,7 +182,10 @@ const KIND_WORDS = new Set(['drawing', 'drawings', 'drg', 'drw', 'dwg', 'draft',
 export function partWords(name: string): string[] {
   const spaced = name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9()]+/g, ' ');
   const words = spaced.replace(PAPER, ' ').replace(/[()]/g, ' ').split(' ').filter((word) => word !== '' && !KIND_WORDS.has(word));
-  return [...new Set(words)];
+  // A short revision ("r0", "r2", "v3") is the paper's issue too: a model at R0 and its drawing at R1 are one part. It is kept when it is the
+  // name's only number, where it may be all that tells the part.
+  const named = words.some((word) => /\d/.test(word) && !SHORT_REVISION.test(word));
+  return [...new Set(named ? words.filter((word) => !SHORT_REVISION.test(word)) : words)];
 }
 
 /**
@@ -123,9 +207,10 @@ const RULE_ORDER: Record<PairedBy, number> = { same_name: 0, name_words: 1, only
 
 /**
  * Each drawing with the part it is of, or why it was given to none. `drawings` are paths in the pack ('/'-separated, as the
- * models' `file` paths are); `items` the lines of the import (planItems). The answer is in the order of `drawings`.
+ * models' `file` paths are); `items` the lines of the import (planItems), or the parts a BOM already holds (linesOfBom), with
+ * `among` saying which. The answer is in the order of `drawings`.
  */
-export function pairDrawings(drawings: readonly string[], items: readonly PairableItem[]): DrawingPairing[] {
+export function pairDrawings(drawings: readonly string[], items: readonly PairableItem[], among: PairedAmong = IN_PACK): DrawingPairing[] {
   // The line of each model file: the one line read from it whose parent was not. A file that opens with several lines has none.
   const byKey = new Map(items.map((item) => [item.key, item]));
   const openings = new Map<string, PairableItem[]>();
@@ -145,7 +230,8 @@ export function pairDrawings(drawings: readonly string[], items: readonly Pairab
     lineOfFile.add(line.key);
     fileCandidate.set(file, candidates.length);
     const definition = line.definition ?? mainPartOf(line, items, byKey);
-    candidates.push({ target: { file, definition, name: line.name }, names: [partWords(stemOf(file)), partWords(line.name)], file });
+    const sameAs = line.sameAs ?? [];
+    candidates.push({ target: { file, definition, name: line.name }, names: [partWords(stemOf(file)), partWords(line.name), ...sameAs.map(partWords)], file, sameAs });
   }
   // The parts inside a file of several: one candidate a distinct part, however many times it is used.
   const lineParts = new Set(items.flatMap((item) => (lineOfFile.has(item.key) && item.definition ? [item.definition] : [])));
@@ -153,12 +239,17 @@ export function pairDrawings(drawings: readonly string[], items: readonly Pairab
   for (const item of items) {
     if (!item.definition || lineParts.has(item.definition) || seen.has(item.definition)) continue;
     seen.add(item.definition);
-    candidates.push({ target: { file: null, definition: item.definition, name: item.name }, names: [partWords(item.name)], file: null });
+    const sameAs = item.sameAs ?? [];
+    candidates.push({ target: { file: null, definition: item.definition, name: item.name }, names: [partWords(item.name), ...sameAs.map(partWords)], file: null, sameAs });
   }
 
   // name key -> the model files of that name, in a folder and in the pack; word -> the candidates one of whose names holds it.
+  // A candidate is under a key once: a part named as its own model file is one line of that name, not two.
   const sameName = new Map<string, number[]>();
-  const add = (key: string, candidate: number): void => { sameName.set(key, [...(sameName.get(key) ?? []), candidate]); };
+  const add = (key: string, candidate: number): void => {
+    const under = sameName.get(key) ?? [];
+    if (!under.includes(candidate)) sameName.set(key, [...under, candidate]);
+  };
   const holding = new Map<string, Set<number>>();
   candidates.forEach((candidate, index) => {
     if (candidate.file !== null) {
@@ -169,6 +260,10 @@ export function pairDrawings(drawings: readonly string[], items: readonly Pairab
         add(`${kind}\u0000pack\u0000${key}`, index);
       }
     }
+    // The other names it goes by are in no folder: a drawing named as one of them is its drawing wherever it lies.
+    for (const name of candidate.sameAs) {
+      for (const [kind, key] of [['raw', rawKey(name)], ['words', partWords(name).join(' ')]] as const) if (key !== '') add(`${kind}\u0000pack\u0000${key}`, index);
+    }
     for (const word of new Set(candidate.names.flat())) holding.set(word, (holding.get(word) ?? new Set<number>()).add(index));
   });
 
@@ -178,10 +273,10 @@ export function pairDrawings(drawings: readonly string[], items: readonly Pairab
     const stem = stemOf(path), folder = folderOf(path);
     for (const [kind, key] of [['raw', rawKey(stem)], ['words', partWords(stem).join(' ')]] as const) {
       if (key === '') continue;
-      for (const where of [`in\u0000${folder}`, 'pack']) {
+      for (const where of among.beside ? [`in\u0000${folder}`, 'pack'] : ['pack']) {
         const files = sameName.get(`${kind}\u0000${where}\u0000${key}`) ?? [];
         if (files.length === 1) return { candidate: files[0], by: 'same_name' };
-        if (files.length > 1) return { reason: `${files.length} model files of the pack have its name (${named(files)}), so it was not given to one of them` };
+        if (files.length > 1) return { reason: `${files.length} ${among.sameName} have its name (${named(files)}), so it was not given to one of them` };
       }
     }
     // Rule 2: a candidate one of whose names is wholly in the drawing's name, or whose names hold the drawing's whole name.
@@ -201,7 +296,7 @@ export function pairDrawings(drawings: readonly string[], items: readonly Pairab
       if (strength > most) { most = strength; best = [index]; } else if (strength === most) best.push(index);
     }
     if (best.length === 1) return { candidate: best[0], by: 'name_words' };
-    if (best.length > 1) return { reason: `its name fits ${best.length} parts of the pack equally (${named(best)}), so it was not given to one of them` };
+    if (best.length > 1) return { reason: `its name fits ${best.length} ${among.parts} equally (${named(best)}), so it was not given to one of them` };
     return null;
   };
 
@@ -214,11 +309,14 @@ export function pairDrawings(drawings: readonly string[], items: readonly Pairab
   const alone = <T>(list: readonly T[]): T | undefined => (list.length === 1 ? list[0] : undefined);
   for (const path of mute) {
     const folder = folderOf(path);
-    const besideIt = alone(modelFiles.filter((file) => folderOf(file) === folder));
+    const besideIt = among.beside ? alone(modelFiles.filter((file) => folderOf(file) === folder)) : undefined;
     const model = besideIt !== undefined && alone(mute.filter((other) => folderOf(other) === folder)) === path ? besideIt
       : alone(mute) === path ? alone(modelFiles) : undefined;
     const candidate = model === undefined ? undefined : fileCandidate.get(model);
-    if (candidate !== undefined) found.set(path, { candidate, by: 'only_model' });
+    if (candidate === undefined) continue;
+    const other = ofAnotherPart(partWords(stemOf(path)), candidates[candidate]?.names ?? []);
+    if (other !== null) { found.set(path, { reason: `its number (${other}) is not the number of ${candidates[candidate]?.target.name ?? 'the part'}, the only part there is` }); continue; }
+    found.set(path, { candidate, by: 'only_model' });
   }
 
   // A part keeps one drawing: the one found by the earlier rule, then the better file.
@@ -232,7 +330,7 @@ export function pairDrawings(drawings: readonly string[], items: readonly Pairab
 
   return drawings.map((path): DrawingPairing => {
     const hit = found.get(path);
-    if (!hit) return { path, paired: false, reason: 'no part or model file of the pack shares its name' };
+    if (!hit) return { path, paired: false, reason: among.none };
     if ('reason' in hit) return { path, paired: false, reason: hit.reason };
     const candidate = candidates[hit.candidate], holder = kept.get(hit.candidate);
     if (holder && holder.path !== path) return { path, paired: false, reason: `${fileName(holder.path)} is the drawing kept with ${candidate.target.name}: a part keeps one drawing` };

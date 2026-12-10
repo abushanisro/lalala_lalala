@@ -57,6 +57,8 @@ export interface ToolingCostRecord {
   manufacturingProcess: string | null;
   subProcess: string | null;
   catalogSource: string | null;
+  /** True for a tool an applied route's cost engine priced and wrote: its notes are the engine's own marker, never shown as a reason. */
+  fromAppliedRoute?: boolean;
   createdAt: string;
   updatedAt: string;
 }

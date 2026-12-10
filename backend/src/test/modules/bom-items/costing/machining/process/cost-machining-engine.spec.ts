@@ -263,16 +263,16 @@ describe('a milled part with no feature data: faced, bulk milled, drilled and bo
     expect(step(line, 'Boring · Initial Diameter')!.value).toBe(largest);
     expect(step(line, 'Boring · Final Diameter')!.value).toBe(largest + 20);
     expect(step(drilling, 'Drilling · Hole Diameter')!.value).toBe(largest);
-    // The face mill's and the boring insert's wear on the milling line, the drill's on the Drilling line; bulk milling names no cutter.
+    // The face mill's and the boring insert's wear on the milling line, the drill's on the Drilling line; bulk milling is the material's end mill, priced only where its diameter is given (this input gives none).
     expect(line.tools?.map((t) => [t.operation, t.toolType, t.notCosted == null])).toEqual([
-      ['Facing', 'Face Mill', true], ['Bulk Milling', null, false], ['Boring', 'Turning Insert', true],
+      ['Facing', 'Face Mill', true], ['Bulk Milling', 'Flat End Mill', false], ['Boring', 'Turning Insert', true],
     ]);
     expect(line.otherCostPerPart).toBeGreaterThan(0);
     expect(drilling.tools).toHaveLength(1);
     expect(drilling.tools?.[0]).toMatchObject({ toolType: 'Straight Drill', toolMaterial: 'High Speed Steel', diameterMm: largest, toolLifeMin: 45 });
     expect(drilling.otherCostPerPart).toBeGreaterThan(0);
     // a tool that is not costed is a row of the line's tools, not a warning on the quote
-    expect(line.tools?.[1]?.notCosted).toMatch(/^Not costed: bulk milling is timed by a material removal rate/);
+    expect(line.tools?.[1]?.notCosted).toMatch(/^Not costed: the material has no end mill on file \(tblMillingFinishing\)/);
     expect(line.physicsGap).toBeUndefined();
     expect(drilling.physicsGap).toBeUndefined();
   });
@@ -288,6 +288,8 @@ describe('RM Composition Analysis: the raw material lot\'s composition checked o
     expect(line.cycleTimeMin * 60).toBeCloseTo(1, 4); // a line keeps its cycle to the stored four decimals of a second
     expect(line.runCost).toBeCloseTo(15.2794 / 3600, 6);
     expect(line).toMatchObject({ setupCost: 0, machineClass: 'xrf_analyzer', machineName: 'Handheld XRF Alloy Analyzer' });
+    // The material checked is the whole part's: its row in the process tree lights the whole part.
+    expect(line.actsOnWholePart).toBe(true);
     expect(line.calculationTrace!.find((s) => s.fieldName === 'Time per Lot')!.value).toBe(60);
   });
 
@@ -490,7 +492,7 @@ describe('machining inputs light exactly the features they counted', () => {
     expect(deburr.featureBreakdown).toEqual([expect.objectContaining({ name: 'Sharp edges (1443 mm)', faceIds: [3, 5, 8] })]);
   });
 
-  it('an analysis without the sharp-edge faces still lists the Deburring row (no highlight until Refresh analysis)', () => {
+  it('an analysis without the sharp-edge faces still lists the Deburring row (no highlight until its next analysis)', () => {
     const r = computeMillingCostSummary(milledInput({ sharpEdgeLengthMm: 1442.7, deburrLinearSpeedMmPerSec: 20 }), mc('3_axis_mill'));
     const deburr = r.processLines.find((l) => l.process === 'Deburring')!;
     expect(deburr.featureBreakdown).toEqual([expect.objectContaining({ name: 'Sharp edges (1443 mm)' })]);
@@ -666,7 +668,7 @@ describe('a turned groove is plunged on the lathe (Plunging, tblGrooving)', () =
     })]);
     // the grooving insert by its minutes in cut: the reference table's 15 minutes an edge at 6 USD
     expect(line.tools?.map((t) => [t.toolType, t.toolLifeMin, t.toolLifeCostUsd])).toEqual([['Grooving Insert', 15, 6]]);
-    expect(line.otherCostDetail).toMatch(/^tool wear 0\.\d{4} USD per part \(1 tool\)/);
+    expect(line.otherCostDetail).toMatch(/^tool wear \$0\.\d{4} per part \(1 tool\)/);
     if (names.includes('Finish Turning')) expect(names.indexOf('Plunging')).toBeGreaterThan(names.indexOf('Finish Turning'));
     expect(result.warnings.some((w) => w.includes('Plunging not priced'))).toBe(false);
   });
@@ -2408,6 +2410,43 @@ describe('Wire EDM — new operation, real hardened-slot trigger', () => {
     expect(line.cycleTimeMin).toBeCloseTo(expectedRunMin, 1);
   });
 
+  it('times the line from the machine technology table when the machine has one (CAM time, calculator time beside it)', () => {
+    const wireEdmTech = {
+      source: 'published typical', material: 'hardened tool steel', wire: '0.25 mm brass',
+      areaRate: [[10, 150], [30, 180], [50, 130], [100, 80]] as [number, number][], skimFeedRatio: [0.5, 0.35], threadingS: 12,
+    };
+    const result = computeMillingCostSummary(
+      milledInput({
+        wireEdmCandidates: [{ lengthMm: 100, widthMm: 0.3, thicknessMm: 50, opening: 'open', count: 3 }],
+        wireEdmParams: WIRE_EDM_PARAMS,
+        wireEdmRate: rate(1400, { machineClass: 'wire_edm', wireEdmTech } as any),
+      } as any),
+      mc('3_axis_mill'),
+    );
+    const line = result.processLines.find((l) => l.process === 'Wire EDM')!;
+    // No finish asked: rough + one skim. 100 mm slit through 50 mm: feed 130 / 50 = 2.6 mm/min.
+    const each = (100 / 2.6) * 60 + (100 / 1.3) * 60;
+    expect(line.cycleTimeMin).toBeCloseTo((3 * each + 12) / 60, 4);
+    expect(line.camTime?.calculatorMin).toBeCloseTo(((100 / 5.8) * 60 + (100 / 4.8) * 60) * 3 / 60, 1);
+    expect(line.calculationTrace?.some((s) => s.fieldName === 'Wire EDM cycle time')).toBe(true);
+  });
+
+  it('keeps the calculator when a slot does not state the wall it goes through', () => {
+    const wireEdmTech = { source: 'x', material: 'steel', wire: 'brass', areaRate: [[50, 130]] as [number, number][], skimFeedRatio: [0.5], threadingS: 12 };
+    const result = computeMillingCostSummary(
+      milledInput({
+        wireEdmCandidates: [{ lengthMm: 100, count: 3 }],
+        wireEdmParams: WIRE_EDM_PARAMS,
+        wireEdmRate: rate(1400, { machineClass: 'wire_edm', wireEdmTech } as any),
+      } as any),
+      mc('3_axis_mill'),
+    );
+    const line = result.processLines.find((l) => l.process === 'Wire EDM')!;
+    expect(line.cycleTimeMin).toBeCloseTo(((100 / 5.8) * 60 + (100 / 4.8) * 60) * 3 / 60, 1);
+    expect(line.camTime).toBeUndefined();
+    expect(result.warnings.some((w) => w.includes('does not state the wall'))).toBe(true);
+  });
+
   it('discloses, rather than fabricates, when a real hardened slot exists but no real Wire EDM cutting-speed data was resolved', () => {
     const result = computeMillingCostSummary(
       milledInput({
@@ -2507,6 +2546,68 @@ describe('Surface Grinding — every CAD planar face when the title-block Ra is 
     const r = computeMillingCostSummary(faceInput({ surfaceGrindingParams: null }), mc('3_axis_mill'));
     expectGapLine(r, 'Surface Grinding');
     expect(r.warnings.join(' ')).toContain('tblReciprocatingSurfaceGrinding data');
+  });
+});
+
+describe('Grinding CAM time: the grinder\'s passes, strokes, overtravel and spark-out on the project\'s stock (migration 1246)', () => {
+  const CAM = { surfaceStockMm: 0.2, internalStockMm: 0.2, cylindricalStockMm: 0.15, overtravelMm: 10, sparkOutPasses: 2 };
+  const CAM_RULES = { ...RULES!, grindingCam: CAM };
+  const SURFACE = realSurfaceGrindingParams('1.0');
+
+  it('surface: strokes cover the face and the wheel, the table runs past each end, spark-out passes follow; the calculator beside it', () => {
+    const line = computeMillingCostSummary(milledInput({
+      tightestRaMicron: 0.2, capabilityRules: CAM_RULES,
+      planarFaces: [{ lengthMm: 100, widthMm: 40, count: 2 }], surfaceGrindingParams: SURFACE,
+      surfaceGrindingRate: rate(1600, { machineClass: 'reciprocating_surface_grinder' }),
+    } as any), mc('3_axis_mill')).processLines.find((l) => l.process === 'Surface Grinding')!;
+    const crossfeed = Math.min(SURFACE.absoluteCrossfeedMm, SURFACE.maxFractionalCrossfeed * 60);
+    const finishStock = Math.min(SURFACE.finishDownfeedMm, 0.2);
+    const levels = Math.ceil((0.2 - finishStock) / SURFACE.roughDownfeedMm - 1e-9) + 1 + 2;
+    const strokes = Math.ceil((40 + 60) / crossfeed - 1e-9);
+    const strokeS = (100 + 2 * 10) / (SURFACE.tableSpeedMPerMin * 1000 / 60);
+    expect(line.cycleTimeMin).toBeCloseTo((levels * strokes * strokeS * 2) / 60, 2);
+    // The calculator ran on the same stock: its time is beside the CAM time.
+    const calcRough = Math.round((0.2 - finishStock) / SURFACE.roughDownfeedMm);
+    const calcS = (calcRough + 1) * Math.ceil(40 / crossfeed) * (100 / (SURFACE.tableSpeedMPerMin * 1000 / 60)) * 2;
+    expect(line.camTime?.calculatorMin).toBeCloseTo(calcS / 60, 2);
+    expect(line.calculationTrace!.find((st) => st.fieldName.endsWith('Grinding Allowance'))!.value).toBe(0.2);
+  });
+
+  it('cylindrical: rough passes to the finish stock, finish and spark-out passes at the finish feed, on 0.15 mm a side', () => {
+    const line = computeTurningCostSummary(turnedInput({
+      tightestRaMicron: 0.2, capabilityRules: CAM_RULES, cylindricalGrindingParams: CYLINDRICAL_GRINDING_PARAMS,
+      cylindricalGrindingRate: rate(1800, { machineClass: 'cylindrical_grinder' }),
+    } as any), mc('2_axis_lathe')).processLines.find((l) => l.process === 'Cylindrical Grinding')!;
+    const p = CYLINDRICAL_GRINDING_PARAMS;
+    const rpm = (p.workSpeedMMin * 1000) / (Math.PI * 62);
+    const finishStock = Math.min(p.finishInfeedMm, 0.15);
+    const rough = Math.ceil((0.15 - finishStock) / p.roughInfeedMm - 1e-9);
+    const finish = Math.ceil(finishStock / p.finishInfeedMm - 1e-9);
+    const expectedS = rough * (83 / (rpm * p.roughAxialFeedRevMm)) * 60 + (finish + 2) * (83 / (rpm * p.finishAxialFeedRevMm)) * 60;
+    expect(line.cycleTimeMin).toBeCloseTo(expectedS / 60, 2);
+    expect(line.camTime?.calculatorMin).toBeGreaterThan(0);
+  });
+
+  it('internal: every bore group on its own cycle, summed', () => {
+    const run = (holeGroups: Array<{ diameter_mm: number; count: number; depth_mm: number }>) => computeMillingCostSummary(
+      milledInput({ tightestRaMicron: 0.2, capabilityRules: CAM_RULES, holeGroups, internalGrindingParams: INTERNAL_GRINDING_PARAMS,
+        internalGrindingRate: rate(1900, { machineClass: 'internal_grinder' }) } as any),
+      mc('3_axis_mill'),
+    ).processLines.find((l) => l.process === 'Internal Grinding')!;
+    const small = run([{ diameter_mm: 10, count: 1, depth_mm: 25 }]);
+    const large = run([{ diameter_mm: 30, count: 2, depth_mm: 40 }]);
+    const both = run([{ diameter_mm: 10, count: 1, depth_mm: 25 }, { diameter_mm: 30, count: 2, depth_mm: 40 }]);
+    expect(both.cycleTimeMin).toBeCloseTo(small.cycleTimeMin + large.cycleTimeMin, 2);
+    expect(both.camTime?.operations).toHaveLength(2);
+  });
+
+  it('keeps the calculator, on the workbook stock, when the grinding values are not staged', () => {
+    const line = computeMillingCostSummary(milledInput({
+      tightestRaMicron: 0.2, planarFaces: [{ lengthMm: 100, widthMm: 40, count: 2 }], surfaceGrindingParams: SURFACE,
+      surfaceGrindingRate: rate(1600, { machineClass: 'reciprocating_surface_grinder' }),
+    } as any), mc('3_axis_mill')).processLines.find((l) => l.process === 'Surface Grinding')!;
+    expect(line.camTime).toBeUndefined();
+    expect(line.calculationTrace!.find((st) => st.fieldName === 'Grinding Allowance')!.value).toBe(RULES!.finishGrindingDepthMm);
   });
 });
 
@@ -2679,6 +2780,8 @@ describe('Part Setup: loading, clamping, unclamping, unloading and reorienting e
     expect(l.setupCost).toBe(0);
     expect(l.runCost).toBeCloseTo((34 / 3600) * 900, 2);
     expect(l.calculatorId).toBe('Machining - Part Setup');
+    // The part is loaded and clamped whole: the step is of no one feature, and its row in the process tree lights the whole part.
+    expect(l.actsOnWholePart).toBe(true);
   });
 
   it('each setup after the first adds a reorientation, and every setup its clamping (three setups: 20 s + 2 x 10 s + 3 x 14 s)', () => {
@@ -2899,6 +3002,8 @@ describe('install times follow the chosen workholder', () => {
     // the install-and-remove time, spread over the batch of 50
     expect(assumed?.cycleTimeMin).toBeCloseTo(15 / 50, 6);
     expect(chosen?.cycleTimeMin).toBeCloseTo(25 / 50, 6);
+    // The part is held again whole: the step is of no one feature, and its row in the process tree lights the whole part.
+    expect(chosen?.actsOnWholePart).toBe(true);
     expect(JSON.stringify(assumed?.calculationTrace)).toContain('Assumption: part re-held in a standard 3-jaw chuck');
     expect(JSON.stringify(chosen?.calculationTrace)).toContain('The workholder chosen for the second chucking (rule T4): tblInstallingTurningWorkholders \\"3 Jaw Chuck with Soft Jaw\\" row');
   });

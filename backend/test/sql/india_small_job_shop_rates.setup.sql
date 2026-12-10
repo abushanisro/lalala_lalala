@@ -1,0 +1,68 @@
+-- Loaded before migrations 1225, 1226 and 1228 for india_small_job_shop_rates.test.sql only (test/sql/run.sh): the machines
+-- india_regions_forging_casting.setup.sql holds, as they are there.
+ALTER TABLE public.mhr_records
+  ADD COLUMN IF NOT EXISTS location varchar(100), ADD COLUMN IF NOT EXISTS machine_name varchar(255), ADD COLUMN IF NOT EXISTS machine_class varchar(100),
+  ADD COLUMN IF NOT EXISTS process_group varchar(100), ADD COLUMN IF NOT EXISTS commodity_code varchar(100), ADD COLUMN IF NOT EXISTS organization_id uuid,
+  ADD COLUMN IF NOT EXISTS machine_price_usd numeric, ADD COLUMN IF NOT EXISTS machine_power_kw numeric, ADD COLUMN IF NOT EXISTS machine_length_mm numeric,
+  ADD COLUMN IF NOT EXISTS machine_width_mm numeric, ADD COLUMN IF NOT EXISTS machine_life_yr numeric, ADD COLUMN IF NOT EXISTS footprint_allowance_factor numeric,
+  ADD COLUMN IF NOT EXISTS wage_grade varchar(50), ADD COLUMN IF NOT EXISTS direct_overhead_rate numeric(12,4), ADD COLUMN IF NOT EXISTS indirect_overhead_rate numeric(12,4),
+  ADD COLUMN IF NOT EXISTS benchmark_direct_overhead_rate_usd_hr numeric, ADD COLUMN IF NOT EXISTS benchmark_indirect_overhead_rate_usd_hr numeric,
+  ADD COLUMN IF NOT EXISTS benchmark_labor_rate_usd_hr numeric, ADD COLUMN IF NOT EXISTS total_machine_hour_rate numeric(15,2),
+  ADD COLUMN IF NOT EXISTS mhr_usd_per_hour numeric(15,4), ADD COLUMN IF NOT EXISTS manual_mhr_value numeric(15,2),
+  ADD COLUMN IF NOT EXISTS fully_burdened_local_per_hr numeric(15,2), ADD COLUMN IF NOT EXISTS usd_lhr_total numeric(12,4),
+  ADD COLUMN IF NOT EXISTS usd_labor_rate_per_hr numeric(12,4), ADD COLUMN IF NOT EXISTS mhr_source text, ADD COLUMN IF NOT EXISTS specs jsonb,
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS public.exchange_rates (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), from_currency text NOT NULL, to_currency text NOT NULL, rate numeric NOT NULL,
+  rate_type text NOT NULL, effective_date date NOT NULL, is_active boolean NOT NULL DEFAULT true
+);
+INSERT INTO public.exchange_rates (from_currency, to_currency, rate, rate_type, effective_date) VALUES ('USD', 'INR', 93.93, 'budget', '2026-11-16');
+
+INSERT INTO public.mhr_records (id, location, machine_name, machine_class, process_group, organization_id, machine_price_usd, machine_power_kw,
+    machine_length_mm, machine_width_mm, machine_life_yr, footprint_allowance_factor, wage_grade, direct_overhead_rate, indirect_overhead_rate,
+    total_machine_hour_rate, mhr_usd_per_hour, manual_mhr_value, usd_lhr_total, usd_labor_rate_per_hr, mhr_source, specs) VALUES
+  -- Three machining centres of one class: the cheapest, the middle and the dearest of the reference.
+  ('00000000-0000-0000-0000-0000000a0001', 'India', 'Mill small',  '3_axis_mill', 'Machining', NULL, 100000, 20, 3000, 2000, 10, 3, '5 - Metal', 9.00, 1.00, 10.00, 10.00, NULL, 2.75, 2.75, 'legacy_import', '{"is_preferred": true}'),
+  ('00000000-0000-0000-0000-0000000a0002', 'India', 'Mill medium', '3_axis_mill', 'Machining', NULL, 250000, 20, 3000, 2000, 10, 3, '5 - Metal', 18.00, 2.00, 20.00, 20.00, 20.00, 2.75, 2.75, 'legacy_import', NULL),
+  ('00000000-0000-0000-0000-0000000a0003', 'India', 'Mill large',  '3_axis_mill', 'Machining', NULL, 600000, 20, 3000, 2000, 10, 3, '5 - Metal', 45.00, 5.00, 50.00, 50.00, NULL, 2.75, 2.75, 'legacy_import', NULL),
+  -- A class bought abroad, a saw of Stock Machining, a class with no economics, and a machine with no wage grade.
+  ('00000000-0000-0000-0000-0000000a0004', 'India', 'Jig grinder', 'jig_grind', 'Machining', NULL, 250000, 30, 4000, 2500, 10, NULL, '2 - Metal', 11.00, 1.09, 12.09, 12.09, NULL, 1.65, 1.65, 'legacy_import', NULL),
+  ('00000000-0000-0000-0000-0000000a0005', 'India', 'Band saw',    'band_saw', 'Stock Machining', NULL, 50000, 10, 2000, 1000, 10, 3, '2 - Metal', 7.00, 2.50, 9.50, 9.50, NULL, 1.65, 1.65, 'legacy_import', NULL),
+  ('00000000-0000-0000-0000-0000000a0006', 'India', 'Demask cell', 'demask', 'Machining', NULL, 0, 2, 1000, 1000, 10, 3, '2 - Metal', 0.25, 4.07, 4.32, 4.32, NULL, 1.65, 1.65, 'legacy_import', NULL),
+  ('00000000-0000-0000-0000-0000000a0007', 'India', 'Bench',       'machining_inspection', 'Machining', NULL, 5000, 0, 1000, 1000, 10, 3, NULL, 0.24, 0.88, 1.12, 1.12, NULL, 2.30, 2.30, 'legacy_import', NULL),
+  -- Not touched: a customer's own machine, a machine of another process group, the same class in another country.
+  ('00000000-0000-0000-0000-0000000a0008', 'India', 'Our own mill', '3_axis_mill', 'Machining', '00000000-0000-0000-0000-0000000000aa', 80000, 15, 2500, 2000, 10, 3, '5 - Metal', 6.00, 1.00, 7.00, 7.00, NULL, 3.00, 3.00, 'manual', NULL),
+  ('00000000-0000-0000-0000-0000000a0009', 'India', 'Trim mill',   '3_axis_mill', 'Die Casting', NULL, 120000, 20, 3000, 2000, 10, 3, '5 - Metal', 12.00, 1.00, 13.00, 13.00, NULL, 2.75, 2.75, 'legacy_import', NULL),
+  ('00000000-0000-0000-0000-0000000a0010', 'USA',   'Mill medium', '3_axis_mill', 'Machining', NULL, 250000, 20, 3000, 2000, 10, 3, '5 - Metal', 35.00, 4.00, 39.00, 39.00, NULL, 47.36, 47.36, 'legacy_import', NULL);
+
+
+-- ---- for migration 1226 ----
+ALTER TABLE public.mhr_records ADD COLUMN IF NOT EXISTS country_code text, ADD COLUMN IF NOT EXISTS currency text,
+  ADD COLUMN IF NOT EXISTS benchmark_source_key text, ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now(), ADD COLUMN IF NOT EXISTS operators numeric;
+
+-- The electricity price table as migration 1004 makes it (the test database has it only where the shared stubs do).
+CREATE TABLE IF NOT EXISTS public.location_electricity_prices (
+  location text PRIMARY KEY, price_per_kwh numeric NOT NULL CHECK (price_per_kwh > 0), currency text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+  basis text NOT NULL CHECK (char_length(btrim(basis)) >= 3), source_url text, retrieved_on date NOT NULL
+);
+INSERT INTO public.location_electricity_prices (location, price_per_kwh, currency, basis, retrieved_on) VALUES ('USA', 0.0851, 'USD', 'reference', '2026-11-13')
+ON CONFLICT (location) DO UPDATE SET price_per_kwh = EXCLUDED.price_per_kwh;
+
+INSERT INTO public.mhr_records (id, location, machine_name, machine_class, process_group, organization_id, machine_price_usd, machine_power_kw,
+    machine_length_mm, machine_width_mm, machine_life_yr, footprint_allowance_factor, wage_grade, direct_overhead_rate, indirect_overhead_rate,
+    total_machine_hour_rate, mhr_usd_per_hour, manual_mhr_value, usd_lhr_total, usd_labor_rate_per_hr, mhr_source, specs, country_code, currency, benchmark_source_key, operators) VALUES
+  -- India forging: one screw press (a class with one machine is the typical one) and an induction heater whose energy is its rating.
+  ('00000000-0000-0000-0000-0000000f0001', 'India', 'Screw press',      'forging_press',                   'Forging', NULL, 250000, 30, 2000, 2000, 10, 2.5, '3 - Metal', 50.00, 13.30, 63.30, 63.30, NULL, 1.73, 1.73, 'legacy_import', '{"press_force_kn": 10000, "cycle_time_s": 6}', 'IN', 'USD', 'Press:Screw press:India', 2),
+  ('00000000-0000-0000-0000-0000000f0002', 'India', 'Induction heater', 'forging_conveyor_induction_heat', 'Forging', NULL, 550000, 1000, 5000, 2000, 10, 2.5, '4 - Metal', 300.00, 36.85, 336.85, 336.85, NULL, 2.30, 2.30, 'legacy_import', '{"total_coil_length_mm": 3000}', 'IN', 'USD', 'Heat:Induction heater:India', 1),
+  -- USA forging twin of the press: the reference the India rate is held against.
+  ('00000000-0000-0000-0000-0000000f0011', 'USA',   'Screw press',      'forging_press',                   'Forging', NULL, 250000, 30, 2000, 2000, 10, 2.5, '3 - Metal', 50.00, 13.30, 63.30, 63.30, NULL, 30.00, 30.00, 'legacy_import', '{"press_force_kn": 10000, "cycle_time_s": 6}', 'US', 'USD', 'Press:Screw press', 2),
+  -- USA sand casting: a moulding machine, a melting furnace (no rate of its own: the engine works it out), a class with no Indian
+  -- economics, and a customer's own machine. India has none of them before the migration.
+  ('00000000-0000-0000-0000-0000000c0001', 'USA', 'Jolt squeeze', 'sand_casting_manual_std_moldmaking', 'Sand Casting', NULL, 55000, 10, 2000, 1500, 10, 2.5, '3 - Casting', 20.00, 6.51, 26.51, 26.51, NULL, 30.00, 30.00, 'legacy_import', '{"flask_height_mm": 300}', 'US', 'USD', 'Mould:Jolt squeeze', 1),
+  ('00000000-0000-0000-0000-0000000c0002', 'USA', 'Induction - 1 t', 'sand_casting_melting', 'Sand Casting', NULL, 40000, 750, 3000, 2000, 10, 2.5, '3 - Casting', NULL, NULL, NULL, NULL, NULL, 30.00, 30.00, 'legacy_import', '{"furnace_capacity_m3": 0.14, "max_temperature_c": 1700, "yield_loss_factor": 0.05}', 'US', 'USD', 'Melt:Induction - 1 t', 1),
+  ('00000000-0000-0000-0000-0000000c0003', 'USA', 'Odd machine',  'sand_casting_unknown_class', 'Sand Casting', NULL, 10000, 5, 1000, 1000, 10, 2.5, '2 - Casting', 5.00, 1.00, 6.00, 6.00, NULL, 30.00, 30.00, 'legacy_import', '{}', 'US', 'USD', 'Odd:Odd machine', 1),
+  ('00000000-0000-0000-0000-0000000c0004', 'USA', 'Own squeezer', 'sand_casting_manual_std_moldmaking', 'Sand Casting', '00000000-0000-0000-0000-00000000aaaa', 55000, 10, 2000, 1500, 10, 2.5, '3 - Casting', 20.00, 6.51, 26.51, 26.51, NULL, 30.00, 30.00, 'manual', '{}', 'US', 'USD', NULL, 1),
+  -- India die casting: a pressure die casting machine, and the melting class, which is not rated.
+  ('00000000-0000-0000-0000-0000000d0001', 'India', 'Die caster 250 t', 'die_casting_high_pressure_die_casting', 'Die Casting', NULL, 300000, 30, 5000, 2000, 10, 2.5, '2 - Casting', 18.00, 2.74, 20.74, 20.74, NULL, 2.14, 2.14, 'legacy_import', '{"clamping_force_kn": 2500}', 'IN', 'USD', 'HPDC:Die caster 250 t:India', 1),
+  ('00000000-0000-0000-0000-0000000d0002', 'India', 'Crucible',         'die_casting_melting',                   'Die Casting', NULL,  40000, 25, 1000, 1000, 10, 2.5, '3 - Casting', NULL, NULL, 0, 0, NULL, 2.25, 2.25, 'legacy_import', '{"furnace_capacity_m3": 0.04}', 'IN', 'USD', 'Melt:Crucible:India', 1);

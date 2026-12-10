@@ -5,7 +5,7 @@ import type { MaterialResolutionService } from '../../../modules/bom-items/servi
 type Rows = Record<string, unknown>[];
 
 /** A PostgREST client that answers bom_items with `items` and bom_item_costs with `costs` (or an error). */
-function service(items: Rows, costs: Rows | { error: string }) {
+function service(items: Rows, costs: Rows | { error: string }, exchangeRates?: unknown) {
   const answer = (table: string) => {
     const result = table === 'bom_items'
       ? { data: items, error: null, count: items.length }
@@ -15,7 +15,7 @@ function service(items: Rows, costs: Rows | { error: string }) {
     return chain;
   };
   const db = { getUserClient: () => ({ from: answer }) } as unknown as DatabaseService;
-  return new BOMItemsService(db, {} as MaterialResolutionService);
+  return new BOMItemsService(db, {} as MaterialResolutionService, exchangeRates as never);
 }
 
 const row = (id: string, unitCost: number) => ({ id, bom_id: 'b1', name: id, part_number: id, item_type: 'child_part', quantity: 1, annual_volume: 10000, unit_cost: unitCost });
@@ -50,5 +50,26 @@ describe('BOMItemsService.findAll computedCost', () => {
     const list = await service([row('part', 0)], { error: 'permission denied' }).findAll('b1');
     expect(list.items).toHaveLength(1);
     expect(list.items[0]!.computedCost).toBeUndefined();
+  });
+
+  it("writes each part's cost in the currency it is shown in: rupees for a part made in India, as stored where it is made in the USA", async () => {
+    const rates = { getSnapshot: jest.fn().mockResolvedValue({
+      convertStrict: (from: string, to: string) => (from === to ? 1 : from === 'USD' && to === 'INR' ? 90 : 1 / 90),
+      convertOptional: (from: string, to: string) => (from === to ? 1 : from === 'USD' && to === 'INR' ? 90 : from === 'INR' && to === 'USD' ? 1 / 90 : null),
+    }) };
+    const list = await service([
+      { ...row('india', 0), scenario_overrides: { location: 'India' } },
+      { ...row('usa', 0), scenario_overrides: { location: 'USA' } },
+      row('unplaced', 0),
+    ], [
+      { bom_item_id: 'india', total_cost: '2543.60', currency_code: 'USD', currency_integrity: 'consistent' },
+      { bom_item_id: 'usa', total_cost: '10', currency_code: 'USD', currency_integrity: 'consistent' },
+      { bom_item_id: 'unplaced', total_cost: '5', currency_code: 'USD', currency_integrity: 'consistent' },
+    ], rates).findAll('b1');
+    const shown = Object.fromEntries(list.items.map((i) => [i.partNumber, [i.computedCost, i.computedCostCurrency]]));
+    expect(shown['india']![0]).toBeCloseTo(2543.6 * 90, 6);
+    expect(shown['india']![1]).toBe('INR');
+    expect(shown['usa']).toEqual([10, 'USD']);
+    expect(shown['unplaced']).toEqual([5, 'USD']);
   });
 });

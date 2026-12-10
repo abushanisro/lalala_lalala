@@ -4,6 +4,8 @@
  *
  *   node dist/cli/file-store-backup.js mirror <folder>             brings <folder> to the store's present state (reads the store)
  *   node dist/cli/file-store-backup.js restore <folder> [--apply]  sends every file of <folder> back to a store (never deletes)
+ *   node dist/cli/file-store-backup.js bucket                      makes the store's bucket if it has none (a new server's has none,
+ *                                                                  and the app is not ready without one); does nothing otherwise
  *
  * It prints counts and the reasons of failures, never a key: a key carries ids and file names. A failure ends with exit code 1, so
  * the backup that called it is not reported as done.
@@ -22,13 +24,18 @@ const reasons = (failed: { reason: string }[]): void => {
 async function main(argv: string[]): Promise<number> {
   const [action, folder] = argv.filter((arg) => !arg.startsWith('--'));
   const apply = argv.includes('--apply');
-  if ((action !== 'mirror' && action !== 'restore') || !folder) {
-    say('usage: file-store-backup <mirror <folder> | restore <folder> [--apply]>');
+  if (action !== 'bucket' && ((action !== 'mirror' && action !== 'restore') || !folder)) {
+    say('usage: file-store-backup <mirror <folder> | restore <folder> [--apply] | bucket>');
     return 2;
   }
   const s3 = s3SettingsFromEnv(process.env);
   const store = new S3ObjectStore(s3);
-  const bucket = await bucketIsThere(store, s3, action === 'restore' && apply);
+  const bucket = await bucketIsThere(store, s3, action === 'bucket' || (action === 'restore' && apply));
+  if (action === 'bucket') {
+    say(bucket === 'created' ? 'the file store had no bucket yet: created' : 'the file store has its bucket');
+    return 0;
+  }
+  if (!folder) return 2;
 
   if (action === 'mirror') {
     // a store with no bucket is not an empty store: nothing can be said about its files

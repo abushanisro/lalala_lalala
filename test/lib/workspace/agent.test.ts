@@ -17,15 +17,17 @@ function deps(turns: StudioEvent[][], over: Partial<AgentDeps> = {}) {
   const sent: { bomItemId: string; messages: StudioMessage[] }[] = [];
   const refreshed: string[] = [];
   const shown: { itemId: string; shown: ShownFeatures }[] = [];
+  const opened: { itemId: string; entryId: number }[] = [];
   let i = 0;
   const all: AgentDeps = {
     turn: (body, onEvent) => { sent.push(body); for (const event of turns[i++] ?? []) onEvent(event); return Promise.resolve(); },
     restore: () => Promise.resolve({ ...changed, before: changed.after, after: changed.before, revision: 5 }),
     changed: itemId => { refreshed.push(itemId); },
     show: (itemId, what) => { shown.push({ itemId, shown: what }); },
+    view: (itemId, entryId) => { opened.push({ itemId, entryId }); },
     ...over,
   };
-  return { all, sent, refreshed, shown };
+  return { all, sent, refreshed, shown, opened };
 }
 const thread = () => intakeDraft.get().thread;
 const kinds = () => thread().map(e => e.kind);
@@ -56,7 +58,7 @@ describe("the chat beside a part", () => {
     const selected: ShownFeatures = { label: "Undrafted Faces", faces: [[2], [3], [4], [5]], occurrence: 1, ids: ["f1"] };
     const { all, sent } = deps([[{ type: "text", delta: "That wall has no draft." }, { type: "done" }], [{ type: "text", delta: "The part costs $1.99." }, { type: "done" }]]);
     await sendToAgent("why is this a problem?", part, all, selected);
-    expect(sent[0]).toEqual({ bomItemId: "I1", messages: [{ role: "user", content: "why is this a problem?" }], about: { ids: ["f1"], occurrence: 1 } });
+    expect(sent[0]).toEqual({ bomItemId: "I1", messages: [{ role: "user", content: "why is this a problem?" }], about: { ids: ["f1"], occurrence: 1, label: "Undrafted Faces" } });
     expect(of("user")[0]).toMatchObject({ text: "why is this a problem?", about: "Undrafted Faces, 2 of 4" });
     // With nothing selected the message is about the part: no selection is sent, and none is written under it.
     await sendToAgent("what does it cost?", part, all);
@@ -102,6 +104,71 @@ describe("the chat beside a part", () => {
     expect(of("change")[0]).toMatchObject({ itemId: "I1", checkpointId: "C1", summary: "50,000 a year", before: changed.before, after: changed.after, rows: changed.rows, warnings: [] });
     expect(of("change")[0]).not.toHaveProperty("undone");
     expect(refreshed).toEqual(["I1"]);
+  });
+
+  it("has the preview read the part again when the chat shows its cost in another currency, and makes no change card: nothing was costed", async () => {
+    const { all, refreshed } = deps([[
+      { type: "step", id: "s1", tool: "set_display_currency", title: "Changing the currency", state: "running" },
+      { type: "step", id: "s1", tool: "set_display_currency", title: "Changing the currency", state: "done", detail: "Shown in INR" },
+      { type: "display", bomItemId: "I1", currency: "INR", symbol: "₹" },
+      { type: "text", delta: "The cost per part is ₹562.50." }, { type: "done" },
+    ]]);
+    await sendToAgent("can you show it in rupees", part, all);
+    expect(kinds()).toEqual(["user", "step", "agent"]);
+    expect(of("step").map(s => [s.title, s.state, s.detail])).toEqual([["Changing the currency", "done", "Shown in INR"]]);
+    expect(refreshed).toEqual(["I1"]);
+  });
+
+  it("keeps with a change how its cost was shown on each side, for its card", async () => {
+    const rupees = { currency: "INR", symbol: "₹", fromUsd: 89.9, note: "1 USD = 89.90 INR, the reference rate of 2026-12-02" };
+    const display = { before: rupees, after: { ...rupees, fromUsd: 83.5, note: "1 USD = 83.50 INR, the organization's budget rate" } };
+    const { all } = deps([[{ type: "change", summary: "make it in India", ...changed, display }, { type: "done" }]]);
+    await sendToAgent("make it in India", part, all);
+    expect(of("change")[0]?.display).toEqual(display);
+  });
+
+  it("keeps a view the chat composed with the conversation, opens it in the panel, and changes nothing of the part", async () => {
+    const blocks = [
+      { kind: "callout" as const, tone: "warning" as const, text: "The route cannot make the part." },
+      { kind: "bars" as const, title: "Cost per part", items: [{ label: "Route A", value: "$3.50", share: 0.875 }, { label: "Route B", value: "$4.00", share: 1 }] },
+    ];
+    const { all, opened, refreshed } = deps([[
+      { type: "step", id: "s1", tool: "show_view", title: "Putting it in the panel", state: "done", detail: "Route A or route B" },
+      { type: "view", bomItemId: "I1", title: "Route A or route B", blocks, revision: 3 },
+      { type: "text", delta: "The panel shows the two routes." }, { type: "done" },
+    ]]);
+    await sendToAgent("compare the two routes", part, all);
+    expect(kinds()).toEqual(["user", "step", "view", "agent"]);
+    const view = of("view")[0];
+    expect(view).toMatchObject({ itemId: "I1", title: "Route A or route B", blocks, revision: 3 });
+    expect(opened).toEqual([{ itemId: "I1", entryId: view?.id }]);
+    expect(refreshed).toEqual([]);
+    // The agent is told it showed a view, by its title, without its figures.
+    expect(historyOf(thread()).at(-2)).toEqual({ role: "assistant", content: "(A view was put in the panel beside the chat: Route A or route B)" });
+  });
+
+  it("keeps a card the chat made in the conversation, where it is drawn: the panel is not turned, nothing is lit up, and the chat is told what the card says", async () => {
+    const holes = { label: "Small holes", faces: [[3], [5]], occurrence: null, ids: ["f1"], partial: true as const };
+    const blocks = [{ kind: "list" as const, title: "Findings", entries: [
+      { title: "Faces without draft", text: "Two faces have too little draft.", tone: "critical" as const, tag: "Critical", value: "2 faces", shown: { label: "Faces without draft", faces: [[0, 1]], occurrence: null, ids: ["f2"], partial: true as const } },
+      { title: "Small holes", text: "", tone: "info" as const, tag: "Minor", value: "", shown: holes },
+    ] }];
+    const { all, opened, shown, refreshed, sent } = deps([[
+      { type: "step", id: "s1", tool: "show_view", title: "Making a card in the chat", state: "done", detail: "Design for manufacturing" },
+      { type: "view", bomItemId: "I1", title: "Design for manufacturing", place: "chat", blocks, revision: 3 },
+      { type: "text", delta: "The card lists what the engine found." }, { type: "done" },
+    ], [{ type: "text", delta: "Open the hole up." }, { type: "done" }]]);
+    await sendToAgent("any dfm issue i should take care", part, all);
+    expect(kinds()).toEqual(["user", "step", "view", "agent"]);
+    expect(of("view")[0]).toMatchObject({ itemId: "I1", title: "Design for manufacturing", place: "chat", blocks, revision: 3 });
+    expect(opened).toEqual([]);
+    expect(shown).toEqual([]);
+    expect(refreshed).toEqual([]);
+    // An entry pressed on the card is what the next message is about: it goes with the entry's name, and the chat has the card's words to match it to.
+    await sendToAgent("how do I fix this?", part, all, holes);
+    expect(sent.at(-1)).toMatchObject({ about: { ids: ["f1"], occurrence: null, label: "Small holes" } });
+    expect(sent.at(-1)?.messages.at(-3)).toEqual({ role: "assistant",
+      content: "(A card was shown in the chat: Design for manufacturing. Findings: 1. Critical, Faces without draft, 2 faces: Two faces have too little draft. 2. Minor, Small holes)" });
   });
 
   it("starts a new paragraph after a step, so words said before and after a tool are not run together", async () => {
@@ -207,6 +274,14 @@ describe("Undo on a change", () => {
     expect(intakeDraft.get().working).toBe(false);
     expect(await undoChange(1, all)).toBeNull();     // already undone: nothing is sent again
     expect(restore).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the cost it is back to in the currency the part is shown in", async () => {
+    intakeDraft.setThread(() => [change(1, "C1")]);
+    const rupees = { currency: "INR", symbol: "₹", fromUsd: 90, note: null };
+    const restore = vi.fn(() => Promise.resolve({ ...changed, after: changed.before, display: { before: rupees, after: rupees } }));
+    expect(await undoChange(1, deps([], { restore }).all)).toBeNull();
+    expect(of("say").at(-1)?.text).toBe('Undone: "change 1". The cost per part is ₹179.45 again.');
   });
 
   it("says why it could not be done, offers to undo anyway only when the part was changed elsewhere, and then does so when told", async () => {

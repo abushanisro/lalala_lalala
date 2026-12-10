@@ -6,17 +6,23 @@
 // be tested without a server.
 import type { AssemblyReport, CadUploadDrawing } from "@/lib/api/cad-uploads";
 import { NO_BRIEF, type AskReport, type DrawingReading, type IntakeBrief, type IntakePick, type IntakePickRequest, type ProcessReview } from "@/lib/api/drawing-readings";
+import type { StatedMaterialMatch } from "@/lib/api/hooks/useRawMaterials";
 import type { PickedWork } from "@/lib/api/intake-plans";
 
 import { assemblyContext, assemblyWords, drawingWords } from "./assembly";
-import { answeredFromList, applyAnswer, LIVES, matchesNone, narrative, needKey, nextNeed, questionFor, VOLUMES, withBrief, type Answer, type Entry } from "./conversation";
+import { answeredFromList, applyAnswer, LIVES, matchesNone, narrative, narrativePoints, needKey, nextNeed, questionFor, VOLUMES, withBrief, type Answer, type Entry } from "./conversation";
 import { intakeChats, intakeDraft, newEntryId as newId } from "./draft";
-import { gradeFor, intakeFileKind, modelled, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, type IntakePlan, type PlanPart } from "./plan";
+import { onePack, zipsToJoin } from "./one-pack";
+import { fromDrawing, intakeFileKind, namedAfter, modelOnlyParts, pairWithModels, planBlockers, planPart, shapeSummary, sized, type IntakePlan, type PlanPart } from "./plan";
 import { answerPlanner, approvePlanner, planTurn, plannerFits, tellPlanner, type PlannerDeps } from "./planner";
 import { approvedFrom, approvedInWords, withApproved } from "./process-review";
+import { NOWHERE, placeSaid, type StartIn } from "./start-in";
 
 import type { BuildState } from "./draft";
 import type { IntakeEvent, IntakeResult, Made, StepState } from "./run";
+
+/** Drawings the New page reads at once: the AI requests a person may run at once (the server's AI_MAX_CONCURRENT_PER_USER, 2). */
+export const DRAWINGS_READ_AT_ONCE = 2;
 
 /** A CAD upload as the build reads it: where it stands, the report once it is read, and the parts it has created so far when it is being imported. */
 export interface HeldCad {
@@ -32,8 +38,12 @@ export interface BuildDeps {
   locations: readonly string[];
   /** The material grades of a process group. */
   grades(processGroup: string): Promise<string[]>;
+  /** The database grade a material is stated to be, among a process group's grades: the one it is, or what to offer in its place. */
+  matchMaterial(stated: string, processGroup: string): Promise<StatedMaterialMatch>;
   /** Where the person's last parts were made ("" when none yet): offered first when the build asks where these are made. */
   madeIn: string;
+  /** Where a job is costed before the person says otherwise (start-in.ts): taken as read, so the place is not asked. Absent: asked. */
+  startIn?: () => Promise<StartIn>;
   /** Two words that name the chat, from what was sent and what the drawing shows. */
   title: (said: string, about: string) => Promise<string>;
   /** One turn of Plan mode's planner (planner.ts). Absent: Plan mode asks the fixed questions, as Build does. */
@@ -65,6 +75,8 @@ export interface BuildDeps {
    * when the file is one part; absent, no file is given to a drawing and each is imported as it is.
    */
   onePartStep?(file: File): Promise<boolean>;
+  /** The material a STEP file of one part states for it, as written in the file; null when it states none. */
+  stepMaterial?(file: File): Promise<string | null>;
   /** The pause between two askings after a CAD file's reading. Tests give one that does not wait. */
   pause?(ms: number): Promise<void>;
   /**
@@ -89,7 +101,8 @@ export interface BuildDeps {
 const messageOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : "The server did not answer.");
 
 const push = (entry: Entry): void => { intakeDraft.setThread(thread => [...thread, entry]); };
-const say = (text: string): void => { push({ kind: "say", id: newId(), text }); };
+/** `points`: what the chat shows in place of the text, when the text is everything read off a drawing. */
+const say = (text: string, points?: string): void => { push({ kind: "say", id: newId(), text, ...(points !== undefined && points !== text ? { points } : {}) }); };
 /**
  * Says a line once: not again while it was already said since the person last wrote. For what several steps of one build each find
  * out by themselves: that the material a drawing states rules a process out is found by the pick of the process, and again by the
@@ -164,24 +177,47 @@ const NAME_WAIT_MS = 8000;
  * it: nothing is created until they say so (createPlanned). `approved`: the processes the person approved on a review before this
  * build (after an Ask): they are the parts', and are not reviewed again.
  */
-export async function startBuild(note: string, files: File[], deps: BuildDeps, mode: "build" | "plan" = "build", picked: readonly PickedWork[] = [],
+export async function startBuild(note: string, sent: File[], deps: BuildDeps, mode: "build" | "plan" = "build", picked: readonly PickedWork[] = [],
   approved?: { review: ProcessReview; approved: (string | null)[] }): Promise<void> {
   const run = newId(), mine = stops;
-  push({ kind: "user", id: run, text: note.trim(), files, via: mode, ...(picked.length > 0 ? { picked: [...picked] } : {}) });
+  push({ kind: "user", id: run, text: note.trim(), files: sent, via: mode, ...(picked.length > 0 ? { picked: [...picked] } : {}) });
   intakeDraft.clearInputs();
   intakeDraft.setWorking(true);
+  // A zip of 3D models and a zip of their drawings, sent together, are one pack (one-pack.ts): it is planned and read as one CAD file,
+  // so the drawings are paired with the models and what they state reaches the questions. A zip that cannot be opened here is sent as it is.
+  const packed = zipsToJoin(sent) ? await onePack(sent).catch(() => null) : null;
+  if (stops !== mine) return;
+  const files = packed ? [...sent.filter(file => !packed.from.includes(file.name)), packed.file] : sent;
+  if (packed) say(`${packed.from.join(" and ")} are read as one pack: each drawing is paired with the 3D model of its name, and what the drawings state goes into the questions.`);
   const parts: PlanPart[] = [];
   const told: string[] = [];
   const reads: Record<string, DrawingReading["process"]> = {};
-  for (const file of files.filter(f => intakeFileKind(f.name) === "drawing")) {   // one at a time: a person may run only a few AI requests at once
+  // The drawings are read DRAWINGS_READ_AT_ONCE at a time (the AI requests a person may run at once, AI_MAX_CONCURRENT_PER_USER: one more
+  // is refused), each reading a slow AI call of its own; what they say is told in the order of the files.
+  const drawingFiles = files.filter(f => intakeFileKind(f.name) === "drawing");
+  const readings: (Promise<DrawingReading> | undefined)[] = [];
+  let nextRead = 0;
+  const startRead = (): void => {
+    if (stops !== mine) return;                                                       // stopped: no more AI is asked for
+    const at = nextRead++;
+    const file = drawingFiles[at];
+    if (!file) return;
+    step(`read:${run}:${file.name}`, `Reading ${file.name}`, "running", "About a quarter of a minute");
+    const reading = deps.read(file, note);
+    readings[at] = reading;
+    void reading.then(startRead, startRead);                                         // its slot goes to the next drawing
+  };
+  for (let i = 0; i < DRAWINGS_READ_AT_ONCE; i++) startRead();
+  for (const [at, file] of drawingFiles.entries()) {
     const key = `read:${run}:${file.name}`;
-    step(key, `Reading ${file.name}`, "running", "About a quarter of a minute");
     try {
-      const reading = await deps.read(file, note);
+      const reading = await (readings[at] ?? Promise.reject(new Error("not read")));
       if (stops !== mine) return;
       step(key, `Reviewed ${file.name}`, "done", "");
+      // The chat shows the reading's two or three points. The whole reading stays the entry's text: the chat's naming below, the
+      // planner and the chat beside the part are told from it.
       told.push(narrative(reading, file.name));
-      say(told.at(-1) ?? "");
+      say(told.at(-1) ?? "", narrativePoints(reading, file.name));
       const part = planPart(file.name, reading, deps.groups);
       if (part) { parts.push(part); reads[file.name] = reading.process; }
     } catch (error) {
@@ -208,6 +244,20 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
     for (const part of alone.parts) say(`${part.file} has no drawing of its own: it is a part of its own, ${part.name}, analysed and costed from its 3D model.`);
     parts.push(...alone.parts);
     cadFiles = alone.cadFiles;
+    // The material a part's 3D model states is read too. Where the drawing states none it is the part's stated material; where both
+    // state one and they differ, both are said and the drawing's stands. Either is looked up in the database before anything is costed.
+    for (const [at, part] of parts.entries()) {
+      const model = deps.stepMaterial ? files.find(f => f.name === (part.model ?? part.file) && single.has(f.name)) : undefined;
+      const stated = model ? await deps.stepMaterial?.(model).catch(() => null) : null;
+      if (stops !== mine) return;
+      if (!stated) continue;
+      if (!part.materialRead) {
+        parts[at] = { ...part, materialRead: stated };
+        say(`The 3D model of ${part.name} states its material: ${stated}.`);
+      } else if (!sameMaterialText(part.materialRead, stated)) {
+        say(`The drawing of ${part.name} says "${part.materialRead}" and its 3D model says "${stated}". The drawing's is used: say so if the model's is the right one.`);
+      }
+    }
   }
   const naming = nameChat(deps.title, note.trim(), told.length > 0 ? told.join(" ") : files.map(f => f.name).join(", "));
   if (parts.length === 0 && cadFiles.length === 0) {
@@ -215,12 +265,17 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
     intakeDraft.setWorking(false);
     return;
   }
-  // A part that has only a drawing or a picture has no 3D model, so no cost: it is said before anything is asked or created.
-  const drawn = parts.filter(part => !modelled(part));
+  // A part with only a drawing is costed from the drawing itself: its volume and surface area are worked out from the sizes it states, and
+  // no 3D model is made. One whose drawing does not settle its overall size is asked it: skipped, it has no cost.
+  const measured = parts.filter(part => fromDrawing(part));
+  if (measured.length > 0) {
+    say(`${measured.length === 1 ? `${measured[0]?.name ?? "The part"} has` : `${measured.length} parts have`} no CAD file, so ${measured.length === 1 ? "it is" : "they are"} costed from the drawing: the volume and surface area are worked out from the sizes and holes it states, and the mass from the material's density. No 3D model is made. The pockets, slots and steps the drawing sizes are taken out; fillets, chamfers and anything it does not size are not: add the STEP file for a firmer cost.`);
+  }
+  const drawn = parts.filter(part => !sized(part));
   if (drawn.length === 1) {
-    say(`${drawn[0]?.name ?? "The part"} has no CAD file. No 3D model is made from a picture or a drawing, so it is created with its drawing and what was read from it, and has no 3D model and no cost. To cost it, add its CAD file (STEP or Parasolid).`);
+    say(`${drawn[0]?.name ?? "The part"} has no CAD file and its drawing does not settle its overall size, so you are asked it below: it is then costed from the drawing like a part whose drawing states it. Skip it, and the part is created with its drawing and no cost.`);
   } else if (drawn.length > 1) {
-    say(`${drawn.length} parts have no CAD file (${drawn.map(part => part.name).join(", ")}). No 3D model is made from a picture or a drawing, so they are created with their drawings and what was read from them, and have no 3D model and no cost. To cost them, add their CAD files (STEP or Parasolid).`);
+    say(`${drawn.length} parts have no CAD file and drawings that do not settle their overall size (${drawn.map(part => part.name).join(", ")}), so you are asked each size below: each is then costed from its drawing. A part whose size is skipped is created with its drawing and no cost.`);
   }
   // Plan mode plans a CAD file from its own parts: it is read first (held: nothing is created), and the planner is told what it holds.
   let cad: BuildState["cad"];
@@ -234,17 +289,21 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
   // The project is named as the chat is (its title, given by the AI from the prompt); until that name comes, or when none does, by
   // its part or its file. The prompt is never the name: it is kept as the project's description.
   const projectName = parts[0]?.name ?? files[0]?.name.replace(/\.[^.]+$/, "") ?? "";
+  // Where the job is costed before the person says otherwise: the country, and the region of it whose rates the cost uses.
+  const start = deps.startIn ? await deps.startIn().catch((): StartIn => NOWHERE) : NOWHERE;
+  if (stops !== mine) return;
+  const startPlace = { location: start.location, ...(start.region ? { region: start.region, regionName: start.regionName } : {}) };
   const projectDescription = note.trim();
   let made: Made | undefined;
   if (mode === "build" && deps.planner !== undefined && cadFile && deps.begin && deps.importCad && deps.cadUpload) {
-    const first = await importFirst(cadFile, deps, run, mine, { projectName, ...(projectDescription ? { projectDescription } : {}), bomName: "Imported parts", location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts: [], cadFiles }, naming);
+    const first = await importFirst(cadFile, deps, run, mine, { projectName, ...(projectDescription ? { projectDescription } : {}), bomName: "Imported parts", ...startPlace, annualVolume: null, productionLifeYears: null, batchSize: null, parts: [], cadFiles }, naming);
     if (stops !== mine || first === "ended") return;
     if (first) ({ cad, made } = first);
   }
   // What the person's own words state (how many a year, for how long, where, how it is made) is taken, so it is not asked again.
-  // Only when something can be costed: nothing is asked about a part with no CAD file.
+  // Only when something can be costed: a part with only its drawing can be, once its size is known (asked when the drawing does not settle it).
   let stated: IntakeBrief = NO_BRIEF;
-  if ((parts.some(modelled) || cad) && note.trim() !== "") {
+  if ((parts.length > 0 || cad) && note.trim() !== "") {
     const key = `brief:${run}`;
     step(key, "Reading what you wrote", "running", "");
     stated = await deps.brief(note.trim(), [...deps.locations]).catch((): IntakeBrief => NO_BRIEF);
@@ -254,13 +313,18 @@ export async function startBuild(note: string, files: File[], deps: BuildDeps, m
   // A part its picture left nameless ("Pasted image 1") is called what the chat is called, before anything is asked about it.
   const called = await Promise.race([naming, new Promise<null>(resolve => { setTimeout(() => { resolve(null); }, NAME_WAIT_MS); })]);
   if (stops !== mine) return;
-  const { plan: briefed, taken } = withBrief(namedAfter({
+  const { plan: stated_, taken } = withBrief(namedAfter({
     projectName, ...(projectDescription ? { projectDescription } : {}),
     bomName: parts.length > 0 ? "Parts from drawings" : "Imported parts",
-    location: "", annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
+    ...startPlace, annualVolume: null, productionLifeYears: null, batchSize: null, parts, cadFiles,
     ...(cad && cadFile ? { assembly: { file: cadFile.name, uploadId: cad.uploadId, plan: null } } : {}),
   }, called), stated, deps.locations, deps.groups);
+  // A place the person wrote rules over the starting one, and the starting region is a region of the starting country only.
+  const briefed = stated_.location === start.location ? stated_ : (({ region: _region, regionName: _regionName, ...rest }) => rest)(stated_);
   if (taken.length > 0 && !approved) say(`From what you wrote: ${taken.join(", ")}.`);
+  if (start.location !== "" && briefed.location === start.location && (parts.length > 0 || cad) && !approved) {
+    say(`Costing in ${placeSaid(start.location, start.regionName)}${start.currency ? `, in ${start.currency}` : ""}. Tell me if the parts are made somewhere else.`);
+  }
   // The processes approved on a review before this build are the parts': what the words alone would set gives way to them.
   const plan = approved ? withApproved(briefed, approved.review, approved.approved).plan : briefed;
   // Plan mode plans one part that has its own CAD file with the planner: it reasons from this part, asks what it must, and writes
@@ -440,7 +504,7 @@ export async function createPlanned(deps: BuildDeps): Promise<void> {
  * be made): the build then asks about each part's process as it did before.
  */
 async function reviewProcesses(deps: BuildDeps, build: BuildState): Promise<boolean> {
-  const parts = build.plan.parts.filter(modelled);
+  const parts = build.plan.parts.filter(sized);
   if (!deps.processOptions || parts.length === 0) return false;
   const run = newId(), key = `review:${run}`, mine = stops;
   const names = new Set(parts.flatMap(part => [part.file, ...(part.model ? [part.model] : [])]));
@@ -530,13 +594,15 @@ async function advance(deps: BuildDeps): Promise<void> {
     const read = need.part ? build.reads[need.part] : null;
     let grades: string[] = [];
     let suggested: IntakePick[] = [];
+    // What the database says of the material the part is stated to be made of, when it is not one grade of it: said on the question.
+    let stated: string | undefined;
     if (need.kind === "process" && part) {
       suggested = await suggest(deps, "process", `Looking for the process that makes ${part.name}`, [...deps.groups], part, read?.reason ?? "");
       if (stops !== mine) return;
     }
     if (need.kind === "volume" || need.kind === "life") {
       // Asked of the first part that can be costed: what it is says how many are likely made, and for how long.
-      const subject = build.plan.parts.find(p => modelled(p) && p.processGroup && p.grade);
+      const subject = build.plan.parts.find(p => sized(p) && p.processGroup && p.grade);
       if (subject) {
         const seen = `${build.reads[subject.file]?.reason ?? ""} Material: ${subject.grade ?? ""}.${build.plan.location ? ` Made in ${build.plan.location}.` : ""}`.trim();
         suggested = need.kind === "volume"
@@ -548,18 +614,29 @@ async function advance(deps: BuildDeps): Promise<void> {
     if (need.kind === "grade" && part?.processGroup) {
       grades = await deps.grades(part.processGroup).catch((): string[] => []);
       if (stops !== mine) return;
-      const named = gradeFor(part.materialRead, grades);
-      if (named) {                                    // the drawing names the grade itself: taken as read, and said
+      // The stated material is looked up in the database first. A lookup that fails decides nothing: the grade is asked.
+      const match = part.materialRead ? await deps.matchMaterial(part.materialRead, part.processGroup).catch(() => null) : null;
+      if (stops !== mine) return;
+      const named = match?.material && grades.includes(match.material) ? match.material : null;
+      if (named) {                                    // the database names one grade for it: taken as read, and said
         intakeDraft.setBuild({ ...build, plan: { ...build.plan, parts: build.plan.parts.map(p => (p.file === part.file ? { ...p, grade: named } : p)) } });
-        say(`Material for ${part.name}: ${named}, as the drawing says (${part.materialRead ?? ""}).`);
+        say(`Material for ${part.name}: ${named}, as the drawing says (${part.materialRead ?? ""}). ${match?.reason ?? ""}`.trim());
         continue;
       }
-      suggested = await suggestGrades(deps, part, grades, read?.reason ?? "");
-      if (stops !== mine) return;
+      // What the database offers in its place (the grades it could be, or the process's grades closest to it) comes before any guess.
+      const offered = (match?.options ?? []).filter(o => grades.includes(o.material));
+      if (offered.length > 0) {
+        suggested = offered.map(o => ({ choice: o.material, why: o.why }));
+        stated = match?.reason;
+      } else {
+        suggested = await suggestGrades(deps, part, grades, read?.reason ?? "");
+        if (stops !== mine) return;
+        stated = match ? `${match.reason} ${suggested.length > 0 ? "These are suggested from what the part is: choose one, or type a grade to search." : "Type a grade to search."}` : undefined;
+      }
     }
     // Where the parts are made is asked each time (a cost depends on it): the place of the last parts is offered first.
     if (need.kind === "location" && deps.madeIn) suggested = [{ choice: deps.madeIn, why: "Where your last parts were made." }];
-    const question = questionFor(need, build.plan, { groups: deps.groups, grades, locations: deps.locations }, read, suggested);
+    const question = questionFor(need, build.plan, { groups: deps.groups, grades, locations: deps.locations, ...(stated ? { stated } : {}) }, read, suggested);
     push({ kind: "question", id: newId(), question, answer: null });
     intakeDraft.setWorking(false);                    // the person's turn
     return;
@@ -595,6 +672,13 @@ async function suggest(deps: BuildDeps, purpose: "process" | "volume" | "life", 
  * The grades the model thinks likely for a part whose drawing names none of them, to offer on the question. A suggestion is a help:
  * when there is none to be had (no grades, AI off, the budget used up) the question is asked without one.
  */
+/** Whether two texts state one material: the same words, or the same designation number ("AL 6061-T6" and "Aluminum 6061 T6"). */
+function sameMaterialText(a: string, b: string): boolean {
+  const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const numbers = (text: string): string[] => text.match(/\d{3,}/g) ?? [];
+  return plain(a) === plain(b) || numbers(a).some(n => numbers(b).includes(n));
+}
+
 async function suggestGrades(deps: BuildDeps, part: PlanPart, grades: string[], seen: string): Promise<IntakePick[]> {
   if (grades.length === 0) return [];
   const key = `suggest:${newId()}`, mine = stops;

@@ -22,17 +22,30 @@ export interface AssemblyReport {
   problems: { part: string; code: string }[];
 }
 
-/** A file converted to STEP on the way in (backend cad-uploads/cad-upload-runner.ts ConvertedFile). */
+/** A file converted to STEP on the way in (backend common/cad-conversion/convert-to-step.ts ConvertedFile). */
 export interface ConvertedFile {
   path: string;
-  from: 'parasolid';
-  /** The system that wrote the file, as its header says; empty when it does not say. */
+  from: 'parasolid' | 'stl';
+  /** A Parasolid file: the system that wrote it, as its header says; empty when it does not say, and for a mesh. */
   writtenBy: string;
   faces: number | null;
-  /** The largest tolerance of the solid built, and of the source file itself (mm). */
+  /** The largest tolerance of the solid built, and (Parasolid) of the source file itself (mm). */
   maxToleranceMm: number | null;
   sourceToleranceMm: number | null;
   filletsApproximated: number;
+  /** An STL mesh only: what it held and what was made of it. */
+  mesh?: {
+    triangles: number | null;
+    /** What one of the file's numbers was read as: an STL file does not say. */
+    unit: string;
+    /** Faces rebuilt on an exact surface (a plane, cylinder, cone, sphere or torus) against faces laid through the triangles' corners. */
+    exactFaces: number | null;
+    freeFormFaces: number | null;
+    /** Triangles left flat that are pieces of a curved face which could not be rebuilt. */
+    piecesLeftFlat: number | null;
+    volumeMm3: number | null;
+    meshVolumeMm3: number | null;
+  };
 }
 
 /** A drawing the pack held beside its models: the part it is kept with, or why it is with none. */
@@ -80,6 +93,14 @@ export interface CadUpload {
     withoutModel?: { definition: string; name: string; reason: string }[];
     /** Files that were not STEP and were converted to it (a Parasolid file): each with what the engine says of the solid built. */
     converted?: ConvertedFile[];
+    /**
+     * A zip that held drawings and no model, sent to a BOM that had parts: it created no item (`report` is empty), and its drawings
+     * were attached to those parts. Each drawing that is now with a part (`itemIds`: every line of that part), and each that is
+     * with none, with why.
+     */
+    drawingsOnly?: boolean;
+    attachedDrawings?: { path: string; part: string; itemIds: string[] }[];
+    unattachedDrawings?: { path: string; reason: string }[];
   } | null;
   /** The drawings the pack held beside its models; absent from a server older than they are. */
   drawings?: CadUploadDrawing[];

@@ -2,15 +2,14 @@ import { createHash } from 'node:crypto';
 
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
-import { AuditService } from '../../common/audit/audit.service';
-import { OBJECT_STORE, type ObjectStore } from '../../common/storage/object-store';
-import { DatabaseService } from '../../common/database/database.service';
-import { BOMItemsService } from '../bom-items/bom-items.service';
 import { CadUploadRunner } from './cad-upload-runner';
-import { CAD_BUCKET, type CadUploadRow } from './cad-upload.types';
+import { CAD_BUCKET, rustCoreAnalyses, type CadUploadRow } from './cad-upload.types';
 import { checkUpload, type UploadKind } from './check-upload';
-
-import type { CadUploadDrawingRow } from './pack-drawings.service';
+import { isDrawingsOnlyPack, type CadUploadDrawingRow } from './pack-drawings.service';
+import { AuditService } from '../../common/audit/audit.service';
+import { DatabaseService } from '../../common/database/database.service';
+import { OBJECT_STORE, type ObjectStore } from '../../common/storage/object-store';
+import { BOMItemsService } from '../bom-items/bom-items.service';
 
 
 export interface NewUpload {
@@ -28,11 +27,27 @@ export interface NewUpload {
 /** How many of an upload's item ids are looked up at once (a long id list would make the request line too long). */
 const ITEM_CHECK_BATCH = 200;
 
+/** Where an upload starts: in the analyser's queue, or, for a pack of drawings alone under the Rust core, past it (`startOf`). */
+type UploadStart = { status: 'queued' } | { status: 'analysed'; result: { drawingsOnly: true } };
+
+/**
+ * Where a new or retried upload starts. It is queued for the analyser, with one exception. With the Rust core the analyser is
+ * `cad-runner`, which reads every queued upload and refuses a zip that holds no STEP file. A zip of drawings alone is no failure:
+ * its drawings are kept with the parts its BOM already has, and that is done by this backend's own runner. So such a zip is not
+ * queued for the Rust core. It starts at `analysed`, the state this backend's runner claims, marked as what it is
+ * (CadUploadRunner.materialize). Without the Rust core the runner here reads every queued upload itself and finds this out then,
+ * so nothing is looked at in the request.
+ */
+function startOf(kind: UploadKind, bytes: Buffer): UploadStart {
+  return rustCoreAnalyses() && kind === 'zip' && isDrawingsOnlyPack(bytes) ? { status: 'analysed', result: { drawingsOnly: true } } : { status: 'queued' };
+}
+
 // The API half of ZIP / STEP assembly upload: store the bytes, queue one row, never parse CAD. The runner does the rest.
-/** The extension the original is stored under: what it is, so the stored object is never a Parasolid file named .step. */
+/** The extension the original is stored under: what it is, so the stored object is never a Parasolid file or a mesh named .step. */
 function storedExtension(kind: UploadKind, fileName: string): string {
   if (kind === 'zip') return 'zip';
   if (kind === 'parasolid') return /\.x_b$/i.test(fileName) ? 'x_b' : 'x_t';
+  if (kind === 'stl') return 'stl';
   return 'step';
 }
 
@@ -85,7 +100,8 @@ export class CadUploadsService {
     // New, failed earlier, or finished but with every item since deleted. Only an upload whose original is still stored can be retried without sending the bytes again.
     if (!existing || existing.source_deleted_at) await this.objects.put(CAD_BUCKET, storagePath, input.bytes, { upsert: true });
 
-    if (existing) return { upload: await this.requeue(admin, existing.id), duplicate: false };
+    const start = startOf(check.kind, input.bytes);
+    if (existing) return { upload: await this.requeue(admin, existing.id, start), duplicate: false };
 
     const inserted = await admin
       .from('cad_uploads')
@@ -98,6 +114,7 @@ export class CadUploadsService {
         sha256,
         size_bytes: input.bytes.length,
         storage_path: storagePath,
+        ...(start.status === 'analysed' ? start : {}),
       })
       .select('*')
       .single();
@@ -110,7 +127,7 @@ export class CadUploadsService {
     // Lost a race with the same upload arriving at the same moment: it is the existing row now.
     const raced = await this.find(admin, bomId, sha256);
     if (!raced) throw new Error('Could not read the existing upload');
-    return (await this.isRepeat(admin, raced)) ? { upload: raced, duplicate: true } : { upload: await this.requeue(admin, raced.id), duplicate: false };
+    return (await this.isRepeat(admin, raced)) ? { upload: raced, duplicate: true } : { upload: await this.requeue(admin, raced.id, start), duplicate: false };
   }
 
   /**
@@ -216,11 +233,11 @@ export class CadUploadsService {
     return false;
   }
 
-  /** Uploading the same file again after a failure (or after its items were deleted) is a request to import it again. */
-  private async requeue(admin: ReturnType<DatabaseService['getPrivilegedClient']>, id: string): Promise<CadUploadRow> {
+  /** Uploading the same file again after a failure (or after its items were deleted) is a request to import it again, from where such an upload starts. */
+  private async requeue(admin: ReturnType<DatabaseService['getPrivilegedClient']>, id: string, start: UploadStart): Promise<CadUploadRow> {
     const retried = await admin
       .from('cad_uploads')
-      .update({ status: 'queued', attempts: 0, materialize_attempts: 0, error_code: null, error_detail: null, finished_at: null, source_deleted_at: null })
+      .update({ ...start, attempts: 0, materialize_attempts: 0, error_code: null, error_detail: null, finished_at: null, source_deleted_at: null })
       .eq('id', id)
       .select('*')
       .single();

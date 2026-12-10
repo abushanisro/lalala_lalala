@@ -121,7 +121,6 @@ export class SupplierEvaluationGroupsService {
           status,
           created_at,
           updated_at,
-          projects!inner(name),
           supplier_evaluation_group_bom_items(count),
           supplier_evaluation_group_processes(count)
         `)
@@ -132,19 +131,44 @@ export class SupplierEvaluationGroupsService {
         throw new Error(`Failed to fetch evaluation groups: ${error.message}`);
       }
 
-      return (data || []).map((group: any) => ({
-        id: group.id,
-        projectId: group.project_id,
-        projectName: group.projects?.name,
-        name: group.name,
-        description: group.description,
-        notes: group.notes,
-        status: group.status,
-        createdAt: new Date(group.created_at),
-        updatedAt: new Date(group.updated_at),
-        bomItemsCount: group.supplier_evaluation_group_bom_items?.length || 0,
-        processesCount: group.supplier_evaluation_group_processes?.length || 0,
-      }));
+      const groups: any[] = data || [];
+
+      // supplier_evaluation_groups.project_id has no foreign key to projects, so PostgREST cannot embed projects(name): it fails the
+      // whole query. The names are read in a second query instead. A group whose project can't be read (deleted, or not visible to
+      // this user) is left out, as the former inner join did.
+      const projectIds = [...new Set(groups.map((group) => group.project_id).filter(Boolean))];
+      const projectNames = new Map<string, string>();
+      if (projectIds.length > 0) {
+        const { data: projects, error: projectsError } = await database
+          .from('projects')
+          .select('id, name')
+          .in('id', projectIds);
+        if (projectsError) {
+          this.logger.error('Error fetching project names for evaluation groups:', projectsError.message);
+          throw new Error(`Failed to fetch evaluation groups: ${projectsError.message}`);
+        }
+        for (const project of projects || []) projectNames.set(project.id, project.name);
+      }
+
+      // An embedded count comes back as [{ count: n }], not as one row per child.
+      const embeddedCount = (rows: unknown): number =>
+        Array.isArray(rows) ? Number((rows[0] as { count?: unknown } | undefined)?.count) || 0 : 0;
+
+      return groups
+        .filter((group) => projectNames.has(group.project_id))
+        .map((group) => ({
+          id: group.id,
+          projectId: group.project_id,
+          projectName: projectNames.get(group.project_id),
+          name: group.name,
+          description: group.description,
+          notes: group.notes,
+          status: group.status,
+          createdAt: new Date(group.created_at),
+          updatedAt: new Date(group.updated_at),
+          bomItemsCount: embeddedCount(group.supplier_evaluation_group_bom_items),
+          processesCount: embeddedCount(group.supplier_evaluation_group_processes),
+        }));
     } catch (error) {
       this.logger.error('Failed to find all evaluation groups:', error);
       throw error;

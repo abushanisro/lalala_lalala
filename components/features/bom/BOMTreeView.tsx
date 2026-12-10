@@ -14,15 +14,18 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import {
   Plus, Edit2, ZoomIn, ZoomOut, Maximize2, AlertTriangle, CheckCircle, XCircle,
-  Box, Layers, Layers3, Package, ChevronRight, ArrowRight, FolderOpen, X,
+  Box, FileText, Layers, Layers3, Package, ChevronRight, ArrowRight, FolderOpen, X,
   type LucideIcon,
 } from '@/components/ui/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { BOMItem as BOMItemRecord } from '@/lib/api/hooks/useBOMItems';
+import { ADD_LABEL } from '@/lib/bom/add-under';
 import { moneyOf, shownCostOf } from '@/lib/bom/item-cost';
 import { modelPartsOf } from '@/lib/bom/model-parts';
+import { withSpecificationsCounted } from '@/lib/bom/spec-group';
 import { familyToProcessGroupLabel } from '@/lib/features/process-group';
 import { BOMItemType } from '@/lib/types/bom.types';
 import { cn } from '@/lib/utils';
@@ -50,6 +53,8 @@ export interface BOMItem extends Partial<Omit<BOMItemRecord, 'id' | 'name' | 'pa
   unit?: string;
   material?: string;
   children?: BOMItem[];
+  /** The specifications this assembly lists (documents, no 3D body): a count on its card, not cards of their own. */
+  specCount?: number;
 }
 
 interface BOMTreeViewProps {
@@ -171,6 +176,11 @@ const TYPE_STYLE: Record<string, TypeStyle> = {
     label: 'Part', Icon: Box, bar: 'bg-yellow-400', text: 'text-yellow-700 dark:text-yellow-300',
     stroke: 'stroke-yellow-400', ring: 'hover:ring-yellow-400/50',
   },
+  // A document listed in the assembly with no 3D body (an anodizing spec, a coating requirement): grey, a page for its icon.
+  [BOMItemType.SPECIFICATION]: {
+    label: 'Specification', Icon: FileText, bar: 'bg-muted-foreground/40', text: 'text-muted-foreground',
+    stroke: 'stroke-muted-foreground/40', ring: 'hover:ring-muted-foreground/30',
+  },
 };
 
 function typeStyleOf(type: string): TypeStyle {
@@ -230,7 +240,7 @@ function validateBOMStructure(items: BOMItem[]): BOMValidationResult {
   const orphanedItems: string[] = [];
   const findOrphaned = (itemList: BOMItem[], isTopLevel = true) => {
     itemList.forEach(item => {
-      if (!isTopLevel && (item.itemType === 'sub_assembly' || item.itemType === 'child_part')) {
+      if (!isTopLevel && (item.itemType === BOMItemType.SUB_ASSEMBLY || item.itemType === BOMItemType.CHILD_PART || item.itemType === BOMItemType.SPECIFICATION)) {
         if (!childToParent.has(item.id)) orphanedItems.push(item.id);
       }
       if (item.children) findOrphaned(item.children, false);
@@ -387,7 +397,7 @@ const mm = (v: number | undefined): string => (v && v > 0 ? v.toLocaleString(und
 function CadDetails({ node, onOpen }: { node: BOMItem; onOpen?: () => void }) {
   const style    = typeStyleOf(node.itemType);
   const parts    = modelPartsOf<BOMItemRecord>(node);
-  const hasModel = Boolean(node.file3dPath ?? node.file2dPath) || parts.length > 0;
+  const hasModel = node.itemType !== BOMItemType.SPECIFICATION && (Boolean(node.file3dPath ?? node.file2dPath) || parts.length > 0);
   const childCount = node.children?.length ?? 0;
   const size =
     (node.maxLength ?? 0) > 0 || (node.maxWidth ?? 0) > 0 || (node.maxHeight ?? 0) > 0
@@ -514,11 +524,11 @@ function HierarchicalNode({
   const style      = typeStyleOf(node.itemType);
   const pos        = node.position;
   const parts      = modelPartsOf<BOMItemRecord>(node);
-  const hasModel   = Boolean(node.file3dPath ?? node.file2dPath) || parts.length > 0;
+  const hasModel   = node.itemType !== BOMItemType.SPECIFICATION && (Boolean(node.file3dPath ?? node.file2dPath) || parts.length > 0);
 
   // The + adds a child part: into this card's item when it is an assembly or a sub-assembly, and beside it (same parent) when it is a
-  // child part, since nothing goes under a child part (lib/bom/drop-intent.ts).
-  const addParentId = node.itemType === BOMItemType.CHILD_PART ? (node.parentItemId ?? null) : node.id;
+  // child part or a specification, since nothing goes under either (lib/bom/drop-intent.ts).
+  const addParentId = node.itemType === BOMItemType.CHILD_PART || node.itemType === BOMItemType.SPECIFICATION ? (node.parentItemId ?? null) : node.id;
 
   const open = () => onOpen?.(node);
   const cost = costWords(node);
@@ -566,6 +576,7 @@ function HierarchicalNode({
                 {node.partNumber && <span className="truncate font-mono">{node.partNumber}</span>}
                 {node.partNumber && <span aria-hidden="true">·</span>}
                 <span className="shrink-0 tabular-nums">{node.quantity} {node.unit ?? 'pcs'}</span>
+                {node.specCount ? <span className="shrink-0" title="Specifications this assembly lists: documents with no 3D body, not costed">· {node.specCount} {node.specCount === 1 ? 'spec' : 'specs'}</span> : null}
               </div>
             </div>
             {/* What the item costs, as its row in the list shows it: its own cost, an assembly's rolled up from what is under it. */}
@@ -577,10 +588,25 @@ function HierarchicalNode({
               onClick={e => { e.stopPropagation(); }}
             >
               {onAdd && (
-                <Button variant="ghost" size="icon" className={actionButton} title="Add child part" aria-label="Add child part"
-                  onClick={e => { e.stopPropagation(); onAdd(addParentId, BOMItemType.CHILD_PART); }}>
-                  <Plus className="h-3.5 w-3.5" />
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className={actionButton} title="Add a child part or a specification" aria-label={`Add under ${node.name}`}
+                      onClick={e => { e.stopPropagation(); }}>
+                      <Plus className="h-3.5 w-3.5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" onClick={e => { e.stopPropagation(); }}>
+                    {[BOMItemType.CHILD_PART, BOMItemType.SPECIFICATION].map((type) => {
+                      const TypeIcon = type === BOMItemType.SPECIFICATION ? FileText : Box;
+                      return (
+                        <DropdownMenuItem key={type} className="gap-2" onSelect={() => { onAdd(addParentId, type); }}>
+                          <TypeIcon className="h-3.5 w-3.5" />
+                          {ADD_LABEL[type]}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
               {onEdit && (
                 <Button variant="ghost" size="icon" className={actionButton} title="Edit" aria-label={`Edit ${node.name}`}
@@ -620,7 +646,9 @@ function connectorPath(from: NodePosition, to: NodePosition): string {
 // BOMTreeView
 // ---------------------------------------------------------------------------
 
-export function BOMTreeView({ items, projectName, projectId, onAddItem, onEditItem, onDeleteItem, onOpenItem, inPanel = false }: BOMTreeViewProps) {
+export function BOMTreeView({ items: listed, projectName, projectId, onAddItem, onEditItem, onDeleteItem, onOpenItem, inPanel = false }: BOMTreeViewProps) {
+  // An assembly's specifications are inside it: counted on its card (lib/bom/spec-group.ts).
+  const items = useMemo(() => withSpecificationsCounted(listed), [listed]);
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(() => {
     const expanded = new Set(items.map(i => i.id));
     expanded.add('project-root');

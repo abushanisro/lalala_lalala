@@ -30,6 +30,7 @@ function deps(over: Partial<BuildDeps> = {}) {
     read,
     groups: ["Machining", "Plastic Molding"], locations: ["India", "USA"],
     grades: () => Promise.resolve(["Aluminum, ANSI 6061"]),
+    matchMaterial: stated => Promise.resolve({ found: "nowhere" as const, material: null, reason: `"${stated}" is not in the database.`, options: [] }),
     madeIn: "",
     onePartStep: () => Promise.resolve(true),
     create: plan => { created.push(plan); return Promise.resolve(made); },

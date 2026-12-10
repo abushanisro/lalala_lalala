@@ -42,6 +42,40 @@ describe('MaterialCostSnapshotService.ensure', () => {
     expect(costRecords.create).toHaveBeenCalledWith(expect.objectContaining({ country: 'USA', materialName: 'ABS' }), 'u', 't', 'o');
   });
 
+  describe('the engine\'s price per kg has moved since it priced the record', () => {
+    // The record was written at the engine's 2 USD/kg; today the engine prices the grade at 4.
+    it('writes the record again at today\'s price: the applied material cost is the quoted one', async () => {
+      const { svc, costRecords } = build([record({ engineUnitCostUsd: 2 })], { id: 'new', unitCost: 0 });
+      expect((await svc.ensure(input(summary()))).action).toBe('replaced');
+      expect(costRecords.update).toHaveBeenCalledWith('r1', { isActive: false }, 'u', 't');
+      expect(costRecords.update).toHaveBeenCalledWith('new', { unitCost: 4, notes: expect.stringContaining('(4.0000 USD)') }, 'u', 't', 'USD', 4);
+    });
+
+    it('keeps a unit cost a person changed since: it is no longer the engine\'s', async () => {
+      const { svc, costRecords } = build([record({ unitCost: 2.6, engineUnitCostUsd: 2 })]);
+      expect((await svc.ensure(input(summary()))).action).toBe('kept');
+      expect(costRecords.create).not.toHaveBeenCalled();
+    });
+
+    it('keeps a record the engine never priced (a catalog price it did not use, a record from before)', async () => {
+      const { svc } = build([record({ engineUnitCostUsd: null })]);
+      expect((await svc.ensure(input(summary()))).action).toBe('kept');
+    });
+
+    it('keeps the record while the price is within 1% (a day\'s exchange rate), and reads it in USD', async () => {
+      expect((await build([record({ unitCost: 3.97, engineUnitCostUsd: 3.97 })]).svc.ensure(input(summary()))).action).toBe('kept');
+      // 376 in the display currency at 94 to the dollar is 4 USD: the record at 2 USD is stale, the one at 4 is not.
+      const rupees = summary({ materialCostPerKg: 376, usdToDisplayRate: 94 });
+      expect((await build([record({ unitCost: 4, engineUnitCostUsd: 4 })]).svc.ensure(input(rupees))).action).toBe('kept');
+      expect((await build([record({ engineUnitCostUsd: 2 })], { id: 'new', unitCost: 0 }).svc.ensure(input(rupees))).action).toBe('replaced');
+    });
+
+    it('judges nothing when the engine has no price for the grade', async () => {
+      const { svc } = build([record({ engineUnitCostUsd: 2 })]);
+      expect((await svc.ensure(input(summary({ materialCostPerKg: 0 })))).action).toBe('kept');
+    });
+  });
+
   it('retires every active record before it writes one: a second active record would double the material cost', async () => {
     const { svc, costRecords } = build([record({ id: 'a', materialName: 'PC' }), record({ id: 'b', totalCost: 0 })]);
     await svc.ensure(input(summary()));
@@ -60,7 +94,7 @@ describe('MaterialCostSnapshotService.ensure', () => {
     const r = await svc.ensure(input(summary({ grossWeightKg: 2, blankSpec: { netWeightKg: 1.5, form: 'sheet' } }), {}));
     expect(r.action).toBe('replaced');
     const dto = costRecords.create.mock.calls[0]![0];
-    expect(dto).toMatchObject({ bomItemId: 'i1', materialId: 'm1', materialGroup: 'Plastic', country: 'USA', unitCost: 0, overhead: 5, reclaimRate: 0, isActive: true });
+    expect(dto).toMatchObject({ bomItemId: 'i1', materialId: 'm1', materialGroup: 'Plastic', country: 'USA', unitCost: 0, overhead: 0, reclaimRate: 0, isActive: true });
     expect(dto.grossUsage).toBeGreaterThan(0);
     expect(dto.netUsage).toBeGreaterThan(0);
   });
@@ -74,7 +108,7 @@ describe('MaterialCostSnapshotService.ensure', () => {
   it('when raw_materials has no price the record carries the engine\'s price per kg, declared USD (an India grade with no cost_india)', async () => {
     const { svc, costRecords } = build([], { id: 'new', unitCost: 0 });
     await svc.ensure(input(summary({ materialCostPerKg: 8, usdToDisplayRate: 2 })));
-    expect(costRecords.update).toHaveBeenCalledWith('new', { unitCost: 4, notes: expect.stringContaining('the cost engine\'s price per kg (4.0000 USD)') }, 'u', 't', 'USD');
+    expect(costRecords.update).toHaveBeenCalledWith('new', { unitCost: 4, notes: expect.stringContaining('the cost engine\'s price per kg (4.0000 USD)') }, 'u', 't', 'USD', 4);
   });
 
   it('carries the engine\'s price per kg when it differs from the service\'s: the price the quote used (a Bar and Tube part\'s bar stock)', async () => {
@@ -83,16 +117,75 @@ describe('MaterialCostSnapshotService.ensure', () => {
     await svc.ensure(input(summary({ materialCostPerKg: 7.011, materialSource: 'db' })));
     expect(costRecords.update).toHaveBeenCalledWith('new', {
       unitCost: 7.011, notes: 'The unit cost is the cost engine\'s price per kg (7.0110 USD), the price the quote used; raw_materials lists 5.3800 USD for "ABS" at USA.',
-    }, 'u', 't', 'USD');
+    }, 'u', 't', 'USD', 7.011);
   });
 
   it('keeps the service\'s price when the engine agrees, or took only a default', async () => {
     const same = build([], { id: 'new', unitCost: 4 });
     await same.svc.ensure(input(summary({ materialSource: 'db' })));
-    expect(same.costRecords.update).not.toHaveBeenCalled();
+    // The price is not changed; that it is the engine's own is recorded, so a later Apply knows whose it is.
+    expect(same.costRecords.update.mock.calls).toEqual([['new', {}, 'u', 't', undefined, 4]]);
     const fallback = build([], { id: 'new', unitCost: 3.2 });
     await fallback.svc.ensure(input(summary({ materialSource: 'default' })));
     expect(fallback.costRecords.update).not.toHaveBeenCalled();
+  });
+
+  describe('the record totals the engine\'s material cost, wherever it carries the engine\'s price', () => {
+    // 0.25 kg bought at 4 USD/kg is 1.00; the part keeps 0.05 kg, so 0.2 kg is scrap.
+    const bar = (over: Record<string, unknown> = {}) => input(
+      summary({ grossWeightKg: 0.25, blankSpec: { grossWeightKg: 0.25, netWeightKg: 0.05, form: 'square_bar' }, materialSource: 'db', ...over }),
+      { item: { id: 'i1', volume: 18_500, weight: 0.05, featureGraph: { classification: { family: 'milled' } } } },
+    );
+
+    it('adds no overhead of its own: the ex-works quote adds the factory\'s, once', async () => {
+      const { svc, costRecords } = build([], { id: 'new', unitCost: 4 });
+      await svc.ensure(bar({ materialCost: 1 }));
+      expect(costRecords.create.mock.calls[0]![0]).toMatchObject({ grossUsage: 0.25, netUsage: 0.05, overhead: 0, reclaimRate: 0 });
+      // Gross at the price is the engine's cost already: nothing of the usage is written again, only that the price is the engine's.
+      expect(costRecords.update.mock.calls).toEqual([['new', {}, 'u', 't', undefined, 4]]);
+    });
+
+    it('carries what the engine credits for the scrap as the record\'s reclaim, per kg of scrap', async () => {
+      const { svc, costRecords } = build([], { id: 'new', unitCost: 4 });
+      // The engine's material cost is 0.94: the 1.00 of bar less 0.06 for 0.2 kg of chips, which is 0.30 a kg.
+      await svc.ensure(bar({ materialCost: 0.94 }));
+      expect(costRecords.update).toHaveBeenCalledTimes(1);
+      expect(costRecords.update).toHaveBeenCalledWith('new', { grossUsage: 0.25, scrap: 80, reclaimRate: 0.3 }, 'u', 't', undefined, 4);
+    });
+
+    it('takes the gross from the engine\'s cost where the summary only rounded the weight to the gram', async () => {
+      const { svc, costRecords } = build([], { id: 'new', unitCost: 4 });
+      // The engine bought 0.2496 kg (0.9984) and states 0.25 kg: under a gram's worth apart, so it is no credit.
+      await svc.ensure(bar({ materialCost: 0.9984 }));
+      expect(costRecords.update).toHaveBeenCalledWith('new', { grossUsage: 0.2496, scrap: 79.97, reclaimRate: 0 }, 'u', 't', undefined, 4);
+    });
+
+    it('fits the usage at the engine\'s price when that replaced the looked-up one, in the display currency\'s terms', async () => {
+      const { svc, costRecords } = build([], { id: 'new', unitCost: 3 });
+      // Shown in a currency worth half a dollar: 8 a kg is 4 USD, and a material cost of 1.88 is 0.94 USD.
+      await svc.ensure(bar({ materialCostPerKg: 8, materialCost: 1.88, usdToDisplayRate: 2 }));
+      expect(costRecords.update.mock.calls.map((c) => c[1])).toEqual([
+        { unitCost: 4, notes: expect.stringContaining('the cost engine\'s price per kg (4.0000 USD)') }, { grossUsage: 0.25, scrap: 80, reclaimRate: 0.3 },
+      ]);
+    });
+
+    it('leaves a record that kept the looked-up price as its usage at that price: the engine took only a default', async () => {
+      const { svc, costRecords } = build([], { id: 'new', unitCost: 3.2 });
+      await svc.ensure(bar({ materialCost: 0.94, materialSource: 'default' }));
+      expect(costRecords.update).not.toHaveBeenCalled();
+    });
+
+    it('writes a kept record again when, at the engine\'s price, it totals something else: the 5% Apply once added, a credit it left out', async () => {
+      const kept = (over: Record<string, unknown>) => build([record({ grossUsage: 0.25, netUsage: 0.05, unitCost: 4, totalCost: 1, ...over })]);
+      const withOverhead = kept({ totalCost: 1.05 });
+      expect((await withOverhead.svc.ensure(bar({ materialCost: 1 }))).action).toBe('replaced');
+      expect(withOverhead.costRecords.update).toHaveBeenCalledWith('r1', { isActive: false }, 'u', 't');
+      const withoutCredit = kept({});
+      expect((await withoutCredit.svc.ensure(bar({ materialCost: 0.94 }))).action).toBe('replaced');
+      // Within 1% it is the same cost, and a record at another price is not the engine's to judge.
+      expect((await kept({ totalCost: 1.004 }).svc.ensure(bar({ materialCost: 1 }))).action).toBe('kept');
+      expect((await kept({ unitCost: 3.2, totalCost: 0.8 }).svc.ensure(bar({ materialCost: 1 }))).action).toBe('kept');
+    });
   });
 
   describe('the material row linked is the one of the part\'s process (a name is a row in several material groups)', () => {

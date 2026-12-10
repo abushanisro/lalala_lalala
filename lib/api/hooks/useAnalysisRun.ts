@@ -6,29 +6,18 @@ import { apiClient } from '../client';
 import { analysisStatusKey } from './useAnalysisStatus';
 
 /**
- * Makes the part's analysis current: the backend runs what its analysis status says is missing (CAD features, the drawing, the casting analysis)
- * and nothing else, so with everything current it does no work. Started by Refresh analysis (top bar); Apply refuses an unanalysed part.
- * The caller reads `status` of the result: that is the backend's answer, not something worked out here.
+ * Starts making the part's analysis current: the backend runs what its analysis status says is missing (CAD features, the drawing, the casting
+ * analysis) and nothing else, and answers at once (wait=false). The run goes on at the server; the status says it is running, then how it ended.
+ * Called by useAutoAnalysis only: nothing else starts an analysis from a page.
  */
 export function useAnalysisRun(bomItemId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (): Promise<AnalysisRunResult> => {
       if (!bomItemId) throw new Error('The analysis run needs a BOM item id');
-      // retry: false - a run is a long job; when the CAD engine is down the server answers 503 with the reason, and retrying would repeat the attempt.
-      return apiClient.post<AnalysisRunResult>(`/bom-items/${bomItemId}/analysis-runs`, {}, { timeout: 150_000, retry: false });
+      // retry: false - a second start joins the run the first one began, so repeating a failed request gains nothing.
+      return apiClient.post<AnalysisRunResult>(`/bom-items/${bomItemId}/analysis-runs?wait=false`, {}, { retry: false });
     },
-    onSuccess: (result) => {
-      queryClient.setQueryData(analysisStatusKey(bomItemId), result.status);
-      if (result.ran.length === 0) return; // nothing was redone: nothing derived from the analysis has changed
-      // The run rewrote the feature graph (and maybe the drawing); the cost summary and route comparison are computed from it.
-      for (const key of [
-        ['bom-items', 'detail', bomItemId],
-        ['bom-items', bomItemId, 'dfm-scores'],
-        ['bom-items', bomItemId, 'cost-summary'],
-        ['bom-items', bomItemId, 'route-comparison'],
-        ...(result.ran.includes('drawing') ? [['bom-items', bomItemId, 'gdt-analysis']] : []),
-      ]) void queryClient.invalidateQueries({ queryKey: key });
-    },
+    onSuccess: (result) => { queryClient.setQueryData(analysisStatusKey(bomItemId), result.status); },
   });
 }

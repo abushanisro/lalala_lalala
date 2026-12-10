@@ -4,7 +4,7 @@ import { RawMaterialsService } from '../../raw-materials/raw-materials.service';
 import { RawMaterialCostService } from '../../raw-materials/services/raw-material-cost.service';
 import type { BOMItemResponseDto } from '../dto/bom-item-response.dto';
 import type { CostSummaryResponseDto } from '../dto/cost-breakdown.dto';
-import { deriveMaterialUsage, type DeriveMaterialUsageInput, type MaterialUsage } from '../costing/shared/material-usage';
+import { deriveMaterialUsage, usageAtEngineCost, type DeriveMaterialUsageInput, type MaterialUsage } from '../costing/shared/material-usage';
 import { explainMaterialUsage, type MaterialUsageExplanation } from '../costing/shared/material-usage-explanation';
 import { CAD_FAMILY_TO_PROCESS_GROUP } from '../costing/shared/core/part-family-process-group';
 import { TWO_MODEL_FAMILY } from '../costing/two-model/two-model-cost';
@@ -37,11 +37,13 @@ const relDiff = (stored: number, live: number) => (live > 0 ? Math.abs(stored - 
 
 /**
  * The part's Raw Material cost record for the applied scenario: net and gross usage from the engine's real nesting or stock result, the unit price of
- * the grade at the location. Moved from the browser (Apply's `autoAddMaterialCost`), where it was computed from the cost summary and priced with a
+ * the grade at the location. Wherever the record carries the engine's price it totals the engine's material cost: no overhead is added to it (the
+ * ex-works quote adds the factory's material overhead, once), and what the engine credits for the scrap is the record's reclaim. Moved from the browser (Apply's `autoAddMaterialCost`), where it was computed from the cost summary and priced with a
  * location-name match; the record now takes its price from the one derivation the cost-record service already owns (regional column, currency
  * conversion, a disclosed India fallback, the currency provenance of migration 708).
  *
- * The existing record is kept when it is still right (same grade, usage within 1% of the engine's, same location). Otherwise every active record of the
+ * The existing record is kept when it is still right (same grade, usage within 1% of the engine's, same location, and at the engine's price a total
+ * within 1% of the engine's material cost). Otherwise every active record of the
  * part is retired first, and the new one is written only if that succeeded: two active records would double the material cost.
  */
 @Injectable()
@@ -77,6 +79,9 @@ export class MaterialCostSnapshotService {
   async ensure(input: MaterialSnapshotInput): Promise<MaterialSnapshotResult> {
     const { item, grade, location, summary, userId, organizationId, token } = input;
     const { liveGross, liveNet } = liveWeights(summary);
+    // The engine's price per kg and its material cost, in USD (the summary's money is in the display currency).
+    const usdPerKg = (summary.materialCostPerKg ?? 0) / (summary.usdToDisplayRate ?? 1);
+    const engineUsd = (summary.materialCost ?? 0) / (summary.usdToDisplayRate ?? 1);
 
     const active = (await this.costRecords.findAll({ bomItemId: item.id, isActive: true, page: 1, limit: 10 } as never, userId, token)).records ?? [];
 
@@ -94,10 +99,21 @@ export class MaterialCostSnapshotService {
     );
     // The geometry does not change with the Digital Factory, the price per kg does.
     const staleAgainstLocation = !!existing && (existing.country ?? '') !== location;
+    // At the engine's price the record is the engine's material cost: one that totals something else (the 5% Apply added to every record until
+    // 2026-12, a scrap credit it left out) is written again.
+    const staleAgainstCost = !!existing && engineUsd > 0 && usdPerKg > 0
+      && relDiff(Number(existing.unitCost ?? 0), usdPerKg) <= 1e-6 && relDiff(Number(existing.totalCost ?? 0), engineUsd) > STALE_RELATIVE_DIFFERENCE;
     // The blank the engine sized, as it describes it ("59×50×49 billet"): what the Part Summary shows as the stock. A Stock Machining part's
     // is its stock with the piece and the yield (5/8" round bar, 33.59 mm piece, 172 per 6096 mm bar).
+    // The engine's price per kg has moved since it priced the record (a new price list, an index-linked price for the location): the record
+    // is the old quote's, and is written again, or the applied material cost stays at the old price beside a quote at the new one. Only a
+    // record the engine priced and nobody changed since (its unit cost is still engineUnitCostUsd, migration 1244): a unit cost a person
+    // set, or a catalog price the engine did not use, is theirs and stays.
+    const enginePrice = existing?.engineUnitCostUsd ?? null;
+    const staleAgainstPrice = !!existing && usdPerKg > 0 && enginePrice != null && enginePrice > 0
+      && relDiff(Number(existing.unitCost ?? 0), enginePrice) <= 1e-6 && relDiff(enginePrice, usdPerKg) > STALE_RELATIVE_DIFFERENCE;
     const stockLabel = summary.stockMachining?.stockLabel?.trim() || summary.blankSpec?.sizeLabel?.trim() || undefined;
-    if (existing && !staleAgainstNesting && !staleAgainstLocation) {
+    if (existing && !staleAgainstNesting && !staleAgainstLocation && !staleAgainstCost && !staleAgainstPrice) {
       // A kept record written before the stock was recorded, or for a blank since resized within tolerance, takes the current label.
       if (stockLabel && existing.stockLabel !== stockLabel) await this.costRecords.update(existing.id, { stockLabel } as never, userId, token);
       return { action: 'kept', recordId: existing.id, usage: null };
@@ -123,7 +139,7 @@ export class MaterialCostSnapshotService {
         netUsage: usage.netUsage,
         grossUsage: usage.grossUsage,
         scrap: usage.scrapPct,
-        overhead: 5,
+        overhead: 0,
         reclaimRate: 0,
         unitCost: 0,
         isActive: true,
@@ -140,15 +156,27 @@ export class MaterialCostSnapshotService {
     // lookup takes the grade's base price from the first row of that name in any process group (a Bar and Tube part's rectangular bar at
     // 7.011 USD/kg was recorded at 5.38, the Die Casting row's, so the applied total was not the quote). The looked-up price stays when the
     // engine has none, or took only a default; with no looked-up price the engine's is used whatever its source.
-    const usdPerKg = (summary.materialCostPerKg ?? 0) / (summary.usdToDisplayRate ?? 1);
     const looked = created.unitCost > 0;
     const differs = Math.abs(usdPerKg - created.unitCost) > 1e-6 * Math.max(usdPerKg, 1e-9);
-    if (usdPerKg > 0 && differs && (!looked || summary.materialSource === 'db')) {
+    const takesEnginePrice = usdPerKg > 0 && differs && (!looked || summary.materialSource === 'db');
+    if (takesEnginePrice) {
       const notes = looked
         ? `The unit cost is the cost engine's price per kg (${usdPerKg.toFixed(4)} USD), the price the quote used; raw_materials lists ${created.unitCost.toFixed(4)} USD for "${grade}" at ${location}.`
         : `No raw_materials price for "${grade}" at ${location}: the unit cost is the cost engine's price per kg (${usdPerKg.toFixed(4)} USD).`;
       this.logger.log(`Material record for "${grade}" at ${location}: the engine's ${usdPerKg.toFixed(4)} USD/kg${looked ? ` (raw_materials ${created.unitCost.toFixed(4)})` : ''}`);
-      await this.costRecords.update(created.id, { unitCost: usdPerKg, notes } as never, userId, token, 'USD');
+      await this.costRecords.update(created.id, { unitCost: usdPerKg, notes } as never, userId, token, 'USD', usdPerKg);
+    }
+    // At the engine's price the record totals the engine's material cost: the gross it bought, less what it credits for the scrap. A record that
+    // kept the looked-up price (the engine took only a default) is priced on that, and is left as the usage at that price.
+    if (takesEnginePrice || (usdPerKg > 0 && !differs)) {
+      const fit = usageAtEngineCost(usage, usdPerKg, engineUsd);
+      const refit = fit.reclaimRate > 0 || Math.abs(fit.grossUsage - usage.grossUsage) >= 1e-4;
+      const scrap = fit.grossUsage > 0 ? Number((((fit.grossUsage - usage.netUsage) / fit.grossUsage) * 100).toFixed(2)) : 0;
+      const changes = refit ? { grossUsage: fit.grossUsage, scrap, reclaimRate: fit.reclaimRate } : {};
+      // Where the looked-up price is the engine's own, the record is the engine's all the same, and says so in the same write
+      // (engineUnitCostUsd: see staleAgainstPrice).
+      if (!takesEnginePrice) await this.costRecords.update(created.id, changes as never, userId, token, undefined, usdPerKg);
+      else if (refit) await this.costRecords.update(created.id, changes as never, userId, token);
     }
     return { action: 'replaced', recordId: created.id, usage };
   }

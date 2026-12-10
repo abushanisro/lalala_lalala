@@ -207,6 +207,21 @@ function floorSize(o: any): { lengthMm: number; widthMm: number; depthMm: number
   };
 }
 
+/**
+ * A slot cut through the wall of a turned part (a slit that splits a ring, a bayonet slot, a window; cad-engine wall_openings.py)
+ * states its own size: its length along the cut, the gap between its walls and the thickness of the wall it goes through. The box
+ * round its walls does not give them: a slit's walls are wider than the cut, so the box's two long sides are not its length and width.
+ */
+function wallSlotSize(o: any): { lengthMm: number; widthMm: number; depthMm: number; depthSource: string; confined: boolean } | null {
+  if (o.through_wall !== true) return null;
+  const lengthMm = Number(o.length_mm);
+  const widthMm = Number(o.width_mm);
+  const depthMm = Number(o.depth_mm);
+  return lengthMm > 0 && widthMm > 0 && depthMm > 0
+    ? { lengthMm, widthMm, depthMm, depthSource: 'CAD: the thickness of the wall the slot goes through', confined: true }
+    : null;
+}
+
 /** A flat's size: the CAD length along the turned diameter, its chord width and its depth below the diameter. Open: nothing confines the cutter. */
 function flatSize(o: any): { lengthMm: number; widthMm: number; depthMm: number; depthSource: string; confined: boolean } | null {
   const lengthMm = Number(o.length_mm);
@@ -287,6 +302,23 @@ export function removalRateSeed(matClass: MaterialClass, removalRateMm3PerMin: n
     match: { table: 'tblMillingRemovalRate', row },
     ref: machinabilityFactor === 1 ? tableRef : machinabilityRef('Material Removal Rate', { value: removalRateMm3PerMin, source: `tblMillingRemovalRate: ${matClass}`, ref: tableRef }, machinabilityFactor, value, 'mm^3/min'),
   };
+}
+
+/**
+ * The mean depth of the stock around a part, as the Bulk Milling calculator's input: the removed volume spread over the part's surface.
+ * It sizes the cutter that roughs the stock. Nothing when the area is not known: the calculator then keeps the standard end mill.
+ */
+export function meanStockDepthSeed(removedMm3: number, partAreaMm2: number | null | undefined): Record<string, CalcSeed> {
+  if (!(removedMm3 > 0) || partAreaMm2 == null || !(partAreaMm2 > 0)) return {};
+  const depth = Math.round((removedMm3 / partAreaMm2) * 1000) / 1000;
+  return { 'Mean Stock Depth': {
+    value: depth, source: 'The stock around the part over the part\'s surface area (CAD)',
+    ref: calculationRef('Mean Stock Depth', [
+      inputStep('Removed Volume', 'mm^3', removedMm3, 'The stock around the part'),
+      inputStep('Part surface area', 'mm^2', partAreaMm2, 'CAD: the part\'s surface area'),
+      resultStep('Mean Stock Depth', 'mm', depth, 'Removed Volume / Part surface area'),
+    ]),
+  } };
 }
 
 /** The catalog's operation for a keyway that is milled, not broached ("Obround Slot Milling//Keyway" on the mills and the live-tool lathes). */
@@ -612,6 +644,11 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
     'Cutter Diameter': toolMm === finishing.toolDiameterMm ? finishingTableSeed(matClass, toolMm, 'ToolDiameterMm') : withSourceRef({ value: toolMm, source: narrower }, ref),
     'Teeth': finishingTableSeed(matClass, finishing.teeth, 'Teeth'),
   } : null;
+  // The end mill a narrower cutter is measured against: below it the feed per tooth falls with the cutter's diameter (the Rough, Slot and
+  // Plunge Milling calculators, migration 1209). The workbook's milling conditions give one feed per tooth whatever the cutter.
+  const standardCutterSeed = (): Record<string, CalcSeed> => (finishing
+    ? { 'Standard Cutter Diameter': finishingTableSeed(matClass, finishing.toolDiameterMm, 'ToolDiameterMm') }
+    : {});
   // A pocket or a flat roughed with an end mill (the workbook's End Milling sheet), one run per size.
   const roughOp = (g: CutGroup, what: string, ref: SourceRef | undefined): Pick<OperationLine, 'timeSec' | 'missing' | 'trace' | 'calculator' | 'plan'> => {
     const cutter = endMillSeeds(g.toolMm, `CAD: ${what} width ${g.toolMm} mm, narrower than the material's end mill`, ref);
@@ -622,6 +659,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
       'Cut Depth': withSourceRef({ value: g.depthMm, source: g.depthSource }, ref),
       'Cuts': withSourceRef({ value: g.cuts, source: `CAD: ${what}s of this size` }, ref),
       ...cutter,
+      ...standardCutterSeed(),
     });
   };
   // A slot (the catalog's Slot Milling) cut by the workbook's Slot Milling sheet or by plunging (its Plunge Milling sheet, corrected),
@@ -636,6 +674,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
       'Slot Depth': withSourceRef({ value: g.depthMm, source: g.depthSource }, ref),
       'Slots': withSourceRef({ value: g.cuts, source: 'CAD: slots of this size' }, ref),
       ...cutter,
+      ...standardCutterSeed(),
     };
     // Compared before any machine is chosen, with no spindle limit: the limit would slow both alike.
     const uncapped = { 'Max Spindle Speed': { value: 1e12, source: 'No machine yet: Slot and Plunge Milling compared with no spindle limit' } };
@@ -779,6 +818,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
             resultStep('Removed Volume', 'mm^3', stockAround.excessMm3, `Stock piece volume - Part volume - Volume the features remove${stockAround.facedMm3 ? ' - Volume faced off the piece' : ''}`),
           ]),
         },
+        ...meanStockDepthSeed(stockAround.excessMm3, stockAround.partAreaMm2),
         ...mrrSeed,
       }),
       source: "fixed",
@@ -865,7 +905,7 @@ export function buildOperationSequence(fgv2Features: unknown[] | null | undefine
       case "Slot:radial": {
         // The whole slot is cut by its Slot Milling (or plunged, when that is quicker), one run per slot size: no separate roughing of
         // its volume. Walls on both sides confine the cutter to the slot's width.
-        const slots = cutGroups(occurrences, (o) => { const z = floorSize(o); return z && { ...z, confined: true }; }, standardToolMm);
+        const slots = cutGroups(occurrences, (o) => { const z = o.through_wall === true ? wallSlotSize(o) : floorSize(o); return z && { ...z, confined: true }; }, standardToolMm);
         if (!slots) ops.push({ name: "Slot Milling", timeSec: 0, missing: 'the CAD length, width and depth of every slot', source: "feature", cadFeatureType: ft });
         for (const g of slots ?? []) ops.push({ name: "Slot Milling", ...slotOp(g, refOf(`${g.cuts} slot${g.cuts === 1 ? '' : 's'}`, g.occ)), source: "feature", cadFeatureType: ft, count: g.cuts });
         break;

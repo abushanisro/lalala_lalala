@@ -1,0 +1,4037 @@
+{
+  "materialCost": 129.48499999999999,
+  "materialGrade": "AISI 4140",
+  "grossWeightKg": 1.363,
+  "materialCostPerKg": 95,
+  "materialSource": "db",
+  "processLines": [
+    {
+      "process": "End Facing",
+      "setupCost": 1.35,
+      "runCost": 10.499999999999998,
+      "totalCost": 11.849999999999998,
+      "machineCostPerPart": 10.499999999999998,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 0.7,
+      "hourlyRate": 900,
+      "rateSource": "mhr_database",
+      "machineClass": "2_axis_lathe",
+      "machineName": "Reference lathe",
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 45,
+      "setupTimeSource": "machine",
+      "calculationTrace": [
+        {
+          "fieldName": "Bar Diameter",
+          "displayLabel": "Bar Diameter (mm)",
+          "kind": "input",
+          "value": 45,
+          "unit": "mm",
+          "source": "The part's blank model, compared with the part's own model: the blank's largest diameter over the part's turned diameters",
+          "ref": {
+            "kind": "calculation",
+            "name": "Blank diameter: the largest the blank carries over the part's turned diameters",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Ring Ø40 x 80 mm: stock on the radius",
+                "displayLabel": "Ring Ø40 x 80 mm: stock on the radius (mm)",
+                "kind": "input",
+                "value": 2.5,
+                "unit": "mm",
+                "source": "The part's blank model, compared with the part's own model",
+                "ref": {
+                  "kind": "faces",
+                  "label": "Ring Ø40 x 80 mm",
+                  "faceIds": [
+                    0
+                  ]
+                }
+              },
+              {
+                "fieldName": "Ring Ø30 x 40 mm: stock on the radius",
+                "displayLabel": "Ring Ø30 x 40 mm: stock on the radius (mm)",
+                "kind": "input",
+                "value": 3,
+                "unit": "mm",
+                "source": "The part's blank model, compared with the part's own model",
+                "ref": {
+                  "kind": "faces",
+                  "label": "Ring Ø30 x 40 mm",
+                  "faceIds": [
+                    1
+                  ]
+                }
+              },
+              {
+                "fieldName": "Blank Diameter",
+                "displayLabel": "Blank Diameter (mm)",
+                "kind": "calculated",
+                "value": 45,
+                "unit": "mm",
+                "formula": "The largest of: turned diameter + 2 x the stock on its radius",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Bore Diameter",
+          "displayLabel": "Bore Diameter (mm)",
+          "kind": "input",
+          "value": 0,
+          "unit": "mm",
+          "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - End Facing",
+            "field": "Bore Diameter",
+            "defaults": [
+              {
+                "field": "Bore Diameter",
+                "value": 0,
+                "unit": "mm",
+                "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+              },
+              {
+                "field": "Faces",
+                "value": 2,
+                "unit": null,
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
+              },
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: the length of cut plus 10 mm for the tool's approach and overrun (Facing!G17)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Facing Stock",
+          "displayLabel": "Facing Stock (mm)",
+          "kind": "input",
+          "value": 2.5,
+          "unit": "mm",
+          "source": "The part's blank model, compared with the part's own model: the stock the blank leaves on the part's ends (2 mm and 2.5 mm); the greater is faced off",
+          "ref": {
+            "kind": "calculation",
+            "name": "Facing Stock: the stock the blank leaves on the part's ends",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Stock on one end",
+                "displayLabel": "Stock on one end (mm)",
+                "kind": "input",
+                "value": 2,
+                "unit": "mm",
+                "source": "The part's blank model, compared with the part's own model: the blank's extent past the part's along the turning axis"
+              },
+              {
+                "fieldName": "Stock on the other end",
+                "displayLabel": "Stock on the other end (mm)",
+                "kind": "input",
+                "value": 2.5,
+                "unit": "mm",
+                "source": "The part's blank model, compared with the part's own model: the blank's extent past the part's along the turning axis"
+              },
+              {
+                "fieldName": "Facing Stock",
+                "displayLabel": "Facing Stock (mm)",
+                "kind": "calculated",
+                "value": 2.5,
+                "unit": "mm",
+                "formula": "The greater of the two ends",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Faces",
+          "displayLabel": "Faces",
+          "kind": "input",
+          "value": 2,
+          "unit": null,
+          "source": "The part's blank model, compared with the part's own model: the ends of the part the blank leaves stock on",
+          "ref": {
+            "kind": "calculation",
+            "name": "Faces: the ends of the part the blank leaves stock on",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Stock on one end",
+                "displayLabel": "Stock on one end (mm)",
+                "kind": "input",
+                "value": 2,
+                "unit": "mm",
+                "source": "The part's blank model, compared with the part's own model: the blank's extent past the part's along the turning axis"
+              },
+              {
+                "fieldName": "Stock on the other end",
+                "displayLabel": "Stock on the other end (mm)",
+                "kind": "input",
+                "value": 2.5,
+                "unit": "mm",
+                "source": "The part's blank model, compared with the part's own model: the blank's extent past the part's along the turning axis"
+              },
+              {
+                "fieldName": "Faces",
+                "displayLabel": "Faces",
+                "kind": "calculated",
+                "value": 2,
+                "unit": null,
+                "formula": "The ends that carry stock",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Rough Depth of Cut",
+          "displayLabel": "Rough Depth of Cut (mm)",
+          "kind": "input",
+          "value": 2,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - End Facing",
+            "field": "Rough Depth of Cut",
+            "defaults": [
+              {
+                "field": "Bore Diameter",
+                "value": 0,
+                "unit": "mm",
+                "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+              },
+              {
+                "field": "Faces",
+                "value": 2,
+                "unit": null,
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
+              },
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: the length of cut plus 10 mm for the tool's approach and overrun (Facing!G17)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Finish Depth of Cut",
+          "displayLabel": "Finish Depth of Cut (mm)",
+          "kind": "input",
+          "value": 0.5,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - End Facing",
+            "field": "Finish Depth of Cut",
+            "defaults": [
+              {
+                "field": "Bore Diameter",
+                "value": 0,
+                "unit": "mm",
+                "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+              },
+              {
+                "field": "Faces",
+                "value": 2,
+                "unit": null,
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
+              },
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: the length of cut plus 10 mm for the tool's approach and overrun (Facing!G17)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Rough Speed Min",
+          "displayLabel": "Rough Speed Min (m/min)",
+          "kind": "input",
+          "value": 120,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          }
+        },
+        {
+          "fieldName": "Rough Speed Max",
+          "displayLabel": "Rough Speed Max (m/min)",
+          "kind": "input",
+          "value": 200,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          }
+        },
+        {
+          "fieldName": "Rough Feed Min",
+          "displayLabel": "Rough Feed Min (mm/rev)",
+          "kind": "input",
+          "value": 0.2,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMinMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          }
+        },
+        {
+          "fieldName": "Rough Feed Max",
+          "displayLabel": "Rough Feed Max (mm/rev)",
+          "kind": "input",
+          "value": 0.3,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMaxMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          }
+        },
+        {
+          "fieldName": "Finish Speed Min",
+          "displayLabel": "Finish Speed Min (m/min)",
+          "kind": "input",
+          "value": 150,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          }
+        },
+        {
+          "fieldName": "Finish Speed Max",
+          "displayLabel": "Finish Speed Max (m/min)",
+          "kind": "input",
+          "value": 450,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          }
+        },
+        {
+          "fieldName": "Finish Feed Min",
+          "displayLabel": "Finish Feed Min (mm/rev)",
+          "kind": "input",
+          "value": 0.05,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMinMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          }
+        },
+        {
+          "fieldName": "Finish Feed Max",
+          "displayLabel": "Finish Feed Max (mm/rev)",
+          "kind": "input",
+          "value": 0.2,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMaxMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          }
+        },
+        {
+          "fieldName": "Range Position",
+          "displayLabel": "Range Position",
+          "kind": "input",
+          "value": 0.3,
+          "unit": null,
+          "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - End Facing",
+            "field": "Range Position",
+            "defaults": [
+              {
+                "field": "Bore Diameter",
+                "value": 0,
+                "unit": "mm",
+                "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+              },
+              {
+                "field": "Faces",
+                "value": 2,
+                "unit": null,
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
+              },
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: the length of cut plus 10 mm for the tool's approach and overrun (Facing!G17)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Max Spindle Speed",
+          "displayLabel": "Max Spindle Speed (rpm)",
+          "kind": "input",
+          "value": 4000,
+          "unit": "rpm",
+          "source": "Machine: Reference lathe specs.spindle_speed_rpm (mhr_records)"
+        },
+        {
+          "fieldName": "Approach Length",
+          "displayLabel": "Approach Length (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: the length of cut plus 10 mm for the tool's approach and overrun (Facing!G17).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - End Facing",
+            "field": "Approach Length",
+            "defaults": [
+              {
+                "field": "Bore Diameter",
+                "value": 0,
+                "unit": "mm",
+                "source": "The hole already through the end of the piece when it is faced (a tube's bore): the tool stops at it. 0 for a solid bar, which is faced to its centre. A bore drilled later in the same part is not counted: the end is faced before it."
+              },
+              {
+                "field": "Faces",
+                "value": 2,
+                "unit": null,
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: No of uses 2, both ends of the part (Facing!K4)."
+              },
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing sheet: the length of cut plus 10 mm for the tool's approach and overrun (Facing!G17)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Rough Cutting Speed",
+          "displayLabel": "Rough Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 144,
+          "unit": "m/min",
+          "formula": "{Rough Speed Min} + {Range Position} * ({Rough Speed Max} - {Rough Speed Min})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Rough Feed",
+          "displayLabel": "Rough Feed (mm/rev)",
+          "kind": "calculated",
+          "value": 0.23,
+          "unit": "mm/rev",
+          "formula": "{Rough Feed Min} + {Range Position} * ({Rough Feed Max} - {Rough Feed Min})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Finish Cutting Speed",
+          "displayLabel": "Finish Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 240,
+          "unit": "m/min",
+          "formula": "{Finish Speed Min} + {Range Position} * ({Finish Speed Max} - {Finish Speed Min})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Finish Feed",
+          "displayLabel": "Finish Feed (mm/rev)",
+          "kind": "calculated",
+          "value": 0.095,
+          "unit": "mm/rev",
+          "formula": "{Finish Feed Min} + {Range Position} * ({Finish Feed Max} - {Finish Feed Min})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Length of Cut",
+          "displayLabel": "Length of Cut (mm)",
+          "kind": "calculated",
+          "value": 22.5,
+          "unit": "mm",
+          "formula": "({Bar Diameter} - {Bore Diameter}) / 2",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Rough Passes",
+          "displayLabel": "Rough Passes",
+          "kind": "calculated",
+          "value": 1,
+          "unit": null,
+          "formula": "ceil(max(0, {Facing Stock} - {Finish Depth of Cut}) / {Rough Depth of Cut})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Rough Spindle Speed",
+          "displayLabel": "Rough Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 1018.59,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Rough Cutting Speed} * 1000 / (pi * {Bar Diameter}))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Finish Spindle Speed",
+          "displayLabel": "Finish Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 1697.65,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Finish Cutting Speed} * 1000 / (pi * {Bar Diameter}))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Rough Machining Time",
+          "displayLabel": "Rough Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.1387,
+          "unit": "min",
+          "formula": "({Length of Cut} + {Approach Length}) / ({Rough Feed} * {Rough Spindle Speed}) * {Rough Passes}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Finish Machining Time",
+          "displayLabel": "Finish Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.2015,
+          "unit": "min",
+          "formula": "({Length of Cut} + {Approach Length}) / ({Finish Feed} * {Finish Spindle Speed})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Machining Time",
+          "displayLabel": "Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.3402,
+          "unit": "min",
+          "formula": "{Rough Machining Time} + {Finish Machining Time}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Time per Face",
+          "displayLabel": "Time per Face (s)",
+          "kind": "calculated",
+          "value": 21,
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 42,
+          "unit": "s",
+          "formula": "{Faces} * {Time per Face}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Setup time",
+          "displayLabel": "Setup time",
+          "kind": "input",
+          "value": 45,
+          "unit": "min",
+          "source": "Machine: Reference lathe setup_time_hr (mhr_records)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Setup time",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Machine setup_time_hr",
+                "displayLabel": "Machine setup_time_hr (min)",
+                "kind": "input",
+                "value": 45,
+                "unit": "min",
+                "source": "Reference lathe: no HR Rates record is selected for this line, so no setup time is read (not costed)"
+              },
+              {
+                "fieldName": "Setup time",
+                "displayLabel": "Setup time (min)",
+                "kind": "calculated",
+                "value": 45,
+                "unit": "min",
+                "formula": "The machine's setup_time_hr x 60",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Batch size",
+          "displayLabel": "Batch size",
+          "kind": "input",
+          "value": 500,
+          "unit": null,
+          "source": "BOM: batch size",
+          "ref": {
+            "kind": "costingInput",
+            "field": "batchSize"
+          }
+        },
+        {
+          "fieldName": "Setup per part",
+          "displayLabel": "Setup per part",
+          "kind": "calculated",
+          "value": 0.09,
+          "unit": "min",
+          "formula": "Setup time / Batch size",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "derived",
+      "calculatorId": "Machining - End Facing",
+      "calculatorVersion": 1,
+      "lookupMatches": {
+        "Rough Speed Min": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        },
+        "Rough Speed Max": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        },
+        "Rough Feed Min": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        },
+        "Rough Feed Max": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        },
+        "Finish Speed Min": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.1
+          }
+        },
+        "Finish Speed Max": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.1
+          }
+        },
+        "Finish Feed Min": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.1
+          }
+        },
+        "Finish Feed Max": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.1
+          }
+        }
+      }
+    },
+    {
+      "process": "Rough Turning",
+      "setupCost": 0,
+      "runCost": 11.25,
+      "totalCost": 11.25,
+      "machineCostPerPart": 11.25,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 0.75,
+      "hourlyRate": 900,
+      "rateSource": "mhr_database",
+      "machineClass": "2_axis_lathe",
+      "machineName": "Reference lathe",
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 0,
+      "setupTimeSource": "none",
+      "calculationTrace": [
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Turned Diameter",
+          "displayLabel": "Ring Ø40 x 80 mm · Turned Diameter (mm)",
+          "kind": "input",
+          "value": 40,
+          "unit": "mm",
+          "source": "CAD: turned outer diameter (Ring feature)",
+          "ref": {
+            "kind": "faces",
+            "label": "Ring Ø40 x 80 mm",
+            "faceIds": [
+              0
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Turned Diameter"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Turned Length",
+          "displayLabel": "Ring Ø40 x 80 mm · Turned Length (mm)",
+          "kind": "input",
+          "value": 80,
+          "unit": "mm",
+          "source": "CAD: length of that turned diameter along the turning axis (Ring feature)",
+          "ref": {
+            "kind": "faces",
+            "label": "Ring Ø40 x 80 mm",
+            "faceIds": [
+              0
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Turned Length"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Bar Diameter",
+          "displayLabel": "Ring Ø40 x 80 mm · Bar Diameter (mm)",
+          "kind": "input",
+          "value": 45,
+          "unit": "mm",
+          "source": "The part's blank model, compared with the part's own model: the blank's surface over Ring Ø40 x 80 mm, 2.5 mm of stock on the radius",
+          "ref": {
+            "kind": "calculation",
+            "name": "Diameter Ring Ø40 x 80 mm is turned down from",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Turned Diameter",
+                "displayLabel": "Turned Diameter (mm)",
+                "kind": "input",
+                "value": 40,
+                "unit": "mm",
+                "source": "CAD: turned outer diameter (Ring feature)",
+                "ref": {
+                  "kind": "faces",
+                  "label": "Ring Ø40 x 80 mm",
+                  "faceIds": [
+                    0
+                  ]
+                }
+              },
+              {
+                "fieldName": "Stock on the radius",
+                "displayLabel": "Stock on the radius (mm)",
+                "kind": "input",
+                "value": 2.5,
+                "unit": "mm",
+                "source": "The part's blank model, compared with the part's own model: the greatest stock in front of this diameter's faces",
+                "ref": {
+                  "kind": "faces",
+                  "label": "Ring Ø40 x 80 mm",
+                  "faceIds": [
+                    0
+                  ]
+                }
+              },
+              {
+                "fieldName": "Diameter turned down from",
+                "displayLabel": "Diameter turned down from (mm)",
+                "kind": "calculated",
+                "value": 45,
+                "unit": "mm",
+                "formula": "Turned Diameter + 2 x Stock on the radius",
+                "stepType": "physics"
+              }
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Bar Diameter"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Rough Depth of Cut",
+          "displayLabel": "Ring Ø40 x 80 mm · Rough Depth of Cut (mm)",
+          "kind": "input",
+          "value": 2,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rough Turning",
+            "field": "Rough Depth of Cut",
+            "defaults": [
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Rough Depth of Cut"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Finish Depth of Cut",
+          "displayLabel": "Ring Ø40 x 80 mm · Finish Depth of Cut (mm)",
+          "kind": "input",
+          "value": 0.5,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rough Turning",
+            "field": "Finish Depth of Cut",
+            "defaults": [
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Finish Depth of Cut"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Rough Speed Min",
+          "displayLabel": "Ring Ø40 x 80 mm · Rough Speed Min (m/min)",
+          "kind": "input",
+          "value": 120,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Rough Speed Min"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Rough Speed Max",
+          "displayLabel": "Ring Ø40 x 80 mm · Rough Speed Max (m/min)",
+          "kind": "input",
+          "value": 200,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Rough Speed Max"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Rough Feed Min",
+          "displayLabel": "Ring Ø40 x 80 mm · Rough Feed Min (mm/rev)",
+          "kind": "input",
+          "value": 0.2,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMinMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Rough Feed Min"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Rough Feed Max",
+          "displayLabel": "Ring Ø40 x 80 mm · Rough Feed Max (mm/rev)",
+          "kind": "input",
+          "value": 0.3,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMaxMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Rough Feed Max"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Range Position",
+          "displayLabel": "Ring Ø40 x 80 mm · Range Position",
+          "kind": "input",
+          "value": 0.3,
+          "unit": null,
+          "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rough Turning",
+            "field": "Range Position",
+            "defaults": [
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Range Position"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Max Spindle Speed",
+          "displayLabel": "Ring Ø40 x 80 mm · Max Spindle Speed (rpm)",
+          "kind": "input",
+          "value": 4000,
+          "unit": "rpm",
+          "source": "Machine: Reference lathe specs.spindle_speed_rpm (mhr_records)",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Max Spindle Speed"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Approach Length",
+          "displayLabel": "Ring Ø40 x 80 mm · Approach Length (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rough Turning",
+            "field": "Approach Length",
+            "defaults": [
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Approach Length"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Rough Cutting Speed",
+          "displayLabel": "Ring Ø40 x 80 mm · Rough Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 144,
+          "unit": "m/min",
+          "formula": "{Rough Speed Min} + {Range Position} * ({Rough Speed Max} - {Rough Speed Min})",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Rough Cutting Speed"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Rough Feed",
+          "displayLabel": "Ring Ø40 x 80 mm · Rough Feed (mm/rev)",
+          "kind": "calculated",
+          "value": 0.23,
+          "unit": "mm/rev",
+          "formula": "{Rough Feed Min} + {Range Position} * ({Rough Feed Max} - {Rough Feed Min})",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Rough Feed"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Finish Start Diameter",
+          "displayLabel": "Ring Ø40 x 80 mm · Finish Start Diameter (mm)",
+          "kind": "calculated",
+          "value": 41,
+          "unit": "mm",
+          "formula": "min({Turned Diameter} + 2 * {Finish Depth of Cut}, {Bar Diameter})",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Finish Start Diameter"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Rough Passes",
+          "displayLabel": "Ring Ø40 x 80 mm · Rough Passes",
+          "kind": "calculated",
+          "value": 1,
+          "unit": null,
+          "formula": "ceil(({Bar Diameter} - {Finish Start Diameter}) / (2 * {Rough Depth of Cut}))",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Rough Passes"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Spindle Speed",
+          "displayLabel": "Ring Ø40 x 80 mm · Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 1018.59,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Rough Cutting Speed} * 1000 / (pi * {Bar Diameter}))",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Spindle Speed"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Machining Time",
+          "displayLabel": "Ring Ø40 x 80 mm · Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.3842,
+          "unit": "min",
+          "formula": "({Turned Length} + {Approach Length}) / ({Rough Feed} * {Spindle Speed}) * {Rough Passes}",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Machining Time"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Cycle Time",
+          "displayLabel": "Ring Ø40 x 80 mm · Cycle Time (s)",
+          "kind": "calculated",
+          "value": 24,
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Cycle Time"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Turned Diameter",
+          "displayLabel": "Ring Ø30 x 40 mm · Turned Diameter (mm)",
+          "kind": "input",
+          "value": 30,
+          "unit": "mm",
+          "source": "CAD: turned outer diameter (Ring feature)",
+          "ref": {
+            "kind": "faces",
+            "label": "Ring Ø30 x 40 mm",
+            "faceIds": [
+              1
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Turned Diameter"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Turned Length",
+          "displayLabel": "Ring Ø30 x 40 mm · Turned Length (mm)",
+          "kind": "input",
+          "value": 40,
+          "unit": "mm",
+          "source": "CAD: length of that turned diameter along the turning axis (Ring feature)",
+          "ref": {
+            "kind": "faces",
+            "label": "Ring Ø30 x 40 mm",
+            "faceIds": [
+              1
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Turned Length"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Bar Diameter",
+          "displayLabel": "Ring Ø30 x 40 mm · Bar Diameter (mm)",
+          "kind": "input",
+          "value": 36,
+          "unit": "mm",
+          "source": "The part's blank model, compared with the part's own model: the blank's surface over Ring Ø30 x 40 mm, 3 mm of stock on the radius",
+          "ref": {
+            "kind": "calculation",
+            "name": "Diameter Ring Ø30 x 40 mm is turned down from",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Turned Diameter",
+                "displayLabel": "Turned Diameter (mm)",
+                "kind": "input",
+                "value": 30,
+                "unit": "mm",
+                "source": "CAD: turned outer diameter (Ring feature)",
+                "ref": {
+                  "kind": "faces",
+                  "label": "Ring Ø30 x 40 mm",
+                  "faceIds": [
+                    1
+                  ]
+                }
+              },
+              {
+                "fieldName": "Stock on the radius",
+                "displayLabel": "Stock on the radius (mm)",
+                "kind": "input",
+                "value": 3,
+                "unit": "mm",
+                "source": "The part's blank model, compared with the part's own model: the greatest stock in front of this diameter's faces",
+                "ref": {
+                  "kind": "faces",
+                  "label": "Ring Ø30 x 40 mm",
+                  "faceIds": [
+                    1
+                  ]
+                }
+              },
+              {
+                "fieldName": "Diameter turned down from",
+                "displayLabel": "Diameter turned down from (mm)",
+                "kind": "calculated",
+                "value": 36,
+                "unit": "mm",
+                "formula": "Turned Diameter + 2 x Stock on the radius",
+                "stepType": "physics"
+              }
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Bar Diameter"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Rough Depth of Cut",
+          "displayLabel": "Ring Ø30 x 40 mm · Rough Depth of Cut (mm)",
+          "kind": "input",
+          "value": 2,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rough Turning",
+            "field": "Rough Depth of Cut",
+            "defaults": [
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Rough Depth of Cut"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Finish Depth of Cut",
+          "displayLabel": "Ring Ø30 x 40 mm · Finish Depth of Cut (mm)",
+          "kind": "input",
+          "value": 0.5,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rough Turning",
+            "field": "Finish Depth of Cut",
+            "defaults": [
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Finish Depth of Cut"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Rough Speed Min",
+          "displayLabel": "Ring Ø30 x 40 mm · Rough Speed Min (m/min)",
+          "kind": "input",
+          "value": 120,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Rough Speed Min"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Rough Speed Max",
+          "displayLabel": "Ring Ø30 x 40 mm · Rough Speed Max (m/min)",
+          "kind": "input",
+          "value": 200,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Rough Speed Max"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Rough Feed Min",
+          "displayLabel": "Ring Ø30 x 40 mm · Rough Feed Min (mm/rev)",
+          "kind": "input",
+          "value": 0.2,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMinMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Rough Feed Min"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Rough Feed Max",
+          "displayLabel": "Ring Ø30 x 40 mm · Rough Feed Max (mm/rev)",
+          "kind": "input",
+          "value": 0.3,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Rough Depth of Cut 2 in 0.5-2, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMaxMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.5
+            }
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Rough Feed Max"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Range Position",
+          "displayLabel": "Ring Ø30 x 40 mm · Range Position",
+          "kind": "input",
+          "value": 0.3,
+          "unit": null,
+          "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rough Turning",
+            "field": "Range Position",
+            "defaults": [
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Range Position"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Max Spindle Speed",
+          "displayLabel": "Ring Ø30 x 40 mm · Max Spindle Speed (rpm)",
+          "kind": "input",
+          "value": 4000,
+          "unit": "rpm",
+          "source": "Machine: Reference lathe specs.spindle_speed_rpm (mhr_records)",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Max Spindle Speed"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Approach Length",
+          "displayLabel": "Ring Ø30 x 40 mm · Approach Length (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rough Turning",
+            "field": "Approach Length",
+            "defaults": [
+              {
+                "field": "Rough Depth of Cut",
+                "value": 2,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: depth of cut t = 2 mm in its worked rows (Turning!H8:H10), the low end of the Corrax roughing band '2--4' (Turning!M7)."
+              },
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Approach Length"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Rough Cutting Speed",
+          "displayLabel": "Ring Ø30 x 40 mm · Rough Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 144,
+          "unit": "m/min",
+          "formula": "{Rough Speed Min} + {Range Position} * ({Rough Speed Max} - {Rough Speed Min})",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Rough Cutting Speed"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Rough Feed",
+          "displayLabel": "Ring Ø30 x 40 mm · Rough Feed (mm/rev)",
+          "kind": "calculated",
+          "value": 0.23,
+          "unit": "mm/rev",
+          "formula": "{Rough Feed Min} + {Range Position} * ({Rough Feed Max} - {Rough Feed Min})",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Rough Feed"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Finish Start Diameter",
+          "displayLabel": "Ring Ø30 x 40 mm · Finish Start Diameter (mm)",
+          "kind": "calculated",
+          "value": 31,
+          "unit": "mm",
+          "formula": "min({Turned Diameter} + 2 * {Finish Depth of Cut}, {Bar Diameter})",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Finish Start Diameter"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Rough Passes",
+          "displayLabel": "Ring Ø30 x 40 mm · Rough Passes",
+          "kind": "calculated",
+          "value": 2,
+          "unit": null,
+          "formula": "ceil(({Bar Diameter} - {Finish Start Diameter}) / (2 * {Rough Depth of Cut}))",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Rough Passes"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Spindle Speed",
+          "displayLabel": "Ring Ø30 x 40 mm · Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 1273.24,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Rough Cutting Speed} * 1000 / (pi * {Bar Diameter}))",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Spindle Speed"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Machining Time",
+          "displayLabel": "Ring Ø30 x 40 mm · Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.3415,
+          "unit": "min",
+          "formula": "({Turned Length} + {Approach Length}) / ({Rough Feed} * {Spindle Speed}) * {Rough Passes}",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Machining Time"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Cycle Time",
+          "displayLabel": "Ring Ø30 x 40 mm · Cycle Time (s)",
+          "kind": "calculated",
+          "value": 21,
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Cycle Time"
+        },
+        {
+          "fieldName": "Rough Turning cycle time",
+          "displayLabel": "Rough Turning cycle time",
+          "kind": "calculated",
+          "value": 45,
+          "unit": "s",
+          "formula": "Sum of every group Cycle Time",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "derived",
+      "calculatorId": "Machining - Rough Turning",
+      "calculatorVersion": 1,
+      "lookupMatches": {
+        "Rough Speed Min": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        },
+        "Rough Speed Max": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        },
+        "Rough Feed Min": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        },
+        "Rough Feed Max": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.5
+          }
+        }
+      },
+      "featureBreakdown": [
+        {
+          "name": "Rough Turning // Ring Ø40 x 80 mm",
+          "timeSec": 24,
+          "featureType": "Ring",
+          "count": 1,
+          "faceIds": [
+            0
+          ]
+        },
+        {
+          "name": "Rough Turning // Ring Ø30 x 40 mm",
+          "timeSec": 21,
+          "featureType": "Ring",
+          "count": 1,
+          "faceIds": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "process": "Finish Turning",
+      "setupCost": 0,
+      "runCost": 10.999999999999998,
+      "totalCost": 10.999999999999998,
+      "machineCostPerPart": 10.999999999999998,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 0.7333333333333333,
+      "hourlyRate": 900,
+      "rateSource": "mhr_database",
+      "machineClass": "2_axis_lathe",
+      "machineName": "Reference lathe",
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 0,
+      "setupTimeSource": "none",
+      "calculationTrace": [
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Turned Diameter",
+          "displayLabel": "Ring Ø40 x 80 mm · Turned Diameter (mm)",
+          "kind": "input",
+          "value": 40,
+          "unit": "mm",
+          "source": "CAD: turned outer diameter (Ring feature)",
+          "ref": {
+            "kind": "faces",
+            "label": "Ring Ø40 x 80 mm",
+            "faceIds": [
+              0
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Turned Diameter"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Turned Length",
+          "displayLabel": "Ring Ø40 x 80 mm · Turned Length (mm)",
+          "kind": "input",
+          "value": 80,
+          "unit": "mm",
+          "source": "CAD: length of that turned diameter along the turning axis (Ring feature)",
+          "ref": {
+            "kind": "faces",
+            "label": "Ring Ø40 x 80 mm",
+            "faceIds": [
+              0
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Turned Length"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Bar Diameter",
+          "displayLabel": "Ring Ø40 x 80 mm · Bar Diameter (mm)",
+          "kind": "input",
+          "value": 45,
+          "unit": "mm",
+          "source": "The part's blank model, compared with the part's own model: the blank's surface over Ring Ø40 x 80 mm, 2.5 mm of stock on the radius",
+          "ref": {
+            "kind": "calculation",
+            "name": "Diameter Ring Ø40 x 80 mm is turned down from",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Turned Diameter",
+                "displayLabel": "Turned Diameter (mm)",
+                "kind": "input",
+                "value": 40,
+                "unit": "mm",
+                "source": "CAD: turned outer diameter (Ring feature)",
+                "ref": {
+                  "kind": "faces",
+                  "label": "Ring Ø40 x 80 mm",
+                  "faceIds": [
+                    0
+                  ]
+                }
+              },
+              {
+                "fieldName": "Stock on the radius",
+                "displayLabel": "Stock on the radius (mm)",
+                "kind": "input",
+                "value": 2.5,
+                "unit": "mm",
+                "source": "The part's blank model, compared with the part's own model: the greatest stock in front of this diameter's faces",
+                "ref": {
+                  "kind": "faces",
+                  "label": "Ring Ø40 x 80 mm",
+                  "faceIds": [
+                    0
+                  ]
+                }
+              },
+              {
+                "fieldName": "Diameter turned down from",
+                "displayLabel": "Diameter turned down from (mm)",
+                "kind": "calculated",
+                "value": 45,
+                "unit": "mm",
+                "formula": "Turned Diameter + 2 x Stock on the radius",
+                "stepType": "physics"
+              }
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Bar Diameter"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Finish Depth of Cut",
+          "displayLabel": "Ring Ø40 x 80 mm · Finish Depth of Cut (mm)",
+          "kind": "input",
+          "value": 0.5,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Finish Turning",
+            "field": "Finish Depth of Cut",
+            "defaults": [
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Finish Depth of Cut"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Finish Speed Min",
+          "displayLabel": "Ring Ø40 x 80 mm · Finish Speed Min (m/min)",
+          "kind": "input",
+          "value": 150,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Finish Speed Min"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Finish Speed Max",
+          "displayLabel": "Ring Ø40 x 80 mm · Finish Speed Max (m/min)",
+          "kind": "input",
+          "value": 450,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Finish Speed Max"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Finish Feed Min",
+          "displayLabel": "Ring Ø40 x 80 mm · Finish Feed Min (mm/rev)",
+          "kind": "input",
+          "value": 0.05,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMinMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Finish Feed Min"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Finish Feed Max",
+          "displayLabel": "Ring Ø40 x 80 mm · Finish Feed Max (mm/rev)",
+          "kind": "input",
+          "value": 0.2,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMaxMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Finish Feed Max"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Range Position",
+          "displayLabel": "Ring Ø40 x 80 mm · Range Position",
+          "kind": "input",
+          "value": 0.3,
+          "unit": null,
+          "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Finish Turning",
+            "field": "Range Position",
+            "defaults": [
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Range Position"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Max Spindle Speed",
+          "displayLabel": "Ring Ø40 x 80 mm · Max Spindle Speed (rpm)",
+          "kind": "input",
+          "value": 4000,
+          "unit": "rpm",
+          "source": "Machine: Reference lathe specs.spindle_speed_rpm (mhr_records)",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Max Spindle Speed"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Approach Length",
+          "displayLabel": "Ring Ø40 x 80 mm · Approach Length (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Finish Turning",
+            "field": "Approach Length",
+            "defaults": [
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Approach Length"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Finish Cutting Speed",
+          "displayLabel": "Ring Ø40 x 80 mm · Finish Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 240,
+          "unit": "m/min",
+          "formula": "{Finish Speed Min} + {Range Position} * ({Finish Speed Max} - {Finish Speed Min})",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Finish Cutting Speed"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Finish Feed",
+          "displayLabel": "Ring Ø40 x 80 mm · Finish Feed (mm/rev)",
+          "kind": "calculated",
+          "value": 0.095,
+          "unit": "mm/rev",
+          "formula": "{Finish Feed Min} + {Range Position} * ({Finish Feed Max} - {Finish Feed Min})",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Finish Feed"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Finish Start Diameter",
+          "displayLabel": "Ring Ø40 x 80 mm · Finish Start Diameter (mm)",
+          "kind": "calculated",
+          "value": 41,
+          "unit": "mm",
+          "formula": "min({Turned Diameter} + 2 * {Finish Depth of Cut}, {Bar Diameter})",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Finish Start Diameter"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Spindle Speed",
+          "displayLabel": "Ring Ø40 x 80 mm · Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 1863.28,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Finish Cutting Speed} * 1000 / (pi * {Finish Start Diameter}))",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Spindle Speed"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Machining Time",
+          "displayLabel": "Ring Ø40 x 80 mm · Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.5084,
+          "unit": "min",
+          "formula": "({Turned Length} + {Approach Length}) / ({Finish Feed} * {Spindle Speed})",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Machining Time"
+        },
+        {
+          "fieldName": "Ring Ø40 x 80 mm · Cycle Time",
+          "displayLabel": "Ring Ø40 x 80 mm · Cycle Time (s)",
+          "kind": "calculated",
+          "value": 31,
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)",
+          "stepType": "physics",
+          "group": "Ring Ø40 x 80 mm",
+          "groupField": "Cycle Time"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Turned Diameter",
+          "displayLabel": "Ring Ø30 x 40 mm · Turned Diameter (mm)",
+          "kind": "input",
+          "value": 30,
+          "unit": "mm",
+          "source": "CAD: turned outer diameter (Ring feature)",
+          "ref": {
+            "kind": "faces",
+            "label": "Ring Ø30 x 40 mm",
+            "faceIds": [
+              1
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Turned Diameter"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Turned Length",
+          "displayLabel": "Ring Ø30 x 40 mm · Turned Length (mm)",
+          "kind": "input",
+          "value": 40,
+          "unit": "mm",
+          "source": "CAD: length of that turned diameter along the turning axis (Ring feature)",
+          "ref": {
+            "kind": "faces",
+            "label": "Ring Ø30 x 40 mm",
+            "faceIds": [
+              1
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Turned Length"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Bar Diameter",
+          "displayLabel": "Ring Ø30 x 40 mm · Bar Diameter (mm)",
+          "kind": "input",
+          "value": 36,
+          "unit": "mm",
+          "source": "The part's blank model, compared with the part's own model: the blank's surface over Ring Ø30 x 40 mm, 3 mm of stock on the radius",
+          "ref": {
+            "kind": "calculation",
+            "name": "Diameter Ring Ø30 x 40 mm is turned down from",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Turned Diameter",
+                "displayLabel": "Turned Diameter (mm)",
+                "kind": "input",
+                "value": 30,
+                "unit": "mm",
+                "source": "CAD: turned outer diameter (Ring feature)",
+                "ref": {
+                  "kind": "faces",
+                  "label": "Ring Ø30 x 40 mm",
+                  "faceIds": [
+                    1
+                  ]
+                }
+              },
+              {
+                "fieldName": "Stock on the radius",
+                "displayLabel": "Stock on the radius (mm)",
+                "kind": "input",
+                "value": 3,
+                "unit": "mm",
+                "source": "The part's blank model, compared with the part's own model: the greatest stock in front of this diameter's faces",
+                "ref": {
+                  "kind": "faces",
+                  "label": "Ring Ø30 x 40 mm",
+                  "faceIds": [
+                    1
+                  ]
+                }
+              },
+              {
+                "fieldName": "Diameter turned down from",
+                "displayLabel": "Diameter turned down from (mm)",
+                "kind": "calculated",
+                "value": 36,
+                "unit": "mm",
+                "formula": "Turned Diameter + 2 x Stock on the radius",
+                "stepType": "physics"
+              }
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Bar Diameter"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Finish Depth of Cut",
+          "displayLabel": "Ring Ø30 x 40 mm · Finish Depth of Cut (mm)",
+          "kind": "input",
+          "value": 0.5,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Finish Turning",
+            "field": "Finish Depth of Cut",
+            "defaults": [
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Finish Depth of Cut"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Finish Speed Min",
+          "displayLabel": "Ring Ø30 x 40 mm · Finish Speed Min (m/min)",
+          "kind": "input",
+          "value": 150,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Finish Speed Min"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Finish Speed Max",
+          "displayLabel": "Ring Ø30 x 40 mm · Finish Speed Max (m/min)",
+          "kind": "input",
+          "value": 450,
+          "unit": "m/min",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Finish Speed Max"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Finish Feed Min",
+          "displayLabel": "Ring Ø30 x 40 mm · Finish Feed Min (mm/rev)",
+          "kind": "input",
+          "value": 0.05,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMinMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Finish Feed Min"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Finish Feed Max",
+          "displayLabel": "Ring Ø30 x 40 mm · Finish Feed Max (mm/rev)",
+          "kind": "input",
+          "value": 0.2,
+          "unit": "mm/rev",
+          "source": "tblTurningConditions: Mild steels, Finish Depth of Cut 0.5 in 0.1-0.5, ToolMaterial Carbide",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblTurningConditions",
+            "column": "FeedMaxMmPerRev",
+            "row": {
+              "ToolMaterial": "Carbide",
+              "WorkGroup": "Mild steels",
+              "DepthMinMm": 0.1
+            }
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Finish Feed Max"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Range Position",
+          "displayLabel": "Ring Ø30 x 40 mm · Range Position",
+          "kind": "input",
+          "value": 0.3,
+          "unit": null,
+          "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Finish Turning",
+            "field": "Range Position",
+            "defaults": [
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Range Position"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Max Spindle Speed",
+          "displayLabel": "Ring Ø30 x 40 mm · Max Spindle Speed (rpm)",
+          "kind": "input",
+          "value": 4000,
+          "unit": "rpm",
+          "source": "Machine: Reference lathe specs.spindle_speed_rpm (mhr_records)",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Max Spindle Speed"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Approach Length",
+          "displayLabel": "Ring Ø30 x 40 mm · Approach Length (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Finish Turning",
+            "field": "Approach Length",
+            "defaults": [
+              {
+                "field": "Finish Depth of Cut",
+                "value": 0.5,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Facing and Internal Boring sheets: depth of cut 0.5 mm, the finishing cut (Facing!G13; Internal Boring!G14; Turning!N7)."
+              },
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Turning sheet: the length of cut plus 10 mm for the tool's approach and overrun (Turning!J8)."
+              }
+            ]
+          },
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Approach Length"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Finish Cutting Speed",
+          "displayLabel": "Ring Ø30 x 40 mm · Finish Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 240,
+          "unit": "m/min",
+          "formula": "{Finish Speed Min} + {Range Position} * ({Finish Speed Max} - {Finish Speed Min})",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Finish Cutting Speed"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Finish Feed",
+          "displayLabel": "Ring Ø30 x 40 mm · Finish Feed (mm/rev)",
+          "kind": "calculated",
+          "value": 0.095,
+          "unit": "mm/rev",
+          "formula": "{Finish Feed Min} + {Range Position} * ({Finish Feed Max} - {Finish Feed Min})",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Finish Feed"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Finish Start Diameter",
+          "displayLabel": "Ring Ø30 x 40 mm · Finish Start Diameter (mm)",
+          "kind": "calculated",
+          "value": 31,
+          "unit": "mm",
+          "formula": "min({Turned Diameter} + 2 * {Finish Depth of Cut}, {Bar Diameter})",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Finish Start Diameter"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Spindle Speed",
+          "displayLabel": "Ring Ø30 x 40 mm · Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 2464.33,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Finish Cutting Speed} * 1000 / (pi * {Finish Start Diameter}))",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Spindle Speed"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Machining Time",
+          "displayLabel": "Ring Ø30 x 40 mm · Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.2136,
+          "unit": "min",
+          "formula": "({Turned Length} + {Approach Length}) / ({Finish Feed} * {Spindle Speed})",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Machining Time"
+        },
+        {
+          "fieldName": "Ring Ø30 x 40 mm · Cycle Time",
+          "displayLabel": "Ring Ø30 x 40 mm · Cycle Time (s)",
+          "kind": "calculated",
+          "value": 13,
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)",
+          "stepType": "physics",
+          "group": "Ring Ø30 x 40 mm",
+          "groupField": "Cycle Time"
+        },
+        {
+          "fieldName": "Finish Turning cycle time",
+          "displayLabel": "Finish Turning cycle time",
+          "kind": "calculated",
+          "value": 44,
+          "unit": "s",
+          "formula": "Sum of every group Cycle Time",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "derived",
+      "calculatorId": "Machining - Finish Turning",
+      "calculatorVersion": 1,
+      "lookupMatches": {
+        "Finish Speed Min": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.1
+          }
+        },
+        "Finish Speed Max": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.1
+          }
+        },
+        "Finish Feed Min": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.1
+          }
+        },
+        "Finish Feed Max": {
+          "table": "tblTurningConditions",
+          "row": {
+            "ToolMaterial": "Carbide",
+            "WorkGroup": "Mild steels",
+            "DepthMinMm": 0.1
+          }
+        }
+      },
+      "featureBreakdown": [
+        {
+          "name": "Finish Turning // Ring Ø40 x 80 mm",
+          "timeSec": 31,
+          "featureType": "Ring",
+          "count": 1,
+          "faceIds": [
+            0
+          ]
+        },
+        {
+          "name": "Finish Turning // Ring Ø30 x 40 mm",
+          "timeSec": 13,
+          "featureType": "Ring",
+          "count": 1,
+          "faceIds": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "process": "Drilling",
+      "setupCost": 0,
+      "runCost": 4.999999999999999,
+      "totalCost": 4.999999999999999,
+      "machineCostPerPart": 4.999999999999999,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 0.3333333333333333,
+      "hourlyRate": 900,
+      "rateSource": "mhr_database",
+      "machineClass": "2_axis_lathe",
+      "machineName": "Reference lathe",
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 0,
+      "setupTimeSource": "none",
+      "calculationTrace": [
+        {
+          "fieldName": "Hole Diameter",
+          "displayLabel": "Hole Diameter (mm)",
+          "kind": "input",
+          "value": 8,
+          "unit": "mm",
+          "source": "CAD: hole diameter"
+        },
+        {
+          "fieldName": "Hole Depth",
+          "displayLabel": "Hole Depth (mm)",
+          "kind": "input",
+          "value": 30,
+          "unit": "mm",
+          "source": "CAD: hole depth"
+        },
+        {
+          "fieldName": "Holes",
+          "displayLabel": "Holes",
+          "kind": "input",
+          "value": 1,
+          "unit": null,
+          "source": "CAD: holes of this diameter"
+        },
+        {
+          "fieldName": "Speed Min",
+          "displayLabel": "Speed Min (m/min)",
+          "kind": "input",
+          "value": 9,
+          "unit": "m/min",
+          "source": "tblDrillReamData: STEEL-LOW & MEDIUM STRENGTH WROUGHT, Hole Diameter 8 in 6-9, Operation Drilling",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblDrillReamData",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "Operation": "Drilling",
+              "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+              "DiameterMinMm": 6
+            }
+          }
+        },
+        {
+          "fieldName": "Speed Max",
+          "displayLabel": "Speed Max (m/min)",
+          "kind": "input",
+          "value": 25,
+          "unit": "m/min",
+          "source": "tblDrillReamData: STEEL-LOW & MEDIUM STRENGTH WROUGHT, Hole Diameter 8 in 6-9, Operation Drilling",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblDrillReamData",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "Operation": "Drilling",
+              "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+              "DiameterMinMm": 6
+            }
+          }
+        },
+        {
+          "fieldName": "Feed",
+          "displayLabel": "Feed (mm/rev)",
+          "kind": "input",
+          "value": 0.23,
+          "unit": "mm/rev",
+          "source": "tblDrillReamData: STEEL-LOW & MEDIUM STRENGTH WROUGHT, Hole Diameter 8 in 6-9, Operation Drilling",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblDrillReamData",
+            "column": "FeedMmPerRev",
+            "row": {
+              "Operation": "Drilling",
+              "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+              "DiameterMinMm": 6
+            }
+          }
+        },
+        {
+          "fieldName": "Range Position",
+          "displayLabel": "Range Position",
+          "kind": "input",
+          "value": 0.3,
+          "unit": null,
+          "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Drilling",
+            "field": "Range Position",
+            "defaults": [
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Drilling sheet: the length of cut plus 10 mm for the tool's approach and overrun (Drilling!G14)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Max Spindle Speed",
+          "displayLabel": "Max Spindle Speed (rpm)",
+          "kind": "input",
+          "value": 4000,
+          "unit": "rpm",
+          "source": "Machine: Reference lathe specs.spindle_speed_rpm (mhr_records)"
+        },
+        {
+          "fieldName": "Approach Length",
+          "displayLabel": "Approach Length (mm)",
+          "kind": "input",
+          "value": 10,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Drilling sheet: the length of cut plus 10 mm for the tool's approach and overrun (Drilling!G14).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Drilling",
+            "field": "Approach Length",
+            "defaults": [
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 10,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Drilling sheet: the length of cut plus 10 mm for the tool's approach and overrun (Drilling!G14)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Cutting Speed",
+          "displayLabel": "Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 13.8,
+          "unit": "m/min",
+          "formula": "{Speed Min} + {Range Position} * ({Speed Max} - {Speed Min})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Spindle Speed",
+          "displayLabel": "Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 549.08,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Cutting Speed} * 1000 / (pi * {Hole Diameter}))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Machining Time",
+          "displayLabel": "Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.3167,
+          "unit": "min",
+          "formula": "({Hole Depth} + {Approach Length}) / ({Feed} * {Spindle Speed})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Time per Hole",
+          "displayLabel": "Time per Hole (s)",
+          "kind": "calculated",
+          "value": 20,
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 20,
+          "unit": "s",
+          "formula": "{Holes} * {Time per Hole}",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "derived",
+      "calculatorId": "Machining - Drilling",
+      "calculatorVersion": 1,
+      "lookupMatches": {
+        "Speed Min": {
+          "table": "tblDrillReamData",
+          "row": {
+            "Operation": "Drilling",
+            "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+            "DiameterMinMm": 6
+          }
+        },
+        "Speed Max": {
+          "table": "tblDrillReamData",
+          "row": {
+            "Operation": "Drilling",
+            "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+            "DiameterMinMm": 6
+          }
+        },
+        "Feed": {
+          "table": "tblDrillReamData",
+          "row": {
+            "Operation": "Drilling",
+            "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+            "DiameterMinMm": 6
+          }
+        }
+      },
+      "featureBreakdown": [
+        {
+          "name": "Drilling // Hole Ø8 mm ×1",
+          "timeSec": 20,
+          "featureType": "drill",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "process": "Tapping",
+      "setupCost": 0.45,
+      "runCost": 0.75,
+      "totalCost": 1.2,
+      "machineCostPerPart": 0.75,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 0.05,
+      "hourlyRate": 900,
+      "rateSource": "mhr_database",
+      "machineClass": "tapping",
+      "machineName": "Reference VMC",
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 15,
+      "setupTimeSource": "machine",
+      "calculationTrace": [
+        {
+          "fieldName": "Thread Diameter",
+          "displayLabel": "Thread Diameter (mm)",
+          "kind": "input",
+          "value": 8,
+          "unit": "mm",
+          "source": "Thread size M8",
+          "ref": {
+            "kind": "calculation",
+            "name": "M8 thread callout",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Thread size",
+                "displayLabel": "Thread size",
+                "kind": "input",
+                "value": "M8",
+                "unit": null,
+                "source": "The drawing's thread callout (drawing analysis)"
+              },
+              {
+                "fieldName": "Threads",
+                "displayLabel": "Threads",
+                "kind": "input",
+                "value": 1,
+                "unit": null,
+                "source": "The drawing's thread callout (drawing analysis): threads of this size"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Thread Depth",
+          "displayLabel": "Thread Depth (mm)",
+          "kind": "input",
+          "value": 8,
+          "unit": "mm",
+          "source": "Thread engagement rule: 1 x the 8 mm nominal diameter in mild steel (Project Materials, Thread engagement; Tameson, Thread engagement chart: 1 x D steel, 1.5 x D cast iron and brass, 2 x D aluminium); no tapped hole of this size in the CAD",
+          "ref": {
+            "kind": "calculation",
+            "name": "Thread engagement depth",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Nominal diameter",
+                "displayLabel": "Nominal diameter (mm)",
+                "kind": "input",
+                "value": 8,
+                "unit": "mm",
+                "source": "Thread size M8",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "M8 thread callout",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Thread size",
+                      "displayLabel": "Thread size",
+                      "kind": "input",
+                      "value": "M8",
+                      "unit": null,
+                      "source": "The drawing's thread callout (drawing analysis)"
+                    },
+                    {
+                      "fieldName": "Threads",
+                      "displayLabel": "Threads",
+                      "kind": "input",
+                      "value": 1,
+                      "unit": null,
+                      "source": "The drawing's thread callout (drawing analysis): threads of this size"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Engagement factor",
+                "displayLabel": "Engagement factor",
+                "kind": "input",
+                "value": 1,
+                "unit": null,
+                "source": "Thread engagement in mild steel: Project Materials, Thread engagement; Tameson, Thread engagement chart: 1 x D steel, 1.5 x D cast iron and brass, 2 x D aluminium"
+              },
+              {
+                "fieldName": "Thread Depth",
+                "displayLabel": "Thread Depth (mm)",
+                "kind": "calculated",
+                "value": 8,
+                "unit": "mm",
+                "formula": "Engagement factor x Nominal diameter",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Threads",
+          "displayLabel": "Threads",
+          "kind": "input",
+          "value": 1,
+          "unit": null,
+          "source": "CAD/drawing: threads of this size",
+          "ref": {
+            "kind": "calculation",
+            "name": "M8 thread callout",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Thread size",
+                "displayLabel": "Thread size",
+                "kind": "input",
+                "value": "M8",
+                "unit": null,
+                "source": "The drawing's thread callout (drawing analysis)"
+              },
+              {
+                "fieldName": "Threads",
+                "displayLabel": "Threads",
+                "kind": "input",
+                "value": 1,
+                "unit": null,
+                "source": "The drawing's thread callout (drawing analysis): threads of this size"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Thread Pitch",
+          "displayLabel": "Thread Pitch (mm)",
+          "kind": "input",
+          "value": 1.25,
+          "unit": "mm",
+          "source": "ISO 261 coarse pitch of M8",
+          "ref": {
+            "kind": "calculation",
+            "name": "ISO 261 coarse pitch of M8",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Nominal diameter",
+                "displayLabel": "Nominal diameter (mm)",
+                "kind": "input",
+                "value": 8,
+                "unit": "mm",
+                "source": "Thread size M8",
+                "ref": {
+                  "kind": "calculation",
+                  "name": "M8 thread callout",
+                  "evidence": null,
+                  "steps": [
+                    {
+                      "fieldName": "Thread size",
+                      "displayLabel": "Thread size",
+                      "kind": "input",
+                      "value": "M8",
+                      "unit": null,
+                      "source": "The drawing's thread callout (drawing analysis)"
+                    },
+                    {
+                      "fieldName": "Threads",
+                      "displayLabel": "Threads",
+                      "kind": "input",
+                      "value": 1,
+                      "unit": null,
+                      "source": "The drawing's thread callout (drawing analysis): threads of this size"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldName": "Thread Pitch",
+                "displayLabel": "Thread Pitch (mm)",
+                "kind": "calculated",
+                "value": 1.25,
+                "unit": "mm",
+                "formula": "The coarse pitch of the nominal diameter in ISO 261 (no pitch on the CAD or the drawing)",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Speed Min",
+          "displayLabel": "Speed Min (m/min)",
+          "kind": "input",
+          "value": 11,
+          "unit": "m/min",
+          "source": "tblHssHoleSpeeds: Mild steels, Operation Tapping",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblHssHoleSpeeds",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "Operation": "Tapping",
+              "WorkGroup": "Mild steels"
+            }
+          }
+        },
+        {
+          "fieldName": "Speed Max",
+          "displayLabel": "Speed Max (m/min)",
+          "kind": "input",
+          "value": 12,
+          "unit": "m/min",
+          "source": "tblHssHoleSpeeds: Mild steels, Operation Tapping",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblHssHoleSpeeds",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "Operation": "Tapping",
+              "WorkGroup": "Mild steels"
+            }
+          }
+        },
+        {
+          "fieldName": "Range Position",
+          "displayLabel": "Range Position",
+          "kind": "input",
+          "value": 0.3,
+          "unit": null,
+          "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rigid Tapping",
+            "field": "Range Position",
+            "defaults": [
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 4,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Tapping sheet: the length of cut plus 4 mm for the tool's approach and overrun (Tapping!G8)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Max Spindle Speed",
+          "displayLabel": "Max Spindle Speed (rpm)",
+          "kind": "input",
+          "value": 8000,
+          "unit": "rpm",
+          "source": "Machine: Reference VMC specs.spindle_speed_rpm (mhr_records)"
+        },
+        {
+          "fieldName": "Approach Length",
+          "displayLabel": "Approach Length (mm)",
+          "kind": "input",
+          "value": 4,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Tapping sheet: the length of cut plus 4 mm for the tool's approach and overrun (Tapping!G8).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Rigid Tapping",
+            "field": "Approach Length",
+            "defaults": [
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 4,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Tapping sheet: the length of cut plus 4 mm for the tool's approach and overrun (Tapping!G8)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Cutting Speed",
+          "displayLabel": "Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 11.3,
+          "unit": "m/min",
+          "formula": "{Speed Min} + {Range Position} * ({Speed Max} - {Speed Min})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Spindle Speed",
+          "displayLabel": "Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 449.61,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Cutting Speed} * 1000 / (pi * {Thread Diameter}))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Machining Time",
+          "displayLabel": "Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.0427,
+          "unit": "min",
+          "formula": "2 * ({Thread Depth} + {Approach Length}) / ({Thread Pitch} * {Spindle Speed})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Time per Thread",
+          "displayLabel": "Time per Thread (s)",
+          "kind": "calculated",
+          "value": 3,
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 3,
+          "unit": "s",
+          "formula": "{Threads} * {Time per Thread}",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "derived",
+      "calculatorId": "Machining - Rigid Tapping",
+      "calculatorVersion": 1,
+      "lookupMatches": {
+        "Speed Min": {
+          "table": "tblHssHoleSpeeds",
+          "row": {
+            "Operation": "Tapping",
+            "WorkGroup": "Mild steels"
+          }
+        },
+        "Speed Max": {
+          "table": "tblHssHoleSpeeds",
+          "row": {
+            "Operation": "Tapping",
+            "WorkGroup": "Mild steels"
+          }
+        }
+      }
+    },
+    {
+      "process": "Secondary Setup (Rechuck)",
+      "setupCost": 0,
+      "runCost": 0,
+      "totalCost": 0,
+      "machineCostPerPart": 0,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 0,
+      "hourlyRate": 900,
+      "rateSource": "mhr_database",
+      "machineClass": "2_axis_lathe",
+      "machineName": "Reference lathe",
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 0,
+      "setupTimeSource": "none",
+      "calculationTrace": [
+        {
+          "fieldName": "Batch Size",
+          "displayLabel": "Batch Size",
+          "kind": "input",
+          "value": 500,
+          "unit": null,
+          "source": "BOM: batch size",
+          "ref": {
+            "kind": "costingInput",
+            "field": "batchSize"
+          }
+        }
+      ],
+      "confidence": "unsupported",
+      "physicsGap": {
+        "gapType": "unsupported_operation",
+        "process": "Secondary Setup (Rechuck)",
+        "machineClass": "2_axis_lathe",
+        "reason": "Not priced — missing real input: Secondary Setup (Rechuck): Workholder Install and Remove Time."
+      },
+      "calculatorId": "Machining - Secondary Setup",
+      "calculatorVersion": 1,
+      "actsOnWholePart": true
+    },
+    {
+      "process": "Deburring",
+      "setupCost": 0.06,
+      "runCost": 5.72695035460993,
+      "totalCost": 5.78695035460993,
+      "machineCostPerPart": 5.72695035460993,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 1.14539,
+      "hourlyRate": 300,
+      "rateSource": "mhr_database",
+      "machineClass": "deburring",
+      "machineName": null,
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 6,
+      "setupTimeSource": "machine",
+      "calculationTrace": [
+        {
+          "fieldName": "Sharp Edge Length",
+          "displayLabel": "Sharp Edge Length (mm)",
+          "kind": "input",
+          "value": 1292,
+          "unit": "mm",
+          "source": "CAD: total length of sharp B-Rep edges (seams and tangent edges excluded)"
+        },
+        {
+          "fieldName": "Edge Speed",
+          "displayLabel": "Edge Speed (mm/s)",
+          "kind": "input",
+          "value": 18.8,
+          "unit": "mm/s",
+          "source": "tblDeburring: mild_steel",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblDeburring",
+            "column": "linear_speed_mm_s",
+            "row": null
+          }
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 68.7234,
+          "unit": "s",
+          "formula": "{Sharp Edge Length} / {Edge Speed}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Setup time",
+          "displayLabel": "Setup time",
+          "kind": "input",
+          "value": 6,
+          "unit": "min",
+          "source": "Machine: selected machine setup_time_hr (mhr_records)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Setup time",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Machine setup_time_hr",
+                "displayLabel": "Machine setup_time_hr (min)",
+                "kind": "input",
+                "value": 6,
+                "unit": "min",
+                "source": "The machine: no HR Rates record is selected for this line, so no setup time is read (not costed)"
+              },
+              {
+                "fieldName": "Setup time",
+                "displayLabel": "Setup time (min)",
+                "kind": "calculated",
+                "value": 6,
+                "unit": "min",
+                "formula": "The machine's setup_time_hr x 60",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Batch size",
+          "displayLabel": "Batch size",
+          "kind": "input",
+          "value": 500,
+          "unit": null,
+          "source": "BOM: batch size",
+          "ref": {
+            "kind": "costingInput",
+            "field": "batchSize"
+          }
+        },
+        {
+          "fieldName": "Setup per part",
+          "displayLabel": "Setup per part",
+          "kind": "calculated",
+          "value": 0.012,
+          "unit": "min",
+          "formula": "Setup time / Batch size",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "verified",
+      "calculatorId": "Machining - Deburring",
+      "calculatorVersion": 1,
+      "featureBreakdown": [
+        {
+          "name": "Sharp edges (1292 mm)",
+          "timeSec": 68.72340425531915,
+          "featureType": "deburring",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "process": "Reaming",
+      "setupCost": 0,
+      "runCost": 4.5,
+      "totalCost": 4.5,
+      "machineCostPerPart": 4.5,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 0.3,
+      "hourlyRate": 900,
+      "rateSource": "mhr_database",
+      "machineClass": "2_axis_lathe",
+      "machineName": "Reference lathe",
+      "commodityCode": "CNC-VMC-3AX",
+      "labourRate": null,
+      "setupTimeMin": 0,
+      "setupTimeSource": "none",
+      "calculationTrace": [
+        {
+          "fieldName": "Hole Diameter",
+          "displayLabel": "Hole Diameter (mm)",
+          "kind": "input",
+          "value": 8,
+          "unit": "mm",
+          "source": "CAD: hole diameter"
+        },
+        {
+          "fieldName": "Hole Depth",
+          "displayLabel": "Hole Depth (mm)",
+          "kind": "input",
+          "value": 30,
+          "unit": "mm",
+          "source": "CAD: hole depth"
+        },
+        {
+          "fieldName": "Holes",
+          "displayLabel": "Holes",
+          "kind": "input",
+          "value": 1,
+          "unit": null,
+          "source": "CAD: holes of this diameter"
+        },
+        {
+          "fieldName": "Speed Min",
+          "displayLabel": "Speed Min (m/min)",
+          "kind": "input",
+          "value": 9,
+          "unit": "m/min",
+          "source": "tblDrillReamData: STEEL-LOW & MEDIUM STRENGTH WROUGHT, Hole Diameter 8 in 6-9, Operation Reaming",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblDrillReamData",
+            "column": "SpeedMinMPerMin",
+            "row": {
+              "Operation": "Reaming",
+              "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+              "DiameterMinMm": 6
+            }
+          }
+        },
+        {
+          "fieldName": "Speed Max",
+          "displayLabel": "Speed Max (m/min)",
+          "kind": "input",
+          "value": 25,
+          "unit": "m/min",
+          "source": "tblDrillReamData: STEEL-LOW & MEDIUM STRENGTH WROUGHT, Hole Diameter 8 in 6-9, Operation Reaming",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblDrillReamData",
+            "column": "SpeedMaxMPerMin",
+            "row": {
+              "Operation": "Reaming",
+              "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+              "DiameterMinMm": 6
+            }
+          }
+        },
+        {
+          "fieldName": "Feed",
+          "displayLabel": "Feed (mm/rev)",
+          "kind": "input",
+          "value": 0.23,
+          "unit": "mm/rev",
+          "source": "tblDrillReamData: STEEL-LOW & MEDIUM STRENGTH WROUGHT, Hole Diameter 8 in 6-9, Operation Reaming",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblDrillReamData",
+            "column": "FeedMmPerRev",
+            "row": {
+              "Operation": "Reaming",
+              "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+              "DiameterMinMm": 6
+            }
+          }
+        },
+        {
+          "fieldName": "Range Position",
+          "displayLabel": "Range Position",
+          "kind": "input",
+          "value": 0.3,
+          "unit": null,
+          "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Reaming",
+            "field": "Range Position",
+            "defaults": [
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 4,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Reaming sheet: the length of cut plus 4 mm for the tool's approach and overrun (Reaming!H8)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Max Spindle Speed",
+          "displayLabel": "Max Spindle Speed (rpm)",
+          "kind": "input",
+          "value": 4000,
+          "unit": "rpm",
+          "source": "Machine: Reference lathe specs.spindle_speed_rpm (mhr_records)"
+        },
+        {
+          "fieldName": "Approach Length",
+          "displayLabel": "Approach Length (mm)",
+          "kind": "input",
+          "value": 4,
+          "unit": "mm",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Reaming sheet: the length of cut plus 4 mm for the tool's approach and overrun (Reaming!H8).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Reaming",
+            "field": "Approach Length",
+            "defaults": [
+              {
+                "field": "Range Position",
+                "value": 0.3,
+                "unit": null,
+                "source": "0.3: the median place of the workbook's worked feeds inside the ranges the workbook gives for them (the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx); user decision 2026-11-25). Of 21 worked feeds checked against the workbook's feed ranges, 15 fall inside, at Turning!G8 0, Slot Milling!G16 0, Boring!F8 0.5, 0 and 0, Internal Boring!G13 0, End Milling and Sawing!I9 0.29, 1 and 0, Face Milling!H8 0.29 and 1, Drilling!G12 0.5, Facing!G12 0.67, Step Drilling!G12 1, Plunge Milling!G16 1: median 0.29. The worked depths of cut sit at 0 (3 of 3); the worked speeds fall inside a range in only 14 of 36 checks. 0 takes a range's low end, 1 its high end."
+              },
+              {
+                "field": "Approach Length",
+                "value": 4,
+                "unit": "mm",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Reaming sheet: the length of cut plus 4 mm for the tool's approach and overrun (Reaming!H8)."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Cutting Speed",
+          "displayLabel": "Cutting Speed (m/min)",
+          "kind": "calculated",
+          "value": 13.8,
+          "unit": "m/min",
+          "formula": "{Speed Min} + {Range Position} * ({Speed Max} - {Speed Min})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Spindle Speed",
+          "displayLabel": "Spindle Speed (rpm)",
+          "kind": "calculated",
+          "value": 549.08,
+          "unit": "rpm",
+          "formula": "min({Max Spindle Speed}, {Cutting Speed} * 1000 / (pi * {Hole Diameter}))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Point Length",
+          "displayLabel": "Point Length (mm)",
+          "kind": "calculated",
+          "value": 2.308,
+          "unit": "mm",
+          "formula": "{Hole Diameter} / 2 * 0.577",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Machining Time",
+          "displayLabel": "Machining Time (min)",
+          "kind": "calculated",
+          "value": 0.2875,
+          "unit": "min",
+          "formula": "({Hole Depth} + {Approach Length} + {Point Length}) / ({Feed} * {Spindle Speed})",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Time per Hole",
+          "displayLabel": "Time per Hole (s)",
+          "kind": "calculated",
+          "value": 18,
+          "unit": "s",
+          "formula": "ceil({Machining Time} * 60)",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 18,
+          "unit": "s",
+          "formula": "{Holes} * {Time per Hole}",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "derived",
+      "calculatorId": "Machining - Reaming",
+      "calculatorVersion": 1,
+      "lookupMatches": {
+        "Speed Min": {
+          "table": "tblDrillReamData",
+          "row": {
+            "Operation": "Reaming",
+            "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+            "DiameterMinMm": 6
+          }
+        },
+        "Speed Max": {
+          "table": "tblDrillReamData",
+          "row": {
+            "Operation": "Reaming",
+            "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+            "DiameterMinMm": 6
+          }
+        },
+        "Feed": {
+          "table": "tblDrillReamData",
+          "row": {
+            "Operation": "Reaming",
+            "WorkMaterial": "STEEL-LOW & MEDIUM STRENGTH WROUGHT",
+            "DiameterMinMm": 6
+          }
+        }
+      }
+    },
+    {
+      "process": "Inspection",
+      "setupCost": 0.36,
+      "runCost": 0.15416666666666667,
+      "totalCost": 0.5141666666666667,
+      "machineCostPerPart": 0.15,
+      "laborCostPerPart": 0,
+      "operators": null,
+      "cycleTimeMin": 0.02,
+      "hourlyRate": 450,
+      "rateSource": "mhr_database",
+      "machineClass": "cmm",
+      "machineName": null,
+      "commodityCode": null,
+      "labourRate": null,
+      "setupTimeMin": 24,
+      "setupTimeSource": "machine",
+      "calculationTrace": [
+        {
+          "fieldName": "Batch Inspection Time",
+          "displayLabel": "Batch Inspection Time (s)",
+          "kind": "input",
+          "value": 60,
+          "unit": "s",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet L5: Time/batch 60 s, the time to inspect one sample of the batch (Part inspection quantity H4).",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Inspection",
+            "field": "Batch Inspection Time",
+            "defaults": [
+              {
+                "field": "Batch Inspection Time",
+                "value": 60,
+                "unit": "s",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet L5: Time/batch 60 s, the time to inspect one sample of the batch (Part inspection quantity H4)."
+              },
+              {
+                "field": "Sample Quantity",
+                "value": 5,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H4: Part inspection quantity 5."
+              },
+              {
+                "field": "Sample Lot Size",
+                "value": 50,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H5: Batch size 50; the sample quantity is taken from every lot of this size."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Sample Quantity",
+          "displayLabel": "Sample Quantity (parts)",
+          "kind": "input",
+          "value": 5,
+          "unit": "parts",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H4: Part inspection quantity 5.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Inspection",
+            "field": "Sample Quantity",
+            "defaults": [
+              {
+                "field": "Batch Inspection Time",
+                "value": 60,
+                "unit": "s",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet L5: Time/batch 60 s, the time to inspect one sample of the batch (Part inspection quantity H4)."
+              },
+              {
+                "field": "Sample Quantity",
+                "value": 5,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H4: Part inspection quantity 5."
+              },
+              {
+                "field": "Sample Lot Size",
+                "value": 50,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H5: Batch size 50; the sample quantity is taken from every lot of this size."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Sample Lot Size",
+          "displayLabel": "Sample Lot Size (parts)",
+          "kind": "input",
+          "value": 50,
+          "unit": "parts",
+          "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H5: Batch size 50; the sample quantity is taken from every lot of this size.",
+          "ref": {
+            "kind": "calculatorField",
+            "calculator": "Machining - Inspection",
+            "field": "Sample Lot Size",
+            "defaults": [
+              {
+                "field": "Batch Inspection Time",
+                "value": 60,
+                "unit": "s",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet L5: Time/batch 60 s, the time to inspect one sample of the batch (Part inspection quantity H4)."
+              },
+              {
+                "field": "Sample Quantity",
+                "value": 5,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H4: Part inspection quantity 5."
+              },
+              {
+                "field": "Sample Lot Size",
+                "value": 50,
+                "unit": "parts",
+                "source": "the Machining calculator workbook (memory/Machining - Calculator Database (1).xlsx), Inspection sheet H5: Batch size 50; the sample quantity is taken from every lot of this size."
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Batch Size",
+          "displayLabel": "Batch Size (parts)",
+          "kind": "input",
+          "value": 500,
+          "unit": "parts",
+          "source": "BOM: the batch size, the batch the sample is taken from",
+          "ref": {
+            "kind": "costingInput",
+            "field": "batchSize"
+          }
+        },
+        {
+          "fieldName": "Tool Price",
+          "displayLabel": "Tool Price (INR)",
+          "kind": "input",
+          "value": 3500,
+          "unit": "INR",
+          "source": "tblCuttingToolCost: , Tool Inspection gauge",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblCuttingToolCost",
+            "column": "PriceInr",
+            "row": {
+              "Tool": "Inspection gauge"
+            }
+          }
+        },
+        {
+          "fieldName": "Tool Life",
+          "displayLabel": "Tool Life (parts)",
+          "kind": "input",
+          "value": 10000,
+          "unit": "parts",
+          "source": "tblCuttingToolCost: , Tool Inspection gauge",
+          "stepType": "lookup",
+          "ref": {
+            "kind": "lookup",
+            "domain": "machining",
+            "table": "tblCuttingToolCost",
+            "column": "ToolLifeParts",
+            "row": {
+              "Tool": "Inspection gauge"
+            }
+          }
+        },
+        {
+          "fieldName": "Sampled Parts",
+          "displayLabel": "Sampled Parts (parts)",
+          "kind": "calculated",
+          "value": 50,
+          "unit": "parts",
+          "formula": "min({Batch Size}, {Sample Quantity} * ceil({Batch Size} / {Sample Lot Size}))",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Time per Sampled Part",
+          "displayLabel": "Time per Sampled Part (s)",
+          "kind": "calculated",
+          "value": 12,
+          "unit": "s",
+          "formula": "{Batch Inspection Time} / {Sample Quantity}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Tool Cost per Part",
+          "displayLabel": "Tool Cost per Part (INR)",
+          "kind": "calculated",
+          "value": 0.35,
+          "unit": "INR",
+          "formula": "{Tool Price} / {Tool Life}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Cycle Time",
+          "displayLabel": "Cycle Time (s)",
+          "kind": "calculated",
+          "value": 1.2,
+          "unit": "s",
+          "formula": "{Sampled Parts} * {Time per Sampled Part} / {Batch Size}",
+          "stepType": "physics"
+        },
+        {
+          "fieldName": "Setup time",
+          "displayLabel": "Setup time",
+          "kind": "input",
+          "value": 24,
+          "unit": "min",
+          "source": "Machine: selected machine setup_time_hr (mhr_records)",
+          "ref": {
+            "kind": "calculation",
+            "name": "Setup time",
+            "evidence": null,
+            "steps": [
+              {
+                "fieldName": "Machine setup_time_hr",
+                "displayLabel": "Machine setup_time_hr (min)",
+                "kind": "input",
+                "value": 24,
+                "unit": "min",
+                "source": "The machine: no HR Rates record is selected for this line, so no setup time is read (not costed)"
+              },
+              {
+                "fieldName": "Setup time",
+                "displayLabel": "Setup time (min)",
+                "kind": "calculated",
+                "value": 24,
+                "unit": "min",
+                "formula": "The machine's setup_time_hr x 60",
+                "stepType": "physics"
+              }
+            ]
+          }
+        },
+        {
+          "fieldName": "Batch size",
+          "displayLabel": "Batch size",
+          "kind": "input",
+          "value": 500,
+          "unit": null,
+          "source": "BOM: batch size",
+          "ref": {
+            "kind": "costingInput",
+            "field": "batchSize"
+          }
+        },
+        {
+          "fieldName": "Setup per part",
+          "displayLabel": "Setup per part",
+          "kind": "calculated",
+          "value": 0.048,
+          "unit": "min",
+          "formula": "Setup time / Batch size",
+          "stepType": "physics"
+        }
+      ],
+      "confidence": "derived",
+      "calculatorId": "Machining - Inspection",
+      "calculatorVersion": 1,
+      "lookupMatches": {
+        "Tool Price": {
+          "table": "tblCuttingToolCost",
+          "row": {
+            "Tool": "Inspection gauge"
+          }
+        },
+        "Tool Life": {
+          "table": "tblCuttingToolCost",
+          "row": {
+            "Tool": "Inspection gauge"
+          }
+        }
+      },
+      "otherCostPerPart": 0.004166666666666666,
+      "otherCostPerPartUsd": 0.004166666666666666,
+      "otherCostDetail": "tool wear ₹0.3500 per part"
+    }
+  ],
+  "totalProcessCost": 51.10111702127659,
+  "totalCost": 180.58611702127658,
+  "cycleTimes": {
+    "laserMin": 1.48,
+    "pressBrakeMin": 0.09,
+    "tappingMin": 0.05,
+    "deburrMin": 1.15,
+    "totalMin": 4.03
+  },
+  "batchSize": 500,
+  "family": "turned",
+  "warnings": [
+    "Reference lathe: no operator count on file, operator labour not costed on its lines.",
+    "Reference VMC: no operator count on file, operator labour not costed on its lines.",
+    "deburring: no operator count on file, operator labour not costed on its lines.",
+    "cmm: no operator count on file, operator labour not costed on its lines."
+  ],
+  "ratesSource": "Location benchmark rates v2 (2026)",
+  "sustainability": {
+    "netWeightKg": 0.93,
+    "scrapKg": 0.433,
+    "wasteCostInr": 41.14,
+    "materialUtilizationPct": 68.23,
+    "materialCo2Kg": 2.726,
+    "materialCo2PerKg": 2,
+    "materialCo2Source": "default",
+    "processCo2Breakdown": [
+      {
+        "process": "End Facing",
+        "machineClass": "2_axis_lathe",
+        "energyKwh": 0.064,
+        "co2Kg": 0.046,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Rough Turning",
+        "machineClass": "2_axis_lathe",
+        "energyKwh": 0.069,
+        "co2Kg": 0.049,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Finish Turning",
+        "machineClass": "2_axis_lathe",
+        "energyKwh": 0.067,
+        "co2Kg": 0.048,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Drilling",
+        "machineClass": "2_axis_lathe",
+        "energyKwh": 0.031,
+        "co2Kg": 0.022,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Tapping",
+        "machineClass": "tapping",
+        "energyKwh": 0.001,
+        "co2Kg": 0.001,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Secondary Setup (Rechuck)",
+        "machineClass": "2_axis_lathe",
+        "energyKwh": 0,
+        "co2Kg": 0,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Deburring",
+        "machineClass": "deburring",
+        "energyKwh": 0.014,
+        "co2Kg": 0.01,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Reaming",
+        "machineClass": "2_axis_lathe",
+        "energyKwh": 0.028,
+        "co2Kg": 0.02,
+        "energySource": "lookup"
+      },
+      {
+        "process": "Inspection",
+        "machineClass": "cmm",
+        "energyKwh": 0,
+        "co2Kg": 0,
+        "energySource": "lookup"
+      }
+    ],
+    "totalProcessEnergyKwh": 0.274,
+    "totalProcessCo2Kg": 0.196,
+    "totalCo2Kg": 2.922,
+    "co2PerKgPart": 3.142,
+    "co2Contributors": [
+      {
+        "label": "Material Production",
+        "co2Kg": 2.726,
+        "pct": 93.29
+      },
+      {
+        "label": "Rough Turning",
+        "co2Kg": 0.049,
+        "pct": 1.68
+      },
+      {
+        "label": "Finish Turning",
+        "co2Kg": 0.048,
+        "pct": 1.64
+      },
+      {
+        "label": "End Facing",
+        "co2Kg": 0.046,
+        "pct": 1.57
+      },
+      {
+        "label": "Drilling",
+        "co2Kg": 0.022,
+        "pct": 0.75
+      },
+      {
+        "label": "Reaming",
+        "co2Kg": 0.02,
+        "pct": 0.68
+      },
+      {
+        "label": "Deburring",
+        "co2Kg": 0.01,
+        "pct": 0.34
+      },
+      {
+        "label": "Tapping",
+        "co2Kg": 0.001,
+        "pct": 0.03
+      },
+      {
+        "label": "Secondary Setup (Rechuck)",
+        "co2Kg": 0,
+        "pct": 0
+      },
+      {
+        "label": "Inspection",
+        "co2Kg": 0,
+        "pct": 0
+      }
+    ],
+    "recyclabilityPct": 85,
+    "sustainabilityScore": 77,
+    "scoreBreakdown": {
+      "materialEfficiency": 20.5,
+      "carbonIntensity": 20.6,
+      "recyclability": 17,
+      "processEnergy": 18.9
+    },
+    "opportunities": [
+      "Improve nesting layout — 32% scrap overhead currently",
+      "Material production is 93% of total CO₂ — consider recycled-content steel"
+    ],
+    "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
+  },
+  "setupCount": 2,
+  "materialRemoval": {
+    "billetWeightKg": 1.363,
+    "finishedWeightKg": 0.93,
+    "utilizationPct": 68.23,
+    "chipScrapPct": 31.77
+  }
+}

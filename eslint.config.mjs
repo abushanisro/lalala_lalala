@@ -23,11 +23,12 @@ export default tseslint.config(
    */
   {
     ignores: [
-      ".next/**",
-      "out/**",
-      "build/**",
-      "dist/**",
-      "coverage/**",
+      // Build output at any depth: "dist/**" alone missed backend/dist, ~2,000 compiled files that ran lint out of memory.
+      "**/.next/**",
+      "**/out/**",
+      "**/build/**",
+      "**/dist/**",
+      "**/coverage/**",
       "node_modules/**",
 
       "*.config.js",
@@ -39,6 +40,9 @@ export default tseslint.config(
       // Playwright output (generated)
       "e2e/report/**",
       "test-results/**",
+
+      // Agent worktrees are full copies of the repository: linting them crashed `npm run lint` (QA BUG-05).
+      ".claude/**",
     ],
   },
 
@@ -275,6 +279,30 @@ export default tseslint.config(
 
       "@next/next/no-html-link-for-pages": "off",
     },
+  },
+
+  /**
+   * ==========================================
+   * PLAIN SCRIPTS (.mjs / .cjs)
+   * ==========================================
+   * These are outside the TypeScript project, so the typed rules above have no type information for them and ESLint
+   * stopped with "You have used a rule which requires type information" (QA BUG-05). They keep the untyped rules.
+   */
+  {
+    files: ["**/*.{mjs,cjs}"],
+    ...tseslint.configs.disableTypeChecked,
+    languageOptions: {
+      ...tseslint.configs.disableTypeChecked.languageOptions,
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
+  {
+    // require() is how a CommonJS file imports.
+    files: ["**/*.cjs"],
+    languageOptions: { sourceType: "commonjs" },
+    rules: { "@typescript-eslint/no-require-imports": "off" },
   },
 
   /**

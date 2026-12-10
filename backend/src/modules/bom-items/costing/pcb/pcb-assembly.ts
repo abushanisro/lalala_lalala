@@ -177,8 +177,8 @@ export function buildPcbAssembly(kit: PcbAssemblyKit, choice: PcbAssemblyChoice,
   const userBasis = choice.mode === 'include' ? 'user' as const : 'auto' as const;
   if (placements + thtParts === 0) {
     lines.push(kit.gapLine('Pick and Place', PCBA_CLASS.place, bomComponents > 0 || (part.modelComponents && part.modelComponents.top + part.modelComponents.bottom > 0)
-      ? `the board has parts (${bomComponents > 0 ? `${bomComponents} BOM component(s)` : 'bodies on the 3D model'}) but no Pick Place file says what and where they are: upload the board files with the Pick Place (centroid) file, then Refresh analysis`
-      : 'no parts to place: the board files have no Pick Place file. Upload it with the board files, then Refresh analysis'));
+      ? `the board has parts (${bomComponents > 0 ? `${bomComponents} BOM component(s)` : 'bodies on the 3D model'}) but no Pick Place file says what and where they are: upload the board files with the Pick Place (centroid) file, and the board is analysed again by itself`
+      : 'no parts to place: the board files have no Pick Place file. Upload it with the board files, and the board is analysed again by itself'));
     return { ...empty, processes: [{ group: 'Assembly', steps: ['Pick Place file needed'], basis: userBasis }], lines };
   }
 

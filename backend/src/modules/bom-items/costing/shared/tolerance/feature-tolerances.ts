@@ -9,17 +9,17 @@
 //   policy       scenario_overrides.tolerancePolicy, for every category with no
 //                manual value ("Auto"):
 //                  assume_achieved  no requirement: whatever the feature
-//                                   operation achieves is sufficient (default)
+//                                   operation achieves is sufficient
 //                  uniform          the same values for every feature
 //                  cad              tolerances carried in the STEP model (PMI),
 //                                   applied to the instance whose faces they
 //                                   name; values finer than replaceBelow.threshold
 //                                   are replaced by replaceBelow.with
-//                  auto_detect      the model's tolerances that auto-detect.ts reads
-//                                   as a requirement on one feature (native or
-//                                   engineer-approved PMI, a validated
-//                                   interpretation, no conflict); the rest is
-//                                   listed for review and applies nothing
+//                  auto_detect      the tolerances of the part's files that auto-detect.ts
+//                                   reads as a requirement (native or engineer-approved
+//                                   PMI on one feature, the drawing's surface finish on a
+//                                   machined part); the rest is listed for review and
+//                                   applies nothing (default)
 //
 // Every requirement carries its source; nothing is inferred from geometry.
 
@@ -58,6 +58,8 @@ export interface FeatureInstance {
   steps: Array<{ diameterMm: number; depthMm: number }> | null;
   /** An edge's measured length (mm); null for other features. */
   lengthMm: number | null;
+  /** The occurrence's classified face area (mm2, feature_graph_v2 area_mm2): what a face or wall finishing pass is timed on; null when none is measured. */
+  areaMm2: number | null;
 }
 
 /** Feature types that are not features of the part (faces no detector claimed). */
@@ -125,6 +127,7 @@ export function featureInstances(featureGraphV2: unknown): FeatureInstance[] {
         toolAxis: vec3(occ.tool_axis),
         toolAxisBidirectional: occ.tool_axis_bidirectional === true,
         lengthMm: Number(occ.length_mm) > 0 ? Number(occ.length_mm) : null,
+        areaMm2: Number(occ.area_mm2) > 0 ? Number(occ.area_mm2) : null,
         steps: Array.isArray(occ.steps)
           ? (occ.steps as Array<Record<string, unknown>>).map((st) => ({ diameterMm: Number(st.diameter_mm), depthMm: Number(st.depth_mm) }))
               .filter((st) => st.diameterMm > 0)
@@ -144,7 +147,8 @@ export type TolerancePolicy =
   | { mode: 'auto_detect' };
 
 /** No policy stored = the first option of the policy dialog. */
-const DEFAULT_TOLERANCE_POLICY: TolerancePolicy = { mode: 'assume_achieved' };
+/** With no policy set, what the part's files state applies by itself (user decision 2026-12-03); with nothing stated it requires nothing, as assume_achieved does. */
+const DEFAULT_TOLERANCE_POLICY: TolerancePolicy = { mode: 'auto_detect' };
 
 const isCategory = (c: string): c is GtolCategory => (GTOL_CATEGORIES as readonly string[]).includes(c);
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -210,7 +214,7 @@ export interface ResolvedRequirement extends Requirement {
   source: RequirementSource;
   note?: string;
   /** The annotation an auto-detected requirement was read from, and why it may drive a decision. */
-  origin?: { recordId: string; annotationRef: string; basis: 'native_pmi' | 'engineer_approved'; stated: string };
+  origin?: { recordId: string; annotationRef: string; basis: 'native_pmi' | 'engineer_approved' | 'drawing_note' | 'drawing_reading'; stated: string };
 }
 
 export interface ManualTolerance { featureKey: string; category: GtolCategory; value: number }

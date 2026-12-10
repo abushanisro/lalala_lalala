@@ -32,6 +32,14 @@ describe('MACHINING_MATERIAL — every MaterialClass has a real or disclosed-fal
     expect(MACHINING_MATERIAL.plastic.hb).toBeNaN();
   });
 
+  it('titanium is matched on tensile strength where the rows state that system, so its 950 MPa row is found', () => {
+    const row = (code: string, hardness: number, system = 'Tensile Strength') => ({ material_cut_code_name: code, hardness, hardness_system: system, linear_speed_mm_s: hardness / 100 });
+    const rows = [row('23.1', 400), row('23.21', 950), row('23.22', 1050), row('1.0', 125, 'Brinell')];
+    expect(nearestByHardness(rows, MACHINING_MATERIAL.titanium)).toMatchObject({ material_cut_code_name: '23.21' });
+    // A Brinell row of another family is never taken for it, and titanium rows without a stated system stay unmatched.
+    expect(nearestByHardness([row('23.21', 950, 'Brinell')], MACHINING_MATERIAL.titanium)).toBeNull();
+  });
+
   it('so every matcher reports them missing instead of borrowing the hardest/softest row', () => {
     const rows = [{ hardness: 30, diameter_mm: 6 }, { hardness: 1050, diameter_mm: 6 }];
     expect(nearestByHardness(rows, MACHINING_MATERIAL.titanium)).toBeNull();

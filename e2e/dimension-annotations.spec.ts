@@ -1,16 +1,17 @@
 import { test, expect, type Page } from '@playwright/test';
 
+import { referencePartUrl } from './reference-parts';
+
 // Diameter / radius callouts over the real 3D model, in the running app. Read-only.
 // 830-002023-00 is a sheet-metal part whose stored analysis has 10 holes (Ø1.6 x1, Ø3 x2, Ø3.5 x2, Ø4.8 x5)
 // and 5 bends (R0.5); 40-201-G is a milled part with a counterbored hole.
-const BOM = '/projects/2c1918e2-ce1e-4ef5-a5dc-bf9420b9701d/bom/287bd252-8f92-4608-b6e0-53b60cada3e0';
-const SHEET_METAL = `${BOM}/items/71cd6a44-904c-4691-9497-3d240f070b5e/manufacturing-intelligence`;
-const MILLED = `${BOM}/items/896c87dc-2822-4a64-8c52-197cedd9be27/manufacturing-intelligence`;
+const SHEET_METAL = ['830-002023-00', '71cd6a44-904c-4691-9497-3d240f070b5e'] as const; // drawing number, stage item id
+const MILLED = ['40-201-G', '896c87dc-2822-4a64-8c52-197cedd9be27'] as const;
 
 const labels = (page: Page) => page.locator('button[title*=": "]:not([data-testid])').filter({ hasText: /^(\d+× )?(Ø|R|Slot )/ });
 
-async function openWithDimensions(page: Page, url: string) {
-  await page.goto(url);
+async function openWithDimensions(page: Page, [partNumber, stageItemId]: readonly [string, string]) {
+  await page.goto(await referencePartUrl(page, partNumber, stageItemId));
   const toggle = page.getByTestId('dimension-toggle');
   await expect(toggle).toBeVisible({ timeout: 180_000 }); // the 3D model is converted on first view
   return toggle;
@@ -75,7 +76,7 @@ test('milled: a counterbored hole is one callout listing both diameters', async 
 
 // rmp-00015-c: every face of its STEP is a B-spline, so it used to yield no holes, one CurvedSurface, and
 // no Dimensions button. After a re-analysis its bores and its R45.75 profile are found.
-const BSPLINE_PART = `${BOM}/items/b42dd401-2ceb-45e2-9781-b80c62ec7f9e/manufacturing-intelligence`;
+const BSPLINE_PART = ['rmp-00015-c', 'b42dd401-2ceb-45e2-9781-b80c62ec7f9e'] as const;
 test('B-spline part: holes and the large radius are found, grouped, and the toggle is offered', async ({ page }) => {
   const toggle = await openWithDimensions(page, BSPLINE_PART);
   await toggle.click();

@@ -6,16 +6,22 @@ import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSessi
 import { DatabaseService } from '../../common/database/database.service';
 import { BomItemCostingService } from '../bom-items/bom-item-costing.service';
 import { BOMItemsService } from '../bom-items/bom-items.service';
+import { BlankModelService } from '../bom-items/services/blank-model.service';
+import { FeatureToleranceService } from '../bom-items/services/feature-tolerance.service';
 import { CostTableService } from '../bom-items/services/cost-table.service';
+import { MaterialResolutionService } from '../bom-items/services/material-resolution.service';
 import { ScenarioApplicationService } from '../bom-items/services/scenario-application.service';
+import { TimeActualsService } from '../bom-items/services/time-actuals.service';
 import { CalculatorsServiceV2 } from '../calculators/calculators.service';
 import { IntakeToolRunner } from '../drawing-readings/intake-tools';
+import { InspectionPlanService } from '../inspection-plan/inspection-plan.service';
 import { MHRService } from '../mhr/mhr.service';
 import { ProcessesService } from '../processes/processes.service';
 import { RawMaterialsService } from '../raw-materials/raw-materials.service';
 import { VendorsService } from '../vendors/vendors.service';
 
 import { CostChangeService } from './cost-change.service';
+import { PartDfmService } from './part-dfm.service';
 import { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 import { partFeatures, selectionWords, type PartFeature } from './part-features';
 import { STUDIO_SYSTEM_PROMPT, studioPartCard, studioSelection } from './studio-prompt';
@@ -23,6 +29,7 @@ import { STUDIO_TOOLS, TOOL_TITLES, StudioToolRunner, type StudioToolOutcome } f
 import { MAX_ROUNDS, type StudioErrorCode, type StudioEvent, type StudioUsage } from './studio-turn';
 
 import type { StudioTurnDto } from './dto/studio-turn.dto';
+import { MhrRegionRatesService } from '../mhr/mhr-region-rates.service';
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 /** One Apply may take minutes on a large part; a turn makes at most two. */
@@ -56,6 +63,13 @@ export class CostStudioService {
     private readonly costing: BomItemCostingService,
     private readonly scenarios: ScenarioApplicationService,
     private readonly quoteRates: QuoteRatesService,
+    private readonly dfm: PartDfmService,
+    private readonly tolerances: FeatureToleranceService,
+    private readonly blankModels: BlankModelService,
+    private readonly timeActuals: TimeActualsService,
+    private readonly inspection: InspectionPlanService,
+    private readonly densities: MaterialResolutionService,
+    private readonly regionRates: MhrRegionRatesService,
   ) {
     this.model = config.get<string>('COPILOT_MODEL') || DEFAULT_MODEL;
   }
@@ -84,11 +98,12 @@ export class CostStudioService {
     const said = dto.messages[dto.messages.length - 1]?.content ?? '';
     const tools = new StudioToolRunner(dto.bomItemId, {
       bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials, costing: this.costing, routes: this.scenarios,
-      quoteRates: this.quoteRates,
+      quoteRates: this.quoteRates, regions: this.regionRates, machines: this.rates, processes: this.processes, dfm: this.dfm, tolerances: this.tolerances,
+      blankModels: this.blankModels, timeActuals: this.timeActuals, inspection: this.inspection, densities: this.densities,
       lookups: new IntakeToolRunner({ materials: this.materials, rates: this.rates, vendors: this.vendors, processes: this.processes, calculators: this.calculators }, { userId, accessToken }),
     }, { userId, organizationId: organizationId ?? '', accessToken }, said);
     // What the person has selected in the 3D model, read from the part's own analysis: the ids are theirs, the words are the server's.
-    const selected = dto.about ? selectionWords((prepared.item as { featureGraph?: unknown }).featureGraph, dto.about.ids, dto.about.occurrence ?? null) : null;
+    const selected = dto.about ? selectionWords((prepared.item as { featureGraph?: unknown }).featureGraph, dto.about.ids, dto.about.occurrence ?? null, dto.about.label ?? null) : null;
     const usage: StudioUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, iterations: 0 };
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)]);
     let steps = 0;
@@ -153,6 +168,8 @@ export class CostStudioService {
     if (outcome.change) emit({ type: 'change', ...outcome.change });
     if (outcome.question) emit({ type: 'question', ...outcome.question });
     if (outcome.show) emit({ type: 'show', ...outcome.show });
+    if (outcome.display) emit({ type: 'display', ...outcome.display });
+    if (outcome.view) emit({ type: 'view', ...outcome.view });
     return outcome;
   }
 }

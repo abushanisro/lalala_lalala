@@ -123,7 +123,11 @@ export const intakePlansApi = {
         if (done) break;
         const read = sseFrames(buffer + decoder.decode(value, { stream: true }));
         buffer = read.rest;
-        for (const event of read.events) onEvent(event as PlanEvent);
+        for (const event of read.events) {
+          // Each model call of the answer has been recorded when its usage event arrives: the usage on show is read again at once.
+          if ((event as PlanEvent).type === "usage") notifyAiUsage();
+          onEvent(event as PlanEvent);
+        }
       }
     } finally {
       notifyAiUsage();

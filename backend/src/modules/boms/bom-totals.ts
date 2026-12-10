@@ -1,5 +1,6 @@
 import type { DbClient } from '../../common/db/postgrest-client';
 import type { RateSnapshot } from '../../common/exchange-rate/exchange-rate.service';
+import { factoryCurrencyOf } from '../bom-items/costing/shared/core/display-currency';
 import { ROLLUP_REPORTING_CURRENCY } from '../bom-items/costing/shared/core/persisted-currency-contract';
 import { computeBomTotal, type BomCostRow, type BomTotalItem } from './bom-total';
 
@@ -27,7 +28,7 @@ export async function readAllRows<T>(query: (from: number, to: number) => Promis
   }
 }
 
-interface CostedItem extends BomTotalItem { bom_id: string; organization_id?: string | null }
+interface CostedItem extends BomTotalItem { bom_id: string; organization_id?: string | null; scenario_overrides?: Record<string, unknown> | null }
 interface SnapshotRow {
   bom_item_id: string;
   own_cost: unknown;
@@ -38,7 +39,22 @@ interface SnapshotRow {
 
 export interface PersistedBomTotal {
   totalCost: number | null;
+  /** The currency `totalCost` is in. */
+  currency: string;
   itemCount: number;
+}
+
+/**
+ * The currency a BOM's total is shown in when it follows its parts' factories: the one currency of the factories its parts are made in
+ * (rupees for a BOM made in India: never the dollar first), else `fallback` (parts made in places of different currencies, or none placed).
+ */
+export function factoryCurrencyOfBom(items: readonly { scenario_overrides?: Record<string, unknown> | null }[], fallback: string): string {
+  const currencies = new Set<string>();
+  for (const item of items) {
+    const place = item.scenario_overrides?.['location'];
+    if (typeof place === 'string' && place.trim() !== '') currencies.add(factoryCurrencyOf(place.trim()));
+  }
+  return currencies.size === 1 ? [...currencies][0]! : fallback;
 }
 
 /** Shared read/decision boundary for both BOM and project totals; never writes or recalculates. */
@@ -49,16 +65,21 @@ export async function loadBomTotals(
   getSnapshot: (organizationId: string | null) => Promise<RateSnapshot>,
   onError: (message: string) => void,
   reportingCurrency = ROLLUP_REPORTING_CURRENCY,
+  /** Each BOM's total in its parts' factory currency (factoryCurrencyOfBom), `reportingCurrency` only where they differ. */
+  inFactoryCurrency = false,
 ): Promise<Map<string, PersistedBomTotal>> {
-  const result = new Map(bomIds.map(id => [id, { totalCost: 0 as number | null, itemCount: 0 }]));
+  const result = new Map(bomIds.map(id => [id, { totalCost: 0 as number | null, currency: reportingCurrency, itemCount: 0 }]));
   if (!bomIds.length) return result;
   try {
     const items: CostedItem[] = [];
     const uniqueBomIds = [...result.keys()];
     for (let start = 0; start < uniqueBomIds.length; start += ID_BATCH_SIZE) {
       items.push(...await readAllRows<CostedItem>((from, to) => client.from('bom_items')
-        .select('id, bom_id, parent_item_id, quantity, organization_id', { count: 'exact' })
-        .in('bom_id', uniqueBomIds.slice(start, start + ID_BATCH_SIZE)).order('id').range(from, to)));
+        .select('id, bom_id, parent_item_id, quantity, organization_id, scenario_overrides', { count: 'exact' })
+        .in('bom_id', uniqueBomIds.slice(start, start + ID_BATCH_SIZE))
+        // A specification line (no 3D body, nothing made) has no cost and none is ever owed: it neither prices nor blocks the total.
+        .neq('item_type', 'specification')
+        .order('id').range(from, to)));
     }
     const itemsByBom = new Map<string, CostedItem[]>();
     for (const item of items) {
@@ -104,10 +125,12 @@ export async function loadBomTotals(
         continue;
       }
       const rates = await ratesFor([...organizations][0]);
+      const currency = inFactoryCurrency ? factoryCurrencyOfBom(group, reportingCurrency) : reportingCurrency;
       const calculated = computeBomTotal({ items: group,
-        rows: group.flatMap(item => costsByItem.get(item.id) ?? []), reportingCurrency,
-        rateToReporting: from => rates?.convertOptional(from, reportingCurrency) ?? null });
+        rows: group.flatMap(item => costsByItem.get(item.id) ?? []), reportingCurrency: currency,
+        rateToReporting: from => rates?.convertOptional(from, currency) ?? null });
       result.get(bomId)!.totalCost = calculated.total;
+      result.get(bomId)!.currency = currency;
     }
   } catch (error) {
     onError(`BOM totals unavailable: ${error instanceof Error ? error.message : 'read failed'}`);

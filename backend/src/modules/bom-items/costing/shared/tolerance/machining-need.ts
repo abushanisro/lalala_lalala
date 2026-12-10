@@ -25,7 +25,7 @@
 import { REFERENCE_FEATURE_OPERATIONS } from '../reference-features.generated';
 import { resolveCanonicalOperation } from '../../machining/process/canonical-operation';
 import type { InstanceRequirements, ResolvedRequirement } from './feature-tolerances';
-import { processAchieves, processHolds, type Achieved, type CapabilityRow, type GtolCategory, type IsoToleranceRow } from './process-capability';
+import { GTOL_CATEGORIES, processAchieves, processHolds, type Achieved, type CapabilityRow, type GtolCategory, type IsoToleranceRow } from './process-capability';
 
 export interface OperationLink { operation: string; capabilityProcess: string }
 
@@ -54,6 +54,13 @@ interface FeatureMachiningNeed {
   primaryProcess: string | null;
   /** What that process holds on this feature (its size, form and finish), from the capability table. Empty when it has no row. */
   achieved: Achieved[];
+  /**
+   * What a tolerance left on Auto amounts to: the process that makes the feature (the operation that forms it from solid where the primary process cannot,
+   * else the process it is judged as made by) and what that process holds in every category the capability table has a row for. A requirement no finer than
+   * `best` is held without another operation; a finer one calls for a finishing operation. `process` is null, and `holds` empty, when no process with a
+   * capability on file makes the feature.
+   */
+  assumed: { process: string | null; holds: Achieved[] };
   /** Why: each requirement against the primary process, and formability. */
   reasons: string[];
   requirements: ResolvedRequirement[];
@@ -78,6 +85,18 @@ const machiningOperationsFor = (featureType: string): readonly string[] =>
   (REFERENCE_FEATURE_OPERATIONS.machining as Readonly<Record<string, readonly string[]>>)[featureType] ?? [];
 
 const HOLE_TYPES = new Set(['SimpleHole', 'MultiStepHole']);
+
+/**
+ * The catalog operations that grind an inside diameter. The reference links them to its one capability for cylindrical grinding, outside
+ * and inside (operation_capability_process), so what tells them apart is their name.
+ */
+export const INSIDE_DIAMETER_GRINDING = new Set(['ID Finish Plunge Grinding', 'ID Finish Traverse Grinding', 'Internal Grinder']);
+/**
+ * What the catalog lists for a Ring that cannot finish one. It names a feature type's operations whatever the variant, and the part's
+ * analysis finds a Ring as an outside diameter or a groove only: neither is ground inside, and neither on a surface grinder, which
+ * grinds flats. An outside diameter is ground on a cylindrical grinder.
+ */
+const NOT_FOR_A_RING: ReadonlySet<string> = new Set([...INSIDE_DIAMETER_GRINDING, 'Reciprocating Surface Grinder', 'Rotary Surface Grinder']);
 
 /** The categories a feature's capability is reported in: a hole by its diameter and position, any other feature by its size; a flat face by its flatness too; all by finish. */
 function achievedCategories(featureType: string): GtolCategory[] {
@@ -146,6 +165,10 @@ export function evaluateMachiningNeed(input: {
       if (unmet.length > 0) {
         for (const operation of machiningOperationsFor(instance.featureType)) {
           if (operation === forming?.operation) continue;
+          if (instance.featureType === 'Ring' && NOT_FOR_A_RING.has(operation)) {
+            rejected.push({ operation, reason: `${operation} does not grind an outside diameter or a groove` });
+            continue;
+          }
           const cap = linkOf.get(operation);
           // The operation that already makes the feature is not a finishing step for it.
           if (input.primaryProcessOf && cap && cap === after) continue;
@@ -160,6 +183,8 @@ export function evaluateMachiningNeed(input: {
     }
 
     const verdict: FeatureVerdict = short ? 'needs_machining' : undecided ? 'undecided' : 'as_primary';
+    // The process that makes the feature: a hole the primary process cannot form is drilled, and it is the drilling that sets its tolerances.
+    const madeBy = forming?.capabilityProcess ?? primary;
     return {
       featureKey: instance.key, label: instance.label, featureType: instance.featureType, faceIds: instance.faceIds,
       featureId: instance.featureId, occurrenceIndex: instance.occurrenceIndex,
@@ -168,6 +193,14 @@ export function evaluateMachiningNeed(input: {
         const a = processAchieves(primary, c, instance.sizeMm, input.capability, input.iso);
         return a ? [a] : [];
       }),
+      assumed: {
+        process: madeBy,
+        holds: madeBy == null ? [] : GTOL_CATEGORIES.flatMap((c) => {
+          const a = processAchieves(madeBy, c, instance.sizeMm, input.capability, input.iso);
+          // A bend angle is in degrees: a grade of ISO 286 does not give one, so only a row written in degrees is stated.
+          return a && !(c === 'bendAngleTolerance' && a.grade !== null) ? [a] : [];
+        }),
+      },
       reasons, requirements, forming, candidates, rejected, shortCategories,
     };
   });

@@ -82,7 +82,8 @@ function fileStoreSources(isProduction: boolean): string {
     .split(',')
     .map((host) => host.trim())
     .filter(Boolean)
-    .map((host) => (isProduction ? `https://${host}` : `http://${host}:* https://${host}`))
+    // An entry with its port ("127.0.0.1:8333") is allowed on that port; one without, on any port in development.
+    .map((host) => (isProduction ? `https://${host}` : /:\d+$/.test(host) ? `http://${host} https://${host}` : `http://${host}:* https://${host}`))
     .join(' ')
 }
 
@@ -94,8 +95,6 @@ function contentSecurityPolicy(nonce: string): string {
   // object-src / frame-src / child-src must include 'self' blob: data: for Chrome's
   // built-in PDF plugin to work when the PDF is loaded through the proxy route.
   const fileStore = fileStoreSources(isProduction)
-  // The only outside script the app ever loads: Vercel Speed Insights, which app/layout.tsx renders on a Vercel deployment only.
-  const speedInsights = process.env.VERCEL === '1' ? ' https://va.vercel-scripts.com' : ''
   // No other outside host is named: the fonts are built into the app (next/font), and nothing calls a map, routing or preview
   // service. On a customer's own server the pages then talk to that server and its file store, and to nobody else.
   return isProduction
@@ -103,7 +102,7 @@ function contentSecurityPolicy(nonce: string): string {
       "default-src 'self'",
       // No 'unsafe-inline': only scripts carrying this request's nonce run, and 'strict-dynamic' trusts the scripts they load
       // (Next.js chunks, analytics). Browsers that understand 'strict-dynamic' ignore 'self' and the hosts; older ones use them.
-      `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${speedInsights}`,
+      `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' 'unsafe-inline' data: blob:",
       "img-src 'self' data: blob: https:",
@@ -124,7 +123,9 @@ function contentSecurityPolicy(nonce: string): string {
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https:",
+      // A local file store is plain http (e.g. http://127.0.0.1:8333), which https: does not cover: the 3D viewer's poster images
+      // come from it with signed links, so its hosts are named here as in connect-src (QA ENV-05).
+      `img-src 'self' data: blob: https: ${fileStore}`.trim(),
       `connect-src 'self' ws://localhost:* http://localhost:* http://localhost:4000 http://localhost:5055 ${fileStore}`.trim(),
       "font-src 'self' 'unsafe-inline' data: blob:",
       // 'self' covers /api/file-proxy; blob: covers Chrome PDF plugin internals

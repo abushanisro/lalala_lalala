@@ -1,6 +1,6 @@
 import { buildForgingRoutes, chooseForgingRoute, ringOf, type ForgingPart, type ForgingRoute, type ForgingRouteInput, type ForgingRouteKey } from '../../../../../modules/bom-items/costing/forging/forging-route';
 import { forgingCalculatorsByName, loadForgingCalculatorSpec } from '../../../../../modules/bom-items/costing/forging/calculators/forging-calculator-spec';
-import { forgingOverridesOf, forgingPart } from '../../../../../modules/bom-items/costing/forging/forging-cost.service';
+import { forgingOverridesOf, forgingPart, machiningStockMm3 } from '../../../../../modules/bom-items/costing/forging/forging-cost.service';
 import { buildForgingCostSummary } from '../../../../../modules/bom-items/costing/forging/forging-cost-summary';
 import { forgingRouteFor } from '../../../../../modules/bom-items/costing/forging/forging-route-comparison';
 import { routeToolingItems } from '../../../../../modules/bom-items/costing/shared/route-tooling';
@@ -362,7 +362,7 @@ describe('forging: what it refuses, the part and the summary', () => {
 
   it('names a missing density, and a part not measured as a forging', () => {
     expect(routesOf({ material: { ...forgingMaterial('Steel, AISI 4140, Medium-Carbon'), columns: {} } }).missing).toEqual(['Steel, AISI 4140, Medium-Carbon: density_kg_m3']);
-    expect(forgingPart({ volumeMm3: 1000, projectedAreaMm2: null, partingPerimeterMm: 100, dieDepthMm: null, planLengthMm: null, planWidthMm: null, holes: [] }).missing.join(' ')).toMatch(/Refresh analysis/);
+    expect(forgingPart({ volumeMm3: 1000, projectedAreaMm2: null, partingPerimeterMm: 100, dieDepthMm: null, planLengthMm: null, planWidthMm: null, holes: [] }).missing.join(' ')).toMatch(/starts by itself/);
   });
 
   it('the summary carries the quoted route, every option, the dies as tooling, and the route to apply', () => {
@@ -389,5 +389,14 @@ describe('forging: what it refuses, the part and the summary', () => {
     expect(s.processLines).toHaveLength(1);
     expect((s.processLines[0]!.physicsGap as { reason: string }).reason).toBe('Forging cannot be costed: "ABS" is not a forging material');
     expect(forgingRouteFor('closed_die_press', { ...s, currency: 'USD' } as never).isFeasible).toBe(false);
+  });
+});
+
+describe('machining stock on a forging', () => {
+  it('is the area machined after forging times the finishing allowance; nothing without both', () => {
+    expect(machiningStockMm3(8000, 0.25)).toBe(2000);
+    expect(machiningStockMm3(0, 0.25)).toBe(0);
+    expect(machiningStockMm3(8000, null)).toBe(0);
+    expect(machiningStockMm3(null, 0.25)).toBe(0);
   });
 });

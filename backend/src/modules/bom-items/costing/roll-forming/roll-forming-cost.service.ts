@@ -217,7 +217,7 @@ export class RollFormingCostService {
       this.reference(),
       this.catalog.loadRollFormingCalculators(req.accessToken),
       this.machines.getMachinesByClass(req.client, ROLL_FORMING_ROUTE_CLASSES, req.location),
-      this.castingReference.getToolShop(),
+      this.castingReference.getToolShop(req.location),
       this.operationCatalog(req.client),
       this.getMaterial(req.client, req.grade, req.location),
     ]);

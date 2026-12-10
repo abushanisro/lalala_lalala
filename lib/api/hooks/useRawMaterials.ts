@@ -37,6 +37,12 @@ export interface RawMaterial {
   costWEurope?: number;
   costUsa?: number;
   costIndia?: number;
+  /** What the India price says about itself (migration 1223): its kind, how it was found, the month it is as of, where it comes from, and since when it is stale. */
+  costIndiaKind?: 'market_benchmark' | 'estimated_regional' | 'supplier_quote' | 'customer_approved' | null;
+  costIndiaConfidence?: 'listed' | 'derived' | 'estimate' | null;
+  costIndiaAsOf?: string | null;
+  costIndiaSource?: string | null;
+  costIndiaStaleSince?: string | null;
   costEEurope?: number;
   costChina?: number;
   costMexico?: number;
@@ -109,6 +115,8 @@ export interface QueryRawMaterialsParams {
   /** Only the material groups linked to this process group (migration 879). */
   processGroup?: string;
   material?: string;
+  /** The location whose stock-form prices each row counts in stockFormsPriced (USA when left out). */
+  stockLocation?: 'USA' | 'India';
   country?: Country;
   currency?: Currency;
   shape?: MaterialShape;
@@ -166,6 +174,20 @@ export interface CreateRawMaterialData {
 // ============================================================================
 
 /** The raw materials list as a query: what useRawMaterials runs, for code that needs the list outside a component (queryClient.fetchQuery). */
+/**
+ * The database material a material is stated to be (a drawing's "AL 6061-T6"), among a process's materials (backend stated-material.ts).
+ * `material` is the grade it is, when the database names exactly one. `options` are offered instead of a decision: the grades it could
+ * be, or, when the database holds it for another process only, this process's grades closest to it by type and properties, the closest
+ * first. `reason` is the database's word on it, said to the person.
+ */
+export interface StatedMaterialMatch { found: 'in_process' | 'elsewhere' | 'nowhere'; material: string | null; reason: string; options: { material: string; why: string }[] }
+
+export async function statedMaterialMatch(stated: string, processGroup: string): Promise<StatedMaterialMatch> {
+  const got = await apiClient.get<{ found: StatedMaterialMatch['found']; reason: string; material: { material: string } | null; options: { material: { material: string }; why: string }[] }>(
+    '/raw-materials/stated-match', { params: { stated, processGroup } });
+  return { found: got.found, reason: got.reason, material: got.material?.material ?? null, options: got.options.map(o => ({ material: o.material.material, why: o.why })) };
+}
+
 export function rawMaterialsListQuery(params?: QueryRawMaterialsParams) {
   return {
     queryKey: ['raw-materials', 'list', params],
@@ -422,6 +444,10 @@ export interface MaterialStockPriceRow {
   pricePerKg: number;
   currencyCode: string;
   source: string;
+  /** The month of the oldest index value in the price; null for a price no index moves. */
+  priceAsOf?: string | null;
+  /** Set when an index behind the price stopped being published on time. */
+  staleSince?: string | null;
 }
 
 export function useStockForms() {

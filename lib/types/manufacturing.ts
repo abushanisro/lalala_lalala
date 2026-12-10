@@ -185,6 +185,29 @@ export interface FeatureGraphSummary {
   flatPatternBoundingWidthMm?: number;
   /** Every blank the part is cut from, one per solid body; several for a weldment / multi-body file (backend FlatPatternBlank). */
   flatPatternBlanks?: FlatPatternBlank[];
+  /** A part with only its 2D drawing: measured by hand from the sizes the drawing states (backend drawing-readings/drawing-measure.ts). */
+  drawingMeasure?: DrawingMeasure;
+}
+
+/** One line of a drawing measurement's working: the formula with the drawing's numbers in it, and its value. */
+export interface DrawingWorking {
+  label: string;
+  formula: string;
+  value: number;
+  unit: 'mm³' | 'mm²' | 'mm';
+}
+
+/** The volume, surface area and size of a part worked out from its 2D drawing's stated form and holes. No 3D model is made. */
+export interface DrawingMeasure {
+  extractionVersion: string;
+  shape: { kind: 'block' | 'turned' | 'sheet' };
+  volumeMm3: number;
+  surfaceAreaMm2: number;
+  sharpEdgeLengthMm: number;
+  box: { lengthMm: number; widthMm: number; heightMm: number };
+  holes: { diameterMm: number; count: number; depthMm: number; through: boolean; thread: string | null }[];
+  working: DrawingWorking[];
+  assumptions: string[];
 }
 
 export interface FlatPatternBlank {
@@ -212,8 +235,6 @@ export interface FeatureGraph {
   feature_graph_v2?: FeatureGraphV2;
   /** Per-face attributes + edge convexity for every domain (null when the part exceeded the engine's face limit). */
   face_graph?: FaceGraph;
-  /** Per-feature spatial data for injection molding heatmap (bosses, ribs, wall samples, draft faces) */
-  imHeatmapFeatures?: import('@/lib/heatmap/types').IMHeatmapFeatures;
   /** Machining feature extraction (cad-engine machining/feature_models.py). */
   machining_features?: MachiningFeaturesResult | null;
   /** Part bounding box (mm), when the engine reported one. */

@@ -23,6 +23,7 @@ import { RouteResultDto } from '../dto/route-comparison.dto';
 import { PersistedLineCurrency, resolvePersistedCostCurrencyBasis } from '../costing/shared/core/persisted-currency-contract';
 import { COST_ENGINE_CONTRACT_VERSION } from '../costing/shared/core/persisted-process-cost';
 import { PlasticReferenceService } from '../costing/plastic-molding/lookup/plastic-reference.service';
+import { MACHINE_RATE_COLUMNS, machineRateUsd, type MachineRateColumns } from '../costing/shared/capability/machine-selection/machine-rate-usd';
 
 /** What `lines` do not cost, each applied as a No Cost Feature: an operation that cannot be costed (its process and why), and what an engine
  *  listed as not costed (noCostFeatureLine, its reason). */
@@ -385,21 +386,25 @@ export class RouteApplicationService {
     const db = this.databaseService.getClient(token);
     const { data: ownRows } = await db
       .from('mhr_records')
-      .select('machine_name, total_machine_hour_rate, usd_lhr_total')
+      .select(`machine_name, ${MACHINE_RATE_COLUMNS}, usd_lhr_total`)
       .eq('machine_class', machineClass)
-      .eq('location', location)
-      .order('total_machine_hour_rate', { ascending: true })
-      .limit(1);
-    if (!ownRows?.length) return null;
+      .eq('location', location);
     // HR Rates holds the machine hour rate and the labour (usd_lhr_total) in
     // USD for every location, the currency these lines are written in: no
     // conversion. Converting the rate "from local" divided an India machine's
-    // USD rate by the rupee rate a second time. No benchmark or process-group
+    // USD rate by the rupee rate a second time. A machine saved in another
+    // currency is read through its dollar figure (machineRateUsd), so the
+    // cheapest is the cheapest in one currency. No benchmark or process-group
     // substitute.
-    const lhrUsd = Number(ownRows[0].usd_lhr_total ?? 0);
+    const cheapest = (ownRows ?? [])
+      .map((row) => ({ row, rate: machineRateUsd(row as MachineRateColumns) }))
+      .filter((machine) => machine.rate > 0)
+      .sort((a, b) => a.rate - b.rate)[0];
+    if (!cheapest) return null;
+    const lhrUsd = Number(cheapest.row.usd_lhr_total ?? 0);
     return {
-      machineName: ownRows[0].machine_name ?? null,
-      rate: Number(ownRows[0].total_machine_hour_rate ?? 0),
+      machineName: cheapest.row.machine_name ?? null,
+      rate: cheapest.rate,
       labourRate: lhrUsd > 0 ? lhrUsd : null,
     };
   }

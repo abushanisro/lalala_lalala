@@ -8,7 +8,7 @@ TMP="$(mktemp -d)"; ID="localdata-$$"
 export COMPOSE_PROJECT_NAME="emithran-localtest-$$" LOCAL_PG_PORT=54392 LOCAL_API_PORT=3091 LOCAL_S3_PORT=8393 LOCAL_ENV_FILE="$TMP/.env" LOCAL_BACKUP_DIR="$TMP"
 cleanup() { [ -f "$TMP/backend.pid" ] && kill "$(cat "$TMP/backend.pid")" >/dev/null 2>&1 || true; bash scripts/local-data.sh reset --yes >/dev/null 2>&1 || true; docker rm -f "$ID-src" >/dev/null 2>&1 || true; docker network rm "$ID" >/dev/null 2>&1 || true; rm -rf "$TMP"; }
 trap cleanup EXIT
-IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b}"
+IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73}"
 docker network create "$ID" >/dev/null
 docker run -d --rm --name "$ID-src" --network "$ID" -e POSTGRES_PASSWORD=pw -v "$PWD/migrations":/migrations:ro -v "$PWD/test/sql":/sqltest:ro "$IMAGE" >/dev/null
 for _ in $(seq 1 60); do docker exec "$ID-src" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 1; done
@@ -181,6 +181,10 @@ ALTER TABLE public.raw_materials ADD COLUMN organization_id uuid, ADD COLUMN mat
   ADD COLUMN stock_form varchar(100), ADD COLUMN matl_state varchar(100), ADD COLUMN mold_temp_c numeric, ADD COLUMN cure_time_min numeric,
   ADD COLUMN currency varchar(10), ADD COLUMN purchase_uom varchar(20), ADD COLUMN price_source varchar(120), ADD COLUMN price_version varchar(20),
   ADD COLUMN country_code char(2), ADD COLUMN description text, ADD COLUMN data_source text;
+-- the stock-form prices as the real database has them (migration 833): migration 1223 links the India rows to their price family
+CREATE TABLE public.material_stock_prices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), reference_material text NOT NULL, raw_material_name text,
+  stock_form text NOT NULL, location text NOT NULL, price_per_kg numeric NOT NULL, currency_code text NOT NULL, source text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.raw_material_properties (raw_material_id uuid NOT NULL REFERENCES public.raw_materials(id) ON DELETE CASCADE, property_key text NOT NULL,
   value_num numeric, value_text text, unit text, source_version varchar(20), PRIMARY KEY (raw_material_id, property_key));
 -- the machine table (00_stubs.sql has it), plus the columns migration 981 reads and writes: a Black Oxide machine with no labor rate, and two machines of its wage grade that agree on one
@@ -248,10 +252,28 @@ ALTER TABLE public.mhr_records ADD COLUMN IF NOT EXISTS machine_description text
   ADD COLUMN IF NOT EXISTS benchmark_direct_overhead_rate_usd_hr numeric, ADD COLUMN IF NOT EXISTS benchmark_indirect_overhead_rate_usd_hr numeric,
   ADD COLUMN IF NOT EXISTS total_machine_hour_rate numeric, ADD COLUMN IF NOT EXISTS mhr_usd_per_hour numeric, ADD COLUMN IF NOT EXISTS machine_length_mm numeric,
   ADD COLUMN IF NOT EXISTS max_x_mm numeric, ADD COLUMN IF NOT EXISTS max_workpiece_weight_kg numeric;
+-- the Machining machines migration 862 seeds for the USA that India lacked: migration 1205 twins them in India three ways. The 14 its own
+-- list names (read from that list, as an applied migration never changes), a stock prep mill with India's 3 axis mill of the same name,
+-- and a 4 axis mill with the USA figures its India rates are worked from. The two India rows also give each wage grade its labour rate.
+-- Each carries a spindle speed and a rapid traverse rate, as the real rows do: migrations 1136 and 1141 fail on a cutting machine without them.
+INSERT INTO public.mhr_records (process_group, machine_class, machine_name, location, specs)
+SELECT DISTINCT 'Machining', m[1], m[2], 'USA', '{"spindle_speed_rpm": 8000, "rapid_traverse_mm_per_min": 30000}'::jsonb FROM regexp_matches(pg_read_file('/migrations/1205_machining_india_missing_machines.sql'),
+  '\(''([a-z_]+)'', +''([^'']+)'', +[0-9.]+, +[0-9.]+, +[0-9.]+\)', 'g') AS m;
+INSERT INTO public.mhr_records (process_group, machine_class, machine_name, location, wage_grade, direct_overhead_rate, indirect_overhead_rate,
+  usd_labor_rate_per_hr, machine_price_usd, machine_power_kw, specs) VALUES
+  ('Machining', 'stock_prep_mill', 'Stand-in Mill', 'USA', '3 - Metal', 30, 15, 40, 80000, 8, '{"spindle_speed_rpm": 8000, "rapid_traverse_mm_per_min": 30000}'),
+  ('Machining', '3_axis_mill', 'Stand-in Mill', 'India', '3 - Metal', 9.5, 1.25, 1.73, 80000, 8, '{"spindle_speed_rpm": 8000, "rapid_traverse_mm_per_min": 30000}'),
+  ('Machining', '4_axis_mill', 'Stand-in 4 Axis Mill', 'USA', '5 - Metal', 40, 20, 45, 100000, 10, '{"spindle_speed_rpm": 8000, "rapid_traverse_mm_per_min": 30000}'),
+  ('Machining', '5_axis_mill', 'Stand-in 5 Axis Mill', 'India', '5 - Metal', 20, 3, 2.75, 300000, 15, '{"spindle_speed_rpm": 8000, "rapid_traverse_mm_per_min": 30000}');
 -- and the taxonomy's tool shop column (migration 609): migration 1133 adds the PCB assembly processes with it
 ALTER TABLE public.process_taxonomy ADD COLUMN IF NOT EXISTS default_tool_shop_name varchar(200);
 -- a part's picture and the file its analysis reads, as the real database has them: migration 1171 (model previews) indexes and writes both
 ALTER TABLE public.bom_items ADD COLUMN IF NOT EXISTS thumbnail_url text, ADD COLUMN IF NOT EXISTS file_step_path text;
+-- a line's type, parent and file as the real database has them (before the baseline): migration 1242 widens the type check and its
+-- mark_shapeless_bom_lines turns a line showing a file with no shape into a specification
+ALTER TABLE public.bom_items ADD COLUMN IF NOT EXISTS item_type varchar(50), ADD COLUMN IF NOT EXISTS parent_item_id uuid,
+  ADD COLUMN IF NOT EXISTS file_3d_path text, ADD COLUMN IF NOT EXISTS updated_at timestamptz DEFAULT now();
+ALTER TABLE public.bom_items ADD CONSTRAINT bom_items_item_type_check CHECK (item_type IN ('assembly', 'sub_assembly', 'child_part'));
 -- a material of its group (migration 855): migration 1112 links Sheet Metal Roll Forming to its own group and fails when the group holds none
 INSERT INTO public.raw_materials (name, material_group) VALUES ('Aluminum, AA 1100', 'Sheet Metal Roll Forming');
 -- the machine envelope columns as the real database has them (migration 755 fills them for the lathes): migration 1093 fills them for the multi-spindle machines
@@ -296,14 +318,28 @@ ALTER TABLE public.mhr_records ADD COLUMN IF NOT EXISTS currency text DEFAULT 'U
   ADD COLUMN IF NOT EXISTS shifts_per_day numeric DEFAULT 3, ADD COLUMN IF NOT EXISTS hours_per_shift numeric DEFAULT 8,
   ADD COLUMN IF NOT EXISTS working_days_per_year numeric DEFAULT 260, ADD COLUMN IF NOT EXISTS capacity_utilization_rate numeric DEFAULT 95,
   ADD COLUMN IF NOT EXISTS direct_overhead_source varchar(24), ADD COLUMN IF NOT EXISTS indirect_overhead_source varchar(24),
-  ADD COLUMN IF NOT EXISTS labor_rate_source varchar(24);
+  ADD COLUMN IF NOT EXISTS labor_rate_source varchar(24),
+  -- the machine hour rate a manual entry carries and the fully burdened local rate (migrations 1205 and 1214 write both)
+  ADD COLUMN IF NOT EXISTS manual_mhr_value numeric, ADD COLUMN IF NOT EXISTS fully_burdened_local_per_hr numeric;
+-- the machine table's economics columns as the real database has them (the reference's machine price, power, footprint and life,
+-- and every column that holds the rate): migration 1225 rates India's machining machines from them; IF NOT EXISTS keeps the ones above
+ALTER TABLE public.mhr_records ADD COLUMN IF NOT EXISTS commodity_code varchar(255), ADD COLUMN IF NOT EXISTS organization_id uuid,
+  ADD COLUMN IF NOT EXISTS machine_price_usd numeric(12,2), ADD COLUMN IF NOT EXISTS machine_power_kw numeric,
+  ADD COLUMN IF NOT EXISTS machine_length_mm numeric, ADD COLUMN IF NOT EXISTS machine_width_mm numeric, ADD COLUMN IF NOT EXISTS machine_life_yr numeric,
+  ADD COLUMN IF NOT EXISTS footprint_allowance_factor numeric, ADD COLUMN IF NOT EXISTS wage_grade varchar(20),
+  ADD COLUMN IF NOT EXISTS benchmark_direct_overhead_rate_usd_hr numeric(10,4), ADD COLUMN IF NOT EXISTS benchmark_indirect_overhead_rate_usd_hr numeric(10,4),
+  ADD COLUMN IF NOT EXISTS benchmark_labor_rate_usd_hr numeric(10,4), ADD COLUMN IF NOT EXISTS total_machine_hour_rate numeric(15,2),
+  ADD COLUMN IF NOT EXISTS mhr_usd_per_hour numeric, ADD COLUMN IF NOT EXISTS manual_mhr_value numeric,
+  ADD COLUMN IF NOT EXISTS fully_burdened_local_per_hr numeric, ADD COLUMN IF NOT EXISTS specs jsonb, ADD COLUMN IF NOT EXISTS updated_at timestamptz;
 -- the tooling cost record columns as the real database has them (migrations 035 and 708): migration 1172 declares the currency of
 -- the records the cost engines wrote, which it finds by their notes
 ALTER TABLE public.tooling_cost_records ADD COLUMN IF NOT EXISTS notes text, ADD COLUMN IF NOT EXISTS currency varchar(3) DEFAULT 'USD',
   ADD COLUMN IF NOT EXISTS cost_currency_basis text NOT NULL DEFAULT 'legacy_unverified', ADD COLUMN IF NOT EXISTS cost_currency_local varchar(3),
   ADD COLUMN IF NOT EXISTS cost_fx_rate_from_local numeric(18, 8);
--- the material cost record table as the real database has it (migration 040): migration 1041 adds the stock label to it
-CREATE TABLE public.raw_material_cost_records (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bom_item_id uuid NOT NULL, user_id uuid NOT NULL, is_active boolean DEFAULT true);
+-- the material cost record table as the real database has it (migration 040): migration 1041 adds the stock label to it, and
+-- migration 1244 the engine's price, which it fills from the record's unit cost and note
+CREATE TABLE public.raw_material_cost_records (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bom_item_id uuid NOT NULL, user_id uuid NOT NULL, is_active boolean DEFAULT true,
+  unit_cost numeric(15,6), notes text);
 -- the machining reference table as the real database has it (migration 638): migration 1026 completes its tblTapping row from its tblReaming row
 CREATE TABLE public.machining_reference_data (
   id serial PRIMARY KEY, category varchar(20) NOT NULL, source_region varchar(10) NOT NULL, source_version varchar(20) NOT NULL, key text NOT NULL,
@@ -366,6 +402,7 @@ CREATE TABLE public.vendors (
 -- the process cost table as the real database has it (migration 034 on): migration 970 adds columns to it and redefines the function that fills it;
 -- its setup time source with the check migration 807 left on it (migrations 718 and 807): migration 1190 extends that check
 CREATE TABLE public.process_cost_records (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bom_item_id uuid, is_active boolean DEFAULT true, cycle_time numeric(12,2),
+  operation varchar(255), calculator_run jsonb, -- the line's operation and its calculation (before the baseline); 1232 renames End Machining in both
   setup_time_source text CONSTRAINT ck_pcr_setup_time_source_known
     CHECK (setup_time_source IS NULL OR setup_time_source IN ('calculator', 'machine', 'operation_lookup', 'none', 'class_default')));
 INSERT INTO public.projects (user_id, name) VALUES ('11111111-1111-4111-8111-111111111111','Alice project');
@@ -394,7 +431,7 @@ if (exec 3<>/dev/tcp/127.0.0.1/4529) 2>/dev/null; then echo "FAIL port 4529 is a
 # The real backend, built from source, in development mode against this stack, with NO Supabase setting at all (a clean copy of dist/, so the repo's .env cannot leak in).
 npx nest build >/dev/null 2>&1
 APP="$TMP/app/backend"; mkdir -p "$APP"; cp -r dist "$APP/dist"; cp package.json "$APP/"; ln -s "$PWD/node_modules" "$APP/node_modules"
-( cd "$APP" && exec env -i PATH="$PATH" HOME="$HOME" NODE_ENV=development APP_ENV=local BACKEND_PORT=4529 CAD_UPLOAD_RUNNER=off \
+( cd "$APP" && exec env -i PATH="$PATH" HOME="$HOME" NODE_ENV=development APP_ENV=local BACKEND_PORT=4529 CAD_UPLOAD_RUNNER=off MATERIAL_PRICE_RUNNER=off \
     POSTGREST_URL="http://127.0.0.1:$LOCAL_API_PORT" DB_JWT_SECRET="$(grep '^DB_JWT_SECRET=' "$TMP/.env" | cut -d= -f2-)" \
     S3_BUCKET=emithran S3_REGION=us-east-1 S3_ENDPOINT="http://127.0.0.1:$LOCAL_S3_PORT" S3_FORCE_PATH_STYLE=true S3_ACCESS_KEY_ID=test S3_SECRET_ACCESS_KEY=testtesttest \
     AUTH0_DOMAIN=t.eu.auth0.com AUTH0_AUDIENCE=https://api.example.com AUTH0_CLAIM_NAMESPACE=https://example.com/ AUTH0_TRUSTED_CONNECTIONS=company-sso \

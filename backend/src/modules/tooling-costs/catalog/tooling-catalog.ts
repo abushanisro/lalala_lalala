@@ -25,6 +25,12 @@ export interface CatalogTableDef {
   detailColumns: string[];
   /** The typical quantity per tool, when the table records one. */
   quantityColumn?: string;
+  /** The column that holds the price's currency, for a table priced in the seller's own currency; without one every price is USD. */
+  currencyColumn?: string;
+  /** The name column holds a key (vise_soft_jaws): it is shown as words (Vise soft jaws). */
+  nameIsKey?: boolean;
+  /** What tells items of one name apart, in words, where listing columns by their names would not read well. */
+  describe?: (row: Record<string, unknown>) => string;
 }
 
 export const SHEET_METAL_COMPONENT_TABLE = 'sm_lookup_tooling_component_costs';
@@ -37,6 +43,21 @@ const dieComponents = (kind: string): CatalogTableDef => ({
 const corebox = (table: string): CatalogTableDef => ({
   table, kind: 'Corebox', nameColumn: 'Type', costColumn: 'One Cavity Cost (USD)', unit: 'cavity', detailColumns: [],
 });
+
+/** The staged table of the workholding items bought for one part (soft jaws, locators, clamps): one published price a row. */
+export const WORKHOLDING_PRICE_TABLE = 'tblWorkholdingItemPrices';
+
+/** A workholding item by its maker's part, the piece it holds, how many make a set and whose price it is. */
+function workholdingDetails(row: Record<string, unknown>): string {
+  const text = (column: string) => (present(row[column]) ? String(row[column]).trim() : '');
+  const maxMm = parseCatalogNumber(row['SizeMaxMm']), pack = parseCatalogNumber(row['PackQty']);
+  return [
+    [text('Brand'), text('PartNumber')].filter(Boolean).join(' '),
+    maxMm !== null && maxMm > 0 ? `for a piece up to ${maxMm} mm` : '',
+    pack !== null && pack > 1 ? `set of ${pack}` : '',
+    text('Region') ? `${text('Region')} price` : '',
+  ].filter(Boolean).join(', ');
+}
 
 export const TOOLING_CATALOGS: Readonly<Record<string, readonly CatalogTableDef[]>> = {
   injection_molding: [
@@ -53,6 +74,8 @@ export const TOOLING_CATALOGS: Readonly<Record<string, readonly CatalogTableDef[
   sheet_roll_forming: [dieComponents('Roll-form component')],
   machining: [
     { table: 'tblToolCost', kind: 'Cutting tool', nameColumn: 'ToolType', costColumn: 'ToolCostUSD', unit: 'each', detailColumns: ['DiameterMm', 'ToolSeries', 'Construction'] },
+    // What the machining engine prices a part's own workholding from: the same rows, so a tool it writes names its row here.
+    { table: WORKHOLDING_PRICE_TABLE, kind: 'Workholding', nameColumn: 'Item', costColumn: 'Price', currencyColumn: 'Currency', unit: 'each', detailColumns: [], nameIsKey: true, describe: workholdingDetails },
   ],
   sheet_metal: [
     { table: SHEET_METAL_COMPONENT_TABLE, kind: 'Die component', nameColumn: 'component_name', costColumn: 'cost_usd', unit: 'each', detailColumns: ['model', 'size_mm', 'weight_kg'] },
@@ -69,7 +92,15 @@ export interface ToolingCatalogItem {
   unit: CatalogUnit;
   typicalQuantity: number | null;
   source: { dataset: string; table: string; row: number };
+  /** The price as its table states it, when that is not in US dollars: unitCostUsd is this, converted. */
+  listPrice?: { amount: number; currency: string };
 }
+
+/** The id of a catalog item: its staged data set, table and row. */
+export const catalogItemId = (dataset: string, table: string, row: number): string => `${dataset}:${table}:${row}`;
+
+/** A key as words: vise_soft_jaws is "Vise soft jaws". */
+const keyAsWords = (key: string): string => { const words = key.replace(/_/g, ' ').trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
 
 /** A staged cell as a number: numbers as-is, text with thousands separators parsed; blank or text is null, never 0. */
 export function parseCatalogNumber(v: unknown): number | null {
@@ -83,30 +114,43 @@ export function parseCatalogNumber(v: unknown): number | null {
 
 const present = (v: unknown) => v !== null && v !== undefined && v !== '';
 
-/** The priced items of one staged table; rows with no name or price are listed as unpriced, not costed at zero. */
+/**
+ * The priced items of one staged table; rows with no name or price are listed as unpriced, not costed at zero. A price in another
+ * currency than the US dollar is converted with `toUsd` (the caller's exchange rates) and keeps its own figure as listPrice; with
+ * no rate on file it is unpriced too, never passed on as dollars.
+ */
 export function catalogItems(
   def: CatalogTableDef,
   dataset: string,
   rows: ReadonlyArray<Record<string, unknown>>,
+  toUsd?: (amount: number, currency: string) => number | null,
 ): { items: ToolingCatalogItem[]; unpriced: string[] } {
   const items: ToolingCatalogItem[] = [];
   const unpriced: string[] = [];
   rows.forEach((r, row) => {
-    const name = present(r[def.nameColumn]) ? String(r[def.nameColumn]).trim() : '';
-    const cost = parseCatalogNumber(r[def.costColumn]);
-    if (!name || cost === null) {
+    const raw = present(r[def.nameColumn]) ? String(r[def.nameColumn]).trim() : '';
+    const name = raw && def.nameIsKey ? keyAsWords(raw) : raw;
+    const price = parseCatalogNumber(r[def.costColumn]);
+    if (!name || price === null) {
       unpriced.push(name || `(row ${row}: no name)`);
       return;
     }
+    const currency = def.currencyColumn && present(r[def.currencyColumn]) ? String(r[def.currencyColumn]).trim().toUpperCase() : 'USD';
+    const cost = currency === 'USD' ? price : (toUsd?.(price, currency) ?? null);
+    if (cost === null) {
+      unpriced.push(`${name} (priced in ${currency}, with no rate to the US dollar on file)`);
+      return;
+    }
     items.push({
-      id: `${dataset}:${def.table}:${row}`,
+      id: catalogItemId(dataset, def.table, row),
       kind: def.kind,
       name,
-      details: def.detailColumns.filter((c) => present(r[c])).map((c) => `${c} ${r[c]}`).join(', '),
+      details: def.describe ? def.describe(r) : def.detailColumns.filter((c) => present(r[c])).map((c) => `${c} ${r[c]}`).join(', '),
       unitCostUsd: cost,
       unit: def.unit,
       typicalQuantity: def.quantityColumn ? parseCatalogNumber(r[def.quantityColumn]) : null,
       source: { dataset, table: def.table, row },
+      ...(currency === 'USD' ? {} : { listPrice: { amount: price, currency } }),
     });
   });
   return { items, unpriced };

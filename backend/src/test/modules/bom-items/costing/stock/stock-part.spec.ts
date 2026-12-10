@@ -94,7 +94,7 @@ describe('a part with no measurement is read off its bounding box', () => {
     expect(part).toEqual({ source: 'bounding box', family: 'milled', lengthMm: 159.5, roundOdMm: Math.hypot(42, 8), widthMm: 42, heightMm: 8, hexAcrossFlatsMm: null, boreMm: null, volumeMm3: 15208.37 });
     expect(part!.roundOdMm).toBeCloseTo(42.7551, 4);
     expect(faces).toEqual(NO_STOCK_FACES);
-    expect(note).toBe('The stock is sized from the part\'s bounding box (its analysis was made before the stock measurement): press Refresh analysis to measure the stock the part is cut from.');
+    expect(note).toBe('The stock is sized from the part\'s bounding box (its analysis was made before the stock measurement): the next analysis measures the stock the part is cut from, and it starts by itself.');
   });
 
   it('a turned part lies along its turning axis: the bar holds its turned diameter, the box\'s sides across the axis are its rectangle', () => {

@@ -118,7 +118,7 @@ describe('the Cost Guide\'s stock settings', () => {
   it('a part with no measurement is read off its bounding box, and the quote says to refresh the analysis', () => {
     const c = choose({}, 'USA', { ...SHAFT, machiningStock: undefined });
     expect(c.part).toMatchObject({ source: 'bounding box', lengthMm: 32.0018, roundOdMm: 14 });
-    expect(c.notes).toEqual([expect.stringContaining('press Refresh analysis')]);
+    expect(c.notes).toEqual([expect.stringContaining('starts by itself')]);
     expect(c.selection.saw.chosen!.sizeLabel).toBe('5/8" round bar');
   });
 

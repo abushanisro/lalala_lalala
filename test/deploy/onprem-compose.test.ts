@@ -130,6 +130,24 @@ describe('one organization and a capped AI spend on a customer server', () => {
     expect(prod.backend?.environment?.AI_MONTHLY_BUDGET_USD).toBe('${AI_MONTHLY_BUDGET_USD:-}')
   })
 
+  it('a customer server sends no drawing or picture to the AI service, and does not search the web, unless its env file says so', () => {
+    expect(onprem.backend?.environment?.AI_SEND_FILES).toBe('${AI_SEND_FILES:-false}')
+    expect(onprem.backend?.environment?.INTAKE_WEB_RESEARCH).toBe('${INTAKE_WEB_RESEARCH:-off}')
+    expect(value('AI_SEND_FILES')).toBe('false')
+    expect(value('INTAKE_WEB_RESEARCH')).toBe('off')
+  })
+
+  it('the hosted stack hands both settings to the backend with today\'s behaviour as the default', () => {
+    expect(prod.backend?.environment?.AI_SEND_FILES).toBe('${AI_SEND_FILES:-true}')
+    expect(prod.backend?.environment?.INTAKE_WEB_RESEARCH).toBe('${INTAKE_WEB_RESEARCH:-on}')
+  })
+
+  it('the runbook says what leaves the server in each setting', () => {
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('## What leaves the server')
+    for (const setting of ['AI_SEND_FILES', 'INTAKE_WEB_RESEARCH', 'AI_DISABLED']) expect(runbook).toContain(setting)
+  })
+
   it('the template leaves the organization to be filled in and starts with a budget above zero', () => {
     expect(value('SINGLE_ORGANIZATION_ID')).toBe('')
     expect(Number(value('AI_MONTHLY_BUDGET_USD'))).toBeGreaterThan(0)
@@ -271,6 +289,13 @@ describe("a customer's starting database", () => {
     const required = [...requiredBy('docker-compose.prod.yml'), ...requiredBy('docker-compose.data.yml'), ...requiredBy('docker-compose.onprem.yml')]
     expect(required.length).toBeGreaterThan(20)
     expect(required.filter((name) => !offered.has(name))).toEqual([])
+    // Named is not enough: the runbook says "fill every REPLACE_ME", so a required setting left as a blank line is one the
+    // installer is never told to fill (DB_JWT_SECRET was). Only the organization's id is blank on purpose: people.sh prints it.
+    const merged = new Map<string, string>()
+    for (const file of ['env/prd.env.example', 'env/onprem.env.example']) {
+      for (const [, name, value] of read(file).matchAll(/^([A-Z0-9_]+)=(.*)$/gm)) merged.set(name ?? '', value ?? '')
+    }
+    expect(required.filter((name) => (merged.get(name) ?? '') === '')).toEqual(['SINGLE_ORGANIZATION_ID'])
     const template = read('env/onprem.env.example')
     expect(template).toMatch(/^POSTGRES_PASSWORD=REPLACE_ME$/m)
     expect(template).toMatch(/^POSTGREST_DB_URI=postgres:\/\/authenticator:REPLACE_ME@postgres:5432\/postgres$/m)
@@ -367,6 +392,155 @@ describe("the backup of a customer's server", () => {
     for (const text of ['infra/onprem/install-backup-timer.sh', 'infra/onprem/restore-drill.sh <key file>', 'infra/onprem/load-database.sh restore/db', 'backend node dist/cli/file-store-backup.js restore /restore --apply']) {
       expect(runbook, text).toContain(text)
     }
+  })
+})
+
+// A customer's server cannot be seen from outside their network, so it reports outward itself (infra/onprem/health-signal.sh, every
+// five minutes). What it finds and sends is proven by infra/onprem/health-signal.test.sh in CI, with a stand-in app behind the real
+// proxy configuration; here: the rules a change to the script must not break.
+describe("the health signal of a customer's server", () => {
+  const signal = read('infra/onprem/health-signal.sh')
+  const timer = read('infra/onprem/install-health-timer.sh')
+  const code = signal.split('\n').filter((line) => !line.trimStart().startsWith('#')).join('\n')
+
+  it('checks the five things that fail quietly', () => {
+    expect(signal).toContain('checks="${HEALTH_CHECKS:-app site certificate disk backup}"')
+    for (const check of ['app)', 'site)', 'certificate)', 'disk)', 'backup)']) expect(code, check).toContain(`    ${check}`)
+  })
+
+  it('the site is asked as a workstation asks it: over HTTPS, with the certificate verified against their authority', () => {
+    expect(code).toContain('--cacert "$cert_dir/ca.pem" --resolve "$site:$site_port:127.0.0.1" "https://$site:$site_port/api/health/ready"')
+    expect(code).not.toMatch(/curl[^\n]*(\s-k\s|--insecure)/)
+  })
+
+  it('all well is one plain call; a failure is reported to <address>/fail and ends the run with an error', () => {
+    expect(code).toContain('curl -fsS -m 15 -o /dev/null "$url"')
+    expect(code).toContain('curl -fsS -m 15 -o /dev/null --data-binary @- "$url/fail"')
+    expect(code.indexOf('if [ -z "$failed" ]; then')).toBeLessThan(code.indexOf('"$url/fail"'))
+    expect(code.trimEnd().endsWith('exit 1')).toBe(true)
+  })
+
+  it('reads the env file as text, and what it reports names no host and no setting value', () => {
+    expect(code).not.toMatch(/(^|\s)(source|\.)\s+"?\$?\{?env_file|set -a/m)
+    // every reported line is built by bad(): none of them puts the site, the address or a folder of the env file into its text
+    const reported = [...code.matchAll(/bad "([^"]*)"/g)].map((match) => match[1] ?? '')
+    expect(reported.length).toBeGreaterThan(10)
+    expect(reported.filter((text) => /\$\{?(site|url|cert_dir|backup_dir|env_file)\b/.test(text))).toEqual([])
+  })
+
+  it('the timer runs it every five minutes as the user who installed it, and refuses to be set up with nowhere to report to', () => {
+    expect(timer).toContain('OnCalendar=*:0/5')
+    expect(timer).toContain('User=$(id -un)')
+    expect(timer).toContain("grep -Eq '^HEALTH_HEARTBEAT_URL=https://.+'")
+  })
+
+  it('the scripts are executable, CI runs the test, and the template and the runbook know them', () => {
+    for (const script of ['health-signal.sh', 'install-health-timer.sh', 'health-signal.test.sh']) {
+      expect(fs.statSync(path.resolve(process.cwd(), 'infra/onprem', script)).mode & 0o111, script).not.toBe(0)
+    }
+    expect(read('.github/workflows/ci.yml')).toContain('bash infra/onprem/health-signal.test.sh')
+    expect(read('env/onprem.env.example')).toMatch(/^HEALTH_HEARTBEAT_URL=$/m)
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('infra/onprem/install-health-timer.sh')
+    expect(runbook).toContain('## Health signal')
+  })
+})
+
+// A customer's server is installed and updated by infra/onprem/release.sh, on the server itself, and every compose command goes
+// through infra/onprem/compose.sh. The script was rehearsed for real (a first installation, an update, and a release that fails
+// and is rolled back); here: the order and the rules a change to it must not break.
+describe("a release on a customer's server", () => {
+  const release = read('infra/onprem/release.sh')
+  const compose = read('infra/onprem/compose.sh')
+  const at = (text: string) => {
+    const index = release.indexOf(text)
+    expect(index, text).toBeGreaterThan(-1)
+    return index
+  }
+
+  it('one compose command: the project, the three files, the env file, and the server\'s own override last', () => {
+    expect(compose).toContain('files=(-f docker-compose.prod.yml -f docker-compose.data.yml)')
+    expect(compose).toContain('files+=(-f docker-compose.onprem.yml)')
+    expect(compose).toContain('[ ! -f env/onprem.compose.yml ] || files+=(-f env/onprem.compose.yml)')
+    expect(compose).toContain('exec docker compose -p "${COMPOSE_PROJECT:-emithran-onprem}" "${files[@]}" --env-file "$env_file" "$@"')
+    // no script spells the compose files out again
+    for (const script of ['release.sh', 'backup.sh', 'health-signal.sh', 'restore-drill.sh']) {
+      expect(read(`infra/onprem/${script}`), script).not.toMatch(/docker compose -p/)
+    }
+    expect(read('.gitignore')).toMatch(/^\/env\/onprem\.compose\.yml$/m)
+    expect(read('.gitignore')).toMatch(/^\/\.release-sha$/m)
+  })
+
+  it('the whole script is read before any of it runs: it replaces its own file when it checks the release out', () => {
+    expect(release).toMatch(/^main\(\) \{$/m)
+    expect(release.trimEnd().endsWith('main "$@"; exit $?')).toBe(true)
+  })
+
+  it('checks first and changes nothing until they pass; a dry run stops there', () => {
+    const firstChange = at('docker tag "$project-$s:latest" "$project-$s:good-$oldshort"')
+    for (const check of [
+      'is not a release tag',
+      'git status --porcelain --untracked-files=no',
+      'only $free GB free on this disk',
+      'the database is empty: load it first',
+      'SINGLE_ORGANIZATION_ID is not set',
+      'no backup is set up',
+      'is not healthy: fix that first',
+      'if [ "$dry" = 1 ]; then',
+    ]) {
+      expect(at(check), check).toBeLessThan(firstChange)
+    }
+    expect(at('git checkout --quiet --detach "$sha"')).toBeGreaterThan(firstChange)
+  })
+
+  it('builds beside the running release, then backs up, then migrates, and only then replaces anything', () => {
+    const build = at('compose build "${built[@]}"')
+    const backup = at('BACKUP_PARTS=database bash infra/onprem/backup.sh')
+    const migrate = at('scripts/migrate.ts --env prd --env-file /release/migrate.env --confirm')
+    const start = at('compose up -d --no-build --wait --wait-timeout 300 > "$work/up.log"')
+    expect(build).toBeLessThan(backup)
+    expect(backup).toBeLessThan(migrate)
+    expect(migrate).toBeLessThan(start)
+    // a failure before the start puts the files and image names back and leaves the old release running
+    expect(release.match(/\{ (?:tail -30 "\$work\/build\.log" >&2; )?put_back; echo "[^"]*(nothing was replaced)/g)).toHaveLength(3)
+  })
+
+  it('migrations run in a container, from a read-only copy of the release: nothing is installed on the server or written to its disk', () => {
+    expect(release).toContain('git archive "$sha" backend | tar -x -C "$work/export"')
+    expect(release).toContain('--user "$(id -u):$(id -g)"')
+    expect(release).toContain('-v "$work/export/backend":/release/backend:ro -v "$work/migrate.env":/release/migrate.env:ro')
+    expect(release).toContain("cp -R /release/backend /tmp/backend && cd /tmp/backend && npm ci")
+  })
+
+  it('a release is carried out by its own copy of the script, not by the one of the release before it', () => {
+    const own = at('RELEASE_OWN_SCRIPT_OF="$sha" RELEASE_OWN_SCRIPT_FILE="$own" exec bash "$own" "$@"')
+    expect(at('git show "$sha:infra/onprem/release.sh" > "$own"')).toBeLessThan(own)
+    // before anything else is decided or changed
+    expect(own).toBeLessThan(at('git status --porcelain --untracked-files=no'))
+    expect(release).toContain('cd "${RELEASE_APP_DIR:-$(dirname "$0")/../..}"')
+  })
+
+  it('a release that does not come up healthy is rolled back by itself, and only a healthy one is recorded', () => {
+    const rollback = at('rollback() {')
+    expect(at('compose up -d --no-build --wait --wait-timeout 300 > "$work/up.log" 2>&1 || { tail -15 "$work/up.log" >&2; rollback; }')).toBeGreaterThan(rollback)
+    expect(at('[ -n "$ok" ] || { sed \'s/^/   /\' "$work/health.log" >&2; rollback; }')).toBeGreaterThan(rollback)
+    expect(at('printf \'%s\\n\' "$sha" > .release-sha')).toBeGreaterThan(at('[ -n "$ok" ] ||'))
+    expect(release).toContain('HEALTH_SILENT=1 HEALTH_CHECKS="app site" bash infra/onprem/health-signal.sh')
+    // a first installation has no bucket in its file store, and readiness says "not ready" without one: made before the checks
+    const bucket = at('backend node dist/cli/file-store-backup.js bucket')
+    expect(bucket).toBeGreaterThan(at('compose up -d --no-build --wait --wait-timeout 300 > "$work/up.log"'))
+    expect(bucket).toBeLessThan(at('for i in $(seq 1 24); do if healthy'))
+  })
+
+  it('the scripts are executable and the runbook installs and updates with them', () => {
+    for (const script of ['release.sh', 'compose.sh']) {
+      expect(fs.statSync(path.resolve(process.cwd(), 'infra/onprem', script)).mode & 0o111, script).not.toBe(0)
+    }
+    const runbook = read('docs/runbooks/onprem-install.md')
+    expect(runbook).toContain('infra/onprem/compose.sh --data-tier up -d postgres storage')
+    expect(runbook).toContain('infra/onprem/release.sh <tag>')
+    expect(runbook).toContain('## Releases')
+    expect(runbook).not.toContain('docker compose -p')
   })
 })
 

@@ -166,7 +166,7 @@ describe('openings, end forms and bends', () => {
 
 describe('what the cad-engine measured, as the routes take it', () => {
   it('not measured, not stock with no box, plate and extrusion each say why (never priced as something else)', () => {
-    expect(barTubePart(null).missing[0]).toMatch(/press Refresh analysis/);
+    expect(barTubePart(null).missing[0]).toMatch(/starts by itself/);
     expect(barTubePart({ extractionVersion: 'bar-tube-1', stockForm: null, reason: 'not one cross-section along a straight or bent line, and not a flat plate' }).missing[0])
       .toBe('the part is not a length of bar, tube or profile: not one cross-section along a straight or bent line, and not a flat plate');
     expect(barTubePart({ extractionVersion: 'bar-tube-1', stockForm: null }, { sidesMm: [0, 0, 0], volumeMm3: null }).part).toBeNull();
