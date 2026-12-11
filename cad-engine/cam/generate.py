@@ -12,19 +12,33 @@ How the paths are planned (the methods CAM systems use for prismatic parts)
                shadow from the tool side (every triangle reaching above the level, a conservative envelope that cannot gouge), and
                clears the stock around it in contour-parallel passes: offsets of the shadow at the tool radius plus a stock-to-leave,
                a stepover apart. A pocket is a hole in the shadow, so the same offsets clear it from the middle outwards. The
-               bottom setup clears only what the top could not reach.
+               bottom setup clears whatever the top's cuts left (not only what the top "could not reach": a band between the two was
+               cut by neither, 2026-12-10).
+  reach        a cutter's reach is its stick-out below where its holder (a shrink-fit chuck, _Holder) clears the part, not its depth
+               below the setup's face: deep inside a wide bore a standard cutter cuts at its full data, while along a deep wall or in a
+               narrow pocket it must stick out long and slows down by REACH_STEPS, or a long-reach cutter takes it. Past the holder's
+               length the spindle's nose must clear the part too.
+  left uncut   what the programs leave is measured on a voxel stock model (_StockModel) that every planned cut clears, not summed
+               from per-setup estimates.
   cutters      the roughing end mill is the one that roughs the part soonest (its pockets decide: what a big cutter cannot enter is
                rest-roughed at a smaller cutter's rate); the finishing cutter is half of it; a corner cutter that fits the tightest
                inside corner then cleans only what the finishing cutter leaves in the corners.
+  rest         rest roughing steps down the end mills from the finishing cutter, each where it fits across what is left (a slot
+               narrower than the finishing cutter); what none fits or reaches from the top is the bottom setup's to try.
+  sides        a side setup (+-X, +-Y) roughs what neither the top nor the bottom sees or reaches (the stock model says), each side
+               taking only what it cuts; what is still left is tried from horizontal setups turned between them (TURN_STEP_DEG).
   finishing    walls: the shadow's contour at the tool radius, every finishing step down; floors: offsets over every flat face
                facing the tool, at its exact height.
   holes        cylindrical holes (concave cylinders, found on the B-rep) along a setup's axis and no wider than the roughing cutter:
                spot drilled, then drilled (G81) or peck drilled (G83, deeper than 3 x D), from their open end.
   threads      a model carries no thread, so the drawing's thread callouts say which holes are tapped: each is matched to holes at
-               its tap drill or major diameter, drilled at the tap drill and rigid tapped (G84).
+               its tap drill or major diameter, drilled at the tap drill and rigid tapped (G84), along the axis or in an indexed setup.
+  3D surfaces  semi-finished and ball-nose finished from every setup that faces them, a side, a 5-axis tilt (3+2) or a setup square to
+               them, each taking what its holder lets it reach. Fillets and chamfers (also when written as B-splines) are edges, cut
+               by edge tools.
 
-What it does not do, and says so (warnings): 3D surfacing beyond Z-level steps, 4th/5th axis, undercuts, side pockets, thread milling,
-turning. The share of the material to remove that no setup reaches is reported.
+What it does not do, and says so (not_generated): simultaneous 5-axis, thread milling, turning; whatever no setup, side or tilt reaches
+(the share of the material to remove left on the stock model, the surfaces, edges and corners none of the tools reach).
 
 Cutting data are tool makers' metric tables by material group (CUTTING, sources there), listed in `assumptions`; the machine's
 spindle and feed limits clamp them.
@@ -33,11 +47,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-VERSION = "cam-gen-9"
+VERSION = "cam-gen-10"
 
 # Practical metric cutting data for solid carbide end mills, carbide drills, an indexable face mill and machine taps, by material group,
 # from tool makers' published speed and feed tables (Haas Tooling metric sheets by ISO / VDI 3323 material group; Helical HVTI-6 for
@@ -97,20 +111,28 @@ FINISH_FZ = 0.7             # finishing feed per tooth as a share of roughing's
 AP_MAX_MM = 25.0            # an end mill's axial depth of cut at most its usual flute length
 END_MILLS = (25.0, 20.0, 16.0, 12.0, 10.0, 8.0, 6.0, 5.0, 4.0, 3.0)
 
-# A cutter's reach: how far below the setup's face it cuts, in diameters. A long tool deflects (as its length cubed), so its cutting data
+# A cutter's reach: how far it sticks out of its holder, in diameters (_Holder: below where its holder clears the part, 2026-12-10;
+# `reach` itself takes a stick-out, for a hole or bore its depth). A long tool deflects (as its length cubed), so its cutting data
 # come down as it reaches deeper, and beyond REACH_MAX_XD no solid cutter of that size is held stiff enough to cut (user decision
 # 2026-12-10, "graded"; published guides disagree on the steps: Industrial Monitor Direct's pocketing guide, Redline's long and extra long
 # end mill notes, Haas HTPM's "reduce feed by about 50% when the length of cut is over 3xD"). Each step: up to that many diameters, the
 # feed's share, the speed's share (a lower speed lowers the feed with it) and the depth of cut's share.
 REACH_STEPS = ((3.0, 1.00, 1.00, 1.0), (4.0, 0.85, 1.00, 1.0), (6.0, 0.70, 1.00, 1.0), (8.0, 0.60, 1.00, 0.5), (10.0, 0.50, 0.75, 0.5))
 REACH_MAX_XD = REACH_STEPS[-1][0]
+# What no generated program cuts is estimated, not left uncosted (user decision 2026-12-11, "Estimate them"): milled by the cutter that fits
+# it at REACH_STEPS' slowest row on an extended holder, or, where no cutter fits (an inside corner tighter than the smallest), by sinker
+# EDM at EDM_FINISH_MM3_MIN. That rate is an assumption, not a table: graphite sinker EDM roughs up to about 600 mm3/min and finishes at
+# far less (Springer, Int J Adv Manuf Technol, 2026, doi 10.1007/s00170-026-17878-0); a finishing burn is taken at 1% of the roughing
+# figure. The electrode's own making is not included.
+EDM_FINISH_MM3_MIN = 6.0
 # Indexable end mills on extensions: only where no solid cutter reaches from either face (a deep cavity open on one side). Their cutting
 # data are the solid cutters' at D25 (the table's widest), their depth of cut held to AP_MAX_MM.
 LONG_REACH_MILLS = (32.0, 40.0, 50.0, 63.0)
 
 
 def reach(depth: float, diameter: float) -> Optional[Tuple[float, float]]:
-    """A cutter of `diameter` cutting `depth` mm below its setup's face: (the share of its feed, of its depth of cut), None beyond reach."""
+    """A cutter of `diameter` sticking out `depth` mm (its holder above that): (the share of its feed, of its depth of cut), None beyond
+    reach."""
     xd = max(0.0, depth) / diameter
     for top, feed, speed, ap in REACH_STEPS:
         if xd <= top + 1e-9:
@@ -390,6 +412,9 @@ def _shapely():
     return shapely
 
 
+SHADOW_SIMPLIFY_MM = 0.01
+
+
 class Shadows:
     """
     The part's shadow seen from above (+z) or below (-z) of a setup frame at any level: the union of the projections of every triangle
@@ -415,7 +440,6 @@ class Shadows:
     def at_levels(self, levels: Iterable[float]) -> Dict[float, Any]:
         """The shadow at each level (frame z), computed in one sweep."""
         import bisect
-        shapely = _shapely()
         key = (lambda z: z) if self.from_above else (lambda z: -z)
         todo = sorted(set(levels) - set(self._cache), key=lambda z: -key(z))
         for z in todo:
@@ -424,10 +448,265 @@ class Shadows:
             i = bisect.bisect_right([n for n, _ in self._done], upto) - 1
             taken, current = self._done[i]
             if upto > taken:
-                current = shapely.union_all([current, shapely.union_all(self.polys[taken:upto])])
+                # Simplified to SHADOW_SIMPLIFY_MM: a union of mesh triangles has far more vertices than its outline needs, and every
+                # pass around it buffers it (well under the mesh's own deflection).
+                current = _simplified(_robust_union(current, self.polys[taken:upto]), SHADOW_SIMPLIFY_MM)
                 self._done.insert(i + 1, (upto, current))
             self._cache[z] = current
         return {z: self._cache[z] for z in levels}
+
+
+def _simplified(geom: Any, tolerance: float) -> Any:
+    """`geom` with fewer vertices (none moved more than `tolerance`), or `geom` itself where simplifying it would leave an invalid shape
+    (GEOS's topology-preserving simplifier can, on near-touching rings), which a later union or difference cannot take."""
+    shapely = _shapely()
+    out = shapely.simplify(geom, tolerance)
+    return out if shapely.is_valid(out) else geom
+
+
+def _robust_union(current: Any, polys: Any) -> Any:
+    """The union of a shadow and more triangles; seen from a tilted direction near-degenerate triangles can break GEOS's overlay, so on
+    a topology error the union is redone snapped to a 1 micron grid."""
+    shapely = _shapely()
+    try:
+        return shapely.union_all([current, shapely.union_all(polys)])
+    except shapely.errors.GEOSException:
+        snapped = shapely.set_precision(np.asarray(polys), 1e-3)
+        return shapely.union_all([shapely.set_precision(current, 1e-3), shapely.union_all(snapped)], grid_size=1e-3)
+
+
+# A cutter's stick-out (user decision 2026-12-10, "stick-out below holder"): the graded reach rule (REACH_STEPS) counts the tool's length
+# out of its holder, not its depth below the setup's face. The holder goes down into any opening wider than its nose (a bore, an open
+# cavity), so a cutter deep inside a wide bore sticks out no further than a short one; only where the part closes in above the cutter
+# (a narrow pocket, a wall it follows) must the tool itself be long. The holder is a shrink-fit chuck, its nose taken as
+# HOLDER_NOSE_X x the cutter + HOLDER_NOSE_MM across (HSK63 / SK40 shrink-fit noses are about 21 mm for a D6 and 44 mm for a D25; this
+# rule takes the wider side), kept HOLDER_CLEAR_MM off the part. The holder is HOLDER_GAUGE_MM long (a long shrink-fit chuck); past it the
+# spindle's nose, SPINDLE_NOSE_MM across, must clear the part too: a holder follows a cutter down a bore only as far as its length.
+HOLDER_GAUGE_MM = 160.0
+SPINDLE_NOSE_MM = 140.0
+HOLDER_NOSE_X = 1.6
+HOLDER_NOSE_MM = 12.0
+HOLDER_CLEAR_MM = 1.0
+HOLDER_LEVEL_MM = 2.5          # the holder's level is looked up on this grid, rounded towards the part (never optimistic)
+
+
+def holder_diameter(d: float) -> float:
+    """The nose of the holder a cutter of diameter d is held in (mm across)."""
+    return HOLDER_NOSE_X * d + HOLDER_NOSE_MM
+
+
+class _Holder:
+    """
+    Where a cutter reaches from one side of a setup with its holder: a point at level z is cut at the first REACH_STEPS row whose
+    stick-out (its diameters x d) lets the holder's nose, that far above the point along the tool, clear the part. The part's shadow at
+    the nose's level, grown by the nose's radius and HOLDER_CLEAR_MM, is where the tool's centre may not be for that row. `down` is the
+    way into the part along the frame's z (-1: the tool comes from +z, its face at `face`; +1: from below), `key` the shadows' level key.
+    """
+
+    def __init__(self, shadows: "Shadows", face: float, down: float, key: Callable[[float], float]):
+        self.shadows, self.face, self.down, self.key = shadows, face, down, key
+        self._blocked: Dict[Tuple[float, float], Any] = {}
+
+    def blocked(self, z: float, d: float, xd: float, shrink: float = 0.0) -> Optional[Any]:
+        """Where the tool's centre may not be at level z with a stick-out of xd x d (grown less `shrink`); None: nowhere (the nose is
+        past the part's face)."""
+        zh = z - self.down * xd * d
+        if (zh - self.face) * self.down <= 1e-9:
+            return None
+        q = HOLDER_LEVEL_MM
+        zq = math.floor(zh / q + 1e-9) * q if self.down < 0 else math.ceil(zh / q - 1e-9) * q
+        if (zq - self.face) * self.down <= 1e-9:
+            zq = self.face + self.down * 1e-3
+        r = round(max(holder_diameter(d) / 2.0 + HOLDER_CLEAR_MM - shrink, 0.0), 2)
+        k = (round(zq, 3), r)
+        if k not in self._blocked:
+            s = self.shadows.at_levels([self.key(zq)])[self.key(zq)]
+            b = s.buffer(r, quad_segs=4) if not s.is_empty and r > 0 else s
+            # The spindle's nose, the holder's length above the holder's: where the part stands that high, it must clear it too.
+            zs = zq - self.down * HOLDER_GAUGE_MM
+            if (zs - self.face) * self.down > 1e-9:
+                s2 = self.shadows.at_levels([self.key(zs)])[self.key(zs)]
+                if not s2.is_empty:
+                    b = b.union(s2.buffer(max(SPINDLE_NOSE_MM / 2.0 + HOLDER_CLEAR_MM - shrink, 0.0), quad_segs=4))
+            self._blocked[k] = b
+        return self._blocked[k]
+
+    def reachable(self, region: Any, z: float, d: float) -> Any:
+        """The part of `region` (material at level z) a cutter of diameter d cuts at all: within its radius of a centre its holder lets
+        it reach at the last REACH_STEPS row."""
+        if region.is_empty:
+            return region
+        b = self.blocked(z, d, REACH_MAX_XD, shrink=d / 2.0)
+        return region if b is None or b.is_empty else region.difference(b)
+
+    def split(self, paths: List[np.ndarray], z: float, d: float) -> Tuple[List[Tuple[int, List[np.ndarray]]], List[np.ndarray]]:
+        """
+        Tool-centre paths at level z by the REACH_STEPS row they are cut at (the row's index, its paths), and the stretches no row
+        reaches.
+        """
+        shapely = _shapely()
+        geoms = [shapely.LineString(p[:, :2]) for p in paths if len(p) >= 2]
+        if not geoms:
+            return [], []
+        rest = shapely.union_all(geoms) if len(geoms) > 1 else geoms[0]
+        out: List[Tuple[int, List[np.ndarray]]] = []
+        for k, (xd, *_shares) in enumerate(REACH_STEPS):
+            b = self.blocked(z, d, xd)
+            if b is None or b.is_empty:
+                cut, rest = rest, shapely.LineString()
+            else:
+                cut, rest = rest.difference(b), rest.intersection(b)
+            lines = [ln for ln in _lines(cut) if float(np.linalg.norm(np.diff(ln, axis=0), axis=1).sum()) > 0.05]
+            if lines:
+                out.append((k, lines))
+            if rest.is_empty:
+                return out, []
+        return out, [ln for ln in _lines(rest) if float(np.linalg.norm(np.diff(ln, axis=0), axis=1).sum()) > 0.05]
+
+    def steps(self, pts: np.ndarray, d: float) -> np.ndarray:
+        """For points (n, 3) of the frame, the REACH_STEPS row each is cut at by a cutter of diameter d, -1 where none reaches."""
+        shapely = _shapely()
+        out = np.full(len(pts), -1, dtype=int)
+        if not len(pts):
+            return out
+        q = HOLDER_LEVEL_MM
+        for k, (xd, *_shares) in enumerate(REACH_STEPS):
+            todo = np.nonzero(out < 0)[0]
+            if not len(todo):
+                break
+            levels = np.round(pts[todo, 2] / q) * q
+            for zl in np.unique(levels):
+                sel = todo[levels == zl]
+                # Each group is asked at its deepest point (towards the part): never optimistic for any of them.
+                z = float(pts[sel, 2].min()) if self.down < 0 else float(pts[sel, 2].max())
+                b = self.blocked(z, d, xd)
+                free = np.ones(len(sel), dtype=bool) if b is None or b.is_empty else ~shapely.contains_xy(b, pts[sel, 0], pts[sel, 1])
+                out[sel[free]] = k
+        return out
+
+
+def _split_pieces(tris: np.ndarray, edge: float, dims: int = 2, chunk: int = 200_000) -> Iterator[np.ndarray]:
+    """The triangles (n, 3, 3) in chunks of about `chunk`, those with an edge longer than `edge` (measured on their first `dims`
+    coordinates: 2 for their projection on a frame's xy) cut into pieces with none longer. Each is cut in rows from the vertex R opposite
+    its shortest edge PQ (no deeper than edge / 2 along RP and RQ), each row in equal parts no wider than edge / 2 along PQ, every quad in
+    two. A sliver becomes about its length / (edge / 2) pieces (halving it at its longest edge leaves slivers and multiplies them)."""
+    lengths = np.linalg.norm(np.roll(tris[:, :, :dims], -1, axis=1) - tris[:, :, :dims], axis=2)   # edge k from vertex k to k + 1
+    big = lengths.max(axis=1) > edge
+    small = tris[~big]
+    for c in range(0, len(small), chunk):
+        yield small[c:c + chunk]
+    b, lb = tris[big], lengths[big]
+    if not len(b):
+        return
+    i = np.arange(len(b))
+    k = np.argmin(lb, axis=1)
+    p, q, r = b[i, k], b[i, (k + 1) % 3], b[i, (k + 2) % 3]
+    h = edge / 2.0
+    n = np.maximum(1, np.ceil(np.maximum(lb[i, (k + 2) % 3], lb[i, (k + 1) % 3]) / h)).astype(int)
+    m = np.maximum(1, np.ceil(lb[i, k] / h)).astype(int)
+    pairs, group = np.unique(np.stack([n, m], axis=1), axis=0, return_inverse=True)
+    for g_i, (nn, mm) in enumerate(pairs):
+        sel = np.nonzero(group.ravel() == g_i)[0]
+        ti = (np.arange(nn + 1) / nn)[None, :, None, None]
+        sj = (np.arange(mm + 1) / mm)[None, None, :, None]
+        step = max(1, chunk // (2 * nn * mm))
+        for c in range(0, len(sel), step):
+            s_ = sel[c:c + step]
+            g = r[s_, None, None] + ti * (p - r)[s_, None, None] + ti * sj * (q - p)[s_, None, None]   # (t, nn + 1, mm + 1, 3)
+            a0, b0, c0, d0 = g[:, :-1, :-1], g[:, :-1, 1:], g[:, 1:, 1:], g[:, 1:, :-1]
+            yield np.concatenate([np.stack([a0, b0, c0], axis=3).reshape(-1, 3, 3), np.stack([a0, c0, d0], axis=3).reshape(-1, 3, 3)])
+
+
+class _HeightMap:
+    """
+    The part's highest point over a grid of a frame (seen from +z), never lower than the part (a cell holds the highest the part reaches
+    anywhere over it), and a max pyramid of it: the highest point within a radius of any point is a few hundred lookups. A setup's
+    holder from a side or a tilt is checked on it (_MapHolder): building polygon shadows for every way in was most of a model's time.
+    """
+
+    def __init__(self, tris: np.ndarray, cell: float):
+        self.cell = cell
+        P = tris[:, :, :2]
+        self.o = P.reshape(-1, 2).min(axis=0) - cell
+        n = np.ceil((P.reshape(-1, 2).max(axis=0) - self.o) / cell).astype(int) + 2
+        h = np.full((int(n[0]), int(n[1])), -np.inf)
+        # Triangles wider than two cells are split at their edges' midpoints until none is: each then raises the cells under its box
+        # to its highest point (a slope's cells by at most its rise over two cells; a vertical wall's to its top, as it should).
+        def splat(t: np.ndarray) -> None:
+            q = t[:, :, :2]
+            i0 = np.floor((q.min(axis=1) - self.o) / cell).astype(int)
+            i1 = np.floor((q.max(axis=1) - self.o) / cell).astype(int)
+            zmax = t[:, :, 2].max(axis=1)
+            flat, val = [], []
+            for a in range(3):
+                for b in range(3):
+                    m = (i0[:, 0] + a <= i1[:, 0]) & (i0[:, 1] + b <= i1[:, 1])
+                    flat.append((i0[m, 0] + a) * h.shape[1] + i0[m, 1] + b)
+                    val.append(zmax[m])
+            f, v = np.concatenate(flat), np.concatenate(val)
+            if not len(f):
+                return
+            # The highest per cell: sorted by cell, a max over each run (np.maximum.at is an order of magnitude slower).
+            order = np.argsort(f, kind="stable")
+            f, v = f[order], v[order]
+            starts = np.r_[0, np.nonzero(np.diff(f))[0] + 1]
+            cells, top = f[starts], np.maximum.reduceat(v, starts)
+            h.flat[cells] = np.maximum(h.flat[cells], top)
+
+        # Cut so no triangle spans more than two cells of this map, and splatted in chunks (each chunk's cell lists are nine times its
+        # triangles), so a large part's pieces never all exist at once.
+        for piece in _split_pieces(tris, 2.0 * cell):
+            splat(piece)
+        self.levels = [h]
+        while min(self.levels[-1].shape) > 1:
+            g = self.levels[-1]
+            g = np.pad(g, ((0, g.shape[0] % 2), (0, g.shape[1] % 2)), constant_values=-np.inf)
+            self.levels.append(g.reshape(g.shape[0] // 2, 2, g.shape[1] // 2, 2).max(axis=(1, 3)))
+
+    def highest(self, xy: np.ndarray, r: float) -> np.ndarray:
+        """For points (n, 2), the part's highest point within r of each (-inf where none is)."""
+        k = 0
+        while k + 1 < len(self.levels) and r / (self.cell * 2 ** (k + 1)) >= 6.0:
+            k += 1
+        ck, H = self.cell * 2 ** k, self.levels[k]
+        ij = np.floor((xy - self.o) / ck).astype(int)
+        m = int(math.ceil(r / ck)) + 1
+        out = np.full(len(xy), -np.inf)
+        for di in range(-m, m + 1):
+            for dj in range(-m, m + 1):
+                # Any part of the cell within r of anywhere in the point's own cell: never optimistic wherever the point sits in it.
+                if ck * math.hypot(max(abs(di) - 1, 0), max(abs(dj) - 1, 0)) > r:
+                    continue
+                a, b = ij[:, 0] + di, ij[:, 1] + dj
+                ok = (a >= 0) & (a < H.shape[0]) & (b >= 0) & (b < H.shape[1])
+                out[ok] = np.maximum(out[ok], H[a[ok], b[ok]])
+        return out
+
+
+class _MapHolder:
+    """_Holder's rule on a height map: a frame's tool from +z, its holder above a point clear of the part (the steps only)."""
+
+    def __init__(self, hmap: _HeightMap):
+        self.map = hmap
+
+    def steps(self, pts: np.ndarray, d: float) -> np.ndarray:
+        """For points (n, 3) of the frame, the REACH_STEPS row each is cut at by a cutter of diameter d, -1 where none reaches."""
+        out = np.full(len(pts), -1, dtype=int)
+        if not len(pts):
+            return out
+        xy, z = pts[:, :2], pts[:, 2]
+        # The stick-out needed: up to the part's highest within the holder's reach, and within the spindle's less the holder's length.
+        need = np.maximum(self.map.highest(xy, holder_diameter(d) / 2.0 + HOLDER_CLEAR_MM) - z,
+                          self.map.highest(xy, SPINDLE_NOSE_MM / 2.0 + HOLDER_CLEAR_MM) - HOLDER_GAUGE_MM - z)
+        for k in range(len(REACH_STEPS) - 1, -1, -1):
+            out[need <= REACH_STEPS[k][0] * d + 1e-9] = k
+        return out
+
+
+def _share(k: int) -> Tuple[float, float]:
+    """A REACH_STEPS row's (feed share, depth of cut share)."""
+    _xd, feed, speed, ap = REACH_STEPS[k]
+    return feed * speed, ap
 
 
 # --------------------------------------------------------------------------------------------------------------------------- planning
@@ -780,9 +1059,12 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                        "Materials' reduction of cutting conditions for hole drilling: speed and feed less 10%/10% at 4 x D, 10/15 at 5, 20/20 "
                        "at 6 and 7, 30/20 at 8, 30/25 at 10, 40/30 at 15, 40/45 at 20 x D); from "
                        f"{DEEP_PILOT_XD:g} x D a 2 x D pilot is drilled first; deeper than {DEEP_MAX_XD:g} x D a hole is not drilled")
-    assumptions.append("a cutter's feed and depth of cut come down as it reaches deeper below the setup's face, in diameters: up to 3 x D "
-                       "full, to 4 x D feed 85%, to 6 x D 70%, to 8 x D 60% and half the depth of cut, to 10 x D 50% at 75% speed; beyond "
-                       "10 x D a bigger cutter finishes, the other face's setup roughs, else it is not generated")
+    assumptions.append("a cutter's feed and depth of cut come down as it sticks out further below where its holder clears the part, in "
+                       "diameters: up to 3 x D full, to 4 x D feed 85%, to 6 x D 70%, to 8 x D 60% and half the depth of cut, to 10 x D 50% "
+                       "at 75% speed; beyond 10 x D a long-reach cutter, the other face's setup, a side or a tilt takes it, else it is not "
+                       f"generated. The holder is a shrink-fit chuck {HOLDER_NOSE_X:g} x D + {HOLDER_NOSE_MM:g} mm across, "
+                       f"{HOLDER_GAUGE_MM:g} mm long, kept {HOLDER_CLEAR_MM:g} mm off the part, below a spindle nose "
+                       f"{SPINDLE_NOSE_MM:g} mm across: inside a wide bore it follows the cutter down, along a deep wall it cannot")
 
     box = Bnd_Box()
     brepbndlib.Add(shape, box, True)
@@ -844,7 +1126,9 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     holes, skew, unreachable = find_holes(shape, [z_axis, -z_axis, x_axis, -x_axis, y_axis, -y_axis], outside, (lo, hi), angled)
     if unreachable:
         warnings.append(f"{unreachable} holes cannot be reached straight from outside the part (they start inside a cavity): not generated")
-    untapped = _assign_threads(holes, threads or [])
+    # Every hole a tap reaches takes its thread: along a setup's axis, or an angled one in its indexed setup (a radial tapped hole on a
+    # ring was drilled there and never tapped until 2026-12-10).
+    untapped = _assign_threads([*holes, *angled], threads or [])
 
     # Holes the roughing cutter could enter are drilled, not milled: within its own depth such a hole's disc joins the shadow, so no
     # end mill goes into it. Which holes those are depends on the roughing cutter, so each disc keeps its drill.
@@ -889,7 +1173,8 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     # with a big cutter is what keeps a part's finishing time down. Only the inside corners tighter than its radius are then cleaned by
     # a corner cutter that fits the tightest one, on just the material the finishing cutter left there.
     d_finish = next((d for d in END_MILLS if d <= d_rough * 0.5), END_MILLS[-1])
-    corner_r = _smallest_corner(shape, z_axis, {round(h.diameter / 2, 3) for h in holes}, outside)
+    inside_corners = _inside_corners(shape, z_axis, {round(h.diameter / 2, 3) for h in holes}, outside)
+    corner_r = min((r for r, _l in inside_corners), default=None)
     d_corner: Optional[float] = None
     if corner_r is not None and 2.0 * corner_r * 0.95 < d_finish:
         fit = 2.0 * corner_r * 0.95
@@ -903,7 +1188,9 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         assumptions.append(f"walls and floors finished with a D{d_finish:g} end mill")
 
     ap = min(cut["ap"] * d_rough, AP_MAX_MM)
-    levels = _levels(tris, height, ap, d_rough)
+    # Levels a full depth of cut apart: where a cutter must stick out long (its holder held off by the part above it) it takes its own
+    # passes between them, at its REACH_STEPS row's depth of cut (rough_level).
+    levels = _levels(tris, height, ap)
     if len(levels) > MAX_LEVELS:
         levels = levels[:MAX_LEVELS]
         warnings.append(f"the part needs more than {MAX_LEVELS} roughing levels: cut short")
@@ -915,71 +1202,110 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     corner_levels = sorted({*np.round(np.arange(-corner_step, -height - 1e-6, -corner_step), 3).tolist(), round(-height, 3), *floors},
                            reverse=True) if d_corner else []
 
-    levels_b = _levels_from_below(tris, height, ap, d_rough)
+    levels_b = _levels_from_below(tris, height, ap)
     # Rest roughing takes its own cutter's depth of cut: at the roughing cutter's levels a half-size cutter would cut twice its depth.
     ap_rest = min(cut["ap"] * d_finish, AP_MAX_MM)
-    rest_levels = _levels(tris, height, ap_rest, d_finish)[:MAX_LEVELS]
-    rest_levels_b = _levels_from_below(tris, height, ap_rest, d_finish)[:MAX_LEVELS]
+    rest_levels = _levels(tris, height, ap_rest)[:MAX_LEVELS]
+    rest_levels_b = _levels_from_below(tris, height, ap_rest)[:MAX_LEVELS]
     corner_levels_b = _levels_from_below(tris, height, corner_step)[:MAX_LEVELS] if d_corner else []
-    need = ({key(z) for z in [*levels, *rest_levels, *wall_levels, *corner_levels, *floors, 0.0]}
-            | {key_b(z) for z in [*levels_b, *rest_levels_b, *corner_levels_b]}
-            # the top setup's deep levels read what the part closes off from below (top_region)
-            | {key_b(z) for z in [*levels, *rest_levels, *wall_levels, *corner_levels, *floors] if reach(-z, d_rough) is None})
-    s_above = above.at_levels(need)
-    s_below = below.at_levels(need)
+    top_zs = [*levels, *rest_levels, *wall_levels, *corner_levels, *floors]
+    s_above = above.at_levels({key(z) for z in [*top_zs, 0.0]})
+    # The bottom's levels, and the top's (a cavity the bottom cannot reach is the top's long-reach cutters' work, and the top's wall and
+    # corner passes it cannot reach are the bottom's to try).
+    s_below = below.at_levels({key_b(z) for z in [*levels_b, *rest_levels_b, *corner_levels_b, *top_zs]})
 
     def shadow_top(z: float) -> Any:
-        return shapely.union_all([s_above[key(z)], holes_at(z)])
+        k = key(z)
+        return shapely.union_all([s_above[k] if k in s_above else above.at_levels([k])[k], holes_at(z)])
 
     def shadow_bottom(z: float) -> Any:
-        return shapely.union_all([s_below[key_b(z)], holes_at(z)])
-
-    def shadow_top_b(z: float) -> Any:
-        return shapely.union_all([s_above[key_b(z)], holes_at(z)])
+        k = key_b(z)
+        return shapely.union_all([s_below[k] if k in s_below else below.at_levels([k])[k], holes_at(z)])
 
     safe_top = top_allow + CLEARANCE_MM
     safe_bottom = -height - top_allow - CLEARANCE_MM
 
-    # A cutter reaches down from its setup's face: from z = 0 in the top setup, up from z = -height in the bottom one (reach). Deep in,
-    # its feed and depth of cut come down; what a cutter cannot reach from the top is cut from the bottom, and what neither reaches is
-    # not generated. Walls and floors deeper than the finishing cutter reaches take the smallest bigger cutter, up to the roughing one,
-    # that does.
-    def long_cutter(depth: float) -> Optional[float]:
-        return next((d for d in LONG_REACH_MILLS if reach(depth, d) is not None), None)
-
-    def top_full(z: float) -> bool:
-        """The top setup's roughing cutter reaches level z: the top setup cuts all it sees there, the bottom what the part hides."""
-        return reach(-z, d_rough) is not None
-
-    def top_cutter(z: float) -> Optional[float]:
-        """The cutter that roughs level z from the top: the roughing one, else the smallest indexable cutter that reaches."""
-        return d_rough if top_full(z) else long_cutter(-z)
-
-    def top_reaches(z: float) -> bool:
-        return top_cutter(z) is not None
-
-    def top_region(z: float) -> Any:
-        """The stock the top setup cuts at level z: all of it within the roughing cutter's reach; deeper, only what the part closes off
-        from below (a cavity open on top), the rest being the bottom setup's."""
-        return stock if top_full(z) else stock.intersection(shadow_bottom(z))
-
-    def finisher(depth: float) -> Optional[float]:
-        return next((d for d in sorted({*END_MILLS, *LONG_REACH_MILLS}) if d >= d_finish and (d <= d_rough or d in LONG_REACH_MILLS)
-                     and reach(depth, d) is not None), None)
+    # A cutter reaches where its holder lets it (_Holder: its stick-out below where the holder's nose clears the part, user decision
+    # 2026-12-10). The top setup roughs all it reaches; the bottom setup what the top did not rough (top_removed) that is open from below;
+    # the long-reach indexable cutters take only what neither roughing cutter reaches; what no cutter reaches stays in the stock model
+    # (stock_model), which measures what the programs leave. Walls, floors and corners take the smallest finishing cutter that reaches,
+    # from the top, else from the bottom.
+    hold_top = _Holder(above, 0.0, -1.0, key)
+    hold_bottom = _Holder(below, -height, 1.0, key_b)
+    stock_model = _StockModel(tris, sx, sy, height)
+    finishers = sorted(d for d in {*END_MILLS, *LONG_REACH_MILLS} if d >= d_finish and (d <= d_rough or d in LONG_REACH_MILLS))
 
     def roughing_op(ops: Dict[float, Op], d: float, title: str) -> Op:
         if d not in ops:
-            ops[d] = Op(planner.tool("end", d, label="" if d == d_rough else f"INDEXABLE END MILL D{d:g}"),
+            ops[d] = Op(planner.tool("end", d, label="" if d in END_MILLS else f"INDEXABLE END MILL D{d:g}"),
                         title if d == d_rough else f"{title} - LONG REACH D{d:g}")
         return ops[d]
 
-    not_reached_mm3 = 0.0            # rest material no cutter reaches from either setup
-    corners_left = 0                 # corner-cleaning levels deeper than the corner cutter reaches
+    corners_left = 0                 # corner-cleaning levels no corner cutter reaches from either setup
+    corners_missed_mm = 0.0          # and the length of their passes
 
     def finishing_op(ops: Dict[float, Op], d: float, title: str) -> Op:
         if d not in ops:
             ops[d] = Op(planner.tool("finish", d), title if d == d_finish else f"{title} - LONG REACH D{d:g}")
         return ops[d]
+
+    def cut_groups(op: Op, groups: List[Tuple[int, List[np.ndarray]]], z: float, slab_from: float, safe: float, up: float,
+                   link_block: Any, pos: np.ndarray, layers: bool = True) -> np.ndarray:
+        """Each stretch of paths at its REACH_STEPS row's feed; with `layers`, in as many passes through the slab from `slab_from` to z
+        as the row's depth of cut takes (a long stick-out takes half the depth of cut)."""
+        for k, paths in groups:
+            f, a = _share(k)
+            passes = max(1, math.ceil(abs(slab_from - z) / max(op.tool.ap * a, 0.1) - 1e-9)) if layers and op.tool.ap > 0 else 1
+            z_prev = slab_from
+            for i in range(1, passes + 1):
+                zi = slab_from + (z - slab_from) * i / passes
+                pos = _cut_paths(op, paths, zi, safe, z_prev + up * 1.0, link_block, op.tool.feed * f, op.tool.plunge * f, pos)
+                z_prev = zi
+        return pos
+
+    def rough_level(hold: "_Holder", ops: Dict[float, Op], pos_of: Dict[float, np.ndarray], work: Any, sh: Any, z: float,
+                    cut_z: float, slab_from: float, d: float, title: str, safe: float, link_block: Any, up: float) -> Any:
+        """Rough `work` (the stock at level z, its slab from `slab_from` to `cut_z`) with a cutter of diameter d where its holder lets it
+        reach: contour-parallel rings around the shadow, each stretch at its REACH_STEPS row. Returns what it roughs."""
+        took = hold.reachable(work, z, d)
+        if took.area < 1.0:
+            return shapely.Polygon()
+        rd = d / 2.0
+        rings = _rings(sh, rd + LEAVE_XY_MM, d * 0.5, took.buffer(rd - 0.05), took)
+        groups, _lost = hold.split([p for _, p in rings], z, d)
+        op = roughing_op(ops, d, title)
+        pos_of[d] = cut_groups(op, groups, cut_z, slab_from, safe, up, link_block, pos_of.get(d, np.array([-rd - 5.0, -rd - 5.0])))
+        return took
+
+    def finish_level(hold: "_Holder", ops: Dict[float, Op], pos_of: Dict[float, np.ndarray], region: Any, clip_of, cover_of,
+                     sh: Any, z: float, title: str, safe: float, up: float, step: float = 0.5, max_rings: int = 1) -> List[np.ndarray]:
+        """Finish at level z with the smallest finishing cutter whose holder lets it reach, a bigger one where it does not; returns the
+        tool-centre paths (of the smallest cutter) that no finisher reaches."""
+        lost_paths: List[np.ndarray] = []
+        for i, d in enumerate(finishers):
+            if region.is_empty or region.area < 1.0:
+                break
+            rf = d / 2.0
+            if i == 0:
+                rings = _rings(sh, rf, d * step, clip_of(region, rf), cover_of(rf), max_rings=max_rings)
+            else:
+                # A bigger finisher for what the smaller ones did not reach: its passes only around that, on the shadow near it.
+                x0, y0, x1, y1 = region.bounds
+                pad = d + 2.0 + LEAVE_XY_MM
+                sh_w = shapely.clip_by_rect(sh, x0 - pad, y0 - pad, x1 + pad, y1 + pad)
+                rings = _rings(sh_w, rf, d * step, clip_of(region, rf).intersection(shapely.box(x0 - pad, y0 - pad, x1 + pad, y1 + pad)),
+                               cover_of(rf).intersection(region.buffer(rf)), max_rings=max_rings)
+            groups, lost = hold.split([p for _, p in rings], z, d)
+            if groups:
+                op = finishing_op(ops, d, title)
+                pos_of[d] = cut_groups(op, groups, z, z, safe, up, sh.buffer(rf + LEAVE_XY_MM + 0.1),
+                                       pos_of.get(d, np.array([-rf - 5.0, -rf - 5.0])), layers=False)
+            if i == 0:
+                lost_paths = lost
+            if not lost:
+                return []
+            region = region.difference(hold.reachable(region, z, d))
+        return lost_paths
 
     # ---- setup 1: from the top
     ops1: List[Op] = []
@@ -987,162 +1313,250 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     ops1.extend(_stock_face(planner, d_rough, sx, sy, 0.0, top_allow, safe_top, up=1.0))
     ops1.append(_facing(face_tool, sx, sy, 0.0, min(top_allow, STOCK_TOP_MM), safe_top, up=1.0))
     roughs: Dict[float, Op] = {}
-    rough = roughing_op(roughs, d_rough, "ROUGH Z-LEVEL")
-    rest = Op(planner.tool("end", d_finish), "REST ROUGH Z-LEVEL")
-    rest_paths: List[Tuple[float, List[np.ndarray], float, Any, float]] = []
+    roughing_op(roughs, d_rough, "ROUGH Z-LEVEL")
+    # Rest roughing steps down the end mills from the finishing cutter: each takes what the bigger ones could not fit into (a slot
+    # narrower than the finishing cutter), as far as its holder lets it reach (2026-12-10: one cutter, and what it did not fit was taken
+    # as cut).
+    rest_cutters = [d for d in END_MILLS if d <= d_finish]
+    rests: Dict[float, Op] = {}
+    rest_paths: List[Tuple[float, float, List[Tuple[int, List[np.ndarray]]], float, Any]] = []
+
+    # The holes along Z that are drilled (top frame: entry, radius, length, +1 from the top / -1 from the bottom): their own cycles',
+    # not the rest cutters' (a D4 rest cutter milled a block's D8 holes).
+    z_holes = [(top.to_local(h.entry), h.diameter / 2.0, h.depth + (h.breakthrough if h.through else 0.0), float((top.axes @ h.axis)[2]))
+               for h in drilled if abs(float((top.axes @ h.axis)[2])) > 0.99]
+
+    def drilled_at(z: float) -> Any:
+        discs = [shapely.Point(float(e[0]), float(e[1])).buffer(r + 0.05) for e, r, length, up in z_holes
+                 if (e[2] - length - 1e-6 <= z <= e[2] + 1e-6 if up > 0 else e[2] - 1e-6 <= z <= e[2] + length + 1e-6)]
+        return shapely.union_all(discs) if discs else shapely.Polygon()
+
+    def rest_level(hold: "_Holder", sh: Any, left: Any, z: float, cut_z: float, z_prev: float, prev_sh: Any,
+                   out: List[Tuple[float, float, List[Tuple[int, List[np.ndarray]]], float, Any]]) -> Any:
+        """The rest cutters' passes over `left` at level z, biggest first; returns what none of them fits into or reaches."""
+        left = left.difference(drilled_at(z))
+
+        def fitting(region: Any, rd: float, grow: float) -> Any:
+            """The pieces of `region` a cutter of radius rd fits across (each grown by `grow`, the allowance it was kept off the walls
+            by, first). 2026-12-11: once any piece fitted, a cutter went over every piece, tracing a short arc round each corner cusp it
+            cannot enter (the corner cutter's), which doubled a part's rest time."""
+            pieces = [g for g in getattr(region, "geoms", [region]) if not g.buffer(grow).buffer(-(rd - 0.01)).is_empty]
+            return shapely.union_all(pieces) if pieces else shapely.Polygon()
+
+        def cut(target: Any, d: float, leave: float) -> Any:
+            """Passes of a D`d` over `target`, `leave` off the walls; returns what it leaves of `target`."""
+            rd = d / 2.0
+            paths = [p for _, p in _rings(sh, rd + leave, d * 0.5, target.buffer(rd + LEAVE_XY_MM - leave), target)]
+            groups, _lost = hold.split(paths, z, d) if paths else ([], [])
+            if groups:
+                out.append((d, cut_z, groups, z_prev, prev_sh))
+            # What this cutter leaves: where it does not fit, and where its holder does not let it reach.
+            return _rest(target, sh, rd, leave=leave).union(target.difference(hold.reachable(target, z, d)))
+
+        for d in rest_cutters:
+            if left.is_empty or left.area < 0.5:
+                break
+            # The finishing cutter's own rest goes over all that is left; a smaller cutter only into the pieces it fits across (a slot
+            # narrower than the bigger cutter), not into a sliver in a corner (the corner cutter's).
+            target = left if d == rest_cutters[0] else fitting(left, d / 2.0, 0.0)
+            if target.is_empty:
+                continue
+            left = left.difference(target).union(cut(target, d, LEAVE_XY_MM))
+        # A slot narrower than any rest cutter and both its stock-to-leaves (a 3.5 mm groove: a D3 and 0.3 mm a side need 3.6) is slotted
+        # to size by the biggest cutter that fits it (2026-12-11: the fit was measured on what was left inside the allowances, so such a
+        # groove was never cut). Its fit is the slot's own width: what is left plus the allowances it was kept off the walls by.
+        for d in rest_cutters:
+            if left.is_empty or left.area < 0.5:
+                break
+            target = fitting(left, d / 2.0, LEAVE_XY_MM)
+            if target.is_empty:
+                continue
+            left = left.difference(target).union(cut(target, d, 0.0))
+        return left
     r = d_rough / 2.0
-    pos = np.array([-r - 5.0, -r - 5.0])
-    reach_top = 0.0
     prev = prev_stepped = 0.0
     prev_block = prev_sh = shapely.Polygon()
     rough_pos: Dict[float, np.ndarray] = {}
-    stepped_top = {-x for x in _step_chain([-z for z in levels], ap, d_rough, lambda x: top_cutter(-x) is not None
-                                           and top_region(-x).difference(shadow_top(-x)).area >= 1.0)}
+    top_cuts: List[Tuple[float, Any]] = []
+    stepped_top = {-x for x in _step_chain([-z for z in levels], ap, None, lambda x: stock.difference(shadow_top(-x)).area >= 1.0)}
     for z in levels:
         sh = shadow_top(z)
-        d = top_cutter(z)
-        if sh.is_empty or d is None:            # beyond every cutter's reach from the top: the bottom setup roughs it, else none
+        if sh.is_empty:
             continue
-        share = reach(-z, d)
-        op, rd = roughing_op(roughs, d, "ROUGH Z-LEVEL"), d / 2.0
-        region = top_region(z)
         # A step clears all that is open at its level, from the step above; a floor's level only what stands over the floors between it
         # and the next step down (that step cannot enter there), from the level above (step-up roughing, as CAM systems rough).
-        below = max((v for v in stepped_top if v < z - 1e-9 and top_cutter(v) is not None), default=None) if z not in stepped_top else None
-        work = region.difference(sh)
-        if below is not None:                   # less only what that step itself cuts (not the through openings it leaves the bottom)
-            work = work.difference(top_region(below).difference(shadow_top(below)))
+        below = max((v for v in stepped_top if v < z - 1e-9), default=None) if z not in stepped_top else None
+        work = stock.difference(sh)
+        if below is not None:                   # less only what that step itself cuts
+            work = work.difference(stock.difference(shadow_top(below)))
         if work.area < 1.0:
             continue
-        reach_top += work.area * ((prev_stepped if below is None else prev) - z)
+        slab_from = prev_stepped if below is None else prev
         if below is None:
             prev_stepped = z
-        rings = _rings(sh, rd + LEAVE_XY_MM, d * 0.5, work.buffer(rd - 0.05), work)
         cut_z = z + (LEAVE_Z_MM if _near(z, floors) else 0.0)
-        rough_pos[d] = _cut_paths(op, [p for _, p in rings], cut_z, safe_top, prev + 1.0, prev_block, op.tool.feed * share[0],  # type: ignore[index]
-                                  op.tool.plunge * share[0], rough_pos.get(d, np.array([-rd - 5.0, -rd - 5.0])))  # type: ignore[index]
-        prev, prev_block = cut_z, sh.buffer(rd + LEAVE_XY_MM * 0.5)
+        took = rough_level(hold_top, roughs, rough_pos, work, sh, z, cut_z, slab_from, d_rough, "ROUGH Z-LEVEL", safe_top, prev_block, 1.0)
+        # Where the roughing cutter's holder keeps it out and the bottom setup cannot reach either (a cavity closed from below), the
+        # long-reach indexable cutters, each where its own holder lets it.
+        closed = work.difference(took).intersection(shadow_bottom(z))
+        for dl in LONG_REACH_MILLS:
+            if closed.area < 1.0:
+                break
+            t = rough_level(hold_top, roughs, rough_pos, closed, sh, z, cut_z, slab_from, dl, "ROUGH Z-LEVEL", safe_top, prev_block, 1.0)
+            took, closed = took.union(t), closed.difference(t)
+        if took.area >= 1.0:
+            top_cuts.append((z, took))
+            stock_model.from_top(took, cut_z)
+        prev, prev_block = cut_z, sh.buffer(r + LEAVE_XY_MM * 0.5)
     for d in sorted(roughs):
         _retract(roughs[d], safe_top)
         ops1.append(roughs[d])
+
+    # What the top setup has roughed at a level: every region it roughed at that level or below (a column is cleared from the face down).
+    top_cuts.sort(key=lambda t: t[0])
+    cum_z: List[float] = []
+    cum_cut: List[Any] = []
+    acc = shapely.Polygon()
+    for z_l, t in top_cuts:
+        # Simplified to 0.01 mm: each level's region carries the holder's buffered outlines, and the union of them all is buffered
+        # again at every level below (the walls' clip, the rest): its vertices were most of a large part's time.
+        acc = _simplified(acc.union(t), 0.01)
+        cum_z.append(z_l)
+        cum_cut.append(acc)
+
+    def top_removed(zz: float) -> Any:
+        import bisect
+        i = bisect.bisect_right(cum_z, zz + 1e-6) - 1
+        return cum_cut[i] if i >= 0 else shapely.Polygon()
+
     prev, prev_sh = 0.0, shapely.Polygon()
+    # What the top's roughing took but its rest cutter does not reach (a slot too narrow for the roughing cutter, deeper than the rest
+    # cutter reaches): given back to the stock, and to the bottom setup (2026-12-10: the bottom trusted the roughing's region).
+    top_gone: List[Tuple[float, float, Any]] = []
     for z in rest_levels:
         sh = shadow_top(z)
-        if sh.is_empty or not top_reaches(z):
+        region = top_removed(z)
+        if sh.is_empty or region.is_empty:
             continue
         cut_z = z + (LEAVE_Z_MM if _near(z, floors) else 0.0)
-        left = _rest(top_region(z), sh, (top_cutter(z) or d_rough) / 2.0)
+        left = _rest(region, sh, d_rough / 2.0)
         if not left.is_empty:
-            share = reach(-z, d_finish)
-            if share is None:
-                not_reached_mm3 += left.area * (prev - cut_z)
-            else:
-                rest_paths.append((cut_z, [p for _, p in _rings(sh, d_finish / 2.0 + LEAVE_XY_MM, d_finish * 0.5,
-                                                                 left.buffer(d_finish / 2.0), left)], prev + 1.0, prev_sh, share[0]))
+            gone = rest_level(hold_top, sh, left, z, cut_z, prev, prev_sh, rest_paths)
+            if gone.area >= 1.0:                # what no rest cutter fits into or reaches: left in the stock, and the bottom's
+                stock_model.restore(gone, cut_z, prev)
+                top_gone.append((cut_z, prev, gone))
         prev, prev_sh = cut_z, sh
-    pos = np.array([-5.0, -5.0])
-    for z, paths, link_z, above_sh, f in rest_paths:
-        pos = _cut_paths(rest, paths, z, safe_top, link_z, above_sh.buffer(d_finish / 2.0 + LEAVE_XY_MM * 0.5),
-                         rest.tool.feed * f, rest.tool.plunge * f, pos)
-    _retract(rest, safe_top)
-    ops1.append(rest)
+    rest_pos: Dict[float, np.ndarray] = {}
+    for d, z, groups, z_from, above_sh in rest_paths:
+        op = rests.get(d) or Op(planner.tool("end", d), "REST ROUGH Z-LEVEL" + ("" if d == d_finish else f" - D{d:g}"))
+        rests[d] = op
+        rest_pos[d] = cut_groups(op, groups, z, z_from, safe_top, 1.0, above_sh.buffer(d / 2.0 + LEAVE_XY_MM * 0.5),
+                                 rest_pos.get(d, np.array([-5.0, -5.0])))
+    for d in sorted(rests, reverse=True):
+        _retract(rests[d], safe_top)
+        ops1.append(rests[d])
 
     fins: Dict[float, Op] = {}
     fin_pos: Dict[float, np.ndarray] = {}
+    walls_far: List[Tuple[float, List[np.ndarray]]] = []      # wall passes the top cannot reach: the bottom's to try
     for z in wall_levels:
         sh = shadow_top(z)
-        d = finisher(-z)
-        if sh.is_empty or d is None or not top_reaches(z):
+        region = top_removed(z)
+        if sh.is_empty or region.is_empty:
             continue
-        rf, f = d / 2.0, reach(-z, d)[0]                                    # type: ignore[index]
-        op = finishing_op(fins, d, "FINISH WALLS AND FLOORS")
-        rings = _rings(sh, rf, d * 0.5, top_region(z).buffer(rf - 0.05), sh.buffer(rf + 1e-3), max_rings=1)
-        fin_pos[d] = _cut_paths(op, [p for _, p in rings], z, safe_top, z + 1.0, sh.buffer(rf + LEAVE_XY_MM + 0.1), op.tool.feed * f,
-                                op.tool.plunge * f, fin_pos.get(d, np.array([-rf - 5.0, -rf - 5.0])))
+        # A wall pass runs a radius off the shadow, so only the region within two radii of the shadow meets it: clipped to that
+        # before it is grown (the whole region's outline was most of a large part's time).
+        lost = finish_level(hold_top, fins, fin_pos, region,
+                            lambda reg, rf, sh=sh: reg.intersection(sh.buffer(2.0 * rf + 0.1, quad_segs=4)).buffer(rf - 0.05),
+                            lambda rf, sh=sh: sh.buffer(rf + 1e-3), sh, z, "FINISH WALLS AND FLOORS", safe_top, 1.0)
+        if lost:
+            walls_far.append((z, lost))
     for zf in floors:
         sh = shadow_top(zf)
         floor = _floor_region(tris, zf, up=True)
-        d = finisher(-zf)
-        if floor.is_empty or sh.is_empty or d is None or not top_reaches(zf):
+        region = top_removed(zf)
+        if floor.is_empty or sh.is_empty or region.is_empty:
             continue
-        rf, f = d / 2.0, reach(-zf, d)[0]                                   # type: ignore[index]
-        op = finishing_op(fins, d, "FINISH WALLS AND FLOORS")
-        rings = _rings(sh, rf, d * 0.6, floor.intersection(top_region(zf)).buffer(-0.01), floor)
-        fin_pos[d] = _cut_paths(op, [p for _, p in rings], zf, safe_top, zf + 1.0, sh.buffer(rf + LEAVE_XY_MM + 0.1), op.tool.feed * f,
-                                op.tool.plunge * f, fin_pos.get(d, np.array([-rf - 5.0, -rf - 5.0])))
+        finish_level(hold_top, fins, fin_pos, floor.intersection(region), lambda reg, rf: reg.buffer(-0.01),
+                     lambda rf, floor=floor: floor, sh, zf, "FINISH WALLS AND FLOORS", safe_top, 1.0, step=0.6, max_rings=400)
     for d in sorted(fins):
         _retract(fins[d], safe_top)
         ops1.append(fins[d])
+    corners_far: List[Tuple[float, List[np.ndarray]]] = []    # corner passes the top cannot reach: the bottom's to try
     if d_corner:
         corners = Op(planner.tool("finish", d_corner), "REST FINISH CORNERS")
         pos = np.array([-5.0, -5.0])
         for z in corner_levels:
             sh = shadow_top(z)
-            if sh.is_empty or not top_reaches(z):
+            region = top_removed(z)
+            if sh.is_empty or region.is_empty:
                 continue
-            share = reach(-z, d_corner)
-            paths = _corner_paths(top_region(z), sh, d_finish / 2.0, d_corner)
-            if share is None:
-                corners_left += 1 if paths else 0
+            paths = _corner_paths(region, sh, d_finish / 2.0, d_corner)
+            if not paths:
                 continue
-            pos = _cut_paths(corners, paths, z, safe_top, z + 1.0, sh.buffer(d_corner / 2.0 + LEAVE_XY_MM + 0.1),
-                             corners.tool.feed * share[0], corners.tool.plunge * share[0], pos)
+            groups, lost = hold_top.split(paths, z, d_corner)
+            pos = cut_groups(corners, groups, z, z, safe_top, 1.0, sh.buffer(d_corner / 2.0 + LEAVE_XY_MM + 0.1), pos, layers=False)
+            if lost:
+                corners_far.append((z, lost))
         _retract(corners, safe_top)
         ops1.append(corners)
 
     # ---- setup 2: from the bottom, after a flip about the X axis (planned in the top frame, the tool coming from below). It cuts what
-    # the top setup leaves: what the part hides from above, and everything below the top setup's reach.
+    # the top setup did not rough (top_removed) that is open from below.
     ops2: List[Op] = []
     ops2.extend(_stock_face(planner, d_rough, sx, sy, -height, top_allow, safe_bottom, up=-1.0))
     ops2.append(_facing(face_tool, sx, sy, -height, -min(top_allow, STOCK_TOP_MM), safe_bottom, up=-1.0))
     roughs2: Dict[float, Op] = {}
     roughing_op(roughs2, d_rough, "ROUGH FROM THE BOTTOM Z-LEVEL")
     rough2_pos: Dict[float, np.ndarray] = {}
-    rest2 = Op(planner.tool("end", d_finish), "REST ROUGH FROM THE BOTTOM Z-LEVEL")
-    rest2_paths: List[Tuple[float, List[np.ndarray], float, Any, float]] = []
-    reach_bottom = 0.0
-    pos = np.array([-r - 5.0, -r - 5.0])
+    rests2: Dict[float, Op] = {}
+    rest2_paths: List[Tuple[float, float, List[Tuple[int, List[np.ndarray]]], float, Any]] = []
     prev = -height
     prev_block = prev_sh = shapely.Polygon()
     fins2: Dict[float, Op] = {}
-    fin2_paths: List[Tuple[float, float, float, List[np.ndarray]]] = []
+    fin2_pos: Dict[float, np.ndarray] = {}
     corners2 = Op(planner.tool("finish", d_corner), "REST FINISH CORNERS FROM THE BOTTOM") if d_corner else None
-    corners2_paths: List[Tuple[float, List[np.ndarray], float]] = []
+    corners2_paths: List[Tuple[float, List[Tuple[int, List[np.ndarray]]]]] = []
 
-    def hidden_at(z: float) -> Any:
-        open_below = shadow_bottom(z).buffer(LEAVE_XY_MM)
-        return (shadow_top_b(z) if top_full(z) else stock).difference(open_below)
+    def hidden_at(z: float, slab_low: Optional[float] = None) -> Any:
+        """What the top setup left at level z (at the slab's lowest point, `slab_low`, where it left the most) that is open from below:
+        what its roughing did not take, and what it took but its rest cutter does not reach."""
+        low = z if slab_low is None else slab_low
+        left = stock.difference(top_removed(low))
+        gone = [g for lo_z, hi_z, g in top_gone if lo_z - 1e-6 <= max(z, low) and hi_z + 1e-6 >= min(z, low)]
+        if gone:
+            left = left.union(shapely.union_all(gone))
+        return left.difference(shadow_bottom(z).buffer(LEAVE_XY_MM))
 
-    stepped_b = {round(x - height, 3) for x in _step_chain([z + height for z in levels_b], ap, d_rough, lambda x: hidden_at(x - height).area >= 1.0
-                                                 and (reach(x, d_rough) or long_cutter(x)) is not None)}
+    stepped_b = {round(x - height, 3) for x in _step_chain([z + height for z in levels_b], ap, None,
+                                                         lambda x: hidden_at(x - height).area >= 1.0)}
     prev_stepped = -height
     for z in levels_b:
-        hidden = hidden_at(z)                                                   # left by the top setup, open from below
+        # Step-up roughing, as from the top: a ceiling's level clears only what hangs under the ceilings between it and the next step up.
+        above_z = min((v for v in stepped_b if v > z + 1e-9), default=None) if round(z, 3) not in stepped_b else None
+        slab_from = prev_stepped if above_z is None else prev
+        hidden = hidden_at(z, slab_from)                                       # left by the top setup, open from below
         if hidden.area < 1.0:
             continue
-        d = d_rough if reach(z + height, d_rough) is not None else long_cutter(z + height)
-        if d is None:                                                           # beyond every cutter's reach from both faces
-            prev = prev_stepped = z
-            continue
-        share = reach(z + height, d)
-        op, rd = roughing_op(roughs2, d, "ROUGH FROM THE BOTTOM Z-LEVEL"), d / 2.0
         sh = shadow_bottom(z)
-        # Step-up roughing, as from the top: a ceiling's level clears only what hangs under the ceilings between it and the next step up.
-        above = min((v for v in stepped_b if v > z + 1e-9 and (reach(v + height, d_rough) or long_cutter(v + height))), default=None) \
-            if round(z, 3) not in stepped_b else None
-        work = hidden if above is None else hidden.difference(hidden_at(above))
-        if work.area >= 1.0:
-            reach_bottom += work.area * (z - (prev_stepped if above is None else prev))
-        if above is None:
+        work = hidden if above_z is None else hidden.difference(hidden_at(above_z))
+        if above_z is None:
             prev_stepped = z
-        rings = _rings(sh, rd + LEAVE_XY_MM, d * 0.5, work.buffer(rd - 0.05), work) if work.area >= 1.0 else []
-        rough2_pos[d] = _cut_paths(op, [p for _, p in rings], z, safe_bottom, prev - 1.0, prev_block, op.tool.feed * share[0],  # type: ignore[index]
-                                   op.tool.plunge * share[0], rough2_pos.get(d, np.array([-rd - 5.0, -rd - 5.0])))  # type: ignore[index]
-        d = finisher(z + height)
-        if d is not None:
-            fin2_paths.append((z, d, reach(z + height, d)[0], [p for _, p in _rings(sh, d / 2.0, d * 0.5, hidden.buffer(d / 2.0),  # type: ignore[index]
-                                                                                    sh.buffer(d / 2.0 + 1e-3), max_rings=1)]))
-        prev, prev_block = z, sh.buffer(rd + LEAVE_XY_MM * 0.5)
+        if work.area >= 1.0:
+            took = rough_level(hold_bottom, roughs2, rough2_pos, work, sh, z, z, slab_from, d_rough, "ROUGH FROM THE BOTTOM Z-LEVEL",
+                               safe_bottom, prev_block, -1.0)
+            left = work.difference(took)
+            for dl in LONG_REACH_MILLS:
+                if left.area < 1.0:
+                    break
+                t = rough_level(hold_bottom, roughs2, rough2_pos, left, sh, z, z, slab_from, dl, "ROUGH FROM THE BOTTOM Z-LEVEL",
+                                safe_bottom, prev_block, -1.0)
+                took, left = took.union(t), left.difference(t)
+            stock_model.from_bottom(took, z)
+        finish_level(hold_bottom, fins2, fin2_pos, hidden,
+                     lambda reg, rf, sh=sh: reg.intersection(sh.buffer(2.0 * rf + 0.1, quad_segs=4)).buffer(rf),
+                     lambda rf, sh=sh: sh.buffer(rf + 1e-3), sh, z, "FINISH FROM THE BOTTOM", safe_bottom, -1.0)
+        prev, prev_block = z, sh.buffer(r + LEAVE_XY_MM * 0.5)
     for d in sorted(roughs2):
         _retract(roughs2[d], safe_bottom)
         ops2.append(roughs2[d])
@@ -1153,44 +1567,61 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         if hidden.area < 1.0:
             continue
         sh = shadow_bottom(z)
-        cutter = d_rough if reach(z + height, d_rough) is not None else long_cutter(z + height)
-        left = _rest(hidden, sh, (cutter or d_rough) / 2.0)
-        if not left.is_empty and cutter is not None:
-            share = reach(z + height, d_finish)
-            if share is None:
-                not_reached_mm3 += left.area * (z - prev)
-            else:
-                rest2_paths.append((z, [p for _, p in _rings(sh, d_finish / 2.0 + LEAVE_XY_MM, d_finish * 0.5,
-                                                             left.buffer(d_finish / 2.0), left)], prev - 1.0, prev_sh, share[0]))
+        left = _rest(hidden, sh, d_rough / 2.0)
+        if not left.is_empty:
+            gone = rest_level(hold_bottom, sh, left, z, z, prev, prev_sh, rest2_paths)
+            if gone.area >= 1.0:
+                stock_model.restore(gone, prev, z)
         prev, prev_sh = z, sh
-    for z in corner_levels_b:
-        hidden = hidden_at(z)
-        if hidden.area >= 1.0 and d_corner and (reach(z + height, d_rough) is not None or long_cutter(z + height) is not None):
-            share = reach(z + height, d_corner)
-            paths = _corner_paths(hidden, shadow_bottom(z), d_finish / 2.0, d_corner)
-            if share is None:
-                corners_left += 1 if paths else 0
-            else:
-                corners2_paths.append((z, paths, share[0]))
-    pos = np.array([-5.0, -5.0])
-    for z, paths, link_z, below_sh, f in rest2_paths:
-        pos = _cut_paths(rest2, paths, z, safe_bottom, link_z, below_sh.buffer(d_finish / 2.0 + LEAVE_XY_MM * 0.5),
-                         rest2.tool.feed * f, rest2.tool.plunge * f, pos)
-    _retract(rest2, safe_bottom)
-    ops2.append(rest2)
-    fin2_pos: Dict[float, np.ndarray] = {}
-    for z, d, f, paths in fin2_paths:
-        op = finishing_op(fins2, d, "FINISH FROM THE BOTTOM")
-        fin2_pos[d] = _cut_paths(op, paths, z, safe_bottom, z - 1.0, shadow_bottom(z).buffer(d / 2.0 + LEAVE_XY_MM + 0.1),
-                                 op.tool.feed * f, op.tool.plunge * f, fin2_pos.get(d, np.array([-5.0, -5.0])))
+    rest_pos = {}
+    for d, z, groups, z_from, below_sh in rest2_paths:
+        op = rests2.get(d) or Op(planner.tool("end", d), "REST ROUGH FROM THE BOTTOM Z-LEVEL" + ("" if d == d_finish else f" - D{d:g}"))
+        rests2[d] = op
+        rest_pos[d] = cut_groups(op, groups, z, z_from, safe_bottom, -1.0, below_sh.buffer(d / 2.0 + LEAVE_XY_MM * 0.5),
+                                 rest_pos.get(d, np.array([-5.0, -5.0])))
+    for d in sorted(rests2, reverse=True):
+        _retract(rests2[d], safe_bottom)
+        ops2.append(rests2[d])
+
+    # The walls and corners the top setup's cutters could not reach, from below where the part leaves them open.
+    for z, lost in walls_far:
+        sh = shadow_bottom(z)
+        for d in finishers:
+            open_paths = _lines(shapely.MultiLineString([p[:, :2] for p in lost]).difference(sh.buffer(d / 2.0)))
+            groups, still = hold_bottom.split(open_paths, z, d)
+            if groups:
+                op = finishing_op(fins2, d, "FINISH FROM THE BOTTOM")
+                fin2_pos[d] = cut_groups(op, groups, z, z, safe_bottom, -1.0, sh.buffer(d / 2.0 + LEAVE_XY_MM + 0.1),
+                                         fin2_pos.get(d, np.array([-5.0, -5.0])), layers=False)
+            break
     for d in sorted(fins2):
         _retract(fins2[d], safe_bottom)
         ops2.append(fins2[d])
     if corners2 is not None and d_corner:
+        for z in corner_levels_b:
+            hidden = hidden_at(z)
+            if hidden.area < 1.0:
+                continue
+            paths = _corner_paths(hidden, shadow_bottom(z), d_finish / 2.0, d_corner)
+            if paths:
+                groups, lost = hold_bottom.split(paths, z, d_corner)
+                corners2_paths.append((z, groups))
+                corners_left += 1 if lost else 0
+                corners_missed_mm += sum(float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum()) for p in lost)
+        for z, lost in corners_far:
+            sh = shadow_bottom(z)
+            open_paths = _lines(shapely.MultiLineString([p[:, :2] for p in lost]).difference(sh.buffer(d_corner / 2.0)))
+            groups, still = hold_bottom.split(open_paths, z, d_corner)
+            corners2_paths.append((z, groups))
+            # Left uncleaned: what neither setup reaches, and what the part closes off from below.
+            missed = sum(float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum()) for p in lost) \
+                - sum(float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum()) for _k, ps in groups for p in ps)
+            corners_left += 1 if missed > 1.0 else 0
+            corners_missed_mm += max(0.0, missed)
         pos = np.array([-5.0, -5.0])
-        for z, paths, f in corners2_paths:
-            pos = _cut_paths(corners2, paths, z, safe_bottom, z - 1.0, shadow_bottom(z).buffer(d_corner / 2.0 + LEAVE_XY_MM + 0.1),
-                             corners2.tool.feed * f, corners2.tool.plunge * f, pos)
+        for z, groups in corners2_paths:
+            pos = cut_groups(corners2, groups, z, z, safe_bottom, -1.0, shadow_bottom(z).buffer(d_corner / 2.0 + LEAVE_XY_MM + 0.1),
+                             pos, layers=False)
         _retract(corners2, safe_bottom)
         ops2.append(corners2)
 
@@ -1322,14 +1753,15 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         q = bottom_frame.to_local(top.to_model(np.array([x, y, z])))
         return float(q[0]), float(q[1]), float(q[2])
 
-    # ---- side work (fix 5, user decision 2026-12-10): what neither the top nor the bottom setup sees is roughed and its walls finished
-    # from the side that sees it (the dexel map, _side_cells); bores wider than the roughing cutter are milled in helices; angled holes
+    # ---- side work (fix 5, user decision 2026-12-10): what neither the top nor the bottom setup sees, or reaches (the stock model), is
+    # roughed and its walls finished from the side that sees it (the dexel map, _side_cells); bores wider than the roughing cutter are milled in helices; angled holes
     # are drilled or bored in an indexed setup along their own axis (3+2).
+    map_cell = max(1.0, float(np.linalg.norm(ext)) / 400.0)
+
     side_safe = CLEARANCE_MM
     side_work: Dict[str, Tuple[Frame, List[Op]]] = {}
-    reach_sides = 0.0
-    side_left_mm3 = 0.0
-    cell, centres, seen_from = _side_cells(tris, side_x, side_x + part_dims[0], side_y, side_y + part_dims[1], height)
+    cell, centres, seen_from = _side_cells(tris, side_x, side_x + part_dims[0], side_y, side_y + part_dims[1], height,
+                                           stock_model.left_at)
     # The holes' insides are their own cycles' (drilled, or bored in helices): not roughed from the side as well.
     in_hole = np.zeros(len(centres), dtype=bool)
     for h in [*[h for h in holes if abs(float((top.axes @ h.axis)[2])) < 0.5], *angled]:
@@ -1342,12 +1774,12 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     seen_from = {k: v[~in_hole] for k, v in seen_from.items()}
     side_axis = {"+X": top.axes[0], "-X": -top.axes[0], "+Y": top.axes[1], "-Y": -top.axes[1]}
     taken = np.zeros(len(centres), dtype=bool)
-    for name in sorted(seen_from, key=lambda k: -int(seen_from[k].sum())):
-        mine = seen_from[name] & ~taken
-        if int(mine.sum()) * cell ** 3 < 1000.0:            # under a cubic centimetre: not worth a setup
-            continue
-        taken |= mine
-        frame = _side_frame(top, side_axis[name], lo, hi)
+
+    def rough_side(name: str, axis_model: np.ndarray, mine: np.ndarray) -> None:
+        """Rough and finish from one side the cells `mine` it sees; the cells it cuts are taken."""
+        mine_at = np.nonzero(mine)[0]
+        got = np.zeros(len(mine_at), dtype=bool)
+        frame = _side_frame(top, axis_model, lo, hi)
         tris_s = frame.to_local(tris_model.reshape(-1, 3)).reshape(-1, 3, 3)
         pts = frame.to_local(top.to_model(centres[mine]))
         depth_s = float(-tris_s[:, :, 2].min())
@@ -1359,7 +1791,8 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         s_fins: Dict[float, Op] = {}
         s_pos: Dict[float, np.ndarray] = {}
         prev, prev_block = 0.0, shapely.Polygon()
-        for z in [-v for v in _stepped(min(depth_s, deepest), ap, d_rough)]:
+        hold_s = _Holder(sh_s, 0.0, -1.0, key)
+        for z in [-v for v in _stepped(min(depth_s, deepest), ap, None)]:
             band = (pts[:, 2] <= prev + cell / 2.0) & (pts[:, 2] >= z - cell / 2.0)
             centred = (pts[:, 2] <= prev) & (pts[:, 2] > z)
             if not band.any():
@@ -1368,17 +1801,20 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
             region = shapely.union_all([shapely.box(u - cell / 2.0, v - cell / 2.0, u + cell / 2.0, v + cell / 2.0)
                                         for u, v in pts[band][:, :2]]).buffer(0.01)
             sh = sh_s.at_levels([key(z)])[key(z)]
-            # The cutters, biggest first: the roughing one (or the long-reach one that reaches), then each smaller end mill that reaches this
-            # deep, each taking what the bigger ones could not enter (a side slot narrower than the roughing cutter).
-            first = d_rough if reach(-z, d_rough) is not None else long_cutter(-z)
-            cutters = [c for c in [*([first] if first else []), *[m for m in END_MILLS if m < (first or math.inf)]] if reach(-z, c) is not None]
+            # The cutters, biggest first: the roughing one, then each smaller end mill, each taking what the bigger ones could not enter
+            # (a side slot narrower than the roughing cutter), all where their holder lets them reach; then the long-reach indexable
+            # cutters for what none of those reaches.
+            cutters = [d_rough, *[m for m in END_MILLS if m < d_rough], *LONG_REACH_MILLS]
             open_space = bound.difference(sh.buffer(LEAVE_XY_MM))
             remaining = region
             swept_all = shapely.Polygon()
             for d in cutters:
-                share, rd = reach(-z, d), d / 2.0
-                # What a cutter of this size sweeps: the open space opened by its radius (it cannot enter a gap narrower than itself).
-                swept = open_space.buffer(-rd).buffer(rd)
+                rd = d / 2.0
+                if remaining.area < 1.0:
+                    break
+                # What a cutter of this size sweeps: the open space opened by its radius (it cannot enter a gap narrower than itself),
+                # where its holder lets it reach.
+                swept = hold_s.reachable(open_space.buffer(-rd).buffer(rd), z, d)
                 piece = remaining.intersection(swept)
                 # A smaller cutter goes in only where there is room for it to work (not a sliver at a wall: the corners' work).
                 if piece.area < 1.0 or (d != cutters[0] and piece.buffer(-0.25 * d).is_empty):
@@ -1389,30 +1825,82 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
                                             "ROUGH FROM THE SIDE Z-LEVEL" + ("" if d == d_rough else f" - D{d:g}"))
                 s_roughs[d] = op
                 rings = _rings(sh, rd + LEAVE_XY_MM, d * 0.5, piece.buffer(rd - 0.05), piece)
-                # This cutter's own depth of piece: as many passes down to the level as it needs.
-                passes = max(1, math.ceil((prev - z) / max(op.tool.ap * share[1], 0.1) - 1e-9))  # type: ignore[index]
-                for k in range(1, passes + 1):
-                    s_pos[d] = _cut_paths(op, [q for _, q in rings], prev - (prev - z) * k / passes, side_safe, prev + 1.0, prev_block,
-                                          op.tool.feed * share[0], op.tool.plunge * share[0],  # type: ignore[index]
-                                          s_pos.get(d, np.array([-rd - 5.0, -rd - 5.0])))
-                # The walls it opened, finished by the finishing cutter where it reaches and fits, else by this cutter's finishing twin.
-                df = finisher(-z) if (finisher(-z) or math.inf) <= d else d
-                fop = s_fins.get(df) or Op(planner.tool("finish", df), "FINISH FROM THE SIDE" + ("" if df == d_finish else f" - D{df:g}"))
-                s_fins[df] = fop
-                f_share = (reach(-z, df) or share)[0]                                # type: ignore[index]
-                walls = _rings(sh, df / 2.0, df * 0.5, piece.buffer(df / 2.0), sh.buffer(df / 2.0 + 1e-3), max_rings=1)
-                s_pos[-df] = _cut_paths(fop, [q for _, q in walls], z, side_safe, z + 1.0, sh.buffer(df / 2.0 + LEAVE_XY_MM + 0.1),
-                                        fop.tool.feed * f_share, fop.tool.plunge * f_share, s_pos.get(-df, np.array([-5.0, -5.0])))
+                groups, _lost = hold_s.split([q for _, q in rings], z, d)
+                s_pos[d] = cut_groups(op, groups, z, prev, side_safe, 1.0, prev_block, s_pos.get(d, np.array([-rd - 5.0, -rd - 5.0])))
+                # The walls it opened, finished by the finishing cutter where its holder lets it reach, else by this cutter's twin.
+                walls = [q for _, q in _rings(sh, d_finish / 2.0, d_finish * 0.5, piece.buffer(d_finish / 2.0),
+                                              sh.buffer(d_finish / 2.0 + 1e-3), max_rings=1)]
+                for df in ([d_finish, d] if d_finish < d else [d]):
+                    if not walls:
+                        break
+                    groups, walls = hold_s.split(walls, z, df)
+                    if groups:
+                        fop = s_fins.get(df) or Op(planner.tool("finish", df), "FINISH FROM THE SIDE" + ("" if df == d_finish else f" - D{df:g}"))
+                        s_fins[df] = fop
+                        s_pos[-df] = cut_groups(fop, groups, z, z, side_safe, 1.0, sh.buffer(df / 2.0 + LEAVE_XY_MM + 0.1),
+                                                s_pos.get(-df, np.array([-5.0, -5.0])), layers=False)
             hit = shapely.contains_xy(swept_all, pts[centred][:, 0], pts[centred][:, 1]) if centred.any() else np.zeros(0, dtype=bool)
-            reach_sides += int(hit.sum()) * cell ** 3
-            side_left_mm3 += int((~hit).sum()) * cell ** 3
-            prev, prev_block = z, sh.buffer((cutters[0] if cutters else d_rough) / 2.0 + LEAVE_XY_MM * 0.5)
+            stock_model.cells(centres[mine][centred][hit], cell)
+            got[np.nonzero(centred)[0][hit]] = True
+            prev, prev_block = z, sh.buffer(d_rough / 2.0 + LEAVE_XY_MM * 0.5)
         ops_s = [*[s_roughs[k] for k in sorted(s_roughs)], *[s_fins[k] for k in sorted(s_fins)]]
         for op in ops_s:
             _retract(op, side_safe)
         if any(op.moves for op in ops_s):
-            side_work[name] = (frame, ops_s)
-    side_left_mm3 += int((~taken).sum()) * cell ** 3
+            side_work[name] = (frame, [*(side_work[name][1] if name in side_work else []), *ops_s])
+        # A side takes only the cells it cut: what it sees but cannot reach (its holder, a gap too narrow) is left to the next side
+        # that sees it (2026-12-10: the side seeing the most took every cell it saw, reached or not).
+        taken[mine_at[got]] = True
+
+    for name in sorted(seen_from, key=lambda k: -int(seen_from[k].sum())):
+        mine = seen_from[name] & ~taken
+        if int(mine.sum()) * cell ** 3 < 1000.0:            # under a cubic centimetre: not worth a setup
+            continue
+        rough_side(name, side_axis[name], mine)
+    # What no side along X or Y cuts (behind a slanted rib, in a pocket turned between them): from the horizontal direction, turned by
+    # TURN_STEP_DEG, that sees the most of it, then the next, up to TURNED_SIDES_MAX setups (an indexed 4th axis or a 5-axis table).
+    turned_maps: Dict[int, Tuple[Frame, _HeightMap]] = {}
+    turned_used: set = set()
+    for _ in range(TURNED_SIDES_MAX):
+        rest = np.nonzero(~taken)[0]
+        if len(rest) * cell ** 3 < 1000.0:
+            break
+        best = None
+        for turn in range(0, 360, int(TURN_STEP_DEG)):
+            if turn % 90 == 0 or turn in turned_used:
+                continue
+            if turn not in turned_maps:
+                v = top.axes.T @ np.array([math.cos(math.radians(turn)), math.sin(math.radians(turn)), 0.0])
+                f = _side_frame(top, v, lo, hi)
+                # Coarse: only to count what each direction sees; the side's own roughing plans on its exact shadows.
+                turned_maps[turn] = (f, _HeightMap(f.to_local(tris_model.reshape(-1, 3)).reshape(-1, 3, 3),
+                                                   max(cell, float(np.linalg.norm(ext)) / 150.0)))
+            f, hm = turned_maps[turn]
+            q = f.to_local(top.to_model(centres[rest]))
+            sees = q[:, 2] > hm.highest(q[:, :2], 0.0)
+            if best is None or int(sees.sum()) > int(best[1].sum()):
+                best = (turn, sees)
+        if best is None or int(best[1].sum()) * cell ** 3 < 1000.0:
+            break
+        turn, sees = best
+        turned_used.add(turn)
+        mine = np.zeros(len(centres), dtype=bool)
+        mine[rest[sees]] = True
+        before, cut_before, name_t = taken.copy(), stock_model.cut.copy(), f"TURNED {turn} DEG"
+        rough_side(name_t, top.axes.T @ np.array([math.cos(math.radians(turn)), math.sin(math.radians(turn)), 0.0]), mine)
+        # A turned setup that cuts under a cubic centimetre is not worth its setup: undone.
+        if int((taken & ~before).sum()) * cell ** 3 < 1000.0:
+            taken[:], stock_model.cut = before, cut_before
+            side_work.pop(name_t, None)
+
+    def bore_stick(depth: float, d: float, bore: float) -> float:
+        """How far a cutter milling a bore sticks out of its holder: in a bore wider than the holder's nose the holder follows it down
+        as far as its length (and the spindle's nose further, in a bore wider than that), else the bore's depth."""
+        if holder_diameter(d) + 2.0 * HOLDER_CLEAR_MM > bore:
+            return depth
+        if SPINDLE_NOSE_MM + 2.0 * HOLDER_CLEAR_MM <= bore:
+            return min(depth, REACH_STEPS[0][0] * d)
+        return max(min(depth, REACH_STEPS[0][0] * d), depth - HOLDER_GAUGE_MM)
 
     def bore_ops(hs: List[Hole], frame: Frame, safe: float) -> Tuple[List[Op], List[Hole]]:
         """Bores wider than a drill, milled in helices: roughed from the centre out with the widest cutter up to 0.8 x the bore that reaches
@@ -1423,10 +1911,10 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         cutters = sorted({*END_MILLS, *LONG_REACH_MILLS}, reverse=True)
         for h in hs:
             depth = h.depth + (min(h.breakthrough, 1.0) if h.through else 0.0)
-            d = next((c for c in cutters if c <= 0.8 * h.diameter and reach(depth, c) is not None), None)
+            d = next((c for c in cutters if c <= 0.8 * h.diameter and reach(bore_stick(depth, c, h.diameter), c) is not None), None)
             if d is None:
                 continue
-            share = reach(depth, d)
+            share = reach(bore_stick(depth, d, h.diameter), d)
             op = rough_ops.get(d) or Op(planner.tool("end", d, label="" if d in END_MILLS else f"INDEXABLE END MILL D{d:g}"),
                                         f"HELICAL BORE - ROUGH D{d:g}")
             rough_ops[d] = op
@@ -1473,7 +1961,8 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         far = Hole(-h.axis, h.entry - h.axis * h.depth, half, h.diameter, False)
         if id(h) in precise:
             precise.update({id(near), id(far)})
-        if reach(half, next((c for c in sorted({*END_MILLS, *LONG_REACH_MILLS}, reverse=True) if c <= 0.8 * h.diameter), 0.0) or 1e-9) is None:
+        widest_c = next((c for c in sorted({*END_MILLS, *LONG_REACH_MILLS}, reverse=True) if c <= 0.8 * h.diameter), 0.0) or 1e-9
+        if reach(bore_stick(half, widest_c, h.diameter), widest_c) is None:
             continue
         if add_side_ops(side_name(h.axis), h.axis, [near]) and add_side_ops(side_name(-h.axis), -h.axis, [far]):
             bored.append(h)
@@ -1506,115 +1995,229 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
 
     # ---- 3D surfaces (fix 6, user decision 2026-12-10): slopes, curved floors, large fillets and free-form faces the Z-level passes
     # only terrace. Each is semi-finished in layers (the roughing's terraces off, down to LEAVE_XY_MM) and finished with a ball nose at
-    # the stepover whose cusp leaves SURFACE_RA_UM, from the top or the bottom setup, whichever it faces; an inclined plane is faced
-    # flat with the finishing end mill in an indexed setup square to it (3+2).
-    surf_ops: Dict[str, Dict[Tuple[str, float], Op]] = {"top": {}, "bottom": {}}
+    # the stepover whose cusp leaves SURFACE_RA_UM. A face is cut from every way a tool can come at it (approach): the top, the bottom, a
+    # side, then an indexed setup square to it (3+2), the ones it faces best first, each taking what its balls reach of what is left
+    # (2026-12-10: a face was cut only from the top or the bottom, whichever it faced, however deep). An inclined plane is faced flat with
+    # the finishing end mill in an indexed setup square to it.
+    approach_dirs = {"top": z_axis, "bottom": -z_axis, "+X": top.axes[0], "-X": -top.axes[0], "+Y": top.axes[1], "-Y": -top.axes[1]}
+    approach_holders: Dict[str, Any] = {"top": hold_top, "bottom": hold_bottom}
+    approach_frames: Dict[str, Frame] = {"top": top, "bottom": top}
+
+    def tilted_name(n: np.ndarray) -> str:
+        a_ = top.axes @ n
+        return (f"TILTED {math.degrees(math.acos(max(-1.0, min(1.0, float(a_[2]))))):.1f} DEG, "
+                f"TURNED {math.degrees(math.atan2(float(a_[1]), float(a_[0]))):.1f} DEG")
+
+
+    def approach(name: str, vec: np.ndarray) -> Tuple[Frame, Any, float]:
+        """A way in: its frame (tips planned in it), its holder reach (a height map's off the top and the bottom) and its safe plane."""
+        if name in ("top", "bottom"):
+            return top, approach_holders[name], safe_top if name == "top" else safe_bottom
+        if name not in approach_frames:
+            approach_frames[name] = (side_work[name][0] if name in side_work else side_frames[name][0] if name in side_frames
+                                     else _side_frame(top, vec, lo, hi))
+        frame = approach_frames[name]
+        if name not in approach_holders:
+            tris_f = frame.to_local(tris_model.reshape(-1, 3)).reshape(-1, 3, 3)
+            approach_holders[name] = _MapHolder(_HeightMap(tris_f, map_cell))
+        return frame, approach_holders[name], side_safe
+
+    def approaches(n: np.ndarray, least: float = 0.05) -> List[Tuple[str, np.ndarray]]:
+        """
+        The ways in for a face (or a part of one) of mean normal n: the setups it looks at (by at least `least`), best first; then the
+        tool tilted from the top or the bottom towards the face by TILTS_DEG (a 5-axis head in an indexed setup reaching past a lip or
+        into a bore beside a wall: a 3+2 position, its own program); then one square to it.
+        """
+        if not np.all(np.isfinite(n)):
+            return []
+        ways = sorted((kv for kv in approach_dirs.items() if float(np.dot(n, kv[1])) >= least), key=lambda kv: -float(np.dot(n, kv[1])))
+        if not n.any():
+            return ways
+        tilts: List[np.ndarray] = []
+        for base in sorted((z_axis, -z_axis), key=lambda b: -float(np.dot(n, b))):
+            h = n - base * float(np.dot(n, base))
+            if float(np.linalg.norm(h)) < 0.05:
+                continue
+            # Turned to the nearest TURN_STEP_DEG: an indexed position, so faces turned alike share one setup.
+            hl = top.axes @ h
+            turn = round(math.degrees(math.atan2(float(hl[1]), float(hl[0]))) / TILT_TURN_STEP_DEG) * TILT_TURN_STEP_DEG
+            h = top.axes.T @ np.array([math.cos(math.radians(turn)), math.sin(math.radians(turn)), 0.0])
+            for deg in TILTS_DEG:
+                t = math.radians(deg)
+                tilts.append(base * math.cos(t) + h * math.sin(t))
+        # Square to the face, on the indexed grid too (TILT_STEP_DEG tilts, TILT_TURN_STEP_DEG turns): faces turned alike share a
+        # setup, and the holder's height map, instead of one each (an inclined plane is faced in its own exact setup, below).
+        nl = top.axes @ n
+        tilt = round(math.degrees(math.acos(max(-1.0, min(1.0, float(nl[2]))))) / TILT_STEP_DEG) * TILT_STEP_DEG
+        turn = round(math.degrees(math.atan2(float(nl[1]), float(nl[0]))) / TILT_TURN_STEP_DEG) * TILT_TURN_STEP_DEG
+        square = top.axes.T @ np.array([math.sin(math.radians(tilt)) * math.cos(math.radians(turn)),
+                                        math.sin(math.radians(tilt)) * math.sin(math.radians(turn)), math.cos(math.radians(tilt))])
+        for v in [*tilts, square]:
+            v = v / float(np.linalg.norm(v))
+            if float(np.dot(n, v)) >= least and all(float(np.dot(v, w)) < 0.999 for _k, w in ways):
+                ways.append((tilted_name(v), v))
+        return ways
+
+    def sectors(grid: Dict[str, Any]) -> List[np.ndarray]:
+        """A face's points in parts that face alike: a face wider than SECTOR_MIN_MM whose normals spread far (a ring's fillet, a bowl) in
+        SECTORS parts around its centre, each with its own ways in; any other face whole."""
+        ok = grid["ok"]
+        nor = grid["nor"][ok]
+        pts = top.to_local(grid["pos"][ok])
+        mean = nor.mean(axis=0)
+        span = float(np.ptp(pts[:, 0])) if len(pts) else 0.0
+        span = max(span, float(np.ptp(pts[:, 1])) if len(pts) else 0.0)
+        if not len(pts) or span < SECTOR_MIN_MM or float((nor @ (mean / max(float(np.linalg.norm(mean)), 1e-9))).min()) > 0.5:
+            return [ok]
+        c = pts[:, :2].mean(axis=0)
+        ang = np.arctan2(pts[:, 1] - c[1], pts[:, 0] - c[0])
+        which = np.floor((ang + math.pi) / (2.0 * math.pi) * SECTORS).astype(int) % SECTORS
+        out = []
+        for k in range(SECTORS):
+            m = np.zeros(ok.shape, dtype=bool)
+            m[ok] = which == k
+            if m.any():
+                out.append(m)
+        return out
+
+    surf_ops: Dict[str, Dict[Tuple[str, float], Op]] = {}
     surf_left: List[str] = []
+    surf_left_mm2: List[Tuple[float, float]] = []      # (area no way in reaches, the ball that fits it): for the estimate
     surf_mm2 = 0.0
-    terraces_mm3 = 0.0
     tilted: Dict[Tuple[float, ...], List[Any]] = {}
+    ap_full = min(cut["ap"] * d_rough, AP_MAX_MM)
     for face, kind, _radius in surface_faces(shape, z_axis, outside):
-        up_share, _, rho = _face_facing(face, z_axis)
-        down_share = -up_share
         if kind == "plane":
-            from OCC.Core.BRepAdaptor import BRepAdaptor_Surface as _BAS  # type: ignore
-            from OCC.Core.TopAbs import TopAbs_REVERSED as _REV  # type: ignore
-            d = _BAS(face, True).Plane().Axis().Direction()
-            n = np.array([d.X(), d.Y(), d.Z()]) * (-1.0 if face.Orientation() == _REV else 1.0)
+            n = _plane_normal(face)
             tilted.setdefault(tuple(np.round(n, 3)), []).append(face)
             continue
-        which = "top" if up_share >= down_share else "bottom"
-        axis = z_axis if which == "top" else -z_axis
-        bb = _face_box_local(face, top)
-        deepest = -bb[0] if which == "top" else bb[1] + height
-        safe = safe_top if which == "top" else safe_bottom
-        ops = surf_ops[which]
-
-        def depth_of(q: np.ndarray, which: str = which) -> Any:
-            return -q[..., 2] if which == "top" else q[..., 2] + height
-
-        # The balls, by depth band: the largest standard ball the face's curvature takes for what it reaches, then each long-reach
-        # indexable ball for the next band down. The feed at each point is the ball's reach share at that depth; semi-finishing takes
-        # the roughing chip (its feed over FINISH_FZ).
+        up_share, _, rho = _face_facing(face, z_axis)
+        # The balls: the largest standard ball the face's curvature takes, then the long-reach indexable balls it takes too.
         first = next((b for b in BALL_NOSES if b <= 1.8 * rho), None)
         balls = [] if first is None else [first, *[b for b in LONG_REACH_BALLS if b > first and b <= 1.8 * rho]]
         grid = _face_grid(face, ball_stepover(first) / 3.0) if first is not None else None
-        reached_to = 0.0
-        for ball in balls if grid is not None else []:
-            limit = REACH_MAX_XD * ball
-            if limit <= reached_to:
-                continue
-            band = (reached_to, limit, depth_of)
-            # The roughing's terraces at this depth: its depth of cut there (stepped down by the reach rule) x the face's share along
-            # the tool axis, off the surface.
-            mid = min((reached_to + limit) / 2.0, deepest)
-            rough_d = d_rough if reach(mid, d_rough) is not None else (long_cutter(mid) or d_rough)
-            rough_ap = min(cut["ap"] * rough_d, AP_MAX_MM) * (reach(mid, rough_d) or (0, 0.5))[1]
-            residue = rough_ap * abs(up_share if which == "top" else down_share)
-            reached_to = limit
-            label = "" if ball in BALL_NOSES else f"INDEXABLE BALL NOSE D{ball:g}"
-            semi = ops.get(("semi", ball)) or Op(planner.tool("ball", ball, label=label), f"SEMI-FINISH 3D SURFACES - BALL NOSE D{ball:g}")
-            fin = ops.get(("fin", ball)) or Op(planner.tool("ball", ball, label=label), f"FINISH 3D SURFACES - BALL NOSE D{ball:g}")
-            ops[("semi", ball)], ops[("fin", ball)] = semi, fin
-
-            def feed_of(op: Op, scale: float, ball: float = ball):
-                return lambda q: min(planner.max_feed, op.tool.feed * scale) * (reach(max(float(depth_of(q)), 0.0), ball) or (0.5, 0.5))[0]
-            layers = max(1, int(math.ceil(max(residue - LEAVE_XY_MM, 0.0) / (0.5 * ball))))
-            for k in range(layers, 0, -1):
-                passes, _ = _grid_passes(grid, axis, top.to_local, ball_stepover(ball, 25.0), ball / 2.0,  # type: ignore[arg-type]
-                                         offset=LEAVE_XY_MM + max(residue - LEAVE_XY_MM, 0.0) * (k - 1) / layers, band=band)
-                _raster_moves(semi, passes, safe, feed_of(semi, 1.0 / FINISH_FZ), semi.tool.plunge, 3.0 * ball)
-            passes, covered = _grid_passes(grid, axis, top.to_local, ball_stepover(ball, ra_finish), ball / 2.0, band=band)  # type: ignore[arg-type]
-            _raster_moves(fin, passes, safe, feed_of(fin, 1.0), fin.tool.plunge, 2.0 * ball_stepover(ball, ra_finish))
-            surf_mm2 += covered
-            # The roughing's terraces over it, taken by the semi-finishing layers: on average half a roughing step over its plan area.
-            terraces_mm3 += covered * abs(up_share) * rough_ap / 2.0
-        if deepest > reached_to:
+        if grid is None:
             surf_left.append(kind)
-    for key_, op in sorted(surf_ops["top"].items(), key=lambda kv: (kv[0][0] != "semi", -kv[0][1])):
-        if op.moves:
-            ops1.append(op)
-    for key_, op in sorted(surf_ops["bottom"].items(), key=lambda kv: (kv[0][0] != "semi", -kv[0][1])):
-        if op.moves:
-            ops2.append(op)
+            surf_left_mm2.append((_face_area(face), BALL_NOSES[-1]))
+            continue
+        ok = grid["ok"]
+        left = ok.copy()
+        # The roughing's terraces over the face, taken by the semi-finishing layers: a depth of cut x its share along z.
+        residue = ap_full * abs(up_share)
+        ways = []
+        for part in sectors(grid):
+            if not part.any():
+                continue
+            nm = grid["nor"][part].mean(axis=0)
+            nm = nm / max(float(np.linalg.norm(nm)), 1e-9)
+            ways.extend((name, vec, part) for name, vec in approaches(nm))
+        for name, vec, part in ways:
+            if not (left & part).any():
+                continue
+            frame, hold, safe = approach(name, vec)
+            facing = part & (grid["nor"] @ vec >= 0.05)
+            for ball in balls:
+                todo = left & facing
+                if not todo.any():
+                    break
+                tips = np.zeros(grid["pos"].shape)
+                tips[todo] = frame.to_local(grid["pos"][todo] + (ball / 2.0) * grid["nor"][todo] - (ball / 2.0) * vec)
+                rows = np.full(ok.shape, -1, dtype=int)
+                rows[todo] = hold.steps(tips[todo], ball)
+                if not (rows >= 0).any():
+                    continue
+                label = "" if ball in BALL_NOSES else f"INDEXABLE BALL NOSE D{ball:g}"
+                ops = surf_ops.setdefault(name, {})
+                semi = ops.get(("semi", ball)) or Op(planner.tool("ball", ball, label=label), f"SEMI-FINISH 3D SURFACES - BALL NOSE D{ball:g}")
+                fin = ops.get(("fin", ball)) or Op(planner.tool("ball", ball, label=label), f"FINISH 3D SURFACES - BALL NOSE D{ball:g}")
+                ops[("semi", ball)], ops[("fin", ball)] = semi, fin
+                layers = max(1, int(math.ceil(max(residue - LEAVE_XY_MM, 0.0) / (0.5 * ball))))
+                for k in sorted(set(rows[rows >= 0].tolist())):
+                    f = _share(k)[0]
+                    sel = rows == k
+                    for layer in range(layers, 0, -1):
+                        passes, _ = _grid_passes(grid, vec, frame.to_local, ball_stepover(ball, 25.0), ball / 2.0,
+                                                 offset=LEAVE_XY_MM + max(residue - LEAVE_XY_MM, 0.0) * (layer - 1) / layers, mask=sel)
+                        _raster_moves(semi, passes, safe, min(planner.max_feed, semi.tool.feed / FINISH_FZ) * f, semi.tool.plunge, 3.0 * ball)
+                    passes, covered = _grid_passes(grid, vec, frame.to_local, ball_stepover(ball, ra_finish), ball / 2.0, mask=sel)
+                    _raster_moves(fin, passes, safe, fin.tool.feed * f, fin.tool.plunge, 2.0 * ball_stepover(ball, ra_finish))
+                    surf_mm2 += covered
+                done = rows >= 0
+                stock_model.bands(top.to_local(grid["pos"][done]), ap_full, (grid["nor"][done] @ z_axis) >= 0, grid["step"])
+                left &= ~done
+        # A face is left, in part, when more than a sliver of it (2% of its points) no way in reaches.
+        if left.sum() > 0.02 * max(int(ok.sum()), 1):
+            surf_left.append(kind)
+            surf_left_mm2.append((_face_area(face) * float(left.sum()) / max(int(ok.sum()), 1), first))
+    for name, ops in surf_ops.items():
+        ordered = [op for _k, op in sorted(ops.items(), key=lambda kv: (kv[0][0] != "semi", -kv[0][1])) if op.moves]
+        if not ordered:
+            continue
+        for op in ordered:
+            _retract(op, safe_top if name == "top" else safe_bottom if name == "bottom" else side_safe)
+        if name == "top":
+            ops1.extend(ordered)
+        elif name == "bottom":
+            ops2.extend(ordered)
+        elif name in approach_dirs:
+            side_work[name] = (approach_frames[name], [*(side_work[name][1] if name in side_work else []), *ordered])
+        else:
+            same = next((i for i, (l, _f, _o) in enumerate(indexed_programs) if l == name), None)
+            if same is None:
+                indexed_programs.append((name, approach_frames[name], ordered))
+            else:
+                indexed_programs[same][2].extend(ordered)
     for n_key, faces in sorted(tilted.items()):
         n = np.array(n_key) / np.linalg.norm(n_key)
-        frame = _side_frame(top, n, lo, hi)
+        name = tilted_name(n)
+        frame, hold, _safe = approach(name, n)
         op = Op(planner.tool("finish", d_finish), f"FACE THE INCLINED PLANE - FINISH END MILL D{d_finish:g}")
+        op_r = Op(planner.tool("finish", d_rough), f"FACE THE INCLINED PLANE - FINISH END MILL D{d_rough:g}")
         for face in faces:
             grid = _face_grid(face, 0.6 * d_finish)
             passes, covered = _grid_passes(grid, n, frame.to_local, 0.6 * d_finish, 0.0) if grid is not None else ([], 0.0)
-            depth = -min((float(q[:, 2].min()) for q in passes), default=0.0)
-            share = reach(depth, d_finish) or reach(depth, d_rough)
-            if share is None:
-                surf_left.append("inclined plane")
+            if not passes:
                 continue
-            _raster_moves(op, passes, side_safe, op.tool.feed * share[0], op.tool.plunge * share[0], 0.6 * d_finish * 1.5)
-            surf_mm2 += covered
-        if op.moves:
-            a = top.axes @ n
-            tilt = math.degrees(math.acos(max(-1.0, min(1.0, float(a[2])))))
-            spin = math.degrees(math.atan2(float(a[1]), float(a[0])))
-            label = f"TILTED {tilt:.1f} DEG, TURNED {spin:.1f} DEG"
-            same = next((i for i, (l, _f, _o) in enumerate(indexed_programs) if l == label), None)
-            if same is None:
-                indexed_programs.append((label, frame, [op]))
+            pts = np.vstack(passes)
+            for d, o in ((d_finish, op), (d_rough, op_r)):
+                rows = hold.steps(pts, d)
+                if (rows >= 0).all():
+                    f = _share(int(rows.max()))[0]
+                    _raster_moves(o, passes, side_safe, o.tool.feed * f, o.tool.plunge * f, 0.6 * d_finish * 1.5)
+                    surf_mm2 += covered
+                    if grid is not None:
+                        stock_model.bands(top.to_local(grid["pos"][grid["ok"]]), ap_full, (grid["nor"][grid["ok"]] @ z_axis) >= 0,
+                                          grid["step"])
+                    break
             else:
-                indexed_programs[same][2].append(op)
+                surf_left.append("inclined plane")
+                surf_left_mm2.append((_face_area(face), BALL_NOSES[-1]))
+        ordered = [o for o in (op, op_r) if o.moves]
+        if ordered:
+            for o in ordered:
+                _retract(o, side_safe)
+            same = next((i for i, (l, _f, _o) in enumerate(indexed_programs) if l == name), None)
+            if same is None:
+                indexed_programs.append((name, frame, ordered))
+            else:
+                indexed_programs[same][2].extend(ordered)
     if surf_mm2 > 0:
         assumptions.append(f"{surf_mm2 / 100.0:,.0f} cm2 of 3D surfaces (slopes, curved floors, fillets over R{EDGE_RADIUS_MAX_MM:g}, free-form "
                            f"faces) semi-finished in layers of half the ball nose and finished to Ra {ra_finish:g} um "
                            f"({'the drawing' if ra_drawn > 0 else 'by default: no drawing finish read'}; a cusp of "
-                           f"{SCALLOP_PER_RA:g} x Ra: a D12 ball steps {ball_stepover(12.0, ra_finish):.2f} mm); inclined planes faced flat in a "
-                           "setup square to them")
+                           f"{SCALLOP_PER_RA:g} x Ra: a D12 ball steps {ball_stepover(12.0, ra_finish):.2f} mm), each from the setups it "
+                           "faces or one square to it, as far as each ball's holder lets it reach; inclined planes faced flat in a setup "
+                           "square to them")
 
     # The other edges: a 90 degree chamfer mill along each chamfer's middle (passed again for each EDGE_LEG_MM it is wide), a corner
-    # rounding end mill along each round, from the setup its face looks at (the top, the bottom, a side, or an indexed setup square to it
-    # when none of those is within 60 degrees). An inside fillet is the finishing end mill's corner radius: no pass of its own.
-    edge_dirs = {"top": z_axis, "bottom": -z_axis, "+X": top.axes[0], "-X": -top.axes[0], "+Y": top.axes[1], "-Y": -top.axes[1]}
+    # rounding end mill along each round, from the first way in its holder lets it reach (the top, the bottom, a side within 60 degrees
+    # of the edge's face, best facing first, then an indexed setup square to it). An inside fillet is the finishing end mill's corner
+    # radius: no pass of its own.
     edge_ops: Dict[str, Dict[Tuple[str, float], Op]] = {}
-    edge_frames: Dict[str, Frame] = {}
+    edge_frames = approach_frames
+    slow_feed = REACH_STEPS[-1][1] * REACH_STEPS[-1][2]      # a cutter's feed share at its slowest reach step: the estimates' rate
     edge_left = 0
+    edge_left_min = 0.0              # the edges no way in reaches, at their tool's slowest reach step: the estimate
     edge_mm = {"chamfer": 0.0, "round": 0.0}
     edge_count = {"chamfer": 0, "round": 0, "fillet": 0}
     for i, (face, kind, w) in enumerate(edges):
@@ -1631,35 +2234,31 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
             continue
         need = max(6.0, 2.0 * min(w, EDGE_LEG_MM) + 4.0) if kind == "chamfer" else max(6.0, 2.0 * w + 4.0)
         sizes = CHAMFER_MILLS if kind == "chamfer" else tuple(sorted(END_MILLS))
-        # Every setup facing the edge within 60 degrees, best facing first; the first an edge tool reaches it from cuts it (an edge too
-        # deep from the face it faces best can lie near another). None facing it that well: an indexed program square to the edge.
-        facing = sorted((kv for kv in edge_dirs.items() if float(np.dot(n, kv[1])) >= 0.5), key=lambda kv: -float(np.dot(n, kv[1])))
-        if not facing:
-            a_ = top.axes @ n
-            facing = [(f"TILTED {math.degrees(math.acos(max(-1.0, min(1.0, float(a_[2]))))):.1f} DEG, "
-                       f"TURNED {math.degrees(math.atan2(float(a_[1]), float(a_[0]))):.1f} DEG", n)]
+        facing = approaches(n, least=0.5)
         best = None
         for name, vec in facing:
-            if name in ("top", "bottom"):
-                frame = top
-            else:
-                frame = edge_frames.get(name) or (side_work[name][0] if name in side_work else
-                                                   side_frames[name][0] if name in side_frames else _side_frame(top, vec, lo, hi))
+            frame, hold, _safe = approach(name, vec)
             passes, _ = _grid_passes(grid, vec, frame.to_local, grid["step"], 0.0)
             if not passes:
                 continue
-            zs = np.concatenate([q[:, 2] for q in passes])
-            depth = float(zs.max() + height) if name == "bottom" else float(-zs.min())
-            d_e = next((d for d in sizes if d >= need and reach(max(depth, 0.0), d) is not None), None)
-            if d_e is not None:
-                best = (name, frame, passes, depth, d_e)
+            pts = np.vstack(passes)
+            for d in sizes:
+                if d < need:
+                    continue
+                rows = hold.steps(pts, d)
+                if (rows >= 0).all():
+                    best = (name, passes, d, int(rows.max()))
+                    break
+            if best is not None:
                 break
         if best is None:
             edge_left += 1
+            d_e = next((d for d in sizes if d >= need), sizes[-1])
+            passes_e = max(1, math.ceil(w / EDGE_LEG_MM)) if kind == "chamfer" else 1
+            edge_left_min += _face_area(face) / max(w, 0.1) * passes_e / (planner.rates("finish", d_e).feed * slow_feed)
             continue
-        name, frame, passes, depth, d_e = best
-        edge_frames[name] = frame
-        share = reach(max(depth, 0.0), d_e)
+        name, passes, d_e, row = best
+        f = _share(row)[0]
         label = f"CHAMFER MILL D{d_e:g} 90 DEG" if kind == "chamfer" else f"CORNER ROUNDING END MILL R{w:g} D{d_e:g}"
         title = (f"CHAMFER EDGES - CHAMFER MILL D{d_e:g}" if kind == "chamfer" else f"ROUND EDGES - CORNER ROUNDING R{w:g}")
         ops_e = edge_ops.setdefault(name, {})
@@ -1667,7 +2266,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         ops_e[(title, d_e)] = op
         safe = safe_top if name == "top" else safe_bottom if name == "bottom" else side_safe
         times = max(1, int(math.ceil(w / EDGE_LEG_MM - 1e-9))) if kind == "chamfer" else 1
-        _raster_moves(op, passes * times, safe, op.tool.feed * share[0], op.tool.plunge * share[0], 2.0 * d_e)  # type: ignore[index]
+        _raster_moves(op, passes * times, safe, op.tool.feed * f, op.tool.plunge * f, 2.0 * d_e)
         edge_count[kind] += 1
         edge_mm[kind] += sum(float(np.linalg.norm(np.diff(q, axis=0), axis=1).sum()) for q in passes)
     for name, ops_e in edge_ops.items():
@@ -1763,25 +2362,33 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         programs.append({"name": title, "frame": "indexed", "gcode": _emit(n, title, frame, ops_i, ident)})
 
     to_remove = max(stock_mm3 - part_mm3, 1e-9)
-    faced = sx * sy * 2 * top_allow
-    reached = max(0.0, min(to_remove, reach_top + reach_bottom + reach_sides + faced + terraces_mm3
-                           + sum(math.pi * h.diameter ** 2 / 4 * h.depth for h in [*drilled, *bored, *angled_made])) - not_reached_mm3)
+    # What the programs leave (the faced allowances are outside the stock model, so counted as reached), measured on the stock model: every drilled and bored hole cleared, then what no cut marked.
+    for h in [*drilled, *bored, *angled_made]:
+        stock_model.cylinder(top.to_local(h.entry), top.axes @ h.axis, h.diameter / 2.0, h.depth + (h.breakthrough if h.through else 0.0))
+    left_mm3 = min(stock_model.uncut_mm3(), to_remove)
+    reached = max(0.0, to_remove - left_mm3)
     unreached_pct = round(100.0 * max(0.0, to_remove - reached) / to_remove, 1)
+    where_left = stock_model.where()
+    where_left = f" ({where_left})" if where_left else ""
+    assumptions.append(f"what the programs leave is measured on a stock model of {stock_model.g:.1f} mm voxels that each planned cut "
+                       f"clears: {left_mm3 / 1000.0:,.1f} cm3 left ({100.0 * left_mm3 / to_remove:.1f}% of the material to remove)")
     if unreached_pct >= 2.0:
-        warnings.append(f"about {unreached_pct:g}% of the material to remove is not reached by these 3-axis setups "
-                        "(side pockets, undercuts, angled faces or 3D surfaces): those need further setups or 4/5-axis work")
+        warnings.append(f"about {unreached_pct:g}% of the material to remove is not reached by these setups{where_left}: no cutter's "
+                        "holder lets it reach there from the top, the bottom or a side")
     if corners_left and d_corner:
-        warnings.append(f"inside corners more than {REACH_MAX_XD * d_corner:g} mm below the setup's face are deeper than the D{d_corner:g} "
-                        f"corner cutter reaches ({REACH_MAX_XD:g} x its diameter): not cleaned, left for a longer tool or EDM")
+        warnings.append(f"inside corners more than {REACH_MAX_XD * d_corner:g} mm ({REACH_MAX_XD:g} x its diameter) below where the "
+                        f"D{d_corner:g} corner cutter's holder clears the part, from the top and from the bottom: not cleaned, left for "
+                        "a longer tool or EDM")
     big_side = [h for h in big_side if all(h is not b for b in bored)]
     if big_side:
         warnings.append(f"{len(big_side)} side bores wider than the roughing cutter are deeper than any cutter reaches: not generated")
     skew -= len(angled_made)
     if skew:
         warnings.append(f"{skew} angled holes no indexed setup reaches: not generated")
-    tapped = [h for h in drilled if h.thread]
+    tapped = [h for h in [*drilled, *angled_made] if h.thread]
     drilled_ids = {id(h) for h in drilled}
-    milled_threads = [h for h in holes if h.thread and id(h) not in drilled_ids]
+    made_ids = drilled_ids | {id(h) for h in angled_made}
+    milled_threads = [h for h in [*holes, *angled] if h.thread and id(h) not in made_ids]
     if threads is None:
         warnings.append("no drawing was read for this part, and a 3D model carries no thread: tapping is not generated")
     elif not threads:
@@ -1798,10 +2405,32 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
     if milled_threads:
         warnings.append(f"{len(milled_threads)} threads are wider than the roughing cutter can drill: thread milling is not generated")
 
-    # What these programs leave uncut, each in a few words: the backend shows them as work not costed (user decision 2026-12-10).
+    # What these programs leave uncut, each in a few words: the backend shows them as work not costed (user decision 2026-12-10), unless
+    # it is estimated below (user decision 2026-12-11, "Estimate them": what a cutter fits, at its slowest reach step on an extended
+    # holder; an inside corner tighter than the smallest cutter by sinker EDM). Each estimate: what, minutes, "mill" or "edm", its basis.
     not_generated: List[str] = []
+    estimated: List[Dict[str, Any]] = []
+    slow = f"at the slowest reach step ({REACH_MAX_XD:g} x D, {slow_feed:.0%} of the feed) on an extended holder"
+
+    def estimate(what: str, minutes: float, process: str, basis: str) -> None:
+        estimated.append({"what": what, "minutes": round(minutes, 2), "process": process, "basis": basis})
+
     if unreached_pct >= 2.0:
-        not_generated.append(f"{unreached_pct:g}% of the material to remove, which these setups do not reach")
+        what = f"{unreached_pct:g}% of the material to remove, which these setups do not reach{where_left}"
+        mill_min, edm_mm3, parts = 0.0, 0.0, []
+        for d_fit, share in stock_model.fits(END_MILLS):
+            v = share * left_mm3
+            if d_fit is None:
+                edm_mm3 += v
+                continue
+            t = planner.rates("end", d_fit)
+            mill_min += v / max(t.ap * REACH_STEPS[-1][3] * t.ae * t.feed * slow_feed, 1e-9)
+            parts.append(f"{v / 1000.0:,.1f} cm3 with a D{d_fit:g}")
+        if parts:
+            estimate(what, mill_min, "mill", "roughed " + ", ".join(parts) + f" (the cutter that fits the space around it) {slow}")
+        if edm_mm3 > 0.0:
+            estimate(f"{edm_mm3 / 1000.0:,.1f} cm3 of it in spaces narrower than the smallest cutter (D{END_MILLS[-1]:g})",
+                     edm_mm3 / EDM_FINISH_MM3_MIN, "edm", f"sinker EDM at {EDM_FINISH_MM3_MIN:g} mm3/min (an assumed finishing rate)")
     if skew:
         not_generated.append(f"{skew} angled holes no indexed setup reaches")
     if too_deep:
@@ -1815,14 +2444,28 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         not_generated.append(f"{len(milled_threads)} threads wider than the roughing cutter drills (thread milling)")
     if untapped:
         not_generated.append("threads with no hole of the model: " + ", ".join(f"{n} x {size}" for size, n in untapped))
-    if corner_r is not None and 2.0 * corner_r * 0.95 < END_MILLS[-1]:
-        not_generated.append(f"inside corners of R{corner_r:.2f}, tighter than the smallest cutter")
+    tight = [(rc, length) for rc, length in inside_corners if 2.0 * rc * 0.95 < END_MILLS[-1]]
+    if tight:
+        # What the smallest cutter leaves in each: the corner's square less its quarter circle, between its radius and the corner's.
+        r_c = END_MILLS[-1] / 2.0
+        mm3 = sum((1.0 - math.pi / 4.0) * max(r_c * r_c - rc * rc, 0.0) * length for rc, length in tight)
+        estimate(f"inside corners of R{corner_r:.2f}, tighter than the smallest cutter ({len(tight)} corners, "
+                 f"{sum(length for _r, length in tight):,.0f} mm long)", mm3 / EDM_FINISH_MM3_MIN, "edm",
+                 f"sinker EDM of the {mm3:,.0f} mm3 the D{END_MILLS[-1]:g} leaves in them, at {EDM_FINISH_MM3_MIN:g} mm3/min "
+                 "(an assumed finishing rate; the electrode not included)")
     if surf_left:
-        not_generated.append(f"{len(surf_left)} 3D surfaces, in part, deeper than a ball nose reaches or tighter than one fits")
+        mins = sum(a / (ball_stepover(b, ra_finish) * planner.rates("ball", b).feed * slow_feed) for a, b in surf_left_mm2)
+        area = sum(a for a, _b in surf_left_mm2)
+        estimate(f"{len(surf_left)} 3D surfaces, in part, that no ball nose reaches from any setup or tilt, or tighter than one fits",
+                 mins, "mill", f"{area:,.0f} mm2 finished by the ball nose that fits its curvature (D{BALL_NOSES[-1]:g} where none "
+                 f"does) at the finish's stepover {slow}")
     if edge_left:
-        not_generated.append(f"{edge_left} chamfers or rounds deeper than an edge tool reaches")
+        estimate(f"{edge_left} chamfers or rounds that no edge tool reaches from any setup or tilt", edge_left_min, "mill",
+                 f"their length with the edge tool their size needs {slow}")
     if corners_left and d_corner:
-        not_generated.append(f"inside corners deeper than the D{d_corner:g} corner cutter reaches ({REACH_MAX_XD * d_corner:g} mm)")
+        estimate(f"inside corners the D{d_corner:g} corner cutter cannot reach: more than {REACH_MAX_XD * d_corner:g} mm below where "
+                 "its holder clears the part", corners_missed_mm / (planner.rates("finish", d_corner).feed * slow_feed), "mill",
+                 f"{corners_missed_mm:,.0f} mm of corner passes with the D{d_corner:g} {slow}")
 
     return {
         "version": VERSION,
@@ -1838,6 +2481,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         "holes": {"drilled": len(drilled), "found": len(holes), "tapped": len(tapped)},
         "assumptions": assumptions,
         "warnings": warnings,
+        "estimated": estimated,
         "not_generated": not_generated,
     }
 
@@ -1895,11 +2539,14 @@ def _dexel(tris: np.ndarray, ax: int, ga: np.ndarray, gb: np.ndarray) -> Tuple[n
     return lo_i, hi_i, runs
 
 
-def _side_cells(tris: np.ndarray, x0: float, x1: float, y0: float, y1: float, height: float) -> Tuple[float, np.ndarray, Dict[str, np.ndarray]]:
+def _side_cells(tris: np.ndarray, x0: float, x1: float, y0: float, y1: float, height: float,
+                left: Optional[Callable[[np.ndarray], np.ndarray]] = None) -> Tuple[float, np.ndarray, Dict[str, np.ndarray]]:
     """
-    The material around the part (inside its box, top frame) that neither the top nor the bottom setup sees, and the sides that see
-    it: the cell size, the cells' centres (n, 3), and for each side (+X, -X, +Y, -Y) which of them a tool reaches straight from it.
-    Rays (no cutter width): the cutters' own reach and fit are the side setups' to check.
+    The material around the part (inside its box, top frame) the sides are to take, and the sides that see it: the cell size, the
+    cells' centres (n, 3), and for each side (+X, -X, +Y, -Y) which of them a tool reaches straight from it. That is what neither the
+    top nor the bottom setup sees, and, given `left` (what the top and bottom programs leave, from the stock model), what they see but
+    do not reach: a tall part's walls below where the spindle fits (2026-12-10: it was left to no setup). Rays (no cutter width): the
+    cutters' own reach and fit are the side setups' to check.
     """
     g = float(np.clip(((x1 - x0) * (y1 - y0) * height / SIDE_CELLS) ** (1.0 / 3.0), SIDE_CELL_MIN_MM, SIDE_CELL_MAX_MM))
     gx = np.arange(x0 + g / 2.0 + 0.0137, x1, g)
@@ -1915,9 +2562,220 @@ def _side_cells(tris: np.ndarray, x0: float, x1: float, y0: float, y1: float, he
             inside[i, j, (gz >= a) & (gz <= b)] = True
     seen_z = (Z > z_hi[:, :, None]) | (Z < z_lo[:, :, None])
     hidden = ~inside & ~seen_z
+    if left is not None:
+        seen = ~inside & seen_z
+        if seen.any():
+            hidden[seen] = left(np.stack([X[seen], Y[seen], Z[seen]], axis=1))
     sides = {"+X": X > x_hi[None, :, :], "-X": X < x_lo[None, :, :], "+Y": Y > y_hi[:, None, :], "-Y": Y < y_lo[:, None, :]}
     centres = np.stack([X[hidden], Y[hidden], Z[hidden]], axis=1)
     return g, centres, {k: v[hidden] for k, v in sides.items()}
+
+
+STOCK_MODEL_CELLS = 2_000_000  # the voxels the material to remove is measured in (their size follows, held to the two limits below)
+STOCK_MODEL_MIN_MM = 0.5
+STOCK_MODEL_MAX_MM = 8.0
+
+
+class _StockModel:
+    """
+    The material to remove, as voxels of the top frame over the stock less its faced allowances (z from -height to 0), each marked as
+    the plan cuts it: the roughing from the top clears the columns of what it roughs above its level, the bottom setup's below its level,
+    the side setups their cells, drills and bores their cylinders, the 3D surface passes the terraces the Z-level roughing leaves over
+    them. What stays unmarked at the end is what the programs leave: one measure for every setup, so a gap between two setups' plans
+    shows here instead of hiding in a sum of their own estimates. A voxel next to the part is only partly air and counts at half.
+    """
+
+    def __init__(self, tris: np.ndarray, sx: float, sy: float, height: float):
+        shapely = _shapely()
+        g = float(np.clip((sx * sy * max(height, 1e-6) / STOCK_MODEL_CELLS) ** (1.0 / 3.0), STOCK_MODEL_MIN_MM, STOCK_MODEL_MAX_MM))
+        self.g = g
+        self.gx = np.arange(g / 2.0, sx, g)
+        self.gy = np.arange(g / 2.0, sy, g)
+        self.gz = np.arange(-height + g / 2.0, 0.0, g)
+        if not len(self.gz):
+            self.gz = np.array([-height / 2.0])
+        _lo, _hi, runs = _dexel(tris, 2, self.gx, self.gy)
+        inside = np.zeros((len(self.gx), len(self.gy), len(self.gz)), dtype=bool)
+        for (i, j), pairs in runs.items():
+            for a, b in pairs:
+                inside[i, j, (self.gz >= a) & (self.gz <= b)] = True
+        self.air = ~inside
+        near = np.zeros_like(inside)
+        for ax in range(3):
+            for step in (1, -1):
+                near |= np.roll(inside, step, axis=ax) & self._not_wrapped(ax, step, inside.shape)
+        self.edge = self.air & near
+        self.cut = np.zeros_like(inside)
+        X, Y = np.meshgrid(self.gx, self.gy, indexing="ij")
+        self._x, self._y = X.ravel(), Y.ravel()
+        self._shapely = shapely
+
+    @staticmethod
+    def _not_wrapped(ax: int, step: int, shape: Tuple[int, ...]) -> np.ndarray:
+        """A mask that drops the slice np.roll wrapped around."""
+        m = np.ones(shape, dtype=bool)
+        idx = [slice(None)] * 3
+        idx[ax] = 0 if step > 0 else -1           # type: ignore[call-overload]
+        m[tuple(idx)] = False
+        return m
+
+    def _columns(self, region: Any) -> np.ndarray:
+        if region is None or region.is_empty:
+            return np.zeros((len(self.gx), len(self.gy)), dtype=bool)
+        return self._shapely.contains_xy(region, self._x, self._y).reshape(len(self.gx), len(self.gy))
+
+    def from_top(self, region: Any, z: float) -> None:
+        """The top setup roughs `region` down to level z: every voxel of those columns at or above z."""
+        cols = self._columns(region)
+        ks = self.gz >= z - 0.25 * self.g
+        if cols.any() and ks.any():
+            self.cut[:, :, ks] |= cols[:, :, None]
+
+    def from_bottom(self, region: Any, z: float) -> None:
+        """The bottom setup roughs `region` up to level z."""
+        cols = self._columns(region)
+        ks = self.gz <= z + 0.25 * self.g
+        if cols.any() and ks.any():
+            self.cut[:, :, ks] |= cols[:, :, None]
+
+    def restore(self, region: Any, z_lo: float, z_hi: float) -> None:
+        """What a cut was taken to clear but no cutter reaches, between two levels: left in the stock."""
+        cols = self._columns(region)
+        ks = (self.gz >= z_lo - 0.25 * self.g) & (self.gz <= z_hi + 0.25 * self.g)
+        if cols.any() and ks.any():
+            self.cut[:, :, ks] &= ~cols[:, :, None]
+
+    def _index(self, pts: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        i = np.floor(pts[:, 0] / self.g).astype(int)
+        j = np.floor(pts[:, 1] / self.g).astype(int)
+        k = np.floor((pts[:, 2] - (self.gz[0] - self.g / 2.0)) / self.g).astype(int)
+        ok = (i >= 0) & (i < len(self.gx)) & (j >= 0) & (j < len(self.gy)) & (k >= 0) & (k < len(self.gz))
+        return i, j, k, ok
+
+    def cells(self, centres: np.ndarray, size: float) -> None:
+        """Cells of `size` around `centres` (top frame) that a side setup clears."""
+        if not len(centres):
+            return
+        # Every voxel whose centre is in a cell's cube (cubes side by side tile with no voxel between them; 2026-12-10: offsets from
+        # the cube's centre in whole voxels left a lattice of voxels uncut when the cell was not a whole number of voxels).
+        first = np.array([self.gx[0], self.gy[0], self.gz[0]])
+        lo_i = np.ceil((centres - size / 2.0 - first) / self.g - 1e-9).astype(int)
+        hi_i = np.floor((centres + size / 2.0 - first) / self.g + 1e-9).astype(int)
+        span = int((hi_i - lo_i).max()) + 1
+        dims = np.array([len(self.gx), len(self.gy), len(self.gz)])
+        for di in range(span):
+            for dj in range(span):
+                for dk in range(span):
+                    idx = lo_i + np.array([di, dj, dk])
+                    ok = np.all((idx <= hi_i) & (idx >= 0) & (idx < dims), axis=1)
+                    self.cut[idx[ok, 0], idx[ok, 1], idx[ok, 2]] = True
+
+    def cylinder(self, entry: np.ndarray, axis: np.ndarray, radius: float, depth: float) -> None:
+        """A drilled or bored hole (top frame): from its entry along -axis for its depth."""
+        a = axis / max(float(np.linalg.norm(axis)), 1e-12)
+        far = entry - a * depth
+        lo = np.minimum(entry, far) - radius - self.g
+        hi = np.maximum(entry, far) + radius + self.g
+        ii = np.nonzero((self.gx >= lo[0]) & (self.gx <= hi[0]))[0]
+        jj = np.nonzero((self.gy >= lo[1]) & (self.gy <= hi[1]))[0]
+        kk = np.nonzero((self.gz >= lo[2]) & (self.gz <= hi[2]))[0]
+        if not (len(ii) and len(jj) and len(kk)):
+            return
+        X, Y, Z = np.meshgrid(self.gx[ii], self.gy[jj], self.gz[kk], indexing="ij")
+        v = np.stack([X - entry[0], Y - entry[1], Z - entry[2]], axis=-1)
+        along = -(v @ a)
+        radial = np.linalg.norm(v + along[..., None] * a, axis=-1)
+        inside = (along >= -0.5 * self.g) & (along <= depth + 0.5 * self.g) & (radial <= radius + 0.25 * self.g)
+        sub = self.cut[np.ix_(ii, jj, kk)]
+        self.cut[np.ix_(ii, jj, kk)] = sub | inside
+
+    def bands(self, pts: np.ndarray, thickness: float, up: np.ndarray, size: float = 0.0) -> None:
+        """The terraces over surface points (top frame), each standing for a `size` square of the surface: `thickness` of the columns
+        over that square above (up True) or below the point (2026-12-10: only the point's own column, a lattice between the passes)."""
+        if not len(pts) or thickness <= 0:
+            return
+        n = int(math.ceil(thickness / self.g))
+        m = max(0, int(math.ceil(size / 2.0 / self.g)))
+        offs = np.array([(di, dj) for di in range(-m, m + 1) for dj in range(-m, m + 1)
+                         if max(abs(di), abs(dj)) * self.g <= size / 2.0 + self.g / 2.0])
+        i, j, k, _ok = self._index(pts)
+        # Each point's square of columns, once per (column, start, way): points of a fine grid share most of them.
+        cols = np.stack([(i[:, None] + offs[None, :, 0]).ravel(), (j[:, None] + offs[None, :, 1]).ravel(),
+                         np.repeat(k, len(offs)), np.repeat(np.asarray(up, dtype=int), len(offs))], axis=1)
+        cols = np.unique(cols, axis=0)
+        ci, cj, ck, cu = cols[:, 0], cols[:, 1], cols[:, 2], cols[:, 3].astype(bool)
+        inside = (ci >= 0) & (ci < len(self.gx)) & (cj >= 0) & (cj < len(self.gy))
+        ci, cj, ck, cu = ci[inside], cj[inside], ck[inside], cu[inside]
+        for t in range(0, n + 1):
+            kt = np.where(cu, ck + t, ck - t)
+            good = (kt >= 0) & (kt < len(self.gz))
+            self.cut[ci[good], cj[good], kt[good]] = True
+
+    def left_at(self, pts: np.ndarray) -> np.ndarray:
+        """For points (n, 3) of the top frame: whether the plan so far leaves the material there (uncut, not next to the part)."""
+        i, j, k, ok = self._index(pts)
+        out = np.zeros(len(pts), dtype=bool)
+        out[ok] = self.air[i[ok], j[ok], k[ok]] & ~self.cut[i[ok], j[ok], k[ok]] & ~self.edge[i[ok], j[ok], k[ok]]
+        return out
+
+    def uncut_mm3(self) -> float:
+        left = self.air & ~self.cut
+        v = self.g ** 3
+        return v * (float((left & ~self.edge).sum()) + 0.5 * float((left & self.edge).sum()))
+
+    def fits(self, diameters: Sequence[float]) -> List[Tuple[Optional[float], float]]:
+        """
+        What is left, by the biggest of `diameters` that fits into the space around it: (that diameter, or None where none fits; its
+        share of what is left, weighted as uncut_mm3 weighs it). A cutter fits where a cube as wide as it, all air, takes the voxel in:
+        a cube holds the cutter's circle, so the test never says a cutter fits where it does not. Beyond the stock is air.
+        """
+        left = self.air & ~self.cut
+        weight = np.where(self.edge, 0.5, 1.0) * left
+        total = float(weight.sum())
+        if total <= 0.0 or not len(diameters):
+            return []
+        idx = np.argwhere(left)
+        kmax = int(math.ceil(max(diameters) / self.g))
+        a = np.maximum(idx.min(axis=0) - 2 * kmax - 1, 0)
+        b = np.minimum(idx.max(axis=0) + 2 * kmax + 2, np.array(self.air.shape))
+        box = tuple(slice(int(x), int(y)) for x, y in zip(a, b))
+        air, todo, w = self.air[box], left[box].copy(), weight[box]
+        out: List[Tuple[Optional[float], float]] = []
+        for d in sorted(diameters, reverse=True):
+            k = max(0, int(math.ceil((d / self.g - 1.0) / 2.0)))      # the cube's half side, in voxels (2k + 1 >= d / g)
+            centres = air
+            for ax in range(3):
+                centres = ~_window_any(~centres, k, ax)
+            covered = centres
+            for ax in range(3):
+                covered = _window_any(covered, k, ax)
+            hit = todo & covered
+            if hit.any():
+                out.append((d, float(w[hit].sum()) / total))
+                todo &= ~hit
+        if todo.any():
+            out.append((None, float(w[todo].sum()) / total))
+        return out
+
+    def where(self) -> str:
+        """Where most of what is left lies, in words: its depth below the top face."""
+        left = self.air & ~self.cut & ~self.edge
+        if not left.any():
+            return ""
+        zs = self.gz[np.nonzero(left)[2]]
+        lo, hi = float(np.percentile(-zs, 10)), float(np.percentile(-zs, 90))
+        return f"{lo:.0f} to {hi:.0f} mm below the top face"
+
+
+def _window_any(m: np.ndarray, k: int, axis: int) -> np.ndarray:
+    """Whether any voxel within k of each along `axis` is set (beyond the array: not set)."""
+    if k <= 0:
+        return m.copy()
+    n = m.shape[axis]
+    c = np.cumsum(m.astype(np.int32), axis=axis)
+    c = np.concatenate([np.zeros_like(np.take(c, [0], axis=axis)), c], axis=axis)     # c[i]: how many are set before i
+    idx = np.arange(n)
+    return (np.take(c, np.minimum(idx + k + 1, n), axis=axis) - np.take(c, np.maximum(idx - k, 0), axis=axis)) > 0
 
 
 def _helix(op: Op, c: np.ndarray, radius: float, z_from: float, z_to: float, pitch: float, feed: float, safe: float,
@@ -1954,6 +2812,13 @@ EDGE_LEG_MM = 3.0              # what an edge tool takes in one pass; a wider ch
 CHAMFER_MILLS = (6.0, 10.0, 12.0, 16.0, 20.0, 25.0)   # 90 degree chamfer mills / spot-chamfer tools, by their body diameter
 SPOT_CSINK_MAX_MM = 10.0       # a hole's countersink up to the spot drill's diameter is made by the spot drill going deeper
 CHORD_MM = 0.01                # how far a straight segment of a 3D pass may stray from the surface
+TILTS_DEG = (30.0, 45.0, 60.0)  # a 5-axis head's tilts tried from the top or the bottom towards a face no straight setup reaches
+TURN_STEP_DEG = 15.0             # a turned side setup's turn is indexed to this step
+TILT_TURN_STEP_DEG = 30.0        # a tilted setup's turn is indexed to this step
+TILT_STEP_DEG = 15.0             # and its tilt
+TURNED_SIDES_MAX = 4             # horizontal setups turned between X and Y, at most
+SECTORS = 8                     # parts a wide face of spread normals (a ring's fillet) is cut in, each from its own way in
+SECTOR_MIN_MM = 100.0           # how wide a face must be to be cut in parts
 
 
 def ball_stepover(diameter: float, ra_um: float = SURFACE_RA_UM) -> float:
@@ -2012,7 +2877,16 @@ def surface_faces(shape: Any, z_axis: np.ndarray, outside: Optional["_Outside"] 
                 continue
             out.append((face, "torus", r))
         else:
-            out.append((face, "free-form", 0.0))
+            if edge_kind(face, outside, None, neighbours) is not None:
+                continue                    # a spline fillet or bevel (an edge's work)
+            _m, _l, rho = _face_facing(face, z_axis)
+            if not math.isfinite(rho) or rho > 1e4:        # a flat spline: a floor or a wall, else an inclined plane
+                nz = abs(float(np.dot(_plane_normal(face), z_axis)))
+                if nz < 0.05 or nz > 0.995:
+                    continue
+                out.append((face, "plane", math.inf))
+                continue
+            out.append((face, "free-form", rho))
     return out
 
 
@@ -2071,6 +2945,15 @@ def _drill_point(face: Any, neighbours: Optional["_Neighbours"] = None) -> bool:
         if s.GetType() == GeomAbs_Cylinder and abs(s.Cylinder().Radius() - r_wide) <= 0.02 + 0.005 * r_wide:
             return True
     return False
+
+
+def _face_area(face: Any) -> float:
+    """A face's area, mm2."""
+    from OCC.Core.BRepGProp import brepgprop  # type: ignore
+    from OCC.Core.GProp import GProp_GProps  # type: ignore
+    a = GProp_GProps()
+    brepgprop.SurfaceProperties(face, a)
+    return float(a.Mass())
 
 
 def _strip_width(face: Any) -> float:
@@ -2141,9 +3024,81 @@ def edge_kind(face: Any, outside: "_Outside", axes: Optional[np.ndarray] = None,
             return None
         centre = org + radial / ln * tor.MajorRadius()
     else:
-        return None
+        return _free_form_edge(face, axes)
     # The fillet's centre of curvature: in the material on an outside edge (a round), in the air in an inside one (a fillet).
     return ("fillet", r) if outside(centre) else ("round", r)
+
+
+def _plane_normal(face: Any) -> np.ndarray:
+    """A flat face's outward normal: its plane's, or (a spline that is flat) the surface's at the middle of its parameters."""
+    from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
+    from OCC.Core.BRepLProp import BRepLProp_SLProps  # type: ignore
+    from OCC.Core.GeomAbs import GeomAbs_Plane  # type: ignore
+    from OCC.Core.TopAbs import TopAbs_REVERSED  # type: ignore
+    surf = BRepAdaptor_Surface(face, True)
+    sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
+    if surf.GetType() == GeomAbs_Plane:
+        d = surf.Plane().Axis().Direction()
+        return sign * np.array([d.X(), d.Y(), d.Z()])
+    u0, u1, v0, v1 = _uv_bounds(face)
+    props = BRepLProp_SLProps(surf, (u0 + u1) / 2.0, (v0 + v1) / 2.0, 1, 1e-6)
+    if not props.IsNormalDefined():
+        return np.zeros(3)
+    n = props.Normal()
+    return sign * np.array([n.X(), n.Y(), n.Z()])
+
+
+def _bending(face: Any) -> float:
+    """How a curved face bends at the middle of its parameters: > 0 convex (its normals spread apart, an outside round), < 0 concave
+    (they close in, an inside fillet). The sum of (n_i - n) . (p_i - p) over four neighbours a little way off along u and v."""
+    from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
+    from OCC.Core.BRepLProp import BRepLProp_SLProps  # type: ignore
+    from OCC.Core.TopAbs import TopAbs_REVERSED  # type: ignore
+    surf = BRepAdaptor_Surface(face, True)
+    sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
+    u0, u1, v0, v1 = _uv_bounds(face)
+    uc, vc = (u0 + u1) / 2.0, (v0 + v1) / 2.0
+
+    def at(u: float, v: float) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+        props = BRepLProp_SLProps(surf, u, v, 1, 1e-6)
+        if not props.IsNormalDefined():
+            return None
+        p, n = props.Value(), props.Normal()
+        return np.array([p.X(), p.Y(), p.Z()]), sign * np.array([n.X(), n.Y(), n.Z()])
+
+    mid = at(uc, vc)
+    if mid is None:
+        return 0.0
+    total = 0.0
+    for du, dv in ((0.2, 0.0), (-0.2, 0.0), (0.0, 0.2), (0.0, -0.2)):
+        q = at(uc + du * (u1 - u0), vc + dv * (v1 - v0))
+        if q is not None:
+            total += float(np.dot(q[1] - mid[1], q[0] - mid[0]))
+    return total
+
+
+def _free_form_edge(face: Any, axes: Optional[np.ndarray]) -> Optional[Tuple[str, float]]:
+    """
+    A face of no analytic kind (a spline, as many exporters and every mesh-to-STEP conversion write fillets and bevels) read by its
+    shape: flat and narrow, a bevel (a chamfer); a strip curved no tighter than EDGE_RADIUS_MAX_MM across and no wider than half a turn
+    of that radius, a round (convex) or a fillet (concave), like the analytic ones. With the setup's `axes`, a flat one square to an axis
+    and a curved one whose normals all lie square to z (a wall's corner, the Z-level contour's) are no edge.
+    """
+    _mean, _least, rho = _face_facing(face, np.array([0.0, 0.0, 1.0]))
+    w = _strip_width(face)
+    if not math.isfinite(rho) or rho > 1e4:                 # flat
+        if axes is not None:
+            dots = np.abs(axes @ _plane_normal(face))
+            if dots.max() > 0.995 or dots[2] < 0.05:
+                return None
+        return ("chamfer", w) if 0.0 < w <= EDGE_WIDTH_MAX_MM else None
+    if rho > EDGE_RADIUS_MAX_MM or w > math.pi * rho + 0.5:
+        return None
+    if axes is not None:
+        grid = _face_grid(face, max(w / 3.0, 0.2), max_points=2_000)
+        if grid is not None and grid["ok"].any() and float(np.abs(grid["nor"][grid["ok"]] @ axes[2]).max()) < 0.05:
+            return None
+    return ("round", rho) if _bending(face) > 0 else ("fillet", rho)
 
 
 def edge_faces(shape: Any, outside: Optional["_Outside"] = None, axes: Optional[np.ndarray] = None) -> List[Tuple[Any, str, float]]:
@@ -2223,13 +3178,13 @@ def _face_grid(face: Any, step: float, max_points: int = 400_000) -> Optional[Di
 
 
 def _grid_passes(grid: Dict[str, Any], axis: np.ndarray, to_local, step: float, ball_r: float, offset: float = 0.0,
-                 band: Optional[Tuple[float, float, Any]] = None) -> Tuple[List[np.ndarray], float]:
+                 band: Optional[Tuple[float, float, Any]] = None, mask: Optional[np.ndarray] = None) -> Tuple[List[np.ndarray], float]:
     """
     The raster passes of a sampled face (_face_grid) `step` apart (every k-th line), zig-zag: each a polyline of the tool's tip
     (setup-local), the ball's centre `ball_r` + `offset` off the surface along its normal (`ball_r` 0: a flat end mill's bottom on it,
     `offset` a semi-finishing layer's stock). A pass breaks where it leaves the face, where the surface turns away from the tool (an
-    undercut, the other setup's) and, given a `band` (from, to, depth function of setup-local points), outside that depth. Returns the
-    passes and the area they cover (mm2).
+    undercut, the other setup's), given a `band` (from, to, depth function of setup-local points) outside that depth, and given a `mask`
+    (the grid's shape) where it is False. Returns the passes and the area they cover (mm2).
     """
     stride = max(1, int(math.floor(step / max(grid["step"], 1e-9) + 1e-9)))     # never wider than asked
     pitch = stride * grid["step"]
@@ -2237,6 +3192,8 @@ def _grid_passes(grid: Dict[str, Any], axis: np.ndarray, to_local, step: float, 
     for k, i in enumerate(range(0, grid["pos"].shape[0], stride)):
         nor = grid["nor"][i]
         valid = grid["ok"][i] & (nor @ axis >= 0.05)
+        if mask is not None:
+            valid &= mask[i]
         tips = to_local(grid["pos"][i] + (ball_r + offset) * nor - ball_r * axis)
         if band is not None:
             d = band[2](tips)
@@ -2327,13 +3284,13 @@ def _raster_moves(op: Op, passes: List[np.ndarray], safe: float, feed: Any, plun
     if last is not None:
         op.moves.append(("rapid", last[0], last[1], safe))
 
-def _rest(region: Any, shadow: Any, r: float) -> Any:
+def _rest(region: Any, shadow: Any, r: float, leave: float = LEAVE_XY_MM) -> Any:
     """
     What a cutter of radius r leaves of `region` (the stock at a level) around the shadow: the region less everywhere the cutter can
-    sweep (its centre kept r + the stock-to-leave off the shadow). Slivers under 0.5 mm2 are dropped.
+    sweep (its centre kept r + `leave`, the stock-to-leave, off the shadow). Slivers under 0.5 mm2 are dropped.
     """
-    reach = region.buffer(r).difference(shadow.buffer(r + LEAVE_XY_MM)).buffer(r)
-    left = region.difference(shadow.buffer(LEAVE_XY_MM)).difference(reach.buffer(0.02))
+    reach = region.buffer(r).difference(shadow.buffer(r + leave)).buffer(r)
+    left = region.difference(shadow.buffer(leave)).difference(reach.buffer(0.02))
     if left.is_empty or left.area < 0.5:
         return left.__class__() if left.is_empty else _shapely().Polygon()
     parts = [g for g in getattr(left, "geoms", [left]) if g.area >= 0.5]
@@ -2618,15 +3575,15 @@ def _order_holes(hs: List[Hole], plan: Frame) -> List[Hole]:
     return out
 
 
-def _smallest_corner(shape: Any, axis: np.ndarray, hole_radii: set, outside: Optional[_Outside] = None) -> Optional[float]:
-    """The smallest concave (inside-corner) cylinder radius along the setup axis that is not a hole: what the finishing cutter must fit."""
+def _inside_corners(shape: Any, axis: np.ndarray, hole_radii: set, outside: Optional[_Outside] = None) -> List[Tuple[float, float]]:
+    """The concave (inside-corner) cylinders along the setup axis that are not holes, each (radius, length along the axis)."""
     from OCC.Core.BRepAdaptor import BRepAdaptor_Surface  # type: ignore
     from OCC.Core.GeomAbs import GeomAbs_Cylinder  # type: ignore
     from OCC.Core.TopAbs import TopAbs_FACE  # type: ignore
     from OCC.Core.TopExp import TopExp_Explorer  # type: ignore
     from OCC.Core.TopoDS import topods  # type: ignore
 
-    best: Optional[float] = None
+    corners: List[Tuple[float, float]] = []
     exp = TopExp_Explorer(shape, TopAbs_FACE)
     while exp.More():
         face = topods.Face(exp.Current())
@@ -2646,5 +3603,5 @@ def _smallest_corner(shape: Any, axis: np.ndarray, hole_radii: set, outside: Opt
         o = np.array([loc.X(), loc.Y(), loc.Z()]) + np.array([d.X(), d.Y(), d.Z()]) * (v0 + v1) / 2.0
         if not (outside or _Outside(shape))(o):
             continue        # convex: an outside corner
-        best = rad if best is None else min(best, rad)
-    return best
+        corners.append((rad, abs(v1 - v0)))
+    return corners

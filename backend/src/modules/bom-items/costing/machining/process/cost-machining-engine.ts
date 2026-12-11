@@ -2038,6 +2038,41 @@ function camSteps(cam: CamTime, kind: CamOperation['line'], lineMin: number, pro
     : 'The CAM programs\' operations of this line')];
 }
 
+export const CAM_ESTIMATED_MILL = 'Not cut by the CAM programs, estimated';
+export const CAM_ESTIMATED_EDM = 'Sinker EDM, estimated';
+
+/**
+ * What the generated programs leave uncut but the generation estimated (user decision 2026-12-11, "Estimate them"): one line on the
+ * part's mill at its hour rate for what a cutter fits, one at the EDM machine's rate for what none does. Each estimate is an assumption
+ * step with its basis, so the lines read as derived, not measured. With no EDM rate for the location the EDM work is a named gap.
+ */
+function camEstimateLines(
+  cam: CamTime, millRate: MHRRateInput, edmRate: MHRRateInput | undefined,
+  identity: MachiningCostInput['processIdentityByMachineClass'],
+): ProcessLineCost[] {
+  const lines: ProcessLineCost[] = [];
+  const minutesOf = (list: CamTime['estimated']) => list.reduce((s, e) => s + e.minutes, 0);
+  const stepsOf = (list: CamTime['estimated'], process: string, min: number): CalculationTraceStep[] => [
+    ...list.map((e) => traceInput(e.what, e.minutes * 60, 's', `Assumption: CAM estimate, ${e.basis}`)),
+    traceCalc(`${process} cycle time`, min * 60, 's', 'The estimates\' times added'),
+  ];
+  const mill = cam.estimated.filter((e) => e.process === 'mill');
+  if (mill.length > 0) {
+    const min = minutesOf(mill);
+    lines.push(withTrace(makeLine(CAM_ESTIMATED_MILL, 0, (min / 60) * millRate.rate, min, millRate, identity),
+      stepsOf(mill, CAM_ESTIMATED_MILL, min)));
+  }
+  const edm = cam.estimated.filter((e) => e.process === 'edm');
+  if (edm.length > 0) {
+    const min = minutesOf(edm);
+    lines.push(edmRate
+      ? withTrace(makeLine(CAM_ESTIMATED_EDM, 0, (min / 60) * edmRate.rate, min, edmRate, identity), stepsOf(edm, CAM_ESTIMATED_EDM, min))
+      : withTrace(makeLine(CAM_ESTIMATED_EDM, 0, 0, min, millRate, identity), stepsOf(edm, CAM_ESTIMATED_EDM, min),
+        [`no EDM machine rate for this location to cost ${edm.map((e) => e.what).join('; ')}`]));
+  }
+  return lines;
+}
+
 /** What a CAM-timed line carries: its programs and operations, and the calculators' minutes beside them. */
 function camTimeOfLine(cam: CamTime, kind: CamOperation['line'], calculatorMin: number): NonNullable<ProcessLineCost['camTime']> {
   return {
@@ -2931,6 +2966,7 @@ export function computeMillingCostSummary(
         processLines.push(withTrace(makeLine('Not cut by the CAM programs', 0, 0, 0, mhrRate, input.processIdentityByMachineClass), [],
           [`${CAM_NOT_GENERATED} ${cam.notGenerated.join('; ')}`]));
       }
+      processLines.push(...camEstimateLines(cam, mhrRate, input.wireEdmRate, input.processIdentityByMachineClass));
     } else {
       const millLineCosted = noCam ? withTrace(millLine, [], millLacks)
         : millRun ? withRun(millLine, millRun, operationSteps, unpricedOperations) : withTrace(millLine, fallbackSteps, millLacks);

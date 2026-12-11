@@ -93,6 +93,19 @@ describe('NC programs generated from a part\'s 3D model', () => {
     expect(kept).toHaveLength(2);
   });
 
+  it('times a part of more setups than one engine call takes in several calls, every setup kept in order', async () => {
+    const programs = Array.from({ length: 35 }, (_, i) => ({ name: `SETUP ${i + 1} - INDEXED`, frame: 'indexed', gcode: `%\nO${i + 1}\n%\n` }));
+    post.mockImplementation((url: string, form: unknown) => Promise.resolve(url.endsWith('/cam/generate') ? { data: { ...GENERATION, programs } } : timesAnswer(form, { total_s: 10, complete: true })));
+    const { svc, writes } = service({});
+    const kept = await svc.generate(input);
+    const sizes = post.mock.calls.filter((c) => (c[0] as string).endsWith('/cam/nc-times'))
+      .map((c) => ((c[1] as { getBuffer: () => Buffer }).getBuffer().toString('latin1').match(/name="programs"/g) ?? []).length);
+    expect(sizes).toEqual([24, 11]);
+    expect(kept).toHaveLength(35);
+    const inserts = writes.filter((w) => w.op === 'insert').map((w) => w.value as { result: { generated: { setupIndex: number } } });
+    expect(inserts.map((r) => r.result.generated.setupIndex)).toEqual(Array.from({ length: 35 }, (_, i) => i + 1));
+  });
+
   it('generates a part once when it is asked again while it runs (the panel, the analysis run and an Apply), and again after', async () => {
     post.mockImplementation((url: string, form: unknown) => Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 })));
     const { svc } = service({});
