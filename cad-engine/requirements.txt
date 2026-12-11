@@ -49,8 +49,9 @@ python-magic-bin==0.4.14; sys_platform == "win32"
 # Environment variables
 python-dotenv==1.2.3
 
-# PDF rendering for drawing analysis (MuPDF bundled — no system poppler needed)
-PyMuPDF>=2.2
+# PDF text for drawing analysis: PDFium (Chrome's PDF engine) bundled in the wheel, no system library needed.
+# Apache-2.0 / BSD-3-Clause. Replaced PyMuPDF (AGPL-3.0); test/test_dependency_licences.py keeps copyleft out.
+pypdfium2==5.15.2
 
 # SolidWorks COM automation (Windows only — silently skipped on Linux/Railway)
 pywin32>=306; sys_platform == "win32"
