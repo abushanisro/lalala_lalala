@@ -213,6 +213,38 @@ describe('the CAM time sets the milled part\'s machining cost on every capable m
     expect(computeMillingCostSummary(input(1000, camTimeOf([p])), '3_axis_mill' as MachineClassId).processLines
       .some((l) => l.process === 'Not cut by the CAM programs')).toBe(false);
   });
+
+  it('what the programs leave uncut but the generation estimated is costed, milling on the mill and EDM at the EDM rate (user decision 2026-12-11)', () => {
+    const p = program('model-setup-1.nc', 600, [['ROUGH', 600]]);
+    resultOf(p).generated = {
+      unreachedPct: 0.2, notGenerated: [],
+      estimated: [
+        { what: 'inside corners the D4 corner cutter cannot reach', minutes: 10.5, process: 'mill', basis: '5,096 mm of corner passes with the D4' },
+        { what: '2 chamfers or rounds that no edge tool reaches', minutes: 1.5, process: 'mill', basis: 'their length' },
+        { what: 'inside corners of R0.38, tighter than the smallest cutter', minutes: 3, process: 'edm', basis: 'sinker EDM' },
+        { what: 'unusable', minutes: Number.NaN, process: 'mill', basis: '' },
+      ],
+    };
+    const c = camTimeOf([p]);
+    expect(must(c, 'the CAM time').estimated.map((e) => e.minutes)).toEqual([10.5, 1.5, 3]);
+    const all = computeMillingCostSummary({ ...input(600, c), wireEdmRate: rate(1200, 'wire_edm') } as MachiningCostInput,
+      '3_axis_mill' as MachineClassId).processLines;
+    expect(all.some((l) => l.process === 'Not cut by the CAM programs')).toBe(false);
+    const mill = line(all, 'Not cut by the CAM programs, estimated');
+    expect(mill.cycleTimeMin).toBeCloseTo(12, 6);
+    expect(mill.totalCost).toBeCloseTo((12 / 60) * 600, 2);
+    expect(mill.physicsGap).toBeUndefined();
+    expect(mill.confidence).toBe('derived');
+    const edm = line(all, 'Sinker EDM, estimated');
+    expect(edm.totalCost).toBeCloseTo((3 / 60) * 1200, 2);
+    // With no EDM rate for the location, the EDM work is a named gap, not costed at the mill's rate.
+    const noEdm = computeMillingCostSummary(input(600, c), '3_axis_mill' as MachineClassId).processLines;
+    const gap = line(noEdm, 'Sinker EDM, estimated');
+    expect(gap.totalCost).toBe(0);
+    expect(JSON.stringify(gap.physicsGap)).toContain('no EDM machine rate');
+    // Uploaded programs carry no estimates.
+    expect(must(camTimeOf([program('shop.nc', 600, [['ROUGH', 600]])]), 'the shop CAM time').estimated).toEqual([]);
+  });
 });
 
 describe('camTimeOn: the part timed on one mill', () => {

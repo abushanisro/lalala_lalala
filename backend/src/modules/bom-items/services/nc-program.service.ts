@@ -20,6 +20,9 @@ import { NC_PROGRAM_EXTENSIONS, ncKindOf, ncMachineFingerprint, ncMachineOf, typ
 const ENGINE_TIMEOUT_MS = 180_000;
 /** The engine's own limit (cad-engine main.py NC_PROGRAM_MAX_BYTES). */
 export const NC_PROGRAM_MAX_BYTES = 50 * 1024 * 1024;
+/** What one /cam/nc-times call takes (cad-engine main.py NC_TIMES_MAX_PROGRAMS, NC_TIMES_MAX_BYTES): more is timed in several calls. */
+export const NC_TIMES_MAX_PROGRAMS = 24;
+const NC_TIMES_MAX_BYTES = 4 * NC_PROGRAM_MAX_BYTES;
 
 /** Reading the model and planning every setup: a large part is a few minutes of the engine's time. */
 const GENERATE_TIMEOUT_MS = 300_000;
@@ -41,6 +44,8 @@ interface EngineGeneration {
   warnings: string[];
   /** What the programs leave uncut, in a few words each (absent from engines before cam-gen-3). */
   not_generated?: string[];
+  /** What they leave uncut that the engine estimated, each with its minutes, process and basis (cam-gen-10 on). */
+  estimated?: { what: string; minutes: number; process: 'mill' | 'edm'; basis: string }[];
   /** "drawing": planned from the part's 2D drawing (cam/drawing_cam.py). */
   source?: string;
 }
@@ -182,6 +187,7 @@ export class NcProgramService {
         materialGroup: generation.material_group, tools: generation.tools, stockMm: generation.stock_mm, volumesMm3: generation.volumes_mm3,
         unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings,
         notGenerated: generation.not_generated ?? [],
+        estimated: generation.estimated ?? [],
         fingerprint: camFingerprint(item),
       };
       timed.push({ file, result });
@@ -256,6 +262,7 @@ export class NcProgramService {
         materialGroup: generation.material_group, tools: generation.tools, stockMm: generation.stock_mm, volumesMm3: generation.volumes_mm3,
         unreachedPct: generation.unreached_pct, holes: generation.holes, assumptions, warnings: generation.warnings, source: 'drawing',
         notGenerated: generation.not_generated ?? [],
+        estimated: generation.estimated ?? [],
         fingerprint: camFingerprint(item),
       };
       return { file, result };
@@ -355,6 +362,28 @@ export class NcProgramService {
    * given, its time on each machine by key, as /cam/nc-time answers for one.
    */
   private async timeMany(
+    programs: readonly { name: string; bytes: Buffer }[], machines: readonly { key: string; machine: NcMachine }[], kind: 'mill' | 'lathe',
+  ): Promise<Record<string, Record<string, unknown>>[]> {
+    // In calls of what the engine takes, in order (2026-12-11: a part of 35 setups and tilts was refused as "1 to 24 NC programs", and
+    // its Apply kept the programs it had).
+    const batches: { name: string; bytes: Buffer }[][] = [];
+    let bytes = 0;
+    for (const p of programs) {
+      const last = batches[batches.length - 1];
+      if (!last || last.length >= NC_TIMES_MAX_PROGRAMS || bytes + p.bytes.length > NC_TIMES_MAX_BYTES) {
+        batches.push([p]);
+        bytes = p.bytes.length;
+      } else {
+        last.push(p);
+        bytes += p.bytes.length;
+      }
+    }
+    const times: Record<string, Record<string, unknown>>[] = [];
+    for (const batch of batches) times.push(...await this.timeBatch(batch, machines, kind));
+    return times;
+  }
+
+  private async timeBatch(
     programs: readonly { name: string; bytes: Buffer }[], machines: readonly { key: string; machine: NcMachine }[], kind: 'mill' | 'lathe',
   ): Promise<Record<string, Record<string, unknown>>[]> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports

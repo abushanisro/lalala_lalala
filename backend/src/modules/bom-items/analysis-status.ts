@@ -99,9 +99,14 @@ export function camRequired(family: string | null | undefined, processGroup: str
  * cam-gen-7: chamfers, countersinks and rounds cut by edge tools; every floor and the part's bottom roughed at its own level (a floor
  * near the bottom took the bottom's level away). cam-gen-8: what the drawing asks (camPrecisionOf): reamed or fine bored holes,
  * semi-finished walls and floors, the 3D surfaces finished to its Ra. cam-gen-9: step-up roughing (a floor's level clears only what
- * stands over it, not the whole pocket again), an edge cut from whichever facing setup a tool reaches it from.
+ * stands over it, not the whole pocket again), an edge cut from whichever facing setup a tool reaches it from. cam-gen-10: a cutter's
+ * reach is its stick-out below where its holder clears the part (not its depth below the setup's face); the bottom setup roughs what the
+ * top did not (a band between the two was cut by neither); what the programs leave is measured on a stock model; 3D surfaces and edges
+ * are cut from every setup, side and 5-axis tilt that reaches them; spline fillets are edges; angled tapped holes are tapped; rest
+ * roughing steps down the end mills (a slot narrower than the finishing cutter was counted as cut); the sides take what the top and
+ * bottom leave, then turned horizontal setups what the sides leave.
  */
-export const CAM_PLANNING_VERSION = 'cam-gen-9';
+export const CAM_PLANNING_VERSION = 'cam-gen-10';
 
 /** What a part's CAM programs are generated from. Programs kept with another one are stale: the next run generates them again. */
 export function camFingerprint(item: {
