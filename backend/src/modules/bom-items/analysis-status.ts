@@ -159,7 +159,7 @@ export function castingStatusOf(rowStatuses: readonly string[]): AnalysisKindSta
 /**
  * Processes priced from a measurement made inside a CAD family other processes share: a hydroformed or roll-formed part is analysed as sheet
  * metal, and its measurement (feature_graph.summary.hydroformGeometry, hf_v1; rollFormGeometry, rf_v3) came with a later engine; a Stock
- * Machining part is analysed as a machined part, and its stock envelope (machiningStock, stk_v1) came with a later engine too. The
+ * Machining part is analysed as a machined part, and its stock envelope (machiningStock, stk_v1; stk_v2 chose a bored axis among tied stocks) came with a later engine too. The
  * feature-graph version and the family say nothing about it, so an analysis of that family made before it is otherwise current.
  * `families` are the CAD families whose analysis carries the measurement.
  */

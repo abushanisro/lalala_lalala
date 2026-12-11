@@ -64,7 +64,7 @@ def sides(stock):
 def test_a_stepped_shaft_is_cut_from_round_bar_along_its_turning_axis():
     shaft = P.stepped_shaft_with_cross_holes_and_keyway()
     stock = measure_stock(shaft)
-    assert stock["version"] == VERSION == "stk_v1"
+    assert stock["version"] == VERSION == "stk_v2"
     assert stock["axis"] == [1.0, 0.0, 0.0]
     assert stock["axis_source"] == "turned"
     assert stock["length_mm"] == pytest.approx(P.SHAFT_LENGTH, abs=MM)
@@ -174,6 +174,20 @@ def test_the_bore_is_the_round_that_passes_the_whole_part():
     # A blind hole on the axis passes nothing.
     blind = P.cut(P.cylinder((0, 0, 0), (0, 0, 1), 30.0, 25.0), P.cylinder((0, 0, 10), (0, 0, 1), 18.0, 20.0))
     assert measure_stock(blind)["bore"] is None
+
+
+def test_a_square_block_holding_a_ring_bore_is_measured_along_the_bore():
+    # 60 x 60 x 30 with a Ø40 bore through along Z: the 60 x 30 rectangular bar along X or Y and the 60 x 60 one along Z are one size,
+    # and only along Z does a tube fit round the part. The block is shorter that way than it is wide: still along the bore.
+    ring = P.cut(P.box((0, 0, 0), (60.0, 60.0, 30.0)), P.cylinder((30, 30, -1), (0, 0, 1), 40.0, 32.0))
+    stock = measure_stock(ring)
+    assert stock["version"] == VERSION
+    assert stock["axis"] == [0.0, 0.0, 1.0]
+    assert stock["length_mm"] == pytest.approx(30.0, abs=MM)
+    assert stock["rect"]["width_mm"] == pytest.approx(60.0, abs=MM) and stock["rect"]["height_mm"] == pytest.approx(60.0, abs=MM)
+    assert stock["bore"] == {"diameter_mm": pytest.approx(40.0, abs=MM)}
+    # The same block with no bore stays along its longest side, X (the model's own axis first).
+    assert measure_stock(P.box((0, 0, 0), (60.0, 60.0, 30.0)))["axis"] == [1.0, 0.0, 0.0]
 
 
 # ── A wide thin plate ──────────────────────────────────────────────────────
@@ -371,7 +385,7 @@ def test_a_plate_outline_that_fails_is_null_and_the_stock_stands(monkeypatch, ca
         stock = measure_stock(P.plate_with_holes())
     assert stock["plate"] is None
     assert "plate outline failed: no outline today" in caplog.text
-    assert stock["version"] == "stk_v1" and stock["length_mm"] == pytest.approx(200.0, abs=MM)
+    assert stock["version"] == "stk_v2" and stock["length_mm"] == pytest.approx(200.0, abs=MM)
     assert stock["rect"] == {"width_mm": pytest.approx(120.0, abs=MM), "height_mm": pytest.approx(6.0, abs=MM), "angle_deg": 0.0}
 
 
@@ -429,7 +443,7 @@ def test_every_machined_part_carries_its_stock_in_machining_features(tmp_path):
     step = _write_step(P.stepped_shaft_with_cross_holes_and_keyway(), tmp_path / "shaft.step")
     result = _analyse(step, tmp_path)
     stock = result["machining_features"]["stock"]
-    assert stock["version"] == "stk_v1"
+    assert stock["version"] == "stk_v2"
     assert stock["axis_source"] == "turned" and stock["round"]["od_mm"] == pytest.approx(20.0, abs=MM)
     # Its face ids are the ones the rest of machining_features uses: the collar's is a face of the face map and of a feature.
     collar = stock["stock_surface"]["round"][0]["face_id"]

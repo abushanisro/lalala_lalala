@@ -33,6 +33,8 @@ const line = (route: VacuumCastingRoute, process: string) => {
 };
 const tool = (route: VacuumCastingRoute, key: string) => route.tooling.find((t) => t.key === key)!;
 const cents = (n: number) => Math.round(n * 100) / 100;
+/** A line's cost as the engine keeps it: to 0.0001 (casting-finishing roundLineCost). */
+const perPart = (n: number) => Math.round(n * 10000) / 10000;
 /** A range of the lookup table vcPublishedRanges (migration 1179) by what it is of. */
 const published = (what: string) => {
   const range = vacuumCastingReference().publishedRanges.find((r) => r.what === what);
@@ -164,23 +166,23 @@ describe('the front cover as a vacuum casting in the USA, 50 pieces', () => {
     // Insert Placing: 12 inserts x 8 s (componentLoadTime, Manual, to 0.2 kg) x 1.15 handling x 1.2 insertion = 132.48 s at the bench.
     const inserts = line(route, VACUUM_CASTING_PROCESS.inserts);
     expect(inserts.cycleTimeMin).toBeCloseTo(12 * 8 * 1.15 * 1.2 / 60, 3);
-    expect(inserts.totalCost).toBe(cents(12 * 8 * 1.15 * 1.2 / 3600 * benchRate));          // 1.80
+    expect(inserts.totalCost).toBeCloseTo(12 * 8 * 1.15 * 1.2 / 3600 * benchRate, 4);          // 1.7958
     // Vacuum Casting: max(10 degas, 8 preparation) + 2 mix + 3 pour = 15 min a pour, over 3 cavities; the 0.5 h setup over the batch of 50.
     const casting = line(route, VACUUM_CASTING_PROCESS.casting);
     expect(casting.cycleTimeMin).toBe(5);
-    expect(casting.runCost).toBe(cents(5 / 60 * machineRate));                              // 4.07
-    expect(casting.setupCost).toBe(cents(0.5 * machineRate / 50));                          // 0.49
+    expect(casting.runCost).toBe(perPart(5 / 60 * machineRate));                              // 4.07
+    expect(casting.setupCost).toBe(perPart(0.5 * machineRate / 50));                          // 0.49
     expect(casting.formsPartFeatures).toBe(true);
     // Oven Cure: 75 min over 3 cavities x 1 mould cured (the job has one) = 25 min of the oven, nobody attending.
     const oven = line(route, VACUUM_CASTING_PROCESS.oven);
     expect(route.mouldsCuredTogether).toBe(1);
     expect(oven.cycleTimeMin).toBe(25);
-    expect(oven.totalCost).toBe(cents(25 / 60 * ovenRate));                                 // 5.97
+    expect(oven.totalCost).toBe(perPart(25 / 60 * ovenRate));                                 // 5.97
     expect(oven.operators).toBe(0);
     // Demould and Trim: 5 min a mould over 3 cavities + 8 min a casting = 9.667 min at the bench.
     const demould = line(route, VACUUM_CASTING_PROCESS.demould);
     expect(demould.cycleTimeMin).toBeCloseTo(5 / 3 + 8, 3);
-    expect(demould.totalCost).toBe(cents((5 / 3 + 8) / 60 * benchRate));                    // 7.86
+    expect(demould.totalCost).toBe(perPart((5 / 3 + 8) / 60 * benchRate));                    // 7.86
     for (const l of route.lines) {
       expect(l.processGroup).toBe(VACUUM_CASTING_PROCESS_GROUP);
       expect(l.processRoute).toBe(VACUUM_CASTING_PROCESS_ROUTE);

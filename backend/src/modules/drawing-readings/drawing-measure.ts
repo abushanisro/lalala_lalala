@@ -5,6 +5,7 @@
 // The machined features the reading gives (pockets, slots, steps, keyways, flats, grooves) are taken out of the form; one the drawing
 // does not fully size is left out and said. Fillets and chamfers are not in the figures. Where a hole or feature sits does not change
 // its volume, so it is not needed; except where a feature cut through a hollow part breaks into its cavity (drawing-cavities.ts).
+import { MACHINING_STOCK_EXTRACTION_VERSION } from '../bom-items/costing/stock/stock-envelope';
 import { throughWalls, type ThroughWall } from './drawing-cavities';
 
 import type { DrawingFeature, DrawingHole, DrawingShape } from './drawing-reading';
@@ -316,7 +317,7 @@ export function drawingAnalysis(m: DrawingMeasure, family: string): { featureGra
         drawingMeasure: m,
         holeGroups, holeCount, holeDiameters: m.holes.map(h => h.diameterMm),
         machiningStock: {
-          extractionVersion: 'stk_v1', axisSource: shape.kind === 'turned' ? 'turned' : 'box', lengthMm: box.lengthMm,
+          extractionVersion: MACHINING_STOCK_EXTRACTION_VERSION, axisSource: shape.kind === 'turned' ? 'turned' : 'box', lengthMm: box.lengthMm,
           round: { od_mm: shape.kind === 'turned' ? box.widthMm : round(Math.hypot(box.widthMm, box.heightMm), 3) },
           rect: { width_mm: box.widthMm, height_mm: box.heightMm }, hex: null, bore: bore ? { diameter_mm: bore } : null,
           endFaces: { min: [], max: [] }, stockSurface: { round: [], rect: [], hex: [] },

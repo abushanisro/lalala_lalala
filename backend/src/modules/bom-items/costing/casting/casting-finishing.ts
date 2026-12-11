@@ -43,8 +43,13 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const roundCycleMin = (m: number) => (Math.abs(m) >= 0.001 ? r3(m) : m === 0 ? 0 : Number(m.toPrecision(3)));
 /** Seconds: two decimals from 0.01 s up, three significant figures below (a few milliseconds of a furnace's melt is not 0 s). */
 export const roundSec = (s: number) => (Math.abs(s) >= 0.01 ? r2(s) : s === 0 ? 0 : Number(s.toPrecision(3)));
-/** A line's cost: to the cent from a cent up, its significant figures below (a fraction of a cent, such as one casting's share of a furnace, is not 0). */
-export const roundLineCost = (n: number) => (Math.abs(n) >= 0.01 ? r2(n) : roundPerPart(n));
+/**
+ * A line's cost, in USD: to 0.0001 from a cent up, its significant figures below (a fraction of a cent, such as one casting's share of a
+ * furnace, is not 0): the precision of its machine and labour parts (roundPerPart). Not to the cent: a line is converted to its factory's
+ * currency after this, and a cent is nearly a rupee, so a line rounded here read up to half a rupee off its own setup, machine and labour
+ * (a band saw line's setup and total, saved in rupees, no longer matched its time x rates). Money is rounded where it is shown.
+ */
+export const roundLineCost = roundPerPart;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** A costed casting line on one real machine (shared by the casting route engines). */
