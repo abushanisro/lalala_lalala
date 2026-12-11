@@ -12,7 +12,7 @@ import { stockReference } from '../../../../../modules/bom-items/costing/stock/s
 import { selectStock, type StockPart, type StockSettings } from '../../../../../modules/bom-items/costing/stock/stock-selection';
 
 const SHAFT = {
-  extractionVersion: 'stk_v1', axis: [0, 1, 0], axisSource: 'turned', lengthMm: 32.0, round: { od_mm: 14.0 },
+  extractionVersion: 'stk_v2', axis: [0, 1, 0], axisSource: 'turned', lengthMm: 32.0, round: { od_mm: 14.0 },
   rect: { width_mm: 14.0, height_mm: 14.0, angle_deg: 158.886 }, hex: null, bore: { diameter_mm: 6.0 },
   endFaces: { min: [5], max: [22] },
   stockSurface: { round: [{ face_id: 9, kind: 'CurvedWall', area_mm2: 334.876 }], rect: [], hex: [] },
@@ -67,7 +67,7 @@ describe('a measured part', () => {
 describe('the measurement as the analysis stores it', () => {
   // The cad-engine's own "stock" result for the Lead Screw side shaft (machining/stock_envelope.py), as auto-fill writes it to the summary.
   const engine = {
-    version: 'stk_v1', axis: [0, 1, 0], axis_source: 'turned', length_mm: 32.0, round: { od_mm: 14.0 }, rect: { width_mm: 14.0, height_mm: 14.0, angle_deg: 158.886 },
+    version: 'stk_v2', axis: [0, 1, 0], axis_source: 'turned', length_mm: 32.0, round: { od_mm: 14.0 }, rect: { width_mm: 14.0, height_mm: 14.0, angle_deg: 158.886 },
     hex: null, bore: { diameter_mm: 6.0 }, end_faces: { min: [5], max: [22] },
     stock_surface: { round: [{ face_id: 9, kind: 'CurvedWall', area_mm2: 334.876 }], rect: [], hex: [] },
   };
@@ -77,6 +77,12 @@ describe('the measurement as the analysis stores it', () => {
     expect(stored).toEqual(SHAFT);
     expect(stockPartOf({ machiningStock: stored, family: 'mill_turn', box: SHAFT_BOX, volumeMm3: 2646.02 }).part).toMatchObject({ source: 'measured', lengthMm: 32, roundOdMm: 14, boreMm: 6 });
     expect(predatesProcessMeasurement({ machiningStock: stored }, 'Stock Machining', 'mill_turn')).toBe(false);
+  });
+
+  it('a stk_v1 measurement is still read, and a Stock Machining part holding one is measured again (stk_v2 chose a bored axis among tied stocks)', () => {
+    const older = { ...machiningStock(engine), extractionVersion: 'stk_v1' };
+    expect(stockPartOf({ machiningStock: older, family: 'mill_turn', box: SHAFT_BOX, volumeMm3: 2646.02 })).toMatchObject({ note: null, part: { source: 'measured', boreMm: 6 } });
+    expect(predatesProcessMeasurement({ machiningStock: older }, 'Stock Machining', 'mill_turn')).toBe(true);
   });
 
   it('an analysis the status calls stale is one the stock model reads off the bounding box: no key, or another version', () => {
@@ -113,7 +119,7 @@ describe('a part with no measurement is read off its bounding box', () => {
     const other = stockPartOf({ machiningStock: { ...SHAFT, extractionVersion: 'stk_v0' }, family: 'mill_turn', box: SHAFT_BOX, volumeMm3: 2646.02, turned: { diameterMm: 14, lengthMm: 32.0018 } });
     expect(other.part).toMatchObject({ source: 'bounding box', roundOdMm: 14, boreMm: null });
     expect(other.faces).toEqual(NO_STOCK_FACES);
-    expect(other.note).toContain('its stock measurement is version stk_v0, not stk_v1');
+    expect(other.note).toContain('its stock measurement is version stk_v0, not stk_v2');
     expect(stockPartOf({ machiningStock: null, family: 'milled', box: STIFFENER_BOX, volumeMm3: 1 }).note).toContain('the cad-engine could not measure its stock');
     expect(stockPartOf({ machiningStock: { ...SHAFT, lengthMm: 0 }, family: 'milled', box: STIFFENER_BOX, volumeMm3: 1 })).toMatchObject({ part: { source: 'bounding box' }, note: expect.stringContaining('holds no size') });
     expect(stockPartOf({ machiningStock: { ...SHAFT, extractionVersion: undefined }, family: 'milled', box: STIFFENER_BOX, volumeMm3: 1 }).note).toContain('version unknown');

@@ -57,7 +57,7 @@ describe('threadedHolesToCompare', () => {
 describe('tappedHolesOfFeatures', () => {
   it('taps a tapped bolt circle: its thread, its holes and their depth, all with a live tool (off the turning centreline)', () => {
     expect(tappedHolesOfFeatures(SHAFT, noOccurrences)).toEqual([
-      { size: 'M2×0.4', count: 2, depthMm: 5.012, isThrough: false, occurrences: [], liveCount: 2 },
+      { size: 'M2×0.4', count: 2, depthMm: 5.012, drillMm: 1.6, isThrough: false, occurrences: [], liveCount: 2 },
     ]);
   });
 
@@ -66,9 +66,9 @@ describe('tappedHolesOfFeatures', () => {
     const tappedCross = SHAFT.map((f) => (f.variant === 'cross' && f.params?.diameter_mm === 2.529
       ? { ...f, params: { ...f.params, spec: 'M3×0.5', detection: 'geometry_heuristic' } } : f));
     expect(tappedHolesOfFeatures(tappedCross, noOccurrences)).toEqual([
-      { size: 'M3×0.5', count: 1, depthMm: 4.518, isThrough: false, occurrences: [], liveCount: 1 },
-      { size: 'M3×0.5', count: 1, depthMm: 3.516, isThrough: false, occurrences: [], liveCount: 1 },
-      { size: 'M2×0.4', count: 2, depthMm: 5.012, isThrough: false, occurrences: [], liveCount: 2 },
+      { size: 'M3×0.5', count: 1, depthMm: 4.518, drillMm: 2.529, isThrough: false, occurrences: [], liveCount: 1 },
+      { size: 'M3×0.5', count: 1, depthMm: 3.516, drillMm: 2.529, isThrough: false, occurrences: [], liveCount: 1 },
+      { size: 'M2×0.4', count: 2, depthMm: 5.012, drillMm: 1.6, isThrough: false, occurrences: [], liveCount: 2 },
     ]);
     // A cross hole with no thread found is drilled only.
     expect(tappedHolesOfFeatures(SHAFT, noOccurrences).map((t) => t.size)).toEqual(['M2×0.4']);
@@ -95,10 +95,10 @@ describe('tappedHolesOfGraph: a part with no machining features', () => {
 
   it('taps the occurrences the engine marked tapped, by feature and size, with the occurrences to light and no live tool', () => {
     expect(tappedHolesOfGraph(chassis)).toEqual([
-      { size: 'M3×0.5', count: 2, isThrough: true, liveCount: 0, occurrences: [
+      { size: 'M3×0.5', count: 2, isThrough: true, liveCount: 0, drillMm: 2.5, occurrences: [
         { featureId: 'SimpleHole-through_d2.5_c3', occurrenceIndex: 0 }, { featureId: 'SimpleHole-through_d2.5_c3', occurrenceIndex: 1 },
       ] },
-      { size: 'M4×0.7', count: 2, isThrough: true, liveCount: 0, occurrences: [
+      { size: 'M4×0.7', count: 2, isThrough: true, liveCount: 0, drillMm: 3.2, occurrences: [
         { featureId: 'SimpleHole-through_d3.2_c2', occurrenceIndex: 0 }, { featureId: 'SimpleHole-through_d3.2_c2', occurrenceIndex: 1 },
       ] },
     ]);

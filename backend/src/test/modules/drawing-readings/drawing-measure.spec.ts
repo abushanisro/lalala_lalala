@@ -151,6 +151,6 @@ describe('drawingAnalysis', () => {
   it('writes the stock a machined block is cut from', () => {
     const m = measureDrawing({ kind: 'block', lengthMm: 120, widthMm: 80, heightMm: 30 }, [])!;
     const stock = (drawingAnalysis(m, 'milled').featureGraph['summary'] as Record<string, unknown>)['machiningStock'];
-    expect(stock).toMatchObject({ extractionVersion: 'stk_v1', lengthMm: 120, rect: { width_mm: 80, height_mm: 30 }, bore: null });
+    expect(stock).toMatchObject({ extractionVersion: 'stk_v2', lengthMm: 120, rect: { width_mm: 80, height_mm: 30 }, bore: null });
   });
 });

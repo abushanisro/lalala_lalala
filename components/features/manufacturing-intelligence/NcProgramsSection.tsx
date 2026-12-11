@@ -188,7 +188,6 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
         </p>
       )}
 
-      {generate.isPending && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> {fromDrawing ? "Planning the toolpaths from the part's drawing" : "Generating the toolpaths from the part's 3D model"} and timing each setup on its machine…</p>}
       {generate.error && <p className="text-destructive">{message(generate.error, `Toolpaths could not be generated from the ${source}.`)}</p>}
       {programs.isLoading && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Reading the part&apos;s programs…</p>}
       {programs.error && <p className="text-destructive">{message(programs.error, "The part's NC programs could not be read.")}</p>}

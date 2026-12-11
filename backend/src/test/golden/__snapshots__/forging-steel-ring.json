@@ -11,8 +11,8 @@
       "processRoute": "Band Saw",
       "operation": "Band Saw",
       "setupCost": 0.00874,
-      "runCost": 1.33,
-      "totalCost": 1.33,
+      "runCost": 1.3252,
+      "totalCost": 1.3339,
       "machineCostPerPart": 0.5533,
       "laborCostPerPart": 0.7719,
       "cycleTimeMin": 1.546,
@@ -660,19 +660,19 @@
           {
             "name": "Band Saw - 500mm x 400mm Max Stock Cross Section",
             "status": "chosen",
-            "perPartCost": 1.33,
+            "perPartCost": 1.3339,
             "reasons": []
           },
           {
             "name": "Band Saw - 1200mm x 1000mm Max Stock Cross Section",
             "status": "capable",
-            "perPartCost": 1.66,
+            "perPartCost": 1.6595,
             "reasons": []
           },
           {
             "name": "Band Saw - 2000mm x 2000mm Max Stock Cross Section",
             "status": "capable",
-            "perPartCost": 1.94,
+            "perPartCost": 1.9425,
             "reasons": []
           }
         ]
@@ -685,8 +685,8 @@
       "processRoute": "Conveyor Induction Heat",
       "operation": "Conveyor Induction Heat",
       "setupCost": 0,
-      "runCost": 1.29,
-      "totalCost": 1.29,
+      "runCost": 1.2887,
+      "totalCost": 1.2887,
       "machineCostPerPart": 1.2887,
       "laborCostPerPart": 0,
       "cycleTimeMin": 0.13,
@@ -1309,19 +1309,19 @@
           {
             "name": "Conveyor Induction Heater - 5 Module",
             "status": "chosen",
-            "perPartCost": 1.29,
+            "perPartCost": 1.2887,
             "reasons": []
           },
           {
             "name": "Conveyor Induction Heater - 4 Module",
             "status": "capable",
-            "perPartCost": 1.3,
+            "perPartCost": 1.2954,
             "reasons": []
           },
           {
             "name": "Conveyor Induction Heater - 2 Module",
             "status": "capable",
-            "perPartCost": 1.33,
+            "perPartCost": 1.3277,
             "reasons": []
           }
         ]
@@ -1333,9 +1333,9 @@
       "processGroup": "Forging",
       "processRoute": "Mechanical Press",
       "operation": "Mechanical Press",
-      "setupCost": 0.85,
-      "runCost": 0.26,
-      "totalCost": 1.11,
+      "setupCost": 0.8538,
+      "runCost": 0.2564,
+      "totalCost": 1.1102,
       "machineCostPerPart": 0.2369,
       "laborCostPerPart": 0.0195,
       "cycleTimeMin": 0.027,
@@ -1439,19 +1439,19 @@
           {
             "name": "Sumitomo FPZ-3000",
             "status": "chosen",
-            "perPartCost": 1.11,
+            "perPartCost": 1.1102,
             "reasons": []
           },
           {
             "name": "Schuler PK3150",
             "status": "capable",
-            "perPartCost": 1.15,
+            "perPartCost": 1.1489,
             "reasons": []
           },
           {
             "name": "Schuler PK4000",
             "status": "capable",
-            "perPartCost": 1.36,
+            "perPartCost": 1.3613,
             "reasons": []
           }
         ]
@@ -1463,9 +1463,9 @@
       "processGroup": "Forging",
       "processRoute": "Trim",
       "operation": "Trim",
-      "setupCost": 0.04,
-      "runCost": 1.44,
-      "totalCost": 1.49,
+      "setupCost": 0.0416,
+      "runCost": 1.4443,
+      "totalCost": 1.4858,
       "machineCostPerPart": 1.2363,
       "laborCostPerPart": 0.208,
       "cycleTimeMin": 1.042,
@@ -1591,19 +1591,19 @@
           {
             "name": "Trim - 5,000kN Press Force",
             "status": "chosen",
-            "perPartCost": 1.49,
+            "perPartCost": 1.4858,
             "reasons": []
           },
           {
             "name": "Trim - 10,000kN Press Force",
             "status": "capable",
-            "perPartCost": 2.58,
+            "perPartCost": 2.575,
             "reasons": []
           },
           {
             "name": "Trim - 16,000kN Press Force",
             "status": "capable",
-            "perPartCost": 3.25,
+            "perPartCost": 3.2473,
             "reasons": []
           }
         ]

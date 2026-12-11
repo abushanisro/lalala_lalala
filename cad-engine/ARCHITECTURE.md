@@ -149,7 +149,7 @@ cad-engine/
                                        not CNC" architecture mandate)
     feature_models.py            — MachiningFeatureType/MachiningFeature/MachiningFeatureTree
                                     data shapes (own module since the same rename)
-    stock_envelope.py            — what every machined part is measured for its raw stock ("stock" in machining_features, stk_v1): the
+    stock_envelope.py            — what every machined part is measured for its raw stock ("stock" in machining_features, stk_v2): the
                                    axis the stock runs along (the turning axis when round bar about it is the smallest stock, else the
                                    longest side of the part's tightest box), the length, the round, rectangle and hexagon around the
                                    part seen along it, a through bore on its centre line (round tube), the end faces the saw cuts leave

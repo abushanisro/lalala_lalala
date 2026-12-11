@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { CLASSIFICATION_VERSION, castingStatusOf, deriveAnalysisStatus, type AnalysisStatusInput } from './analysis-status';
+import { CAM_PLANNING_VERSION, CLASSIFICATION_VERSION, blocksApply, camFingerprint, camRequired, camStatusOf, castingStatusOf, deriveAnalysisStatus, type AnalysisStatusInput } from './analysis-status';
 
 const CURRENT = 4;
 const analysed = (family: string, version = CURRENT): AnalysisStatusInput['featureGraph'] => ({
@@ -17,7 +17,7 @@ const part = (over: Partial<AnalysisStatusInput> = {}): AnalysisStatusInput => (
 describe('deriveAnalysisStatus', () => {
   it('a part with a current feature graph is ready', () => {
     expect(deriveAnalysisStatus(part(), 'none', CURRENT)).toEqual({
-      cad: 'ready', drawing: 'not_required', casting: 'not_required', ready: true, missing: [],
+      cad: 'ready', drawing: 'not_required', casting: 'not_required', cam: 'not_required', ready: true, missing: [],
     });
   });
 
@@ -92,17 +92,19 @@ describe('deriveAnalysisStatus', () => {
     expect(deriveAnalysisStatus(hydro, 'none', CURRENT).cad).toBe('stale');
   });
 
-  it('a part set to Stock Machining is stale until its analysis measures its stock (stk_v1)', () => {
+  it('a part set to Stock Machining is stale until its analysis measures its stock (stk_v2)', () => {
     const machined = (family: string, summary: Record<string, unknown> | undefined) => ({ ...analysed(family), ...(summary ? { summary } : {}) });
     const stock = (summary: Record<string, unknown> | undefined, family = 'milled') => part({ featureGraph: machined(family, summary), chosenProcessGroup: 'Stock Machining' });
     // Analysed as a machined part before the stock envelope existed.
     expect(deriveAnalysisStatus(stock({ holeCount: 4 }), 'none', CURRENT)).toMatchObject({ cad: 'stale', ready: false, missing: ['cad_features'] });
     expect(deriveAnalysisStatus(stock(undefined), 'none', CURRENT).cad).toBe('stale');
     expect(deriveAnalysisStatus(stock({ machiningStock: { extractionVersion: 'stk_v0' } }), 'none', CURRENT).cad).toBe('stale');
-    expect(deriveAnalysisStatus(stock({ machiningStock: { extractionVersion: 'stk_v1' } }), 'none', CURRENT)).toMatchObject({ cad: 'ready', ready: true });
+    expect(deriveAnalysisStatus(stock({ machiningStock: { extractionVersion: 'stk_v2' } }), 'none', CURRENT)).toMatchObject({ cad: 'ready', ready: true });
+    // stk_v1 chose any of several stocks of one size: a ring's bore in a square block was missed, and tube with it. Measured again.
+    expect(deriveAnalysisStatus(stock({ machiningStock: { extractionVersion: 'stk_v1' } }), 'none', CURRENT).cad).toBe('stale');
     // Whichever machining family the geometry read: a shaft's stock is measured as a block's is.
     expect(deriveAnalysisStatus(stock({ holeCount: 4 }, 'mill_turn'), 'none', CURRENT).cad).toBe('stale');
-    expect(deriveAnalysisStatus(stock({ machiningStock: { extractionVersion: 'stk_v1' } }, 'turned'), 'none', CURRENT).cad).toBe('ready');
+    expect(deriveAnalysisStatus(stock({ machiningStock: { extractionVersion: 'stk_v2' } }, 'turned'), 'none', CURRENT).cad).toBe('ready');
     // The current engine could not measure the stock: analysing again gives the same, so it is current (the quote says what is missing).
     expect(deriveAnalysisStatus(stock({ machiningStock: null }), 'none', CURRENT).cad).toBe('ready');
     // An analysis as another family carries no stock envelope, and analysing it again as that family would not measure one: it does not
@@ -218,7 +220,7 @@ describe('castingStatusOf', () => {
 
   it('asks for nothing on a specification line, even with its document attached: it is not a part to analyse or cost', () => {
     expect(deriveAnalysisStatus({ itemType: 'specification', file2dPath: 'org/anodize-spec.pdf' }, 'none', CURRENT))
-      .toEqual({ cad: 'not_required', drawing: 'not_required', casting: 'not_required', ready: true, missing: [] });
+      .toEqual({ cad: 'not_required', drawing: 'not_required', casting: 'not_required', cam: 'not_required', ready: true, missing: [] });
   });
 
   it('is out of date when the part was classified by older part-family rules than the engine has, so a classifier fix reaches it', () => {
@@ -232,5 +234,60 @@ describe('castingStatusOf', () => {
   it('states the version the CAD engine stamps (cad-engine component_feature_analyzer.py CLASSIFICATION_VERSION)', () => {
     const engine = readFileSync(join(__dirname, '../../../../cad-engine/shared/component_feature_analyzer.py'), 'utf8');
     expect(engine.match(/^CLASSIFICATION_VERSION = "([^"]+)"/m)?.[1]).toBe(CLASSIFICATION_VERSION);
+  });
+});
+
+describe('a machined part\'s CAM programs (user decisions 2026-12-09: cutting timed from CAM only, generated automatically)', () => {
+  const milled = (over: Partial<AnalysisStatusInput> = {}) => part({ featureGraph: analysed('milled'), materialGrade: 'Aluminum 6061', ...over });
+
+  it('are needed once the features are current, for a machined part made by machining', () => {
+    expect(camRequired('milled', null)).toBe(true);
+    expect(camRequired('turned', 'Machining')).toBe(true);
+    expect(camRequired('mill_turn', 'Stock Machining')).toBe(true);
+    expect(camRequired('milled', 'Die Casting')).toBe(false);
+    expect(camRequired('sheet_metal', null)).toBe(false);
+    expect(deriveAnalysisStatus(milled(), 'none', CURRENT, true, [])).toMatchObject({ cam: 'none', ready: false, missing: ['cam_programs'] });
+  });
+
+  it('are current while the model, the material\'s cutting group and the process are what they were generated from', () => {
+    const item = milled();
+    expect(deriveAnalysisStatus(item, 'none', CURRENT, true, [camFingerprint(item)])).toMatchObject({ cam: 'ready', ready: true, missing: [] });
+    // Another aluminium grade cuts the same; steel does not.
+    expect(camFingerprint(milled({ materialGrade: 'Aluminum 7075' }))).toBe(camFingerprint(item));
+    const steel = milled({ materialGrade: 'AISI 1045 steel' });
+    expect(deriveAnalysisStatus(steel, 'none', CURRENT, true, [camFingerprint(item)])).toMatchObject({ cam: 'stale', missing: ['cam_programs'] });
+    // Kept before fingerprints were recorded: generated again once.
+    expect(camStatusOf([null], camFingerprint(item))).toBe('stale');
+  });
+
+  it('wait for the features, and are not asked about where CAM is not read', () => {
+    // The family is known once the features are extracted: CAM is asked about then (the run reads the status again before it).
+    expect(deriveAnalysisStatus(milled({ featureGraph: null }), 'none', CURRENT, true, [])).toMatchObject({ missing: ['cad_features'] });
+    expect(deriveAnalysisStatus(milled(), 'none', CURRENT)).toMatchObject({ cam: 'not_required', ready: true });
+  });
+
+  it('a part with only its drawing has them planned from the drawing\'s measurement', () => {
+    const drawing = part({ file3dPath: null, file2dPath: 'p.pdf', drawingIntelligence: {}, featureGraph: { classification: { family: 'milled' }, summary: { drawingMeasure: { extractionVersion: 'dm_v3', volumeMm3: 1000 } } } });
+    expect(deriveAnalysisStatus(drawing, 'none', CURRENT, true, []).cam).toBe('none');
+    const remeasured = { ...drawing, featureGraph: { ...drawing.featureGraph, summary: { drawingMeasure: { extractionVersion: 'dm_v3', volumeMm3: 900 } } } };
+    expect(camFingerprint(remeasured)).not.toBe(camFingerprint(drawing));
+  });
+
+  it('are planned again when the planning, the drawing\'s finish and tolerances, the part\'s threads or the bought piece change', () => {
+    const item = milled();
+    expect(JSON.parse(camFingerprint(item))).toContain(CAM_PLANNING_VERSION);
+    // The drawing asks for a finish or a toleranced hole: the programs ream and semi-finish, so they are planned again.
+    expect(camFingerprint({ ...item, surfaceFinishRa: 0.8 })).not.toBe(camFingerprint(item));
+    const holes = (span: number) => milled({ drawingIntelligence: { clearanceHoles: [{ diameterMm: 8, tolerancePlus: span, toleranceMinus: 0 }] } });
+    expect(camFingerprint(holes(0.02))).not.toBe(camFingerprint(holes(0.03)));
+    // A thread read from the drawing later: the programs tap it.
+    expect(camFingerprint(milled({ drawingIntelligence: { threads: [{ size: 'M6', count: 4 }] } }))).not.toBe(camFingerprint(item));
+    // The stock form or the place (the piece's sizes) the quote buys from.
+    expect(camFingerprint(milled({ scenarioOverrides: { stockForm: 'plate' } }))).not.toBe(camFingerprint(item));
+  });
+
+  it('never hold an Apply back: the cutting is then not costed', () => {
+    expect(blocksApply(['cad_features', 'cam_programs'])).toEqual(['cad_features']);
+    expect(blocksApply(['cam_programs'])).toEqual([]);
   });
 });

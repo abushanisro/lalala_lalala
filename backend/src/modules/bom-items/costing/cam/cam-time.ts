@@ -43,12 +43,29 @@ export interface StoredNcProgram {
     total_s?: number | null;
     complete?: boolean | null;
     operations?: { label?: string | null; tool?: string | null; total_s?: number | null; holes?: number | null }[] | null;
-    generated?: { version?: string | null; unreachedPct?: number | null; holes?: { drilled?: number; found?: number; tapped?: number } | null; warnings?: string[] | null } | null;
+    generated?: {
+      version?: string | null; unreachedPct?: number | null; holes?: { drilled?: number; found?: number; tapped?: number } | null; warnings?: string[] | null;
+      notGenerated?: string[] | null; estimated?: CamEstimate[] | null;
+    } | null;
     byMachine?: Partial<Record<string, MachineTiming>> | null;
   } | null;
 }
 
 export type CamLineKind = 'mill' | 'drill' | 'tap';
+
+/**
+ * Work the generated programs do not cut that the generation estimated instead of leaving uncosted (user decision 2026-12-11, "Estimate
+ * them"; cad-engine cam/generate.py, `estimated`): milled on the part's mill by the cutter that fits it at its slowest reach step on an
+ * extended holder, or burnt by sinker EDM where no cutter fits.
+ */
+export interface CamEstimate {
+  /** The work, in a few words ("inside corners the D4 corner cutter cannot reach: ..."). */
+  what: string;
+  minutes: number;
+  process: 'mill' | 'edm';
+  /** How the minutes were worked out. */
+  basis: string;
+}
 
 export interface CamOperation {
   /** The operation's name in the program ("ROUGH Z-LEVEL - END MILL D25"). */
@@ -76,6 +93,10 @@ export interface CamTime {
   unreachedPct: number;
   /** What the generation said it did not do (angled holes, threads it found no hole for). */
   notes: string[];
+  /** The work the generated programs leave uncut, in a few words each: not costed (user decision 2026-12-10). Empty for uploaded programs. */
+  notGenerated: string[];
+  /** The work they leave uncut that is estimated and costed (user decision 2026-12-11). Empty for uploaded programs. */
+  estimated: CamEstimate[];
   /** Uploaded programs left out: the engine could not read them completely. */
   skipped: string[];
 }
@@ -87,6 +108,12 @@ export function lineOfOperation(label: string): CamLineKind {
   if (TAP.test(label)) return 'tap';
   if (DRILL.test(label)) return 'drill';
   return 'mill';
+}
+
+/** The generation's estimates that are usable: a known process and a time. */
+function estimatesOf(list: readonly CamEstimate[] | null | undefined): CamEstimate[] {
+  return (list ?? []).filter((e) => (e.process === 'mill' || e.process === 'edm') && Number.isFinite(e.minutes) && e.minutes >= 0)
+    .map((e) => ({ what: String(e.what), minutes: e.minutes, process: e.process, basis: String(e.basis ?? '') }));
 }
 
 const seconds = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
@@ -133,6 +160,9 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
     operations,
     unreachedPct: source === 'generated' ? Math.max(0, ...generated.map((g) => Number(g.unreachedPct) || 0)) : 0,
     notes: source === 'generated' ? [...new Set(generated.flatMap((g) => g.warnings ?? []))] : [],
+    notGenerated: source === 'generated' ? [...new Set(generated.flatMap((g) => g.notGenerated ?? []))] : [],
+    // One generation's: each of its setups' programs carries the same list.
+    estimated: source === 'generated' ? estimatesOf(generated[0]?.estimated) : [],
     skipped,
   };
 }

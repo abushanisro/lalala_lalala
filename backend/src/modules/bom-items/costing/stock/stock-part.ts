@@ -2,7 +2,7 @@
 // measures (machining/stock_envelope.py, the analysis summary's machiningStock), or, for an analysis made before that measurement, the
 // part's bounding box. Also the faces the measurement names: the two ends, where the saw's cuts lie, and the faces lying on the stock's own
 // surface, which are left as supplied where the chosen stock carries no allowance. Pure.
-import { MACHINING_STOCK_EXTRACTION_VERSION, type MachiningStockSummary } from './stock-envelope';
+import { MACHINING_STOCK_EXTRACTION_VERSION, READABLE_MACHINING_STOCK_VERSIONS, type MachiningStockSummary } from './stock-envelope';
 
 import type { StockOption, StockPart } from './stock-selection';
 
@@ -69,10 +69,10 @@ function surfaceFaces(v: unknown): StockSurfaceFace[] {
   });
 }
 
-/** The measured part, or null when the value is not this version's measurement or lacks a size. */
+/** The measured part, or null when the value is no measurement the costing reads (READABLE_MACHINING_STOCK_VERSIONS) or lacks a size. */
 function measured(input: StockPartInput): { part: StockPart; faces: StockFaces } | null {
   const m = bag(input.machiningStock);
-  if (!m || versionOf(m) !== MACHINING_STOCK_EXTRACTION_VERSION) return null;
+  if (!m || !READABLE_MACHINING_STOCK_VERSIONS.includes(versionOf(m) as string)) return null;
   const lengthMm = positive(read(m, 'lengthMm'));
   const roundOdMm = positive(read(bag(read(m, 'round')), 'odMm'));
   const rect = bag(read(m, 'rect'));
@@ -115,14 +115,14 @@ function fromBox(input: StockPartInput): StockPart | null {
   return { ...base, lengthMm, roundOdMm: Math.hypot(widthMm, heightMm), widthMm, heightMm };
 }
 
-/** The part as the stock model takes it: measured when the analysis holds this version's measurement, else read off its bounding box. */
+/** The part as the stock model takes it: measured when the analysis holds a measurement the costing reads, else read off its bounding box. */
 export function stockPartOf(input: StockPartInput): StockPartResult {
   const fromCad = measured(input);
   if (fromCad) return { ...fromCad, note: null };
   const version = versionOf(bag(input.machiningStock));
   const why = input.machiningStock === undefined ? 'its analysis was made before the stock measurement'
     : input.machiningStock === null ? 'the cad-engine could not measure its stock'
-      : version !== MACHINING_STOCK_EXTRACTION_VERSION ? `its stock measurement is version ${typeof version === 'string' ? version : 'unknown'}, not ${MACHINING_STOCK_EXTRACTION_VERSION}`
+      : !READABLE_MACHINING_STOCK_VERSIONS.includes(version as string) ? `its stock measurement is version ${typeof version === 'string' ? version : 'unknown'}, not ${MACHINING_STOCK_EXTRACTION_VERSION}`
         : 'its stock measurement holds no size';
   return {
     part: fromBox(input), faces: NO_STOCK_FACES,

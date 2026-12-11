@@ -93,6 +93,29 @@ describe('NC programs generated from a part\'s 3D model', () => {
     expect(kept).toHaveLength(2);
   });
 
+  it('times a part of more setups than one engine call takes in several calls, every setup kept in order', async () => {
+    const programs = Array.from({ length: 35 }, (_, i) => ({ name: `SETUP ${i + 1} - INDEXED`, frame: 'indexed', gcode: `%\nO${i + 1}\n%\n` }));
+    post.mockImplementation((url: string, form: unknown) => Promise.resolve(url.endsWith('/cam/generate') ? { data: { ...GENERATION, programs } } : timesAnswer(form, { total_s: 10, complete: true })));
+    const { svc, writes } = service({});
+    const kept = await svc.generate(input);
+    const sizes = post.mock.calls.filter((c) => (c[0] as string).endsWith('/cam/nc-times'))
+      .map((c) => ((c[1] as { getBuffer: () => Buffer }).getBuffer().toString('latin1').match(/name="programs"/g) ?? []).length);
+    expect(sizes).toEqual([24, 11]);
+    expect(kept).toHaveLength(35);
+    const inserts = writes.filter((w) => w.op === 'insert').map((w) => w.value as { result: { generated: { setupIndex: number } } });
+    expect(inserts.map((r) => r.result.generated.setupIndex)).toEqual(Array.from({ length: 35 }, (_, i) => i + 1));
+  });
+
+  it('generates a part once when it is asked again while it runs (the panel, the analysis run and an Apply), and again after', async () => {
+    post.mockImplementation((url: string, form: unknown) => Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 })));
+    const { svc } = service({});
+    const [first, second] = await Promise.all([svc.generate(input), svc.generate({ ...input, token: 'another' })]);
+    expect(second).toBe(first);
+    expect(post.mock.calls.filter((c) => (c[0] as string).endsWith('/cam/generate'))).toHaveLength(1);
+    await svc.generate(input);                                                                     // the first is over: a new one runs
+    expect(post.mock.calls.filter((c) => (c[0] as string).endsWith('/cam/generate'))).toHaveLength(2);
+  });
+
   it('replaces the part\'s earlier generated programs, after the new ones are timed', async () => {
     const order: string[] = [];
     post.mockImplementation((url: string, form: unknown) => { order.push(url.replace(/^.*\/cam\//, '')); return Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 })); });
@@ -150,7 +173,7 @@ describe('NC programs generated from a part\'s 3D model', () => {
     ]);
     expect(forms[0]).toMatch(/name="spindle_kw"\r\n\r\n11\r\n/);
     const kept = writes.find((w) => w.op === 'insert')?.value as { result: { generated: { assumptions: string[] } } } | undefined;
-    expect(kept?.result.generated.assumptions).toContain('threads on the drawing whose size could not be read, not tapped: G 1/4');
+    expect(kept?.result.generated.assumptions).toContain('threads whose size could not be read, not tapped: G 1/4');
   });
 
   it('sends no threads when the part has no read drawing, so the engine says tapping was not generated', async () => {
@@ -162,6 +185,88 @@ describe('NC programs generated from a part\'s 3D model', () => {
     await service({}).svc.generate(input);
     expect(forms[0]).not.toMatch(/name="threads"/);
     expect(forms[0]).not.toMatch(/name="spindle_kw"/);
+  });
+
+  it('sends the model\'s tapped holes with no drawing, each size at the diameter the model draws it (a thread insert\'s wider drill too)', async () => {
+    const forms: string[] = [];
+    post.mockImplementation((url: string, form: { getBuffer?: () => Buffer }) => {
+      forms.push(form.getBuffer ? form.getBuffer().toString('utf8') : '');
+      return Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 }));
+    });
+    const hole = (id: string, diameter: number, spec: string, variant = 'threaded') => ({ id, type: 'SimpleHole', variant, params: { diameter_mm: diameter, spec, depth_mm: 10 } });
+    const featureGraph = { machining_features: { features: [
+      hole('b1', 4.976, 'M6×1.0'), hole('b2', 4.976, 'M6×1.0'),       // M6 at its tap drill
+      hole('b3', 6.502, 'M6×1.0'),                                    // M6 thread insert: 6.5 mm
+      hole('b4', 8.382, 'M10×1.5'),
+      hole('b5', 12, '', 'blind'),                                     // a plain hole is not tapped
+    ] } };
+    await service({ item: { featureGraph } }).svc.generate(input);
+    const threads: unknown = JSON.parse(/name="threads"\r\n\r\n(.*)\r\n/.exec(forms[0])?.[1] ?? 'null');
+    expect(threads).toEqual([
+      { size: 'M6×1.0', nominal_mm: 6, pitch_mm: 1, count: 2, drill_mm: 4.976 },
+      { size: 'M6×1.0', nominal_mm: 6, pitch_mm: 1, count: 1, drill_mm: 6.502 },
+      { size: 'M10×1.5', nominal_mm: 10, pitch_mm: 1.5, count: 1, drill_mm: 8.382 },
+    ]);
+  });
+
+  it('takes a size the model tapped from the model (its holes and drill) with the drawing\'s pitch and length, and the drawing\'s other sizes', async () => {
+    const forms: string[] = [];
+    post.mockImplementation((url: string, form: { getBuffer?: () => Buffer }) => {
+      forms.push(form.getBuffer ? form.getBuffer().toString('utf8') : '');
+      return Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 }));
+    });
+    const featureGraph = { machining_features: { features: Array.from({ length: 3 }, (_, i) => ({ id: `b${i}`, type: 'SimpleHole', variant: 'threaded', params: { diameter_mm: 8.8, spec: 'M10×1.5' } })) } };
+    const drawingIntelligence = { threads: [{ size: 'M10x1.25', pitch: 1.25, count: 1, lengthMm: 12 }, { size: 'M4', count: 2 }] };
+    await service({ item: { featureGraph, drawingIntelligence } }).svc.generate(input);
+    const threads: unknown = JSON.parse(/name="threads"\r\n\r\n(.*)\r\n/.exec(forms[0])?.[1] ?? 'null');
+    expect(threads).toEqual([
+      { size: 'M10x1.25', nominal_mm: 10, pitch_mm: 1.25, count: 3, length_mm: 12, drill_mm: 8.8 },
+      { size: 'M4', nominal_mm: 4, pitch_mm: 0.7, count: 2 },
+    ]);
+  });
+
+  it('mills from the piece the quote buys: the costing\'s stock goes to the engine, and none when the costing chooses none', async () => {
+    const forms: string[] = [];
+    post.mockImplementation((url: string, form: { getBuffer?: () => Buffer }) => {
+      forms.push(form.getBuffer ? form.getBuffer().toString('utf8') : '');
+      return Promise.resolve(url.endsWith('/cam/generate') ? { data: GENERATION } : timesAnswer(form, { total_s: 10 }));
+    });
+    const { svc } = service({});
+    const camStockOf = jest.fn(async () => ({ form: 'rectangular_bar', sizesMm: [600, 450, 590.55] as [number, number, number] }));
+    Object.assign(svc, { moduleRef: { get: () => ({ camStockOf }) } });
+    await svc.generate(input);
+    expect(forms[0]).toMatch(/name="stock_mm"\r\n\r\n\[600,450,590.55\]\r\n/);
+    camStockOf.mockResolvedValueOnce(null as never);
+    forms.length = 0;
+    await svc.generate(input);
+    expect(forms[0]).not.toMatch(/name="stock_mm"/);
+  });
+
+  it('sends what the drawing asks of the milling (precision), and nothing when it asks nothing', async () => {
+    const forms: string[] = [];
+    post.mockImplementation(async (url: string, form: unknown) => {
+      if (url.endsWith('/cam/generate')) {
+        forms.push((form as { getBuffer: () => Buffer }).getBuffer().toString('latin1'));
+        return { data: GENERATION };
+      }
+      return timesAnswer(form, { total_s: 60, complete: true, operations: [] });
+    });
+    const drawn = {
+      surfaceFinishRa: 0.8, tightestToleranceMm: 0.04,
+      drawingIntelligence: { clearanceHoles: [{ diameterMm: 8, tolerancePlus: 0.015, toleranceMinus: -0.005 }, { diameterMm: 5, tolerancePlus: 0, toleranceMinus: 0 }] },
+    };
+    const { svc } = service({ item: drawn });
+    const getCapabilityRules = jest.fn(async () => ({ rules: { jigBorePositionToleranceMm: 0.0254 }, missing: [] }));
+    Object.assign(svc, { moduleRef: { get: () => ({ camStockOf: async () => null, getCapabilityRules }) } });
+    await svc.generate(input);
+    const sent = JSON.parse(/name="precision"\r\n\r\n(.*)\r\n/.exec(forms[0] ?? '')?.[1] ?? 'null') as unknown;
+    // The hole with no band is not sent; 0.04 is within the Reaming rule (above the jig-boring limit, within 0.05).
+    expect(sent).toEqual({ ra_um: 0.8, tightest_mm: 0.04, holes: [{ diameter: 8, span: 0.02 }], ream_smallest: true });
+    forms.length = 0;
+    const plain = service({});
+    Object.assign(plain.svc, { moduleRef: { get: () => ({ camStockOf: async () => null }) } });
+    await plain.svc.generate(input);
+    expect(forms[0]).not.toMatch(/name="precision"/);
   });
 
   it('refuses a part with no 3D model and no read drawing, and says what the engine could not do', async () => {
