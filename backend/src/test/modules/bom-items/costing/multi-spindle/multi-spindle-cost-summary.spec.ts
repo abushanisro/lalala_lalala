@@ -44,7 +44,8 @@ describe('buildMultiSpindleCostSummary', () => {
     expect(s.family).toBe('turned');
     expect(s.processLines).toBe(q.route!.lines);
     expect(s.materialCost).toBe(Math.round(q.stock.cost! * 100) / 100);
-    expect(s.totalCost).toBeCloseTo(s.materialCost + s.totalProcessCost, 2);
+    // Each of the three is rounded to the cent on its own, so the shown sum can differ from the shown total by a cent.
+    expect(Math.abs(s.totalCost - (s.materialCost + s.totalProcessCost))).toBeLessThanOrEqual(0.01 + 1e-9);
     expect(s.blankSpec).toMatchObject({ form: 'round_bar', sizeLabel: '5/8" round bar', grossWeightKg: Math.round(q.stock.massPerPartKg! * 1000) / 1000 });
     expect(s.blankSpec!.netWeightKg).toBeLessThan(s.blankSpec!.grossWeightKg);
     const ms = s.multiSpindle!;

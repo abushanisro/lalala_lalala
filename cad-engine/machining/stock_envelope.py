@@ -1,5 +1,5 @@
 """
-The raw stock a machined part is cut from, measured from the solid ("stock", stk_v1).
+The raw stock a machined part is cut from, measured from the solid ("stock", stk_v2).
 
 A machined part starts as a length of stock sawn from a bar, a plate or a tube: round bar, rectangular or square bar, hex bar, plate, round
 tube. Which stock, how much larger than the part and what it costs are decided in the backend from the reference data. This measures what
@@ -13,7 +13,9 @@ that rests on:
   axis_source     "turned" when that is the turning axis (round bar about it is no larger than any other stock); "box" otherwise: a side
                   of a box, the longest of those the smallest stock runs along (a block's rectangle is the same size along each side:
                   it is cut along its length), the model's own axes first; or, when that rectangle is wider than the part is long
-                  (a part lying askew in the model), the direction of its width.
+                  (a part lying askew in the model), the direction of its width. Where those stocks tie, a side with a bore through the
+                  whole part on its centre line comes first (stk_v2): tube is stock only along its bore, so a square block holding a
+                  ring's bore is measured along the bore, whatever its length.
   length_mm       the part's extent along the axis: the length sawn, before any allowance.
   round           the smallest circle around the part seen along the axis; centred on the turning axis when "turned".
   rect            the smallest rectangle around the part seen along the axis, width >= height. angle_deg is the direction of its width in
@@ -78,7 +80,7 @@ from shared.solid_measures import principal_axes
 
 logger = logging.getLogger(__name__)
 
-VERSION = "stk_v1"
+VERSION = "stk_v2"  # stk_v2 (2026-12-11): among stocks of one size, the axis with a through bore
 # The plate block's own version. VERSION stays: the backend takes an analysis with another stock version for one made before the measurement.
 PLATE_VERSION = "plt_v1"
 
@@ -445,12 +447,16 @@ def measure_stock(shape: Any) -> Dict[str, Any]:
     boxes = [_envelope(shape, faces, nodes, axis, "box", deflection) for axis in _box_axes(shape, nodes, deflection)]
     smallest = min(e.smallest_volume for e in boxes)
     tied = [e for e in boxes if e.smallest_volume <= smallest * (1.0 + _SAME_SIZE)]
-    longest = max(e.length for e in tied)
-    env = next(e for e in tied if e.length >= longest * (1.0 - _SAME_SIZE))
+    # Among stocks of one size, the one along a bore through the whole part: tube is stock only along its bore, so only that axis lets
+    # tube be weighed beside the bars (a square block with a ring's bore is the same block along each side).
+    bored = [e for e in tied if _clear_bore(shape, faces, e) is not None]
+    pool = bored or tied
+    longest = max(e.length for e in pool)
+    env = next(e for e in pool if e.length >= longest * (1.0 - _SAME_SIZE))
     # A rectangular block wider than it is long (a part lying askew in the model, measured along a model axis) is the same block cut
-    # along its width: it is named by its longest side.
+    # along its width: it is named by its longest side. Not when it runs along its bore: that axis is the bore's, not the model's.
     for _ in range(2):
-        if env.rect_volume > env.smallest_volume * (1.0 + _SAME_SIZE) or env.width <= env.length * (1.0 + _SAME_SIZE):
+        if bored or env.rect_volume > env.smallest_volume * (1.0 + _SAME_SIZE) or env.width <= env.length * (1.0 + _SAME_SIZE):
             break
         along_width = _envelope(shape, faces, nodes, _named(env.width_dir), "box", deflection, side=env.axis)
         if along_width.smallest_volume > env.smallest_volume * (1.0 + _SAME_SIZE):

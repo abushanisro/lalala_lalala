@@ -14,14 +14,14 @@ const svc = new AutoFillService({} as never, {} as never, {} as never) as unknow
 
 // The engine's measurement of a stepped shaft, Ø12 x 30 with a Ø20 x 10 collar and a Ø6 bore (cad-engine/test/test_stock_envelope.py).
 const shaft = {
-  version: 'stk_v1', axis: [1, 0, 0], axis_source: 'turned', length_mm: 40,
+  version: 'stk_v2', axis: [1, 0, 0], axis_source: 'turned', length_mm: 40,
   round: { od_mm: 20 }, rect: { width_mm: 20, height_mm: 20, angle_deg: 0 }, hex: null, bore: { diameter_mm: 6 },
   end_faces: { min: [3], max: [7] },
   stock_surface: { round: [{ face_id: 5, kind: 'CurvedWall', area_mm2: 628.319 }], rect: [], hex: [] },
 };
 // An 80 x 50 x 30 block with a pocket in its top (the same test file).
 const block = {
-  version: 'stk_v1', axis: [1, 0, 0], axis_source: 'box', length_mm: 80,
+  version: 'stk_v2', axis: [1, 0, 0], axis_source: 'box', length_mm: 80,
   round: { od_mm: 58.31 }, rect: { width_mm: 50, height_mm: 30, angle_deg: 0 }, hex: null, bore: null,
   end_faces: { min: [0], max: [1] },
   stock_surface: {
@@ -60,7 +60,7 @@ describe('feature_graph.summary.machiningStock', () => {
 
   it('carries a shaft as measured: camelCase top-level keys, the engine objects unchanged', () => {
     expect(summaryOf('mill_turn', { stock: shaft }).machiningStock).toEqual({
-      extractionVersion: 'stk_v1',
+      extractionVersion: 'stk_v2',
       axis: [1, 0, 0],
       axisSource: 'turned',
       lengthMm: 40,

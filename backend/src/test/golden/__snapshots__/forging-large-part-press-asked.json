@@ -10,9 +10,9 @@
       "processGroup": "Forging",
       "processRoute": "Band Saw",
       "operation": "Band Saw",
-      "setupCost": 0.04,
-      "runCost": 7.19,
-      "totalCost": 7.23,
+      "setupCost": 0.0437,
+      "runCost": 7.1901,
+      "totalCost": 7.2338,
       "machineCostPerPart": 3.0022,
       "laborCostPerPart": 4.1879,
       "cycleTimeMin": 8.39,
@@ -660,19 +660,19 @@
           {
             "name": "Band Saw - 500mm x 400mm Max Stock Cross Section",
             "status": "chosen",
-            "perPartCost": 7.23,
+            "perPartCost": 7.2338,
             "reasons": []
           },
           {
             "name": "Band Saw - 1200mm x 1000mm Max Stock Cross Section",
             "status": "capable",
-            "perPartCost": 9,
+            "perPartCost": 8.9993,
             "reasons": []
           },
           {
             "name": "Band Saw - 2000mm x 2000mm Max Stock Cross Section",
             "status": "capable",
-            "perPartCost": 10.53,
+            "perPartCost": 10.5341,
             "reasons": []
           }
         ]
@@ -684,9 +684,9 @@
       "processGroup": "Forging",
       "processRoute": "Preheat",
       "operation": "Preheat",
-      "setupCost": 0.3,
+      "setupCost": 0.3009,
       "runCost": 11.06,
-      "totalCost": 11.36,
+      "totalCost": 11.3609,
       "machineCostPerPart": 9.0748,
       "laborCostPerPart": 1.9851,
       "cycleTimeMin": 2.756,
@@ -1176,19 +1176,19 @@
           {
             "name": "Oven - 20' x 10'",
             "status": "chosen",
-            "perPartCost": 11.36,
+            "perPartCost": 11.3609,
             "reasons": []
           },
           {
             "name": "Oven - 12' x 8'",
             "status": "capable",
-            "perPartCost": 11.58,
+            "perPartCost": 11.5764,
             "reasons": []
           },
           {
             "name": "Oven - 8' x 4'",
             "status": "capable",
-            "perPartCost": 12.13,
+            "perPartCost": 12.1343,
             "reasons": []
           }
         ]
@@ -1258,9 +1258,9 @@
       "processGroup": "Forging",
       "processRoute": "Trim",
       "operation": "Trim",
-      "setupCost": 0.21,
-      "runCost": 12.54,
-      "totalCost": 12.74,
+      "setupCost": 0.208,
+      "runCost": 12.5361,
+      "totalCost": 12.7441,
       "machineCostPerPart": 10.731,
       "laborCostPerPart": 1.8052,
       "cycleTimeMin": 9.042,
@@ -1386,19 +1386,19 @@
           {
             "name": "Trim - 5,000kN Press Force",
             "status": "chosen",
-            "perPartCost": 12.74,
+            "perPartCost": 12.7441,
             "reasons": []
           },
           {
             "name": "Trim - 10,000kN Press Force",
             "status": "capable",
-            "perPartCost": 22,
+            "perPartCost": 21.9952,
             "reasons": []
           },
           {
             "name": "Trim - 16,000kN Press Force",
             "status": "capable",
-            "perPartCost": 27.59,
+            "perPartCost": 27.5868,
             "reasons": []
           }
         ]
@@ -1406,8 +1406,8 @@
       "actsOnWholePart": true
     }
   ],
-  "totalProcessCost": 31.33,
-  "totalCost": 90.35,
+  "totalProcessCost": 31.34,
+  "totalCost": 90.36,
   "cycleTimes": {
     "laserMin": 0,
     "pressBrakeMin": 0,
@@ -1501,7 +1501,7 @@
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   },
   "warnings": [
-    "Forging: Closed-die forging · hydraulic press is set in the Cost Guide. Closed-die forging · die hammer incomplete (Hammer); Closed-die forging · mechanical press 103.30 USD; Open-die forging not a route for this part (complexity 7 carries flash (partComplexityBasedData): open-die forging makes only the flashless shapes (complexity 1 to 3)); Ring rolling not a route for this part (the part is not a ring: round in plan with a through bore along the die direction of at least minForgeableHoleDiameter).",
+    "Forging: Closed-die forging · hydraulic press is set in the Cost Guide. Closed-die forging · die hammer incomplete (Hammer); Closed-die forging · mechanical press 103.31 USD; Open-die forging not a route for this part (complexity 7 carries flash (partComplexityBasedData): open-die forging makes only the flashless shapes (complexity 1 to 3)); Ring rolling not a route for this part (the part is not a ring: round in plan with a through bore along the die direction of at least minForgeableHoleDiameter).",
     "The forging route is incomplete: a step no machine can do is shown as a named gap, and the total excludes it."
   ],
   "ratesSource": "mhr_database",
@@ -3162,7 +3162,7 @@
         "route": "closed_die_mechanical_press",
         "label": "Closed-die forging · mechanical press",
         "complete": true,
-        "totalCost": 103.3,
+        "totalCost": 103.31,
         "reason": null
       },
       {

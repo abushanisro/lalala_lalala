@@ -11,8 +11,8 @@
       "processRoute": "Band Saw",
       "operation": "Band Saw",
       "setupCost": 0.00874,
-      "runCost": 0.57,
-      "totalCost": 0.58,
+      "runCost": 0.5689,
+      "totalCost": 0.5777,
       "machineCostPerPart": 0.2376,
       "laborCostPerPart": 0.3314,
       "cycleTimeMin": 0.664,
@@ -660,19 +660,19 @@
           {
             "name": "Band Saw - 500mm x 400mm Max Stock Cross Section",
             "status": "chosen",
-            "perPartCost": 0.58,
+            "perPartCost": 0.5777,
             "reasons": []
           },
           {
             "name": "Band Saw - 1200mm x 1000mm Max Stock Cross Section",
             "status": "capable",
-            "perPartCost": 0.72,
+            "perPartCost": 0.7187,
             "reasons": []
           },
           {
             "name": "Band Saw - 2000mm x 2000mm Max Stock Cross Section",
             "status": "capable",
-            "perPartCost": 0.84,
+            "perPartCost": 0.8412,
             "reasons": []
           }
         ]
@@ -685,8 +685,8 @@
       "processRoute": "Conveyor Induction Heat",
       "operation": "Conveyor Induction Heat",
       "setupCost": 0,
-      "runCost": 0.19,
-      "totalCost": 0.19,
+      "runCost": 0.1912,
+      "totalCost": 0.1912,
       "machineCostPerPart": 0.1912,
       "laborCostPerPart": 0,
       "cycleTimeMin": 0.024,
@@ -1309,19 +1309,19 @@
           {
             "name": "Conveyor Induction Heater - 4 Module",
             "status": "chosen",
-            "perPartCost": 0.19,
+            "perPartCost": 0.1912,
             "reasons": []
           },
           {
             "name": "Conveyor Induction Heater - 5 Module",
             "status": "capable",
-            "perPartCost": 0.19,
+            "perPartCost": 0.1923,
             "reasons": []
           },
           {
             "name": "Conveyor Induction Heater - 2 Module",
             "status": "capable",
-            "perPartCost": 0.2,
+            "perPartCost": 0.1996,
             "reasons": []
           }
         ]
@@ -1333,9 +1333,9 @@
       "processGroup": "Forging",
       "processRoute": "Hammer",
       "operation": "Hammer",
-      "setupCost": 0.05,
-      "runCost": 0.59,
-      "totalCost": 0.64,
+      "setupCost": 0.0482,
+      "runCost": 0.5946,
+      "totalCost": 0.6428,
       "machineCostPerPart": 0.3281,
       "laborCostPerPart": 0.2665,
       "cycleTimeMin": 0.185,
@@ -1590,19 +1590,19 @@
           {
             "name": "Hammer - 40kJ Impact Energy",
             "status": "chosen",
-            "perPartCost": 0.64,
+            "perPartCost": 0.6428,
             "reasons": []
           },
           {
             "name": "Hammer - 60kJ Impact Energy",
             "status": "capable",
-            "perPartCost": 0.74,
+            "perPartCost": 0.7425,
             "reasons": []
           },
           {
             "name": "Hammer - 100kJ Impact Energy",
             "status": "capable",
-            "perPartCost": 1.02,
+            "perPartCost": 1.0218,
             "reasons": []
           }
         ]
@@ -1614,9 +1614,9 @@
       "processGroup": "Forging",
       "processRoute": "Trim",
       "operation": "Trim",
-      "setupCost": 0.04,
-      "runCost": 0.98,
-      "totalCost": 1.02,
+      "setupCost": 0.0416,
+      "runCost": 0.9821,
+      "totalCost": 1.0237,
       "machineCostPerPart": 0.8407,
       "laborCostPerPart": 0.1414,
       "cycleTimeMin": 0.708,
@@ -1742,19 +1742,19 @@
           {
             "name": "Trim - 5,000kN Press Force",
             "status": "chosen",
-            "perPartCost": 1.02,
+            "perPartCost": 1.0237,
             "reasons": []
           },
           {
             "name": "Trim - 10,000kN Press Force",
             "status": "capable",
-            "perPartCost": 1.78,
+            "perPartCost": 1.7778,
             "reasons": []
           },
           {
             "name": "Trim - 16,000kN Press Force",
             "status": "capable",
-            "perPartCost": 2.25,
+            "perPartCost": 2.2481,
             "reasons": []
           }
         ]
@@ -1762,8 +1762,8 @@
       "actsOnWholePart": true
     }
   ],
-  "totalProcessCost": 2.43,
-  "totalCost": 3.86,
+  "totalProcessCost": 2.44,
+  "totalCost": 3.87,
   "cycleTimes": {
     "laserMin": 0,
     "pressBrakeMin": 0,
@@ -1857,7 +1857,7 @@
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   },
   "warnings": [
-    "Forging: Closed-die forging · die hammer is quoted (4.63 USD per part), the cheapest of the forging routes whose every step has a technically capable machine (material, process and dies per part). Closed-die forging · hydraulic press 6.33 USD; Closed-die forging · mechanical press 4.66 USD; Open-die forging not a route for this part (complexity 7 carries flash (partComplexityBasedData): open-die forging makes only the flashless shapes (complexity 1 to 3)); Ring rolling not a route for this part (the part is not a ring: round in plan with a through bore along the die direction of at least minForgeableHoleDiameter)."
+    "Forging: Closed-die forging · die hammer is quoted (4.64 USD per part), the cheapest of the forging routes whose every step has a technically capable machine (material, process and dies per part). Closed-die forging · hydraulic press 6.34 USD; Closed-die forging · mechanical press 4.67 USD; Open-die forging not a route for this part (complexity 7 carries flash (partComplexityBasedData): open-die forging makes only the flashless shapes (complexity 1 to 3)); Ring rolling not a route for this part (the part is not a ring: round in plan with a through bore along the die direction of at least minForgeableHoleDiameter)."
   ],
   "ratesSource": "mhr_database",
   "calculatorRuns": {
@@ -4070,21 +4070,21 @@
         "route": "closed_die_press",
         "label": "Closed-die forging · hydraulic press",
         "complete": true,
-        "totalCost": 6.33,
+        "totalCost": 6.34,
         "reason": null
       },
       {
         "route": "closed_die_hammer",
         "label": "Closed-die forging · die hammer",
         "complete": true,
-        "totalCost": 4.63,
+        "totalCost": 4.64,
         "reason": null
       },
       {
         "route": "closed_die_mechanical_press",
         "label": "Closed-die forging · mechanical press",
         "complete": true,
-        "totalCost": 4.66,
+        "totalCost": 4.67,
         "reason": null
       },
       {
