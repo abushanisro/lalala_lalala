@@ -1687,7 +1687,7 @@ export class AutoFillService {
   }
 
   // Calls cad-engine/drawing_analyzer.py's real POST /drawing/analyze —
-  // PyMuPDF text-block extraction of the 2D drawing's title block, thread
+  // PDFium text-block extraction of the 2D drawing's title block, thread
   // callouts, dimensions, etc. (see drawing-intelligence.dto.ts for the exact
   // shape this validates against). Vector PDFs only — the parser itself
   // returns a real, disclosed fallback (not an error) for image/scanned

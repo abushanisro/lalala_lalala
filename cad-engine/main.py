@@ -213,7 +213,7 @@ def _internal_error(operation: str, status_code: int = 500) -> HTTPException:
     return HTTPException(status_code=status_code, detail=report_failure(operation, logger))
 
 
-# 2D Drawing analysis (Groq vision + PyMuPDF PDF rendering)
+# 2D Drawing analysis (text read from the PDF with PDFium; no AI)
 app.include_router(drawing_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
 
 # ============================================================================

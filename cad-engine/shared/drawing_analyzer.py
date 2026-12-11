@@ -4,7 +4,7 @@ Drawing Analysis Service  —  POST /drawing/analyze
 Pure library extraction — no AI, no API calls, no network required.
 
 Strategy:
-  1. PyMuPDF "blocks" mode: each text block with (x,y) coordinates.
+  1. Text blocks with (x,y) coordinates (shared/pdf_text.py, PDFium).
   2. Title-block key-value pairs resolved by spatial proximity.
      Correctly handles SolidWorks/AutoCAD PDF title blocks where:
        - Label and value cells share a border (x can overlap slightly)
@@ -24,6 +24,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+
+from shared.pdf_text import text_blocks
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -146,31 +148,12 @@ class _Block:
 
 def _extract_blocks(pdf_bytes: bytes) -> tuple[list[_Block], str]:
     try:
-        import fitz
-    except ImportError:
-        raise HTTPException(500, "PyMuPDF not installed — run: pip install PyMuPDF")
+        text = text_blocks(pdf_bytes, max_pages=2)
+    except ValueError as exc:  # a PDF with no pages
+        raise HTTPException(422, "PDF has no pages") from exc
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-    if doc.page_count == 0:
-        raise HTTPException(422, "PDF has no pages")
-
-    all_blocks: list[_Block] = []
-    flat_parts: list[str] = []
-
-    for i, page in enumerate(doc):
-        raw_blocks = page.get_text("blocks")
-        for b in raw_blocks:
-            if b[6] != 0:
-                continue
-            txt = b[4].strip()
-            if txt:
-                all_blocks.append(_Block(b[0], b[1], b[2], b[3], txt))
-                flat_parts.append(txt)
-        if i >= 1:
-            break
-
-    doc.close()
-    flat = "\n".join(flat_parts)
+    all_blocks = [_Block(b.x0, b.y0, b.x1, b.y1, b.text) for b in text]
+    flat = "\n".join(b.text for b in all_blocks)
     logger.info("PDF extracted: %d blocks, %d chars", len(all_blocks), len(flat))
     return all_blocks, flat
 
