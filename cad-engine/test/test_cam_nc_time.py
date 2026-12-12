@@ -129,6 +129,19 @@ class TestOperations:
         assert r["counts"]["tool_changes"] == 2
         assert r["total_s"] == approx(sum(o["total_s"] for o in r["operations"]), abs_=1e-2)
 
+    def test_each_operation_states_the_feed_and_speed_it_cuts_most_of_its_length_at(self):
+        # A deep reach: plunged at 128, cut at 428 with the spindle slowed to 7500; then a drill at its own feed and speed.
+        prog = "\n".join([
+            "%", "(ROUGH D3)", "T6 M06", "G21 G90 G94 S10000 M03", "G0 X0 Y0 Z5", "G1 Z-2 F128", "S7500", "G1 X20 F428", "Y20", "M05",
+            "(DRILL)", "T13 M06", "S6000 M03", "G0 X10 Y10 Z5", "G98 G81 Z-10 R2 F900", "G80", "M30", "%",
+        ])
+        r = nc_program_time(prog, MILL)
+        assert [(o["feed_mm_min"], o["rpm"]) for o in r["operations"]] == [(428, 7500), (900, 6000)]
+
+    def test_an_operation_with_no_cut_states_no_feed_or_speed(self):
+        r = nc_program_time("\n".join(["(MOVE)", "T1 M6", "G21 G90 S3000 M3", "G0 X0 Y0 Z5", "X50", "M30"]), MILL)
+        assert (r["operations"][0]["feed_mm_min"], r["operations"][0]["rpm"]) == (None, None)
+
     def test_each_operation_counts_the_holes_its_drilling_cycles_make(self):
         prog = "\n".join([
             "(SPOT)", "T1 M6", "G21 G90 G94 S3000 M3", "G0 X0 Y0 Z5", "G98 G81 X10 Y0 Z-1 R2 F100", "X20", "X30", "G80",
@@ -216,7 +229,7 @@ class TestRoute:
         r = self.post(client)
         assert r.status_code == 200
         assert r.json()["cutting_s"] == approx(20.01, abs_=1e-3)
-        assert r.json()["version"] == "nc-time-3"
+        assert r.json()["version"] == "nc-time-4"
 
     def test_refuses_without_the_key(self, client):
         assert self.post(client, headers={}).status_code in (401, 403)

@@ -17,13 +17,20 @@ const PROGRAM: NcProgram = {
     version: 'nc-time-1', complete: true, units: 'mm', totalS: 62.962, cuttingS: 47.217, rapidS: 10.346, toolChangeS: 5.4, dwellS: 0, spindleS: 0,
     nominalS: 54.434, cuttingMm: 900, rapidMm: 400, counts: { blocks: 30, moves: 40, arcs: 0, toolChanges: 3, holes: 6 },
     operations: [
-      { index: 0, tool: '1', label: 'FACE MILL', firstLine: 3, lastLine: 12, totalS: 23.592, cuttingS: 20, rapidS: 2, toolChangeS: 1.8, dwellS: 0, cuttingMm: 700 },
+      { index: 0, tool: '1', label: 'FACE MILL', firstLine: 3, lastLine: 12, totalS: 23.592, cuttingS: 20, rapidS: 2, toolChangeS: 1.8, dwellS: 0, cuttingMm: 700, feedMmMin: 2241, rpm: 2801 },
       { index: 1, tool: '2', label: 'DRILL 6.8 MM', firstLine: 13, lastLine: 20, totalS: 23.253, cuttingS: 18, rapidS: 4, toolChangeS: 1.8, dwellS: 0, cuttingMm: 150 },
       { index: 2, tool: '3', label: 'TAP M8', firstLine: 21, lastLine: 28, totalS: 16.117, cuttingS: 9, rapidS: 4, toolChangeS: 1.8, dwellS: 0, cuttingMm: 50 },
     ],
     assumptions: [], warnings: [],
   },
 };
+
+// Collapsed sections render their content here, so the operations table and the tool sheet can be read.
+vi.mock('@/components/ui/collapsible', () => ({
+  Collapsible: ({ children }: { children: unknown }) => children,
+  CollapsibleTrigger: ({ children }: { children: unknown }) => createElement('button', null, children as string),
+  CollapsibleContent: ({ children }: { children: unknown }) => children,
+}));
 
 const state = vi.hoisted((): { programs: unknown } => ({ programs: [] }));
 vi.mock('@/lib/api/hooks/useNcPrograms', () => ({
@@ -50,6 +57,13 @@ describe('the NC Programs section of the part page', () => {
     expect(out).not.toContain('Calculators');
     expect(out).toContain('2 machine values are defaults');
     expect(out).toContain('3 operations');
+  });
+
+  it('lists each operation at the feed and speed its program runs it at, and the tool sheet\'s as the tool\'s base data', () => {
+    const out = html([PROGRAM]);
+    expect(out).toContain('|FACE MILL|T1|2,241|2,801|700 mm|');
+    expect(out).toContain('|DRILL 6.8 MM|T2|—|—|150 mm|');      // a program timed before operations stated them
+    expect(out).toContain('|Base rpm|Base feed mm/min|');
   });
 
   it('offers the upload when there is no program, and explains itself only then or for a drawing\'s estimate', () => {

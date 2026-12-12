@@ -128,9 +128,11 @@ export function camRequired(family: string | null | undefined, processGroup: str
  * as wide as a cutter, or at an angle to the model's axes, is that cutter's; a wide thread on a turned part's axis is the lathe's.
  * cam-gen-18: the programs timed again, an M6 that calls the tool already in the spindle taking no tool change time (cam/nc_time.py
  * nc-time-3; a semi-finish and a finish with one ball nose were charged a change between them).
+ * cam-gen-19: a cutter at a long reach turns slower (REACH_STEPS' speed share) and the program now writes that S, not the
+ * full speed at the slowed feed; each operation states the feed and speed it cuts at (nc-time-4), which the CAM tab shows.
  * The engine's cam/planner.lock.json ties each planner's version to its code, and a test here keeps this one equal to the engine's.
  */
-export const CAM_PLANNING_VERSION = 'cam-gen-18';
+export const CAM_PLANNING_VERSION = 'cam-gen-19';
 
 /** What a part's CAM programs are generated from. Programs kept with another one are stale: the next run generates them again. */
 export function camFingerprint(item: {
