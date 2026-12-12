@@ -19786,6 +19786,35 @@
         ]
       }
     },
+    "/api/v1/drawing-readings/parts/{id}/interpretation": {
+      "post": {
+        "operationId": "DrawingReadingsController_interpretPart_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Interpret a 3D-less part's stored PDF drawing by the ids of its sheet: views, body form, and the printed dimensions of each feature, with what an engineer must review.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
     "/api/v1/drawing-readings/parts/{id}/machining": {
       "post": {
         "operationId": "DrawingReadingsController_readPartMachining_v1",

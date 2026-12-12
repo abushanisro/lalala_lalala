@@ -71,6 +71,24 @@ export class DrawingReadingsController {
     return this.partReads.readMachiningAndMeasure(id, { userId: user.id, organizationId, accessToken: token, spentOn });
   }
 
+  /**
+   * Interprets the stored PDF drawing of a part that has no 3D model by the ids of its sheet: which view is which, the body's form, and the
+   * printed dimensions that size and place each feature (stage 2 of a solid from the drawing). Nothing is kept and no solid is built.
+   */
+  @Post('parts/:id/interpretation')
+  @HttpCode(200)
+  @SpendsAi()
+  @ApiOperation({ summary: "Interpret a 3D-less part's stored PDF drawing by the ids of its sheet: views, body form, and the printed dimensions of each feature, with what an engineer must review." })
+  interpretPart(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string },
+    @AccessToken() token: string,
+    @CurrentOrganization() organizationId: string,
+    @SpentOn() spentOn: AiSubject,
+  ) {
+    return this.partReads.interpret(id, { userId: user.id, organizationId, accessToken: token, spentOn });
+  }
+
   @Post()
   @HttpCode(200) // a reading, answered in full: nothing is created
   @SpendsAi()
