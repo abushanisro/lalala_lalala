@@ -60,6 +60,7 @@ from mesh.convert import MESH_EXTENSIONS, UNITS as MESH_UNITS, MeshRefused, conv
 from mesh.triangles import looks_like_stl
 from drawing3d.api import router as drawing_sheet_router
 from shared.drawing_analyzer import router as drawing_router
+from drawing3d.build_api import router as drawing_build_router
 from pcb.extraction.board import ExtractionError, extract_board
 from pcb.extraction.render import render_board
 from pcb.service import Refusal, board_capabilities, parse_manifest, read_board_files, refused
@@ -217,6 +218,7 @@ def _internal_error(operation: str, status_code: int = 500) -> HTTPException:
 # 2D Drawing analysis (text read from the PDF with PDFium; no AI)
 app.include_router(drawing_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
 app.include_router(drawing_sheet_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
+app.include_router(drawing_build_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
 
 # ============================================================================
 # MIDDLEWARE

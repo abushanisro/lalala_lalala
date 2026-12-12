@@ -160,12 +160,12 @@ export function drawingFileKind(bytes: Uint8Array): DrawingFileKind | null {
 // ── The answer the model must give ──────────────────────────────────────────────────────────────────────────────────────────────
 // Structured outputs take objects with every property required and no others allowed; "may be absent" is written as "or null".
 
-const object = (properties: Record<string, unknown>) =>
+export const object = (properties: Record<string, unknown>) =>
   ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
-const orNull = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] });
-const text = { type: 'string' };
+export const orNull = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] });
+export const text = { type: 'string' };
 const number = { type: 'number' };
-const list = (items: Record<string, unknown>) => ({ type: 'array', items });
+export const list = (items: Record<string, unknown>) => ({ type: 'array', items });
 
 export const DRAWING_READING_SCHEMA = object({
   isDrawing: { type: 'boolean' },
