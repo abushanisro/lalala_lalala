@@ -1,6 +1,7 @@
 #include "assembly.hpp"
 
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -13,10 +14,12 @@
 #include <TDF_LabelSequence.hxx>
 #include <TDF_Tool.hxx>
 #include <TDataStd_Name.hxx>
+#include <TopLoc_Location.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS_Compound.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
+#include <gp_Trsf.hxx>
 
 #include "step_io.hpp"
 
@@ -165,6 +168,20 @@ Assembly read_assembly(const std::string& step_path, const std::string& prefix) 
     Assembly& out;
     const std::set<std::string>& named_as_bodies;
 
+    // The instance's own location (its transformation inside its parent): the matrix row by row, then the translation in mm.
+    // The kernel's matrix already carries the scale factor of a mirrored or scaled placement (gp_Trsf::Value). Rounded as
+    // cad-engine/shared/assembly.py placement_numbers rounds.
+    static std::array<double, 12> placement_of(const TDF_Label& component) {
+      const gp_Trsf trsf = XCAFDoc_ShapeTool::GetLocation(component).Transformation();
+      std::array<double, 12> numbers{};
+      size_t at = 0;
+      for (int row = 1; row <= 3; ++row) {
+        for (int col = 1; col <= 3; ++col) numbers[at++] = std::round(trsf.Value(row, col) * 1e9) / 1e9;
+      }
+      for (int row = 1; row <= 3; ++row) numbers[at++] = std::round(trsf.Value(row, 4) * 1e6) / 1e6;
+      return numbers;
+    }
+
     Node build(const TDF_Label& label, int depth) {
       if (depth > kMaxDepth) throw StepError("Assembly nested deeper than " + std::to_string(kMaxDepth) + " levels");
       TDF_Label definition;
@@ -208,10 +225,13 @@ Assembly read_assembly(const std::string& step_path, const std::string& prefix) 
       std::map<std::string, size_t> by_definition;  // definition id -> index in node.children (file order is kept)
       for (int i = 1; i <= components.Length(); ++i) {
         Node child = build(components.Value(i), depth + 1);
+        const std::array<double, 12> placement = placement_of(components.Value(i));
         auto found = by_definition.find(child.definition);
         if (found != by_definition.end()) {
           node.children[found->second].quantity += 1;
+          node.children[found->second].placements.push_back(placement);
         } else {
+          child.placements.push_back(placement);
           by_definition.emplace(child.definition, node.children.size());
           node.children.push_back(std::move(child));
         }

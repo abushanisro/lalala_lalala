@@ -3345,23 +3345,9 @@ export function ProcessCostDialog({
                   {/* RESOURCES SECTION */}
                   <Card className="border-secondary/50">
                     <CardHeader>
-                      <CardTitle className="text-md">Resources & Location</CardTitle>
+                      <CardTitle className="text-md">Resources</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                      {/* Location — locked to the Digital Factory (Scenario tab). No
-                          per-row override: MHR/LHR must always resolve against the
-                          same location, or a labour rate can silently come from a
-                          different country than the machine rate. */}
-                      <div className="space-y-2">
-                        <Label>Location</Label>
-                        <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
-                          <span>{location || 'No Digital Factory location set'}</span>
-                        </div>
-                        <p className="text-[10px] text-muted-foreground">
-                          Set on the Scenario tab — change it there, not per process.
-                        </p>
-                      </div>
-
                       {/* Machine (MHR) Selection */}
                       <div className="space-y-2">
                         <Label>Machine</Label>
@@ -3374,7 +3360,7 @@ export function ProcessCostDialog({
                             <SelectContent>
                               {filteredMHR.map((mhr) => (
                                 <SelectItem key={mhr.id} value={String(mhr.id)}>
-                                  {mhr.machineName} - ${machineListRateUsd(mhr).toFixed(2)}/hr
+                                  {mhr.machineName} - {currencySymbol}{(machineListRateUsd(mhr) * conversionRate).toFixed(2)}/hr
                                   {mhr.location ? ` (${mhr.location})` : ''}
                                 </SelectItem>
                               ))}
@@ -3386,7 +3372,7 @@ export function ProcessCostDialog({
                           {selectedMHR && (
                             <p className="text-xs text-muted-foreground">
                               Rate source: HR Rates — {mhrCategoryOf(selectedMHR)} · {selectedMHR.machineName}
-                              {selectedMHR.location ? ` (${selectedMHR.location})` : ''} · MHR ${resolveMhrUsdRate(selectedMHR).toFixed(2)}/hr
+                              {selectedMHR.location ? ` (${selectedMHR.location})` : ''} · MHR {currencySymbol}{(resolveMhrUsdRate(selectedMHR) * conversionRate).toFixed(2)}/hr
                             </p>
                           )}
                           {/* This machine's own record is from a different location than the
@@ -3405,7 +3391,7 @@ export function ProcessCostDialog({
                               where the fix is. */}
                           {referenceResource ? (
                             <p className="text-xs text-muted-foreground">
-                              Costed on {referenceResource.name} at ${referenceResource.rate.toFixed(2)}/hr: the cost engine&apos;s reference resource, not a machine in HR Rates. Pick a machine above to use its rate instead.
+                              Costed on {referenceResource.name} at {currencySymbol}{(referenceResource.rate * conversionRate).toFixed(2)}/hr: the cost engine&apos;s reference resource, not a machine in HR Rates. Pick a machine above to use its rate instead.
                             </p>
                           ) : effectiveMachineRate <= 0 && (
                             <p className="text-xs text-warning">
@@ -3487,7 +3473,7 @@ export function ProcessCostDialog({
                                 {machineLabour.wageGrade ? ` · wage grade ${machineLabour.wageGrade}` : ''}
                                 {machineLabour.isBenchmark ? ' ★' : ''}
                               </span>
-                              <span className="font-semibold">${machineLabour.rate.toFixed(2)}/hr</span>
+                              <span className="font-semibold">{currencySymbol}{(machineLabour.rate * conversionRate).toFixed(2)}/hr</span>
                             </div>
                             <p className="text-xs text-muted-foreground">
                               This machine&apos;s own labour rate from HR Rates
@@ -3501,7 +3487,7 @@ export function ProcessCostDialog({
                           <>
                             <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
                               <span>This line&apos;s labour</span>
-                              <span className="font-semibold">${lineOnlyLabourRate.toFixed(2)}/hr</span>
+                              <span className="font-semibold">{currencySymbol}{(lineOnlyLabourRate * conversionRate).toFixed(2)}/hr</span>
                             </div>
                             <p className="text-xs text-muted-foreground">
                               The labour rate the cost engine used for this line. It has no machine rate; pick a machine above to use that machine&apos;s own labour rate instead.

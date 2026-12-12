@@ -31,7 +31,8 @@ json node_json(const Node& node, const std::string& file) {
   json children = json::array();
   for (const Node& child : node.children) children.push_back(node_json(child, file));
   return {{"definition", node.definition}, {"name", node.name}, {"kind", kind_name(node.kind)},
-          {"quantity", node.quantity},     {"file", file},      {"children", children}};
+          {"quantity", node.quantity},     {"file", file},      {"placements", node.placements},
+          {"children", children}};
 }
 
 void collect(const Node& node, std::vector<const Node*>& out) {

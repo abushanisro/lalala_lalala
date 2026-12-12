@@ -403,6 +403,7 @@ CREATE TABLE public.vendors (
 -- its setup time source with the check migration 807 left on it (migrations 718 and 807): migration 1190 extends that check
 CREATE TABLE public.process_cost_records (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bom_item_id uuid, is_active boolean DEFAULT true, cycle_time numeric(12,2),
   operation varchar(255), calculator_run jsonb, -- the line's operation and its calculation (before the baseline); 1232 renames End Machining in both
+  organization_id uuid, -- the line's organization (migration 547): migration 1247 fills it from the part's
   setup_time_source text CONSTRAINT ck_pcr_setup_time_source_known
     CHECK (setup_time_source IS NULL OR setup_time_source IN ('calculator', 'machine', 'operation_lookup', 'none', 'class_default')));
 INSERT INTO public.projects (user_id, name) VALUES ('11111111-1111-4111-8111-111111111111','Alice project');

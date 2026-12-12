@@ -1,4 +1,14 @@
 {
+  "blankSpec": {
+    "form": "forging",
+    "sizeLabel": "Closed-die forging · die hammer: 1.175 kg forging (1.421 kg with its flash), from a Ø44.45 mm bar × 118.13 mm mult",
+    "forgedWeightKg": 1.175,
+    "grossWeightKg": 1.481,
+    "netWeightKg": 1.175,
+    "utilizationPct": 79.28,
+    "wasteKg": 0.307,
+    "wasteCost": 0.3
+  },
   "materialCost": 1.43,
   "materialGrade": "Steel, AISI 4140, Medium-Carbon",
   "grossWeightKg": 1.481,
@@ -41,10 +51,10 @@
           "kind": "input",
           "value": 44.45,
           "unit": "mm",
-          "source": "round bar 44.45 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+          "source": "round bar 44.45 mm (roundBarSizes: within the billet ratio range, the least bar bought)",
           "ref": {
             "kind": "calculation",
-            "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+            "name": "Bar Diameter: the round bar within the billet ratio range that wastes the least bar",
             "evidence": null,
             "steps": [
               {
@@ -160,12 +170,38 @@
                 }
               },
               {
+                "fieldName": "Standard stock length",
+                "displayLabel": "Standard stock length (mm)",
+                "kind": "input",
+                "value": 6096,
+                "unit": "mm",
+                "source": "Forging variable standardStockLength",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "standardStockLength"
+                }
+              },
+              {
+                "fieldName": "Kerf",
+                "displayLabel": "Kerf (mm)",
+                "kind": "input",
+                "value": 3.175,
+                "unit": "mm",
+                "source": "Forging variable bandSawKerfWidth",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "bandSawKerfWidth"
+                }
+              },
+              {
                 "fieldName": "Round bar size",
                 "displayLabel": "Round bar size (mm)",
                 "kind": "input",
                 "value": 44.45,
                 "unit": "mm",
-                "source": "forging_roundBarSizes: the thinnest size within the range",
+                "source": "forging_roundBarSizes: of the sizes within the range (44.45, 50.8, 57.15, 63.5, 69.85, 76.2, 82.55, 88.9 mm), the one that buys the least bar per mult",
                 "ref": {
                   "kind": "lookup",
                   "domain": "forging",
@@ -182,7 +218,7 @@
                 "kind": "calculated",
                 "value": 44.45,
                 "unit": "mm",
-                "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                "formula": "the {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio} whose bar area x {Standard stock length} / floor({Standard stock length} / (mult length + {Kerf})) is least",
                 "stepType": "physics"
               }
             ]
@@ -347,10 +383,10 @@
                 "kind": "input",
                 "value": 44.45,
                 "unit": "mm",
-                "source": "round bar 44.45 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+                "source": "round bar 44.45 mm (roundBarSizes: within the billet ratio range, the least bar bought)",
                 "ref": {
                   "kind": "calculation",
-                  "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+                  "name": "Bar Diameter: the round bar within the billet ratio range that wastes the least bar",
                   "evidence": null,
                   "steps": [
                     {
@@ -466,12 +502,38 @@
                       }
                     },
                     {
+                      "fieldName": "Standard stock length",
+                      "displayLabel": "Standard stock length (mm)",
+                      "kind": "input",
+                      "value": 6096,
+                      "unit": "mm",
+                      "source": "Forging variable standardStockLength",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "standardStockLength"
+                      }
+                    },
+                    {
+                      "fieldName": "Kerf",
+                      "displayLabel": "Kerf (mm)",
+                      "kind": "input",
+                      "value": 3.175,
+                      "unit": "mm",
+                      "source": "Forging variable bandSawKerfWidth",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "bandSawKerfWidth"
+                      }
+                    },
+                    {
                       "fieldName": "Round bar size",
                       "displayLabel": "Round bar size (mm)",
                       "kind": "input",
                       "value": 44.45,
                       "unit": "mm",
-                      "source": "forging_roundBarSizes: the thinnest size within the range",
+                      "source": "forging_roundBarSizes: of the sizes within the range (44.45, 50.8, 57.15, 63.5, 69.85, 76.2, 82.55, 88.9 mm), the one that buys the least bar per mult",
                       "ref": {
                         "kind": "lookup",
                         "domain": "forging",
@@ -488,7 +550,7 @@
                       "kind": "calculated",
                       "value": 44.45,
                       "unit": "mm",
-                      "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                      "formula": "the {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio} whose bar area x {Standard stock length} / floor({Standard stock length} / (mult length + {Kerf})) is least",
                       "stepType": "physics"
                     }
                   ]
@@ -715,10 +777,10 @@
           "kind": "input",
           "value": 44.45,
           "unit": "mm",
-          "source": "round bar 44.45 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+          "source": "round bar 44.45 mm (roundBarSizes: within the billet ratio range, the least bar bought)",
           "ref": {
             "kind": "calculation",
-            "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+            "name": "Bar Diameter: the round bar within the billet ratio range that wastes the least bar",
             "evidence": null,
             "steps": [
               {
@@ -834,12 +896,38 @@
                 }
               },
               {
+                "fieldName": "Standard stock length",
+                "displayLabel": "Standard stock length (mm)",
+                "kind": "input",
+                "value": 6096,
+                "unit": "mm",
+                "source": "Forging variable standardStockLength",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "standardStockLength"
+                }
+              },
+              {
+                "fieldName": "Kerf",
+                "displayLabel": "Kerf (mm)",
+                "kind": "input",
+                "value": 3.175,
+                "unit": "mm",
+                "source": "Forging variable bandSawKerfWidth",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "bandSawKerfWidth"
+                }
+              },
+              {
                 "fieldName": "Round bar size",
                 "displayLabel": "Round bar size (mm)",
                 "kind": "input",
                 "value": 44.45,
                 "unit": "mm",
-                "source": "forging_roundBarSizes: the thinnest size within the range",
+                "source": "forging_roundBarSizes: of the sizes within the range (44.45, 50.8, 57.15, 63.5, 69.85, 76.2, 82.55, 88.9 mm), the one that buys the least bar per mult",
                 "ref": {
                   "kind": "lookup",
                   "domain": "forging",
@@ -856,7 +944,7 @@
                 "kind": "calculated",
                 "value": 44.45,
                 "unit": "mm",
-                "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                "formula": "the {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio} whose bar area x {Standard stock length} / floor({Standard stock length} / (mult length + {Kerf})) is least",
                 "stepType": "physics"
               }
             ]
@@ -1000,10 +1088,10 @@
                 "kind": "input",
                 "value": 44.45,
                 "unit": "mm",
-                "source": "round bar 44.45 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+                "source": "round bar 44.45 mm (roundBarSizes: within the billet ratio range, the least bar bought)",
                 "ref": {
                   "kind": "calculation",
-                  "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+                  "name": "Bar Diameter: the round bar within the billet ratio range that wastes the least bar",
                   "evidence": null,
                   "steps": [
                     {
@@ -1119,12 +1207,38 @@
                       }
                     },
                     {
+                      "fieldName": "Standard stock length",
+                      "displayLabel": "Standard stock length (mm)",
+                      "kind": "input",
+                      "value": 6096,
+                      "unit": "mm",
+                      "source": "Forging variable standardStockLength",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "standardStockLength"
+                      }
+                    },
+                    {
+                      "fieldName": "Kerf",
+                      "displayLabel": "Kerf (mm)",
+                      "kind": "input",
+                      "value": 3.175,
+                      "unit": "mm",
+                      "source": "Forging variable bandSawKerfWidth",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "bandSawKerfWidth"
+                      }
+                    },
+                    {
                       "fieldName": "Round bar size",
                       "displayLabel": "Round bar size (mm)",
                       "kind": "input",
                       "value": 44.45,
                       "unit": "mm",
-                      "source": "forging_roundBarSizes: the thinnest size within the range",
+                      "source": "forging_roundBarSizes: of the sizes within the range (44.45, 50.8, 57.15, 63.5, 69.85, 76.2, 82.55, 88.9 mm), the one that buys the least bar per mult",
                       "ref": {
                         "kind": "lookup",
                         "domain": "forging",
@@ -1141,7 +1255,7 @@
                       "kind": "calculated",
                       "value": 44.45,
                       "unit": "mm",
-                      "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                      "formula": "the {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio} whose bar area x {Standard stock length} / floor({Standard stock length} / (mult length + {Kerf})) is least",
                       "stepType": "physics"
                     }
                   ]
@@ -3093,10 +3207,10 @@
                       "kind": "input",
                       "value": 44.45,
                       "unit": "mm",
-                      "source": "round bar 44.45 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+                      "source": "round bar 44.45 mm (roundBarSizes: within the billet ratio range, the least bar bought)",
                       "ref": {
                         "kind": "calculation",
-                        "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+                        "name": "Bar Diameter: the round bar within the billet ratio range that wastes the least bar",
                         "evidence": null,
                         "steps": [
                           {
@@ -3212,12 +3326,38 @@
                             }
                           },
                           {
+                            "fieldName": "Standard stock length",
+                            "displayLabel": "Standard stock length (mm)",
+                            "kind": "input",
+                            "value": 6096,
+                            "unit": "mm",
+                            "source": "Forging variable standardStockLength",
+                            "ref": {
+                              "kind": "variable",
+                              "domain": "forging",
+                              "name": "standardStockLength"
+                            }
+                          },
+                          {
+                            "fieldName": "Kerf",
+                            "displayLabel": "Kerf (mm)",
+                            "kind": "input",
+                            "value": 3.175,
+                            "unit": "mm",
+                            "source": "Forging variable bandSawKerfWidth",
+                            "ref": {
+                              "kind": "variable",
+                              "domain": "forging",
+                              "name": "bandSawKerfWidth"
+                            }
+                          },
+                          {
                             "fieldName": "Round bar size",
                             "displayLabel": "Round bar size (mm)",
                             "kind": "input",
                             "value": 44.45,
                             "unit": "mm",
-                            "source": "forging_roundBarSizes: the thinnest size within the range",
+                            "source": "forging_roundBarSizes: of the sizes within the range (44.45, 50.8, 57.15, 63.5, 69.85, 76.2, 82.55, 88.9 mm), the one that buys the least bar per mult",
                             "ref": {
                               "kind": "lookup",
                               "domain": "forging",
@@ -3234,7 +3374,7 @@
                             "kind": "calculated",
                             "value": 44.45,
                             "unit": "mm",
-                            "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                            "formula": "the {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio} whose bar area x {Standard stock length} / floor({Standard stock length} / (mult length + {Kerf})) is least",
                             "stepType": "physics"
                           }
                         ]
@@ -3509,10 +3649,10 @@
           "kind": "input",
           "value": 44.45,
           "unit": "mm",
-          "source": "round bar 44.45 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+          "source": "round bar 44.45 mm (roundBarSizes: within the billet ratio range, the least bar bought)",
           "ref": {
             "kind": "calculation",
-            "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+            "name": "Bar Diameter: the round bar within the billet ratio range that wastes the least bar",
             "evidence": null,
             "steps": [
               {
@@ -3628,12 +3768,38 @@
                 }
               },
               {
+                "fieldName": "Standard stock length",
+                "displayLabel": "Standard stock length (mm)",
+                "kind": "input",
+                "value": 6096,
+                "unit": "mm",
+                "source": "Forging variable standardStockLength",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "standardStockLength"
+                }
+              },
+              {
+                "fieldName": "Kerf",
+                "displayLabel": "Kerf (mm)",
+                "kind": "input",
+                "value": 3.175,
+                "unit": "mm",
+                "source": "Forging variable bandSawKerfWidth",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "bandSawKerfWidth"
+                }
+              },
+              {
                 "fieldName": "Round bar size",
                 "displayLabel": "Round bar size (mm)",
                 "kind": "input",
                 "value": 44.45,
                 "unit": "mm",
-                "source": "forging_roundBarSizes: the thinnest size within the range",
+                "source": "forging_roundBarSizes: of the sizes within the range (44.45, 50.8, 57.15, 63.5, 69.85, 76.2, 82.55, 88.9 mm), the one that buys the least bar per mult",
                 "ref": {
                   "kind": "lookup",
                   "domain": "forging",
@@ -3650,7 +3816,7 @@
                 "kind": "calculated",
                 "value": 44.45,
                 "unit": "mm",
-                "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                "formula": "the {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio} whose bar area x {Standard stock length} / floor({Standard stock length} / (mult length + {Kerf})) is least",
                 "stepType": "physics"
               }
             ]

@@ -1,7 +1,7 @@
 import { findToolPrice, largestPricedSize, oneToolLife, toolPriceKey, toolPriceRegion, TOOL_PRICE_TABLE, type ToolPriceRow } from './tool-price';
 import { matchToolRow, type ToolRowMatch } from './tool-row-match';
 import { seriesMultiplier, toolDeclaration, toolHolder, type ToolDeclaration, type ToolHolderRow, type ToolSeriesMultiplier } from './tool-selection';
-import { NO_CUTTING_TOOL, NO_TOOL_DATA, TOOL_WEAR_OPERATIONS } from './tool-wear-operations';
+import { CAM_TOOLS, NO_CUTTING_TOOL, NO_TOOL_DATA, TOOL_WEAR_OPERATIONS, type ToolSpec } from './tool-wear-operations';
 import { evaluateCalculatorFormulas, normalizeFieldName, type CalculatorFieldRow } from '../../../../calculators/calculator-formula-evaluator';
 import { runReferenceCalculator, type CalcSeed, type ReferenceCalcRun, type ReferenceCalculators } from '../../shared/calculators/reference-calculator';
 import { calculationRef, inputStep, lookupSeed, MACHINING_REFERENCE_DOMAIN, resultStep, variableSeed } from '../calculators/machining-source-refs';
@@ -21,7 +21,8 @@ import type { CalculationTraceStep, SourceRef } from '../../../dto/cost-breakdow
  *                               when the variable toolReplacementTimeSwitch is on
  *
  * The formulas are the stored "Machining - Tool Wear" calculator's (one copy per tool family); this module only finds its inputs, each
- * with where it was read: the minutes in cut from the operation's own timing run, the tool life and the cost of one life by the ladder
+ * with where it was read: the minutes in cut from the operation's own timing run, or from the part's generated CAM programs for a line
+ * they time (camToolWearOf: the programs' own tool, for the time it is at feed), the tool life and the cost of one life by the ladder
  * below, the adjustments from the machining variables, the change time and the rate from the machine.
  *
  * Life and cost, in this order: the reference table's own row for the tool the cut is timed with; the tool's life from the reference
@@ -128,7 +129,10 @@ function machineRef(machine: ToolWearContext['machine'], location: string | null
   return machine.id ? { kind: 'machine', machineId: machine.id, machineName: machine.name ?? '', ...(machine.machineClass ? { machineClass: machine.machineClass } : {}), location, column } : undefined;
 }
 
-const empty = (job: ToolWearJob, over: Partial<MachiningToolUse>): MachiningToolUse => ({
+/** What a tool's wear is listed under: the operation, and the cut or the tool by name. */
+type ToolUseName = Pick<ToolWearJob, 'operation' | 'label' | 'featureIds'>;
+
+const empty = (job: ToolUseName, over: Partial<MachiningToolUse>): MachiningToolUse => ({
   operation: job.operation, label: job.label ?? null, featureIds: [...(job.featureIds ?? [])],
   toolType: null, toolSeries: null, toolMaterial: null, diameterMm: null, construction: null, holder: null,
   toolLifeMin: null, toolLifeCostUsd: null, priceBasis: null, priceSource: null, minutesInCut: null,
@@ -159,6 +163,31 @@ function priceSeed(row: ToolPriceRow, inrToUsd: number | null): CalcSeed | null 
   return { value: life * toUsd, source: where, ref: calculationRef(`One tool life: ${row.ToolSeries}`, steps) };
 }
 
+/** The tool a hole or a cut of `sizeMm` is made with: its own size, or the largest such tool on file where the tool only starts the hole. */
+function toolSizeOf(tool: ToolSpec, toolType: string | null, sizeMm: number | null, ctx: ToolWearContext): { diameterMm: number | null; notes: string[] } {
+  if (!tool.largestStartsWider || sizeMm == null || !toolType) return { diameterMm: sizeMm, notes: [] };
+  const region = toolPriceRegion(ctx.location);
+  const sized = { toolType, toolSeries: tool.toolSeries, construction: tool.construction ?? null };
+  const largest = largestPricedSize(ctx.reference.prices, { ...sized, region }) ?? largestPricedSize(ctx.reference.prices, { ...sized, region: 'USA' });
+  if (largest == null || sizeMm <= largest) return { diameterMm: sizeMm, notes: [] };
+  return { diameterMm: largest, notes: [`The Ø${sizeMm} mm hole is started with the largest ${toolType} on file (Ø${largest} mm).`] };
+}
+
+/** A tool and the cut it wears in, whichever timed the cut: a calculator's run, or the part's CAM programs. */
+interface ToolCut {
+  tool: ToolSpec;
+  toolType: string;
+  /** The series the cut names; null: the matched row's own. */
+  toolSeries: string | null;
+  diameterMm: number | null;
+  minutes: number;
+  /** The minutes in cut, with where they are from. */
+  timeInCut: CalcSeed;
+  /** The inserts the cutter carries that cut together, where it has them: counted when the tool's price is one insert's. */
+  inserts: CalcSeed | null;
+  notes: string[];
+}
+
 /** The cost of the wear of one operation's tool, or the named reason it is not costed. Null for a calculator that times no cutting tool of its own. */
 export function toolWearOf(job: ToolWearJob, ctx: ToolWearContext): MachiningToolUse | null {
   if (NO_CUTTING_TOOL.includes(job.calculator)) return null;
@@ -171,18 +200,8 @@ export function toolWearOf(job: ToolWearJob, ctx: ToolWearContext): MachiningToo
   const wantSeries = job.tool?.toolSeries ?? op.toolSeries;
   const scope: Record<string, number> = { ...(job.run.inputs ?? {}), ...job.run.outputs };
   const size = op.sizeField ? scope[op.sizeField] : op.standardEndMill ? ctx.standardEndMillMm : null;
-  const region = toolPriceRegion(ctx.location);
-  const notes: string[] = [];
-  let diameterMm = finite(size) ? size : null;
   // A tool that only starts a hole is never as wide as a large hole: past the largest one on file, that one starts it.
-  if (op.largestStartsWider && diameterMm != null && toolType) {
-    const sized = { toolType, toolSeries: op.toolSeries, construction: op.construction ?? null };
-    const largest = largestPricedSize(ctx.reference.prices, { ...sized, region }) ?? largestPricedSize(ctx.reference.prices, { ...sized, region: 'USA' });
-    if (largest != null && diameterMm > largest) {
-      notes.push(`The Ø${diameterMm} mm hole is started with the largest ${toolType} on file (Ø${largest} mm).`);
-      diameterMm = largest;
-    }
-  }
+  const { diameterMm, notes } = toolSizeOf(op, toolType, finite(size) ? size : null, ctx);
   const tool = { toolType, toolSeries: wantSeries, construction: op.construction ?? null, diameterMm };
   if (!toolType) return empty(job, { ...tool, notCosted: `Not costed: ${job.operation} does not say which tool it is cut with.` });
   if (op.standardEndMill && diameterMm == null) return empty(job, { ...tool, notCosted: `Not costed: the material has no end mill on file (tblMillingFinishing) to price the wear of ${job.operation}.` });
@@ -191,6 +210,73 @@ export function toolWearOf(job: ToolWearJob, ctx: ToolWearContext): MachiningToo
 
   const minutes = job.run.sec == null ? null : minutesInCut(job.run, op.cutMinutes);
   if (minutes == null) return empty(job, { ...tool, notCosted: `Not costed: ${job.operation} was not timed, so its minutes in cut are not known.` });
+
+  const cutSteps = job.run.trace.filter((s) => op.cutMinutes.includes(`{${s.fieldName}}`));
+  const insertsField = op.insertsField ?? null;
+  const inserts = insertsField ? scope[insertsField] : null;
+  return wearOfCut(job, {
+    tool: op, toolType, toolSeries: wantSeries, diameterMm, minutes, notes,
+    timeInCut: { value: minutes, source: `${job.operation}: the travel through the material over the feed`, ref: calculationRef(`Time in cut: ${job.operation}`, [...cutSteps, resultStep(TIME_IN_CUT, 'min', minutes, op.cutMinutes)]) },
+    inserts: insertsField && finite(inserts) && inserts >= 1 ? {
+      value: inserts,
+      source: `${job.operation}: the cutter's ${insertsField} cut together, and ${TOOL_PRICE_TABLE} prices one insert`,
+      ref: calculationRef(`Inserts in cut: ${job.operation}`, [...job.run.trace.filter((s) => s.fieldName === insertsField), resultStep('Inserts in Cut', null, inserts, `{${insertsField}}`)]),
+    } : null,
+  }, ctx);
+}
+
+/** A tool of the part's generated CAM programs on one cost line: the programs' own tool, and each operation it cuts in with its seconds at feed. */
+export interface CamToolCut {
+  /** The line the tool cuts on ("Drilling"). */
+  operation: string;
+  /** What the tool is, as its planner says (cad-engine cam/generate.py Tool.kind, cam/turning.py Emitter.op `kind`). */
+  kind: string;
+  /** The tool as the setup sheet names it ("END MILL D12", "carbide drill D32"). */
+  label: string;
+  diameterMm: number | null;
+  teeth: number | null;
+  cuts: readonly { program: string; name: string; cutSec: number }[];
+}
+
+/**
+ * The wear of one tool of the part's CAM programs, for the minutes the programs have it at feed, or the named reason it is not costed.
+ * Null for a tool whose wear is the figure its calculator states (CAM_TOOLS: the knurling wheel).
+ */
+export function camToolWearOf(use: CamToolCut, ctx: ToolWearContext): MachiningToolUse | null {
+  const job: ToolUseName = { operation: use.operation, label: use.label };
+  if (!(use.kind in CAM_TOOLS)) return empty(job, { notCosted: `Not costed: no cutting tool is on file for the CAM programs' ${use.label} (a tool of kind "${use.kind}").` });
+  const tool = CAM_TOOLS[use.kind];
+  if (!tool) return null;
+  const toolType = tool.toolType;
+  if (!toolType) return empty(job, { notCosted: `Not costed: no cutting tool is on file for the CAM programs' ${use.label}.` });
+  const { diameterMm, notes } = toolSizeOf(tool, toolType, tool.sized && finite(use.diameterMm) && use.diameterMm > 0 ? use.diameterMm : null, ctx);
+  if (tool.sized && diameterMm == null) {
+    return empty(job, { toolType, toolSeries: tool.toolSeries, construction: tool.construction ?? null, notCosted: `Not costed: the CAM programs give the ${use.label} no diameter to choose the ${toolType} by.` });
+  }
+  const minutes = use.cuts.reduce((t, c) => t + c.cutSec, 0) / 60;
+  const teeth = use.teeth;
+  return wearOfCut(job, {
+    tool, toolType, toolSeries: tool.toolSeries, diameterMm, minutes, notes,
+    timeInCut: {
+      value: minutes, source: `CAM: the time the ${use.label} is at feed in the part's programs`,
+      ref: calculationRef(`Time in cut: ${use.label}`, [
+        ...use.cuts.map((c) => inputStep(`${c.program} · ${c.name}`, 's', c.cutSec, 'CAM: the operation\'s moves at feed, as its program is timed on the machine')),
+        resultStep(TIME_IN_CUT, 'min', minutes, 'The operations\' seconds at feed, added, / 60'),
+      ]),
+    },
+    inserts: tool.insertsAreTeeth && finite(teeth) && teeth >= 1 ? {
+      value: teeth,
+      source: `CAM: the ${use.label} carries ${teeth} insert${teeth === 1 ? '' : 's'} that cut together, and ${TOOL_PRICE_TABLE} prices one insert`,
+      ref: calculationRef(`Inserts in cut: ${use.label}`, [resultStep('Inserts in Cut', null, teeth, 'The tool\'s teeth, as the CAM programs list it')]),
+    } : null,
+  }, ctx);
+}
+
+/** The wear of a tool over its cut: its life and the cost of one life by the ladder, then the stored Tool Wear calculator. */
+function wearOfCut(job: ToolUseName, cut: ToolCut, ctx: ToolWearContext): MachiningToolUse {
+  const { tool: op, toolType, toolSeries: wantSeries, diameterMm, minutes, notes } = cut;
+  const region = toolPriceRegion(ctx.location);
+  const operation = job.operation;
 
   // The reference table's own row for the tool, and a life cost stated on another table where the operation names one.
   const none: ToolRowMatch = { row: null, rung: null, note: `the reference export has no table for a ${toolType}`, lifeOfTable: null };
@@ -202,7 +288,7 @@ export function toolWearOf(job: ToolWearJob, ctx: ToolWearContext): MachiningToo
   const toolSeries = wantSeries ?? own.row?.toolSeries ?? null;
   const construction = op.construction ?? own.row?.construction ?? null;
 
-  const priceWant = { toolType, toolSeries: op.toolSeries, construction: op.construction ?? null, diameterMm };
+  const priceWant = { toolType, toolSeries: op.toolSeries, construction: op.construction ?? (op.constructionOfRow ? own.row?.construction ?? null : null), diameterMm };
   const regional = region === 'USA' ? null : findToolPrice(ctx.reference.prices, { ...priceWant, region });
   const usa = findToolPrice(ctx.reference.prices, { ...priceWant, region: 'USA' });
 
@@ -280,22 +366,13 @@ export function toolWearOf(job: ToolWearJob, ctx: ToolWearContext): MachiningToo
 
   // A cutter's inserts wear together. A price row prices one insert, so one life of the cutter costs one edge of each insert it carries;
   // a reference row prices one life of the whole tool, and a tool with one insert has one.
-  const insertsField = priced?.Construction === 'Insert-Based' ? op.insertsField ?? null : null;
-  const inserts = insertsField ? scope[insertsField] : null;
-  const insertSteps = insertsField ? job.run.trace.filter((s) => s.fieldName === insertsField) : [];
+  const inserts = priced?.Construction === 'Insert-Based' ? cut.inserts : null;
 
-  const cutSteps = job.run.trace.filter((s) => op.cutMinutes.includes(`{${s.fieldName}}`));
   const seeds: Record<string, CalcSeed> = {
-    [TIME_IN_CUT]: { value: minutes, source: `${job.operation}: the travel through the material over the feed`, ref: calculationRef(`Time in cut: ${job.operation}`, [...cutSteps, resultStep(TIME_IN_CUT, 'min', minutes, op.cutMinutes)]) },
+    [TIME_IN_CUT]: cut.timeInCut,
     'Tool Life': life,
     'Tool Life Cost': cost,
-    ...(insertsField && finite(inserts) && inserts >= 1 ? {
-      'Inserts in Cut': {
-        value: inserts,
-        source: `${job.operation}: the cutter's ${insertsField} cut together, and ${TOOL_PRICE_TABLE} prices one insert`,
-        ref: calculationRef(`Inserts in cut: ${job.operation}`, [...insertSteps, resultStep('Inserts in Cut', null, inserts, `{${insertsField}}`)]),
-      },
-    } : {}),
+    ...(inserts ? { 'Inserts in Cut': inserts } : {}),
     ...(lifeMultiplier.stated ? { 'Series Life Multiplier': multiplierSeed(lifeMultiplier, 'toolLife') } : {}),
     ...(costMultiplier.stated ? { 'Series Cost Multiplier': multiplierSeed(costMultiplier, 'toolLifeCost') } : {}),
     ...(finite(variables.toolLifeAdjustment) ? { 'Tool Life Adjustment': variableSeed(variables.toolLifeAdjustment, 'toolLifeAdjustment') } : {}),
@@ -310,7 +387,7 @@ export function toolWearOf(job: ToolWearJob, ctx: ToolWearContext): MachiningToo
   }
   const out = run.outputs;
   return {
-    operation: job.operation, label: job.label ?? null, featureIds: [...(job.featureIds ?? [])],
+    operation, label: job.label ?? null, featureIds: [...(job.featureIds ?? [])],
     ...described,
     toolLifeMin: life.value, toolLifeCostUsd: cost.value, priceBasis, priceSource: cost.source,
     livesPerPart: out['Tool Lives per Part'] ?? 0,
@@ -318,7 +395,7 @@ export function toolWearOf(job: ToolWearJob, ctx: ToolWearContext): MachiningToo
     changeSecPerPart: out['Worn Tool Change Time per Part'] ?? 0,
     changeCostUsd: out['Worn Tool Change Cost per Part'] ?? 0,
     notes,
-    ref: calculationRef(`Tool wear: ${job.label ?? job.operation}`, run.trace),
+    ref: calculationRef(`Tool wear: ${job.label ?? operation}`, run.trace),
     calculationTrace: run.trace,
   };
 }

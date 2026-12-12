@@ -5,12 +5,14 @@ const linkChat = vi.fn<(chatId: string, bomId: string) => Promise<{ linkedCalls:
 vi.mock("@/lib/api/bom", () => ({ bomApi: { create: (bom: { name: string; projectId: string }) => create(bom) } }));
 vi.mock("@/lib/api/ai-usage", () => ({ aiUsageApi: { linkChat: (chatId: string, bomId: string) => linkChat(chatId, bomId) } }));
 vi.mock("@/lib/api/cad-uploads", () => ({ cadUploadsApi: {} }));
-vi.mock("@/lib/api/client", () => ({ apiClient: {} }));
+const post = vi.fn<(url: string, body: unknown, options: unknown) => Promise<unknown>>();
+const get = vi.fn<(url: string) => Promise<unknown>>();
+vi.mock("@/lib/api/client", () => ({ apiClient: { post: (url: string, body: unknown, options: unknown) => post(url, body, options), get: (url: string) => get(url) } }));
 vi.mock("@/lib/api/hooks/useBOMItems", () => ({ createBOMItem: vi.fn() }));
 vi.mock("@/lib/api/projects", () => ({ projectsApi: {} }));
 
 import { provideAiSubject } from "@/lib/ai/subject";
-import { intakeApi } from "@/lib/intake/api";
+import { analysed, intakeApi } from "@/lib/intake/api";
 
 beforeEach(() => {
   create.mockReset().mockResolvedValue({ id: "B1" });
@@ -42,5 +44,32 @@ describe("the New page creating its BOM", () => {
     create.mockRejectedValue(new Error("refused"));
     await expect(intakeApi.createBom("P1", "Imported parts")).rejects.toThrow("refused");
     expect(linkChat).not.toHaveBeenCalled();
+  });
+});
+
+describe("a part's analysis, followed to its end", () => {
+  const running = { cad: "none", ready: false, missing: ["cad_features"], running: true };
+  const done = { cad: "ready", ready: true, missing: [], running: false };
+  beforeEach(() => { post.mockReset(); get.mockReset(); });
+
+  it("starts the run without waiting on it, then asks where it is until it has ended: no request stays open for minutes", async () => {
+    post.mockResolvedValue({ ran: [], status: running });
+    get.mockResolvedValueOnce(running).mockResolvedValueOnce(done);
+    const waits: number[] = [];
+    const answer = await analysed("i1", ms => { waits.push(ms); return Promise.resolve(); });
+    expect(post).toHaveBeenCalledWith("/bom-items/i1/analysis-runs?wait=false", {}, { retry: false });
+    expect(get.mock.calls).toEqual([["/bom-items/i1/analysis-status"], ["/bom-items/i1/analysis-status"]]);
+    expect(waits).toHaveLength(2);
+    expect(answer.status).toEqual(done);
+  });
+
+  it("asks nothing more of a part that is already analysed, and hands on why a run failed", async () => {
+    post.mockResolvedValue({ ran: [], status: done });
+    expect((await analysed("i1")).status.ready).toBe(true);
+    expect(get).not.toHaveBeenCalled();
+
+    post.mockResolvedValue({ ran: [], status: running });
+    get.mockResolvedValue({ ...running, running: false, failure: "The model holds no solid." });
+    expect((await analysed("i1", () => Promise.resolve())).status.failure).toBe("The model holds no solid.");
   });
 });

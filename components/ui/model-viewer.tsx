@@ -6,9 +6,10 @@ import { Suspense, useState, useEffect, useCallback, Component } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Loader2, Download, RotateCcw, AlertTriangle, FileText } from '@/components/ui/icons';
+import { Loader2, Download, RotateCcw, AlertTriangle, FileText, Upload } from '@/components/ui/icons';
+import { OriginalDownloadLink } from '@/components/ui/original-download-link';
 import type { PmiReviewProps } from '@/components/viewer/pmi-review-list';
-import { ApiError } from '@/lib/api/client';
+import { apiClient, ApiError } from '@/lib/api/client';
 import { modelPreviewApi, modelPreviewKey, useModelPreview } from '@/lib/api/model-preview';
 import type { ToolpathOverlay } from '@/lib/cam/nc-programs';
 import type { AnnotationSource } from '@/lib/features/dimension-annotations';
@@ -174,13 +175,13 @@ interface ModelViewerProps {
   /** Engineer review of decoded PMI values (records, permission, action). */
   pmiReview?: PmiReviewProps | null;
   sheetThickness?: number;
-  dfmOccurrenceScores?: Array<{ occurrenceIndex: number; riskLevel: string }>;
+  dfmOccurrenceScores?: { occurrenceIndex: number; riskLevel: string }[];
   /** B-Rep face id under a plain click (via faceMap) — forwarded to EDrawingsViewer. */
   onBrepFacePick?: (faceId: number, pick?: { additive: boolean }) => void;
   /** Override the amber group-face highlight color — used for operation-specific visualization */
   highlightColor?: string;
   /** Real setup-axis directions to draw as arrows. */
-  setupAxes?: Array<[number, number, number]>;
+  setupAxes?: [number, number, number][];
   /** An NC program's toolpath to draw over the model (forwarded to EDrawingsViewer). */
   toolpath?: ToolpathOverlay | null;
   /** Nest toolbar toggle (visualization only) — order quantity + the sheet already selected by the existing cost-authoritative nesting result. */
@@ -191,7 +192,7 @@ interface ModelViewerProps {
   nestKerfSource?: string | undefined;
   nestEdgeMarginMm?: number | undefined;
   nestSheetSource?: string | undefined;
-  nestCandidateSheets?: Array<{ widthMm: number; lengthMm: number; source: string }> | undefined;
+  nestCandidateSheets?: { widthMm: number; lengthMm: number; source: string }[] | undefined;
   nestMaterialLabel?: string | undefined;
   nestGradeLabel?: string | undefined;
   processConflict?: string | null | undefined;
@@ -272,6 +273,7 @@ export function ModelViewer({
   const [viewerKey, setViewerKey] = useState(0);
   const [webglSupported, setWebglSupported] = useState<boolean | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
+  const [isAdding2d, setIsAdding2d] = useState(false);
   const [modelSettled, setModelSettled] = useState(false);
   const queryClient = useQueryClient();
 
@@ -329,6 +331,23 @@ export function ModelViewer({
     }
   };
 
+  /** Keeps a document as the part's 2D file (POST /bom-items/:id/files): what an entry with no 3D shape (a specification) has. */
+  const handleAdd2d = async (file: File | undefined) => {
+    if (!bomItemId || !file) return;
+    setIsAdding2d(true);
+    try {
+      const form = new FormData();
+      form.append('file2d', file);
+      await apiClient.uploadFiles(`/bom-items/${bomItemId}/files`, form);
+      void queryClient.invalidateQueries({ queryKey: ['bom-items'] });
+      toast.success(`${file.name} is kept with this entry. Open its 2D tab to see it.`);
+    } catch (addError) {
+      toast.error(addError instanceof ApiError ? addError.getUserMessage() : 'The document could not be added. Try once more in a moment.');
+    } finally {
+      setIsAdding2d(false);
+    }
+  };
+
   const handleRetry = () => {
     setError(null);
     setViewerKey(prev => prev + 1);
@@ -347,10 +366,10 @@ export function ModelViewer({
           session). Download the file to view it in CAD software instead.
         </p>
         <Button asChild>
-          <a href={fileUrl} download>
+          <OriginalDownloadLink fileUrl={fileUrl} bomItemId={bomItemId}>
             <Download className="h-4 w-4 mr-2" />
             Download {fileExt.toUpperCase()}
-          </a>
+          </OriginalDownloadLink>
         </Button>
       </div>
     </div>
@@ -452,10 +471,10 @@ export function ModelViewer({
                   Retry
                 </Button>
                 <Button asChild>
-                  <a href={fileUrl} download>
+                  <OriginalDownloadLink fileUrl={fileUrl} bomItemId={bomItemId}>
                     <Download className="h-4 w-4 mr-2" />
                     Download File
-                  </a>
+                  </OriginalDownloadLink>
                 </Button>
               </div>
             </div>
@@ -471,6 +490,8 @@ export function ModelViewer({
     // No part to ask about, or a format no browser or engine here draws: the file can only be downloaded.
     const downloadOnly = !bomItemId || preview?.status === 'none';
     const failed = preview?.status === 'failed';
+    // A file with no 3D shape at all (a specification listed in an assembly): nothing to try again; its 2D document is what it has.
+    const noShape = failed && preview.noShape === true;
     return (
       <div className="relative h-full min-h-[400px] border rounded-lg overflow-hidden bg-linear-to-br from-muted/30 via-muted/10 to-background">
         <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center">
@@ -486,7 +507,13 @@ export function ModelViewer({
           </div>
 
           {/* Where the 3D view stands */}
-          {failed ? (
+          {noShape ? (
+            <div role="status" className="mb-5 flex max-w-md flex-col items-center gap-2">
+              <FileText className="h-6 w-6 text-primary" />
+              <p className="text-sm font-medium text-foreground">Specification · no 3D model</p>
+              <p className="text-sm text-muted-foreground">{preview.message}</p>
+            </div>
+          ) : failed ? (
             <div role="alert" className="mb-5 flex max-w-md flex-col items-center gap-2">
               <AlertTriangle className="h-6 w-6 text-warning" />
               <p className="text-sm font-medium text-foreground">The 3D view could not be prepared</p>
@@ -504,7 +531,22 @@ export function ModelViewer({
 
           {/* Action Buttons */}
           <div className="flex gap-3">
-            {failed && bomItemId && (
+            {noShape && bomItemId && (
+              <Button size="lg" className="gap-2" asChild disabled={isAdding2d}>
+                <label className="cursor-pointer">
+                  {isAdding2d ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                  Add 2D document
+                  <input
+                    type="file"
+                    className="sr-only"
+                    accept=".pdf,.png,.jpg,.jpeg"
+                    disabled={isAdding2d}
+                    onChange={(e) => { void handleAdd2d(e.target.files?.[0]); e.target.value = ''; }}
+                  />
+                </label>
+              </Button>
+            )}
+            {failed && !noShape && bomItemId && (
               <Button size="lg" className="gap-2" onClick={() => { void handleRetryPreparing(); }} disabled={isRetrying}>
                 {isRetrying ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
                 Try again
@@ -516,10 +558,10 @@ export function ModelViewer({
               className="gap-2"
               asChild
             >
-              <a href={fileUrl} download>
+              <OriginalDownloadLink fileUrl={fileUrl} bomItemId={bomItemId}>
                 <Download className="h-4 w-4" />
                 Download {fileExt.toUpperCase()}
-              </a>
+              </OriginalDownloadLink>
             </Button>
           </div>
 
@@ -629,10 +671,10 @@ export function ModelViewer({
                   Retry
                 </Button>
                 <Button asChild>
-                  <a href={fileUrl} download>
+                  <OriginalDownloadLink fileUrl={fileUrl} bomItemId={bomItemId}>
                     <Download className="h-4 w-4 mr-2" />
                     Download File
-                  </a>
+                  </OriginalDownloadLink>
                 </Button>
               </div>
             </div>
@@ -654,10 +696,10 @@ export function ModelViewer({
           File type "{fileType}" cannot be previewed in browser
         </p>
         <Button asChild>
-          <a href={fileUrl} download>
+          <OriginalDownloadLink fileUrl={fileUrl} bomItemId={bomItemId}>
             <Download className="h-4 w-4 mr-2" />
             Download File
-          </a>
+          </OriginalDownloadLink>
         </Button>
       </div>
     </div>

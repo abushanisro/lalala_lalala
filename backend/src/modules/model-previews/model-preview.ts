@@ -95,6 +95,8 @@ export function classifyFailure(error: unknown, attempts: number): PreviewFailur
   if (isAxiosError(error)) {
     const status = error.response?.status;
     if (status && FILE_PROBLEM_STATUSES.has(status)) {
+      const detail = engineDetail(error.response?.data);
+      if (detail && /no solid geometry/i.test(detail)) return { code: 'no_geometry', detail: detail.slice(0, 400), retryInSeconds: null };
       return { code: 'engine_rejected', detail: (engineDetail(error.response?.data) ?? `The CAD engine answered ${status}.`).slice(0, 400), retryInSeconds: null };
     }
     if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT' || /timeout/i.test(error.message)) {

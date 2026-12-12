@@ -97,6 +97,8 @@ def test_a_gap_through_a_step_is_one_slot_as_long_as_the_arc_between_the_lugs_an
     assert length == pytest.approx(6.0, abs=0.01)
     assert (width, depth, opening) == (pytest.approx(R_BORE - R_STEP, abs=0.01), pytest.approx(STEP_LENGTH, abs=0.01), "open")
     assert (slots[0].type, slots[0].variant, slots[0].params["through_wall"]) == ("Slot", "radial", True)
+    # It gives onto the bore: the cutter stands there, and is not held to the cut's width (how far it cuts out from the step).
+    assert slots[0].params["open_to_bore"] is True
     # Its two flat sides are its faces; they were in no feature.
     assert len(slots[0].face_ids) == 2
     assert not _unclaimed(tree) & set(slots[0].face_ids)
@@ -133,6 +135,9 @@ def test_a_curved_slit_that_frees_a_finger_is_a_slot_and_its_walls_are_no_diamet
     assert length == pytest.approx((math.pi / 2.0 - math.asin(3.0 / 22.0)) * 22.5, abs=0.01)
     # One end gives onto the gap; material closes the other.
     assert (depth, opening) == (pytest.approx(STEP_LENGTH, abs=0.01), "open")
+    # It lies between two walls, which hold the cutter to its width; the gap it starts from gives onto the bore.
+    assert slits[0].params["open_to_bore"] is False
+    assert [s.params["open_to_bore"] for s in _step_slots(tree) if s is not slits[0]] == [True]
     # Its two walls and the flat that ends it are its faces.
     assert len(slits[0].face_ids) == 3
     # Its inner wall is not a turned diameter, and its outer wall is not a hole.

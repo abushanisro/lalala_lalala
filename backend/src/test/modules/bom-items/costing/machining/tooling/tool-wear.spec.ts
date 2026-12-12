@@ -9,7 +9,7 @@ import { machiningMaterialKey } from '../../../../../../modules/bom-items/costin
 import { findToolPrice, oneToolLife } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-price';
 import { matchToolRow } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-row-match';
 import { toolCandidates, toolHolder } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-selection';
-import { minutesInCut, toolWearOf, toolWearTotal, type ToolWearContext } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-wear';
+import { camToolWearOf, minutesInCut, toolWearOf, toolWearTotal, type CamToolCut, type ToolWearContext } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-wear';
 import { specToolWearCalculators } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-wear-calculators';
 import { TOOL_WEAR_OPERATIONS } from '../../../../../../modules/bom-items/costing/machining/tooling/tool-wear-operations';
 import { sourceGaps } from '../../source-ref-guard';
@@ -256,6 +256,67 @@ describe('tool wear of one operation', () => {
   });
 });
 
+describe('tool wear of a tool of the part\'s CAM programs', () => {
+  const cam = (over: Partial<CamToolCut>): CamToolCut => ({
+    operation: 'Drilling', kind: 'drill', label: 'DRILL D32', diameterMm: 32, teeth: 2,
+    cuts: [{ program: 'op-1.nc', name: 'DRILL D32', cutSec: 20 }, { program: 'op-2.nc', name: 'DRILL D32', cutSec: 10 }], ...over,
+  });
+
+  it('is costed for the time the programs have the tool at feed, each operation named', () => {
+    const use = must(camToolWearOf(cam({}), context('titanium')));
+    expect(use).toMatchObject({ operation: 'Drilling', label: 'DRILL D32', featureIds: [], minutesInCut: 0.5 });
+    const time = use.calculationTrace.find((step) => step.fieldName === 'Time in Cut');
+    expect(time?.value).toBe(0.5);
+    const steps = (time?.ref as { steps?: { fieldName: string; value: unknown }[] } | undefined)?.steps ?? [];
+    expect(steps.map((x) => [x.fieldName, x.value])).toEqual([['op-1.nc · DRILL D32', 20], ['op-2.nc · DRILL D32', 10], ['Time in Cut', 0.5]]);
+    expect(sourceGaps([{ process: 'Tool wear: Drilling', calculationTrace: use.calculationTrace }])).toEqual({ withoutRef: [], openingNothing: [] });
+  });
+
+  it('a drill is the reference\'s carbide drill: 15 minutes a life, with inserts from 20 mm and solid below (tblDrilling)', () => {
+    const large = must(camToolWearOf(cam({}), context('titanium')));
+    expect(large).toMatchObject({ toolType: 'Straight Drill', toolSeries: 'Virtual Drill, Carbide', construction: 'Insert-Based', diameterMm: 32, toolLifeMin: 15, toolLifeCostUsd: 0.9, priceBasis: 'reference' });
+    expect(large.wearCostUsd).toBeCloseTo(0.5 / 15 * 0.9, 10);
+    const small = must(camToolWearOf(cam({ label: 'DRILL D6', diameterMm: 6 }), context('titanium')));
+    expect(small).toMatchObject({ construction: 'Solid', toolLifeMin: 15, toolLifeCostUsd: 2.32, priceBasis: 'reference' });
+  });
+
+  it('India prices the drill\'s insert itself, one edge of each of the two it carries; a small solid drill has no India price and says so', () => {
+    const india = context('titanium', { location: 'India' });
+    const large = must(camToolWearOf(cam({}), india));
+    const price = must(findToolPrice(REFERENCE.prices, { region: 'India', toolType: 'Straight Drill', toolSeries: 'Virtual Drill, Carbide', construction: 'Insert-Based', diameterMm: 32 }));
+    expect(price).toMatchObject({ Price: 350, Currency: 'INR', LivesPerTool: 1 });
+    expect(large).toMatchObject({ priceBasis: 'regional', toolLifeMin: 15 });
+    expect(large.toolLifeCostUsd).toBeCloseTo(350 * 0.012, 10);
+    expect(large.calculationTrace.find((step) => step.fieldName === 'Inserts in Cut')?.value).toBe(2);
+    expect(large.wearCostUsd).toBeCloseTo(0.5 / 15 * 350 * 0.012 * 2, 10);
+    // the insert's price is never a solid drill's
+    const small = must(camToolWearOf(cam({ label: 'DRILL D6', diameterMm: 6 }), india));
+    expect(small).toMatchObject({ priceBasis: 'reference_converted', toolLifeCostUsd: 2.32 });
+    expect(small.notes.join(' ')).toContain('No India price is on file for the Straight Drill');
+  });
+
+  it('an end mill, a turning insert and a tap are the tools the calculators cost, with the same life and price', () => {
+    const milled = must(camToolWearOf(cam({ operation: 'CNC Milling', kind: 'end', label: 'END MILL D10', diameterMm: 10, teeth: 4 }), context('aluminum')));
+    const byCalculator = must(toolWearOf({ calculator: 'Machining - Rough Milling', operation: 'Rough Milling', run: timed('Rough Milling', ROUGH_MILLING) }, context('aluminum')));
+    expect(milled).toMatchObject({ toolType: byCalculator.toolType, toolSeries: byCalculator.toolSeries, toolLifeMin: 83, toolLifeCostUsd: byCalculator.toolLifeCostUsd });
+    expect(milled.wearCostUsd).toBeCloseTo(0.5 / 83 * must(byCalculator.toolLifeCostUsd), 10);
+    // an insert is priced for any size: the bore's or the tool's diameter is not asked for
+    const turned = must(camToolWearOf(cam({ operation: 'ID Turning', kind: 'boring', label: 'boring bar, carbide insert', diameterMm: null, teeth: null }), context('mild_steel')));
+    expect(turned).toMatchObject({ toolType: 'Turning Insert', toolLifeMin: 35, diameterMm: null });
+    expect(turned.notCosted).toBeUndefined();
+    const tapped = must(camToolWearOf(cam({ operation: 'Tapping', kind: 'tap', label: 'TAP M6', diameterMm: 6, teeth: null }), context('mild_steel')));
+    expect(tapped).toMatchObject({ toolType: 'Tap', diameterMm: null });
+  });
+
+  it('names a tool it cannot cost, and leaves the knurling wheel to the figure its calculator states', () => {
+    expect(camToolWearOf(cam({ kind: 'knurling', label: 'form knurling tool' }), context('mild_steel'))).toBeNull();
+    const unknown = must(camToolWearOf(cam({ kind: 'laser', label: 'LASER HEAD' }), context('mild_steel')));
+    expect(unknown).toMatchObject({ wearCostUsd: 0, notCosted: 'Not costed: no cutting tool is on file for the CAM programs\' LASER HEAD (a tool of kind "laser").' });
+    const unsized = must(camToolWearOf(cam({ diameterMm: null }), context('mild_steel')));
+    expect(unsized.notCosted).toBe('Not costed: the CAM programs give the DRILL D32 no diameter to choose the Straight Drill by.');
+  });
+});
+
 describe('tool selection from the reference tool list', () => {
   it('offers every series of a tool type made in the size, for the caller to cost each', () => {
     expect(toolCandidates(REFERENCE.declarations, 'Ream', 10).map((d) => d.ToolSeries).sort()).toEqual(['Virtual Ream, Carbide', 'Virtual Ream, High Speed Steel']);
@@ -267,5 +328,17 @@ describe('tool selection from the reference tool list', () => {
     expect(toolHolder(REFERENCE.holders, 10)).toEqual({ type: 'Virtual Holder Standard', toolDiameterMm: 10, diameterMm: 28 });
     expect(toolHolder(REFERENCE.holders, 11)).toEqual({ type: 'Virtual Holder Standard', toolDiameterMm: 13, diameterMm: 34 });
     expect(toolHolder(REFERENCE.holders, null)).toBeNull();
+  });
+});
+
+describe('tool wear of the dovetail mill an undercut groove is cut with', () => {
+  it('is the reference\'s own dovetail mill: one life of 60 minutes, its price by head diameter (tblDovetailToolParameters)', () => {
+    const use = camToolWearOf({
+      operation: '5 Axis Mill', kind: 'dovetail', label: 'DOVETAIL MILL D4.7625 NECK D2.58', diameterMm: 4.7625, teeth: 2,
+      cuts: [{ program: 'model-setup-3.nc', name: 'FINISH DOVETAIL MILLING - DOVETAIL MILL D4.7625', cutSec: 1200 }],
+    }, context('aluminum'));
+    expect(use).toMatchObject({ toolType: 'Dovetail Mill', toolSeries: 'Virtual Dovetail Mill, Uncoated', construction: 'Solid', minutesInCut: 20, toolLifeMin: 60, toolLifeCostUsd: 69.71 });
+    expect(use?.notCosted).toBeUndefined();
+    expect(use?.wearCostUsd).toBeCloseTo(20 / 60 * 69.71, 6);
   });
 });

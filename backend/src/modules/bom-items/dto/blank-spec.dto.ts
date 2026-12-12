@@ -1,8 +1,10 @@
 import type { CalculationTraceStep, ConfidenceLevel } from './cost-breakdown.dto';
 
 export interface BlankSpecDto {
-  form: 'sheet' | 'round_bar' | 'hex_bar' | 'rectangular_bar' | 'square_bar' | 'plate' | 'round_tube' | 'billet' | 'extrusion' | 'casting' | 'granules';
+  form: 'sheet' | 'round_bar' | 'hex_bar' | 'rectangular_bar' | 'square_bar' | 'plate' | 'round_tube' | 'billet' | 'extrusion' | 'casting' | 'granules' | 'forging';
   sizeLabel: string;
+  /** A forging: the forged piece as it leaves the trim press (part, machining stock, the holes it cannot pierce), between the mult bought (gross) and the finished part (net). */
+  forgedWeightKg?: number;
   grossWeightKg: number;
   netWeightKg: number;
   utilizationPct: number;

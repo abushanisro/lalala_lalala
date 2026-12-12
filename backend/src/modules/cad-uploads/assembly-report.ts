@@ -10,6 +10,8 @@ export interface AssemblyNode {
   kind: 'part' | 'assembly' | 'empty_assembly' | 'specification';
   quantity: number;
   file: string;
+  /** Where each instance sits in its parent: 12 numbers per instance (rotation row by row, then translation, mm). Absent in an older engine's answer. */
+  placements?: number[][];
   children: AssemblyNode[];
 }
 

@@ -38,6 +38,7 @@ import {
   Scan,
   MoreHorizontal,
 } from '@/components/ui/icons';
+import { OriginalDownloadLink } from '@/components/ui/original-download-link';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { BodyEdges, SetupAxisArrows } from '@/components/viewer/body-overlays';
@@ -59,8 +60,7 @@ import type { FlatPatternBlank } from '@/lib/types/manufacturing';
 import { CLICK_MAX_DRAG_PX, MODEL_PICK_HOLD_MS, centreOf, zoomOnto } from '@/lib/viewer/feature-zoom';
 
 import { FlatPatternView } from './flat-pattern-view';
-import { MeasurementOverlay } from './measurement-overlay';
-import { getResultColors } from './measurement-overlay';
+import { MeasurementOverlay , getResultColors } from './measurement-overlay';
 import { MeasurementPanel } from './measurement-panel';
 import { NestView } from './nest-view';
 
@@ -153,7 +153,7 @@ interface EDrawingsViewerProps {
   /** Sheet thickness in mm — sizes HAZ ring (holes) and influence zone (bends) */
   sheetThickness?: number;
   /** Per-occurrence DFM risk scores — drives highlight color when provided */
-  dfmOccurrenceScores?: Array<{ occurrenceIndex: number; riskLevel: string }>;
+  dfmOccurrenceScores?: { occurrenceIndex: number; riskLevel: string }[];
   /** Called with the B-Rep face id (face_map) under a plain click on the model — requires faceMap. */
   /**
    * A plain click on the model: the B-Rep face under it. `pick.additive` says the click was made with Ctrl, Cmd or Shift held, which a
@@ -167,7 +167,7 @@ interface EDrawingsViewerProps {
   /** Override the amber group-face highlight color — used for operation-specific visualization */
   highlightColor?: string;
   /** Real setup-axis directions to draw as arrows (both ends, pointing at the part). */
-  setupAxes?: Array<[number, number, number]>;
+  setupAxes?: [number, number, number][];
   /** An NC program's toolpath to draw over the model and the machine time shown (the part page's NC Programs section). */
   toolpath?: ToolpathOverlay | null;
   /** BOM item id — required for the Nest toolbar toggle to fetch a true nest; omit to hide that button entirely. */
@@ -183,7 +183,7 @@ interface EDrawingsViewerProps {
   nestKerfSource?: string;
   nestEdgeMarginMm?: number;
   nestSheetSource?: string;
-  nestCandidateSheets?: Array<{ widthMm: number; lengthMm: number; source: string }>;
+  nestCandidateSheets?: { widthMm: number; lengthMm: number; source: string }[];
   nestMaterialLabel?: string;
   nestGradeLabel?: string;
   /** The chosen process and the geometry disagree (processChoiceConflict): the reason there is no flat pattern, and why Reanalyze cannot help. */
@@ -914,7 +914,7 @@ function DFMColorMesh({
     try {
       event.stopPropagation();
       const intersection = event.intersections?.[0];
-      if (!intersection || !intersection.face || !intersection.point) return;
+      if (!intersection?.face || !intersection.point) return;
 
       const face = intersection.face;
       const worldPoint = intersection.point as THREE.Vector3;
@@ -1035,7 +1035,7 @@ function FaceHighlight({ triangleIndices, geometry, color, opacity = 0.45 }: {
 }
 
 /** Real setup-axis directions to draw as arrows (empty unless the engine proved some). */
-const SetupAxesCtx = React.createContext<Array<[number, number, number]>>([]);
+const SetupAxesCtx = React.createContext<[number, number, number][]>([]);
 /** An NC program's toolpath drawn over the model (the part page's NC Programs section), or nothing. */
 const ToolpathCtx = React.createContext<ToolpathOverlay | null>(null);
 
@@ -1193,8 +1193,8 @@ function ContextHoleDiscOverlay({
   return (
     <HoleDiscOverlay
       centroid={occ.centroid}
-      diameter_mm={highlightOccurrences!.diameter_mm ?? 5}
-      {...(highlightOccurrences!.normal ? { normal: highlightOccurrences!.normal } : {})}
+      diameter_mm={highlightOccurrences.diameter_mm ?? 5}
+      {...(highlightOccurrences.normal ? { normal: highlightOccurrences.normal } : {})}
       sheetThickness={sheetThickness}
     />
   );
@@ -1354,7 +1354,7 @@ function classifyHit(
   subMode: MeasureSubMode = 'auto',
 ): MeasureSelection {
   const mesh = hit.object as THREE.Mesh;
-  const pos = getBufferAttribute(mesh.geometry as THREE.BufferGeometry, 'position');
+  const pos = getBufferAttribute(mesh.geometry, 'position');
   if (!pos || hit.faceIndex == null) {
     return { type: 'vertex', point: hit.point.clone() };
   }
@@ -1592,7 +1592,7 @@ function STLModel({
   /** Triangle indices for all occurrences of the selected feature (group highlight, fallback amber) */
   groupFaceIndices?: number[];
   /** Risk-level-bucketed triangle indices — replaces amber group when scores are available */
-  riskGroups: Array<{ level: string; indices: number[] }>;
+  riskGroups: { level: string; indices: number[] }[];
   /** Color for selected occurrence highlight — risk color when scores available, else orange */
   selectedOccurrenceColor: string;
   /** Override the fallback amber (#d97706) group-face color — used for operation-specific visualization */
@@ -1665,7 +1665,7 @@ function STLModel({
     const assemblySize = new THREE.Vector3();
     assemblyBBox.getSize(assemblySize);
 
-    let explosionDirection = new THREE.Vector3().subVectors(centroid, assemblyCenter);
+    const explosionDirection = new THREE.Vector3().subVectors(centroid, assemblyCenter);
     explosionDirection.divide(assemblySize).normalize();
 
     if (explosionDirection.length() < 0.1) {
@@ -1706,7 +1706,7 @@ function STLModel({
     geo.computeBoundingBox();
     const center = new THREE.Vector3();
     geo.boundingBox!.getCenter(center);
-    const posAttr = geo.attributes['position'] as THREE.BufferAttribute;
+    const posAttr = geo.attributes.position as THREE.BufferAttribute;
     if (!posAttr) return [];
     const faceCount = Math.floor(posAttr.count / 3);
 
@@ -1875,7 +1875,7 @@ function STLModel({
       const avgDensity = densityValues.reduce((a, b) => a + b, 0) / (densityValues.length || 1);
       const densityThreshold = avgDensity * 2;
 
-      const densityPeaks: Array<{ key: string; density: number; x: number; y: number; z: number }> = [];
+      const densityPeaks: { key: string; density: number; x: number; y: number; z: number }[] = [];
 
       for (const [cellKey, density] of cellDensity.entries()) {
         if (density < densityThreshold) continue;
@@ -2309,7 +2309,7 @@ function STLModel({
         setGeometry(loadedGeometry);
         onGeometryLoad?.(loadedGeometry); // Pass geometry to parent component
       } catch (memErr) {
-        if (memErr instanceof RangeError && (memErr as Error).message.includes('Array buffer allocation failed')) {
+        if (memErr instanceof RangeError && (memErr).message.includes('Array buffer allocation failed')) {
           setLoadingError('File too large for browser memory. Please use a smaller model.');
           setIsLoading(false);
           return;
@@ -2326,7 +2326,7 @@ function STLModel({
         setExplodedParts(fallback);
       }
     } catch (err) {
-      if (err instanceof RangeError && (err as Error).message.includes('Array buffer allocation failed')) {
+      if (err instanceof RangeError && (err).message.includes('Array buffer allocation failed')) {
         setLoadingError('File too large for browser memory. Please use a smaller model.');
         setIsLoading(false);
         return;
@@ -2490,7 +2490,7 @@ function STLModel({
       },
     );
 
-    return () => clearTimeout(loadingTimeout);
+    return () => { clearTimeout(loadingTimeout); };
   }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Pre-compute normals + adjacency for measurement classification ─────────
@@ -2564,13 +2564,11 @@ function STLModel({
     (meshRef.current.material as THREE.Material).needsUpdate = true;
   }, [sectionPlane, geometry]);
 
-  useEffect(() => {
-    return () => {
+  useEffect(() => () => {
       if (meshRef.current) {
         (meshRef.current.material as THREE.Material)?.dispose();
       }
-    };
-  }, []);
+    }, []);
 
   // ─── Explosion targets ──────────────────────────────────────────────────
 
@@ -2930,7 +2928,7 @@ function Scene({
   selectedOccurrenceIndex: number | null;
   occurrenceFaceIndices: number[];
   groupFaceIndices: number[];
-  riskGroups: Array<{ level: string; indices: number[] }>;
+  riskGroups: { level: string; indices: number[] }[];
   selectedOccurrenceColor: string;
   groupHighlightColor?: string | undefined;
   /** When a feature was last picked on the model (performance.now()): the selection it causes does not move the camera. */
@@ -2938,11 +2936,15 @@ function Scene({
   onTrianglePick?: ((triangleIndex: number) => void) | undefined;
   onLoadStatus: (status: ModelLoadStatus) => void;
 }) {
+  // How far the camera stands to frame this model (mm). The zoom-out limit is a multiple of it, never a fixed distance: a part a metre
+  // across is framed from several metres, and a fixed limit of 1000 held the camera inside it with no way to zoom out.
+  const [framedDistance, setFramedDistance] = useState(0);
+  const onSceneFit = (distance: number, center: THREE.Vector3) => { setFramedDistance(distance); onFit(distance, center); };
   return (
 <>
       <PerspectiveCamera makeDefault position={viewPosition} fov={50} near={0.01} far={10_000_000} />
       <CameraController viewPosition={viewPosition} autoFit={autoFit} fitCenter={fitCenter} />
-      {autoFit && <CameraFitter onFit={onFit} resetKey={fileUrl} />}
+      {autoFit && <CameraFitter onFit={onSceneFit} resetKey={fileUrl} />}
       <AutoRotate isAnimating={isAnimating} />
       <AxesOrientation onOrientationChange={onOrientationChange} />
 
@@ -3041,7 +3043,7 @@ function Scene({
 
       <OrbitControls
         makeDefault enableDamping={false}
-        minDistance={0.1} maxDistance={1000} enabled={!isAnimating}
+        minDistance={0.1} maxDistance={Math.max(1000, framedDistance * 10)} enabled={!isAnimating}
         enablePan enableRotate enableZoom screenSpacePanning={false}
         panSpeed={2} rotateSpeed={0.8} zoomSpeed={1.2}
         mouseButtons={{ LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }}
@@ -3293,7 +3295,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   }, [highlightOccurrences, faceMapIndex, selectedOccurrenceIndex]);
 
   // Risk-colored group highlights — one bucket per risk level, replaces amber group when scores available
-  const riskGroups = useMemo((): Array<{ level: string; indices: number[] }> => {
+  const riskGroups = useMemo((): { level: string; indices: number[] }[] => {
     if (!dfmOccurrenceScores?.length || !highlightOccurrences || !faceMapIndex.size) return [];
     const map = new Map<string, number[]>();
     for (let i = 0; i < highlightOccurrences.occurrences.length; i++) {
@@ -3435,18 +3437,18 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     }
 
     // Collect all triangle silhouettes projected onto the 2D plane
-    const projected2DTriangles: Array<{points: THREE.Vector2[], isVisible: boolean}> = [];
+    const projected2DTriangles: {points: THREE.Vector2[], isVisible: boolean}[] = [];
     const highlightVertices: number[] = [];
     const highlightColors: number[] = [];
 
     // First pass: collect all forward-facing triangles with depth information
-    const candidateTriangles: Array<{
+    const candidateTriangles: {
       vertices: [THREE.Vector3, THREE.Vector3, THREE.Vector3];
       center: THREE.Vector3;
       normal: THREE.Vector3;
       depthFromView: number;
       projected2D: [THREE.Vector2, THREE.Vector2, THREE.Vector2];
-    }> = [];
+    }[] = [];
     
     for (let i = 0; i < position.count; i += 3) {
       const v1 = new THREE.Vector3(position.getX(i), position.getY(i), position.getZ(i));
@@ -3497,7 +3499,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     const cellHeight = gridHeight / gridResolution;
     
     // Create depth buffer - only keep the most external triangle in each cell
-    const depthBuffer: Map<string, { triangle: typeof candidateTriangles[0], depth: number }> = new Map();
+    const depthBuffer = new Map<string, { triangle: typeof candidateTriangles[0], depth: number }>();
     
     candidateTriangles.forEach(triangle => {
       const [p1, p2, p3] = triangle.projected2D;
@@ -3565,7 +3567,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   };
 
   // Calculate area of complete 2D silhouette boundary (full continuous area)
-  const calculateSilhouetteArea = (triangles: Array<{points: THREE.Vector2[]}>): number => {
+  const calculateSilhouetteArea = (triangles: {points: THREE.Vector2[]}[]): number => {
     if (triangles.length === 0) return 0;
     
     // Create a unified point cloud from all external triangles
@@ -3617,11 +3619,11 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
     const sortedPoints = uniquePoints
       .filter(p => p !== start)
       .sort((a, b) => {
-        const angleA = Math.atan2(a.y - start!.y, a.x - start!.x);
-        const angleB = Math.atan2(b.y - start!.y, b.x - start!.x);
+        const angleA = Math.atan2(a.y - start.y, a.x - start.x);
+        const angleB = Math.atan2(b.y - start.y, b.x - start.x);
         if (Math.abs(angleA - angleB) < 0.001) {
-          const distA = start!.distanceToSquared(a);
-          const distB = start!.distanceToSquared(b);
+          const distA = start.distanceToSquared(a);
+          const distB = start.distanceToSquared(b);
           return distA - distB;
         }
         return angleA - angleB;
@@ -3642,9 +3644,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   };
   
   // Calculate cross product for three points (used in convex hull)
-  const crossProduct = (o: THREE.Vector2, a: THREE.Vector2, b: THREE.Vector2): number => {
-    return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  };
+  const crossProduct = (o: THREE.Vector2, a: THREE.Vector2, b: THREE.Vector2): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
 
   // Legacy fallback for when geometry is not available
   const calculateProjectedAreaFallback = useCallback((dimensions: { x: number; y: number; z: number }, view: string): number => {
@@ -3881,16 +3881,16 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
   };
 
   const handleFitToScreen = () => { setAutoFit(true); setCurrentView('home'); };
-  const toggleAnimation = () => setIsAnimating(v => !v);
-  const toggleTransparent = () => setIsTransparent(v => !v);
-  const toggleWireframe = () => setIsWireframe(v => !v);
+  const toggleAnimation = () => { setIsAnimating(v => !v); };
+  const toggleTransparent = () => { setIsTransparent(v => !v); };
+  const toggleWireframe = () => { setIsWireframe(v => !v); };
   const toggleCrossSection = () => {
     const next = !showCrossSection;
     setShowCrossSection(next);
     setSectionPlane(next ? 0.5 : 0);
   };
-  const toggleNestView = () => setShowNestView(v => !v);
-  const toggleFlatPatternView = () => setShowFlatPatternView(v => !v);
+  const toggleNestView = () => { setShowNestView(v => !v); };
+  const toggleFlatPatternView = () => { setShowFlatPatternView(v => !v); };
 
   return (
     // A container: the toolbar, the axes and the side panel follow the viewer's own width (it sits in a narrow panel on a wide screen too).
@@ -3943,7 +3943,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
             {features.length > 0 && (
               <>
                 <Separator orientation="vertical" className="mx-0.5 h-5 bg-[#c4cfc6]" />
-                <Button variant="outline" size="sm" onClick={() => setInternalShowFeatures(v => !v)} title="DFM Features"
+                <Button variant="outline" size="sm" onClick={() => { setInternalShowFeatures(v => !v); }} title="DFM Features"
                   className={`h-8 shrink-0 gap-1.5 px-2 font-medium text-xs ${internalShowFeatures ? 'bg-green-600 hover:bg-green-700 text-white border-green-700' : 'bg-white hover:bg-[#e8efe9] text-[#1f2d3a] border-[#c4cfc6]'}`}>
                   <Target className="h-3.5 w-3.5" /> <span className="hidden @md:inline">DFM Features</span> ({features.length})
                 </Button>
@@ -3972,7 +3972,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
                 </SelectContent>
               </Select>
               <Separator orientation="vertical" className="mx-0.5 h-5 bg-[#c4cfc6]" />
-              <Button variant="ghost" size="sm" onClick={() => setShowGrid(v => !v)} title="Grid" aria-label="Grid"
+              <Button variant="ghost" size="sm" onClick={() => { setShowGrid(v => !v); }} title="Grid" aria-label="Grid"
                 className={`h-8 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0] ${showGrid ? 'bg-[#cfe0d1]' : ''}`}>
                 <Grid3x3 className="h-4 w-4" />
               </Button>
@@ -3983,7 +3983,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setShowProjectedAreaHighlight(v => !v)}
+                onClick={() => { setShowProjectedAreaHighlight(v => !v); }}
                 className={`h-8 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0] ${showProjectedAreaHighlight ? 'bg-[#cfe0d1]' : ''}`}
                 title="Toggle Projected Area Highlight"
                 aria-label="Toggle Projected Area Highlight"
@@ -4006,13 +4006,13 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
 
           <div className="flex shrink-0 items-center gap-1">
             <div className="hidden @3xl:flex items-center gap-1">
-              <Button variant="ghost" size="sm" onClick={() => setShowSidebar(v => !v)} title={showSidebar ? 'Hide properties' : 'Show properties'} aria-label={showSidebar ? 'Hide properties' : 'Show properties'}
+              <Button variant="ghost" size="sm" onClick={() => { setShowSidebar(v => !v); }} title={showSidebar ? 'Hide properties' : 'Show properties'} aria-label={showSidebar ? 'Hide properties' : 'Show properties'}
                 className={`h-8 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0] ${showSidebar ? 'bg-[#cfe0d1]' : ''}`}>
                 {showSidebar ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
               </Button>
               <Separator orientation="vertical" className="mx-0.5 h-5 bg-[#c4cfc6]" />
               <Button variant="ghost" size="sm" className="h-8 px-2 text-[#1f2d3a] hover:bg-[#dfe8e0]" title="Download" asChild>
-                <a href={fileUrl} download aria-label="Download"><Download className="h-4 w-4" /></a>
+                <OriginalDownloadLink fileUrl={fileUrl} bomItemId={bomItemId} aria-label="Download"><Download className="h-4 w-4" /></OriginalDownloadLink>
               </Button>
             </div>
 
@@ -4041,7 +4041,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
                 {bomItemId && <DropdownMenuCheckboxItem checked={showNestView} onCheckedChange={toggleNestView}>Nest</DropdownMenuCheckboxItem>}
                 <DropdownMenuSeparator />
                 <DropdownMenuCheckboxItem checked={showSidebar} onCheckedChange={() => { setShowSidebar(v => !v); }}>Properties panel</DropdownMenuCheckboxItem>
-                <DropdownMenuItem asChild><a href={fileUrl} download><Download className="mr-2 h-4 w-4" />Download</a></DropdownMenuItem>
+                <DropdownMenuItem asChild><OriginalDownloadLink fileUrl={fileUrl} bomItemId={bomItemId}><Download className="mr-2 h-4 w-4" />Download</OriginalDownloadLink></DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -4347,7 +4347,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
                     </div>
                     <div
                       className="flex items-center justify-between cursor-pointer rounded px-0.5 py-0.5 transition-colors hover:bg-[#3a3a3a]"
-                      onClick={() => setShowProjectedAreaHighlight(v => !v)}
+                      onClick={() => { setShowProjectedAreaHighlight(v => !v); }}
                       title="Click to toggle projected area highlight"
                     >
                       <span className="text-gray-400 flex items-center gap-1">
@@ -4363,7 +4363,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
 
             {/* Projected Area Info Card */}
             {measurements && showProjectedAreaHighlight && projectedFaceIndices.length > 0 && (
-              <Card className="border" style={{ background: '#2a2a2a', borderColor: (VIEW_COLORS[currentView] ?? '#06b6d4') + '55' }}>
+              <Card className="border" style={{ background: '#2a2a2a', borderColor: `${VIEW_COLORS[currentView] ?? '#06b6d4'  }55` }}>
                 <div className="p-1 space-y-0.5">
                   <div className="flex items-center justify-between">
                     <h4 className="text-[9px] font-semibold text-white flex items-center gap-1">
@@ -4371,7 +4371,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
                       Projected — <span className="capitalize">{currentView}</span>
                     </h4>
                     <button
-                      onClick={() => setShowProjectedAreaHighlight(false)}
+                      onClick={() => { setShowProjectedAreaHighlight(false); }}
                       className="text-gray-500 hover:text-white transition-colors"
                       title="Hide highlight"
                     >
@@ -4583,7 +4583,7 @@ const [projectedFaceIndices, setProjectedFaceIndices] = useState<number[]>([]);
                 unit={measureUnit}
                 measureSubMode={measureSubMode}
                 selectedResultId={selectedResultId}
-                onSelectResult={(id) => setSelectedResultId(prev => prev === id ? null : id)}
+                onSelectResult={(id) => { setSelectedResultId(prev => prev === id ? null : id); }}
                 onUnitChange={setMeasureUnit}
                 onSubModeChange={setMeasureSubMode}
                 onExit={exitMeasure}

@@ -9,6 +9,8 @@ export interface PlannedItem {
   name: string;
   itemType: BOMItemType;
   quantity: number;
+  /** Where each instance sits in its parent (12 numbers per instance); null when the file did not say. */
+  placements: number[][] | null;
   partNumber: string;
   /** The uploaded file that is exactly this part (a single-part STEP), to attach as its 3D file; null for parts inside an assembly file. */
   ownFile: string | null;
@@ -57,7 +59,7 @@ const fileStem = (file: string): string => (file.split(/[\\/]/).pop() ?? '').rep
 function unwrapFileAssemblies(node: AssemblyNode): AssemblyNode {
   const children = node.children.map(unwrapFileAssemblies);
   const only = children.length === 1 ? children[0] : undefined;
-  if (node.kind !== 'part' && only?.kind === 'part' && only.quantity === 1 && node.name === fileStem(node.file)) return { ...only, quantity: node.quantity };
+  if (node.kind !== 'part' && only?.kind === 'part' && only.quantity === 1 && node.name === fileStem(node.file)) return { ...only, quantity: node.quantity, ...((node.placements ?? only.placements) ? { placements: node.placements ?? only.placements } : {}) };
   return { ...node, children };
 }
 
@@ -90,6 +92,7 @@ export function planItems(report: AssemblyReport, uploadTag: string): PlannedIte
       name,
       itemType: itemTypeOf(node, parentKey),
       quantity: node.quantity,
+      placements: node.placements && node.placements.length > 0 ? node.placements : null,
       partNumber: `${slug(name)}-${uploadTag}-${items.length + 1}`,
       ownFile,
       file: node.file,

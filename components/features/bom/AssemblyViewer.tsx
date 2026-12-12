@@ -1,9 +1,9 @@
 'use client';
 
 import { OrbitControls } from '@react-three/drei';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ComponentRef } from 'react';
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 
@@ -12,6 +12,7 @@ import { Box, ChevronDown, ChevronRight, ExternalLink, Layers3, Loader2, RotateC
 import { apiClient } from '@/lib/api/client';
 import { useBOMItems, type BOMItem } from '@/lib/api/hooks/useBOMItems';
 import { explodeOffsets, type Vec3 } from '@/lib/bom/assembly-explode';
+import { instanceMatrices, type Matrix16 } from '@/lib/bom/assembly-placements';
 import { ancestorChain, buildTree, groupedParts, modelIdsUnder, selectionFor, type TreeNode } from '@/lib/bom/assembly-tree';
 
 import { AssemblySpecifications } from './AssemblySpecifications';
@@ -58,12 +59,6 @@ function useModels(parts: readonly Node[]): Models {
   return models;
 }
 
-const centreOf = (geometry: THREE.BufferGeometry): Vec3 => {
-  const c = new THREE.Vector3();
-  geometry.boundingBox?.getCenter(c);
-  return [c.x, c.y, c.z];
-};
-
 /** One colour per group (a sub-assembly), a little lighter or darker per part in it, so both are told apart. */
 const colourOf = (group: number, partInGroup: number): THREE.Color =>
   new THREE.Color().setHSL(((group * 67) % 360) / 360, 0.38, 0.6 + ((partInGroup % 3) - 1) * 0.07);
@@ -71,16 +66,20 @@ const colourOf = (group: number, partInGroup: number): THREE.Color =>
 interface PartViewProps {
   geometry: THREE.BufferGeometry;
   colour: THREE.Color;
+  /** Where this instance sits in the assembly (its transform from the part's own frame), then moved by the explode offset. */
+  placement: THREE.Matrix4;
   offset: Vec3;
   state: 'normal' | 'selected' | 'dimmed';
   onPick: () => void;
 }
 
-function PartView({ geometry, colour, offset, state, onPick }: PartViewProps) {
+function PartView({ geometry, colour, placement, offset, state, onPick }: PartViewProps) {
+  const matrix = useMemo(() => new THREE.Matrix4().makeTranslation(offset[0], offset[1], offset[2]).multiply(placement), [placement, offset]);
   return (
     <mesh
       geometry={geometry}
-      position={offset}
+      matrixAutoUpdate={false}
+      matrix={matrix}
       onClick={(e) => { e.stopPropagation(); onPick(); }}
       onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
       onPointerOut={() => { document.body.style.cursor = ''; }}
@@ -98,6 +97,31 @@ function PartView({ geometry, colour, offset, state, onPick }: PartViewProps) {
       />
     </mesh>
   );
+}
+
+
+interface Focus { centre: THREE.Vector3; size: number }
+
+/**
+ * Moves the camera onto the selected parts (a small part in a big assembly is otherwise a speck), keeping the way the person is
+ * looking, and back to the whole assembly when nothing is selected.
+ */
+function FocusRig({ focus, home }: { focus: Focus | null; home: Focus }) {
+  const camera = useThree((state) => state.camera);
+  const controls = useThree((state) => state.controls) as ComponentRef<typeof OrbitControls> | null;
+  useEffect(() => {
+    if (!controls) return;
+    const to = focus ?? home;
+    const direction = camera.position.clone().sub(controls.target);
+    if (direction.lengthSq() === 0) direction.set(1, 0.7, 1.2);
+    direction.normalize();
+    // Far enough that the whole selection fits the view (fov 35).
+    const distance = Math.max(to.size, 1e-3) * (focus ? 2.6 : 1);
+    controls.target.copy(to.centre);
+    camera.position.copy(to.centre).addScaledVector(direction, distance);
+    controls.update();
+  }, [focus, home, camera, controls]);
+  return null;
 }
 
 export interface AssemblyViewerProps {
@@ -133,28 +157,52 @@ export function AssemblyViewer({ bomId, assemblyId, highlightedIds, onPickPart }
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const toggle = (id: string) => { setClosed((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; }); };
 
-  // What is drawn: the parts whose model loaded, each with its model, centre and colour (one colour per group, a shade per part in it).
+  // What is drawn: one copy of each part whose model loaded per place it sits (its own placements, composed with those of the
+  // sub-assemblies it is in; a part with none is drawn once), each with its model, box, centre and colour (one colour per group, a
+  // shade per part in it).
   const drawn = useMemo(() => {
     const groups = new Map<string, number>();
     const inGroup = new Map<string, number>();
     return grouped.flatMap((g) => {
       const geometry = models.geometries.get(g.part.id);
-      if (!geometry) return [];
+      if (!geometry || !tree) return [];
       const group = groups.get(g.groupId) ?? groups.size;
       groups.set(g.groupId, group);
       const n = inGroup.get(g.groupId) ?? 0;
       inGroup.set(g.groupId, n + 1);
-      return [{ id: g.part.id, groupId: g.groupId, geometry, centre: centreOf(geometry), colour: colourOf(group, n) }];
+      const colour = colourOf(group, n);
+      return instanceMatrices(tree, g.part.id).map((m: Matrix16, i) => {
+        const placement = new THREE.Matrix4().set(...(m as [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number]));
+        const box = (geometry.boundingBox ?? new THREE.Box3()).clone().applyMatrix4(placement);
+        const c = box.getCenter(new THREE.Vector3());
+        return { id: g.part.id, key: `${g.part.id}#${i.toString()}`, groupId: g.groupId, geometry, placement, box, centre: [c.x, c.y, c.z] as Vec3, colour };
+      });
     });
-  }, [grouped, models]);
-  const offsets = useMemo(() => explodeOffsets(drawn.map((d) => ({ id: d.id, groupId: d.groupId, center: d.centre })), explode), [drawn, explode]);
+  }, [grouped, models, tree]);
+  const offsets = useMemo(() => explodeOffsets(drawn.map((d) => ({ id: d.key, groupId: d.groupId, center: d.centre })), explode), [drawn, explode]);
+  const partCount = useMemo(() => new Set(drawn.map((d) => d.id)).size, [drawn]);
 
   // The assembled model's box fixes the centre the view orbits and how far the camera stands; exploded, the parts move within it.
   const frame = useMemo(() => {
     const box = new THREE.Box3();
-    drawn.forEach((d) => { if (d.geometry.boundingBox) box.union(d.geometry.boundingBox); });
+    drawn.forEach((d) => { box.union(d.box); });
     return { centre: box.getCenter(new THREE.Vector3()), diagonal: box.isEmpty() ? 1 : box.getSize(new THREE.Vector3()).length() };
   }, [drawn]);
+
+  // The scene is the CAD model turned Z-up to Y-up about its centre, so a CAD point (x, y, z) is drawn at (x, z, -y) from the centre.
+  const toScene = (v: THREE.Vector3) => new THREE.Vector3(v.x - frame.centre.x, v.z - frame.centre.z, -(v.y - frame.centre.y));
+  const home = useMemo<Focus>(() => ({ centre: new THREE.Vector3(), size: frame.diagonal * 1.05 }), [frame]);
+  const focus = useMemo<Focus | null>(() => {
+    if (selected.size === 0) return null;
+    const box = new THREE.Box3();
+    drawn.forEach((d) => {
+      if (!selected.has(d.id)) return;
+      const [x, y, z] = offsets.get(d.key) ?? [0, 0, 0];
+      box.union(d.box.clone().translate(new THREE.Vector3(x, y, z)));
+    });
+    if (box.isEmpty()) return null;
+    return { centre: toScene(box.getCenter(new THREE.Vector3())), size: box.getSize(new THREE.Vector3()).length() };
+  }, [selected, drawn, offsets, frame]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const highlightKey = highlightedIds?.join(',');
   useEffect(() => {
@@ -185,7 +233,7 @@ export function AssemblyViewer({ bomId, assemblyId, highlightedIds, onPickPart }
   return (
     <div className="relative h-full min-h-[360px] w-full overflow-hidden rounded-lg">
       <Canvas
-        camera={{ position: [frame.diagonal * 1.1, frame.diagonal * 0.75, frame.diagonal * 1.35], fov: 35, near: frame.diagonal / 1000, far: frame.diagonal * 50 }}
+        camera={{ position: [frame.diagonal * 0.6, frame.diagonal * 0.4, frame.diagonal * 0.75], fov: 35, near: frame.diagonal / 20000, far: frame.diagonal * 50 }}
         gl={{ antialias: true, alpha: true }}
         onPointerMissed={() => { choose([]); }}
       >
@@ -198,10 +246,11 @@ export function AssemblyViewer({ bomId, assemblyId, highlightedIds, onPickPart }
           <group position={[-frame.centre.x, -frame.centre.y, -frame.centre.z]}>
             {drawn.map((d) => (
               <PartView
-                key={d.id}
+                key={d.key}
                 geometry={d.geometry}
                 colour={d.colour}
-                offset={offsets.get(d.id) ?? [0, 0, 0]}
+                placement={d.placement}
+                offset={offsets.get(d.key) ?? [0, 0, 0]}
                 state={stateOf(d.id)}
                 onPick={() => { choose([d.id]); onPickPart?.(ancestorChain(tree, d.id)); }}
               />
@@ -209,6 +258,7 @@ export function AssemblyViewer({ bomId, assemblyId, highlightedIds, onPickPart }
           </group>
         </group>
         <OrbitControls makeDefault enableDamping />
+        <FocusRig focus={focus} home={home} />
       </Canvas>
 
       {/* The assembly's structure: a click selects a sub-assembly (all its parts) or a part. Its specifications below it, folded. */}
@@ -233,7 +283,7 @@ export function AssemblyViewer({ bomId, assemblyId, highlightedIds, onPickPart }
         </Button>
         <span className="truncate text-muted-foreground" aria-live="polite">
           {selected.size === 0
-            ? `${drawn.length} parts${models.failed > 0 ? ` · ${models.failed} without a loadable model` : ''}`
+            ? `${partCount.toString()} parts${drawn.length > partCount ? ` · ${drawn.length.toString()} placed` : ''}${models.failed > 0 ? ` · ${models.failed} without a loadable model` : ''}`
             : only ? only.name : `${selected.size} parts selected`}
         </span>
         {only?.itemType === 'child_part' && (

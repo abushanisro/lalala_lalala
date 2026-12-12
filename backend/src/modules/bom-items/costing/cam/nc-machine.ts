@@ -133,7 +133,11 @@ export function ncKindOf(machineClass: string | null | undefined, wanted?: NcKin
 /** The NC program file names taken: the extensions CAM posts write. */
 export const NC_PROGRAM_EXTENSIONS = ['.nc', '.tap', '.txt', '.mpf', '.min', '.eia', '.ngc', '.gcode', '.cnc', '.ptp', '.iso', '.h', '.spf'];
 
-/** What a program's time on a machine depends on: its dynamics and top spindle speed, and the engine's timing model (cam/nc_time.py). */
+/**
+ * What a program's kept time on a machine depends on: the machine's dynamics and top spindle speed, the engine's timing model
+ * (cam/nc_time.py), and what of the engine's answer is kept (`keeps`: each operation's seconds at feed since 2026-12-12, which the
+ * tools' wear is costed by; a time kept without them is asked again).
+ */
 export function ncMachineFingerprint(machine: Pick<NcMachine, 'limits' | 'spindleLimitRpm'>): string {
-  return JSON.stringify({ timing: 'nc-time-2', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm });
+  return JSON.stringify({ timing: 'nc-time-2', keeps: 'cutting_s', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm });
 }

@@ -4,7 +4,7 @@ import {
 } from 'class-validator';
 
 // Mirrors cad-engine/drawing_analyzer.py's real POST /drawing/analyze response
-// (PyMuPDF text-block extraction — vector PDFs only, never OCR/image drawings).
+// (PDFium text-block extraction — vector PDFs only, never OCR/image drawings).
 // Stored as-is (validated, not reshaped) into bom_items.drawing_intelligence —
 // the parser is treated as the authoritative source; this DTO's job is to
 // reject a malformed/unexpected response before it's ever persisted, not to

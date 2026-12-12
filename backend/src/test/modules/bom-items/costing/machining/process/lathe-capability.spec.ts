@@ -45,7 +45,7 @@ describe('checkLatheCapability: the envelope and the live tool, one verdict', ()
   it('a part that needs no live tool: the verdict is the envelope\'s, on a lathe with or without one', () => {
     for (const machine of [noLiveTool, liveTool]) {
       const envelope = checkMachiningCapability(mc('2_axis_lathe'), 32, 14, 14, 0.007, machine.capability, machine.capabilitySource);
-      expect(checkLatheCapability(mc('2_axis_lathe'), { ...SHAFT, liveTool: NOTHING }, machine)).toEqual({ ...envelope, liveToolWarnings: [] });
+      expect(checkLatheCapability(mc('2_axis_lathe'), { ...SHAFT, liveTool: NOTHING }, machine)).toEqual({ ...envelope, liveToolWarnings: [], holdsThePart: true, hasTheLiveTool: true });
       expect(envelope.overallCapable).toBe(true);
     }
   });
@@ -58,6 +58,8 @@ describe('checkLatheCapability: the envelope and the live tool, one verdict', ()
       + 'a lathe with live tooling (C/Y axis) or a mill is needed.',
     ]);
     expect(verdict.machineCapabilityWarnings).toEqual(verdict.liveToolWarnings);
+    // The two facts apart: it holds the part and lacks only the live tool, which is what a mill after it makes up for.
+    expect(verdict).toMatchObject({ holdsThePart: true, hasTheLiveTool: false });
   });
 
   it('a milled keyway alone rules the same lathe out, and a lathe with a live tool makes both', () => {
@@ -66,7 +68,7 @@ describe('checkLatheCapability: the envelope and the live tool, one verdict', ()
       overallCapable: false, liveToolWarnings: [expect.stringContaining('it cannot mill the part\'s 1 keyway;')],
     });
     const both = { ...SHAFT, liveTool: { holes: CROSS_HOLES, milled: KEYWAY } };
-    expect(checkLatheCapability(mc('3_axis_bar_feed_lathe_with_sub_spindle'), both, liveTool)).toEqual({ overallCapable: true, machineCapabilityWarnings: [], liveToolWarnings: [] });
+    expect(checkLatheCapability(mc('3_axis_bar_feed_lathe_with_sub_spindle'), both, liveTool)).toEqual({ overallCapable: true, machineCapabilityWarnings: [], liveToolWarnings: [], holdsThePart: true, hasTheLiveTool: true });
   });
 
   it('flats alone rule a lathe with no live tool out (a 2-axis lathe), and a lathe with one makes them', () => {
@@ -75,7 +77,7 @@ describe('checkLatheCapability: the envelope and the live tool, one verdict', ()
       overallCapable: false,
       liveToolWarnings: ['Mazak 6G has no live-tool spindle (memory/Machining/machine): it cannot mill the part\'s 2 flats; a lathe with live tooling (C/Y axis) or a mill is needed.'],
     });
-    expect(checkLatheCapability(mc('3_axis_lathe'), flats, lathe(LATHES[3]))).toEqual({ overallCapable: true, machineCapabilityWarnings: [], liveToolWarnings: [] });
+    expect(checkLatheCapability(mc('3_axis_lathe'), flats, lathe(LATHES[3]))).toEqual({ overallCapable: true, machineCapabilityWarnings: [], liveToolWarnings: [], holdsThePart: true, hasTheLiveTool: true });
   });
 
   it('a lathe too small for the part is not capable whatever its live tool, and both reasons are listed', () => {
@@ -85,6 +87,7 @@ describe('checkLatheCapability: the envelope and the live tool, one verdict', ()
     expect(verdict.machineCapabilityWarnings).toHaveLength(2);
     expect(verdict.machineCapabilityWarnings[0]).toContain('swing capacity');
     expect(verdict.machineCapabilityWarnings[1]).toBe(verdict.liveToolWarnings[0]);
+    expect(verdict).toMatchObject({ holdsThePart: false, hasTheLiveTool: false });
     // With a live tool it is still too small.
     expect(checkLatheCapability(mc('2_axis_lathe'), { ...SHAFT, liveTool: NOTHING }, small).overallCapable).toBe(false);
   });

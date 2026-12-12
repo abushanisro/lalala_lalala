@@ -130,7 +130,7 @@ export function AppLayout({ children }: AppLayoutProps) {
             {isFullscreen ? children : (
               <>
                 <header className="h-14 border-b border-border bg-card flex items-center gap-2 px-4 sticky top-0 z-10">
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
                     <SidebarTrigger className="-ml-1 text-muted-foreground hover:text-foreground transition-colors">
                       <Menu className="h-5 w-5" />
                     </SidebarTrigger>
@@ -138,7 +138,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                     <AppBreadcrumb />
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <MithranAICreditsBar />
                     <CommandSearch />
                     <SessionCountdown />

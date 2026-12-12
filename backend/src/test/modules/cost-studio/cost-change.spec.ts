@@ -46,6 +46,9 @@ describe('a change holds inputs only', () => {
   it('knows a change that sets nothing, and names what a change sets without its values', () => {
     expect(isEmpty({ reason: 'x' })).toBe(true);
     expect(isEmpty({ reason: 'x', scenario: {}, settings: [], calculatorInputs: [] })).toBe(true);
+    // A recalculation sets no input, and is a change all the same: the part is costed again as it is.
+    expect(isEmpty({ reason: 'x', recalculate: true })).toBe(false);
+    expect(changedFields({ reason: 'x', recalculate: true })).toEqual(['recalculate']);
     expect(isEmpty({ reason: 'x', scenario: { batchSize: null } })).toBe(false);
     expect(changedFields({ reason: 'x', scenario: { annualVolume: 50_000, batchSize: null }, settings: [{ key: 'cavityCount', value: 2 }], calculatorInputs: [{ calculator: 'Injection Cycle', field: 'coolingTime', value: 12 }] }))
       .toEqual(['annualVolume', 'batchSize', 'cavityCount', 'Injection Cycle.coolingTime']);

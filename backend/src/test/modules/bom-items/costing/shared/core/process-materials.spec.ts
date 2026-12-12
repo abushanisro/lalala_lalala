@@ -39,6 +39,16 @@ describe('the grade a process prices (Apply never fails on a material the proces
     const nylon6: OwnMaterial = { name: 'Nylon, Type 6', grade: null, materialGroup: null, materialType: null, densityKgM3: null };
     expect(closestProcessMaterial([nylon6], [{ name: 'Nylon, Type 66', grade: null, materialType: 'Nylon', densityKgM3: 1140 }])?.by).toBe('unplaced');
     expect(closestProcessMaterial([petg], [])).toBeNull();
+    // The grade with a bracketed designation is the same alloy: "Generic Aluminum, ANSI 6061 (LD30)" is forged as 6061, not as 7020 of the same type.
+    const ld30: OwnMaterial = { name: 'Aluminum, ANSI 6061 (LD30)', grade: 'Generic Aluminum, ANSI 6061 (LD30)', materialGroup: 'Ferrous & Non-Ferrous', materialType: 'Aluminum', densityKgM3: 2770 };
+    const forging = [
+      { name: 'Aluminum, ANSI 7020', grade: 'Aluminum, ANSI 7020', materialType: 'Aluminum', densityKgM3: 2780 },
+      { name: 'Aluminum, ANSI 6061', grade: 'Aluminum, ANSI 6061', materialType: 'Aluminum', densityKgM3: 2700 },
+    ];
+    expect(closestProcessMaterial([ld30], forging)).toEqual({ material: forging[1], by: 'variant' });
+    // Words after the name change the material: a 30 % glass-filled grade is not the unfilled one.
+    const gf: OwnMaterial = { ...ld30, name: 'Nylon, Type 66 30% GF', grade: null, materialType: 'Nylon', densityKgM3: 1370 };
+    expect(closestProcessMaterial([gf], [{ name: 'Nylon, Type 66', grade: null, materialType: 'Nylon', densityKgM3: 1140 }])?.by).toBe('material type');
   });
 
   // Was: "a grade the search cannot place ... the first material by name, so it is still priced". The first by name said nothing of the

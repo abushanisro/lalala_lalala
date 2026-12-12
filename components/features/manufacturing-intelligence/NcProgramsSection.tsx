@@ -9,7 +9,7 @@ import { ChevronDown, ChevronRight, Eye, EyeOff, Loader2, Pause, Play, Trash2, U
 import { ApiError } from "@/lib/api/client";
 import { useAddNcProgram, useGenerateNcPrograms, useNcPrograms, useNcToolpath, useRemoveNcProgram } from "@/lib/api/hooks/useNcPrograms";
 import {
-  assumedValues, calculatorSecondsOn, formatSeconds, generatedTotal, isCurrentGenerated, machineOverCam, type NcProgram, operationColour, operationName, operationStart, pointReadout, type ToolpathOverlay, toolSheet,
+  assumedValues, formatSeconds, generatedTotal, isCurrentGenerated, machineOverCam, type NcProgram, operationColour, operationName, operationStart, pointReadout, programOnRoute, type ToolpathOverlay, toolSheet, toolSpeedText,
 } from "@/lib/cam/nc-programs";
 
 export type { ToolpathOverlay } from "@/lib/cam/nc-programs";
@@ -17,7 +17,6 @@ export type { ToolpathOverlay } from "@/lib/cam/nc-programs";
 interface Props {
   itemId: string;
   /** The quote's lines (the applied route's), to set the calculators' time on the same machine beside the program's. */
-  quoteLines: readonly { machineName?: string | null; cycleTimeMin?: number | null }[];
   /** Shows a program's toolpath on the 3D model, or nothing. */
   onToolpath?: ((overlay: ToolpathOverlay | null) => void) | undefined;
   /**
@@ -30,6 +29,10 @@ interface Props {
    * assumed), and there is no model to show them on.
    */
   fromDrawing?: boolean;
+  /** The times the part is clamped on its route's machines ("2 setups", "5 setups: 3 Axis Lathe 2 + 3 Axis Mill 3"), from its cost. */
+  routeSetups?: string | null;
+  /** The machines of the part's route, in the order it uses them: a lathe + mill route's off-axis programs are named as the mill's setups. */
+  routeMachines?: readonly { label: string }[] | null;
 }
 
 const ACCEPT = ".nc,.tap,.txt,.mpf,.min,.eia,.ngc,.gcode,.cnc,.ptp,.iso,.h,.spf";
@@ -41,7 +44,7 @@ const message = (error: unknown, fallback: string) => (error instanceof ApiError
  * finding its cycle time, beside the calculators' time on the same machine. A program's toolpath can be shown on the 3D model and played
  * back in machine time. Nothing here changes a cost.
  */
-export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate = false, fromDrawing = false }: Props) {
+export function NcProgramsSection({ itemId, onToolpath, autoGenerate = false, fromDrawing = false, routeSetups = null, routeMachines = null }: Props) {
   const source = fromDrawing ? "2D drawing" : "3D model";
   const programs = useNcPrograms(itemId);
   const add = useAddNcProgram(itemId);
@@ -157,13 +160,14 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
   return (
     <div className="space-y-2 text-xs">
       <input ref={picker} type="file" accept={ACCEPT} className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
-      <p className="leading-snug text-muted-foreground">
-        {fromDrawing
-          ? "This part has no 3D model: its toolpaths are planned from what its 2D drawing states (its size, holes and machined features), an estimate whose feature positions are assumed. Or upload its NC program (a Mastercam post, or any Fanuc-style G-code)."
-          : "Generate the part's toolpaths from its 3D model, or upload its NC program (a Mastercam post, or any Fanuc-style G-code)."} Each
-        is timed as the machine runs it: acceleration, corners, arcs, rapids and tool changes, beside the calculators&apos; time on the same
-        machine. The CAM time sets the cost of the machining lines it cuts, with the calculators&apos; time kept beside it.
-      </p>
+      {/* Said only while there is something to say: a drawing's plan is an estimate, and a part with no programs yet has none to show. */}
+      {(fromDrawing || !fromModel) && (
+        <p className="leading-snug text-muted-foreground">
+          {fromDrawing
+            ? "This part has no 3D model: its toolpaths are planned from what its 2D drawing states (its size, holes and machined features), an estimate whose feature positions are assumed."
+            : "The part's toolpaths are generated from its 3D model and timed as the machine runs them. That time sets its machining cost."}
+        </p>
+      )}
       <div className="flex flex-wrap gap-1.5">
         {/* A drawing-only part's toolpaths are planned by themselves when this opens, and are not asked for again: there is no "Generate
             again from 2D drawing". While none is kept (the planning runs, or it failed) the button is here, which is also the way to retry. */}
@@ -181,7 +185,8 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
       {fromModel && (
         <p className="leading-snug">
           <span className="font-medium">{fromModel.fromDrawing ? "Estimated from the 2D drawing" : "Generated from the 3D model"}: </span>
-          {fromModel.setups.toString()} setup{fromModel.setups === 1 ? "" : "s"}, <span className="font-semibold tabular-nums">{formatSeconds(fromModel.totalS)}</span> on the machine
+          {fromModel.setups.toString()} program{fromModel.setups === 1 ? "" : "s"}, <span className="font-semibold tabular-nums">{formatSeconds(fromModel.totalS)}</span> on the machine
+          {routeSetups ? <span data-testid="cam-route-setups"> · {routeSetups}</span> : null}
           {fromModel.unreachedPct >= 2 ? (
             <span className="text-amber-600 dark:text-amber-400">; about {fromModel.unreachedPct.toString()}% of the material to remove is not reached by these 3-axis setups</span>
           ) : null}.
@@ -194,7 +199,7 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
 
       {shown && (
         <section aria-label="Toolpath playback" className="space-y-1.5 rounded-md border border-border bg-muted/20 px-2.5 py-2">
-          <p className="font-medium">{fromDrawing ? "Playback" : "On the model"}: {shownProgram ? (shownProgram.result.generated?.setup ?? shownProgram.fileName) : "the program"}</p>
+          <p className="font-medium">{fromDrawing ? "Playback" : "On the model"}: {shownProgram ? (shownProgram.result.generated ? programOnRoute(shownProgram.result.generated.setup, routeMachines).title : shownProgram.fileName) : "the program"}</p>
           {toolpath.isLoading && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Reading the toolpath…</p>}
           {toolpath.error && <p className="text-destructive">{message(toolpath.error, "The toolpath could not be read.")}</p>}
           {toolpath.data && (
@@ -238,7 +243,7 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
 
       {(programs.data ?? []).map((p) => (
         <ProgramCard
-          key={p.id} program={p} quoteLines={quoteLines} shown={shown === p.id}
+          key={p.id} program={p} shown={shown === p.id} routeMachines={routeMachines}
           focus={shown === p.id ? focus : null} onPick={(op) => { pick(p.id, op); }}
           onShow={() => { show(shown === p.id ? null : p.id); }}
           onRemove={() => {
@@ -253,23 +258,23 @@ export function NcProgramsSection({ itemId, quoteLines, onToolpath, autoGenerate
   );
 }
 
-function ProgramCard({ program: p, quoteLines, shown, focus, onPick, onShow, onRemove, removing }: {
-  program: NcProgram; quoteLines: Props["quoteLines"]; shown: boolean; focus: number | null; onPick: (op: number) => void;
+function ProgramCard({ program: p, shown, focus, onPick, onShow, onRemove, removing, routeMachines }: {
+  program: NcProgram; shown: boolean; focus: number | null; onPick: (op: number) => void; routeMachines: readonly { label: string }[] | null;
   onShow: () => void; onRemove: () => void; removing: boolean;
 }) {
   const r = p.result;
   const over = machineOverCam(r);
-  const calc = calculatorSecondsOn(p.machine.name, quoteLines);
   const assumed = assumedValues(p);
   const [open, setOpen] = useState(false);
+  const onRoute = r.generated ? programOnRoute(r.generated.setup, routeMachines) : null;
   return (
     <div className="rounded-md border border-border px-2.5 py-2">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="break-all font-medium">{r.generated ? r.generated.setup : p.fileName}</p>
+          <p className="break-all font-medium" data-testid="nc-program-title">{onRoute ? onRoute.title : p.fileName}</p>
           <p className="text-muted-foreground">
-            {r.generated ? `${r.generated.source === "drawing" ? "Estimated from the 2D drawing" : "From the 3D model"}, setup ${r.generated.setupIndex.toString()} of ${r.generated.setups.toString()} · ` : ""}
-            {p.machine.name}{p.kind === "lathe" ? " (read as a lathe program)" : ""}
+            {r.generated ? `${r.generated.source === "drawing" ? "Estimated from the 2D drawing" : "From the 3D model"}, program ${r.generated.setupIndex.toString()} of ${r.generated.setups.toString()} · ` : ""}
+            {onRoute?.madeOn ? `made on the route's ${onRoute.madeOn}; timed here on ${p.machine.name}` : `${p.machine.name}${p.kind === "lathe" ? " (read as a lathe program)" : ""}`}
           </p>
         </div>
         <div className="flex shrink-0 gap-1">
@@ -285,7 +290,6 @@ function ProgramCard({ program: p, quoteLines, shown, focus, onPick, onShow, onR
         <dt className="text-muted-foreground">Machine time (CAM)</dt><dd className="text-right font-semibold">{formatSeconds(r.totalS)}</dd>
         <dt className="text-muted-foreground">Length / feed (CAM screen)</dt>
         <dd className="text-right">{formatSeconds(r.nominalS)}{over != null ? ` (${over >= 0 ? "+" : ""}${over.toString()}% on the machine)` : ""}</dd>
-        <dt className="text-muted-foreground">{r.generated ? "Calculators, same machine (whole part, all setups)" : "Calculators, same machine"}</dt><dd className="text-right">{calc != null ? formatSeconds(calc) : "no line of the quote on this machine"}</dd>
         <dt className="text-muted-foreground">Cutting · rapid · tool change</dt>
         <dd className="text-right">{formatSeconds(r.cuttingS)} · {formatSeconds(r.rapidS)} · {formatSeconds(r.toolChangeS)}</dd>
       </dl>
@@ -396,11 +400,12 @@ function ToolSheet({ result: r }: { result: NcProgram["result"] }) {
         <thead>
           <tr className="border-b border-border text-left text-muted-foreground">
             <th className="py-0.5 pr-2 font-normal">Tool</th><th className="pr-2 font-normal">Cutter</th><th className="pr-2 text-right font-normal">Ø mm</th>
-            <th className="pr-2 text-right font-normal">Teeth</th><th className="pr-2 text-right font-normal">Spindle rpm</th>
+            <th className="pr-2 text-right font-normal">Teeth</th>
+            <th className="pr-2 text-right font-normal" title="A lathe tool at constant surface speed: from where its cut starts to where it ends">Spindle rpm</th>
             <th className="pr-2 text-right font-normal">Feed mm/min</th>
             <th className="pr-2 text-right font-normal" title="Cutting speed at the spindle speed used">vc m/min</th>
             <th className="pr-2 text-right font-normal" title="Feed a tooth (end and face mills), a revolution (drills), or the pitch (taps)">fz / f mm</th>
-            <th className="pr-2 text-right font-normal" title="Roughing depth of cut × stepover">ap × ae mm</th>
+            <th className="pr-2 text-right font-normal" title="Roughing depth of cut × stepover; a lathe tool's depth of cut a side">ap × ae mm</th>
             <th className="pr-2 text-right font-normal">Ops</th>
             <th className="pr-2 text-right font-normal">Cutting</th><th className="text-right font-normal">Total</th>
           </tr>
@@ -412,11 +417,11 @@ function ToolSheet({ result: r }: { result: NcProgram["result"] }) {
               <td className="max-w-[12rem] truncate pr-2" title={t.label ?? ""}>{t.label ?? "—"}</td>
               <td className="pr-2 text-right">{t.diameterMm ?? "—"}</td>
               <td className="pr-2 text-right">{t.teeth ?? "—"}</td>
-              <td className="pr-2 text-right">{t.rpm != null ? Math.round(t.rpm).toLocaleString() : "—"}</td>
-              <td className="pr-2 text-right">{t.feedMmMin != null ? Math.round(t.feedMmMin).toLocaleString() : "—"}</td>
+              <td className="pr-2 text-right">{toolSpeedText(t).rpm}</td>
+              <td className="pr-2 text-right">{toolSpeedText(t).feed}</td>
               <td className="pr-2 text-right">{t.vc != null ? Math.round(t.vc).toLocaleString() : "—"}</td>
               <td className="pr-2 text-right">{t.fz != null ? t.fz.toFixed(3) : "—"}</td>
-              <td className="pr-2 text-right">{t.ap != null && t.ae != null ? `${t.ap.toFixed(1)} × ${t.ae.toFixed(1)}` : t.ae != null ? `— × ${t.ae.toFixed(1)}` : "—"}</td>
+              <td className="pr-2 text-right">{t.ap != null && t.ae != null ? `${t.ap.toFixed(1)} × ${t.ae.toFixed(1)}` : t.ap != null ? t.ap.toFixed(1) : t.ae != null ? `— × ${t.ae.toFixed(1)}` : "—"}</td>
               <td className="pr-2 text-right">{t.operations}</td>
               <td className="pr-2 text-right">{formatSeconds(t.cuttingS)}</td>
               <td className="text-right font-medium">{formatSeconds(t.totalS)}</td>

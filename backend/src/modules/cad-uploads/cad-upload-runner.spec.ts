@@ -971,7 +971,7 @@ describe('CadUploadRunner: the drawings a pack holds beside its models (migratio
     const sent = (parts: BomPartRow[], over: Partial<CadUploadRow> = {}) => setup(packed(over), [], [], [], parts);
     const result = (made: ReturnType<typeof setup>) => (last(made.updates) as { result: Record<string, unknown> }).result;
 
-    it('attaches each drawing to the part of its name, its part number or its model file, creates nothing, and lists what matched no part', async () => {
+    it('attaches each drawing to the part of its name, its part number or its model file, and makes a part of its own of one that matched none', async () => {
       const post = jest.spyOn(cadEngineHttp, 'post');
       const made = sent(pump());
       holding(made, drawingsZip(
@@ -980,22 +980,26 @@ describe('CadUploadRunner: the drawings a pack holds beside its models (migratio
       ));
       await made.runner.tick();
 
-      // No model was read and no item made: the engine is not asked, and the upload created nothing a retry would remove.
+      // No model was read: the engine is not asked. The one drawing no part answers to is a child part of its own (under the pump),
+      // and the upload records it, so a retry removes exactly it.
       expect(post).not.toHaveBeenCalled();
-      expect(made.bomItems.createForUpload).not.toHaveBeenCalled();
-      expect(made.updates.some((u) => 'created_item_ids' in u)).toBe(false);
+      expect(made.bomItems.createForUpload).toHaveBeenCalledTimes(1);
+      expect((made.bomItems.createForUpload.mock.calls as unknown as unknown[][])[0]?.[0]).toMatchObject({ name: 'Bearing cap', partNumber: 'Bearing cap', parentItemId: 'asm', quantity: 1 });
+      expect(made.updates.some((u) => 'created_item_ids' in u)).toBe(true);
       // The shaft has no model: its drawing is found by its part number. The housing was renamed: its drawing is found by its model file.
       expect(drawingsStored(made)).toEqual([
         ['SH-9.png', 'image/png', 'png', 'p3'], ['Impeller.pdf', 'application/pdf', PDF, 'p1'], ['Volute Housing rev B.pdf', 'application/pdf', 'housing', 'p2'],
+        ['Bearing cap.pdf', 'application/pdf', 'cap', 'item-1'],
       ]);
       expect(made.bomItems.setFile2dPathForUpload.mock.calls).toEqual([
         ['p3', 'bom/p3/2d/SH-9.png', undefined],
         ['p1', 'bom/p1/2d/Impeller.pdf', { parserVersion: 'test', materialSpec: 'PC' }],
         ['p2', 'bom/p2/2d/Volute Housing rev B.pdf', { parserVersion: 'test', materialSpec: 'PC' }],
+        ['item-1', 'bom/item-1/2d/Bearing cap.pdf', { parserVersion: 'test', materialSpec: 'PC' }],
       ]);
-      expect(made.autoFill.analyzeDrawing.mock.calls.map(([bytes, partNumber]) => [bytes.toString(), partNumber])).toEqual([[PDF, 'IMPELLER-aaaaaa-2'], ['housing', 'PN-77']]);
+      expect(made.autoFill.analyzeDrawing.mock.calls.map(([bytes, partNumber]) => [bytes.toString(), partNumber])).toEqual([[PDF, 'IMPELLER-aaaaaa-2'], ['housing', 'PN-77'], ['cap', 'Bearing cap']]);
       expect(rows(made)).toEqual([
-        ['Drawings/Bearing cap.pdf', null, null, null, null, 'no part of the BOM shares its name'],
+        ['Drawings/Bearing cap.pdf', 'same_name', 'Bearing cap', 'bom/item-1/2d/Bearing cap.pdf', 'item-1', null],
         ['Drawings/Impeller.pdf', 'same_name', 'Impeller', 'bom/p1/2d/Impeller.pdf', 'p1', null],
         ['Drawings/SH-9.png', 'same_name', 'Shaft', 'bom/p3/2d/SH-9.png', 'p3', null],
         ['Drawings/Volute Housing rev B.pdf', 'same_name', 'Housing, cast', 'bom/p2/2d/Volute Housing rev B.pdf', 'p2', null],
@@ -1011,8 +1015,9 @@ describe('CadUploadRunner: the drawings a pack holds beside its models (migratio
           { path: 'Drawings/Impeller.pdf', part: 'Impeller', itemIds: ['p1'] },
           { path: 'Drawings/SH-9.png', part: 'Shaft', itemIds: ['p3'] },
           { path: 'Drawings/Volute Housing rev B.pdf', part: 'Housing, cast', itemIds: ['p2'] },
+          { path: 'Drawings/Bearing cap.pdf', part: 'Bearing cap', itemIds: ['item-1'] },
         ],
-        unattachedDrawings: [{ path: 'Drawings/Bearing cap.pdf', reason: 'no part of the BOM shares its name' }],
+        unattachedDrawings: [],
       });
       // Finished like any upload: its original is removed, and the trail says it completed.
       expect(made.removed).toContainEqual(['cad-uploads/org/h.zip']);
@@ -1126,11 +1131,12 @@ describe('CadUploadRunner: the drawings a pack holds beside its models (migratio
         await made.runner.tick();
         expect(made.rpcNames[0]).toBe('claim_next_analysed_upload');
         expect(post).not.toHaveBeenCalled();
-        expect(made.bomItems.createForUpload).not.toHaveBeenCalled();
-        expect(made.bomItems.setFile2dPathForUpload.mock.calls.map(([id, path]) => [id, path])).toEqual([['p1', 'bom/p1/2d/Impeller.pdf']]);
+        expect(made.bomItems.createForUpload).toHaveBeenCalledTimes(1);
+        expect(made.bomItems.setFile2dPathForUpload.mock.calls.map(([id, path]) => [id, path])).toEqual([['p1', 'bom/p1/2d/Impeller.pdf'], ['item-1', 'bom/item-1/2d/unknown.pdf']]);
         expect(last(made.updates)).toMatchObject({ status: 'done', result: {
-          drawingsOnly: true, attachedDrawings: [{ path: 'Drawings/Impeller.pdf', part: 'Impeller', itemIds: ['p1'] }],
-          unattachedDrawings: [{ path: 'Drawings/unknown.pdf', reason: 'no part of the BOM shares its name' }],
+          drawingsOnly: true,
+          attachedDrawings: [{ path: 'Drawings/Impeller.pdf', part: 'Impeller', itemIds: ['p1'] }, { path: 'Drawings/unknown.pdf', part: 'unknown', itemIds: ['item-1'] }],
+          unattachedDrawings: [],
         } });
       });
 

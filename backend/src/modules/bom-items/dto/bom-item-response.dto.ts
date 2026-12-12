@@ -17,7 +17,7 @@ export const BOM_ITEM_DTO_COLUMNS =
   'annual_volume,bend_count,bom_id,coating,coating_confidence,complexity,created_at,' +
   'cut_length_mm,description,drawing_intelligence,family_classification,family_confidence,' +
   'feature_graph,file_2d_path,file_3d_path,file_board_path,file_dxf_path,file_step_path,' +
-  'flat_pattern_area_mm2,heat_treatment,hole_count,id,item_type,make_buy,' +
+  'flat_pattern_area_mm2,heat_treatment,hole_count,id,instance_placements,item_type,make_buy,' +
   'manufacturing_family_override,material,material_confidence,material_grade,material_source,' +
   'max_height,max_length,max_width,name,parent_item_id,part_number,pierce_count,quantity,' +
   'scenario_overrides,sheet_thickness_mm,sort_order,surface_area,surface_finish_confidence,' +
@@ -107,6 +107,9 @@ export class BOMItemResponseDto {
 
   @ApiPropertyOptional({ example: 'file-path-original.stp' })
   fileStepPath?: string;
+
+  @ApiPropertyOptional({ description: 'Where each instance of this part sits in its parent item: 12 numbers per instance (rotation row by row, then translation in mm)', type: 'array', items: { type: 'array', items: { type: 'number' } } })
+  instancePlacements?: number[][];
 
   @ApiPropertyOptional({ example: 'file-path-2d.pdf' })
   file2dPath?: string;
@@ -244,6 +247,7 @@ export class BOMItemResponseDto {
     dto.sortOrder = row.sort_order !== undefined ? Number(row.sort_order) : 0;
     dto.file3dPath = row.file_3d_path || undefined;
     dto.fileStepPath = row.file_step_path || undefined;
+    dto.instancePlacements = Array.isArray(row.instance_placements) ? (row.instance_placements as number[][]) : undefined;
     dto.file2dPath = row.file_2d_path || undefined;
     dto.fileDxfPath = row.file_dxf_path || undefined;
     dto.fileBoardPath = row.file_board_path || undefined;

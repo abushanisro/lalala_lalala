@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ShownFeatures, StudioEvent, StudioMessage, TurnCostChange } from "@/lib/api/cost-studio-turns";
 import type { Entry } from "@/lib/intake/conversation";
 import { intakeDraft } from "@/lib/intake/draft";
-import { agentBusy, historyOf, sendToAgent, stopAgent, undoChange, type AgentDeps } from "@/lib/workspace/agent";
+import { RETRY_HINT, agentBusy, historyOf, retryOf, sendToAgent, stopAgent, undoChange, type AgentDeps } from "@/lib/workspace/agent";
 
 const part = { itemId: "I1" };
 const changed: TurnCostChange = {
@@ -297,5 +297,42 @@ describe("Undo on a change", () => {
     intakeDraft.setThread(() => [change(5, "C5")]);
     const down = deps([], { restore: () => Promise.reject(new Error("The server did not answer.")) });
     expect(await undoChange(5, down.all)).toEqual({ why: "The server did not answer.", canForce: false });
+  });
+});
+
+describe("retrying a turn that ended without an answer", () => {
+  beforeEach(() => { intakeDraft.clear(); });
+  const user = (id: number, text: string): Entry => ({ kind: "user", id, text, files: [], agent: true });
+  const say = (id: number, text: string): Entry => ({ kind: "say", id, text });
+
+  it("repeats the last message to the agent when the turn after it ended with the agent saying why it could not answer", () => {
+    expect(retryOf([user(1, "set the batch to 50"), say(2, "The AI is busy just now.")])).toBe("set the batch to 50");
+  });
+
+  it("offers nothing when the last turn was answered, or the last message was not to the agent", () => {
+    expect(retryOf([user(1, "hello"), { kind: "agent", id: 2, text: "Hi", streaming: false }])).toBeNull();
+    expect(retryOf([{ kind: "user", id: 1, text: "cost this", files: [] }, say(2, "Reading the part")])).toBeNull();
+    expect(retryOf([])).toBeNull();
+  });
+
+  it("a retry shows as 'Try again', tells the agent in words only it is given what may be done already, and does not stack the prefix", async () => {
+    const first = deps([]);
+    intakeDraft.setThread(() => [user(1, "set the batch to 50"), say(2, "The page was reloaded while this was being answered.")]);
+    await sendToAgent(retryOf(intakeDraft.get().thread) ?? "", part, first.all, null, true);
+    const shown = intakeDraft.get().thread.filter((e) => e.kind === "user").at(-1);
+    expect(shown?.kind === "user" && shown.text).toBe("Try again: set the batch to 50");
+    const toAgent = first.sent[0]?.messages.at(-1);
+    expect(toAgent?.role).toBe("user");
+    expect(toAgent?.content).toContain("Try again: set the batch to 50");
+    expect(toAgent?.content).toContain(RETRY_HINT);
+    // A second failure retries the original words, not "Try again: Try again: ...".
+    intakeDraft.setThread((t) => [...t, say(99, "The AI is busy just now.")]);
+    expect(retryOf(intakeDraft.get().thread)).toBe("set the batch to 50");
+  });
+
+  it("an ordinary message carries no retry hint", async () => {
+    const plain = deps([]);
+    await sendToAgent("set the batch to 50", part, plain.all);
+    expect(JSON.stringify(plain.sent[0]?.messages)).not.toContain("retry");
   });
 });

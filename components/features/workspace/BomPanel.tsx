@@ -1,11 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { useMemo, useState } from 'react';
 
 import { BOMItemsFlat, BOMTreeView } from '@/components/features/bom';
 import type { BOMItem as TreeItem } from '@/components/features/bom/BOMTreeView';
-import { ExternalLink, FileSpreadsheet, Layers3, Loader2 } from '@/components/ui/icons';
+import { FileSpreadsheet, Layers3, Loader2 } from '@/components/ui/icons';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBOM } from '@/lib/api/hooks/useBOM';
 import { useBOMItems, type BOMItem } from '@/lib/api/hooks/useBOMItems';
@@ -16,15 +15,15 @@ import { bomPath } from '@/lib/intake/run';
 type PanelView = 'tree' | 'list';
 
 /**
- * What a CAD file put in its BOM, beside the chat. It opens as the tree (the assembly, what is under it, each part's 3D picture and
- * its cost on its card), with the list of the BOM's own page one click away (rows, search, stars). The BOM's total stays in view
+ * What a CAD file put in its BOM, beside the chat. It opens as the list of the BOM's own page (rows, search, stars), with the tree
+ * (the assembly, what is under it, each part's 3D picture and its cost on its card) next to it, opened with every level expanded. The BOM's total stays in view
  * at the foot of the panel. Pressing a part shows its Manufacturing Intelligence in the panel (`onChoose`); a sub-assembly or the
  * assembly opens on its own page.
  */
 export function BomPanel({ projectId, bomId, onChoose }: { projectId: string; bomId: string; onChoose: (itemId: string) => void }) {
   const { data: bom, isLoading } = useBOM(bomId, false);
   const { data: listed } = useBOMItems(bomId);
-  const [view, setView] = useState<PanelView>('tree');
+  const [view, setView] = useState<PanelView>('list');
   const page = bomPath({ projectId, bomId });
   const intelligence = (item: Pick<BOMItem, 'id'>) => `${page}/items/${item.id}/manufacturing-intelligence`;
   const open = (item: Pick<BOMItem, 'id' | 'itemType'>) => {
@@ -48,14 +47,10 @@ export function BomPanel({ projectId, bomId, onChoose }: { projectId: string; bo
           {isLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />}
           <Tabs value={view} onValueChange={value => { setView(value === 'list' ? 'list' : 'tree'); }}>
             <TabsList className="h-8">
-              <TabsTrigger value="tree" className="h-6 gap-1.5 px-2.5 text-xs"><Layers3 className="h-3.5 w-3.5" /> Tree</TabsTrigger>
               <TabsTrigger value="list" className="h-6 gap-1.5 px-2.5 text-xs"><FileSpreadsheet className="h-3.5 w-3.5" /> List</TabsTrigger>
+              <TabsTrigger value="tree" className="h-6 gap-1.5 px-2.5 text-xs"><Layers3 className="h-3.5 w-3.5" /> Tree</TabsTrigger>
             </TabsList>
           </Tabs>
-          <Link href={page} target="_blank" rel="noopener noreferrer" title="Open the BOM page in a new tab"
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent">
-            <ExternalLink className="h-4 w-4 text-muted-foreground" /> BOM page
-          </Link>
         </div>
       </header>
       {view === 'tree' ? (
@@ -73,7 +68,7 @@ export function BomPanel({ projectId, bomId, onChoose }: { projectId: string; bo
         </>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <BOMItemsFlat bomId={bomId} onEditItem={open} onViewItem={item => { open(item); }} {...(bom?.totalCost !== undefined ? { totalCost: bom.totalCost, totalCostCurrency: bomTotalCurrency(bom) } : {})} />
+          <BOMItemsFlat bomId={bomId} expandAll onEditItem={open} onViewItem={item => { open(item); }} {...(bom?.totalCost !== undefined ? { totalCost: bom.totalCost, totalCostCurrency: bomTotalCurrency(bom) } : {})} />
         </div>
       )}
     </section>

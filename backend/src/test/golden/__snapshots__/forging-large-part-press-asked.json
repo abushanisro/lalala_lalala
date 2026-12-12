@@ -1,7 +1,17 @@
 {
-  "materialCost": 59.02,
+  "blankSpec": {
+    "form": "forging",
+    "sizeLabel": "Closed-die forging · hydraulic press: 46.98 kg forging (56.846 kg with its flash), from a Ø177.8 mm bar × 301.18 mm mult",
+    "forgedWeightKg": 46.98,
+    "grossWeightKg": 59.256,
+    "netWeightKg": 46.98,
+    "utilizationPct": 79.28,
+    "wasteKg": 12.276,
+    "wasteCost": 11.88
+  },
+  "materialCost": 57.36,
   "materialGrade": "Steel, AISI 4140, Medium-Carbon",
-  "grossWeightKg": 60.969,
+  "grossWeightKg": 59.256,
   "materialCostPerKg": 0.968,
   "materialSource": "db",
   "processLines": [
@@ -11,11 +21,11 @@
       "processRoute": "Band Saw",
       "operation": "Band Saw",
       "setupCost": 0.0437,
-      "runCost": 7.1901,
-      "totalCost": 7.2338,
-      "machineCostPerPart": 3.0022,
-      "laborCostPerPart": 4.1879,
-      "cycleTimeMin": 8.39,
+      "runCost": 8.6219,
+      "totalCost": 8.6656,
+      "machineCostPerPart": 3.6,
+      "laborCostPerPart": 5.0219,
+      "cycleTimeMin": 10.061,
       "setupTimeMin": 10.2,
       "setupTimeSource": "machine",
       "operators": 1,
@@ -28,9 +38,9 @@
       "mhrId": "forging_band_saw-6",
       "featureBreakdown": [
         {
-          "name": "Band Saw: 503.39 s per forging",
+          "name": "Band Saw: 603.63 s per forging",
           "featureType": "Part",
-          "timeSec": 503.39,
+          "timeSec": 603.63,
           "count": 1
         }
       ],
@@ -39,12 +49,12 @@
           "fieldName": "Bar Diameter",
           "displayLabel": "Bar Diameter (mm)",
           "kind": "input",
-          "value": 139.7,
+          "value": 177.8,
           "unit": "mm",
-          "source": "round bar 139.7 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+          "source": "round bar 177.8 mm (roundBarSizes: within the billet ratio range, the least bar bought)",
           "ref": {
             "kind": "calculation",
-            "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+            "name": "Bar Diameter: the round bar within the billet ratio range that wastes the least bar",
             "evidence": null,
             "steps": [
               {
@@ -160,19 +170,45 @@
                 }
               },
               {
+                "fieldName": "Standard stock length",
+                "displayLabel": "Standard stock length (mm)",
+                "kind": "input",
+                "value": 6096,
+                "unit": "mm",
+                "source": "Forging variable standardStockLength",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "standardStockLength"
+                }
+              },
+              {
+                "fieldName": "Kerf",
+                "displayLabel": "Kerf (mm)",
+                "kind": "input",
+                "value": 3.175,
+                "unit": "mm",
+                "source": "Forging variable bandSawKerfWidth",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "bandSawKerfWidth"
+                }
+              },
+              {
                 "fieldName": "Round bar size",
                 "displayLabel": "Round bar size (mm)",
                 "kind": "input",
-                "value": 139.7,
+                "value": 177.8,
                 "unit": "mm",
-                "source": "forging_roundBarSizes: the thinnest size within the range",
+                "source": "forging_roundBarSizes: of the sizes within the range (139.7, 152.4, 165.1, 177.8, 203.2, 228.6, 254, 279.4, 304.8 mm), the one that buys the least bar per mult",
                 "ref": {
                   "kind": "lookup",
                   "domain": "forging",
                   "table": "forging_roundBarSizes",
                   "column": "Size (mm)",
                   "row": {
-                    "Size (mm)": 139.7
+                    "Size (mm)": 177.8
                   }
                 }
               },
@@ -180,9 +216,9 @@
                 "fieldName": "Bar Diameter",
                 "displayLabel": "Bar Diameter (mm)",
                 "kind": "calculated",
-                "value": 139.7,
+                "value": 177.8,
                 "unit": "mm",
-                "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                "formula": "the {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio} whose bar area x {Standard stock length} / floor({Standard stock length} / (mult length + {Kerf})) is least",
                 "stepType": "physics"
               }
             ]
@@ -192,9 +228,9 @@
           "fieldName": "Cutting Rate",
           "displayLabel": "Cutting Rate (mm²/min)",
           "kind": "input",
-          "value": 5806.44,
+          "value": 5161.28,
           "unit": "mm²/min",
-          "source": "bandSawCutting (Material Cut Code Family 2, Material Width (mm) 150): Cutting Rate (mm^2 / min)",
+          "source": "bandSawCutting (Material Cut Code Family 2, Material Width (mm) 250): Cutting Rate (mm^2 / min)",
           "stepType": "lookup",
           "ref": {
             "kind": "lookup",
@@ -203,7 +239,7 @@
             "column": "Cutting Rate (mm^2 / min)",
             "row": {
               "Material Cut Code Family": 2,
-              "Material Width (mm)": 150
+              "Material Width (mm)": 250
             }
           }
         },
@@ -247,7 +283,7 @@
           "fieldName": "Mults per Bar",
           "displayLabel": "Mults per Bar",
           "kind": "input",
-          "value": 12,
+          "value": 20,
           "unit": null,
           "source": "mults a standard bar gives (Bar stock)",
           "ref": {
@@ -345,12 +381,12 @@
                 "fieldName": "Bar Diameter",
                 "displayLabel": "Bar Diameter (mm)",
                 "kind": "input",
-                "value": 139.7,
+                "value": 177.8,
                 "unit": "mm",
-                "source": "round bar 139.7 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+                "source": "round bar 177.8 mm (roundBarSizes: within the billet ratio range, the least bar bought)",
                 "ref": {
                   "kind": "calculation",
-                  "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+                  "name": "Bar Diameter: the round bar within the billet ratio range that wastes the least bar",
                   "evidence": null,
                   "steps": [
                     {
@@ -466,19 +502,45 @@
                       }
                     },
                     {
+                      "fieldName": "Standard stock length",
+                      "displayLabel": "Standard stock length (mm)",
+                      "kind": "input",
+                      "value": 6096,
+                      "unit": "mm",
+                      "source": "Forging variable standardStockLength",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "standardStockLength"
+                      }
+                    },
+                    {
+                      "fieldName": "Kerf",
+                      "displayLabel": "Kerf (mm)",
+                      "kind": "input",
+                      "value": 3.175,
+                      "unit": "mm",
+                      "source": "Forging variable bandSawKerfWidth",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "bandSawKerfWidth"
+                      }
+                    },
+                    {
                       "fieldName": "Round bar size",
                       "displayLabel": "Round bar size (mm)",
                       "kind": "input",
-                      "value": 139.7,
+                      "value": 177.8,
                       "unit": "mm",
-                      "source": "forging_roundBarSizes: the thinnest size within the range",
+                      "source": "forging_roundBarSizes: of the sizes within the range (139.7, 152.4, 165.1, 177.8, 203.2, 228.6, 254, 279.4, 304.8 mm), the one that buys the least bar per mult",
                       "ref": {
                         "kind": "lookup",
                         "domain": "forging",
                         "table": "forging_roundBarSizes",
                         "column": "Size (mm)",
                         "row": {
-                          "Size (mm)": 139.7
+                          "Size (mm)": 177.8
                         }
                       }
                     },
@@ -486,9 +548,9 @@
                       "fieldName": "Bar Diameter",
                       "displayLabel": "Bar Diameter (mm)",
                       "kind": "calculated",
-                      "value": 139.7,
+                      "value": 177.8,
                       "unit": "mm",
-                      "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                      "formula": "the {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio} whose bar area x {Standard stock length} / floor({Standard stock length} / (mult length + {Kerf})) is least",
                       "stepType": "physics"
                     }
                   ]
@@ -552,7 +614,7 @@
                 "fieldName": "Bar Area",
                 "displayLabel": "Bar Area (mm²)",
                 "kind": "calculated",
-                "value": 15327.9,
+                "value": 24828.67,
                 "unit": "mm²",
                 "formula": "pi * {Bar Diameter} ^ 2 / 4",
                 "stepType": "physics"
@@ -561,7 +623,7 @@
                 "fieldName": "Mult Length",
                 "displayLabel": "Mult Length (mm)",
                 "kind": "calculated",
-                "value": 487.86,
+                "value": 301.18,
                 "unit": "mm",
                 "formula": "{Mult Volume} / {Bar Area}",
                 "stepType": "physics"
@@ -570,7 +632,7 @@
                 "fieldName": "Mults per Bar",
                 "displayLabel": "Mults per Bar",
                 "kind": "calculated",
-                "value": 12,
+                "value": 20,
                 "unit": null,
                 "formula": "max(1, floor({Standard Stock Length} / ({Mult Length} + {Kerf})))",
                 "stepType": "physics"
@@ -579,7 +641,7 @@
                 "fieldName": "Bought Length",
                 "displayLabel": "Bought Length (mm)",
                 "kind": "calculated",
-                "value": 508,
+                "value": 304.8,
                 "unit": "mm",
                 "formula": "{Standard Stock Length} / {Mults per Bar}",
                 "stepType": "physics"
@@ -588,7 +650,7 @@
                 "fieldName": "Bought Mass",
                 "displayLabel": "Bought Mass (kg)",
                 "kind": "calculated",
-                "value": 60.9689,
+                "value": 59.2557,
                 "unit": "kg",
                 "formula": "{Bar Area} * {Bought Length} * 1e-9 * {Density}",
                 "stepType": "physics"
@@ -597,7 +659,7 @@
                 "fieldName": "Material Cost",
                 "displayLabel": "Material Cost (USD)",
                 "kind": "calculated",
-                "value": 59.0179,
+                "value": 57.3595,
                 "unit": "USD",
                 "formula": "{Bought Mass} * {Bar Price}",
                 "stepType": "physics"
@@ -609,7 +671,7 @@
           "fieldName": "Cut Time",
           "displayLabel": "Cut Time (s)",
           "kind": "calculated",
-          "value": 158.39,
+          "value": 288.63,
           "unit": "s",
           "formula": "pi * {Bar Diameter} ^ 2 / 4 / {Cutting Rate} * 60",
           "stepType": "physics"
@@ -618,7 +680,7 @@
           "fieldName": "Cycle Time",
           "displayLabel": "Cycle Time (s)",
           "kind": "calculated",
-          "value": 503.39,
+          "value": 603.63,
           "unit": "s",
           "formula": "{Cut Time} + {Mult Unload Time} + {Bar Load Time} / {Mults per Bar}",
           "stepType": "physics"
@@ -629,7 +691,7 @@
           "table": "forging_bandSawCutting",
           "row": {
             "Material Cut Code Family": 2,
-            "Material Width (mm)": 150
+            "Material Width (mm)": 250
           }
         },
         "Mult Unload Time": {
@@ -650,7 +712,7 @@
       "machineChoice": {
         "rule": "Technical first, then cost: only the machines that meet every criterion below, of them the plant's preferred machines (usePreferredMachines), then the cheapest cost per part (machine rate, crew, setup and energy)",
         "criteria": [
-          "It takes the 139.7 mm bar",
+          "It takes the 177.8 mm bar",
           "A cutting rate for the material's cut code family"
         ],
         "chosen": "Band Saw - 500mm x 400mm Max Stock Cross Section",
@@ -660,19 +722,19 @@
           {
             "name": "Band Saw - 500mm x 400mm Max Stock Cross Section",
             "status": "chosen",
-            "perPartCost": 7.2338,
+            "perPartCost": 8.6656,
             "reasons": []
           },
           {
             "name": "Band Saw - 1200mm x 1000mm Max Stock Cross Section",
             "status": "capable",
-            "perPartCost": 8.9993,
+            "perPartCost": 10.7806,
             "reasons": []
           },
           {
             "name": "Band Saw - 2000mm x 2000mm Max Stock Cross Section",
             "status": "capable",
-            "perPartCost": 10.5341,
+            "perPartCost": 12.6192,
             "reasons": []
           }
         ]
@@ -839,7 +901,7 @@
           "kind": "input",
           "value": 200,
           "unit": null,
-          "source": "mults standing on the oven floor at 209.55 mm pitch (ovenPartSpacingFactor), at most the batch",
+          "source": "mults standing on the oven floor at 266.7 mm pitch (ovenPartSpacingFactor), at most the batch",
           "ref": {
             "kind": "calculation",
             "name": "Mults per Load: the mults the oven floor holds",
@@ -881,12 +943,12 @@
                 "fieldName": "Bar diameter",
                 "displayLabel": "Bar diameter (mm)",
                 "kind": "input",
-                "value": 139.7,
+                "value": 177.8,
                 "unit": "mm",
-                "source": "round bar 139.7 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+                "source": "round bar 177.8 mm (roundBarSizes: within the billet ratio range, the least bar bought)",
                 "ref": {
                   "kind": "calculation",
-                  "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+                  "name": "Bar Diameter: the round bar within the billet ratio range that wastes the least bar",
                   "evidence": null,
                   "steps": [
                     {
@@ -1002,19 +1064,45 @@
                       }
                     },
                     {
+                      "fieldName": "Standard stock length",
+                      "displayLabel": "Standard stock length (mm)",
+                      "kind": "input",
+                      "value": 6096,
+                      "unit": "mm",
+                      "source": "Forging variable standardStockLength",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "standardStockLength"
+                      }
+                    },
+                    {
+                      "fieldName": "Kerf",
+                      "displayLabel": "Kerf (mm)",
+                      "kind": "input",
+                      "value": 3.175,
+                      "unit": "mm",
+                      "source": "Forging variable bandSawKerfWidth",
+                      "ref": {
+                        "kind": "variable",
+                        "domain": "forging",
+                        "name": "bandSawKerfWidth"
+                      }
+                    },
+                    {
                       "fieldName": "Round bar size",
                       "displayLabel": "Round bar size (mm)",
                       "kind": "input",
-                      "value": 139.7,
+                      "value": 177.8,
                       "unit": "mm",
-                      "source": "forging_roundBarSizes: the thinnest size within the range",
+                      "source": "forging_roundBarSizes: of the sizes within the range (139.7, 152.4, 165.1, 177.8, 203.2, 228.6, 254, 279.4, 304.8 mm), the one that buys the least bar per mult",
                       "ref": {
                         "kind": "lookup",
                         "domain": "forging",
                         "table": "forging_roundBarSizes",
                         "column": "Size (mm)",
                         "row": {
-                          "Size (mm)": 139.7
+                          "Size (mm)": 177.8
                         }
                       }
                     },
@@ -1022,9 +1110,9 @@
                       "fieldName": "Bar Diameter",
                       "displayLabel": "Bar Diameter (mm)",
                       "kind": "calculated",
-                      "value": 139.7,
+                      "value": 177.8,
                       "unit": "mm",
-                      "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                      "formula": "the {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio} whose bar area x {Standard stock length} / floor({Standard stock length} / (mult length + {Kerf})) is least",
                       "stepType": "physics"
                     }
                   ]
@@ -1047,7 +1135,7 @@
                 "fieldName": "Pitch",
                 "displayLabel": "Pitch (mm)",
                 "kind": "calculated",
-                "value": 209.55,
+                "value": 266.7,
                 "unit": "mm",
                 "formula": "{Bar diameter} x (1 + {Spacing factor})",
                 "stepType": "physics"
@@ -1167,7 +1255,7 @@
         "rule": "Technical first, then cost: only the machines that meet every criterion below, of them the plant's preferred machines (usePreferredMachines), then the cheapest cost per part (machine rate, crew, setup and energy)",
         "criteria": [
           "It reaches 1318 °C: the forging temperature plus ovenTemperatureOffset",
-          "The oven takes the 487.86 mm mult standing"
+          "The oven takes the 301.18 mm mult standing"
         ],
         "chosen": "Oven - 20' x 10'",
         "capableCount": 3,
@@ -1406,31 +1494,31 @@
       "actsOnWholePart": true
     }
   ],
-  "totalProcessCost": 31.34,
-  "totalCost": 90.36,
+  "totalProcessCost": 32.77,
+  "totalCost": 90.13,
   "cycleTimes": {
     "laserMin": 0,
     "pressBrakeMin": 0,
     "tappingMin": 0,
     "deburrMin": 0,
-    "totalMin": 20.188
+    "totalMin": 21.859
   },
   "batchSize": 200,
   "family": "forged",
   "sustainability": {
     "netWeightKg": 46.98,
-    "scrapKg": 13.989,
-    "wasteCostInr": 13.54,
-    "materialUtilizationPct": 77.06,
-    "materialCo2Kg": 121.938,
+    "scrapKg": 12.276,
+    "wasteCostInr": 11.88,
+    "materialUtilizationPct": 79.28,
+    "materialCo2Kg": 118.511,
     "materialCo2PerKg": 2,
     "materialCo2Source": "default",
     "processCo2Breakdown": [
       {
         "process": "Band Saw",
         "machineClass": "forging_band_saw",
-        "energyKwh": 0.559,
-        "co2Kg": 0.4,
+        "energyKwh": 0.671,
+        "co2Kg": 0.48,
         "energySource": "default"
       },
       {
@@ -1455,25 +1543,25 @@
         "energySource": "default"
       }
     ],
-    "totalProcessEnergyKwh": 1.346,
-    "totalProcessCo2Kg": 0.964,
-    "totalCo2Kg": 122.902,
-    "co2PerKgPart": 2.616,
+    "totalProcessEnergyKwh": 1.458,
+    "totalProcessCo2Kg": 1.044,
+    "totalCo2Kg": 119.555,
+    "co2PerKgPart": 2.545,
     "co2Contributors": [
       {
         "label": "Material Production",
-        "co2Kg": 121.938,
-        "pct": 99.22
+        "co2Kg": 118.511,
+        "pct": 99.13
+      },
+      {
+        "label": "Band Saw",
+        "co2Kg": 0.48,
+        "pct": 0.4
       },
       {
         "label": "Trim",
         "co2Kg": 0.432,
-        "pct": 0.35
-      },
-      {
-        "label": "Band Saw",
-        "co2Kg": 0.4,
-        "pct": 0.33
+        "pct": 0.36
       },
       {
         "label": "Preheat",
@@ -1489,19 +1577,19 @@
     "recyclabilityPct": 85,
     "sustainabilityScore": 77,
     "scoreBreakdown": {
-      "materialEfficiency": 23.1,
-      "carbonIntensity": 22.2,
+      "materialEfficiency": 23.8,
+      "carbonIntensity": 22.4,
       "recyclability": 17,
-      "processEnergy": 14.6
+      "processEnergy": 14.2
     },
     "opportunities": [
-      "Improve nesting layout — 23% scrap overhead currently",
+      "Improve nesting layout — 21% scrap overhead currently",
       "Material production is 99% of total CO₂ — consider recycled-content steel"
     ],
     "factorsSource": "Sustainability factors v1 (India 2026, CEA 2023)"
   },
   "warnings": [
-    "Forging: Closed-die forging · hydraulic press is set in the Cost Guide. Closed-die forging · die hammer incomplete (Hammer); Closed-die forging · mechanical press 103.31 USD; Open-die forging not a route for this part (complexity 7 carries flash (partComplexityBasedData): open-die forging makes only the flashless shapes (complexity 1 to 3)); Ring rolling not a route for this part (the part is not a ring: round in plan with a through bore along the die direction of at least minForgeableHoleDiameter).",
+    "Forging: Closed-die forging · hydraulic press is set in the Cost Guide. Closed-die forging · die hammer incomplete (Hammer); Closed-die forging · mechanical press 103.08 USD; Open-die forging not a route for this part (complexity 7 carries flash (partComplexityBasedData): open-die forging makes only the flashless shapes (complexity 1 to 3)); Ring rolling not a route for this part (the part is not a ring: round in plan with a through bore along the die direction of at least minForgeableHoleDiameter).",
     "The forging route is incomplete: a step no machine can do is shown as a named gap, and the total excludes it."
   ],
   "ratesSource": "mhr_database",
@@ -2493,7 +2581,7 @@
       "calculatorVersion": 1,
       "name": "Forging - Bar stock",
       "output": "Material Cost",
-      "value": 59.01786915984212,
+      "value": 57.35951581154905,
       "trace": [
         {
           "fieldName": "Mult Volume",
@@ -2585,12 +2673,12 @@
           "fieldName": "Bar Diameter",
           "displayLabel": "Bar Diameter (mm)",
           "kind": "input",
-          "value": 139.7,
+          "value": 177.8,
           "unit": "mm",
-          "source": "round bar 139.7 mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)",
+          "source": "round bar 177.8 mm (roundBarSizes: within the billet ratio range, the least bar bought)",
           "ref": {
             "kind": "calculation",
-            "name": "Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range",
+            "name": "Bar Diameter: the round bar within the billet ratio range that wastes the least bar",
             "evidence": null,
             "steps": [
               {
@@ -2706,19 +2794,45 @@
                 }
               },
               {
+                "fieldName": "Standard stock length",
+                "displayLabel": "Standard stock length (mm)",
+                "kind": "input",
+                "value": 6096,
+                "unit": "mm",
+                "source": "Forging variable standardStockLength",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "standardStockLength"
+                }
+              },
+              {
+                "fieldName": "Kerf",
+                "displayLabel": "Kerf (mm)",
+                "kind": "input",
+                "value": 3.175,
+                "unit": "mm",
+                "source": "Forging variable bandSawKerfWidth",
+                "ref": {
+                  "kind": "variable",
+                  "domain": "forging",
+                  "name": "bandSawKerfWidth"
+                }
+              },
+              {
                 "fieldName": "Round bar size",
                 "displayLabel": "Round bar size (mm)",
                 "kind": "input",
-                "value": 139.7,
+                "value": 177.8,
                 "unit": "mm",
-                "source": "forging_roundBarSizes: the thinnest size within the range",
+                "source": "forging_roundBarSizes: of the sizes within the range (139.7, 152.4, 165.1, 177.8, 203.2, 228.6, 254, 279.4, 304.8 mm), the one that buys the least bar per mult",
                 "ref": {
                   "kind": "lookup",
                   "domain": "forging",
                   "table": "forging_roundBarSizes",
                   "column": "Size (mm)",
                   "row": {
-                    "Size (mm)": 139.7
+                    "Size (mm)": 177.8
                   }
                 }
               },
@@ -2726,9 +2840,9 @@
                 "fieldName": "Bar Diameter",
                 "displayLabel": "Bar Diameter (mm)",
                 "kind": "calculated",
-                "value": 139.7,
+                "value": 177.8,
                 "unit": "mm",
-                "formula": "the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}",
+                "formula": "the {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio} whose bar area x {Standard stock length} / floor({Standard stock length} / (mult length + {Kerf})) is least",
                 "stepType": "physics"
               }
             ]
@@ -2792,7 +2906,7 @@
           "fieldName": "Bar Area",
           "displayLabel": "Bar Area (mm²)",
           "kind": "calculated",
-          "value": 15327.9,
+          "value": 24828.67,
           "unit": "mm²",
           "formula": "pi * {Bar Diameter} ^ 2 / 4",
           "stepType": "physics"
@@ -2801,7 +2915,7 @@
           "fieldName": "Mult Length",
           "displayLabel": "Mult Length (mm)",
           "kind": "calculated",
-          "value": 487.86,
+          "value": 301.18,
           "unit": "mm",
           "formula": "{Mult Volume} / {Bar Area}",
           "stepType": "physics"
@@ -2810,7 +2924,7 @@
           "fieldName": "Mults per Bar",
           "displayLabel": "Mults per Bar",
           "kind": "calculated",
-          "value": 12,
+          "value": 20,
           "unit": null,
           "formula": "max(1, floor({Standard Stock Length} / ({Mult Length} + {Kerf})))",
           "stepType": "physics"
@@ -2819,7 +2933,7 @@
           "fieldName": "Bought Length",
           "displayLabel": "Bought Length (mm)",
           "kind": "calculated",
-          "value": 508,
+          "value": 304.8,
           "unit": "mm",
           "formula": "{Standard Stock Length} / {Mults per Bar}",
           "stepType": "physics"
@@ -2828,7 +2942,7 @@
           "fieldName": "Bought Mass",
           "displayLabel": "Bought Mass (kg)",
           "kind": "calculated",
-          "value": 60.9689,
+          "value": 59.2557,
           "unit": "kg",
           "formula": "{Bar Area} * {Bought Length} * 1e-9 * {Density}",
           "stepType": "physics"
@@ -2837,7 +2951,7 @@
           "fieldName": "Material Cost",
           "displayLabel": "Material Cost (USD)",
           "kind": "calculated",
-          "value": 59.0179,
+          "value": 57.3595,
           "unit": "USD",
           "formula": "{Bought Mass} * {Bar Price}",
           "stepType": "physics"
@@ -3122,14 +3236,14 @@
   },
   "castingMetal": {
     "partKg": 46.98,
-    "chargedKg": 60.9689
+    "chargedKg": 59.2557
   },
   "forging": {
     "route": "closed_die_press",
     "routeLabel": "Closed-die forging · hydraulic press",
     "complexity": 7,
-    "barDiameterMm": 139.7,
-    "multLengthMm": 487.86,
+    "barDiameterMm": 177.8,
+    "multLengthMm": 301.18,
     "heating": "furnace",
     "hits": 3,
     "forming": {
@@ -3162,7 +3276,7 @@
         "route": "closed_die_mechanical_press",
         "label": "Closed-die forging · mechanical press",
         "complete": true,
-        "totalCost": 103.31,
+        "totalCost": 103.08,
         "reason": null
       },
       {

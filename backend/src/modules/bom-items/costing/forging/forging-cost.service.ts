@@ -75,6 +75,8 @@ export interface ForgingCostRequest {
 export interface ForgingCostResult {
   /** The quoted route in the location's currency; null when none can be built (see `missing`). */
   route: ForgingRoute | null;
+  /** The finished part's mass (kg): the part volume x the forging material's density, before stock, filled holes and flash; null when not known. */
+  finishedKg?: number | null;
   /** Every route built, in the location's currency, and the routes that are not routes for the part, with why. */
   routes: ForgingRoute[];
   gaps: ForgingRouteGap[];
@@ -87,6 +89,25 @@ export interface ForgingCostResult {
 /** The stock (mm3) a forging carries over the faces it leaves to be machined: their area x the finishing allowance; 0 when either is not a positive number. */
 export function machiningStockMm3(areaMm2: number | null | undefined, allowanceMm: number | null | undefined): number {
   return areaMm2 != null && areaMm2 > 0 && allowanceMm != null && allowanceMm > 0 ? areaMm2 * allowanceMm : 0;
+}
+
+/** How close to the die direction a hole's axis must be for a die half to pierce it (forging-hole-formability.ts holds the same 5 degrees). */
+const PIERCED_ANGLE_DEG = 5;
+
+/**
+ * The metal a forging carries in the holes it cannot make (mm3), and how many holes have no depth to size it by. A hole under
+ * minForgeableHoleDiameter, or across the die direction, is drilled from solid after forging (forging-hole-formability.ts): the forging is
+ * solid there, so the mult, the die cavity and the material cost carry that metal.
+ */
+export function unforgedHoleMm3(holes: readonly ForgingHole[], minHoleMm: number | null | undefined): { volumeMm3: number; holes: number; unsized: number } {
+  if (minHoleMm == null || !(minHoleMm > 0)) return { volumeMm3: 0, holes: 0, unsized: 0 };
+  const drilled = holes.filter((h) => h.diameterMm < minHoleMm || h.angleToDieDeg == null || h.angleToDieDeg > PIERCED_ANGLE_DEG);
+  const sized = drilled.filter((h) => h.depthMm != null && h.depthMm > 0);
+  return {
+    volumeMm3: sized.reduce((t, h) => t + (Math.PI / 4) * h.diameterMm ** 2 * h.depthMm!, 0),
+    holes: sized.length,
+    unsized: drilled.length - sized.length,
+  };
 }
 
 /** The part as the route takes it, or what the measurements lack (a part analysed before the forging measurements, or as another process). */
@@ -178,8 +199,11 @@ export class ForgingCostService {
     // forged on, so the mult, the die cavity and the material cost carry it.
     const allowanceMm = reference.number('finishAllowance');
     const stockMm3 = machiningStockMm3(req.measurements.machinedAreaMm2, allowanceMm);
-    const stocked: ForgingPart = stockMm3 > 0 ? { ...part, volumeMm3: part.volumeMm3 + stockMm3 } : part;
+    const filled = unforgedHoleMm3(part.holes, reference.number('minForgeableHoleDiameter'));
+    const stocked: ForgingPart = stockMm3 + filled.volumeMm3 > 0 ? { ...part, volumeMm3: part.volumeMm3 + stockMm3 + filled.volumeMm3 } : part;
     if (stockMm3 > 0) warnings.push(`Machining stock: the forging carries ${Math.round(stockMm3)} mm³ on the ${Math.round(req.measurements.machinedAreaMm2!)} mm² of faces machined after it (${allowanceMm} mm, forging variable finishAllowance).`);
+    if (filled.volumeMm3 > 0) warnings.push(`Holes drilled from solid: the forging is solid over ${filled.holes} hole${filled.holes === 1 ? '' : 's'} it cannot pierce (under minForgeableHoleDiameter or across the die direction), ${Math.round(filled.volumeMm3)} mm³ the mult carries.`);
+    if (filled.unsized > 0) warnings.push(`${filled.unsized} hole${filled.unsized === 1 ? '' : 's'} the forging cannot pierce ha${filled.unsized === 1 ? 's' : 've'} no measured depth: the metal over ${filled.unsized === 1 ? 'it' : 'them'} is not in the mult.`);
     if (!material) return none(`"${req.grade ?? '(no material)'}" is not a forging material in Raw Materials (material group ${FORGING_PROCESS_GROUP}): choose one in Material Grade`);
     const spec = loadForgingCalculatorSpec();
     const absent = spec.calculators.filter((c) => !calculators[c.name]).map((c) => c.name);
@@ -208,6 +232,8 @@ export class ForgingCostService {
     const { route, note } = chooseForgingRoute(routes, gaps, chosen);
     if (!route) return { ...none(...gaps.map((g) => `${g.label}: ${g.reason}`)), gaps };
     const local = routes.map((r) => routeToLocal(r, req.usdToLocal));
-    return { route: local[routes.indexOf(route)]!, routes: local, gaps, note, missing: [], warnings: [...warnings, ...route.warnings] };
+    const density = material.columns['density_kg_m3'];
+    const finishedKg = density != null && density > 0 ? part.volumeMm3 * 1e-9 * density : null;
+    return { route: local[routes.indexOf(route)]!, finishedKg, routes: local, gaps, note, missing: [], warnings: [...warnings, ...route.warnings] };
   }
 }

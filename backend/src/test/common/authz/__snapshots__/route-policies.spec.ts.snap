@@ -98,11 +98,13 @@ org:viewer      GET /api/v1/bom-items/:id/dependencies  BOMItemsController.check
 org:viewer      GET /api/v1/bom-items/:id/design-guidance  BOMItemsController.getDesignGuidance
 org:viewer      GET /api/v1/bom-items/:id/dfm-scores  BOMItemsController.getDFMScores
 org:viewer      GET /api/v1/bom-items/:id/draw-direction  BomItemDrawDirectionController.get
+org:viewer      GET /api/v1/bom-items/:id/drawing-reading  BOMItemsController.getDrawingReading
 org:viewer      GET /api/v1/bom-items/:id/dxf-content  BOMItemsController.getDxfContent
 org:viewer      GET /api/v1/bom-items/:id/dxf-content-legacy  BOMItemsController.getDxfContentLegacy
 org:viewer      GET /api/v1/bom-items/:id/feature-tolerances  BOMItemsController.getFeatureTolerances
 org:viewer      GET /api/v1/bom-items/:id/file-url/:fileType  BOMItemsController.getFileUrl
 org:viewer      GET /api/v1/bom-items/:id/file-url/dxf  BOMItemsController.getDxfFileUrl
+org:viewer      GET /api/v1/bom-items/:id/file-url/original  BOMItemsController.getOriginalFileUrl
 org:viewer      GET /api/v1/bom-items/:id/fill-simulation-inputs  BomItemFillSimulationController.inputs
 org:viewer      GET /api/v1/bom-items/:id/forging-dfm  BOMItemsController.getForgingDfm
 org:viewer      GET /api/v1/bom-items/:id/gdt-analysis  BOMItemsController.getGdtAnalysis
@@ -371,8 +373,12 @@ org:member      POST /api/v1/cost-studio-changes  CostStudioChangesController.ch
 org:member      POST /api/v1/cost-studio-checkpoints/:id/restorations  CostStudioCheckpointsController.restore
 org:member      POST /api/v1/cost-studio-turns  CostStudioTurnsController.turn
 org:member      POST /api/v1/drawing-readings  DrawingReadingsController.read
+org:member      POST /api/v1/drawing-readings/parts/:id/interpretation  DrawingReadingsController.interpretPart
 org:member      POST /api/v1/drawing-readings/parts/:id/machining  DrawingReadingsController.readPartMachining
 org:member      POST /api/v1/drawing-readings/parts/:id/readings  DrawingReadingsController.readPart
+org:member      POST /api/v1/drawing-readings/parts/:id/sizes  DrawingReadingsController.sizePart
+org:member      POST /api/v1/drawing-readings/sizes  DrawingReadingsController.size
+org:member      POST /api/v1/drawing-readings/streams  DrawingReadingsController.readStreamed
 platform_admin  POST /api/v1/exchange-rates/refresh  FxController.refresh
 org:member      POST /api/v1/feature-process-mappings  ManufacturingKnowledgeController.createFeatureProcessMapping
 org:member      POST /api/v1/intake-answers  IntakeAnswersController.ask

@@ -144,3 +144,19 @@ def test_no_false_positive_regions_when_every_face_is_already_claimed():
     box = BRepPrimAPI_MakeBox(60.0, 50.0, 20.0).Shape()
     regions = classify_and_group_milled_faces(box, claimed_face_ids={0, 1, 2, 3, 4, 5})
     assert regions == []
+
+
+def test_a_sphere_and_a_swept_face_are_curved_surfaces_not_faces_in_no_feature():
+    """A dome is a sphere in one STEP file and a B-spline in another: both are a curved surface the ball nose finishes."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Fuse
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeSphere
+    from OCC.Core.GeomAbs import GeomAbs_OffsetSurface, GeomAbs_Sphere, GeomAbs_SurfaceOfExtrusion, GeomAbs_SurfaceOfRevolution
+    import pytest
+    from OCC.Core.gp import gp_Pnt
+    from machining.face_classification import _classify_surface_type, classify_and_group_milled_faces
+    for surface in (GeomAbs_Sphere, GeomAbs_SurfaceOfRevolution, GeomAbs_SurfaceOfExtrusion, GeomAbs_OffsetSurface):
+        assert _classify_surface_type(surface) == "CurvedSurface"
+    domed = BRepAlgoAPI_Fuse(BRepPrimAPI_MakeBox(60.0, 60.0, 20.0).Shape(), BRepPrimAPI_MakeSphere(gp_Pnt(30.0, 30.0, 20.0), 12.0).Shape()).Shape()
+    regions = classify_and_group_milled_faces(domed, set())
+    curved = [r for r in regions if r["feature_type"] == "CurvedSurface"]
+    assert len(curved) == 1 and curved[0]["area_mm2"] == pytest.approx(2 * 3.141592653589793 * 12.0 ** 2, rel=1e-3)

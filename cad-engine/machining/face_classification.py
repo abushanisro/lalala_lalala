@@ -20,10 +20,14 @@ slot/keyway floors), classifies each remaining face by its real OCC surface
 type:
   - GeomAbs_Plane                          -> "PlanarFace"
   - GeomAbs_Cylinder / Cone / Torus        -> "CurvedWall"
-  - GeomAbs_BSplineSurface / BezierSurface -> "CurvedSurface"
-Any other real surface type (GeomAbs_Sphere, SurfaceOfRevolution,
-SurfaceOfExtrusion, OffsetSurface) is a disclosed, genuinely unclassified
-gap here -- never silently bucketed into the nearest guess.
+  - GeomAbs_BSplineSurface / BezierSurface / Sphere / SurfaceOfRevolution /
+    SurfaceOfExtrusion / OffsetSurface    -> "CurvedSurface"
+A sphere, a swept profile and an offset are the same kind of face as a
+B-spline patch: curved, and no plane, cylinder, cone or torus. Which of
+them a STEP file states for one shape depends on the CAD system that wrote
+it, and the CAM programs finish them alike, with a ball nose
+(cam/generate.py surface_faces). Until 2026-12-12 they were left in no
+feature at all.
 
 Contiguous same-classified faces (connected via a shared real edge) are
 grouped into ONE machinable region per connected component, not emitted as
@@ -146,13 +150,15 @@ def _is_parts_own_envelope(
 def _classify_surface_type(geomabs_type: Any) -> Optional[str]:
     from OCC.Core.GeomAbs import (  # type: ignore
         GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Torus,
-        GeomAbs_BSplineSurface, GeomAbs_BezierSurface,
+        GeomAbs_BSplineSurface, GeomAbs_BezierSurface, GeomAbs_Sphere,
+        GeomAbs_SurfaceOfRevolution, GeomAbs_SurfaceOfExtrusion, GeomAbs_OffsetSurface,
     )
     if geomabs_type == GeomAbs_Plane:
         return "PlanarFace"
     if geomabs_type in (GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Torus):
         return "CurvedWall"
-    if geomabs_type in (GeomAbs_BSplineSurface, GeomAbs_BezierSurface):
+    if geomabs_type in (GeomAbs_BSplineSurface, GeomAbs_BezierSurface, GeomAbs_Sphere,
+                        GeomAbs_SurfaceOfRevolution, GeomAbs_SurfaceOfExtrusion, GeomAbs_OffsetSurface):
         return "CurvedSurface"
     return None
 

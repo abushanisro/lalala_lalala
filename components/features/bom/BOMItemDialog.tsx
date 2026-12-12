@@ -60,7 +60,7 @@ import { beginProtectedJob } from '@/lib/auth/session-idle/protected-jobs';
 import { isSpecification } from '@/lib/bom/add-under';
 import { convertedLine } from '@/lib/cad-uploads/upload-view';
 import { BOARD_SET_ACCEPT, describeRejection, isBoardSetFile } from '@/lib/features/board-files';
-import { familyToProcessGroupLabel, processGroupOptionLabel, processGroupOptionsFrom, processGroupToFamilyHint, processesForMaterialGroups } from '@/lib/features/process-group';
+import { asProcess, familyToProcessGroupLabel, processGroupOptionLabel, processGroupOptionsFrom, processGroupToFamilyHint, processesForMaterialGroups } from '@/lib/features/process-group';
 import { BOMItemType, ITEM_TYPE_LABELS } from '@/lib/types/bom.types';
 import { cn } from '@/lib/utils';
 
@@ -1109,7 +1109,7 @@ export function BOMItemDialog({
         cutLengthMm: (item as any).cutLengthMm || 0,
         pierceCount: (item as any).pierceCount || 0,
         flatPatternAreaMm2: (item as any).flatPatternAreaMm2 || 0,
-        processType: (item.scenarioOverrides?.['processGroup'] as string | undefined) || resolveStoredProcessLabel(item),
+        processType: asProcess(item.scenarioOverrides?.['processGroup'] as string | undefined) || resolveStoredProcessLabel(item),
         materialSource: (item as any).materialSource || '',
         materialConfidence: (item as any).materialConfidence || 0,
         coating: (item as any).coating || '',

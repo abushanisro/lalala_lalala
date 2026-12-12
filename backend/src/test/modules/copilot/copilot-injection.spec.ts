@@ -87,8 +87,10 @@ describe('copilot memory injection corpus', () => {
     expect(lines).toHaveLength(8);
 
     const toolResults = (model.requests[1].messages as Array<{ role: string; content: unknown }>).at(-1)?.content as Array<{ tool_use_id: string; content: string }>;
-    const summary = JSON.parse(toolResults.find((r) => r.tool_use_id === 't1')!.content) as { warnings: string[]; lines: Array<{ process: string }> };
-    for (const text of [...summary.warnings, summary.lines[0].process]) expect(text).not.toMatch(UNSAFE);
+    const summary = JSON.parse(toolResults.find((r) => r.tool_use_id === 't1')!.content) as { costGaps: string[]; lines: Array<{ process: string }> };
+    // The injected process name reaches the model through the cost gaps too (its line has no cycle time): sanitized there as well.
+    expect(summary.costGaps.length).toBeGreaterThan(0);
+    for (const text of [...summary.costGaps, summary.lines[0].process]) expect(text).not.toMatch(UNSAFE);
   });
 
   it.each(INJECTION_CORPUS)('even when the user asks to remember, injected data %j is only proposed, never written', async (injection) => {

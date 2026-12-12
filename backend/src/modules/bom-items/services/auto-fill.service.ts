@@ -2,7 +2,7 @@ import { Injectable, Logger, ServiceUnavailableException, UnprocessableEntityExc
 import { DatabaseService } from '../../../common/database/database.service';
 import { StepConverterService } from './step-converter.service';
 import axios from 'axios';
-import { cadEngineHttp } from '../../../common/resilience/engine-http';
+import { cadEngineHttp, engineMayAnswerLater } from '../../../common/resilience/engine-http';
 import * as path from 'path';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -23,9 +23,10 @@ import { REFERENCE_FEATURE_OPERATIONS } from '../costing/shared/reference-featur
 import { MachiningLookupService } from '../costing/machining/lookup/machining-lookup.service';
 import { requiredMilledClassFromToolAxes } from '../costing/machining/setup-axis-rule';
 import { machiningFeatureCounts } from '../costing/machining/operation/machining-feature-counts';
-import { CAD_FAMILY_TO_PROCESS_GROUP, familyHintOfProcessGroup } from '../costing/shared/core/part-family-process-group';
+import { CAD_FAMILY_TO_PROCESS_GROUP, familyHintOfProcessGroup, processOfFamily } from '../costing/shared/core/part-family-process-group';
 import { DEFAULT_CAD_ENGINE_URL } from '../../../common/engine-urls';
-import { currentFeatureGraphVersion } from '../analysis-status';
+import { isMachiningFamily } from '../../../domain/part-family';
+import { currentFeatureGraphVersion, MACHINING_FEATURES_VERSION } from '../analysis-status';
 import { plasticCostDrivers } from '../costing/plastic-molding/plastic-cost-drivers';
 import { parseFlatPatternBlanks, type FlatPatternBlank } from '../costing/sheet-metal/machine/flat-pattern-blanks';
 import type { MachiningStockSummary } from '../costing/stock/stock-envelope';
@@ -308,6 +309,16 @@ interface MachiningStockMeasurement {
   plate?: unknown;
 }
 
+/**
+ * The CAD engine gave no answer at all (not running, restarting, or its connection timed out): said to the person as that, with a
+ * code so the words reach them (a 5xx without one is answered with a reference only). The engine's own reason is in the log.
+ */
+export const cadEngineNotAnswering = (fileName: string, done: 'analysed' | 'processed'): ServiceUnavailableException =>
+  new ServiceUnavailableException({
+    code: 'CAD_ENGINE_NOT_ANSWERING',
+    message: `The CAD engine is not answering, so ${fileName} was not ${done}. Nothing is wrong with the file: try again in a minute.`,
+  });
+
 @Injectable()
 export class AutoFillService {
   private readonly logger = new Logger(AutoFillService.name);
@@ -407,14 +418,11 @@ export class AutoFillService {
       const reason = (e.response?.data?.detail as string | undefined) || e.message;
       this.logger.warn(`CAD engine could not analyse ${fileName} (${reason})`);
       // No HTTP response at all = the engine is not reachable (not running,
-      // wrong port, refused, timed out). A response means it ran and rejected
-      // this file: a different problem with a different fix.
-      if (!e.response) {
-        throw new ServiceUnavailableException(
-          `CAD engine is not reachable, so ${fileName} was not analysed and nothing was filled in. ` +
-          `Start the CAD engine and try again (${reason}).`,
-        );
-      }
+      // wrong port, refused, timed out), and a busy or not-ready answer is the
+      // same to the caller: asked again later it may well analyse the file.
+      // Any other response means it ran and rejected this file: a different
+      // problem with a different fix.
+      if (engineMayAnswerLater(e)) throw cadEngineNotAnswering(fileName, 'analysed');
       throw new UnprocessableEntityException(`CAD engine could not analyse ${fileName}: ${reason}`);
     }
     const rawGeometry: RawGeometry = this.sanitizeGeometry(this.extractGeometryFromCADResult(cadResult));
@@ -879,6 +887,7 @@ export class AutoFillService {
       validationResults:      this.buildValidationChecks(geo, family.family, cadResult),
       manufacturabilityScore: this.extractManufacturabilityScore(cadResult),
       feature_graph_version:  currentFeatureGraphVersion(),
+      ...(isMachiningFamily(family.family) ? { machining_features_version: MACHINING_FEATURES_VERSION } : {}),
       cad_engine_version:     process.env.CAD_ENGINE_VERSION ?? 'geo_v5',
       analyzed_at:            new Date().toISOString(),
       ...(cadV2 ? { feature_graph_v2: this.attachCanonicalOperations(cadV2, family.family, castingDomain) } : {}),
@@ -1553,7 +1562,8 @@ export class AutoFillService {
       .eq('roadmap_status', 'production')
       .limit(1);
     if (error || !data || data.length === 0) return null;
-    return (data[0] as { process_group: string }).process_group;
+    // The Process the part is given: its family's group, and Stock Machining for a machined part (the Machining group is its route).
+    return processOfFamily(cadFamily) ?? null;
   }
 
   /**
@@ -1687,7 +1697,7 @@ export class AutoFillService {
   }
 
   // Calls cad-engine/drawing_analyzer.py's real POST /drawing/analyze —
-  // PyMuPDF text-block extraction of the 2D drawing's title block, thread
+  // PDFium text-block extraction of the 2D drawing's title block, thread
   // callouts, dimensions, etc. (see drawing-intelligence.dto.ts for the exact
   // shape this validates against). Vector PDFs only — the parser itself
   // returns a real, disclosed fallback (not an error) for image/scanned

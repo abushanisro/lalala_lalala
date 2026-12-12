@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { AlertTriangle, CheckCircle2, Loader2 } from '@/components/ui/icons';
 import { Progress } from '@/components/ui/progress';
 import { useAnalysisStatusCue } from '@/lib/analysis/analysis-cue';
-import { analysisActivity, analysisProgressText } from '@/lib/analysis/analysis-status';
+import { WAITING_FOR_ENGINE, analysisActivity, analysisProgressText } from '@/lib/analysis/analysis-status';
 import { useAutoAnalysis } from '@/lib/api/hooks/useAutoAnalysis';
 import { cn } from '@/lib/utils';
 
@@ -14,7 +14,9 @@ const CHIP = 'gap-1.5 rounded px-2 py-0.5 text-[11px] font-normal shrink-0';
  * Where the part's analysis stands (CAD features, the drawing and, for a sand casting, the casting analysis). Nobody starts it: it starts by
  * itself when it is missing or out of date (useAutoAnalysis, mounted here, once per part page). While it runs, the step it is at, a bar with
  * the percent done, the time taken and the time left are shown beside it, outside the announced status so a screen reader hears each step
- * once and not every number. Only a failed analysis offers something to press: Retry, with the reason. A blocked Apply points here (the cue).
+ * once and not every number. A run that failed because the engine was busy or did not answer is started again by itself: the chip says it
+ * waits. Only an analysis that running again would not change offers something to press: Retry, with the reason. A blocked Apply points
+ * here (the cue).
  */
 export function AnalysisStatusChip({ itemId }: { itemId: string }) {
   const { phase, status, reason, retry } = useAutoAnalysis(itemId);
@@ -22,7 +24,8 @@ export function AnalysisStatusChip({ itemId }: { itemId: string }) {
   if (phase === 'loading') return null;
 
   const failed = phase === 'failed';
-  const busy = phase === 'running' || phase === 'needed';
+  const waiting = phase === 'waiting';
+  const busy = phase === 'running' || phase === 'needed' || waiting;
   const progress = busy ? status?.progress : null;
   return (
     <>
@@ -32,7 +35,7 @@ export function AnalysisStatusChip({ itemId }: { itemId: string }) {
         aria-live="polite"
         data-testid="analysis-status"
         data-phase={phase}
-        title={failed ? (reason ?? undefined) : busy ? 'The analysis starts by itself; Apply is available when it finishes' : undefined}
+        title={failed || waiting ? (reason ?? undefined) : busy ? 'The analysis starts by itself; Apply is available when it finishes' : undefined}
         className={cn(
           CHIP,
           failed ? 'border-amber-500 bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'border-transparent text-muted-foreground',
@@ -50,7 +53,7 @@ export function AnalysisStatusChip({ itemId }: { itemId: string }) {
         ) : busy ? (
           <>
             <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-            {analysisActivity(status)}
+            {waiting ? WAITING_FOR_ENGINE : analysisActivity(status)}
           </>
         ) : phase === 'ready' ? (
           <>

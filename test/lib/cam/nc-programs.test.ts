@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { assumedValues, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, machineOverCam, operationColour, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
+import { assumedValues, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, machineOverCam, operationColour, programOnRoute, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
 
 describe('an NC program on the part page', () => {
   it('times read as people read them', () => {
@@ -55,18 +55,6 @@ describe('where the tool is at a moment of the program', () => {
   it('a point of the program is moved as the viewer moves the model, then by the shift set', () => {
     expect(toViewer([100, 0, 0], [50, 20, 5], [0, 0, 0])).toEqual([50, -20, -5]);
     expect(toViewer([100, 0, 0], [50, 20, 5], [1, 2, 3])).toEqual([51, -18, -2]);
-  });
-});
-
-describe('the calculators beside the program', () => {
-  it('are the quote\'s lines on the machine the program was timed on, and nothing on another machine', async () => {
-    const { calculatorSecondsOn } = await import('@/lib/cam/nc-programs');
-    const lines = [
-      { machineName: 'Mazak FH 8800', cycleTimeMin: 2 }, { machineName: 'Mazak FH 8800', cycleTimeMin: 0.5 },
-      { machineName: 'Default Manual Deburr', cycleTimeMin: 3 },
-    ];
-    expect(calculatorSecondsOn('Mazak FH 8800', lines)).toBe(150);
-    expect(calculatorSecondsOn('Other mill', lines)).toBeNull();
   });
 });
 
@@ -138,6 +126,24 @@ describe('a setup sheet and a point readout', () => {
     expect(row).toMatchObject({ vc: 610, fz: 0.191, ap: 20, ae: 10 });
   });
 
+  it('lists a lathe tool under the number its program calls it by, with its speed range at constant surface speed', async () => {
+    const { toolSheet, toolSpeedText } = await import('@/lib/cam/nc-programs');
+    const op = (tool: string) => ({ index: 0, tool, label: 'x', firstLine: 1, lastLine: 2, totalS: 60, cuttingS: 50, rapidS: 0, toolChangeS: 0, dwellS: 0, cuttingMm: 100 });
+    const [insert, drill] = toolSheet({
+      operations: [op('101'), op('404')],
+      generated: { tools: [
+        { number: 101, kind: 'turning', diameterMm: null, teeth: null, label: 'carbide turning insert, 0.8 mm nose', rpm: 1459, rpmTo: 4000, feedMmMin: 437.7, vc: 220, fz: 0.3, ap: 3, ae: 0 },
+        { number: 404, kind: 'drill', diameterMm: 10, teeth: 2, label: 'carbide drill D10', rpm: 3820, rpmTo: 3820, feedMmMin: 687.5, vc: 120, fz: 0.18, ap: 0, ae: 0 },
+      ] } as never,
+    });
+    if (!insert || !drill) throw new Error('two tools expected');
+    expect(insert).toMatchObject({ tool: '101', label: 'carbide turning insert, 0.8 mm nose', diameterMm: null, vc: 220, fz: 0.3, ap: 3, ae: null, rpmTo: 4000 });
+    expect(toolSpeedText(insert)).toEqual({ rpm: '1,459–4,000', feed: '438–1,200' });
+    // A drill turns at one speed: one figure.
+    expect(drill).toMatchObject({ diameterMm: 10, teeth: 2, rpmTo: null });
+    expect(toolSpeedText(drill)).toEqual({ rpm: '3,820', feed: '688' });
+  });
+
   it('reads the position, operation and speed at a time', async () => {
     const { pointReadout } = await import('@/lib/cam/nc-programs');
     const tp = {
@@ -150,6 +156,23 @@ describe('a setup sheet and a point readout', () => {
     expect(r?.operation?.label).toBe('Rough');
     expect(r?.speedMmMin).toBe(600);
     expect(pointReadout({ operations: [], runs: [] }, 1)).toBeNull();
+  });
+});
+
+describe('programOnRoute: a generated program as the part\'s route makes it', () => {
+  const pair = [{ label: '2 Axis Lathe' }, { label: '3 Axis Mill' }];
+
+  it('names a LIVE TOOL program as the second machine\'s setup on a route of a lathe and a mill, and says where it is made', () => {
+    expect(programOnRoute('LIVE TOOL 2 - SIDE +X', pair)).toEqual({ title: '3 AXIS MILL SETUP 2 - SIDE +X', madeOn: '3 Axis Mill' });
+    expect(programOnRoute('LIVE TOOL 4 - INDEXED, TILTED 90.0 DEG, TURNED -120.0 DEG', pair).title).toBe('3 AXIS MILL SETUP 4 - INDEXED, TILTED 90.0 DEG, TURNED -120.0 DEG');
+  });
+
+  it('keeps the lathe\'s own operations, and every program of a route on one machine, as they are named', () => {
+    expect(programOnRoute('OP 1 - FRONT', pair)).toEqual({ title: 'OP 1 - FRONT', madeOn: null });
+    // a lathe with its own live tools runs them itself
+    expect(programOnRoute('LIVE TOOL 2 - SIDE +X', [{ label: '3 Axis Lathe' }])).toEqual({ title: 'LIVE TOOL 2 - SIDE +X', madeOn: null });
+    expect(programOnRoute('LIVE TOOL 2 - SIDE +X', null)).toEqual({ title: 'LIVE TOOL 2 - SIDE +X', madeOn: null });
+    expect(programOnRoute('SETUP 1 - TOP', [{ label: '3 Axis Mill' }, { label: '5 Axis Mill' }])).toEqual({ title: 'SETUP 1 - TOP', madeOn: null });
   });
 });
 

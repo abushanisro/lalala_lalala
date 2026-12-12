@@ -50,7 +50,7 @@ export const SUGGEST_PROCESSES_TOOL: Anthropic.Tool = {
           properties: {
             part: { type: 'string', description: `The part's name, or what the parts of the entry are ("6 mounting brackets"). At most ${MAX_PART_CHARS} characters.` },
             refs: { type: 'array', items: { type: 'string' }, description: 'The parts this entry is for, each exactly as it was given to you: its key in square brackets when the parts have keys, else its file name.' },
-            understood: { type: 'string', description: `One or two sentences, at most ${MAX_UNDERSTOOD_CHARS} characters: what the part is, and what its drawing and its 3D model show that decides how it is made (form, size, walls, material, tolerances, quantity).` },
+            understood: { type: 'string', description: `One short sentence, at most ${MAX_UNDERSTOOD_CHARS} characters: what the part is and what decides how it is made.` },
             options: {
               type: 'array', maxItems: MAX_PROCESS_OPTIONS,
               description: `The process groups that best make it, the recommended one first. ${MAX_PROCESS_OPTIONS} when that many could really make it; fewer only when fewer could.`,
@@ -58,7 +58,7 @@ export const SUGGEST_PROCESSES_TOOL: Anthropic.Tool = {
                 type: 'object',
                 properties: {
                   processGroup: { type: 'string', description: 'One of the listed process groups, exactly as listed.' },
-                  why: { type: 'string', description: `One or two sentences, at most ${MAX_REASON_CHARS} characters: what in this part makes the process fit (a feature, its size, its material, the quantity, a page you found). For one that is not the recommended one, also what speaks against it.` },
+                  why: { type: 'string', description: `One short sentence, at most ${MAX_REASON_CHARS} characters: what in this part makes the process fit, or for one that is not the recommended one, what speaks against it.` },
                 },
                 required: ['processGroup', 'why'],
               },
@@ -142,7 +142,8 @@ export const PROCESS_RULES = `- Understand each part first: what it is and what 
 - Search the web where the kind of part, its usual process or its usual material is not plain from what you were given, with general words about the kind of part, and name the page in the reason that rests on it. Do not search for what the files already settle. Never put a person's name, a company, a part number or a file name in a search.
 - Give every part its processes with ${SUGGEST_PROCESSES}, in one call: the ${MAX_PROCESS_OPTIONS} listed process groups that best make it, the one you recommend first. Fewer only when fewer could really make it; never add a process that could not make the part to fill the list. Parts that are made alike share one entry.
 - A process the person's words or the part's drawing name is suggested too, as that part's first one, also where the picture alone would suggest another.
-- Each reason rests on this part: it names the feature, the size, the material, the quantity, the person's words or the page it comes from. For a process that is not the recommended one, say also what speaks against it. A sentence that would fit any part is not a reason.
+- Suggest the main ways of making the part. A part cut from solid is Stock Machining. A forging and a casting are costed with the machining they leave, so suggest them where the part would be forged or cast and then machined. Casting quotes the cheapest of sand, die and investment casting: suggest it, and one of the three beside it only when the person or the drawing names that one.
+- Each reason is one short sentence that rests on this part: the feature, the size, the material or the quantity it comes from. No more than that.
 - A process must suit the part's material: a metal casting process is no answer for a plastic part.
 - No cost, price, rate or estimate in a suggestion, not even a rough one.`;
 

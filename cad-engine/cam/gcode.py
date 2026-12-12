@@ -120,6 +120,22 @@ class _State:
         self.cycle_p: float = 0.0
 
 
+LIVE_TOOL_TITLE = "LIVE TOOL"      # a lathe's program whose title starts so is its live tools' work (cam/turning.py live_tool_work)
+_TITLE = re.compile(r"^O\d+\s*\(([^)]*)\)", re.MULTILINE)
+
+
+def reading_kind(text: str, kind: str) -> str:
+    """
+    How a program of a machine of `kind` is read. A lathe's live tools mill and drill as a mill does (X, Y, Z in mm, feed per minute,
+    canned drilling cycles), so their programs are written and read as a mill's: the program says so in its title, and the part's
+    programs stay one set of its lathe.
+    """
+    if kind != "lathe":
+        return kind
+    title = _TITLE.search(text)
+    return "mill" if title and title.group(1).startswith(LIVE_TOOL_TITLE) else kind
+
+
 def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping_reverse_s: float = 0.0,
           spindle_limit_rpm: Optional[float] = None) -> Program:
     """
@@ -129,7 +145,7 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
     falls with it (the same feed per tooth, or per revolution when tapping): what a machinist does to run the program on this machine.
     """
     limit = spindle_limit_rpm if spindle_limit_rpm is not None and spindle_limit_rpm > 0 else None
-    lathe = kind == "lathe"
+    lathe = reading_kind(text, kind) == "lathe"
     s = _State(lathe)
     prog = Program()
     pending_comments: List[str] = []
@@ -320,6 +336,8 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
                 s.plane = g
             elif g in (0, 1, 2, 3):
                 s.motion = g
+            elif lathe and g in (32, 33):
+                s.motion = 1            # a threading pass: a straight cut at the thread's lead a revolution
             elif g == 80:
                 s.motion = None
             elif g == 94 and not lathe:

@@ -241,6 +241,16 @@
             "example": "uuid",
             "type": "string"
           },
+          "instancePlacements": {
+            "description": "Where each instance of this part sits in its parent item: 12 numbers per instance (rotation row by row, then translation in mm)",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
           "itemType": {
             "enum": [
               "assembly",
@@ -1156,6 +1166,10 @@
             "description": "Why, in the person's words.",
             "type": "string"
           },
+          "recalculate": {
+            "description": "Cost the part again with its inputs as they are, on the route applied: no input changes.",
+            "type": "boolean"
+          },
           "routeId": {
             "description": "One of the routes the part's process offers: the part is costed on it.",
             "type": "string"
@@ -1456,6 +1470,16 @@
             "description": "Number of holes detected (sheet metal)",
             "example": 6,
             "type": "number"
+          },
+          "instancePlacements": {
+            "description": "Where each instance of this part sits in its parent: 12 numbers per instance (rotation row by row, then translation in mm)",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
           },
           "itemType": {
             "enum": [
@@ -10220,6 +10244,16 @@
             "example": 6,
             "type": "number"
           },
+          "instancePlacements": {
+            "description": "Where each instance of this part sits in its parent: 12 numbers per instance (rotation row by row, then translation in mm)",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
           "itemType": {
             "enum": [
               "assembly",
@@ -15883,6 +15917,33 @@
       }
     },
     "/api/v1/bom-items/{id}/drawing-reading": {
+      "get": {
+        "operationId": "BOMItemsController_getDrawingReading_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What the reading of the part's drawing states (tolerances, general tolerance, holes, unclear values), kept with the part or with a pack's drawing of it; null when none",
+        "tags": [
+          "BOM Items"
+        ]
+      },
       "put": {
         "operationId": "BOMItemsController_keepDrawingReading_v1",
         "parameters": [
@@ -16059,6 +16120,35 @@
           }
         ],
         "summary": "Get signed URL for BOM item DXF drawing",
+        "tags": [
+          "BOM Items"
+        ]
+      }
+    },
+    "/api/v1/bom-items/{id}/file-url/original": {
+      "get": {
+        "operationId": "BOMItemsController_getOriginalFileUrl_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed URL generated successfully"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get signed URL for the 3D file exactly as it was uploaded",
         "tags": [
           "BOM Items"
         ]
@@ -19786,6 +19876,35 @@
         ]
       }
     },
+    "/api/v1/drawing-readings/parts/{id}/interpretation": {
+      "post": {
+        "operationId": "DrawingReadingsController_interpretPart_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Interpret a 3D-less part's stored PDF drawing by the ids of its sheet: views, body form, and the printed dimensions of each feature, with what an engineer must review.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
     "/api/v1/drawing-readings/parts/{id}/machining": {
       "post": {
         "operationId": "DrawingReadingsController_readPartMachining_v1",
@@ -19839,6 +19958,75 @@
           }
         ],
         "summary": "Read a 3D-less part's stored drawing, keep the reading with the part and measure its volume, area and size from it.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/drawing-readings/parts/{id}/sizes": {
+      "post": {
+        "operationId": "DrawingReadingsController_sizePart_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Estimate the overall size of a 3D-less part from its stored drawing, when the drawing does not dimension it: up to three sizes, the likeliest first, each with why.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/drawing-readings/sizes": {
+      "post": {
+        "operationId": "DrawingReadingsController_size_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Estimate the overall size of the part on one drawing (PNG, JPEG, WebP, GIF or PDF) that does not dimension it: up to three sizes, the likeliest first, each with why.",
+        "tags": [
+          "Drawing readings"
+        ]
+      }
+    },
+    "/api/v1/drawing-readings/streams": {
+      "post": {
+        "operationId": "DrawingReadingsController_readStreamed_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read one drawing as an event stream: the model's summarized reasoning as it is written (thinking), then the reading (reading) or what went wrong (error).",
         "tags": [
           "Drawing readings"
         ]

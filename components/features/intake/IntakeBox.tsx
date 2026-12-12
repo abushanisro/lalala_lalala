@@ -15,15 +15,17 @@ import { CostWorkspace } from '@/components/features/workspace/CostWorkspace';
 import { ChatView, ViewCard } from '@/components/features/workspace/GeneratedView';
 import { MiniMI } from '@/components/features/workspace/MiniMI';
 import { PartSwitcher } from '@/components/features/workspace/PartSwitcher';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, Crosshair, FileText, Globe, Image as ImageIcon, Layers, Loader2, Mic, MoreHorizontal, Pencil, Plus, Search, Square, Upload, X } from '@/components/ui/icons';
+import { AlertTriangle, ArrowUp, Box, CheckCircle2, ChevronDown, Crosshair, FileText, Globe, Image as ImageIcon, Layers, Loader2, Mic, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Square, Upload, X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { cadUploadsApi } from '@/lib/api/cad-uploads';
 import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-turns';
 import { drawingReadingsApi } from '@/lib/api/drawing-readings';
+import { useBOMItems } from '@/lib/api/hooks/useBOMItems';
 import { useFactories } from '@/lib/api/hooks/useFx';
 import { mhrKeys, useMHRRegions } from '@/lib/api/hooks/useMHR';
 import { useProcessCalculatorMappings } from '@/lib/api/hooks/useProcessCalculatorMappings';
@@ -33,9 +35,9 @@ import { mhrApi } from '@/lib/api/mhr';
 import { PROCESS_MATERIALS, materialPickerQuery } from '@/lib/features/material-picker-query';
 import { isCostedProcessGroup, processGroupOptionsFrom } from '@/lib/features/process-group';
 import { useDictation } from '@/lib/hooks/useDictation';
-import { intakeApi } from '@/lib/intake/api';
+import { earlierPartsOf, intakeApi } from '@/lib/intake/api';
 import { planForPart } from '@/lib/intake/assembly';
-import { answerQuestion, approveProcesses, askQuestion, createPlanned, sayOnce, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
+import { answerQuestion, approveProcesses, askQuestion, costPartsAgain, createPlanned, sayOnce, startBuild, stopBuild, tellPlan, type BuildDeps } from '@/lib/intake/build';
 import type { Answer, Entry, Option } from '@/lib/intake/conversation';
 import { withDictation } from '@/lib/intake/dictation';
 import { chatTitle, intakeChats, intakeDraft } from '@/lib/intake/draft';
@@ -49,13 +51,14 @@ import {
 } from '@/lib/intake/plan';
 import { stopPlanner } from '@/lib/intake/planner';
 import { passedBy } from '@/lib/intake/process-review';
-import { beginIntake, runIntake } from '@/lib/intake/run';
+import { pointsView, readingSections } from '@/lib/intake/reading-view';
+import { beginIntake, runIntake, type IntakeEvent, type Made } from '@/lib/intake/run';
 import { CONFIGURED_START, NOWHERE, planAt, regionOfPlan, startIn } from '@/lib/intake/start-in';
 import { isOnePartStep, stepMaterial } from '@/lib/intake/step-file';
 import { cutBack, holdsIn, putBack, takeBack, type TakenBack } from '@/lib/intake/take-back';
 import { useKeptChats } from '@/lib/intake/use-kept-chats';
 import { cn } from '@/lib/utils';
-import { sendToAgent, stopAgent, undoChange, type AgentDeps } from '@/lib/workspace/agent';
+import { retryOf, sendToAgent, stopAgent, undoChange, type AgentDeps } from '@/lib/workspace/agent';
 import { aboutWords } from '@/lib/workspace/features';
 import { inChat, viewsOf, type ViewEntry } from '@/lib/workspace/view';
 import { shownPart, workspaceParts } from '@/lib/workspace/workspace';
@@ -93,6 +96,15 @@ const modeNow = () => intakeModeFrom(modeChoice.now());
 /** Whether Plan mode's planner may search the public web while it plans: on until the person switches it off. */
 // The draft's setters are the store's own, so what is typed and added outlives the page (lib/intake/draft.ts).
 const { setNote, setFiles } = intakeDraft;
+
+/** The made project as a resolved promise, or undefined when there is none. */
+const reuse = (made: Made | undefined): Promise<Made> | undefined => (made ? Promise.resolve(made) : undefined);
+
+/** The project and BOM this chat already made, from its latest result; none before its first parts are made. */
+function earlierMade(): Made | undefined {
+  const last = [...intakeDraft.get().thread].reverse().find((e): e is Extract<Entry, { kind: 'result' }> => e.kind === 'result');
+  return last ? { projectId: last.result.projectId, bomId: last.result.bomId } : undefined;
+}
 const ANSWER_PLACEHOLDER = 'Type your answer, or choose above';
 const REVIEW_PLACEHOLDER = 'Review the processes above, then approve them';
 const PART_PLACEHOLDER = 'Ask about this part, or say what to change';
@@ -190,12 +202,18 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   }, [livingBom, queryClient]);
   /** A part pressed in that BOM: its Manufacturing Intelligence is shown in the panel until the person goes back to the BOM. */
   const [fromBom, setFromBom] = useState<string | null>(null);
+  /** The BOM list and tree shown beside the chat in place of the part, for parts made from drawings. */
+  const [listing, setListing] = useState(false);
   /** BOMs and parts of the organization's own work picked to compare with (the + menu): sent with the next message. */
   const [picked, setPicked] = useState<PickedWork[]>([]);
   const [picking, setPicking] = useState(false);
   /** A file added or sent, opened to look at (FilePreview). */
   const [previewing, setPreviewing] = useState<File | null>(null);
-  const beside = part ?? shownPart(madeSoFar, chosenPart);
+  const madeBeside = part ?? shownPart(madeSoFar, chosenPart);
+  // A part chosen from the BOM list may not be one the chat made: it is shown as itself, not as the chat's first part.
+  const beside = madeBeside && chosenPart && madeBeside.itemId !== chosenPart && !parts.some(p => p.itemId === chosenPart) && !madeSoFar.some(p => p.itemId === chosenPart)
+    ? { itemId: chosenPart, projectId: madeBeside.projectId, bomId: madeBeside.bomId, file: '', costed: true, detail: '' }
+    : madeBeside;
   /** What the 3D model beside the chat lights up, and of which part. `at` is when the chat last set it (a press in the preview keeps it). */
   const [shownIn, setShownIn] = useState<{ itemId: string; shown: ShownFeatures; at: number } | null>(null);
   /** When the person last asked for a part to be shown in the preview (a part of an imported file, opened from its box): a narrow screen turns to it. */
@@ -248,15 +266,27 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const stopDictation = dictation.stop;
   useEffect(() => { if (!idle) stopDictation(); }, [idle, stopDictation]);
 
-  // The conversation keeps to the page's foot as it grows, where the prompt is.
-  const foot = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (thread.length > 0) foot.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [thread]);
+  // The conversation keeps to its own foot as it grows, where the prompt is. Only the chat's own scroll box moves: scrolling an element
+  // into view would scroll the page around it too, and push the whole workspace up the screen.
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => { const box = scroller.current; if (thread.length > 0 && box) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' }); }, [thread]);
 
   /** The regions of a country, read once and kept: empty for a country costed with one set of rates, and when they cannot be read. */
   const regionsOf = (location: string) => queryClient.query({ queryKey: [...mhrKeys.all, 'regions', location], queryFn: () => mhrApi.getRegions(location), staleTime: 1000 * 60 * 30 }).catch(() => []);
+  /**
+   * The steps of parts being made or costed, told on: the BOM beside the chat is read again each time a part is done, so every part and
+   * its cost shows as it comes (a chat that carries on with its BOM has no import that would read it again).
+   */
+  const freshly = (onEvent: (event: IntakeEvent) => void) => (event: IntakeEvent): void => {
+    onEvent(event);
+    if (event.state !== 'running' && event.key.startsWith('part:')) {
+      void queryClient.invalidateQueries({ queryKey: ['bom-items', 'list'] });
+      void queryClient.invalidateQueries({ queryKey: ['bom', 'detail'] });
+    }
+  };
   /** What a build calls: the page's own catalogs and the app's existing endpoints. */
   const buildDeps = (): BuildDeps => ({
-    read: async (file, said) => (await drawingReadingsApi.read(file, said)).reading,
+    read: async (file, said, onThought) => (onThought ? await drawingReadingsApi.readFollowing(file, said, onThought) : await drawingReadingsApi.read(file, said)).reading,
     groups,
     locations: (factories ?? []).map(f => f.location),
     grades: async processGroup => {
@@ -273,6 +303,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     brief: async (said, places) => (await drawingReadingsApi.brief({ said, places })).brief,
     // A pick the stated material rules out comes back empty with the reason: it is said in the chat, once.
     pick: async request => { const got = await drawingReadingsApi.pick(request); if (got.ruledOut) sayOnce(got.ruledOut); return got.picks; },
+    // A drawing that does not dimension its part's overall size has the likely sizes worked out from it, offered on that question.
+    sizes: async (drawing, said) => (drawing instanceof File ? await drawingReadingsApi.sizes(drawing, said) : await drawingReadingsApi.partSizes(drawing.itemId)).sizes,
     // Before the questions, how each part could be made is reasoned from its drawing and its 3D model, and put to the person to review.
     processOptions: (said, known, sent) => drawingReadingsApi.processOptions(said, known, sent),
     title: async (said, about) => (await drawingReadingsApi.title({ said, about })).title,
@@ -286,35 +318,47 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
     readDrawings: uploadId => cadUploadsApi.readDrawings(uploadId),
     // A zip or STEP file in Build is imported first, so its parts and their 3D models stand beside the chat while the planner asks.
     importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
-    begin: (planned, onEvent) => beginIntake(planned, intakeApi, onEvent).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),
+    // One chat is one project and one BOM: a part added later in the same chat goes into the BOM its first parts were made in.
+    begin: (planned, onEvent) => (reuse(earlierMade()) ?? beginIntake(planned, intakeApi, onEvent)).finally(() => { void queryClient.invalidateQueries({ queryKey: ['projects'] }); }),
     onePartStep: isOnePartStep,
     stepMaterial,
-    create: async (made, byName, onEvent, stopped, first) => {
+    // Cost again: what a part holds is read, the AI says why it has no cost and what it recommends (it reads the part's records), and
+    // what it lacks is asked as a build asks.
+    readPart: itemId => intakeApi.readItem?.(itemId) ?? Promise.reject(new Error('This page cannot read a part.')),
+    summarize: async (question, chosen) => (await drawingReadingsApi.ask(question, [], chosen)).answer,
+    // 3D models sent after the drawings are matched to the parts this chat made from them, and costed with their material and process.
+    earlierParts: async () => { const made = earlierMade(); return made ? earlierPartsOf(made.bomId) : []; },
+    create: async (made, byName, onEvent, stopped, first, placed) => {
       if (made.location) madeInChoice.choose(made.location);
       // The region is one of the country the parts are made in: a region of another country (the place was changed since) is left out.
-      const placed = planAt(made, made.location, made.location ? regionOfPlan(made, await regionsOf(made.location)) : null);
+      const planned = planAt(made, made.location, made.location ? regionOfPlan(made, await regionsOf(made.location)) : null);
       try {
-        return await runIntake(placed, byName, intakeApi, onEvent, undefined, stopped, first);
+        // The BOM beside the chat is read again each time a part is made or costed, so every part and its cost shows as it comes; a
+        // chat that carries on with its BOM has no import that would read it again.
+        return await runIntake(planned, byName, intakeApi, freshly(onEvent), undefined, stopped, first ?? earlierMade(), placed);
       } finally {
-        // The BOM a CAD file was imported into first is already beside the chat: its parts, its rows and its total are read again now
-        // they have their costs.
-        if (first) {
-          void queryClient.invalidateQueries({ queryKey: ['bom-items'] });
-          void queryClient.invalidateQueries({ queryKey: ['bom'] });
-        }
+        // The BOM beside the chat (a CAD file's imported first, or the one this chat carried on with): its parts, its rows and its
+        // total are read again now they have their costs.
+        void queryClient.invalidateQueries({ queryKey: ['bom-items'] });
+        void queryClient.invalidateQueries({ queryKey: ['bom'] });
         void queryClient.invalidateQueries({ queryKey: ['projects'] });
         void queryClient.invalidateQueries({ queryKey: ['cost-analytics'] });
       }
     },
   });
   const answer = (id: number, given: Answer) => answerQuestion(id, given, buildDeps());
-  const approve = (id: number, chosen: (string | null)[]) => approveProcesses(id, chosen, buildDeps());
-  /** What the chat beside a made part calls. A change it makes is read again by everything that shows the part. */
+  /** Cost again, pressed on parts of the BOM beside the chat that have no cost. */
+  const costAgainIn = (made: { projectId: string; bomId: string }) => (chosen: readonly PickedWork[]) => { void costPartsAgain(chosen, made, buildDeps()); };
+  const approve = (id: number, chosen: (string | null)[], typed: (string | null)[], removed: boolean[]) => approveProcesses(id, chosen, buildDeps(), typed, removed);
+  /**
+   * What the chat beside a made part calls. A change it makes, of the part shown or of another part of the BOM, is read again by
+   * everything that shows it: the part's own panel, and the BOM beside the chat with its rows and its total.
+   */
   const agentDeps = (): AgentDeps => ({
     turn: costStudioTurnsApi.turn,
     restore: costStudioTurnsApi.restore,
     changed: itemId => {
-      for (const key of [['bom-items', 'detail', itemId], ['bom-items', itemId], ['projects'], ['cost-analytics']]) void queryClient.invalidateQueries({ queryKey: key });
+      for (const key of [['bom-items', 'detail', itemId], ['bom-items', itemId], ['bom-items', 'list'], ['bom'], ['projects'], ['cost-analytics']]) void queryClient.invalidateQueries({ queryKey: key });
     },
     show: (itemId, shown) => { setShownIn(shown.faces.length > 0 ? { itemId, shown, at: Date.now() } : null); },
     view: showView,
@@ -324,6 +368,8 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
   const about = aboutPart ? aboutWords(selected) : '';
   /** A message about the part. The panel beside the chat goes back to the part's cost, which is what a change is seen in: a view is shown there only when this message asks for one. */
   const toAgent = (said: string) => { if (!part) return; setOpenView(null); void sendToAgent(said, part, agentDeps(), selected); };
+  /** Sends the last message to the agent again, with a note that the last attempt may have partly gone through. */
+  const retry = (said: string) => { if (!part) return; setOpenView(null); void sendToAgent(said, part, agentDeps(), selected, true); };
   const undo = (id: number, force: boolean): Promise<UndoRefusal> => undoChange(id, agentDeps(), force);
 
   /**
@@ -456,7 +502,7 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
         className="min-h-[56px] resize-none border-none bg-transparent px-5 pb-2 pt-4 text-base shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
       />
       {files.length > 0 && (
-        <ul className="flex flex-wrap items-end gap-2 px-4 pb-1" aria-label="Files added">
+        <ul className="flex flex-nowrap items-end gap-2 overflow-x-auto px-4 pb-2 [&>li]:shrink-0" aria-label="Files added">
           {files.map(file => {
             const remove = idle ? () => { setFiles(current => current.filter(f => f.name !== file.name)); } : null;
             // A picture is shown as the picture; a PDF or a CAD file, which the page cannot draw, by its name.
@@ -607,9 +653,9 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
             )}
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-6 pt-8 sm:pt-10">
-            <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onApprove={approve} onUndo={undo} onChoose={toAgent} onEdit={edit}
+            <Conversation thread={shown} busy={working || editing !== null} planWaits={plan !== null} onAnswer={answer} onApprove={approve} onUndo={undo} onChoose={toAgent} {...(part ? { onRetry: retry } : {})} onEdit={edit}
               openView={openView?.id ?? null} onOpenView={entry => { showView(entry.itemId, entry.id); if (parts.some(p => p.itemId === entry.itemId)) setChosenPart(entry.itemId); }}
               shown={shownIn} onShow={(itemId, lit) => {
                 // An entry of a card, pressed: the 3D model beside the chat lights up that entry alone (and turns to its part, when the chat made several).
@@ -618,13 +664,14 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
               }}
               onOpenFile={setPreviewing}
               imported={cardBom ? {
-                ...cardBom, working,
+                ...cardBom, working, onCostAgain: costAgainIn(cardBom),
+                // A part removed from the BOM is no longer shown beside the chat.
+                onRemoved: gone => { if (fromBom !== null && gone.includes(fromBom)) setFromBom(null); if (chosenPart !== null && gone.includes(chosenPart)) setChosenPart(null); },
                 // A part of the BOM beside the chat opens there; a part made from a drawing is shown beside the chat as the part it is.
                 onOpen: itemId => { if (importedBom) setFromBom(itemId); else setChosenPart(itemId); setPreviewAsked(Date.now()); },
               } : null}
               written={{ ready: writtenReady && !working, blocker: build && writtenReady ? planBlockers(build.plan)[0] ?? null : null, onCreate: () => { void createPlanned(buildDeps()); }, onStartOver: reset }} />
             {planCard}
-            <div ref={foot} />
           </div>
         </div>
         <div className="mx-auto w-full max-w-3xl shrink-0 space-y-2 px-4 pb-4">
@@ -646,18 +693,21 @@ export function IntakeBox({ title = 'What do you want to cost?' }: { title?: Rea
           preview={chosen ? (
             <MiniMI key={chosen.itemId} part={chosen} shown={shownIn?.itemId === chosen.itemId ? shownIn.shown : null}
               onShown={lit => { setShownIn(was => (lit ? { itemId: chosen.itemId, shown: lit, at: was?.itemId === chosen.itemId ? was.at : 0 } : null)); }}
-              others={<Button type="button" variant="outline" size="sm" className="h-8 rounded-full" onClick={() => { setFromBom(null); }}>Back to the BOM</Button>} />
+              back={<Button type="button" variant="outline" size="sm" className="h-8 shrink-0 rounded-full" onClick={() => { setFromBom(null); }}>Back to the BOM</Button>} />
           ) : <BomPanel projectId={importedBom.projectId} bomId={importedBom.bomId} onChoose={setFromBom} />} />
       );
     }
     return beside
       ? (
         <CostWorkspace chat={conversation} previewAt={Math.max(shownIn?.itemId === beside.itemId ? shownIn.at : 0, openView?.itemId === beside.itemId ? openView.at : 0, previewAsked)}
-          preview={(
+          preview={listing ? (
+            <BomPanel projectId={beside.projectId} bomId={beside.bomId} onChoose={id => { setChosenPart(id); setListing(false); }} />
+          ) : (
             <MiniMI key={beside.itemId} part={beside} shown={shownIn?.itemId === beside.itemId ? shownIn.shown : null}
               views={viewsOf(thread, beside.itemId)} openView={openView?.itemId === beside.itemId ? openView.id : null} onOpenView={id => { showView(beside.itemId, id); }}
               onShown={lit => { setShownIn(was => (lit ? { itemId: beside.itemId, shown: lit, at: was?.itemId === beside.itemId ? was.at : 0 } : null)); }}
               parts={part ? parts : madeSoFar} onChoose={setChosenPart}
+              back={<Button type="button" variant="outline" size="sm" className="h-8 shrink-0 rounded-full" onClick={() => { setListing(true); }}>Back to the BOM</Button>}
               {...(parts.length > 1 ? { others: <PartSwitcher parts={parts} shown={beside.itemId} onChoose={setChosenPart} /> } : {})} />
           )} />
       )
@@ -896,7 +946,7 @@ function AssemblyPlanCard({ written, parts, partsTotal, current, carried, blocke
   );
 }
 
-function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, onChoose, onEdit, onOpenFile, written, imported, openView, onOpenView, shown, onShow }: {
+function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, onChoose, onRetry, onEdit, onOpenFile, written, imported, openView, onOpenView, shown, onShow }: {
   thread: Entry[]; busy: boolean; /** A plan is waiting to be checked: the box is the plan's. */ planWaits: boolean;
   /** The view the panel beside the chat shows (its entry's id), and what a press on a view's card does. */
   openView: number | null; onOpenView: (entry: ViewEntry) => void;
@@ -904,48 +954,57 @@ function Conversation({ thread, busy, planWaits, onAnswer, onApprove, onUndo, on
   shown: { itemId: string; shown: ShownFeatures } | null; onShow: (itemId: string, shown: ShownFeatures | null) => void;
   onAnswer: (id: number, answer: Answer) => Promise<string | null>;
   /** The OK on a review of processes, with the process chosen for each of its parts. */
-  onApprove: (id: number, chosen: (string | null)[]) => Promise<string | null>;
+  onApprove: (id: number, chosen: (string | null)[], typed: (string | null)[], removed: boolean[]) => Promise<string | null>;
   onUndo: (id: number, force: boolean) => Promise<UndoRefusal>; onChoose: (option: string) => void;
+  /** Sends the last message to the chat beside a part again, when its turn ended without an answer. Absent when there is no part. */
+  onRetry?: (message: string) => void;
   onEdit: (entry: UserEntry) => void;
   /** Opens a file sent with a message to look at. */
   onOpenFile: (file: File) => void;
   /** The planner's plan: whether the last one written waits to be created, what keeps it from being created, and its two buttons. */
   written: { ready: boolean; blocker: string | null; onCreate: () => void; onStartOver: () => void };
   /** The BOM of a CAD file or of parts made from drawings: its parts are shown in the chat as boxes under the build's last step, and open beside the chat. */
-  imported?: { projectId: string; bomId: string; working: boolean; onOpen: (itemId: string) => void } | null;
+  imported?: { projectId: string; bomId: string; working: boolean; onOpen: (itemId: string) => void; onCostAgain: (chosen: readonly PickedWork[]) => void; onRemoved: (itemIds: string[]) => void } | null;
 }) {
+  // A part named in the process review is shown beside the chat when pressed: its row in the chat's BOM is found by name.
+  const { data: bomRows } = useBOMItems(imported?.bomId);
+  const showByName = imported ? (name: string): void => { const row = bomRows?.items.find(item => item.name === name); if (row) imported.onOpen(row.id); } : null;
   /** The step of the CAD file being imported (or imported last), or of the last part made from a drawing: its parts are shown under it. */
   const lastImport = partsCardStep(thread);
   const lastPlan = thread.reduce((found, entry) => (entry.kind === 'plan' || entry.kind === 'assembly_plan' ? entry.id : found), -1);
   return (
     <div aria-label="Conversation" className="space-y-5">
-      {thread.map(entry => {
+      {groupSteps(thread).map(entry => {
         if (entry.kind === 'user') {
           return <UserMessage key={entry.id} entry={entry} why={whyNotEditable(thread, entry.id, busy, planWaits)} busy={busy} onEdit={() => { onEdit(entry); }} onOpenFile={onOpenFile} />;
         }
-        if (entry.kind === 'step') {
-          const line = <Line key={entry.id} state={entry.state} title={entry.title} detail={entry.detail} />;
-          // Under the file's own step, its parts as they arrive: a box with each one's 3D model, then the list of them all.
-          if (imported && entry.id === lastImport) {
-            return (
-              <div key={entry.id} className="space-y-3">
-                {line}
-                <ImportedPartsCard projectId={imported.projectId} bomId={imported.bomId} working={imported.working} onOpen={imported.onOpen} />
-              </div>
-            );
-          }
-          return line;
+        // The work the assistant did, one step to a line, as a timeline; a CAD file's parts are shown under its own step.
+        if (entry.kind === 'steps') {
+          return (
+            <ThoughtSteps key={`steps-${entry.id.toString()}`} steps={entry.steps}
+              below={id => (imported && id === lastImport
+                ? <ImportedPartsCard projectId={imported.projectId} bomId={imported.bomId} working={imported.working} onOpen={imported.onOpen} onCostAgain={imported.onCostAgain} onRemoved={imported.onRemoved} />
+                : null)} />
+          );
         }
         // Kept from an earlier version only (a 3D model generated from a picture): none is made or shown any more.
         if (entry.kind === 'model') return null;
         if (entry.kind === 'report') return <ReportCard key={entry.id} report={entry.report} />;
-        if (entry.kind === 'processes') return <ProcessReviewCard key={entry.id} review={entry.review} from={entry.from} approved={entry.approved} passed={passedBy(thread, entry.id)} busy={busy} onApprove={chosen => onApprove(entry.id, chosen)} />;
+        if (entry.kind === 'processes') return <ProcessReviewCard key={entry.id} review={entry.review} from={entry.from} approved={entry.approved} removed={entry.removed} passed={passedBy(thread, entry.id)} busy={busy} {...(showByName ? { onShowPart: showByName } : {})} onApprove={(chosen, typed, removed) => onApprove(entry.id, chosen, typed, removed)} />;
         // What was read off a drawing is shown as its points, one to a line (the line breaks are kept), with the whole reading behind
         // "more"; anything else said, as it is.
         if (entry.kind === 'say') {
           return entry.points
             ? <DrawingPoints key={entry.id} points={entry.points} full={entry.text} />
-            : <p key={entry.id} className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>;
+            : <div key={entry.id} className="space-y-2">
+              <p className="whitespace-pre-wrap text-sm text-foreground">{entry.text}</p>
+              {/* The turn ended without an answer (an error, a stop, a reload): it can be sent again, told what may already be done. */}
+              {onRetry && !busy && entry.id === thread.at(-1)?.id && retryOf(thread) !== null && (
+                <Button type="button" variant="outline" size="sm" onClick={() => { const again = retryOf(thread); if (again !== null) onRetry(again); }}>
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Try again
+                </Button>
+              )}
+            </div>;
         }
         if (entry.kind === 'question') return <QuestionCard key={entry.id} entry={entry} onAnswer={given => onAnswer(entry.id, given)} />;
         if (entry.kind === 'plan') {
@@ -1191,33 +1250,155 @@ function Field({ label, className, children }: { label: string; className?: stri
   return <label className={`block space-y-1.5 text-sm ${className ?? ''}`}><span className="font-medium text-foreground">{label}</span>{children}</label>;
 }
 
-function Line({ state, title, detail }: { state: 'running' | 'done' | 'failed'; title: string; detail: string }) {
+type StepEntry = Extract<Entry, { kind: 'step' }>;
+/** A run of steps in a row, shown together as the assistant's thought process. */
+interface StepsGroup { kind: 'steps'; id: number; steps: StepEntry[] }
+
+/** The conversation as it is drawn: every run of steps in a row becomes one group. Display only. */
+function groupSteps(thread: readonly Entry[]): (Exclude<Entry, { kind: 'step' }> | StepsGroup)[] {
+  const out: (Exclude<Entry, { kind: 'step' }> | StepsGroup)[] = [];
+  for (const entry of thread) {
+    if (entry.kind !== 'step') { out.push(entry); continue; }
+    const last = out.at(-1);
+    if (last?.kind === 'steps') last.steps.push(entry);
+    else out.push({ kind: 'steps', id: entry.id, steps: [entry] });
+  }
+  return out;
+}
+
+function StepIcon({ state }: { state: StepEntry['state'] }) {
+  return state === 'running' ? <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+    : state === 'done' ? <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+      : <AlertTriangle className="h-3.5 w-3.5 text-destructive" />;
+}
+
+/**
+ * The assistant's thought process: the steps it took, in order, as a timeline with a line between them. Its header says how far it
+ * has got; it can be folded away once read. `below` adds what belongs under one step (a CAD file's parts).
+ */
+function ThoughtSteps({ steps, below }: { steps: StepEntry[]; below: (id: number) => ReactNode }) {
+  const [open, setOpen] = useState(true);
+  const running = steps.some(s => s.state === 'running');
+  const failed = steps.filter(s => s.state === 'failed').length;
+  const done = steps.filter(s => s.state === 'done').length;
   return (
-    <div className="flex items-start gap-3 text-sm">
-      {state === 'running' ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
-        : state === 'done' ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-          : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />}
-      <p className="min-w-0"><span className="break-words font-medium text-foreground">{title}</span><span className="block text-muted-foreground">{detail}</span></p>
+    <div className="rounded-lg border border-border/70 bg-muted/20">
+      <button type="button" aria-expanded={open} onClick={() => { setOpen(!open); }}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:text-foreground">
+        {running ? <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> : null}
+        <span className="text-foreground">{running ? 'Working on it' : 'Thought process'}</span>
+        <span>· {done.toString()} of {steps.length.toString()} done{failed > 0 ? ` · ${failed.toString()} failed` : ''}</span>
+        <ChevronDown className={cn('ml-auto h-3.5 w-3.5 transition-transform', !open && '-rotate-90')} />
+      </button>
+      {open && (
+        <ol className="space-y-0 px-3 pb-3">
+          {steps.map((step, i) => {
+            const extra = below(step.id);
+            return (
+              <li key={step.id} className="relative flex gap-3 pb-3 last:pb-0">
+                {i < steps.length - 1 && <span aria-hidden className="absolute left-[9px] top-6 bottom-0 w-px bg-border" />}
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border bg-background">
+                  <StepIcon state={step.state} />
+                </span>
+                <div className="min-w-0 flex-1 space-y-2 text-sm">
+                  <p className="min-w-0">
+                    <span className={cn('break-words font-medium', step.state === 'failed' ? 'text-destructive' : 'text-foreground')}>{step.title}</span>
+                    {step.detail && <span className="block text-xs text-muted-foreground">{step.detail}</span>}
+                  </p>
+                  {extra}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </div>
   );
 }
 
+/** A labelled section of a drawing reading. */
+function ReadingSection({ label, tone = 'default', children }: { label: string; tone?: 'default' | 'warn'; children: ReactNode }) {
+  return (
+    <section className="space-y-1.5">
+      <h4 className={cn('text-[11px] font-semibold uppercase tracking-wide', tone === 'warn' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>{label}</h4>
+      {children}
+    </section>
+  );
+}
+
+const CHIP = 'inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px] leading-tight';
 
 /**
- * What was read off a drawing, in the chat: its two or three points, and behind "more" the whole reading (every tolerance it states
- * and every point that was not clear), so the count of points to check is never all a person can see of them.
+ * What was read off a drawing, in the chat: a card with the part and its two or three points as bullets, and behind "Show full
+ * reading" every section of the whole reading (material, size, each tolerance, general tolerance, what to check, what was not clear),
+ * so the count of points to check is never all a person can see of them.
  */
 function DrawingPoints({ points, full }: { points: string; full: string }) {
   const [open, setOpen] = useState(false);
+  const short = useMemo(() => pointsView(points), [points]);
+  const s = useMemo(() => readingSections(full), [full]);
   return (
-    <p className="whitespace-pre-wrap text-sm text-foreground">
-      {open ? full : points}
-      <button type="button" className="ml-1 underline underline-offset-2 opacity-70 hover:opacity-100" onClick={() => { setOpen(!open); }}>
-        {open ? 'less' : 'more'}
-      </button>
-    </p>
+    <Card className="overflow-hidden">
+      <div className="flex items-start gap-2.5 border-b border-border/60 bg-muted/30 px-4 py-3">
+        <FileText className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-sm font-semibold text-foreground">{short.title}</p>
+          <p className="text-xs text-muted-foreground">Read from the drawing</p>
+        </div>
+        {(s.toCheck.length + s.unclear.length) > 0 && (
+          <Badge variant="outline" className="shrink-0 border-amber-500/40 text-amber-700 dark:text-amber-400">
+            {(s.toCheck.length + s.unclear.length).toString()} to check
+          </Badge>
+        )}
+      </div>
+      <CardContent className="space-y-4 px-4 py-3">
+        <ul className="space-y-1.5 text-sm text-foreground">
+          {short.bullets.map(point => (
+            <li key={point} className="flex gap-2"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/70" /><span className="min-w-0 break-words">{point}</span></li>
+          ))}
+        </ul>
+        {open && (
+          <div className="space-y-4 border-t border-border/60 pt-3 text-sm">
+            {s.summary.length > 0 && (
+              <ReadingSection label="Part">
+                <ul className="list-disc space-y-1 pl-4 text-foreground">{s.summary.map(line => <li key={line}>{line}</li>)}</ul>
+              </ReadingSection>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <ReadingSection label="Material"><p className="text-foreground">{s.material ?? <span className="text-muted-foreground">Not named on the drawing</span>}</p></ReadingSection>
+              <ReadingSection label="Overall size"><p className="text-foreground">{s.size ?? <span className="text-muted-foreground">Not given</span>}</p></ReadingSection>
+            </div>
+            {s.tolerances.length > 0 && (
+              <ReadingSection label={`Tolerances (${s.tolerances.length.toString()})`}>
+                <div className="flex flex-wrap gap-1.5">{s.tolerances.map((t, i) => <span key={`${t}-${i.toString()}`} className={cn(CHIP, 'border-border bg-muted/40 text-foreground')}>{t}</span>)}</div>
+              </ReadingSection>
+            )}
+            {s.general && <ReadingSection label="General tolerance"><p className="text-foreground">{s.general}</p></ReadingSection>}
+            {s.toCheck.length > 0 && (
+              <ReadingSection label={`Tolerances to check (${s.toCheck.length.toString()})`} tone="warn">
+                <div className="flex flex-wrap gap-1.5">{s.toCheck.map((t, i) => <span key={`${t}-${i.toString()}`} className={cn(CHIP, 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300')}>{t}</span>)}</div>
+              </ReadingSection>
+            )}
+            {s.unclear.length > 0 && (
+              <ReadingSection label={`Not clear to me (${s.unclear.length.toString()})`} tone="warn">
+                <ul className="space-y-1.5">
+                  {s.unclear.map(line => (
+                    <li key={line} className="flex gap-2 text-foreground"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" /><span className="min-w-0 break-words">{line}</span></li>
+                  ))}
+                </ul>
+              </ReadingSection>
+            )}
+          </div>
+        )}
+        <Button type="button" variant="ghost" size="sm" className="-ml-2 h-7 gap-1 px-2 text-xs text-muted-foreground" aria-expanded={open} onClick={() => { setOpen(!open); }}>
+          <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} />
+          {open ? 'Hide full reading' : 'Show full reading'}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
+
 /** One part of the plan: what was read, and the two choices a cost needs (the process and the material grade). */
 function PartRow({ part, groups, onChange }: { part: PlanPart; groups: string[]; onChange: (change: Partial<PlanPart>) => void }) {
   const { data: materials, isLoading } = useRawMaterials(

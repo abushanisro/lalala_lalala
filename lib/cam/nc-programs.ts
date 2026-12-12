@@ -62,7 +62,8 @@ export interface NcGenerated {
    * The cutters, with the cutting data they run at (cam-gen-2 on): vc m/min at the rpm used, fz the feed a tooth (a drill or a tap: a
    * revolution) mm, ap the roughing depth and ae the stepover mm, a tap's pitch mm. A generation before cam-gen-2 has none of them.
    */
-  tools: { number: number; kind: string; diameterMm: number; teeth: number; label: string; rpm: number; feedMmMin: number; vc?: number; fz?: number; ap?: number; ae?: number; pitch?: number }[];
+  /** `rpmTo`: a lathe tool at constant surface speed, its spindle speed where it ends its cut (`rpm` where it starts). An insert has no diameter or teeth. */
+  tools: { number: number; kind: string; diameterMm: number | null; teeth: number | null; label: string; rpm: number; rpmTo?: number; feedMmMin: number; vc?: number; fz?: number; ap?: number; ae?: number; pitch?: number }[];
   stockMm: number[];
   /** The share of the material to remove that no generated setup reaches (side pockets, undercuts, 3D surfaces). */
   unreachedPct: number;
@@ -79,6 +80,19 @@ export const GENERATED_PREFIX = 'model-setup-';
 export const DRAWING_PREFIX = 'drawing-setup-';
 /** Whether a program was generated (from the 3D model or the drawing), not uploaded. */
 export const isGeneratedProgram = (fileName: string): boolean => fileName.startsWith(GENERATED_PREFIX) || fileName.startsWith(DRAWING_PREFIX);
+
+/**
+ * A generated program as the part's route makes it. A turned part's work off its turning axis (cross holes, slots, flats) is planned as
+ * the lathe's LIVE TOOL programs. On a route that turns the part on a lathe with no live-tool spindle and makes that work on a second
+ * machine (the lathe + mill route: the route's machines, in the order it uses them), those programs are that machine's setups, and
+ * are named as its: "LIVE TOOL 2 - SIDE +X" is "3 AXIS MILL SETUP 2 - SIDE +X", made on the 3 Axis Mill. Any other program keeps its name.
+ */
+export function programOnRoute(setup: string, routeMachines?: readonly { label: string }[] | null): { title: string; madeOn: string | null } {
+  const live = /^LIVE TOOL (\d+)(.*)$/i.exec(setup);
+  const second = routeMachines?.length === 2 ? routeMachines[1] : undefined;
+  if (!live || !second) return { title: setup, madeOn: null };
+  return { title: `${second.label.toUpperCase()} SETUP ${live[1] ?? ''}${live[2] ?? ''}`, madeOn: second.label };
+}
 
 /** The generated setups' programs and their time together: the part's cycle time by the generated CAM, or null when none is generated. */
 export function generatedTotal(programs: readonly NcProgram[]): { setups: number; totalS: number; unreachedPct: number; fromDrawing: boolean } | null {
@@ -224,15 +238,6 @@ export function operationName(o: Pick<NcOperation, 'index' | 'label' | 'holes'>)
 }
 
 /**
- * The calculators' time for the same machine: the quote's lines on the machine the program was timed on, summed. Null when the quote
- * has no line on that machine (the program was timed on another), so the two are never compared across machines.
- */
-export function calculatorSecondsOn(machineName: string, lines: readonly { machineName?: string | null; cycleTimeMin?: number | null }[]): number | null {
-  const on = lines.filter((l) => l.machineName === machineName && typeof l.cycleTimeMin === 'number');
-  return on.length > 0 ? on.reduce((s, l) => s + (l.cycleTimeMin ?? 0) * 60, 0) : null;
-}
-
-/**
  * A lathe program's path swept round its turning axis, for the 3D view: each cutting point (up to `maxRings`, spread evenly over the
  * cutting runs) becomes a circle of `segments` chords about the axis at the point's radius, so the faces, diameters and bores it turns
  * show as rings. Line-segment pairs in the model's coordinates, with the machine time of each circle's point (one per segment), in time
@@ -335,6 +340,8 @@ export interface ToolSheetRow {
   diameterMm: number | null;
   teeth: number | null;
   rpm: number | null;
+  /** A lathe tool at constant surface speed: the spindle speed where its cut ends, `rpm` where it starts. Null for a fixed speed. */
+  rpmTo: number | null;
   feedMmMin: number | null;
   /** Cutting speed m/min, feed a tooth (or a revolution) mm, depth of cut and stepover mm: null when the generation states none. */
   vc: number | null;
@@ -352,7 +359,7 @@ export function toolSheet(result: Pick<NcTime, 'operations' | 'generated'>): Too
   const rows = new Map<string, ToolSheetRow>();
   for (const o of result.operations) {
     const key = o.tool ?? '—';
-    const row = rows.get(key) ?? { tool: key, label: null, kind: null, diameterMm: null, teeth: null, rpm: null, feedMmMin: null, vc: null, fz: null, ap: null, ae: null, operations: 0, cuttingMm: 0, cuttingS: 0, totalS: 0 };
+    const row = rows.get(key) ?? { tool: key, label: null, kind: null, diameterMm: null, teeth: null, rpm: null, rpmTo: null, feedMmMin: null, vc: null, fz: null, ap: null, ae: null, operations: 0, cuttingMm: 0, cuttingS: 0, totalS: 0 };
     row.operations += 1;
     row.cuttingMm += o.cuttingMm;
     row.cuttingS += o.cuttingS;
@@ -363,10 +370,22 @@ export function toolSheet(result: Pick<NcTime, 'operations' | 'generated'>): Too
     const row = rows.get(String(t.number));
     if (row) {
       Object.assign(row, { label: t.label, kind: t.kind, diameterMm: t.diameterMm, teeth: t.teeth, rpm: t.rpm, feedMmMin: t.feedMmMin });
+      row.rpmTo = t.rpmTo != null && t.rpmTo !== t.rpm ? t.rpmTo : null;
       // A drill or a tap states no depth or stepover (0): shown as none.
       const positive = (v: number | undefined): number | null => (v != null && v > 0 ? v : null);
       Object.assign(row, { vc: t.vc ?? null, fz: t.fz ?? null, ap: positive(t.ap), ae: positive(t.ae) });
     }
   }
   return [...rows.values()].sort((a, b) => Number(a.tool) - Number(b.tool) || a.tool.localeCompare(b.tool));
+}
+
+/** A tool's spindle speed and its feed a minute as the sheet shows them: one figure, or from-to for a lathe tool at constant surface speed (its feed a revolution is fixed, so the feed a minute follows the speed). */
+export function toolSpeedText(row: Pick<ToolSheetRow, 'rpm' | 'rpmTo' | 'feedMmMin'>): { rpm: string; feed: string } {
+  const n = (v: number) => Math.round(v).toLocaleString();
+  if (row.rpm == null) return { rpm: '—', feed: row.feedMmMin != null ? n(row.feedMmMin) : '—' };
+  if (row.rpmTo == null) return { rpm: n(row.rpm), feed: row.feedMmMin != null ? n(row.feedMmMin) : '—' };
+  return {
+    rpm: `${n(row.rpm)}–${n(row.rpmTo)}`,
+    feed: row.feedMmMin != null && row.rpm > 0 ? `${n(row.feedMmMin)}–${n((row.feedMmMin * row.rpmTo) / row.rpm)}` : '—',
+  };
 }

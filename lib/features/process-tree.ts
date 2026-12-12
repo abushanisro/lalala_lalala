@@ -8,6 +8,7 @@ import { featureOperations, operationsLabel } from '@/lib/features/feature-opera
 import { gdtCalloutNodes } from '@/lib/features/gdt-callout-nodes';
 import { groupFeaturesByType } from '@/lib/features/machining-feature-tree';
 import {
+  asProcess,
   familyToProcessGroupLabel,
 } from '@/lib/features/process-group';
 import { firstStepHoldsUnclaimedFeatures, isMachiningTreeFamily, isStockStep, showsCatalogOperations, showsStepTextRows, wholePartLabel } from '@/lib/features/process-tree-family';
@@ -108,7 +109,7 @@ export function resolveProcessGroupLabel(
   family: string,
 ): string {
   const chosen = item.scenarioOverrides?.processGroup;
-  if (typeof chosen === 'string' && chosen) return chosen;
+  if (typeof chosen === 'string' && chosen) return asProcess(chosen);
   return familyToProcessGroupLabel(family) ?? 'Unclassified';
 }
 
@@ -370,6 +371,9 @@ export function buildProcessTree(
     const matchedCostLine = lineForRec(rec, opIdx);
     const machine = storedMachineByProcess.get(rec.process) ?? matchedCostLine?.machineName ?? '—';
     const breakdown = matchedCostLine?.featureBreakdown ?? [];
+    // A row's own time, where the line is timed feature by feature. A line the part's CAM programs time has one time, its programs': a
+    // row then names the feature it makes and states no time (the calculator's time for one feature is not part of the line's).
+    const rowTime = (sec: number): { name: string; value: string }[] => (matchedCostLine?.camTime ? [] : [{ name: 'Time', value: formatEstCycleTime(sec) }]);
     const featureNodes: ProcessTreeNode[] = [];
     // The step's own figures, shown when the step is selected (a molded part's volume, mass and walls on its molding step).
     let stepAttrs: { name: string; value: string }[] | undefined;
@@ -435,7 +439,7 @@ export function buildProcessTree(
             label: stepRowLabel(b.name, rec.process),
             factory, machine,
             ...(refs.length > 0 ? { v2Occurrences: refs } : faces.length > 0 ? { faceOccurrences: [faces] } : ids.length > 0 ? { v2FeatureIds: ids } : wholePieceRow.mark),
-            attrs: [{ name: 'Time', value: formatEstCycleTime(b.timeSec) }, ...(whole ? [wholePieceRow.attr] : [])],
+            attrs: [...rowTime(b.timeSec), ...(whole ? [wholePieceRow.attr] : [])],
           });
         });
       } else if (breakdown.some((b) => (b.featureIds ?? []).length > 0)) {
@@ -451,7 +455,7 @@ export function buildProcessTree(
             ...(feats.length > 0 ? { v2FeatureIds: feats.map((f) => f.id) } : wholePieceRow.mark),
             attrs: [
               { name: 'Count', value: String(b.count) },
-              { name: 'Time', value: formatEstCycleTime(b.timeSec) },
+              ...rowTime(b.timeSec),
               ...(feats.length > 0 ? [] : [wholePieceRow.attr]),
             ],
             ...(feats.length > 0 ? { children: typeGroupNodes(`machining_type_${opIdx}_${i}`, feats, machine) } : {}),
@@ -553,7 +557,7 @@ export function buildProcessTree(
           ...((b.componentIds ?? []).length > 0 ? { componentIds: b.componentIds } : {}),
           attrs: [
             { name: 'Count', value: String(b.count) },
-            { name: 'Time', value: formatEstCycleTime(b.timeSec) },
+            ...rowTime(b.timeSec),
           ],
         });
       });

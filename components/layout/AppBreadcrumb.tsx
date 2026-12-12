@@ -106,18 +106,18 @@ export function AppBreadcrumb() {
       <BreadcrumbList className="flex-nowrap sm:gap-2">
         {crumbs.map((crumb, i) => (
           <Fragment key={`${crumb.label}-${i}`}>
-            <BreadcrumbItem className={i === last ? 'min-w-0' : 'hidden md:inline-flex'}>
+            <BreadcrumbItem className={i === last ? 'min-w-0 max-w-[16rem] shrink-0' : 'hidden md:inline-flex min-w-[2.75rem] shrink'}>
               {i === last ? (
-                <BreadcrumbPage className="truncate font-medium">{crumb.label}</BreadcrumbPage>
+                <BreadcrumbPage className="truncate font-medium" title={crumb.label}>{crumb.label}</BreadcrumbPage>
               ) : crumb.href ? (
                 <BreadcrumbLink asChild>
-                  <Link href={crumb.href}>{crumb.label}</Link>
+                  <Link href={crumb.href} className="truncate" title={crumb.label}>{crumb.label}</Link>
                 </BreadcrumbLink>
               ) : (
-                <span>{crumb.label}</span>
+                <span className="truncate" title={crumb.label}>{crumb.label}</span>
               )}
             </BreadcrumbItem>
-            {i < last && <BreadcrumbSeparator className="hidden md:block" />}
+            {i < last && <BreadcrumbSeparator className="hidden md:block shrink-0" />}
           </Fragment>
         ))}
       </BreadcrumbList>

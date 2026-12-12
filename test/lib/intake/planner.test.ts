@@ -373,6 +373,7 @@ describe("Plan mode with the planner", () => {
     expect(thread().flatMap(e => (e.kind === "question" ? [e.question.need.kind] : []))).toEqual(["overall"]);
     expect(thread().some(e => e.kind === "say" && e.text.includes("has no CAD file and its drawing does not settle its overall size"))).toBe(true);
     await answerQuestion(openQuestion().id, { action: "skip" }, all);
+    while (thread().some(e => e.kind === "question" && e.answer === null)) await answerQuestion(openQuestion().id, { action: "skip" }, all);
     // Plan mode still waits for the person before anything is created: the part is then created with its picture, and no cost.
     expect(draft().build?.review).toBe("ready");
     expect(created).toHaveLength(0);

@@ -247,6 +247,15 @@ describe("the draft across a reload", () => {
     expect(back).toMatchObject({ note: "", files: [], build: null, working: false });
   });
 
+  it("keeps the parts already in their BOM after a reload while they were costed, and says they can be costed again", async () => {
+    const { settled } = await import("@/lib/intake/draft");
+    const part: Entry = { kind: "step", id: 7, key: "make:6:part:a.png", title: "Bracket", state: "running", detail: "Analysing your 3D model for Machining" };
+    const kept: Entry = { kind: "result", id: 8, result: { projectId: "P", bomId: "B", cadImported: 0, stopped: true, parts: [{ file: "a.png", itemId: "I1", costed: false, detail: "In the BOM, to be costed." }] } };
+    const back = settled(saved({ thread: [sent, kept, part], build, working: true }));
+    expect(back.thread[1]).toMatchObject({ kind: "result", restored: true });
+    expect(back.thread.at(-1)).toMatchObject({ kind: "say", text: expect.stringMatching(/while the parts were being costed.*Cost again costs them/) as string });
+  });
+
   it("says what the page's AI calls are spent on: the open chat, and the BOM once the build under way has made one", async () => {
     const { intakeDraft } = await freshDraft();
     const { intakeChats } = await import("@/lib/intake/draft");

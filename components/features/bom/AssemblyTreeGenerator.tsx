@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, Box, CheckCircle2, ChevronDown, ChevronRight, Layers, Loader2, RefreshCw, UploadCloud, X, XCircle } from '@/components/ui/icons';
 import { useCadUpload, useStartCadUpload } from '@/lib/api/hooks/useCadUploads';
-import { describeFailure, isReadUpload, madeLine, rejectedFileMessage, summarize, UPLOAD_CARD_ACCEPT, visibleRows } from '@/lib/cad-uploads/upload-view';
+import { describeFailure, isDrawingFile, isReadUpload, madeLine, packNameOf, rejectedFileMessage, sendingOf, summarize, UPLOAD_CARD_ACCEPT, visibleRows } from '@/lib/cad-uploads/upload-view';
 import { cn } from '@/lib/utils';
 
 // The one upload limit (MAX_UPLOAD_MB in the env file: the backend and the engine read the same value). Written as a literal
@@ -34,6 +34,22 @@ interface Entry {
 
 const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
 
+/** The files of one drop as one zip: the pack the server pairs each drawing in with the entry it names (sendingOf). */
+async function zipOf(files: readonly File[]): Promise<File> {
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+  const taken = new Set<string>();
+  for (const file of files) {
+    // Two files of one name from different folders: the second is renamed, not lost.
+    let name = file.name;
+    for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = file.name.replace(/(\.[^.]+)?$/, ` (${n})$1`);
+    taken.add(name.toLowerCase());
+    zip.file(name, file);
+  }
+  const bytes = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  return new File([bytes], packNameOf(files), { type: 'application/zip', lastModified: Date.now() });
+}
+
 export function AssemblyTreeGenerator({ className, bomId, onUploaded }: AssemblyTreeGeneratorProps) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const start = useStartCadUpload(bomId ?? '');
@@ -57,10 +73,26 @@ export function AssemblyTreeGenerator({ className, bomId, onUploaded }: Assembly
       // The same file dropped twice is one upload (the server also treats identical bytes as one).
       const unseen = files.filter((f) => !entries.some((e) => e.key === fileKey(f)));
       // A native CAD file or an archive that is not a zip can be chosen, so it is not greyed out without a word: it is refused here, with why.
-      const fresh = unseen.filter((f) => isReadUpload(f.name)).map((file) => ({ key: fileKey(file), file, uploadId: null, error: null, refused: false }));
-      const refused = unseen.filter((f) => !isReadUpload(f.name)).map((file) => ({ key: fileKey(file), file, uploadId: null, error: rejectedFileMessage(file, MAX_UPLOAD_MB), refused: true }));
+      const taken = unseen.filter((f) => isReadUpload(f.name) || isDrawingFile(f.name));
+      const refused = unseen.filter((f) => !taken.includes(f)).map((file) => ({ key: fileKey(file), file, uploadId: null, error: rejectedFileMessage(file, MAX_UPLOAD_MB), refused: true }));
+      // Drawings go in one zip with the models dropped beside them, so each is kept inside the entry it names.
+      const { packed, alone } = sendingOf(taken);
+      const fresh = alone.map((file) => ({ key: fileKey(file), file, uploadId: null, error: null, refused: false }));
       setEntries((prev) => [...prev, ...fresh, ...refused]);
       fresh.forEach(send);
+      if (packed.length > 0) {
+        void zipOf(packed).then((file) => {
+          const entry = { key: fileKey(file), file, uploadId: null, error: null, refused: false };
+          if (file.size > MAX_FILE_SIZE_BYTES) {
+            setEntries((prev) => [...prev, { ...entry, error: `${file.name}: the drawings and models dropped together are larger than ${MAX_UPLOAD_MB} MB. Drop fewer at a time.`, refused: true }]);
+            return;
+          }
+          setEntries((prev) => [...prev, entry]);
+          send(entry);
+        }, () => {
+          setEntries((prev) => [...prev, ...packed.map((file) => ({ key: fileKey(file), file, uploadId: null, error: 'These files could not be packed for sending. Zip them yourself and drop the zip.', refused: true }))]);
+        });
+      }
     },
     onDropRejected: (rejections) => {
       const refused = rejections
@@ -83,10 +115,10 @@ export function AssemblyTreeGenerator({ className, bomId, onUploaded }: Assembly
         <input {...getInputProps()} />
         <UploadCloud className={cn('h-9 w-9', isDragActive ? 'text-primary' : 'text-muted-foreground')} />
         <div className="text-center">
-          <p className="text-sm font-medium">{isDragActive ? 'Release to upload' : 'Drop a .zip of STEP, Parasolid or STL files, or the files themselves'}</p>
-          <p className="text-xs text-muted-foreground mt-0.5">A zip or an assembly becomes a BOM with quantities. Parasolid (.x_t, .x_b) is converted and an STL mesh is rebuilt as a solid; other native CAD: export as STEP (AP242) first.</p>
+          <p className="text-sm font-medium">{isDragActive ? 'Release to upload' : 'Drop a .zip of STEP, Parasolid or STL files, or the files themselves, with their drawings'}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">A zip or an assembly becomes a BOM with quantities. Parasolid (.x_t, .x_b) is converted and an STL mesh is rebuilt as a solid; other native CAD: export as STEP (AP242) first. Drawings (PDF, PNG, JPG) go inside the part or specification they are named after.</p>
         </div>
-        <p className="text-[11px] text-muted-foreground/60">.zip · .step · .stp · .x_t · .x_b · .stl · up to {MAX_UPLOAD_MB} MB</p>
+        <p className="text-[11px] text-muted-foreground/60">.zip · .step · .stp · .x_t · .x_b · .stl · .pdf · .png · .jpg · up to {MAX_UPLOAD_MB} MB</p>
       </div>
 
       {entries.map((entry) => (

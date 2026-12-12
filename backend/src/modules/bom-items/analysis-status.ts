@@ -1,15 +1,15 @@
-import { DRAWING_MEASURE_VERSION } from '../drawing-readings/drawing-measure';
-import { camPrecisionOf } from './costing/cam/cam-precision';
-import { camThreadsOf } from './costing/cam/cam-threads';
 import { castingProcessOfFamily } from './costing/casting/casting-cost-summary';
+import { DRAWING_MEASURE_VERSION } from '../drawing-readings/drawing-measure';
 import { HYDROFORM_EXTRACTION_VERSION } from './costing/hydroforming/hydroforming-part';
 import { PCB_GEOMETRY_VERSION } from './costing/pcb/board-graph/pcb-geometry';
 import { ROLL_FORM_EXTRACTION_VERSION } from './costing/roll-forming/roll-forming-part';
 import { familiesAnalysedForHint } from './costing/shared/core/part-family-process-group';
 import { MACHINING_STOCK_EXTRACTION_VERSION } from './costing/stock/stock-envelope';
 import { isMachiningFamily, MACHINING_FAMILIES } from '../../domain/part-family';
+import { camPrecisionOf } from './costing/cam/cam-precision';
+import { camDrawingCalls, camThreadsOf } from './costing/cam/cam-threads';
 import { cuttingGroupOf } from './costing/cam/cutting-group';
-import { STOCK_MACHINING_PROCESS_GROUP } from './costing/shared/core/part-family-process-group';
+import { isStockMachiningProcess } from './costing/shared/core/part-family-process-group';
 
 // The one place that says whether a BOM item has been analysed well enough to cost. It is derived from what is already stored
 // (the feature graph, the drawing, the casting-analysis rows), never kept in a column of its own, so it cannot drift from them.
@@ -22,21 +22,23 @@ export type AnalysisKindStatus = 'none' | 'running' | 'ready' | 'stale' | 'faile
 /** An analysis the item does not need (no 3D file, no drawing, a family without a casting analysis). */
 export type AnalysisKindStatusOrNotRequired = AnalysisKindStatus | 'not_required';
 
-export type MissingAnalysis = 'cad_features' | 'casting_analysis' | 'cam_programs';
+export type MissingAnalysis = 'cad_features' | 'casting_analysis' | 'cam_programs' | 'applied_cost';
 
 /** What is still to finish, for each missing analysis. The analysis starts by itself (AnalysisRunService.start): nobody is told to run it. */
 export const MISSING_ANALYSIS_TEXT: Readonly<Record<MissingAnalysis, string>> = {
   cad_features: 'the CAD features must be extracted',
   casting_analysis: 'the casting analysis must finish',
   cam_programs: 'its CAM programs must be generated',
+  applied_cost: 'its saved cost must be worked out again from its current analysis',
 };
 
 /**
  * What an Apply may not go ahead without. CAM programs are not among them: a machined part whose CAM could not be generated is applied
- * with its cutting not costed (a cost gap), never refused (user decisions 2026-12-09: no CAM = not costed; Apply never fails).
+ * with its cutting not costed (a cost gap), never refused (user decisions 2026-12-09: no CAM = not costed; Apply never fails). Nor is
+ * an out-of-date saved cost: an Apply is what brings it up to date.
  */
 export function blocksApply(missing: readonly MissingAnalysis[]): MissingAnalysis[] {
-  return missing.filter((m) => m !== 'cam_programs');
+  return missing.filter((m) => m !== 'cam_programs' && m !== 'applied_cost');
 }
 
 export interface AnalysisStatus {
@@ -52,7 +54,12 @@ export interface AnalysisStatus {
    * changed since they were generated.
    */
   cam: AnalysisKindStatusOrNotRequired;
-  /** Every required analysis is finished and current. */
+  /**
+   * The part's saved (applied) cost against the analysis and CAM programs it was costed from (appliedCostStatusOf). Stale when they changed
+   * since: the run applies the saved scenario again, so nobody has to press Apply for a cost the app can work out by itself.
+   */
+  cost: AnalysisKindStatusOrNotRequired;
+  /** Every required analysis is finished and current, and so is the saved cost worked out from it. */
   ready: boolean;
   /** What to run, in order, when not ready. */
   missing: MissingAnalysis[];
@@ -79,14 +86,16 @@ export interface LiveAnalysisStatus extends AnalysisStatus {
   progress: AnalysisProgress | null;
   /** Why the last run could not make the part's analysis current; null when it did, when none ran, or when the part has changed since. */
   failure: string | null;
+  /**
+   * Whether that failure may pass by itself (the CAD engine was busy, restarting or did not answer): the page then starts the run again
+   * without anyone asking. False for one that running again cannot change (a model that cannot be read), and with no failure.
+   */
+  retryable: boolean;
 }
 
-/** The process groups whose cutting is timed by CAM (a machining family's part with no process chosen is one too). */
-const CAM_PROCESS_GROUPS: ReadonlySet<string> = new Set(['Machining', STOCK_MACHINING_PROCESS_GROUP]);
-
-/** Whether the part's cutting is timed by CAM: a machined part (milled, turned or mill-turn) made by machining. */
+/** Whether the part's cutting is timed by CAM: a machined part (milled, turned or mill-turn) whose Process is Stock Machining. */
 export function camRequired(family: string | null | undefined, processGroup: string | null | undefined): boolean {
-  return isMachiningFamily(family) && (!processGroup || CAM_PROCESS_GROUPS.has(processGroup));
+  return isMachiningFamily(family) && isStockMachiningProcess(processGroup);
 }
 
 /**
@@ -99,19 +108,32 @@ export function camRequired(family: string | null | undefined, processGroup: str
  * cam-gen-7: chamfers, countersinks and rounds cut by edge tools; every floor and the part's bottom roughed at its own level (a floor
  * near the bottom took the bottom's level away). cam-gen-8: what the drawing asks (camPrecisionOf): reamed or fine bored holes,
  * semi-finished walls and floors, the 3D surfaces finished to its Ra. cam-gen-9: step-up roughing (a floor's level clears only what
- * stands over it, not the whole pocket again), an edge cut from whichever facing setup a tool reaches it from. cam-gen-10: a cutter's
- * reach is its stick-out below where its holder clears the part (not its depth below the setup's face); the bottom setup roughs what the
- * top did not (a band between the two was cut by neither); what the programs leave is measured on a stock model; 3D surfaces and edges
- * are cut from every setup, side and 5-axis tilt that reaches them; spline fillets are edges; angled tapped holes are tapped; rest
- * roughing steps down the end mills (a slot narrower than the finishing cutter was counted as cut); the sides take what the top and
- * bottom leave, then turned horizontal setups what the sides leave.
+ * stands over it, not the whole pocket again), an edge cut from whichever facing setup a tool reaches it from. cam-gen-11: each setup
+ * states the side it is cut from (the machine's clampings are counted from them), and an inside corner of the smallest cutter's own
+ * radius is cut whole, not listed as an EDM estimate of nothing. cam-gen-12: a turned part's programs hold its live tools' work too
+ * (holes off the axis, their threads, slots, flats and pockets, planned from the turned piece: cam/turning.py live_tool_work).
+ * cam-gen-13: the programs are told what the route makes elsewhere (a slot wire EDM cuts is neither milled nor estimated) and what the
+ * drawing calls for on the turned diameters (threads turned, knurls rolled); a lathe plunges grooves, faces to an open bore and bores
+ * from the end its bar reaches; a slot's rounded end is no hole; an estimate names its faces. cam-gen-14: the keyways the route broaches
+ * are told to the programs too (they were milled by the programs and broached on their own line: costed twice). cam-gen-15: an
+ * undercut (dovetail) groove is cut by a dovetail mill from the setup that looks at its floor (cam/undercut_groove.py); the fillets at
+ * its walls' feet were listed as inside corners for sinker EDM, and its walls ball-milled from tilted setups they cannot be reached in.
+ * cam-gen-16: inside corners tighter than the smallest cutter that are open at both ends state the wire EDM cut of them, which the
+ * wire machine's own table times (they were a sinker EDM estimate at an assumed rate). With it the lathe planner's cam-turn-6: a bore
+ * whose wall is cut away over most of its turn is bored, a ring groove in a face is plunged by a face-grooving insert and a thread the
+ * model draws as a helix is turned (all three were milled by the live tools and what no cutter fits sent to sinker EDM), and the space
+ * round a turned piece no longer counts as blocked when a cutter is fitted to what is left. cam-gen-17: a space or a blind corner
+ * under the planned cutters is a small end mill's where one reaches it (the reference's flat end mill series runs from 0.1 mm) and an
+ * EDM electrode's burn at the reference's own burn rate where none does (it was sinker EDM at an assumed 6 mm3/min for both); a slot
+ * as wide as a cutter, or at an angle to the model's axes, is that cutter's; a wide thread on a turned part's axis is the lathe's.
+ * The engine's cam/planner.lock.json ties each planner's version to its code, and a test here keeps this one equal to the engine's.
  */
-export const CAM_PLANNING_VERSION = 'cam-gen-10';
+export const CAM_PLANNING_VERSION = 'cam-gen-17';
 
 /** What a part's CAM programs are generated from. Programs kept with another one are stale: the next run generates them again. */
 export function camFingerprint(item: {
   file3dPath?: string | null; fileStepPath?: string | null; file2dPath?: string | null; scenarioOverrides?: unknown;
-  materialGrade?: string | null; material?: string | null; drawingIntelligence?: unknown;
+  materialGrade?: string | null; material?: string | null; drawingIntelligence?: unknown; heatTreatment?: string | null;
   surfaceFinishRa?: number | null; tightestToleranceMm?: number | null;
   featureGraph?: { feature_graph_version?: number | null; summary?: Readonly<Record<string, unknown>> | null } | null;
 }): string {
@@ -125,6 +147,8 @@ export function camFingerprint(item: {
   const threads = model ? camThreadsOf(item.drawingIntelligence, item.featureGraph)?.threads.map((t) => `${t.size}:${t.count}:${t.drill_mm ?? ''}:${t.length_mm ?? ''}`) ?? null : null;
   // What the drawing asks of the milling (camPrecisionOf): a drawing read later, or its tolerances changed, plans them again.
   const precision = model ? camPrecisionOf(item, null) : null;
+  // What else of the drawing the programs are planned with (camDrawingCalls): its turned threads and knurls, its heat treatment.
+  const calls = model ? camDrawingCalls(item.drawingIntelligence, item.heatTreatment) : [];
   // With no model, the drawing's measurement is what the programs are planned from: its version and the volume it came to.
   const measured = model ? null : item.featureGraph?.summary?.['drawingMeasure'] as { extractionVersion?: unknown; volumeMm3?: unknown } | null | undefined;
   return JSON.stringify([
@@ -133,6 +157,7 @@ export function camFingerprint(item: {
     cuttingGroupOf(item.materialGrade, item.material), typeof group === 'string' ? group : null,
     ...(threads?.length ? [threads] : []),
     ...(precision ? [[precision.ra_um ?? null, precision.tightest_mm ?? null, precision.holes.map((h) => `${h.diameter}:${h.span}`)]] : []),
+    ...(calls.length ? [calls] : []),
     CAM_PLANNING_VERSION, stockForm, location,                       // none to tap: the fingerprint it always had
   ]);
 }
@@ -143,13 +168,55 @@ export function camStatusOf(generated: readonly (string | null)[], fingerprint: 
   return generated.every((f) => f === fingerprint) ? 'ready' : 'stale';
 }
 
+/** A part's NC program, as far as its saved cost is concerned: which one it is, and whether the app generated it. */
+export interface StoredProgramRef {
+  id: string;
+  /** Generated by the app from the model or the drawing (cam-time.ts isGeneratedProgram), not uploaded. */
+  generated: boolean;
+  /** What a generated program was planned from (camFingerprint); null for an upload, or one kept before it was recorded. */
+  fingerprint: string | null;
+}
+
+/**
+ * What a saved cost is worked out from that the app itself makes and remakes: the CAD analysis, the drawing's reading and measurement,
+ * the NC programs (generated or uploaded) that time the cutting, and the code that works the cost out (`costingBuild`: costing-build.ts).
+ * Apply records it on the applied scenario (`costedFrom`); when it differs from the part's now, the saved cost is of an analysis, of
+ * programs or of cost engines the part no longer has. What a person edits (the scenario, the route, calculator values, rates) is not in
+ * it: a change of those is the person's, and is applied when they apply it.
+ */
+export function costedFromFingerprint(
+  item: Pick<AnalysisStatusInput, 'featureGraph' | 'drawingIntelligence'>,
+  programIds: readonly string[],
+  costingBuild: string,
+): string {
+  const graph = item.featureGraph as { analyzed_at?: unknown; summary?: Readonly<Record<string, unknown>> | null } | null | undefined;
+  const measured = graph?.summary?.['drawingMeasure'] as { extractionVersion?: unknown; volumeMm3?: unknown } | null | undefined;
+  const drawing = item.drawingIntelligence as { analyzedAt?: unknown } | null | undefined;
+  return JSON.stringify([
+    graph?.analyzed_at ?? null, measured?.extractionVersion ?? null, measured?.volumeMm3 ?? null,
+    drawing ? drawing.analyzedAt ?? true : null, [...programIds].sort(), costingBuild,
+  ]);
+}
+
+/**
+ * Whether the part's saved cost is current with what it was worked out from. Not required when there is no saved cost to keep current
+ * (never applied, or no place it is made in). Stale when the applied scenario recorded none (applied before it was recorded).
+ */
+export function appliedCostStatusOf(scenarioOverrides: unknown, costedFrom: string): AnalysisKindStatusOrNotRequired {
+  const scenario = (scenarioOverrides ?? {}) as Record<string, unknown>;
+  const applied = scenario['appliedScenario'] as { revision?: unknown; costedFrom?: unknown } | null | undefined;
+  const location = typeof scenario['location'] === 'string' ? scenario['location'].trim() : '';
+  if (!applied || !(Number(applied.revision) > 0) || !location) return 'not_required';
+  return applied.costedFrom === costedFrom ? 'ready' : 'stale';
+}
+
 /** What a run was given to analyse. A failure is remembered against it, so it stops counting once a file, the process or the engine changes. */
 export function analysisRunFingerprint(item: {
   file3dPath?: string | null; fileStepPath?: string | null; fileBoardPath?: string | null; file2dPath?: string | null; scenarioOverrides?: unknown;
 }): string {
   const group = (item.scenarioOverrides as Record<string, unknown> | null | undefined)?.['processGroup'];
   return JSON.stringify([item.file3dPath ?? null, item.fileStepPath ?? null, item.fileBoardPath ?? null, item.file2dPath ?? null,
-    typeof group === 'string' ? group : null, currentFeatureGraphVersion()]);
+    typeof group === 'string' ? group : null, currentFeatureGraphVersion(), MACHINING_FEATURES_VERSION]);
 }
 
 /** The status of an item's casting analysis for its current file and draw direction, from the stored rows' statuses (any order). */
@@ -164,7 +231,7 @@ export function castingStatusOf(rowStatuses: readonly string[]): AnalysisKindSta
 /**
  * Processes priced from a measurement made inside a CAD family other processes share: a hydroformed or roll-formed part is analysed as sheet
  * metal, and its measurement (feature_graph.summary.hydroformGeometry, hf_v1; rollFormGeometry, rf_v3) came with a later engine; a Stock
- * Machining part is analysed as a machined part, and its stock envelope (machiningStock, stk_v1; stk_v2 chose a bored axis among tied stocks) came with a later engine too. The
+ * Machining part is analysed as a machined part, and its stock envelope (machiningStock, stk_v1) came with a later engine too. The
  * feature-graph version and the family say nothing about it, so an analysis of that family made before it is otherwise current.
  * `families` are the CAD families whose analysis carries the measurement.
  */
@@ -203,6 +270,21 @@ export function predatesProcessMeasurement(
  */
 export const CLASSIFICATION_VERSION = 'v7';
 
+/**
+ * The version of the machining feature recognition the CAD engine runs now (cad-engine machining/: the features of a milled, turned or
+ * mill-turn part and the faces each one takes). Every analysis of a machining part is stamped with it (auto-fill.service
+ * feature_graph.machining_features_version). One that states another, or none, is read again when the part is next opened or costed: one
+ * part at a time, by the run that keeps every analysis current, and only the machining parts. Raising FEATURE_GRAPH_VERSION instead
+ * reads every part of every family again, whatever changed: on a small server that is a load for nothing.
+ * mf_v2, 2026-12-12: an undercut (dovetail) groove is one Slot with its walls, foot fillets and floor (it was a pocket's floor, curved
+ * walls and 18 faces in no feature), and every face of the model is in a feature or named as in none.
+ * mf_v3, 2026-12-12: the stock is measured along a bore only where a tube round it is no more stock than the block (stock_envelope
+ * stk_v3: a plate with a hole through its middle was measured along the hole and sawn from a bar of the plate's own face).
+ * It is the engine's own machining.VERSION (cad-engine/machining/__init__.py), which its lock ties to the package's code
+ * (cam/planner_lock.py): a spec keeps the two equal.
+ */
+export const MACHINING_FEATURES_VERSION = 'mf_v3';
+
 /** The feature-graph version the CAD engine currently writes. */
 export function currentFeatureGraphVersion(): number {
   return parseInt(process.env.FEATURE_GRAPH_VERSION ?? '4', 10);
@@ -224,6 +306,8 @@ export interface AnalysisStatusInput {
   featureGraph?: {
     classification?: { family?: string | null; classificationSignals?: { classification_version?: string | null } | null } | null;
     feature_graph_version?: number | null;
+    /** The machining feature recognition the analysis was made by (MACHINING_FEATURES_VERSION); none on one made before the stamp. */
+    machining_features_version?: string | null;
     summary?: Readonly<Record<string, unknown>> | null;
   } | null;
   drawingIntelligence?: unknown;
@@ -253,9 +337,11 @@ export function deriveAnalysisStatus(
   castingWorker = true,
   /** The fingerprints the part's generated CAM programs were kept with (camFingerprint); omitted where CAM is not asked about. */
   camPrograms?: readonly (string | null)[],
+  /** The saved cost against what it was worked out from (appliedCostStatusOf); omitted where it is not asked about. */
+  cost: AnalysisKindStatusOrNotRequired = 'not_required',
 ): AnalysisStatus {
   if (item.itemType === 'specification') {
-    return { cad: 'not_required', drawing: 'not_required', casting: 'not_required', cam: 'not_required', ready: true, missing: [] };
+    return { cad: 'not_required', drawing: 'not_required', casting: 'not_required', cam: 'not_required', cost: 'not_required', ready: true, missing: [] };
   }
   const family = (item.manufacturingFamilyOverride ?? '').trim()
     || item.featureGraph?.classification?.family
@@ -272,6 +358,10 @@ export function deriveAnalysisStatus(
     // A family given by older part-family rules than the engine's (CLASSIFICATION_VERSION) is read again.
     const classifiedBy = item.featureGraph?.classification?.classificationSignals?.classification_version;
     if (cad === 'ready' && classifiedBy && classifiedBy !== CLASSIFICATION_VERSION) cad = 'stale';
+    // A machining part's features read by an older recognition than the engine's (MACHINING_FEATURES_VERSION), or before the stamp.
+    const graph = item.featureGraph;
+    if (cad === 'ready' && graph && isMachiningFamily(graph.classification?.family)
+      && graph.machining_features_version !== MACHINING_FEATURES_VERSION) cad = 'stale';
     // The chosen process has its own CAD extractor but the stored features came from another one (Die Casting chosen, machining features stored):
     // they are not this process's features. This rule used to live in the page; the status is the one place that says whether to analyse.
     const analysedFamily = item.featureGraph?.classification?.family;
@@ -312,7 +402,12 @@ export function deriveAnalysisStatus(
   // A machined part's CAM programs, once there is something to plan them from (its model or its drawing's measurement).
   const analysedFamily = item.featureGraph?.classification?.family ?? family;
   const planFrom = hasModel || !!item.featureGraph?.summary?.['drawingMeasure'];
-  const cam: AnalysisKindStatusOrNotRequired = camPrograms === undefined || !planFrom || !camRequired(analysedFamily, item.chosenProcessGroup)
+  // And once there is a machine to plan them for: the machine of the part's route where it is made (NcProgramService.machineRecord). A
+  // part that has no place yet (it was never costed) has no such machine, so nothing is missing: its programs are planned when it is
+  // given its place (Apply does), not asked for run after run with nothing to plan them on. Programs it has are judged as ever.
+  const place = (item.scenarioOverrides as Record<string, unknown> | null | undefined)?.['location'];
+  const planFor = (typeof place === 'string' && place !== '') || (camPrograms?.length ?? 0) > 0;
+  const cam: AnalysisKindStatusOrNotRequired = camPrograms === undefined || !planFrom || !planFor || !camRequired(analysedFamily, item.chosenProcessGroup)
     ? 'not_required'
     : camStatusOf(camPrograms, camFingerprint(item));
 
@@ -320,6 +415,8 @@ export function deriveAnalysisStatus(
   if (cad !== 'ready' && cad !== 'not_required') missing.push('cad_features');
   if (castingStatus !== 'ready' && castingStatus !== 'not_required') missing.push('casting_analysis');
   if (cam !== 'ready' && cam !== 'not_required') missing.push('cam_programs');
+  // Last: the saved cost is worked out again from everything above, once it is current.
+  if (cost !== 'ready' && cost !== 'not_required') missing.push('applied_cost');
 
-  return { cad, drawing, casting: castingStatus, cam, ready: missing.length === 0, missing };
+  return { cad, drawing, casting: castingStatus, cam, cost, ready: missing.length === 0, missing };
 }

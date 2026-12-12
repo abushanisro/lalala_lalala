@@ -29,6 +29,8 @@ import { SandMouldingDetail } from '@/components/costing/SandMouldingDetail';
 import { SandSnapshotsPanel } from '@/components/costing/SandSnapshotsPanel';
 import { StockMachiningSection } from '@/components/costing/StockMachiningSection';
 import { TwoModelSection } from '@/components/costing/TwoModelSection';
+import { DrawingMeasureCard } from '@/components/features/manufacturing-intelligence/DrawingMeasureCard';
+import { DrawingReadingSection } from '@/components/features/manufacturing-intelligence/DrawingReadingSection';
 import { GcdToleranceTab } from '@/components/features/manufacturing-intelligence/GcdToleranceTab';
 import { MachineChoicePanel } from '@/components/features/manufacturing-intelligence/MachineChoicePanel';
 import { MachineSelector } from '@/components/features/manufacturing-intelligence/MachineSelector';
@@ -48,6 +50,7 @@ import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useSidebar } from '@/components/ui/sidebar';
+import { DEFAULT_FACTORY } from '@/lib/scenario/default-factory';
 import { applyGate } from '@/lib/analysis/analysis-status';
 import { cueAnalysisStatus } from '@/lib/analysis/analysis-cue';
 import { AnalysisStatusChip } from '@/components/features/analysis/AnalysisStatusChip';
@@ -56,6 +59,7 @@ import { MachiningAllowancePanel } from '@/components/features/casting-viewer/Ma
 import { SandCastingFeaturesPanel } from '@/components/features/casting-viewer/SandCastingFeaturesPanel';
 import { CostTablePanel } from '@/components/features/manufacturing-intelligence/CostTablePanel';
 import { cycleFields, formatFieldValue } from '@/lib/costing/cycle-fields';
+import { operationDisplayName } from '@/lib/costing/operation-display-name';
 import { formatCycleMin, storableCycleSec } from '@/lib/costing/format-cycle';
 import { featureInstances, machiningCostDrivers, operationCosts, type FeatureInstance, type PricedLine } from '@/lib/features/machining-feature-detail';
 import { buildFaceCard, buildPicksCard, buildSelectedFeatureCard, looseFaceRows, shownPickedInstance } from '@/lib/features/selected-feature-card';
@@ -76,6 +80,7 @@ import { RouteStepEditor } from '@/components/features/workflow/RouteStepEditor'
 import { featuresOfHighlight, treePathForFeature, treePathForOccurrence } from '@/lib/features/tree-feature-path';
 import { AddProcessOperationBar } from '@/components/features/workflow/AddProcessOperationBar';
 import type { AddOperationOption } from '@/components/features/workflow/AddOperationPicker';
+import { useAuth } from '@/lib/providers/auth-context';
 import { adaptRoutesToTree, RouteTreeValidationError, type RouteNode } from '@/lib/routing/route-tree';
 import { selectTopRoutes, type RouteSortMode } from '@/lib/routing/route-sort';
 import type { WorkflowRouteStep } from '@/lib/routing/route-step';
@@ -96,7 +101,6 @@ import { ExWorksQuoteHeadline, ExWorksQuoteSection } from '@/components/features
 import { FacesInNoFeatureHint, FacesInNoFeatureToggle } from '@/components/features/manufacturing-intelligence/FacesInNoFeatureToggle';
 import { InspectionPlanSection } from '@/components/features/manufacturing-intelligence/InspectionPlanSection';
 import { CamTimePanel } from '@/components/features/manufacturing-intelligence/CamTimePanel';
-import { DrawingMeasureCard } from '@/components/features/manufacturing-intelligence/DrawingMeasureCard';
 import { NcProgramsSection, type ToolpathOverlay } from '@/components/features/manufacturing-intelligence/NcProgramsSection';
 import { NearNetBlankSection } from '@/components/features/manufacturing-intelligence/NearNetBlankSection';
 import { PlasticDfmFindings } from '@/components/features/manufacturing-intelligence/PlasticDfmFindings';
@@ -104,6 +108,8 @@ import { isSupersededPlasticCheck, isSupersededPlasticWarning } from '@/lib/dfm/
 import { isPlasticGraph } from '@/lib/plastic/recognised-features';
 import { PullDirectionControl } from '@/components/features/manufacturing-intelligence/PullDirectionControl';
 import { QuoteValidationNote } from '@/components/features/manufacturing-intelligence/QuoteValidationNote';
+import { SCENARIO_FIELD_CLASS } from '@/components/features/manufacturing-intelligence/scenario-field';
+import { ScenarioFactoryField } from '@/components/features/manufacturing-intelligence/ScenarioFactoryField';
 import { SelectedFacesList } from '@/components/features/manufacturing-intelligence/SelectedFacesList';
 import { SelectionPmiList } from '@/components/features/manufacturing-intelligence/SelectionPmiList';
 import { TimeActualsSection } from '@/components/features/manufacturing-intelligence/TimeActualsSection';
@@ -141,6 +147,7 @@ import { isMachiningTreeFamily } from '@/lib/features/process-tree-family';
 import { appliedRouteForTree } from '@/lib/features/applied-route-for-tree';
 import type { ClearanceHole } from '@/lib/api/vave';
 import { apiClient, ApiError } from '@/lib/api/client';
+import { useDrawingReading } from '@/lib/api/hooks/useDrawingReading';
 import { PartDimensionViewer } from '@/components/ui/part-dimension-viewer';
 import { RawMaterialsSection } from '@/components/features/process-planning/RawMaterialsSection';
 import { ProcessCostDialog } from '@/components/features/process-planning/ProcessCostDialog';
@@ -161,11 +168,10 @@ import { modelViewerMessage } from '@/lib/cad-uploads/model-viewer-message';
 import { calculationOfLine, calculationOfRecord, calculatorChangedSince, NO_CALCULATION, seedOfCalculation, tracedLineOf, type LineCalculation } from '@/lib/calculators/calculator-run';
 import { additiveSectionTitle } from '@/lib/costing/additive-view';
 import { isHydroformingItem } from '@/lib/costing/hydroforming-view';
-import { useAuth } from '@/lib/providers/auth-context';
 import type { PanelId, ManualRouteOption, AddProcessRequest } from '@/lib/features/mi-page-types';
 import { fmt, materialLabel, splitMaterialDisplay, fmtInt, formatCell, machineDisplayLabel, familyLabel, confidenceCls, formatEstCycleTime, money, partProcessBadge } from '@/lib/features/display-format';
 import { type ProcessTreeNode, resolveDisplayFamily, resolveProcessGroupLabel, collectLeaves, componentIdsUnder, findComponentNode, findNode, buildProcessTree } from '@/lib/features/process-tree';
-import { resolveFeatureOpHighlight, mergeFeaturesToHL, type OperationVisual, computeOperationVisual, computeFeatureNodeVisual, getVizLabel } from '@/lib/features/operation-highlight';
+import { mergeFeaturesToHL, type OperationVisual, computeOperationVisual, computeFeatureNodeVisual, getVizLabel } from '@/lib/features/operation-highlight';
 import { normalizeFeatureGraph, buildSummary } from '@/lib/features/feature-graph-normalize';
 import { costedGrade, partProcessGroup, appliedRouteIsStale, lastApplyError, deriveReadiness, buildRiskFlags } from '@/lib/features/part-status';
 import { IM_MACHINE_CLASSES, cuttingMachineClassesFromRoutes, cuttingMachineClassToRouteId, orderingWarnings } from '@/lib/features/route-machine-classes';
@@ -191,6 +197,7 @@ import { pmiOfFaces } from '@/lib/features/selection-pmi';
 import { stepSetups } from '@/lib/features/step-setups';
 import { completeRouteSelectability } from '@/lib/routing/complete-route-selectability';
 import { fmtSetups } from '@/lib/routing/route-format';
+import { askPriceConversion, askPricePatch, customRate, IDENTITY_RATE, scenarioFxSnapshot } from '@/lib/scenario/factory-currency';
 import { splitNote } from '@/lib/text/concise-note';
 import type { FeatureGraph, FeatureGraphSummary, CostDriver, DFMWarning, HoleGroup, FeatureNodeV2, DFMScoresResponse } from '@/lib/types/manufacturing';
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -267,62 +274,11 @@ function ProcessHierarchyLabel({ proc }: {
         return (
           <Fragment key={i}>
             {i > 0 && <span className="text-muted-foreground/50 mx-1">›</span>}
-            <span className={isLast ? 'text-foreground' : 'text-muted-foreground'}>{lvl}</span>
+            <span className={isLast ? 'text-foreground' : 'text-muted-foreground'}>{operationDisplayName(lvl)}</span>
           </Fragment>
         );
       })}
     </>
-  );
-}
-
-// eMithran-style per-feature sub-operation list (cut path, pierces, bends...) —
-// shared by both the live-engine row and the saved-process-record row, since
-// it's driven by the same geometry regardless of which is currently showing.
-// Clickable when a matching 3D feature is resolvable (see resolveFeatureOpHighlight)
-// — clicking highlights that exact feature in the 3D viewer so the number can
-// be visually verified against the model, reusing the same highlight mechanism
-// the Properties tree already uses for holes/bends.
-function FeatureBreakdown({
-  items,
-  fg,
-  onSelectHighlight,
-}: {
-  items: { name: string; timeSec: number; featureType: string; count: number; featureIds?: string[] | undefined; basis?: { requirement: string; source: string; reason: string } | undefined }[] | undefined;
-  fg?: FeatureGraph | null | undefined;
-  onSelectHighlight?: ((node: FeatureNodeV2 | null) => void) | undefined;
-}) {
-  if (!items || items.length === 0) return null;
-  const v2Features = fg?.feature_graph_v2?.features ?? [];
-  const faceMap = fg?.feature_graph_v2?.metadata?.face_map ?? [];
-  return (
-    <div className="space-y-0.5">
-      <div className="text-[10px] font-medium text-muted-foreground/60 uppercase tracking-wider mb-1">Feature breakdown</div>
-      {items.map((op, oi) => {
-        const highlight = onSelectHighlight ? resolveFeatureOpHighlight(op, v2Features, faceMap) : null;
-        return (
-          <button
-            key={oi}
-            type="button"
-            disabled={!highlight}
-            onClick={() => highlight && onSelectHighlight?.(highlight)}
-            title={highlight ? 'Click to highlight in the 3D view' : undefined}
-            className="w-full flex items-center justify-between py-0.5 pl-3 border-l-2 border-primary/20 text-left transition-colors disabled:cursor-default enabled:hover:border-primary/60 enabled:hover:bg-primary/5"
-          >
-            <span className="min-w-0">
-              <span className="text-[11px] text-muted-foreground/80 font-mono">{op.name}</span>
-              {/* Why this feature is machined after the primary process: the requirement, where it was read, and what the process holds instead. */}
-              {op.basis && (
-                <span className="block text-[10px] text-muted-foreground/60 leading-tight" title={op.basis.reason}>
-                  {op.basis.requirement === 'none' ? op.basis.source : `${op.basis.requirement} · ${op.basis.source}`}
-                  <span className="block">{op.basis.reason}</span>
-                </span>
-              )}
-            </span>
-            <span className="text-[11px] text-muted-foreground/60 tabular-nums">{formatCycleMin(op.timeSec / 60)}</span>
-          </button>
-        );
-      })}
-    </div>
   );
 }
 
@@ -415,12 +371,11 @@ function PanelHeader({
 // ── CostSummaryTab — eMithran-style with inline editing ─────────────────────
 
 function CostSummaryTab({
-  item, batchSize, appliedRouteId, factory = 'USA', fg, onSelectHighlight, onShowEvidence, activeEvidenceLabel, addProcessRequest,
+  item, batchSize, appliedRouteId, factory = DEFAULT_FACTORY, fg, onShowEvidence, activeEvidenceLabel, addProcessRequest,
 }: {
   addProcessRequest?: AddProcessRequest | null | undefined;
   item: BOMItem; batchSize: number | undefined; appliedRouteId?: string | null; factory?: string;
   fg?: FeatureGraph | null | undefined;
-  onSelectHighlight?: ((node: FeatureNodeV2 | null) => void) | undefined;
   onShowEvidence?: ((evidence: CadEvidence | null) => void) | undefined;
   activeEvidenceLabel?: string | null | undefined;
 }) {
@@ -1266,8 +1221,6 @@ function CostSummaryTab({
                     ))}
                   </div>
                 )}
-                {/* eMithran-style feature-level sub-operations — same as the live engine rows */}
-                {!matchedEngineLine?.camTime && <FeatureBreakdown items={matchedEngineLine?.featureBreakdown} fg={fg} onSelectHighlight={onSelectHighlight} />}
                 {matchedEngineLine?.machineChoice && (
                   <MachineChoicePanel choice={matchedEngineLine.machineChoice} currencySymbol={sym} />
                 )}
@@ -1440,8 +1393,9 @@ function CostSummaryTab({
                   </div>
                 )}
                 {/* The cutting tools a machining line uses: what its tool wear (in the consumables above) is made of. */}
-                {/* A CAM-timed line's tools are its program's (the NC programs' tool sheet), not the calculators'. */}
-                {!matchedEngineLine?.camTime && <MachiningToolList tools={matchedEngineLine?.tools} money={(usd) => { const v = usd * fromUsd; return fmtL(v, Math.abs(v) < 1 ? 4 : 2); }} />}
+                {/* A CAM-timed line lists them when they are its programs' own tools, each costed for its time at feed (generated programs
+                    name their tools); the calculators' tools, standing in for a program that names none, are not listed. */}
+                {(!matchedEngineLine?.camTime || matchedEngineLine.camTime.operations.some((o) => o.tool)) && <MachiningToolList tools={matchedEngineLine?.tools} money={(usd) => { const v = usd * fromUsd; return fmtL(v, Math.abs(v) < 1 ? 4 : 2); }} />}
 
                 {/* Real clamp/shot tonnage math for this machine — same
                     formula and per-polymer-family clamp-factor table
@@ -1674,11 +1628,12 @@ function CostSummaryTab({
         </div>
       )}
 
-      {/* warnings */}
-      {cost.warnings.length > 0 && (
-        <div className="mt-3 space-y-1">
-          {cost.warnings.map((w, i) => (
-            <ConciseNote key={i} className="text-xs text-amber-600 leading-snug" text={w} />
+      {/* What the quote leaves uncosted, and nothing else (user decision 2026-12-09): a note on where a figure came from, or a rule the
+          engine discloses, is not a warning. Those stay in the quote's warnings and in each line's calculation. */}
+      {(cost.costGaps?.length ?? 0) > 0 && (
+        <div className="mt-3 space-y-1" data-testid="cost-gaps">
+          {cost.costGaps?.map((gap) => (
+            <ConciseNote key={gap} className="text-xs text-amber-600 leading-snug" text={gap} />
           ))}
         </div>
       )}
@@ -1687,7 +1642,7 @@ function CostSummaryTab({
 }
 
 function RouteComparisonCard({
-  item, batchSize, appliedRouteId, onAppliedRouteChange, factory = 'USA', onSelectHighlight,
+  item, batchSize, appliedRouteId, onAppliedRouteChange, factory = DEFAULT_FACTORY, onSelectHighlight,
 }: {
   item: BOMItem; batchSize: number | undefined;
   appliedRouteId: string | null;
@@ -1732,9 +1687,8 @@ function RouteComparisonCard({
   const fg = item.featureGraph;
   const summary = fg?.summary;
   const tapCount = item.drawingIntelligence?.threads?.reduce((s, t) => s + t.count, 0) ?? 0;
-  // Click-to-highlight for the "Detected Geometry" rows below — reuses the same
-  // FeatureNodeV2/mergeFeaturesToHL mechanism the Feature breakdown rows already
-  // use (see FeatureBreakdown/resolveFeatureOpHighlight above). Only feature
+  // Click-to-highlight for the "Detected Geometry" rows below (FeatureNodeV2 /
+  // mergeFeaturesToHL). Only feature
   // types that carry real OCC face_ids in feature_graph_v2 are clickable:
   // plain holes, bends, extruded-collar holes (geo_v40+), and internal cut-outs
   // via the cut path's internal_profiles occurrence (geo_v51+).
@@ -2506,12 +2460,17 @@ function ReferenceTableMini({ table }: { table: ReferenceTable }) {
 function Section({ title, defaultOpen = true, children }: { title: React.ReactNode; defaultOpen?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="border-b last:border-b-0">
-      <button onClick={() => { setOpen((o) => !o); }} className="flex items-center gap-1.5 w-full px-3 py-1.5 text-left hover:bg-muted/40 transition-colors">
-        {open ? <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" /> : <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />}
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">{title}</span>
+    <div className="border-b border-border/60 last:border-b-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => { setOpen((o) => !o); }}
+        className="group flex w-full items-center justify-between gap-2 px-4 pb-1.5 pt-3 text-left"
+      >
+        <span className="flex items-center gap-1.5 font-display text-[11px] font-semibold tracking-wide text-foreground/80">{title}</span>
+        <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:text-foreground ${open ? '' : '-rotate-90'}`} />
       </button>
-      {open && <div className="px-3 pb-2 pt-0.5 space-y-0.5">{children}</div>}
+      {open && <div className="space-y-1 px-4 pb-3.5 pt-0.5">{children}</div>}
     </div>
   );
 }
@@ -2699,7 +2658,7 @@ type DynamicRouteStep = WorkflowRouteStep;
 // ── RouteSelectionDialog (Workflow Builder) ────────────────────────────────────
 
 function RouteSelectionDialog({
-  open, onClose, onApplied, partFamily, currentRouteId, onSelectRoute, factory = 'USA',
+  open, onClose, onApplied, partFamily, currentRouteId, onSelectRoute, factory = DEFAULT_FACTORY,
   itemId, batchSize, existingCuttingRouteId, existingSteps, cost, onAddOperation,
 }: {
   /** Machining: add a catalog process and operation to the part by hand (opens it as a new line on the Cost tab). */
@@ -3685,7 +3644,7 @@ function MaterialPickerDialog({
         <DialogHeader className="px-5 pt-4 pb-3 border-b shrink-0">
           <DialogTitle>Material Database</DialogTitle>
           <p className="text-xs text-muted-foreground">
-            Click a row to view all properties, then apply to this BOM item.
+            Click a row to view all properties, then select it. You confirm once, and the part is costed with it.
             {processUnlinked && ` No material groups are linked to ${processGroup} yet, so every material is listed.`}
           </p>
         </DialogHeader>
@@ -3698,7 +3657,7 @@ function MaterialPickerDialog({
             value={search}
             onChange={(e) => { setSearch(e.target.value); }}
             autoFocus
-            className="flex-1 text-xs border border-border rounded px-2.5 py-1.5 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
+            className={`${SCENARIO_FIELD_CLASS} flex-1`}
           />
           <select
             value={groupFilter}
@@ -3806,15 +3765,16 @@ function MaterialPickerDialog({
           </div>
 
           {/* Right: detail panel */}
-          <div className="w-72 shrink-0 overflow-y-auto p-4 flex flex-col gap-3">
+          <div className="w-72 shrink-0 min-h-0 flex flex-col">
             {!sel ? (
-              <div className="flex-1 flex items-center justify-center text-center">
+              <div className="flex-1 flex items-center justify-center text-center p-4">
                 <p className="text-[11px] text-muted-foreground/50 leading-relaxed">
                   Click a material row to view all properties
                 </p>
               </div>
             ) : (
               <>
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-3">
                 {/* Identity */}
                 <div>
                   <div className="text-sm font-semibold leading-tight">{sel.material}</div>
@@ -3911,14 +3871,16 @@ function MaterialPickerDialog({
                   </p>
                 </div>
 
-                {/* Apply button */}
-                <div className="border-t pt-3 mt-auto">
+              </div>
+                {/* The choice sits at the foot, always in view: the properties above scroll over it. */}
+                <div className="shrink-0 border-t bg-muted/30 p-3">
                   <Button
                     className="w-full"
                     onClick={() => { onSelect(materialLabel(sel.material, sel.materialGrade)); onClose(); }}
                   >
-                    Apply Material
+                    Select this material
                   </Button>
+                  <p className="mt-1.5 text-center text-[10px] text-muted-foreground">You confirm on the next step, and the part is costed with it.</p>
                 </div>
               </>
             )}
@@ -4071,6 +4033,8 @@ function CostGuidePanel({
   };
   const [matInputValue, setMatInputValue] = useState(costedGrade(item));
   const [matDropOpen, setMatDropOpen] = useState(false);
+  // A grade chosen or typed but not yet applied: the Apply button asks for the press.
+  const stagedMaterial = matInputValue.trim() !== '' && matInputValue.trim() !== costedGrade(item);
   useEffect(() => { setMatInputValue(costedGrade(item)); }, [item.materialGrade, item.material]);
   // Search server-side (material / material_group / material_grade) instead of
   // a fixed 500-row client-side slice — a blind limit can miss "Aluminum"
@@ -4099,14 +4063,10 @@ function CostGuidePanel({
   // React Query deduplicates by key — resolves from cache when CostSummaryTab already called it
   const { data: cgpCostSummary } = useCostSummary(item.id, batchSize, factory);
 
-  // ── Currency & Ask Price — real FX architecture ────────────────────────────
-  // Factory currency is resolved server-side from LOCATION_INFO (the same
-  // table real costing uses) via factoryDraft, never inferred/hardcoded here.
+  // ── Currency and Ask Price ──────────────────────────────────────────────────
+  // The factory's currency is resolved by the backend from LOCATION_INFO (the table real costing uses) for the staged factory, and
+  // the factories and currencies to choose from come from it too: never a list held here.
   const { data: factoryCurrencyInfo } = useFactoryCurrency(factoryDraft);
-  // Digital Factory locations + scenario currencies both come from the
-  // backend's LOCATION_INFO (via GET /api/fx/factories and /api/fx/
-  // currencies) — never a hardcoded option list here, so a new location or
-  // currency added on the backend shows up automatically.
   const { data: factories } = useFactories();
   const { data: currencies } = useCurrencies();
   const scenarioCurrencySymbols = useMemo(
@@ -4115,34 +4075,23 @@ function CostGuidePanel({
   );
   const savedScenarioCurrency = typeof item.scenarioOverrides?.scenarioCurrency === 'string'
     ? item.scenarioOverrides.scenarioCurrency : null;
-  const savedFxSnapshot = item.scenarioOverrides?.fxSnapshot as {
-    factoryCurrency: string; scenarioCurrency: string; provider: string | null; source: string | null;
-    rate: number; rateDate: string | null; rateType: FxRateType; retrievedAt: string; customReason?: string;
-  } | undefined;
+  const savedFxSnapshot = item.scenarioOverrides?.fxSnapshot as { rate: number; rateType: FxRateType; customReason?: string } | undefined;
   const savedAskPrice = item.scenarioOverrides?.askPrice as { amount: number; currency: string } | undefined;
 
   // With no currency chosen the part's cost is shown in its factory's own (rupees for India: backend displayCurrencyOf, user rule
-  // 2026-12-07), so the selector starts there too, not on the dollar.
+  // 2026-12-07), so the choice starts there too, not on the dollar.
   const defaultScenarioCurrency = savedScenarioCurrency ?? factoryCurrencyInfo?.code ?? 'USD';
   const [scenarioCurrencyDraft, setScenarioCurrencyDraft] = useState(defaultScenarioCurrency);
   const [rateTypeDraft, setRateTypeDraft] = useState<FxRateType>(savedFxSnapshot?.rateType ?? 'reference');
   const [customRateDraft, setCustomRateDraft] = useState(savedFxSnapshot?.rateType === 'custom' ? String(savedFxSnapshot.rate) : '');
   const [customReasonDraft, setCustomReasonDraft] = useState(savedFxSnapshot?.customReason ?? '');
-  const [askPriceDraft, setAskPriceDraft] = useState(savedAskPrice ? String(savedAskPrice.amount) : '');
-  // Ask Price is entered directly in the scenario currency — changing that
-  // currency must never silently reinterpret an already-entered number as a
-  // different currency. This banner is the explicit prompt: convert now at
-  // today's rate, or clear and re-enter.
-  const [askPriceConvertBanner, setAskPriceConvertBanner] = useState<{ from: string; to: string } | null>(null);
   useEffect(() => {
     setScenarioCurrencyDraft(defaultScenarioCurrency);
     setRateTypeDraft(savedFxSnapshot?.rateType ?? 'reference');
     setCustomRateDraft(savedFxSnapshot?.rateType === 'custom' ? String(savedFxSnapshot.rate) : '');
     setCustomReasonDraft(savedFxSnapshot?.customReason ?? '');
-    setAskPriceDraft(savedAskPrice ? String(savedAskPrice.amount) : '');
-    setAskPriceConvertBanner(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savedScenarioCurrency, savedFxSnapshot?.rate, savedFxSnapshot?.rateType, savedFxSnapshot?.customReason, savedAskPrice?.amount, savedAskPrice?.currency]);
+  }, [savedScenarioCurrency, savedFxSnapshot?.rate, savedFxSnapshot?.rateType, savedFxSnapshot?.customReason]);
   // The factory's currency arrives after the page: a part with no currency of its own follows it (and a changed Digital Factory's).
   useEffect(() => {
     if (!savedScenarioCurrency && factoryCurrencyInfo?.code) setScenarioCurrencyDraft(factoryCurrencyInfo.code);
@@ -4155,16 +4104,9 @@ function CostGuidePanel({
     rateType: rateTypeDraft,
     enabled: rateTypeDraft !== 'custom' && !isIdentityCurrency,
   });
-  // Always-on informational rate (1 USD → factory currency) — shown
-  // regardless of the scenario currency choice, including the identity case
-  // (factory currency === scenario currency) where the conversion rate above
-  // is trivially 1 and carries no source/date info. This is purely
-  // disclosure — it never feeds into any cost calculation. Tracks the
-  // CURRENTLY SELECTED rate type (Reference or Budget) rather than always
-  // querying Reference — otherwise switching to Budget would still show the
-  // identical Frankfurter number, silently ignoring the Rate Type selector.
-  // Custom has no USD-pivot meaning (it's a direct user-entered local→
-  // scenario rate), so this falls back to Reference for that case only.
+  // For reference only, never used to cost: what the dollar is worth in the factory's currency, at the kind of rate chosen (the
+  // live rate or the budget rate; a typed rate has no dollar meaning, so the live one is shown beside it). Shown also when the cost
+  // is in the factory's own currency, where the conversion itself is one and has no source or date to disclose.
   const usdReferenceRateType = rateTypeDraft === 'custom' ? 'reference' : rateTypeDraft;
   const usdReferenceEnabled = !!factoryCurrencyInfo && factoryCurrencyInfo.code !== 'USD';
   const { data: usdReferenceRate } = useFxRate({
@@ -4173,38 +4115,46 @@ function CostGuidePanel({
     rateType: usdReferenceRateType,
     enabled: usdReferenceEnabled,
   });
-  const customRateNum = parseFloat(customRateDraft);
-  const resolvedFxRate: { rate: number; source: string | null; provider: string | null; rateDate: string | null; stale: boolean } | null =
-    isIdentityCurrency
-      ? { rate: 1, source: 'identity', provider: null, rateDate: null, stale: false }
-      : rateTypeDraft === 'custom'
-        ? (Number.isFinite(customRateNum) && customRateNum > 0 && customReasonDraft.trim()
-            ? { rate: customRateNum, source: `user-entered — ${customReasonDraft.trim()}`, provider: null, rateDate: null, stale: false }
-            : null)
-        : (liveFxRate ?? null);
+  const resolvedFxRate = isIdentityCurrency
+    ? IDENTITY_RATE
+    : rateTypeDraft === 'custom' ? customRate(customRateDraft, customReasonDraft) : (liveFxRate ?? null);
   const refreshFxRate = useRefreshFxRate();
   // Refreshing writes the shared reference snapshot every organization reads: platform administrators only (the API enforces it).
   const canRefreshFx = useAuth().user?.platformAdmin === true;
-  const fxRateOnDemand = useFxRateOnDemand();
-  const handleScenarioCurrencyChange = (next: string) => {
-    if (askPriceDraft.trim() && next !== scenarioCurrencyDraft) {
-      setAskPriceConvertBanner({ from: scenarioCurrencyDraft, to: next });
-    }
-    setScenarioCurrencyDraft(next);
+
+  // The Ask Price is an amount in a currency. The one typed here is in the currency shown; one saved under another currency, or left
+  // from before the currency or the factory was changed, is never silently re-read as the new one: it is converted at today's rate
+  // or cleared first.
+  const savedAskAmount = savedAskPrice ? String(savedAskPrice.amount) : '';
+  const savedAskCurrency = savedAskPrice?.currency ?? null;
+  const [askPriceDraft, setAskPriceDraft] = useState(savedAskAmount);
+  const [askPriceCurrency, setAskPriceCurrency] = useState<string | null>(savedAskCurrency);
+  useEffect(() => {
+    setAskPriceDraft(savedAskAmount);
+    setAskPriceCurrency(savedAskCurrency);
+  }, [savedAskAmount, savedAskCurrency]);
+  const typeAskPrice = (value: string) => {
+    // A price typed into an empty field is in the currency shown.
+    if (!askPriceDraft.trim()) setAskPriceCurrency(scenarioCurrencyDraft);
+    setAskPriceDraft(value);
   };
+  const askPriceConvertBanner = askPriceConversion(askPriceDraft, askPriceCurrency, scenarioCurrencyDraft);
+  const fxRateOnDemand = useFxRateOnDemand();
   const convertAskPriceNow = async () => {
     if (!askPriceConvertBanner) return;
     const { from, to } = askPriceConvertBanner;
     try {
       const result = await fxRateOnDemand.mutateAsync({ base: from, quote: to });
       const amount = parseFloat(askPriceDraft);
-      if (Number.isFinite(amount)) setAskPriceDraft((amount * result.rate).toFixed(2));
+      if (Number.isFinite(amount)) {
+        setAskPriceDraft((amount * result.rate).toFixed(2));
+        setAskPriceCurrency(to);
+      }
     } catch {
-      toast.error('Could not fetch a conversion rate for Ask Price — clear and re-enter it instead.');
-    } finally {
-      setAskPriceConvertBanner(null);
+      toast.error('Could not fetch a conversion rate for the Ask Price. Clear it and type it again instead.');
     }
   };
+  const clearAskPrice = () => { setAskPriceDraft(''); setAskPriceCurrency(null); };
   const updateBOMItem = useUpdateBOMItem();
   const patchScenarioOverrides = usePatchScenarioOverrides();
   // 2-Model Machining: the source component is picked among the items of the part's BOM.
@@ -4232,38 +4182,22 @@ function CostGuidePanel({
     const endProtectedJob = beginProtectedJob('apply-scenario');
     setApplyProgress({ step: 'Applying the scenario…', pct: 30 });
     try {
-      // Currency & Ask Price ride in the same scenario patch. Only written when a real rate resolved (identity, live reference/budget, or a complete
-      // custom rate+reason): never a fabricated number under the applied scenario's identity.
+      // The currency and the Ask Price ride in the same scenario patch. Only written when a real rate resolved (no conversion, the
+      // live or budget rate, or a typed rate with its reason): never a made-up number under the applied scenario's name. An Ask Price
+      // still waiting to be converted or cleared is left as it was saved.
       let scenarioFxPatch: Record<string, unknown> | undefined;
       if (resolvedFxRate) {
-        const fxSnapshot = {
-          factoryCurrency: factoryCurrencyInfo?.code ?? '',
-          scenarioCurrency: scenarioCurrencyDraft,
-          provider: resolvedFxRate.provider,
-          source: resolvedFxRate.source,
-          rate: resolvedFxRate.rate,
-          rateDate: resolvedFxRate.rateDate,
-          rateType: rateTypeDraft,
-          retrievedAt: new Date().toISOString(),
-          ...(rateTypeDraft === 'custom' ? { customReason: customReasonDraft.trim() } : {}),
-        };
-        // An unresolved convert/clear prompt after a currency change: Ask Price is left untouched rather than stamped with the new currency.
         if (askPriceConvertBanner) {
-          toast.warning('Ask Price left unchanged — resolve the currency-change prompt (Convert or Clear) before it is saved under the new currency.');
+          toast.warning(`Ask Price left unchanged: convert it to ${askPriceConvertBanner.to} or clear it, then Apply again.`);
         }
-        const trimmedAskPrice = askPriceDraft.trim();
-        const askPriceNum = parseFloat(trimmedAskPrice);
-        const askPricePatch: { amount: number; currency: string } | null | undefined =
-          askPriceConvertBanner
-            ? undefined
-            : trimmedAskPrice === ''
-              ? null // explicit clear
-              : Number.isFinite(askPriceNum)
-                ? { amount: askPriceNum, currency: scenarioCurrencyDraft }
-                : undefined; // invalid / mid-typing: leave the saved value untouched
+        const askPrice = askPricePatch(askPriceDraft, scenarioCurrencyDraft, !!askPriceConvertBanner);
         scenarioFxPatch = {
-          scenarioCurrency: scenarioCurrencyDraft, fxSnapshot,
-          ...(askPricePatch !== undefined ? { askPrice: askPricePatch } : {}),
+          scenarioCurrency: scenarioCurrencyDraft,
+          fxSnapshot: scenarioFxSnapshot({
+            factoryCurrency: factoryCurrencyInfo?.code ?? '', scenarioCurrency: scenarioCurrencyDraft, rate: resolvedFxRate,
+            rateType: rateTypeDraft, customReason: customReasonDraft,
+          }),
+          ...(askPrice !== undefined ? { askPrice } : {}),
         };
       }
       const result = await applyScenario({
@@ -4321,24 +4255,11 @@ function CostGuidePanel({
         {tab === 'scenario' && (
           <>
             <Section title="Digital Factory">
-              <select
-                value={factoryDraft}
-                onChange={(e) => { setFactoryDraft(e.target.value); }}
-                className="w-full text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
-              >
-                {!factories && <option value={factoryDraft}>{factoryDraft}</option>}
-                {(factories ?? []).map((f) => (
-                  <option key={f.location} value={f.location}>{f.location}</option>
-                ))}
-              </select>
-              {factoryCurrencyInfo && (
-                <p className="text-[10px] text-muted-foreground/60 leading-tight mt-1">
-                  Native factory currency: <span className="font-medium text-foreground">{factoryCurrencyInfo.code}</span> ({factoryCurrencyInfo.symbol})
-                </p>
-              )}
-              {/* The region of the factory the part is costed in: its machine and labour rates are that region's. Only a factory rated
-                  by region has the choice; the chosen region's inputs are shown under it. */}
-              {shownRegion && <ScenarioRegionField regions={factoryRegions} shown={shownRegion} onPick={setRegionDraft} />}
+              <ScenarioFactoryField factories={factories} factory={factoryDraft} onChange={setFactoryDraft} currency={factoryCurrencyInfo}>
+                {/* The region of the factory the part is costed in: its machine and labour rates are that region's. Only a factory rated
+                    by region has the choice; the chosen region's inputs are shown under it. */}
+                {shownRegion && <ScenarioRegionField regions={factoryRegions} shown={shownRegion} onPick={setRegionDraft} />}
+              </ScenarioFactoryField>
             </Section>
 
             {/* The Process the user picked in Create/Edit BOM Item (persisted
@@ -4355,7 +4276,7 @@ function CostGuidePanel({
                 <select
                   value={selectedProcessGroup ?? ''}
                   onChange={(e) => { patchScenarioOverrides.mutate({ id: item.id, patch: { processGroup: e.target.value || null } }); }}
-                  className="w-full text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
+                  className={SCENARIO_FIELD_CLASS}
                 >
                   {!selectedProcessGroup && <option value="">Select process…</option>}
                   {processGroupChoices.map((g) => (
@@ -4392,7 +4313,7 @@ function CostGuidePanel({
                   <span className="text-xs text-muted-foreground w-20 shrink-0">Currency</span>
                   <select
                     value={scenarioCurrencyDraft}
-                    onChange={(e) => { handleScenarioCurrencyChange(e.target.value); }}
+                    onChange={(e) => { setScenarioCurrencyDraft(e.target.value); }}
                     className="flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 cursor-pointer"
                   >
                     {!currencies && <option value={scenarioCurrencyDraft}>{scenarioCurrencyDraft}</option>}
@@ -4414,7 +4335,7 @@ function CostGuidePanel({
                         className="text-[10px] font-medium text-amber-300 hover:text-amber-200 border border-amber-500/40 rounded px-1.5 py-0.5 disabled:opacity-50"
                       >{fxRateOnDemand.isPending ? 'Converting…' : `Convert to ${askPriceConvertBanner.to} now`}</button>
                       <button
-                        onClick={() => { setAskPriceDraft(''); setAskPriceConvertBanner(null); }}
+                        onClick={clearAskPrice}
                         className="text-[10px] text-muted-foreground hover:text-foreground border border-border rounded px-1.5 py-0.5"
                       >Clear and re-enter</button>
                     </div>
@@ -4508,7 +4429,7 @@ function CostGuidePanel({
                       step="0.01"
                       placeholder="Target / quoted price"
                       value={askPriceDraft}
-                      onChange={(e) => { setAskPriceDraft(e.target.value); }}
+                      onChange={(e) => { typeAskPrice(e.target.value); }}
                       className="w-full text-xs border border-border rounded pl-6 pr-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
                     />
                   </div>
@@ -4587,7 +4508,7 @@ function CostGuidePanel({
                   }}
                   placeholder={selectedProcessGroup ? `Search ${selectedProcessGroup} materials…` : "Search raw materials database…"}
                   title="Select a material grade from the raw materials database"
-                  className="w-full text-xs border border-border rounded px-2.5 py-1.5 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 pl-8 pr-24"
+                  className={`${SCENARIO_FIELD_CLASS} pl-8 pr-24`}
                 />
                 <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
                   <button
@@ -4634,6 +4555,14 @@ function CostGuidePanel({
                   </div>
                 )}
               </div>
+
+              {/* A grade chosen or typed here is only staged: say so until the main Apply commits it. */}
+              {stagedMaterial && (
+                <div className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 mb-1.5 px-0.5">
+                  <span>!</span>
+                  <span><strong>{matInputValue.trim()}</strong> is selected but not applied yet: press Apply below to cost the part with it.</span>
+                </div>
+              )}
 
               {/* Currently-costed confirmation — the grade the ENGINE actually
                   resolved and priced with, echoed on the cost-summary response.
@@ -4706,7 +4635,7 @@ function CostGuidePanel({
                           if (e.key === 'Escape') cancelBlankThicknessEdit();
                         }}
                         placeholder={cadThicknessMm > 0 ? String(cadThicknessMm) : '—'}
-                        className="flex-1 text-xs border border-border rounded px-2.5 py-1.5 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40"
+                        className={`${SCENARIO_FIELD_CLASS} flex-1`}
                       />
                       <span className="text-xs text-muted-foreground shrink-0">mm</span>
                     </>
@@ -5107,12 +5036,12 @@ function CostGuidePanel({
             onClick={askToApply}
             disabled={isApplying || gate.kind === 'wait'}
             title={gate.kind === 'ok' ? undefined : gate.reason}
-            className="flex-1 text-xs bg-brand-600 hover:bg-brand-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded px-2 py-1 font-medium transition-colors flex items-center justify-center gap-1.5"
+            className={`flex-1 text-sm bg-brand-600 hover:bg-brand-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-md px-3 py-2 font-semibold shadow-sm transition-colors flex items-center justify-center gap-1.5 ${stagedMaterial ? 'ring-2 ring-amber-400 ring-offset-1 ring-offset-background' : ''}`}
           >
-            {isApplying ? 'Applying…' : 'Apply'}
+            {isApplying ? 'Applying…' : stagedMaterial ? 'Apply changes' : 'Apply'}
           </button>
-          <button className="text-xs border border-border rounded px-2 py-1 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">Copy</button>
-          <button className="text-xs border border-border rounded px-2 py-1 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">New</button>
+          <button className="h-8 rounded-md px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">Copy</button>
+          <button className="h-8 rounded-md px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">New</button>
         </div>
         {gate.kind !== 'ok' && <p role="status" className="text-[10px] text-amber-600 dark:text-amber-500 leading-tight">{gate.reason}</p>}
       </div>
@@ -5238,8 +5167,8 @@ function CostGuidePanel({
                 )}
               </li>
               <li>
-                Rate type: <span className="text-foreground font-medium">{rateTypeDraft === 'reference' ? 'Reference (latest available FX rate)' : rateTypeDraft === 'budget' ? 'Budget' : 'Custom'}</span>
-                {isIdentityCurrency && <span className="text-muted-foreground"> (no conversion: factory currency)</span>}
+                Rate: <span className="text-foreground font-medium">{rateTypeDraft === 'reference' ? 'Live FX (latest available rate)' : rateTypeDraft === 'budget' ? 'Budget' : 'Custom'}</span>
+                {isIdentityCurrency && <span className="text-muted-foreground"> (no conversion: the factory&apos;s currency)</span>}
               </li>
               {askPriceDraft.trim() && !isNaN(parseFloat(askPriceDraft)) && (
                 <li>Ask Price: <span className="text-foreground font-medium">{scenarioCurrencySymbols[scenarioCurrencyDraft] ?? scenarioCurrencyDraft}{parseFloat(askPriceDraft).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></li>
@@ -5472,8 +5401,8 @@ function OperationCostRows({ lines, featureIds, currencySymbol }: { lines: reado
         {ops.map((o, i) => (
           <tr key={`${o.process}:${o.operation}:${i}`} className="border-t border-border/40">
             <td className="py-1 pr-2">
-              <div className="font-medium text-foreground">{o.operation}</div>
-              <div className="text-[9px] text-muted-foreground">{o.process}{o.machine ? ` · ${o.machine}` : ''}</div>
+              <div className="font-medium text-foreground">{operationDisplayName(o.operation)}</div>
+              <div className="text-[9px] text-muted-foreground">{operationDisplayName(o.process)}{o.machine ? ` · ${o.machine}` : ''}</div>
             </td>
             <td className="py-1 text-right tabular-nums text-muted-foreground">×{o.count}</td>
             <td className="py-1 text-right tabular-nums">{fmtOpTime(o.timeSec)}</td>
@@ -6015,7 +5944,7 @@ function DieCastingFeatureTreePanel({
 // and thresholds; the real drivers are listed instead.
 
 function PartDetailTab({
-  item, batchSize, factory = 'USA', selectedMachiningFeatureKey, onMachiningFeatureSelect,
+  item, batchSize, factory = DEFAULT_FACTORY, selectedMachiningFeatureKey, onMachiningFeatureSelect,
 }: {
   item: BOMItem;
   batchSize: number | undefined;
@@ -6399,7 +6328,7 @@ function BlankDevOptionsDialog({
 // ── ValidationTab ─────────────────────────────────────────────────────────────
 
 function ValidationTab({
-  fg, item, file3dUrl, onFile3dUrlExpired, batchSize, factory = 'USA', onSelectHighlight,
+  fg, item, file3dUrl, onFile3dUrlExpired, batchSize, factory = DEFAULT_FACTORY, onSelectHighlight,
 }: {
   fg: FeatureGraph | null;
   item: BOMItem;
@@ -6867,7 +6796,16 @@ function ConfidenceBadge({ value }: { value: number }) {
 
 function DrawingIntelligenceTab({ item }: { item: BOMItem }) {
   const di = item.drawingIntelligence;
+  const { data: reading } = useDrawingReading(item.id);
+  // What the AI reading of the drawing states (the New page chat's reading, or a pack's drawing's): shown first, as the fuller read.
+  const readingSection = reading ? (
+    <Section title={<>Read from the drawing <span className="text-[9px] font-medium px-1 py-0.5 rounded bg-primary/10 text-primary normal-case tracking-normal">AI</span></>}>
+      <DrawingReadingSection reading={reading} />
+    </Section>
+  ) : null;
+  const seeReading = (reading?.holes.length ?? 0) > 0 ? 'None in the parsed text: see Read from the drawing' : 'None detected';
 
+  if (!di && readingSection) return <div className="flex flex-col">{readingSection}</div>;
   if (!di) {
     return (
       <div className="flex flex-col items-center justify-center py-8 px-4 gap-2 text-muted-foreground">
@@ -6948,6 +6886,8 @@ function DrawingIntelligenceTab({ item }: { item: BOMItem }) {
         )}
       </Section>
 
+      {readingSection}
+
       <Section title="Tolerances">
         {di.general_tolerances ? (
           <Row label="General" value={di.general_tolerances} />
@@ -6986,7 +6926,7 @@ function DrawingIntelligenceTab({ item }: { item: BOMItem }) {
             }
           >
             {threads.length === 0 ? (
-              <p className="text-[10px] text-muted-foreground py-0.5">None detected</p>
+              <p className="text-[10px] text-muted-foreground py-0.5">{seeReading}</p>
             ) : (
               <table className="w-full text-xs border-collapse">
                 <thead>
@@ -7029,7 +6969,7 @@ function DrawingIntelligenceTab({ item }: { item: BOMItem }) {
         return (
           <Section title={`Clearance Holes${clearanceHoles?.length ? ` (${clearanceHoles.length})` : ''}`}>
             {!clearanceHoles || clearanceHoles.length === 0 ? (
-              <p className="text-[10px] text-muted-foreground py-0.5">None detected</p>
+              <p className="text-[10px] text-muted-foreground py-0.5">{seeReading}</p>
             ) : (
               <table className="w-full text-xs border-collapse">
                 <thead>
@@ -7178,7 +7118,7 @@ const MACHINING_STOCK_FORM_OPTIONS: readonly { value: string; label: string }[] 
 const BLANK_STOCK_FORM_LABELS: Record<string, string> = {
   sheet: 'Sheet', round_bar: 'Round Bar', hex_bar: 'Hex Bar',
   rectangular_bar: 'Rect Bar', square_bar: 'Square Bar', plate: 'Plate', round_tube: 'Round Tube', billet: 'Billet',
-  extrusion: 'Extrusion', casting: 'Casting', granules: 'Granules', near_net_blank: 'Near-Net Blank',
+  extrusion: 'Extrusion', casting: 'Casting', granules: 'Granules', near_net_blank: 'Near-Net Blank', forging: 'Forging',
 };
 
 // Cavities per mold or die (injection molding, die casting): the reference
@@ -7211,7 +7151,7 @@ function MoldCavitiesSection({
       <div className="flex items-center gap-2 py-0.5">
         <span className="text-xs text-muted-foreground w-20 shrink-0">Cavities</span>
         <select
-          className="flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 cursor-pointer"
+          className={`${SCENARIO_FIELD_CLASS} flex-1 cursor-pointer`}
           value={override ?? ''}
           onChange={(e) => { onChange(e.target.value === '' ? null : Number(e.target.value)); }}
         >
@@ -7396,7 +7336,7 @@ function BlankStockSection({
         <div className="flex items-center gap-2 py-0.5">
           <span className="text-xs text-muted-foreground w-20 shrink-0">Stock Form</span>
           <select
-            className="flex-1 text-xs border border-border rounded px-2 py-1 bg-background focus:outline-hidden focus:ring-1 focus:ring-primary/40 cursor-pointer"
+            className={`${SCENARIO_FIELD_CLASS} flex-1 cursor-pointer`}
             value={stockFormOverride ?? ''}
             onChange={(e) => { onStockFormChange(e.target.value === '' ? null : e.target.value); }}
           >
@@ -7411,8 +7351,11 @@ function BlankStockSection({
         <span className="text-xs font-medium font-mono">{blank.sizeLabel}</span>
         <span className="text-[10px] px-1.5 py-0.5 rounded border border-border bg-muted/40 text-muted-foreground">{label}</span>
       </div>
-      <Row label="Gross weight" value={`${blank.grossWeightKg.toFixed(3)} kg`} />
-      <Row label="Net weight" value={`${blank.netWeightKg.toFixed(3)} kg`} />
+      <Row label={blank.form === 'forging' ? 'Input weight' : 'Gross weight'} value={`${blank.grossWeightKg.toFixed(3)} kg`} />
+      {blank.forgedWeightKg != null && blank.grossWeightKg > 0 && (
+        <Row label="Forged weight" value={`${blank.forgedWeightKg.toFixed(3)} kg · ${((100 * blank.forgedWeightKg) / blank.grossWeightKg).toFixed(1)}% yield`} />
+      )}
+      <Row label={blank.form === 'forging' ? 'Finished weight' : 'Net weight'} value={`${blank.netWeightKg.toFixed(3)} kg`} />
       <div className="flex items-center gap-2 py-0.5">
         <span className="text-xs text-muted-foreground flex-1 min-w-0 truncate">Utilization</span>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -7426,7 +7369,7 @@ function BlankStockSection({
         </div>
       </div>
       {blank.wasteKg > 0 && (
-        <Row label="Chipscrap" value={`${blank.wasteKg.toFixed(3)} kg · ${currencySymbol}${blank.wasteCost.toFixed(0)}`} />
+        <Row label={blank.form === 'forging' ? 'Scrap (flash, bar ends, chips)' : 'Chipscrap'} value={`${blank.wasteKg.toFixed(3)} kg · ${currencySymbol}${blank.wasteCost.toFixed(0)}`} />
       )}
       {blank.stockFormOverrideNote && (
         <p className="text-[10px] text-amber-600 dark:text-amber-500 leading-tight pt-0.5">{blank.stockFormOverrideNote}</p>
@@ -7508,7 +7451,7 @@ function AnalysisTabsPanel({
         )}
 
         {tab === 'cost' && (
-          <CostSummaryTab item={item} batchSize={batchSize} factory={factory} fg={fg} onSelectHighlight={onSelectHighlight} onShowEvidence={onShowEvidence} activeEvidenceLabel={activeEvidenceLabel} addProcessRequest={addProcessRequest} />
+          <CostSummaryTab item={item} batchSize={batchSize} factory={factory} fg={fg} onShowEvidence={onShowEvidence} activeEvidenceLabel={activeEvidenceLabel} addProcessRequest={addProcessRequest} />
         )}
 
 
@@ -7531,7 +7474,9 @@ function AnalysisTabsPanel({
         {tab === 'cam' && (
           ['milled', 'turned', 'mill_turn', 'forged'].includes(summaryForPartTab?.family ?? item.familyClassification ?? '') ? (
             <div className="p-3">
-              <NcProgramsSection itemId={item.id} quoteLines={summaryForPartTab?.processLines ?? []} onToolpath={onToolpath} autoGenerate fromDrawing={!item.file3dPath && !item.fileStepPath && !!item.file2dPath} />
+              <NcProgramsSection itemId={item.id} onToolpath={onToolpath} autoGenerate fromDrawing={!item.file3dPath && !item.fileStepPath && !!item.file2dPath}
+                routeSetups={fmtSetups(summaryForPartTab?.setupCount, summaryForPartTab?.setupsByMachine)}
+                routeMachines={summaryForPartTab?.setupsByMachine ?? null} />
             </div>
           ) : (
             <p className="p-3 text-xs text-muted-foreground">CAM toolpaths are for machined parts: this part&apos;s process is not machining.</p>
@@ -8369,12 +8314,12 @@ export default function ManufacturingIntelligencePage() {
   const [selectedManualRoute, setSelectedManualRoute] = useState<ManualRouteOption | null>(null);
   const [operationVisual, setOperationVisual] = useState<OperationVisual>(null);
   const [vizLabel, setVizLabel] = useState<string | null>(null);
-  // 'USA'/250 are only the pre-load defaults — resynced below from this
+  // DEFAULT_FACTORY (India unless configured)/250 are only the pre-load defaults — resynced below from this
   // item's own saved scenario_overrides once it loads, and persisted there
   // on Apply, so a refresh no longer silently reverts Digital Factory/Batch
   // Size back to USA/250 (same override bag as Blank Thickness — see
   // migration 420 / costing/scenario-overrides.ts).
-  const [factory, setFactory] = useState('USA');
+  const [factory, setFactory] = useState(DEFAULT_FACTORY);
   // Digital Factory / Batch Size staged drafts — see CostGuidePanel's "Apply
   // Scenario" banner. Lifted up here (not local to CostGuidePanel) so the
   // Workflow Builder can also see scenarioDirty and refuse to apply a route
@@ -9698,9 +9643,6 @@ export default function ManufacturingIntelligencePage() {
                       ) : (
                         file2dUrl ? (
                           <Drawing2d url={file2dUrl} path={item.file2dPath} />
-                        ) : !item.file3dPath && item.itemType !== 'child_part' ? (
-                          // An assembly has no model of its own: it is shown from the models of its parts, with explode and selection.
-                          <AssemblyViewer bomId={item.bomId} assemblyId={item.id} />
                         ) : (
                           <div className="flex flex-col items-center justify-center h-full gap-2 text-muted-foreground">
                             <AlertCircle className="h-8 w-8 opacity-30" />

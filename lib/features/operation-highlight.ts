@@ -2,63 +2,6 @@ import { isBend, isBlankProfile, isPlainHole } from '@/lib/features/feature-grap
 import { type ProcessTreeNode } from '@/lib/features/process-tree';
 import type { FeatureNodeV2, FaceMapEntry } from '@/lib/types/manufacturing';
 
-// Maps one FeatureBreakdown row to the 3D-viewer highlight it represents, so
-// clicking "Bend R1mm x2" shows exactly those 2 bends (not every bend in the
-// part), "Pierces x19"/pierce cleanup shows all pierced holes, and cut-path/
-// edge-length rows (no discrete feature — the cut path runs around the whole
-// part) show the full model outline via the face map. Returns null when there's
-// nothing to highlight (feature graph not loaded, or an unrecognized type),
-// which the caller uses to disable the row rather than showing a dead click.
-export function resolveFeatureOpHighlight(
-  op: { name: string; featureType: string; featureIds?: string[] | undefined },
-  v2Features: FeatureNodeV2[],
-  faceMap: FaceMapEntry[],
-): FeatureNodeV2 | null {
-  if (op.featureType === 'bend') {
-    const bendFeatures = v2Features.filter(isBend);
-    const m = /R([\d.]+)mm/.exec(op.name);
-    if (m) {
-      const bucket = parseFloat(m[1]!);
-      const matched = bendFeatures.filter((f) => Math.round((f.radius_mm ?? 0) * 2) / 2 === bucket);
-      if (matched.length) return mergeFeaturesToHL(`fb_bend_r${bucket}`, matched);
-    }
-    return mergeFeaturesToHL('fb_bend_all', bendFeatures);
-  }
-  if (op.featureType === 'pierce' || op.featureType === 'deburr_pierce') {
-    return mergeFeaturesToHL('fb_holes', v2Features.filter(isPlainHole));
-  }
-  if (op.featureType === 'pem_insertion') {
-    // buildPemFeatureBreakdown (bom-items.service.ts) names each row
-    // "<part spec> x<count> (ØXmm, Ys/insertion)" — extract the diameter and
-    // match holes at that diameter (0.3mm tolerance, same as the backend's
-    // own sm_lookup_pem_hardware match tolerance in getPemMatches), same
-    // bucket-matching pattern as bend/radius above. The feature graph has no
-    // separate "this hole is a PEM insertion point" tag, so diameter is the
-    // real, available signal — not a guess.
-    const holeFeatures = v2Features.filter(isPlainHole);
-    const m = /Ø([\d.]+)mm/.exec(op.name);
-    if (m) {
-      const dia = parseFloat(m[1]!);
-      const matched = holeFeatures.filter((f) => Math.abs((f.diameter_mm ?? 0) - dia) < 0.3);
-      if (matched.length) return mergeFeaturesToHL(`fb_pem_d${dia}`, matched);
-    }
-    return mergeFeaturesToHL('fb_pem_all', holeFeatures);
-  }
-  if (op.featureType === 'laser_cut' || op.featureType === 'deburr_edge') {
-    return buildFullModelHL('fb_outline', faceMap);
-  }
-  // Machining: the backend names the exact feature_graph_v2 entries each
-  // operation machines (FeatureOp.featureIds, from the sequencer), so the
-  // highlight is exactly those occurrences — never every feature of a type,
-  // and never a diameter parsed back out of the display label.
-  if (op.featureIds?.length) {
-    const ids = new Set(op.featureIds);
-    const matched = v2Features.filter((f) => ids.has(f.id));
-    if (matched.length) return mergeFeaturesToHL(`fb_${op.featureIds.join('_')}`, matched);
-  }
-  return null;
-}
-
 export function mergeFeaturesToHL(id: string, features: FeatureNodeV2[]): FeatureNodeV2 | null {
   if (!features.length) return null;
   const first = features[0]!;

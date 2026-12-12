@@ -7,7 +7,7 @@ import { CostChangeBodyDto, MAX_TOLERANCE_CHANGES } from './dto/cost-change.dto'
 import { MAX_SELECTED, entriesHolding, featureSources, partFeatures, type PartFeature } from './part-features';
 import { appliedIsOlder, regionCostLines, regionNamed, regionOfPart, type RegionChoice, type RegionCost } from './part-region';
 import { findRoute, pricedRoutes, type PricedRoutes, type RouteCost } from './route-cost';
-import { MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
+import { MAX_CHANGES_IN_TURN, MAX_CHANGES_PER_TURN, numbersIn, ungrounded, type ShownFeatures } from './studio-turn';
 import { SHOW_VIEW, SHOW_VIEW_TOOL, barsFrom, ungroundedInView, viewFrom, type AskedEntry, type EntryTone, type ListEntry, type StudioView, type ViewBlock } from './studio-view';
 import { CURRENCY_SYMBOLS } from '../bom-items/costing/shared/core/default-rates.constants';
 import { USD_DISPLAY, moneyIn, type CostDisplay } from '../bom-items/costing/shared/core/display-currency';
@@ -42,9 +42,9 @@ import type { BlankModelService } from '../bom-items/services/blank-model.servic
 import type { FeatureToleranceService, MachiningNeedView } from '../bom-items/services/feature-tolerance.service';
 import type { CostRow } from '../bom-items/costing/shared/cost-table';
 import type { CostTableService } from '../bom-items/services/cost-table.service';
-import type { MaterialResolutionService } from '../bom-items/services/material-resolution.service';
 import type { TimeActualsService } from '../bom-items/services/time-actuals.service';
 import type { InspectionPlanService } from '../inspection-plan/inspection-plan.service';
+import type { MaterialResolutionService } from '../bom-items/services/material-resolution.service';
 import type { MhrRegionRatesService } from '../mhr/mhr-region-rates.service';
 import type { MHRService } from '../mhr/mhr.service';
 import type { ProcessesService } from '../processes/processes.service';
@@ -85,8 +85,21 @@ const LOOKUPS = ['search_raw_materials', 'search_machine_rates', 'search_vendors
 const MAX_REFERENCE_VARIABLES = 40, MAX_REFERENCE_TABLES = 80, MAX_REFERENCE_ROWS = 40;
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object' as const, properties, required, additionalProperties: false as const });
 
+export const LIST_PARTS = 'list_parts';
+/** The tools that are about no one part (the Master Data, the reference data, the company's quote rates, a question, the list of parts). */
+const OF_NO_PART = new Set([...LOOKUPS, 'get_quote_rates', 'search_reference_data', 'read_reference_table', 'ask_person', LIST_PARTS]);
+/** Whether a tool is about one part: it then takes `part`, and can be called on any part of the BOM (studio-bom-tools.ts). */
+export const ofOnePart = (name: string): boolean => !OF_NO_PART.has(name);
+const PART = { type: 'string', description: "The part this call is about, by the id list_parts gives (p1, p2, ...). Leave it out for the part the person is looking at." };
+
 // Order and text are part of the request's cached prefix: change deliberately.
-export const STUDIO_TOOLS: Anthropic.Tool[] = [
+const TOOLS: Anthropic.Tool[] = [
+  {
+    name: LIST_PARTS,
+    description:
+      "Every part of the BOM the person's part is in, which is the BOM beside the chat: for each its id (p1, p2, ...), its name and part number, whether it is the part the person is looking at, what it holds (a 3D model, a 2D drawing, or both) and so what it is costed from, its process, material grade, where it is made, the quantity a year, the production life, the batch size, and its applied cost (`appliedCost`: the cost per part, what of it is material, process and tooling, and the ex-works quote, in the currency the part is shown in). A part with no cost says so. Call it whenever the person speaks of another part, of both or all parts, of the BOM, or asks to compare parts or to make them alike. Every other tool of a part takes the id as `part`.",
+    input_schema: object({ search: { type: 'string', description: 'A part name or part number to keep to, in a BOM of many parts.' } }),
+  },
   {
     name: 'get_part',
     description:
@@ -130,6 +143,7 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
       "Change inputs of the part's cost and have the cost engines compute it again (one costing per call; everything asked for goes in one call). It holds inputs only: a cost, a price or a rate cannot be set. A number must be one the person wrote or one a record states. A material grade must be written exactly as Raw Materials writes it. The result gives the cost per part before and after, as stored, and every operation's cycle with its phases after the change. The change can be undone by the person.",
     input_schema: object({
       reason: { type: 'string', description: "Why, in the person's own words (3 to 300 characters)." },
+      recalculate: { type: 'boolean', description: "true costs the part again with its inputs as they are (the person asked to recalculate, refresh or re-run the cost): nothing is changed, and the cost engines compute it once more on the route applied. Leave it out when an input is changed." },
       scenario: object({
         materialGrade: { type: 'string', description: 'The material grade, exactly as Raw Materials writes it.' },
         annualVolume: { type: 'number', description: 'How many are made in a year.' },
@@ -241,6 +255,9 @@ export const STUDIO_TOOLS: Anthropic.Tool[] = [
     input_schema: object({ question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } } }, ['question', 'options']),
   },
 ];
+export const STUDIO_TOOLS: Anthropic.Tool[] = TOOLS.map(tool => (ofOnePart(tool.name)
+  ? { ...tool, input_schema: { ...tool.input_schema, properties: { ...(tool.input_schema.properties as Record<string, unknown>), part: PART } } }
+  : tool));
 
 export interface StudioToolServices {
   bomItems: BOMItemsService; costTables: CostTableService; changes: CostChangeService; database: DatabaseService; materials: RawMaterialsService; lookups: IntakeToolRunner;
@@ -297,11 +314,11 @@ type Money = (value: unknown) => string | null;
 const moneyOf = <T extends object>(totals: T, money: Money): Record<keyof T, string | null> => Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, money(value)])) as Record<keyof T, string | null>;
 /** The currency a tool result's money is in, with the rate behind it when that is not the dollar (the cost itself is kept in USD). */
 const currencyOf = (display: CostDisplay): { currency: string; exchangeRate?: string } => ({ currency: display.currency, ...(display.note ? { exchangeRate: `${display.note}. The cost is kept in USD and shown in ${display.currency}.` } : {}) });
-const words = (value: unknown, max = 300): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
-const refusal = (title: string, why: string): StudioToolOutcome => ({ content: JSON.stringify({ applied: false, error: why }), isError: true, title, detail: why });
+export const words = (value: unknown, max = 300): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+export const refusal = (title: string, why: string): StudioToolOutcome => ({ content: JSON.stringify({ applied: false, error: why }), isError: true, title, detail: why });
 
 export const TOOL_TITLES: Record<string, string> = {
-  get_part: 'Reading the part', get_applied_cost: 'Reading the applied cost', search_raw_materials: 'Looking up Raw Materials', search_machine_rates: 'Looking up HR Rates',
+  [LIST_PARTS]: 'Reading the parts of the BOM', get_part: 'Reading the part', get_applied_cost: 'Reading the applied cost', search_raw_materials: 'Looking up Raw Materials', search_machine_rates: 'Looking up HR Rates',
   search_calculators: 'Looking up Calculators', list_processes: 'Looking up Process', change_cost_inputs: 'Changing the cost inputs', ask_person: 'Asking you',
   get_part_features: "Reading the part's features", show_features: 'Showing it in the 3D model', get_routes: "Reading the part's routes",
   get_quote_rates: 'Looking up the quote rates', get_cost_by_region: 'Costing the part in each region', get_machine_rates_by_region: 'Looking up the rates by region', set_display_currency: 'Changing the currency', search_vendors: 'Looking up Vendors',
@@ -341,12 +358,22 @@ const LINKED_ID = /^[bcdit]\d{1,3}$/;
 /** What an entry is linked to: its places in the 3D model, and the tone and badge the engines give it. */
 interface Linked { places: number[][]; badge: { tone: EntryTone; tag: string } }
 
+/** What the tools of one turn share, whichever part of the BOM each is called on. */
+export interface TurnLedger {
+  /** The numbers the person wrote in their message and the records read in this turn state: what a change's numbers must come from. */
+  given: number[];
+  /** The figures of this turn's changes (the cost before and after): a view may show them; a later change may not take them as inputs. */
+  changed: number[];
+  /** The changes made in the turn, over every part. */
+  changes: number;
+}
+export const turnLedger = (personSaid: string): TurnLedger => ({ given: numbersIn(personSaid, { seconds: true }), changed: [], changes: 0 });
+
 /** Runs the tool calls of one turn for one part, as the person who is chatting. */
 export class StudioToolRunner {
-  /** The numbers the person wrote in their message and the records read in this turn state: what a change's numbers must come from. */
   private readonly given: number[];
-  /** The figures of this turn's changes (the cost before and after): a view may show them; a later change may not take them as inputs. */
-  private readonly changed: number[] = [];
+  private readonly changed: number[];
+  /** The changes this turn made of this part. */
   private changes = 0;
   /** The part's design-for-manufacturing findings, read once in the turn: a card's entries name them by the ids this reading gave. */
   private dfmRead: Promise<PartDfm> | null = null;
@@ -361,8 +388,9 @@ export class StudioToolRunner {
   /** The part's inspection plan in groups, read once in the turn for the same reason, and again after a change (a tolerance moves it). */
   private inspectionRead: Promise<{ plan: Awaited<ReturnType<InspectionPlanService['plan']>>; groups: InspectionGroup[] }> | null = null;
 
-  constructor(private readonly bomItemId: string, private readonly services: StudioToolServices, private readonly caller: StudioToolCaller, personSaid: string) {
-    this.given = numbersIn(personSaid, { seconds: true });
+  constructor(private readonly bomItemId: string, private readonly services: StudioToolServices, private readonly caller: StudioToolCaller, private readonly turn: TurnLedger) {
+    this.given = turn.given;
+    this.changed = turn.changed;
   }
 
   async run(name: string, rawInput: unknown): Promise<StudioToolOutcome> {
@@ -1104,7 +1132,8 @@ export class StudioToolRunner {
   }
 
   private async change(input: Row, title: string): Promise<StudioToolOutcome> {
-    if (this.changes >= MAX_CHANGES_PER_TURN) return refusal(title, `At most ${MAX_CHANGES_PER_TURN} changes are made in one turn. Tell the person what was done and ask before going on.`);
+    if (this.changes >= MAX_CHANGES_PER_TURN) return refusal(title, `At most ${MAX_CHANGES_PER_TURN} changes of one part are made in one turn. Tell the person what was done and ask before going on.`);
+    if (this.turn.changes >= MAX_CHANGES_IN_TURN) return refusal(title, `At most ${MAX_CHANGES_IN_TURN} changes are made in one turn, over all the parts. Tell the person which parts were changed and which are left, and go on when they say so.`);
     // A cycle or phase time is one field of the calculator that computed the operation: found in the stored cost table, never guessed.
     const { times, tolerances, ...rest } = input;
     const timed = await this.timeInputs(times);
@@ -1145,6 +1174,7 @@ export class StudioToolRunner {
       (change.scenario as { materialGrade?: string }).materialGrade = exact.grade;
     }
     this.changes++;
+    this.turn.changes++;
     const result = await this.services.changes.change(this.bomItemId, change as CostChange, { userId: this.caller.userId, organizationId: this.caller.organizationId, token: this.caller.accessToken });
     // Each side as it was shown: the rate is taken again when the change moved the part to a factory of another currency.
     const before = moneyIn(result.display.before), after = moneyIn(result.display.after);
@@ -1240,7 +1270,7 @@ function reasonsOf(problems: readonly ValidationError[], path = ''): string[] {
 }
 
 /** The message of a refused request, in the service's own words. */
-function messageOf(error: HttpException): string {
+export function messageOf(error: HttpException): string {
   const response = error.getResponse();
   if (typeof response === 'object' && response !== null) {
     const { message, code } = response as { message?: unknown; code?: unknown };

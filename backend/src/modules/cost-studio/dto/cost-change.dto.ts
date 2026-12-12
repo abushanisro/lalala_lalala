@@ -94,6 +94,10 @@ export class CostChangeBodyDto {
   @ApiPropertyOptional({ type: [ToleranceChangeDto], description: "What is required of features of the part, as the Tolerance Editor enters it." })
   @IsOptional() @IsArray() @ArrayMaxSize(MAX_TOLERANCE_CHANGES) @ValidateNested({ each: true }) @Type(() => ToleranceChangeDto)
   tolerances?: ToleranceChangeDto[];
+
+  @ApiPropertyOptional({ description: 'Cost the part again with its inputs as they are, on the route applied: no input changes.' })
+  @IsOptional() @IsBoolean()
+  recalculate?: boolean;
 }
 
 /** A change to the inputs of one part's cost, as the route takes it. */

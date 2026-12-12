@@ -93,3 +93,59 @@ export function stockExcess(volumes: { pieceMm3: number; partMm3: number; featur
   const rest = volumes.pieceMm3 - volumes.partMm3 - volumes.featureRemovedMm3 - facedMm3;
   return { ...volumes, facedMm3, excessMm3: rest > ROUNDING_MM3 ? rest : 0, inconsistent: rest < -ROUNDING_MM3 };
 }
+
+/**
+ * The widest cutter that roughs stock (mm): Bulk Milling's Largest Roughing Cutter (the workbook's face mill, migration 1213). A cavity
+ * is milled away in bulk, by that cutter sized to the stock's depth, when it is wider than twice it in its narrowest plan direction: such
+ * a cavity is stock to remove, not a hole to bore in 2 mm radial passes or a pocket to rough with a 10 mm end mill at 2 mm depth (a
+ * Ø620 x 318 mm bore timed that way took 12 hours on its own). The engine's rule, not the workbook's: the workbook times neither.
+ */
+export const LARGEST_ROUGHING_CUTTER_MM = 60;
+export const BULK_CAVITY_MIN_WIDTH_MM = 2 * LARGEST_ROUGHING_CUTTER_MM;
+
+interface CavityOccurrence { material_removed_mm3?: unknown; extents_mm?: unknown; steps?: unknown }
+interface CavityFeature { feature_type?: unknown; diameter_mm?: unknown; occurrences?: unknown }
+
+/** The narrowest plan width (mm) of a cavity occurrence of a feature, or null when it states none (then it keeps its own operations). */
+function cavityWidthMm(feature: CavityFeature, occurrence: CavityOccurrence): number | null {
+  const type = feature.feature_type;
+  if (type === 'PocketV2') {
+    const e = Array.isArray(occurrence.extents_mm) ? occurrence.extents_mm.map(Number).filter((n) => n > 0).sort((a, b) => b - a) : [];
+    return e.length >= 2 ? e[1] : null;
+  }
+  if (type === 'SimpleHole') {
+    const d = Number(feature.diameter_mm);
+    return d > 0 ? d : null;
+  }
+  if (type === 'MultiStepHole') {
+    const d = Array.isArray(occurrence.steps) ? Math.max(0, ...occurrence.steps.map((st) => Number((st as { diameter_mm?: unknown })?.diameter_mm) || 0)) : 0;
+    return d > 0 ? d : null;
+  }
+  return null;
+}
+
+/**
+ * The feature graph with its cavities taken out (BULK_CAVITY_MIN_WIDTH_MM): what is left is cut by the features' own operations, and the
+ * volume of what is taken out falls to the stock around the part (stockExcess), which Bulk Milling mills away. A cavity that states no
+ * volume or no width stays. Features left with no occurrence are dropped; the rest are returned as they were.
+ */
+export function withoutBulkCavities<T>(features: readonly T[] | null | undefined): { kept: T[]; cavities: number; cavityMm3: number } {
+  let cavities = 0;
+  let cavityMm3 = 0;
+  const kept: T[] = [];
+  for (const feature of features ?? []) {
+    const f = feature as unknown as CavityFeature;
+    const occurrences = Array.isArray(f?.occurrences) ? (f.occurrences as CavityOccurrence[]) : null;
+    if (!occurrences) { kept.push(feature); continue; }
+    const rest = occurrences.filter((o) => {
+      const mm3 = Number(o?.material_removed_mm3);
+      const width = cavityWidthMm(f, o);
+      const bulk = mm3 > 0 && width != null && width >= BULK_CAVITY_MIN_WIDTH_MM;
+      if (bulk) { cavities += 1; cavityMm3 += mm3; }
+      return !bulk;
+    });
+    if (rest.length === occurrences.length) kept.push(feature);
+    else if (rest.length > 0) kept.push({ ...feature, occurrences: rest });
+  }
+  return { kept, cavities, cavityMm3 };
+}

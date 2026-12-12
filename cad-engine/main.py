@@ -58,7 +58,9 @@ from shared import sldprt_converter
 from parasolid.convert import PARASOLID_EXTENSIONS, ParasolidRefused, ParasolidUnavailable, convert_to_step, looks_like_parasolid
 from mesh.convert import MESH_EXTENSIONS, UNITS as MESH_UNITS, MeshRefused, convert_to_step as convert_mesh_to_step
 from mesh.triangles import looks_like_stl
+from drawing3d.api import router as drawing_sheet_router
 from shared.drawing_analyzer import router as drawing_router
+from drawing3d.build_api import router as drawing_build_router
 from pcb.extraction.board import ExtractionError, extract_board
 from pcb.extraction.render import render_board
 from pcb.service import Refusal, board_capabilities, parse_manifest, read_board_files, refused
@@ -128,6 +130,12 @@ async def lifespan(app: FastAPI):
     # from the file. What each step of an analysis took is kept beside it: the next one's progress is measured against it.
     app.state.analysis_results = KeptResults(
         Path(config.temp_dir) / "analysis_results", ttl_seconds=config.kept_analysis_days * 24 * 3600, max_files=config.kept_analyses,
+    )
+    # A part's generated NC programs are kept the same way: planning them takes minutes on a large part, and a caller that stopped waiting
+    # asks again for the same programs. A large part's are about 10 MB of G-code, and the backend stores them with the part once it has
+    # them, so only the newest few are kept here.
+    app.state.cam_results = KeptResults(
+        Path(config.temp_dir) / "cam_results", ttl_seconds=config.kept_analysis_days * 24 * 3600, max_files=KEPT_CAM_RESULTS,
     )
     app.state.analysis_progress = AnalysisProgress(
         KeptResults(Path(config.temp_dir) / "analysis_steps", ttl_seconds=365 * 24 * 3600, max_files=200, in_memory=50),
@@ -213,8 +221,10 @@ def _internal_error(operation: str, status_code: int = 500) -> HTTPException:
     return HTTPException(status_code=status_code, detail=report_failure(operation, logger))
 
 
-# 2D Drawing analysis (Groq vision + PyMuPDF PDF rendering)
+# 2D Drawing analysis (text read from the PDF with PDFium; no AI)
 app.include_router(drawing_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
+app.include_router(drawing_sheet_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
+app.include_router(drawing_build_router, prefix="/drawing", tags=["drawing"], dependencies=[Security(require_api_key)])
 
 # ============================================================================
 # MIDDLEWARE
@@ -284,6 +294,7 @@ analysis_slot = analysis_gate.slot
 # The same slot for a handler that takes it part way through, not for its whole request.
 holding_analysis_slot = contextmanager(analysis_gate.slot)
 MAX_ASSEMBLY_FILES = 500
+KEPT_CAM_RESULTS = 30
 
 
 
@@ -780,72 +791,79 @@ def analyze_geometry_advanced(
             logger.info(f"Analysis of {file.filename} answered from the kept result {result_key[:12]}")
             return JSONResponse(content=kept)
 
-    # Only an analysis holds a slot (analysis_gate): the kept answer above is a read, and never waits behind another part's analysis.
-    with holding_analysis_slot():
-        progress: AnalysisProgress = request.app.state.analysis_progress
-        followed = run_id if _RUN_ID.fullmatch(run_id) else ""
-        following = progress.begin(followed, family_hint or "auto", "Reading the model", len(content)) if followed else None
-        completed = False
-
-        try:
-            with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
-                step_path = temp_step.name
-                temp_step.write(content)
-                temp_step.flush()
+    # One analysis of a model at a time: the same question asked again while it is worked (by a caller that stopped waiting) waits for that
+    # answer and is given it, instead of working the model a second time beside the first.
+    with results.once(result_key) as waited:
+        kept = results.get(result_key) if waited else None
+        if kept is not None:
+            logger.info(f"Analysis of {file.filename} answered from the result {result_key[:12]} it waited for")
+            return JSONResponse(content=kept)
+        # Only an analysis holds a slot (analysis_gate): a kept answer is a read, and never waits behind another part's analysis.
+        with holding_analysis_slot():
+            progress: AnalysisProgress = request.app.state.analysis_progress
+            followed = run_id if _RUN_ID.fullmatch(run_id) else ""
+            following = progress.begin(followed, family_hint or "auto", "Reading the model", len(content)) if followed else None
+            completed = False
 
             try:
-                validated_ext, file_size = file_validator.validate_file(step_path, file.filename)
-                logger.info(f"File validated for analysis: {file.filename} ({file_size} bytes)")
-            except FileValidationError as e:
-                cleanup_files(step_path)
-                raise HTTPException(status_code=400, detail=str(e))
+                with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
+                    step_path = temp_step.name
+                    temp_step.write(content)
+                    temp_step.flush()
 
-            # SolidWorks files need FreeCAD conversion to STEP before OpenCascade can read them
-            converted_path = None
-            if file_ext == '.sldprt':
                 try:
-                    converted_path = sldprt_converter.convert(step_path, config.temp_dir)
+                    validated_ext, file_size = file_validator.validate_file(step_path, file.filename)
+                    logger.info(f"File validated for analysis: {file.filename} ({file_size} bytes)")
+                except FileValidationError as e:
                     cleanup_files(step_path)
-                    step_path = converted_path
-                    converted_path = None  # ownership transferred to step_path
-                except RuntimeError as e:
+                    raise HTTPException(status_code=400, detail=str(e))
+
+                # SolidWorks files need FreeCAD conversion to STEP before OpenCascade can read them
+                converted_path = None
+                if file_ext == '.sldprt':
+                    try:
+                        converted_path = sldprt_converter.convert(step_path, config.temp_dir)
+                        cleanup_files(step_path)
+                        step_path = converted_path
+                        converted_path = None  # ownership transferred to step_path
+                    except RuntimeError as e:
+                        cleanup_files(step_path)
+                        raise HTTPException(status_code=422, detail=str(e))
+
+                try:
+                    step_reader = StepReader()
+                    with telemetry.stage("step_load", expected=(StepReadError,)):
+                        shape = step_reader.read(step_path)
+                    logger.info("STEP file successfully read for analysis")
+                except Exception as e:
                     cleanup_files(step_path)
-                    raise HTTPException(status_code=422, detail=str(e))
+                    raise _internal_error("Reading the STEP file", status_code=422)
 
-            try:
-                step_reader = StepReader()
-                with telemetry.stage("step_load", expected=(StepReadError,)):
-                    shape = step_reader.read(step_path)
-                logger.info("STEP file successfully read for analysis")
-            except Exception as e:
+                try:
+                    response = analyze_part(
+                        pull_direction=pull_axis_vector,
+                        shape=shape, step_path=step_path, filename=file.filename, file_hash=file_hash,
+                        memory_optimizer=memory_optimizer, component_cache=request.app.state.component_cache,
+                        face_graph_max_faces=config.face_graph_max_faces, strategy=strategy,
+                        # Worked afresh, always: the kept result above is the one answer that is reused, and its key names the engine's code. The
+                        # caches further in are keyed by hand-kept versions and must not answer for code that has changed since they were written.
+                        force_reanalysis=True, user_processes=parsed_processes, family_hint=family_hint,
+                    )
+                    logger.info(f"Advanced analysis completed for {file.filename}")
+                    # Encoded once: what is kept is exactly what is sent, now and every time it is asked for again.
+                    answer = jsonable_encoder(response)
+                    results.put(result_key, answer)
+                    completed = True
+                    return JSONResponse(content=answer)
+
+                except Exception:
+                    cleanup_files(step_path)
+                    raise _internal_error("Analysis")
+
+            finally:
+                if following is not None:
+                    progress.end(followed, following, completed)
                 cleanup_files(step_path)
-                raise _internal_error("Reading the STEP file", status_code=422)
-
-            try:
-                response = analyze_part(
-                    pull_direction=pull_axis_vector,
-                    shape=shape, step_path=step_path, filename=file.filename, file_hash=file_hash,
-                    memory_optimizer=memory_optimizer, component_cache=request.app.state.component_cache,
-                    face_graph_max_faces=config.face_graph_max_faces, strategy=strategy,
-                    # Worked afresh, always: the kept result above is the one answer that is reused, and its key names the engine's code. The
-                    # caches further in are keyed by hand-kept versions and must not answer for code that has changed since they were written.
-                    force_reanalysis=True, user_processes=parsed_processes, family_hint=family_hint,
-                )
-                logger.info(f"Advanced analysis completed for {file.filename}")
-                # Encoded once: what is kept is exactly what is sent, now and every time it is asked for again.
-                answer = jsonable_encoder(response)
-                results.put(result_key, answer)
-                completed = True
-                return JSONResponse(content=answer)
-
-            except Exception:
-                cleanup_files(step_path)
-                raise _internal_error("Analysis")
-
-        finally:
-            if following is not None:
-                progress.end(followed, following, completed)
-            cleanup_files(step_path)
 
 
 @app.get("/analyze/progress/{run_id}")
@@ -1224,7 +1242,7 @@ async def cam_nc_toolpath(
     machine time the tool reaches it (the same motion model as /cam/nc-time), arcs as chords within 0.05 mm, thinned to `max_points`.
     In the program's own coordinates: a lathe's are a radius and Z.
     """
-    from cam.gcode import parse  # type: ignore
+    from cam.gcode import parse, reading_kind  # type: ignore
     from cam.motion import MachineLimits  # type: ignore
     from cam.toolpath import toolpath  # type: ignore
 
@@ -1249,7 +1267,7 @@ async def cam_nc_toolpath(
         from cam.generate import read_frame  # type: ignore
         # A program generated from the model carries its setup frame: its toolpath is then given in the model's coordinates.
         frame = read_frame(text)
-        return toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), limits, kind, max_points, frame)
+        return toolpath(parse(text, kind, peck_clearance_mm, tapping_reverse_s), limits, reading_kind(text, kind), max_points, frame)
 
     try:
         return await run_in_threadpool(run)
@@ -1269,11 +1287,17 @@ def cam_generate(
     threads: Optional[str] = Form(None),
     spindle_kw: Optional[float] = Form(None),
     stock_mm: Optional[str] = Form(None),
+    stock_bore_mm: Optional[float] = Form(None),
     precision: Optional[str] = Form(None),
+    turned: Optional[str] = Form(None),
+    made_elsewhere: Optional[str] = Form(None),
     _auth: None = Security(require_api_key),
-    _slot: None = Depends(analysis_slot),
-) -> Dict[str, Any]:
+) -> JSONResponse:
     """
+    `turned` (kind lathe): what the drawing calls for on the turned diameters, which a model does not carry: a JSON list of
+    {kind: "thread" or "knurl", diameter_mm, pitch_mm?, length_mm?, count?, label?} (cam/turning.py): threads turned, knurls rolled.
+    `made_elsewhere`: the features another process of the part's route makes (a slot cut by wire EDM), a JSON list of lists of the
+    indices of their faces in the model: neither cut nor estimated by these programs.
     `stock_mm`: the piece the part's material is bought as, a JSON list of its three sizes in mm (the quote's stock): milling cuts from it.
     `precision`: what the part's drawing asks for, a JSON object {ra_um?, tightest_mm?, holes?: [{diameter, span}], ream_smallest?}
     (cam/generate.py generate): reamed or fine bored holes, semi-finished walls and floors, the 3D surfaces' finish.
@@ -1288,6 +1312,9 @@ def cam_generate(
     direction with holes), as Fanuc-style G-code carrying its setup frame, so /cam/nc-time and /cam/nc-toolpath time and draw it like an
     uploaded program. `material` is a cutting-data group (aluminium, steel, stainless, titanium, cast_iron); the machine's spindle and
     feed limits clamp the cutting data. Says what it assumed and what it does not generate.
+
+    The programs are kept under the model and everything asked of them (shared/kept_results.py), and planned by one request at a time:
+    asked again, while they are planned or after, the same programs are given without planning them again.
     """
     from cam.generate import CUTTING, Thread, generate  # type: ignore
 
@@ -1321,6 +1348,8 @@ def cam_generate(
                 raise ValueError
         except (ValueError, TypeError):
             raise HTTPException(status_code=422, detail="stock_mm must be a JSON list of three sizes in mm")
+    if stock_bore_mm is not None and not (piece and 0 < stock_bore_mm < min(piece[0], piece[1])):
+        raise HTTPException(status_code=422, detail="stock_bore_mm must be a tube's bore in mm, inside the stock_mm section it is given with")
 
     precision_req: Optional[Dict[str, Any]] = None
     if precision is not None:
@@ -1346,6 +1375,38 @@ def cam_generate(
         except (ValueError, TypeError, KeyError, AttributeError):
             raise HTTPException(status_code=422, detail="precision must be a JSON object {ra_um?, tightest_mm?, holes?: [{diameter, span}], ream_smallest?}")
 
+    on_diameters: List[Dict[str, Any]] = []
+    if turned is not None:
+        try:
+            raw_t = json.loads(turned)
+            if not isinstance(raw_t, list) or len(raw_t) > 200:
+                raise ValueError
+            for t in raw_t:
+                diameter, pitch, length, count = float(t["diameter_mm"]), t.get("pitch_mm"), t.get("length_mm"), int(t.get("count") or 1)
+                if t["kind"] not in ("thread", "knurl") or not (0.5 <= diameter <= 5000 and 1 <= count <= 1000):
+                    raise ValueError
+                if pitch is not None and not (0.1 <= float(pitch) <= 10 and float(pitch) < diameter):
+                    raise ValueError
+                if length is not None and not (0 < float(length) <= 20000):
+                    raise ValueError
+                on_diameters.append({"kind": t["kind"], "diameter": diameter, "count": count, "label": str(t.get("label") or "")[:60],
+                                     "pitch": float(pitch) if pitch is not None else None,
+                                     "length": float(length) if length is not None else None})
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise HTTPException(status_code=422, detail="turned must be a JSON list of {kind: thread or knurl, diameter_mm, pitch_mm?, length_mm?, count?, label?}")
+
+    other_process: List[List[int]] = []
+    if made_elsewhere is not None:
+        try:
+            raw_m = json.loads(made_elsewhere)
+            if not isinstance(raw_m, list) or len(raw_m) > 2000:
+                raise ValueError
+            other_process = [[int(f) for f in group] for group in raw_m if isinstance(group, list) and 0 < len(group) <= 2000]
+            if len(other_process) != len(raw_m) or any(f < 0 for group in other_process for f in group):
+                raise ValueError
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=422, detail="made_elsewhere must be a JSON list of lists of face indices")
+
     if kind not in ("mill", "lathe"):
         raise HTTPException(status_code=422, detail="kind must be mill or lathe")
     if material not in CUTTING:
@@ -1356,35 +1417,55 @@ def cam_generate(
         raise HTTPException(status_code=422, detail="max_rpm must be 100 to 100000 and max_feed_mm_min 100 to 200000")
     file_validator: FileValidator = request.app.state.file_validator
     file_ext, content = read_checked_upload(file, file_validator)
+    results: KeptResults = request.app.state.cam_results
+    result_key = analysis_key(
+        hashlib.sha256(content).hexdigest(), cam=kind, material=material, max_rpm=max_rpm, max_feed_mm_min=max_feed_mm_min,
+        threads=threads, spindle_kw=spindle_kw, stock_mm=stock_mm, stock_bore_mm=stock_bore_mm, precision=precision, turned=turned,
+        made_elsewhere=made_elsewhere,
+    )
     paths: List[str] = []
-    try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
-            paths.append(temp_step.name)
-            temp_step.write(content)
-        try:
-            file_validator.validate_file(paths[0], file.filename)
-        except FileValidationError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        if file_ext == '.sldprt':
+    with results.once(result_key):
+        kept = results.get(result_key)
+        if kept is not None:
+            logger.info(f"NC programs of {file.filename} answered from the kept result {result_key[:12]}")
+            return JSONResponse(content=kept)
+        # A slot is held only while the programs are planned (analysis_gate): a kept answer, and a request waiting for one, hold none.
+        with holding_analysis_slot():
             try:
-                paths.append(sldprt_converter.convert(paths[0], config.temp_dir))
-            except RuntimeError as e:
-                raise HTTPException(status_code=422, detail=str(e))
-        try:
-            shape = StepReader().read(paths[-1])
-        except Exception:
-            raise _internal_error("Reading the STEP file", status_code=422)
-        try:
-            if kind == "lathe":
-                from cam.turning import generate_turning  # type: ignore
-                return generate_turning(shape, material, max_rpm, max_feed_mm_min)
-            return generate(shape, material, max_rpm, max_feed_mm_min, called, spindle_kw, piece, precision_req)
-        except ValueError as e:
-            raise HTTPException(status_code=422, detail=str(e))
-        except Exception:
-            raise _internal_error("Generating the NC programs")
-    finally:
-        cleanup_files(*paths)
+                with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext, dir=config.temp_dir, mode="wb") as temp_step:
+                    paths.append(temp_step.name)
+                    temp_step.write(content)
+                try:
+                    file_validator.validate_file(paths[0], file.filename)
+                except FileValidationError as e:
+                    raise HTTPException(status_code=400, detail=str(e))
+                if file_ext == '.sldprt':
+                    try:
+                        paths.append(sldprt_converter.convert(paths[0], config.temp_dir))
+                    except RuntimeError as e:
+                        raise HTTPException(status_code=422, detail=str(e))
+                try:
+                    shape = StepReader().read(paths[-1])
+                except Exception:
+                    raise _internal_error("Reading the STEP file", status_code=422)
+                try:
+                    if kind == "lathe":
+                        from cam.turning import generate_turning  # type: ignore
+                        # A lathe's piece is a bar: its section (twice) then its length, with a tube's bore beside it.
+                        bar = (max(piece[0], piece[1]), piece[2], stock_bore_mm or 0.0) if piece else None
+                        programs = generate_turning(shape, material, max_rpm, max_feed_mm_min, bar, called, on_diameters, other_process)
+                    else:
+                        programs = generate(shape, material, max_rpm, max_feed_mm_min, called, spindle_kw, piece, precision_req,
+                                            made_elsewhere=other_process)
+                except ValueError as e:
+                    raise HTTPException(status_code=422, detail=str(e))
+                except Exception:
+                    raise _internal_error("Generating the NC programs")
+                answer = jsonable_encoder(programs)
+                results.put(result_key, answer)
+                return JSONResponse(content=answer)
+            finally:
+                cleanup_files(*paths)
 
 
 class DrawingCamRequest(BaseModel):

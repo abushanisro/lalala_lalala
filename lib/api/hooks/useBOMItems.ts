@@ -7,6 +7,7 @@ import type { ConvertedFile } from '../cad-uploads';
 import { useAuthEnabledWith } from './useAuthEnabled';
 import { toast } from 'sonner';
 import { runProtectedJob } from '@/lib/auth/session-idle/protected-jobs';
+import { DEFAULT_FACTORY } from '@/lib/scenario/default-factory';
 import type { FeatureGraph, DFMScoresResponse, OccurrenceScore } from '@/lib/types/manufacturing';
 import type { SourceRef } from '@/lib/calculators/input-source';
 import type { MachiningAllowanceSummary } from './useMachiningAllowance';
@@ -44,6 +45,8 @@ export interface BOMItem {
   fileBoardPath?: string;
   /** The STEP model the CAD analysis reads. */
   fileStepPath?: string;
+  /** Where each instance of this part sits in its parent: 12 numbers per instance (rotation row by row, then translation, mm). */
+  instancePlacements?: number[][];
   createdAt: string;
   updatedAt: string;
   weight?: number;
@@ -1036,7 +1039,8 @@ export interface ProcessLineCost {
     source: 'uploaded' | 'generated';
     programs: string[];
     machineName: string | null;
-    operations: { name: string; program: string; timeSec: number; holes: number }[];
+    /** `tool`: the tool the operation is cut with, where its program lists its tools (generated programs); `cutSec`: its seconds at feed. */
+    operations: { name: string; program: string; timeSec: number; holes: number; cutSec?: number; tool?: { kind: string; label: string; diameterMm: number | null; teeth: number | null } | null }[];
     calculatorMin: number | null;
     unreachedPct: number;
   };
@@ -1196,6 +1200,11 @@ export interface CostSummaryDto {
   incompleteProcesses?: string[];
   /** Every operation of the route that failed to cost, by name (backend CostSummaryDto.uncostedOperations): what the Summary banner counts. */
   uncostedOperations?: string[];
+  /**
+   * What the quote leaves uncosted, in short lines (backend CostSummaryDto.costGaps): the only notes shown beside a cost. `warnings` keeps
+   * every engine note, the source of a figure or a rule disclosed included, and is not shown as a warning.
+   */
+  costGaps?: string[];
   /** Part-level 2D-drawing-vs-3D-CAD fact agreement — see FactMismatch above. */
   drawingCadConsistency?: FactMismatch[];
   materialCost: number;
@@ -1766,8 +1775,10 @@ export interface InjectionMoldingBreakdown {
 }
 
 export interface BlankSpecDto {
-  form: 'sheet' | 'round_bar' | 'hex_bar' | 'rectangular_bar' | 'square_bar' | 'plate' | 'round_tube' | 'billet' | 'extrusion' | 'casting' | 'granules';
+  form: 'sheet' | 'round_bar' | 'hex_bar' | 'rectangular_bar' | 'square_bar' | 'plate' | 'round_tube' | 'billet' | 'extrusion' | 'casting' | 'granules' | 'forging';
   sizeLabel: string;
+  /** A forging: the forged piece as it leaves the forge (flash trimmed), between the mult bought (gross) and the finished part (net). */
+  forgedWeightKg?: number;
   grossWeightKg: number;
   netWeightKg: number;
   utilizationPct: number;
@@ -1875,7 +1886,7 @@ export function costSummaryUrl(
  * default lived, and the Cost Guide's own useState(250) was a third. There is
  * now exactly one, on the server.
  */
-export function useCostSummary(itemId: string | undefined, batchSize: number | undefined, location = 'USA') {
+export function useCostSummary(itemId: string | undefined, batchSize: number | undefined, location = DEFAULT_FACTORY) {
   return useQuery({
     queryKey: costSummaryQueryKey(itemId, batchSize, location),
     queryFn: () =>
@@ -2241,7 +2252,7 @@ export function comparisonRefused(error: unknown): boolean {
 }
 
 /** `batchSize` semantics are identical to useCostSummary above. */
-export function useRouteComparison(itemId: string | undefined, batchSize: number | undefined, location = 'USA') {
+export function useRouteComparison(itemId: string | undefined, batchSize: number | undefined, location = DEFAULT_FACTORY) {
   const query = useQuery({
     queryKey: routeComparisonQueryKey(itemId, batchSize, location),
     queryFn: () =>

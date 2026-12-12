@@ -9,17 +9,33 @@
  * reference table that states that tool's life (and, where it has one, the cost of one life); the price is otherwise read from the
  * researched price table (tool-price.ts).
  */
-export interface ToolWearOperation {
+/** A cutting tool, as its wear is costed: what it is, and where its life and the cost of one life are stated. */
+export interface ToolSpec {
   /** The tool type, as the reference export's tool list names it (or as tblToolPrice does for a type that list has no name for). */
   toolType: string | null;
   /** The series the cut is timed with; null when the series is the matched row's own (boring bars differ by diameter). */
   toolSeries: string | null;
   construction?: 'Solid' | 'Insert-Based';
+  /**
+   * The tool's construction is its reference row's at its size, and its price is read for that construction: a carbide drill is solid
+   * below 20 mm and carries inserts from there (tblDrilling), so a small one is never priced as an insert.
+   */
+  constructionOfRow?: true;
   /** The reference table stating the tool's life; null when the reference export has none for this tool. */
   table: string | null;
   /** The table stating the cost of one life, when it is not `table` (a threading insert: life on one table, cost on another). */
   costTable?: string;
   cutType?: string;
+  /**
+   * The size is the hole's, not the tool's, and a hole wider than the largest such tool on file is started with that largest one
+   * (a centre drill only starts the hole: it is never as wide as a large hole). The tool is then the largest listed, and the result says so.
+   */
+  largestStartsWider?: boolean;
+  /** The Tool Wear calculator the wear is computed by (one per tool family, so a part's own value for one tool is that tool's alone). */
+  wearCalculator: string;
+}
+
+export interface ToolWearOperation extends ToolSpec {
   /** The timing calculator's field that is the tool's size; null for a tool priced for any size. */
   sizeField: string | null;
   /** The tool is the material's own end mill (tblMillingFinishing), for a calculator that is timed by a rate and carries no cutter of its own (Bulk Milling). */
@@ -30,15 +46,8 @@ export interface ToolWearOperation {
    * with one cutting insert and for a solid tool.
    */
   insertsField?: string;
-  /**
-   * The size field is the hole's, not the tool's, and a hole wider than the largest such tool on file is started with that largest one
-   * (a centre drill only starts the hole: it is never as wide as a large hole). The tool is then the largest listed, and the result says so.
-   */
-  largestStartsWider?: boolean;
   /** Minutes in cut, over the timing calculator's fields. */
   cutMinutes: string;
-  /** The Tool Wear calculator the wear is computed by (one per tool family, so a part's own value for one tool is that tool's alone). */
-  wearCalculator: string;
 }
 
 export const TOOL_WEAR_CALCULATOR = 'Machining - Tool Wear';
@@ -49,6 +58,18 @@ const HSS_DRILL = { toolType: 'Straight Drill', toolSeries: 'Virtual Twist Drill
 const TURNING_INSERT = { toolType: 'Turning Insert', toolSeries: 'Virtual Turning Insert', table: 'tblGeneralTurning', sizeField: null, wearCalculator: wear('Turning Insert') } as const;
 const END_MILL = { toolType: 'Flat End Mill', toolSeries: 'Virtual Flat End Mill, Carbide', construction: 'Solid', table: 'tblMilling', wearCalculator: wear('End Mill') } as const;
 const BALL_MILL = { toolType: 'Ball End Mill', toolSeries: 'Virtual Ball End Mill, Carbide', construction: 'Solid', table: 'tblMilling', sizeField: 'Cutter Diameter', wearCalculator: wear('Ball End Mill') } as const;
+const CENTER_DRILL = { toolType: 'Center Drill', toolSeries: 'Center Drill, High Speed Steel', construction: 'Solid', table: null, largestStartsWider: true, wearCalculator: wear('Center Drill') } as const;
+const REAMER = { toolType: 'Ream', toolSeries: 'Virtual Ream, High Speed Steel', table: 'tblReaming', wearCalculator: wear('Reamer') } as const;
+const TAP = { toolType: 'Tap', toolSeries: 'Virtual Tap, High Speed Steel', table: 'tblTapping', wearCalculator: wear('Tap') } as const;
+// The reference's own dovetail mill: one tool life, its cost by head diameter (tblDovetailToolParameters). No Tool Wear calculator is
+// named for it: its wear runs on the family's plain one.
+const DOVETAIL_MILL = { toolType: 'Dovetail Mill', toolSeries: 'Virtual Dovetail Mill, Uncoated', construction: 'Solid', table: 'tblDovetailToolParameters', cutType: 'Finish Dovetail Milling', wearCalculator: TOOL_WEAR_CALCULATOR } as const;
+const FINE_BORE = { toolType: 'Finish Bore', toolSeries: null, table: 'tblBoringV2', cutType: 'Finish Boring', wearCalculator: wear('Boring Bar') } as const;
+const GROOVING_INSERT = { toolType: 'Grooving Insert', toolSeries: 'Virtual Grooving Insert', table: 'tblGrooving', wearCalculator: wear('Grooving Insert') } as const;
+const THREADING_INSERT = { toolType: 'Thread Chaser Insert', toolSeries: 'Virtual Thread Chaser Insert', table: 'tblThreadChaserInsert', costTable: 'tblThreadInsert', wearCalculator: wear('Threading Insert') } as const;
+const FACE_MILL = { toolType: 'Face Mill', toolSeries: 'Virtual Face Mill, Carbide', construction: 'Insert-Based', table: 'tblMilling', wearCalculator: wear('Face Mill') } as const;
+// The reference's own carbide drill: one tool life and its cost by diameter, solid to 19.9 mm and with inserts from 20 mm (tblDrilling).
+const CARBIDE_DRILL = { toolType: 'Straight Drill', toolSeries: 'Virtual Drill, Carbide', constructionOfRow: true, table: 'tblDrilling', wearCalculator: wear('Twist Drill') } as const;
 const PER_TOOTH = '({Feed per Tooth} * {Teeth} * {Spindle Speed})';
 const BORING_CUT_MINUTES = '{Bores} * {Bore Length} / {Feed} * ({Rough Passes} / {Rough Spindle Speed} + 1 / {Finish Spindle Speed})';
 
@@ -58,26 +79,17 @@ export const TOOL_WEAR_OPERATIONS: Readonly<Record<string, ToolWearOperation>> =
   'Machining - Drilling': { ...HSS_DRILL, sizeField: 'Hole Diameter', cutMinutes: '{Holes} * {Hole Depth} / ({Feed} * {Spindle Speed})' },
   'Machining - Drill Press': { ...HSS_DRILL, sizeField: 'Hole Diameter', cutMinutes: '{Holes} * {Hole Depth} / ({Feed} * {Spindle Speed})' },
   'Machining - Step Drilling': { ...HSS_DRILL, sizeField: 'Step Diameter', cutMinutes: '{Holes} * {Step Depth} / ({Feed} * {Spindle Speed})' },
-  'Machining - Center Drilling': {
-    toolType: 'Center Drill', toolSeries: 'Center Drill, High Speed Steel', construction: 'Solid', table: null, sizeField: 'Hole Diameter', largestStartsWider: true,
-    cutMinutes: '{Holes} * {Spot Depth} / ({Feed} * {Spindle Speed})', wearCalculator: wear('Center Drill'),
-  },
+  'Machining - Center Drilling': { ...CENTER_DRILL, sizeField: 'Hole Diameter', cutMinutes: '{Holes} * {Spot Depth} / ({Feed} * {Spindle Speed})' },
   'Machining - Countersinking': {
     toolType: 'Countersink', toolSeries: 'Countersink 90 deg, High Speed Steel', construction: 'Solid', table: null, sizeField: 'Countersink Diameter',
     cutMinutes: '{Holes} * {Countersink Depth} / ({Feed} * {Spindle Speed})', wearCalculator: wear('Countersink'),
   },
-  'Machining - Reaming': {
-    toolType: 'Ream', toolSeries: 'Virtual Ream, High Speed Steel', table: 'tblReaming', sizeField: 'Hole Diameter',
-    cutMinutes: '{Holes} * {Hole Depth} / ({Feed} * {Spindle Speed})', wearCalculator: wear('Reamer'),
-  },
+  'Machining - Reaming': { ...REAMER, sizeField: 'Hole Diameter', cutMinutes: '{Holes} * {Hole Depth} / ({Feed} * {Spindle Speed})' },
   // The tap cuts on its way in; the way out is the same thread, not a cut.
-  'Machining - Rigid Tapping': {
-    toolType: 'Tap', toolSeries: 'Virtual Tap, High Speed Steel', table: 'tblTapping', sizeField: null,
-    cutMinutes: '{Threads} * {Thread Depth} / ({Thread Pitch} * {Spindle Speed})', wearCalculator: wear('Tap'),
-  },
+  'Machining - Rigid Tapping': { ...TAP, sizeField: null, cutMinutes: '{Threads} * {Thread Depth} / ({Thread Pitch} * {Spindle Speed})' },
   'Machining - Gun Drilling': { toolType: 'Gun Drill', toolSeries: 'Virtual Gun Drill', table: 'tblGunDrilling', sizeField: 'Hole Diameter', cutMinutes: ALL_CUTTING, wearCalculator: wear('Gun Drill') },
   'Machining - Deep Bore': { toolType: 'Deep Bore Drill', toolSeries: 'Virtual Deep Bore Drill, Carbide', table: 'deep_bore_drill_lookup', sizeField: 'Hole Diameter', cutMinutes: ALL_CUTTING, wearCalculator: wear('Deep Bore Drill') },
-  'Machining - Jig Boring': { toolType: 'Finish Bore', toolSeries: null, table: 'tblBoringV2', cutType: 'Finish Boring', sizeField: 'Hole Diameter', cutMinutes: ALL_CUTTING, wearCalculator: wear('Boring Bar') },
+  'Machining - Jig Boring': { ...FINE_BORE, sizeField: 'Hole Diameter', cutMinutes: ALL_CUTTING },
 
   // Turning: the workbook's turning conditions are read at their carbide rows, and a bore is turned with the same inserts (tblTurningConditions).
   'Machining - Rough Turning': { ...TURNING_INSERT, cutMinutes: '{Turned Length} / ({Rough Feed} * {Spindle Speed}) * {Rough Passes}' },
@@ -95,19 +107,13 @@ export const TOOL_WEAR_OPERATIONS: Readonly<Record<string, ToolWearOperation>> =
     toolType: 'Partoff Insert', toolSeries: 'Virtual Partoff Insert', table: 'tblVirtualPartoffInsertCutData', sizeField: null,
     cutMinutes: '{Cut Depth} / ({Feed} * {Spindle Speed})', wearCalculator: wear('Parting Insert'),
   },
-  'Machining - Plunging': {
-    toolType: 'Grooving Insert', toolSeries: 'Virtual Grooving Insert', table: 'tblGrooving', sizeField: null,
-    cutMinutes: '{Grooves} * {Plunges} * {Groove Depth} / ({Feed} * {Spindle Speed})', wearCalculator: wear('Grooving Insert'),
-  },
-  'Machining - Thread Turning': {
-    toolType: 'Thread Chaser Insert', toolSeries: 'Virtual Thread Chaser Insert', table: 'tblThreadChaserInsert', costTable: 'tblThreadInsert', sizeField: null,
-    cutMinutes: '{Threads} * {Thread Length} / ({Pitch} * {Spindle Speed}) * {Passes}', wearCalculator: wear('Threading Insert'),
-  },
+  'Machining - Plunging': { ...GROOVING_INSERT, sizeField: null, cutMinutes: '{Grooves} * {Plunges} * {Groove Depth} / ({Feed} * {Spindle Speed})' },
+  'Machining - Thread Turning': { ...THREADING_INSERT, sizeField: null, cutMinutes: '{Threads} * {Thread Length} / ({Pitch} * {Spindle Speed}) * {Passes}' },
 
   // Milling: the workbook's milling conditions are a carbide end mill's; a face is milled with an insert face mill.
   'Machining - Facing': {
-    toolType: 'Face Mill', toolSeries: 'Virtual Face Mill, Carbide', construction: 'Insert-Based', table: 'tblMilling', sizeField: null, insertsField: 'Teeth',
-    cutMinutes: `{Faces} * {Face Length} / ${PER_TOOTH} * {Width Passes} * {Depth Passes}`, wearCalculator: wear('Face Mill'),
+    ...FACE_MILL, sizeField: null, insertsField: 'Teeth',
+    cutMinutes: `{Faces} * {Face Length} / ${PER_TOOTH} * {Width Passes} * {Depth Passes}`,
   },
   'Machining - Rough Milling': { ...END_MILL, sizeField: 'Cutter Diameter', cutMinutes: `{Cuts} * {Cut Length} / ${PER_TOOTH} * {Width Passes} * {Depth Passes}` },
   // Bulk milling cuts at a removal rate: the cutter is the material's end mill, and it cuts for the whole of the operation's time.
@@ -141,6 +147,38 @@ export const TOOL_WEAR_OPERATIONS: Readonly<Record<string, ToolWearOperation>> =
   'Machining - Automated Deburring': { toolType: null, toolSeries: null, table: 'tblDeburring', sizeField: null, cutMinutes: ALL_CUTTING, wearCalculator: wear('Deburring Tool') },
 };
 
+/**
+ * The tool a generated CAM program cuts with, by the kind its planner gives it (cad-engine cam/generate.py Tool.kind, cam/turning.py
+ * Emitter.op `kind`): a CAM-timed line's wear is its programs' own tools', each for the minutes it is at feed (user ask 2026-12-12).
+ *
+ * The planners' cutting data are for solid carbide end mills, carbide drills, an indexable face mill, machine taps and carbide turning
+ * inserts (their headers), so each kind is that tool, with the same life and price sources a calculator's tool has. An undercut
+ * groove's dovetail mill is the reference's own (cam/undercut_groove.py). A bore is turned
+ * with the turning insert, as the calculators cost it. `sized`: the tool is priced by its diameter. `insertsAreTeeth`: where its price
+ * is one insert's, one life is an edge of each tooth (a face mill's inserts; an indexable drill's centre and periphery inserts).
+ * null: no tool life is on file for the tool (NO_TOOL_DATA), and its wear stays the figure its calculator states.
+ */
+export interface CamToolSpec extends ToolSpec { sized: boolean; insertsAreTeeth?: true }
+const camTool = (tool: ToolSpec, sized: boolean, insertsAreTeeth?: true): CamToolSpec => ({ ...tool, sized, ...(insertsAreTeeth ? { insertsAreTeeth } : {}) });
+export const CAM_TOOLS: Readonly<Record<string, CamToolSpec | null>> = {
+  face: camTool(FACE_MILL, false, true),
+  end: camTool(END_MILL, true),
+  finish: camTool(END_MILL, true),
+  ball: camTool(BALL_MILL, true),
+  dovetail: camTool(DOVETAIL_MILL, true),
+  spot: camTool(CENTER_DRILL, true),
+  drill: camTool(CARBIDE_DRILL, true, true),
+  tap: camTool(TAP, false),
+  ream: camTool(REAMER, true),
+  bore: camTool(FINE_BORE, true),
+  turning: camTool(TURNING_INSERT, false),
+  boring: camTool(TURNING_INSERT, false),
+  grooving: camTool(GROOVING_INSERT, false),
+  threading: camTool(THREADING_INSERT, false),
+  knurling: null,
+};
+const CAM_TOOL_SPECS = Object.values(CAM_TOOLS).filter((t): t is CamToolSpec => t != null);
+
 /** Calculators that time no cutting tool of their own: handling, setups, inspection, chemical milling, forming, and the station sums whose tools are their operations'. */
 export const NO_CUTTING_TOOL: readonly string[] = [
   'Machining - Milling', 'Machining - Stock Prep Mill', 'Machining - Part Setup', 'Machining - Secondary Setup', 'Machining - Index Transfer',
@@ -165,7 +203,7 @@ export const NO_TOOL_DATA: Readonly<Record<string, string>> = {
 };
 
 /** The Tool Wear calculators the operations name, each once. */
-export const TOOL_WEAR_CALCULATORS: readonly string[] = [...new Set(Object.values(TOOL_WEAR_OPERATIONS).map((o) => o.wearCalculator))];
+export const TOOL_WEAR_CALCULATORS: readonly string[] = [...new Set([...Object.values(TOOL_WEAR_OPERATIONS), ...CAM_TOOL_SPECS].map((o) => o.wearCalculator))];
 
 /** The reference tables the tool rows are read from. */
-export const TOOL_WEAR_TABLES: readonly string[] = [...new Set(Object.values(TOOL_WEAR_OPERATIONS).flatMap((o) => [o.table, o.costTable]).filter((t): t is string => !!t))];
+export const TOOL_WEAR_TABLES: readonly string[] = [...new Set([...Object.values(TOOL_WEAR_OPERATIONS), ...CAM_TOOL_SPECS].flatMap((o) => [o.table, o.costTable]).filter((t): t is string => !!t))];

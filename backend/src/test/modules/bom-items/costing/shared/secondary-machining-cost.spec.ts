@@ -276,6 +276,14 @@ describe('priceSecondaryMachining (real calculators and tables)', () => {
     expect(unpriced().lines).toEqual([]);
   });
 
+  it('after a casting or a forging, a feature no operation can be priced for is a named gap line: the part cannot exist without it', () => {
+    const out = priceSecondaryMachining({ need, instances: inst, calculators, lookupContext, machineFor: () => undefined, batchSize: 100, costContext, gapUnpriced: true });
+    const gaps = out.lines.filter((l) => l.physicsGap);
+    expect(gaps.length).toBeGreaterThan(0);
+    expect(gaps.every((l) => l.totalCost === 0)).toBe(true);
+    expect(JSON.stringify(gaps.map((l) => l.physicsGap))).toMatch(/SimpleHole:1/);
+  });
+
   it('the as-cast hole is not machined', () => {
     expect(result.features.map((f) => f.label)).not.toContain('SimpleHole:2');
   });

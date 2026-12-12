@@ -19,6 +19,19 @@ def test_repeated_instances_collapse_into_quantities(nested_assembly):
     assert {c.name: c.quantity for c in by_name["Sub"].children} == {"Box": 2, "Cyl": 1}
 
 
+def test_each_instance_keeps_where_it_sits_in_its_parent(nested_assembly):
+    """The fixture places Sub at x = 0 and 500, and Cyl once at x = 900, in the top's frame; Sub's Boxes at 0 and 50."""
+    (top,) = read_assembly(nested_assembly).roots
+    by_name = {c.name: c for c in top.children}
+    assert len(by_name["Sub"].placements) == by_name["Sub"].quantity == 2
+    assert sorted(p[9] for p in by_name["Sub"].placements) == [0.0, 500.0]
+    assert [p[9] for p in by_name["Cyl"].placements] == [900.0]
+    box = next(c for c in by_name["Sub"].children if c.name == "Box")
+    assert sorted(p[9] for p in box.placements) == [0.0, 50.0]
+    # Not rotated: the identity, row by row.
+    assert by_name["Cyl"].placements[0][:9] == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+
+
 def test_total_quantities_multiply_down_the_tree(nested_assembly):
     assembly = read_assembly(nested_assembly)
     names = {n.definition: n.name for n in _leaves(assembly.roots)}
@@ -315,3 +328,23 @@ def test_a_product_with_no_shape_is_a_specification_line_with_no_shape_of_its_ow
     spec = next(c for c in top.children if c.name == "Spec")
     assert spec.definition not in assembly.shapes and spec.quantity == 1 and spec.children == []
     assert list(part_totals(assembly.roots).values()) == [1]
+
+
+def test_a_mirrored_or_scaled_placement_keeps_its_scale_once():
+    """The kernel's matrix already carries a placement's scale factor: a mirrored instance stays mirrored (its factor is -1, and
+    multiplying it in again made it a plain copy), and a scaled one is not scaled twice."""
+    from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+
+    from shared.assembly import placement_numbers
+
+    mirrored = gp_Trsf()
+    mirrored.SetMirror(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)))
+    assert placement_numbers(mirrored) == [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+
+    doubled = gp_Trsf()
+    doubled.SetScale(gp_Pnt(0, 0, 0), 2.0)
+    assert placement_numbers(doubled)[:9] == [2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 2.0]
+
+    moved = gp_Trsf()
+    moved.SetTranslation(gp_Vec(10.0, -20.0, 30.5))
+    assert placement_numbers(moved) == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 10.0, -20.0, 30.5]

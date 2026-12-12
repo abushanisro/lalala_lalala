@@ -2,14 +2,36 @@
 // is a part like any other.
 import { aiSubject, aiSubjectHeaders } from "@/lib/ai/subject";
 import { spendingAi } from "@/lib/ai/usage-events";
+import type { AnalysisRunResult, AnalysisStatus } from "@/lib/analysis/analysis-status";
 import { aiUsageApi } from "@/lib/api/ai-usage";
 import { bomApi } from "@/lib/api/bom";
 import { cadUploadsApi } from "@/lib/api/cad-uploads";
 import { apiClient } from "@/lib/api/client";
-import { createBOMItem } from "@/lib/api/hooks/useBOMItems";
+import { createBOMItem, type BOMItem } from "@/lib/api/hooks/useBOMItems";
+import type { DrawingHole, DrawingShape, DrawingTolerance } from "@/lib/api/drawing-readings";
 import { projectsApi } from "@/lib/api/projects";
 
+import type { EarlierPart } from "./plan";
 import type { IntakeApi } from "./run";
+
+/** How often a run in progress is asked where it is. */
+const FOLLOW_MS = 3000;
+
+/**
+ * Makes a part's analysis current and answers when its run has ended. The run is started and then followed with one short request at a
+ * time: a large part's run takes minutes (its CAM programs), longer than one request may stay open, and the server goes on with it
+ * whether or not anyone waits. The server also tries again by itself when the CAD engine was busy or did not answer.
+ */
+export async function analysed(
+  itemId: string, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => { setTimeout(resolve, ms); }),
+): Promise<{ status: AnalysisStatus }> {
+  let { status } = await apiClient.post<AnalysisRunResult>(`/bom-items/${itemId}/analysis-runs?wait=false`, {}, { retry: false });
+  while (status.running) {
+    await wait(FOLLOW_MS);
+    status = await apiClient.get<AnalysisStatus>(`/bom-items/${itemId}/analysis-status`);
+  }
+  return { status };
+}
 
 export const intakeApi: IntakeApi = {
   createProject: (name, description) => projectsApi.create({ name, ...(description ? { description } : {}) }),
@@ -32,12 +54,44 @@ export const intakeApi: IntakeApi = {
   // A dense drawing takes the reader up to three minutes; the part is then measured again with what was read.
   readMachining: itemId => spendingAi(apiClient.post<{ features: number; questions: number }>(`/drawing-readings/parts/${itemId}/machining`, undefined, { timeout: 300_000, retry: false, headers: aiSubjectHeaders() })),
   setProcessGroup: (itemId, processGroup) => apiClient.patch(`/bom-items/${itemId}/scenario-overrides`, { processGroup }),
-  // The run ends with the part's CAM programs (a large machined part's take a minute or two): waited for, so the cost uses them.
-  analyse: itemId => apiClient.post(`/bom-items/${itemId}/analysis-runs`, {}, { timeout: 300_000, retry: false }),
+  // The run ends with the part's CAM programs (a large machined part's take minutes): followed to its end, so the cost uses them.
+  analyse: itemId => analysed(itemId),
   applyScenario: (itemId, request) => apiClient.post(`/bom-items/${itemId}/scenario-applications`, request, { timeout: 240_000, retry: false }),
   importCad: (bomId, file) => cadUploadsApi.start(bomId, file),
   cadUpload: uploadId => cadUploadsApi.get(uploadId),
   approveCad: (uploadId, bomId) => cadUploadsApi.approve(uploadId, bomId),
+  // What a part holds that a cost is worked out with: costing it again from the chat uses it as it is.
+  readItem: async itemId => {
+    const item = await apiClient.get<BOMItem>(`/bom-items/${itemId}`);
+    const overrides = item.scenarioOverrides ?? {};
+    const text = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);
+    const count = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null);
+    const modelled = Boolean(item.file3dPath ?? item.fileStepPath);
+    const view = !modelled && item.file2dPath
+      ? (await apiClient.get<{ reading: { shape: DrawingShape | null; holes: DrawingHole[]; tolerances: DrawingTolerance[]; generalTolerance: string | null; unsure: string[]; material: string | null } | null }>(`/bom-items/${itemId}/drawing-reading`).catch(() => null))?.reading ?? null
+      : null;
+    return {
+      ...(!modelled && item.file2dPath ? { drawingOnly: { shape: view?.shape ?? null, holes: view?.holes ?? [], tolerances: view?.tolerances ?? [], generalTolerance: view?.generalTolerance ?? null, unsure: view?.unsure ?? [], material: view?.material ?? null } } : {}),
+      name: item.name, grade: text(item.materialGrade), processGroup: text(overrides.processGroup), location: text(overrides.location),
+      costRegion: text(overrides.costRegion), annualVolume: count(item.annualVolume), productionLifeYears: count(overrides.productionLifeYears),
+      batchSize: count(overrides.batchSize), hasFile: Boolean(item.file3dPath ?? item.fileStepPath ?? item.file2dPath),
+    };
+  },
   recalculateBom: bomId => apiClient.post(`/boms/${bomId}/cost-recalculations`, {}, { timeout: 240_000, retry: false }),
   setProjectVolume: (projectId, annualVolume) => projectsApi.update(projectId, { estimatedAnnualVolume: annualVolume }),
 };
+
+/** The parts a chat made before, as their BOM holds them, with what each was costed with: 3D models sent later are matched to them. */
+export async function earlierPartsOf(bomId: string): Promise<EarlierPart[]> {
+  const { items } = await apiClient.get<{ items: BOMItem[] }>(`/bom-items?bomId=${encodeURIComponent(bomId)}`);
+  const text = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);
+  const count = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null);
+  return items.map(item => {
+    const overrides = item.scenarioOverrides ?? {};
+    return {
+      itemId: item.id, name: item.name, partNumber: item.partNumber ?? "", has3d: text(item.file3dPath) !== null, has2d: text(item.file2dPath) !== null,
+      grade: text(item.materialGrade), processGroup: text(overrides.processGroup), location: text(overrides.location),
+      annualVolume: count(item.annualVolume), productionLifeYears: count(overrides.productionLifeYears),
+    };
+  });
+}

@@ -44,6 +44,7 @@ describe('a failed attempt', () => {
     // the engine's reason arrives as bytes when a file was asked for
     expect(classifyFailure(engineError(422, Buffer.from('{"detail":"Conversion failed"}')), 1).detail).toBe('Conversion failed');
     expect(classifyFailure(engineError(422, Buffer.from('<html>')), 1).detail).toBe('The CAD engine answered 422.');
+    expect(classifyFailure(engineError(422, { detail: 'Conversion failed: STEP file contains no solid geometry' }), 1)).toMatchObject({ code: 'no_geometry', retryInSeconds: null });
   });
 
   it('is final at once when the file is gone or its mesh is too large', () => {
@@ -96,6 +97,11 @@ describe('what a viewer is told', () => {
   it('why, when it could not be prepared', () => {
     expect(previewStateOf(STEP, row({ status: 'failed', error_code: 'engine_rejected', error_detail: '/tmp/cad-files/tmpab12.step: status 2' })))
       .toEqual({ status: 'failed', message: failureMessage('engine_rejected') });
+  });
+
+  it('that a file with no 3D shape at all (a specification listed in an assembly) has nothing to try again, and its 2D document is what it has', () => {
+    expect(previewStateOf(STEP, row({ status: 'failed', error_code: 'no_geometry' }))).toEqual({ status: 'failed', message: failureMessage('no_geometry'), noShape: true });
+    expect(failureMessage('no_geometry')).toMatch(/specification.*2D document/);
   });
 
   it('a mesh is drawn as it is, with its poster when one was made', () => {

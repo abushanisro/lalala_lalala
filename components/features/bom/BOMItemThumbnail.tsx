@@ -201,6 +201,24 @@ function STLScene({ urls, onCapture, onError }: STLCaptureProps) {
 
 const NO_PARTS: readonly BOMItem[] = [];
 
+/**
+ * The signed links already given for a part's file, by the part, the kind of file and its path, while they have life left. A BOM read
+ * again (every few seconds while the chat beside it makes its parts) draws its rows again, and a drawing has no stored picture: without
+ * this every row asked the server for its link each time, until the server refused them all (HTTP 429). The server hands a link out
+ * for an hour (SIGNED_URL_TTL_SEC); it is used here for half of that.
+ */
+const SIGNED_URL_KEPT_MS = 30 * 60_000;
+const signedUrls = new Map<string, { url: string; until: number }>();
+function signedUrlOf(itemId: string, kind: '2d' | '3d', path: string | null | undefined, signal: AbortSignal): Promise<{ url: string } | null> {
+  const key = `${itemId}:${kind}:${path ?? ''}`;
+  const kept = signedUrls.get(key);
+  if (kept && kept.until > Date.now()) return Promise.resolve({ url: kept.url });
+  return apiClient.get<{ url: string }>(`/bom-items/${itemId}/file-url/${kind}`, { signal, silent: true }).then((result) => {
+    if (result?.url) signedUrls.set(key, { url: result.url, until: Date.now() + SIGNED_URL_KEPT_MS });
+    return result;
+  });
+}
+
 export function BOMItemThumbnail({ item, onClick, size = 'md', parts = NO_PARTS }: BOMItemThumbnailProps) {
   const compact = size === 'sm';
   const containerRef = useRef<HTMLDivElement>(null);
@@ -266,7 +284,7 @@ export function BOMItemThumbnail({ item, onClick, size = 'md', parts = NO_PARTS 
     if (isAssembly) {
       // One signed URL per part model; a part whose URL cannot be had is left out of the picture rather than failing it.
       void Promise.all(parts.map((part) =>
-        apiClient.get<{ url: string }>(`/bom-items/${part.id}/file-url/3d`, { signal: controller.signal, silent: true }).catch(() => null),
+        signedUrlOf(part.id, '3d', part.file3dPath, controller.signal).catch(() => null),
       )).then((results) => {
         if (controller.signal.aborted) return;
         const urls = results.flatMap((result) => (result && classifyFile(result.url.split('?')[0]) === 'stl' ? [result.url] : []));
@@ -276,12 +294,7 @@ export function BOMItemThumbnail({ item, onClick, size = 'md', parts = NO_PARTS 
       return () => controller.abort();
     }
 
-    const endpoint = is3d
-      ? `/bom-items/${item.id}/file-url/3d`
-      : `/bom-items/${item.id}/file-url/2d`;
-
-    apiClient
-      .get<{ url: string }>(endpoint, { signal: controller.signal, silent: true })
+    signedUrlOf(item.id, is3d ? '3d' : '2d', is3d ? item.file3dPath : item.file2dPath, controller.signal)
       .then((result) => {
         if (!result) {
           setPhase('error');

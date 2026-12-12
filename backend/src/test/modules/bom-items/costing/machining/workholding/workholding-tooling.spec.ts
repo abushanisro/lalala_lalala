@@ -132,10 +132,23 @@ describe('a mandrel, for a part turned from tube', () => {
     expect(made?.detail).toContain('Hardening and grinding it are not costed');
   });
 
+  it('holds a thin part cut from solid bar by the hole through it on its turning axis: the mandrel is that bore\'s', () => {
+    const ring = lathe({ thinWall: true, setups: 1 });
+    const made = items(ring, { turned: { diameterMm: 45, lengthMm: 80, throughBoreMm: 36 } }).find((i) => i.item === 'mandrel');
+    expect(made?.notCosted).toBeNull();
+    const bore = made?.steps.find((s) => s.fieldName === 'Mandrel diameter');
+    expect(bore?.value).toBe(36);
+    expect(bore?.source).toBe('CAD: the hole through the whole part on its turning axis (the largest round that passes it)');
+    expect(made?.costUsd).toBeGreaterThan(0);
+    // a tube's own bore is the one it is held by, whatever the part's
+    const ofTube = items(tube, { turned: { diameterMm: 45, lengthMm: 80, throughBoreMm: 36 } }).find((i) => i.item === 'mandrel');
+    expect(ofTube?.steps.find((s) => s.fieldName === 'Mandrel diameter')?.value).toBe(40);
+  });
+
   it('says what it lacks: a bore, a bar price, a build rate, the lathe\'s setup time, the stock model', () => {
     const why = (over: Partial<WorkholdingToolingInput>, part = tube) => items(part, over).find((i) => i.item === 'mandrel')?.notCosted;
-    // a thin bored part cut from bar has no measured bore
-    expect(why({}, lathe({ thinWall: true, setups: 1 }))).toBe('the bore the mandrel holds the part by is not on file (only a tube\'s bore is measured).');
+    // a thin part cut from bar with no hole through it on its axis has no bore to be held by
+    expect(why({}, lathe({ thinWall: true, setups: 1 }))).toBe('the part has no bore for a mandrel to hold it by: its stock is not a tube, and no hole goes through it on its turning axis.');
     expect(why({ shop: { ...SHOP, mandrelBar: null } })).toBe('no steel round bar is priced for USA, so the mandrel\'s bar has no price.');
     expect(why({ shop: { ...SHOP, buildRate: null } })).toBe('no build rate is on file for the hours of turning it.');
     expect(why({ machineSetup: null })).toBe('the lathe\'s own setup time is not on file, so setting it up for the one mandrel has no time.');

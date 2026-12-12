@@ -15,7 +15,7 @@ interface User {
 import { calculatorRunColumns, NO_CALCULATION, type LookupMatches } from '../costing/shared/calculator-run';
 import { catalogRowForLine, identityRows, type CatalogRow } from '../process-catalog/catalog-row-for-line';
 import { blocksApply, MISSING_ANALYSIS_TEXT } from '../analysis-status';
-import { ApplyRouteDto, AUTO_ROUTE_ID, type ApplyRouteResult, ApplyCustomRouteDto, type ApplyCustomRouteResult } from '../dto/apply-route.dto';
+import { ApplyRouteDto, AUTO_ROUTE_ID, CUSTOM_ROUTE_NOTE, type ApplyRouteResult, ApplyCustomRouteDto, type ApplyCustomRouteResult } from '../dto/apply-route.dto';
 import type { CalculationTraceStep, PhysicsGap } from '../dto/cost-breakdown.dto';
 import { LOCATION_INFO } from '../costing/shared/core/default-rates.constants';
 import { findRouteDataGaps, isNoCostFeature, isPerPartCharge, lineDataGap, NO_COST_FEATURE, noCostFeatureLine, persistableCycleSec, selectAppliableRoute, type RouteDataGapLine } from '../costing/shared/core/engine-kernel';
@@ -334,7 +334,7 @@ export class RouteApplicationService {
 
     const routeLabel = `Custom: ${dto.steps.map((s) => s.process).join(' + ')}`;
     const insertedOps = await this.writeProcessLinesAsRecords(
-      id, orderedLines, batchSize, location, user, token, `auto_fill_from_custom_route:${id}`,
+      id, orderedLines, batchSize, location, user, token, `${CUSTOM_ROUTE_NOTE}${id}`,
       {
         // resolveRealMachineRate returns HR Rates' own USD rates, so these
         // lines are USD whatever the factory currency is. This caller was always honest about its denomination -- only

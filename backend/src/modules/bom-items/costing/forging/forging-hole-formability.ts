@@ -56,3 +56,12 @@ export function directionalHoleFormability(
 /** A forging's hole: pierced along the die direction, at least minForgeableHoleDiameter wide. */
 export const forgedHoleFormability = (hole: ForgedHole, minHoleMm: number | null, dieDirection: readonly number[] | null) =>
   directionalHoleFormability(FORGED_HOLES, hole, minHoleMm, dieDirection);
+
+/**
+ * A near-net blank (a forging) is not the finished part: every feature but a hole (judged by the closing direction above) and a sharp edge (the
+ * deburring's) is machined to its finished size from the blank's allowance. Null for those two. Pure.
+ */
+export function nearNetFinishFormability(blank: string, featureType: string): ForgedHoleFormability | null {
+  if (featureType === 'SimpleHole' || featureType === 'MultiStepHole' || featureType === 'SharpEdge') return null;
+  return { formable: false, detail: `a ${blank.toLowerCase()} is a near-net blank: this ${featureType} is machined to its finished size from the blank's allowance` };
+}

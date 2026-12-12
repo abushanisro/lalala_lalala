@@ -191,16 +191,52 @@ function bandRow(rows: readonly Row[], column: string, value: number): Row | und
   return sorted.find((r) => Number(r[column]) >= value) ?? sorted[sorted.length - 1];
 }
 
+/** How far a ring's outline may be from a circle: its parting line from pi x its outside diameter, its outline and bore from the circle's area. */
+const RING_PERIMETER_TOLERANCE = 0.05;
+const RING_AREA_TOLERANCE = 0.1;
+
 /**
- * A ring: round in plan (its two plan extents within 10 % of each other) with a through hole along the die direction, of at least the least
- * forgeable hole diameter, as its bore. Returns the ring's outside and bore diameters; null when the part is not one.
+ * A ring: round in plan with a through hole along the die direction, of at least the least forgeable hole diameter, as its bore. Returns the
+ * ring's outside and bore diameters; null when the part is not one.
+ *
+ * Round in plan is the outline itself, not its two extents: a square block is as long as it is wide, and so is a disc. The parting line (the
+ * outline's outer boundary) of a round part is pi x its outside diameter, and its outline with the bore filled in is the circle's area; a
+ * square of the same width has a parting line 27 % longer and an area 27 % larger, and is not rolled: it is forged in a die, or cut from stock.
  */
 export function ringOf(part: ForgingPart, minHoleMm: number): { outsideMm: number; boreMm: number; heightMm: number } | null {
   const { planLengthMm: l, planWidthMm: w, dieDepthMm: h } = part;
   if (l == null || w == null || h == null || l <= 0 || w <= 0 || Math.abs(l - w) / Math.max(l, w) > 0.1) return null;
+  const outsideMm = Math.max(l, w);
+  if (Math.abs(part.partingPerimeterMm - Math.PI * outsideMm) > RING_PERIMETER_TOLERANCE * Math.PI * outsideMm) return null;
   const bores = part.holes.filter((x) => x.variant === 'through' && x.angleToDieDeg != null && x.angleToDieDeg <= 5 && x.diameterMm >= minHoleMm && x.diameterMm < Math.min(l, w));
   const bore = bores.sort((a, b) => b.diameterMm - a.diameterMm)[0];
-  return bore ? { outsideMm: Math.max(l, w), boreMm: bore.diameterMm, heightMm: h } : null;
+  if (!bore) return null;
+  const circle = (Math.PI / 4) * outsideMm ** 2;
+  if (Math.abs(part.projectedAreaMm2 + (Math.PI / 4) * bore.diameterMm ** 2 - circle) > RING_AREA_TOLERANCE * circle) return null;
+  return { outsideMm, boreMm: bore.diameterMm, heightMm: h };
+}
+
+/**
+ * The ring a ring mill rolls for the part: a plain rectangular section, its outside, bore and height each the part's with `allowanceMm` of
+ * stock on every side (the mill rolls a plain ring; grooves, flanges and steps are machined). The part's own volume when that is larger.
+ */
+export function rolledRingVolumeMm3(ring: { outsideMm: number; boreMm: number; heightMm: number }, allowanceMm: number, partVolumeMm3: number): number {
+  const od = ring.outsideMm + 2 * allowanceMm;
+  const id = Math.max(0, ring.boreMm - 2 * allowanceMm);
+  return Math.max(partVolumeMm3, (Math.PI / 4) * (od ** 2 - id ** 2) * (ring.heightMm + 2 * allowanceMm));
+}
+
+/**
+ * The piece flat dies upset for the part: its outline (with the openings along the die direction that are pierced filled in: flat dies pierce
+ * nothing) grown by `allowanceMm` all round, over its depth with `allowanceMm` on each face. Pockets, steps and holes are machined from it. The
+ * part's own volume when that is larger.
+ */
+export function openDieVolumeMm3(part: ForgingPart, allowanceMm: number): number | null {
+  if (part.dieDepthMm == null) return null;
+  const openings = part.holes.filter((x) => x.variant === 'through' && x.angleToDieDeg != null && x.angleToDieDeg <= 5)
+    .reduce((s, x) => s + (Math.PI / 4) * x.diameterMm ** 2, 0);
+  const outline = part.projectedAreaMm2 + openings + part.partingPerimeterMm * allowanceMm;
+  return Math.max(part.volumeMm3, outline * (part.dieDepthMm + 2 * allowanceMm));
 }
 
 /** The routes of the part (each complete or with its gaps), the routes that could not be built and why, and what keeps every route from being built. */
@@ -308,9 +344,22 @@ export function buildForgingRoutes(input: ForgingRouteInput): { routes: ForgingR
    * steps that make it: the band saw and the heating. `metal(scale)` is the mult volume for a scale loss percentage, with the run behind it.
    */
   const multOf = (metal: (scale: number) => { volumeMm3: number; run: ReferenceCalcRun } | { reasons: string[] }) => {
-    // The thinnest bar that keeps the mult within the billet ratio range; induction heating when that bar and mult suit a coil.
+    // Of the bars that keep the mult within the billet ratio range, the one that wastes the least of a standard bar (bandSawKerfWidth between
+    // mults, standardStockLength's end shared by its mults), the thinner on a tie; induction heating when that bar and mult suit a coil. The data
+    // gives the range, not a bar within it: a forge plans the bar that leaves the least end, and the thinnest can leave most of a mult unused.
     // The engineer's bar and heating (Cost Guide) stand in for these choices; the machines still have to take them.
-    const pickBar = (v: number) => overrides.barDiameterMm ?? bars.find((d) => { const ratio = (4 * v) / (Math.PI * d ** 3); return ratio <= maxRatio! && ratio >= minRatio!; });
+    const [stockLength, kerf] = [num('standardStockLength'), num('bandSawKerfWidth')];
+    const inRange = (v: number) => bars.filter((d) => { const ratio = (4 * v) / (Math.PI * d ** 3); return ratio <= maxRatio! && ratio >= minRatio!; });
+    const boughtMm3 = (v: number, d: number) => {
+      const area = (Math.PI * d ** 2) / 4;
+      return area * (stockLength! / Math.max(1, Math.floor(stockLength! / (v / area + kerf!))));
+    };
+    const leastWaste = (v: number) => {
+      const fits = inRange(v);
+      if (stockLength == null || kerf == null || !(stockLength > 0)) return fits[0];
+      return fits.reduce<number | undefined>((best, d) => (best == null || boughtMm3(v, d) < boughtMm3(v, best) - 1e-6 ? d : best), undefined);
+    };
+    const pickBar = (v: number) => overrides.barDiameterMm ?? leastWaste(v);
     const forced = overrides.heating ?? null;
     let m = metal(forced === 'furnace' ? scaleFurnace! : scaleInduction!);
     if ('reasons' in m) return m;
@@ -324,22 +373,24 @@ export function buildForgingRoutes(input: ForgingRouteInput): { routes: ForgingR
     }
     if (bar == null) return { reasons: [`no round bar of roundBarSizes gives a mult between ${minRatio} and ${maxRatio} times its diameter long (minBilletRatio, maxBilletRatio)`] };
     const ratio = (4 * m.volumeMm3) / (Math.PI * bar ** 3);
-    // The bar the data picks: the thinnest of roundBarSizes whose mult is within the billet ratio range, as the calculation it is.
+    // The bar the engine picks: of roundBarSizes whose mult is within the billet ratio range, the one that buys the least bar, as the calculation it is.
     const metalRef = runRef('Mult volume', m.run);
-    const pickedRef = (b: number): SourceRef => calculation('Bar Diameter: the thinnest round bar that keeps the mult within the billet ratio range', [
+    const pickedRef = (b: number): SourceRef => calculation('Bar Diameter: the round bar within the billet ratio range that wastes the least bar', [
       inputStep('Mult volume', 'mm³', m.volumeMm3, "the metal forged, with its heating's scale loss", metalRef),
       inputStep('Least billet ratio', null, minRatio!, 'Forging variable minBilletRatio', forgingVariableRef('minBilletRatio')),
       inputStep('Greatest billet ratio', null, maxRatio!, 'Forging variable maxBilletRatio', forgingVariableRef('maxBilletRatio')),
-      inputStep('Round bar size', 'mm', b, 'forging_roundBarSizes: the thinnest size within the range',
+      ...(stockLength != null && kerf != null ? [
+        inputStep('Standard stock length', 'mm', stockLength, 'Forging variable standardStockLength', forgingVariableRef('standardStockLength')),
+        inputStep('Kerf', 'mm', kerf, 'Forging variable bandSawKerfWidth', forgingVariableRef('bandSawKerfWidth')),
+      ] : []),
+      inputStep('Round bar size', 'mm', b, `forging_roundBarSizes: of the sizes within the range (${inRange(m.volumeMm3).join(', ')} mm), the one that buys the least bar per mult`,
         { kind: 'lookup', domain: FORGING_DOMAIN, table: 'forging_roundBarSizes', column: 'Size (mm)', row: { 'Size (mm)': b } }),
-      resultStep('Bar Diameter', 'mm', b, 'the thinnest {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio}'),
+      resultStep('Bar Diameter', 'mm', b, 'the {Round bar size} with {Least billet ratio} <= 4 x {Mult volume} / (pi x size³) <= {Greatest billet ratio} whose bar area x {Standard stock length} / floor({Standard stock length} / (mult length + {Kerf})) is least'),
     ]);
-    const dataBar = overrides.barDiameterMm != null
-      ? bars.find((d) => { const q = (4 * m.volumeMm3) / (Math.PI * d ** 3); return q <= maxRatio! && q >= minRatio!; })
-      : bar;
+    const dataBar = overrides.barDiameterMm != null ? leastWaste(m.volumeMm3) : bar;
     const barSeed: CalcSeed = overrides.barDiameterMm != null
       ? { value: bar, source: `round bar ${bar} mm, set in the Cost Guide`, ref: costGuideRef('Bar Diameter', 'mm', bar, dataBar != null ? { value: dataBar, source: `round bar ${dataBar} mm (roundBarSizes)`, ref: pickedRef(dataBar) } : null) }
-      : { value: bar, source: `round bar ${bar} mm (roundBarSizes: the thinnest that keeps the mult within the billet ratio range)`, ref: pickedRef(bar) };
+      : { value: bar, source: `round bar ${bar} mm (roundBarSizes: within the billet ratio range, the least bar bought)`, ref: pickedRef(bar) };
     const setNotes = [
       ...(overrides.barDiameterMm != null ? [`The bar is ${bar} mm as set in the Cost Guide${ratio > maxRatio! || ratio < minRatio! ? `: its mult is ${r2(ratio)} diameters long, outside the billet ratio range ${minRatio} to ${maxRatio} (minBilletRatio, maxBilletRatio)` : ''}.`] : []),
       ...(forced != null ? [`The mult is heated ${forced === 'induction' ? 'by induction' : 'in a gas furnace'}, as set in the Cost Guide.`] : []),
@@ -699,29 +750,68 @@ export function buildForgingRoutes(input: ForgingRouteInput): { routes: ForgingR
     return { step: costed, forceKn: (costed.machine ? forceOn.get(costed.machine.name) : undefined) ?? 0 };
   };
 
-  // A flashless part's mult is the closed-die one (its forged volume carries no flash).
-  if (flashPct === 0 && part.dieDepthMm != null) {
-    const upset = openDie('open_die', closedMult, part.dieDepthMm, part.projectedAreaMm2, ['upset_tool_change_time_s'], { kind: 'cad', evidence: 'die_depth' });
-    finish({
-      key: 'open_die', mult: closedMult, forgedKg, steps: [closedMult.saw, closedMult.heat, upset.step], hits: 1,
-      forming: { quantity: 'force_kn', value: upset.forceKn }, trimForceKn: null, flash: null, runs: { forgedVolume: closedMult.metalRun }, dies: null,
-      warnings: ['Open-die forging upsets the mult to the part\'s height between flat dies: features the flat dies cannot form are left to machining.'],
-    });
+  // The stock forged over every face a route leaves for machining (forging variable finishAllowance): a plain ring or an upset block has it all
+  // round, not only on the faces the part's tolerances name.
+  const allowance = num('finishAllowance') ?? 0;
+  const allowanceStep = inputStep('Machining allowance', 'mm', allowance, 'Forging variable finishAllowance', forgingVariableRef('finishAllowance'));
+  /** A forged piece no calculator sizes (the plain ring, the upset block), as the run its trace opens: the piece, then its mult with the scale. */
+  const pieceRun = (name: string, steps: CalculationTraceStep[], pieceMm3: number, scale: number): ReferenceCalcRun => {
+    const multMm3 = pieceMm3 * (1 + scale / 100);
+    return {
+      sec: null, value: multMm3, outputs: { 'Forged Volume': pieceMm3, 'Mult Volume': multMm3 }, missing: [], calculatorId: null, calculatorVersion: null, lookups: {},
+      trace: [...steps, resultStep('Forged Volume', 'mm³', pieceMm3, name),
+        inputStep('Scale loss', '%', scale, 'the scale loss of the heating (scaleLossAllowancePercentage, InductionHeating)', forgingVariableRef(scale === scaleInduction ? 'scaleLossAllowancePercentageInductionHeating' : 'scaleLossAllowancePercentage')),
+        resultStep('Mult Volume', 'mm³', multMm3, '{Forged Volume} x (1 + {Scale loss} / 100)')],
+    };
+  };
+
+  // ── Open die: a flashless shape upset between flat dies ─────────────────────────────────────────────────────────────────────────────
+  // Flat dies make a plain block of the part's outline over its depth, not the part: its pockets, steps and holes are machined from the block,
+  // so the mult is the block's (openDieVolumeMm3), not the part's.
+  const blockMm3 = openDieVolumeMm3(part, allowance);
+  if (flashPct === 0 && blockMm3 != null && part.dieDepthMm != null) {
+    const blockSteps = [
+      inputStep('Outline', 'mm²', part.projectedAreaMm2, 'CAD: the outline along the die direction', { kind: 'cad', evidence: 'projected_area' }),
+      inputStep('Parting line', 'mm', part.partingPerimeterMm, 'CAD: the length of that outline', { kind: 'cad', evidence: 'parting_perimeter' }),
+      inputStep('Depth', 'mm', part.dieDepthMm, "CAD: the part's extent along the die direction", { kind: 'cad', evidence: 'die_depth' }),
+      allowanceStep,
+    ];
+    const blockMult = multOf((scale) => ({ volumeMm3: blockMm3 * (1 + scale / 100), run: pieceRun('({Outline} + pierced openings filled + {Parting line} x {Machining allowance}) x ({Depth} + 2 x {Machining allowance})', blockSteps, blockMm3, scale) }));
+    if ('reasons' in blockMult) gaps.push({ key: 'open_die', label: labelOf('open_die'), reason: blockMult.reasons.join('; ') });
+    else {
+      const upset = openDie('open_die', blockMult, part.dieDepthMm + 2 * allowance, part.projectedAreaMm2, ['upset_tool_change_time_s'], { kind: 'cad', evidence: 'die_depth' });
+      finish({
+        key: 'open_die', mult: blockMult, forgedKg: blockMm3 * 1e-9 * density, steps: [blockMult.saw, blockMult.heat, upset.step], hits: 1,
+        forming: { quantity: 'force_kn', value: upset.forceKn }, trimForceKn: null, flash: null, runs: { forgedVolume: blockMult.metalRun }, dies: null,
+        warnings: [`Open-die forging upsets the mult between flat dies to a plain block of the part's outline, ${r2(part.dieDepthMm + 2 * allowance)} mm high (${Math.round(blockMm3 / 1000)} cm³): its pockets, steps and holes are machined from the block.`],
+      });
+    }
   } else gaps.push({ key: 'open_die', label: labelOf('open_die'), reason: flashPct > 0 ? `complexity ${complexity} carries flash (partComplexityBasedData): open-die forging makes only the flashless shapes (complexity 1 to 3)` : "the part's depth along the die direction is not measured" });
 
   // ── Ring rolling: a ring rolled out from an upset, punched and pierced preform ─────────────────────────────────────────────────────────
   const ring = ringOf(part, minHole!);
   if (!ring) gaps.push({ key: 'ring_rolling', label: labelOf('ring_rolling'), reason: 'the part is not a ring: round in plan with a through bore along the die direction of at least minForgeableHoleDiameter' });
   else {
-    const preform = run(RING_PREFORM, null, {}, 'Preform Wall');
+    // The mill rolls a plain ring over the part (rolledRingVolumeMm3): the preform, the mult and the ring's weight are that ring's.
+    const ringMm3 = rolledRingVolumeMm3(ring, allowance, part.volumeMm3);
+    const preform = run(RING_PREFORM, null, {}, 'Preform Wall', {}, {
+      volume_mm3: { value: ringMm3, source: `the rolled ring: outside ${Math.round(ring.outsideMm)} + 2 x ${allowance} mm, bore ${ring.boreMm} - 2 x ${allowance} mm, ${ring.heightMm} + 2 x ${allowance} mm high (finishAllowance all round)`, ref: calculation('Rolled ring volume', [
+        inputStep('Outside diameter', 'mm', ring.outsideMm, "CAD: the ring's plan extent", { kind: 'cad', evidence: 'plan_length' }),
+        inputStep('Bore', 'mm', ring.boreMm, 'CAD: the through bore along the die direction', { kind: 'cad', evidence: 'hole_diameters' }),
+        inputStep('Height', 'mm', ring.heightMm, "CAD: the part's extent along the die direction", { kind: 'cad', evidence: 'die_depth' }),
+        allowanceStep,
+        resultStep('Rolled Ring Volume', 'mm³', ringMm3, 'max(part volume, pi / 4 x (({Outside diameter} + 2 x {Machining allowance})² - ({Bore} - 2 x {Machining allowance})²) x ({Height} + 2 x {Machining allowance}))'),
+      ]) },
+      die_depth_mm: { value: ring.heightMm + 2 * allowance, source: `the rolled ring's height: ${ring.heightMm} + 2 x ${allowance} mm (finishAllowance)`, ref: { kind: 'cad', evidence: 'die_depth' } },
+    });
     if ('reasons' in preform) gaps.push({ key: 'ring_rolling', label: labelOf('ring_rolling'), reason: preform.reasons.join('; ') });
     else {
       const slug = preform.run.outputs['Slug Volume']!;
       const preformHeight = preform.run.outputs['Preform Height']!;
-      const mult = multOf((scale) => ({ volumeMm3: (part.volumeMm3 + slug) * (1 + scale / 100), run: preform.run }));
+      const mult = multOf((scale) => ({ volumeMm3: (ringMm3 + slug) * (1 + scale / 100), run: preform.run }));
       if ('reasons' in mult) gaps.push({ key: 'ring_rolling', label: labelOf('ring_rolling'), reason: mult.reasons.join('; ') });
       else {
-        const ringKg = netKg;
+        const ringKg = ringMm3 * 1e-9 * density;
         const velocityRow = bandRow(table('tblMandrelVelocity'), 'Ring Weight (kg)', ringKg);
         const preformOd = preform.run.outputs['Preform Outside Diameter']!;
         const preformRef = runRef(RING_PREFORM, preform.run);
@@ -746,9 +836,9 @@ export function buildForgingRoutes(input: ForgingRouteInput): { routes: ForgingR
           }, { 'forging_tblMandrelVelocity.Mandrel Velocity (mm / s)': rowSeed('tblMandrelVelocity', velocityRow, 'Mandrel Velocity (mm / s)', ['Ring Weight (kg)']) });
         }, ['It rolls the ring\'s outside diameter', 'It takes the preform height']);
         finish({
-          key: 'ring_rolling', mult, forgedKg: (part.volumeMm3 + slug) * 1e-9 * density, steps: [mult.saw, mult.heat, upset.step, rolling], hits: 1,
+          key: 'ring_rolling', mult, forgedKg: ringKg, steps: [mult.saw, mult.heat, upset.step, rolling], hits: 1,
           forming: { quantity: 'force_kn', value: upset.forceKn }, trimForceKn: null, flash: null, runs: { ringPreform: preform.run }, dies: null,
-          warnings: [`A ring ${Math.round(ring.outsideMm)} mm outside, ${ring.boreMm} mm bore, ${ring.heightMm} mm high: the mult is upset to ${r2(preformHeight)} mm, punched ${r2(preform.run.outputs['Punch Diameter']!)} mm and pierced (a ${Math.round(slug)} mm³ slug), then rolled out.`],
+          warnings: [`A ring ${Math.round(ring.outsideMm)} mm outside, ${ring.boreMm} mm bore, ${ring.heightMm} mm high, rolled as a plain ring of ${r2(ringKg)} kg (${allowance} mm stock all round; its steps and grooves are machined): the mult is upset to ${r2(preformHeight)} mm, punched ${r2(preform.run.outputs['Punch Diameter']!)} mm and pierced (a ${Math.round(slug)} mm³ slug), then rolled out.`],
         });
       }
     }

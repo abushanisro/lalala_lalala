@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { NO_BRIEF, type DrawingReading, type DrawingTolerance } from "@/lib/api/drawing-readings";
-import { answeredFromList, applyAnswer, matchChoice, matchesNone, narrative, narrativePoints, NEED_KINDS, needKey, nextNeed, quantityFrom, questionFor, sizeFrom, withBrief, type Lists, type Need } from "@/lib/intake/conversation";
+import { answerForm, answeredFromList, applyAnswer, matchChoice, matchesNone, narrative, narrativePoints, NEED_KINDS, needKey, nextNeed, quantityFrom, questionFor, sizeFrom, withBrief, type Lists, type Need } from "@/lib/intake/conversation";
 import type { IntakePlan, PlanPart } from "@/lib/intake/plan";
 
 const LISTS: Lists = {
@@ -38,17 +38,17 @@ describe("nextNeed", () => {
     }
   });
 
-  it("asks the overall size of a part that has only a drawing that does not settle it, and nothing more about it once that is skipped", () => {
+  it("asks the overall size of a part that has only a drawing that does not settle it, and goes on to the job once that is skipped", () => {
     expect(nextNeed(plan([drawn()]), [])).toEqual({ kind: "overall", part: "mirror.png" });
     const skipped = [needKey({ kind: "overall", part: "mirror.png" })];
-    expect(nextNeed(plan([drawn({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), skipped)).toBeNull();   // not even where it is made
+    expect(nextNeed(plan([drawn({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), skipped)).toEqual({ kind: "location", part: null });   // a skipped size does not stop the questions
     // A drawing that states the part's size is measured from it, so it is asked about like a part with a CAD file.
     expect(nextNeed(plan([drawn({ shape: block })]), [])).toEqual({ kind: "process", part: "mirror.png" });
     expect(nextNeed(plan([drawn({ shape: block, processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]), [])).toEqual({ kind: "location", part: null });
     // Beside a part that has its CAD file, the drawn part's size is asked first, in the order the parts came.
     const two = plan([drawn(), part({ file: "bracket.pdf", name: "Bracket", model: "bracket.step" })]);
     expect(nextNeed(two, [])).toEqual({ kind: "overall", part: "mirror.png" });
-    expect(nextNeed(two, skipped)).toEqual({ kind: "process", part: "bracket.pdf" });
+    expect(nextNeed(two, skipped)).toEqual({ kind: "process", part: "mirror.png" });   // the skipped part's own questions go on, in the order the parts came
   });
 
   it("takes the size as people type it, and measures the part from it", () => {
@@ -61,15 +61,15 @@ describe("nextNeed", () => {
     for (const wrong of ["", "about a foot", "584 x 584", "0 x 10 x 10", "1 x 2 x 3 x 4", "30000 x 10 x 10"]) expect(sizeFrom(wrong)).toBeNull();
     const question = questionFor({ kind: "overall", part: "mirror.png" }, plan([drawn({ unsure: ["Overall size not clearly established: 23.00 in is the overall length.", "Ra 0.8 on the bores."] })]), { groups: [], grades: [], locations: [] });
     expect(question.text).toBe("What is the overall size of Car side mirror cover?");
-    expect(question.hint).toContain("The drawing does not settle it: Overall size not clearly established: 23.00 in is the overall length.");
-    expect(question.hint).not.toContain("Ra 0.8");
+    // Short: what the reading could not settle is in the reading above it, not said again on the question.
+    expect(question.hint).toBe("The drawing does not state it. Say it in your own words, like 120 x 80 x 40 mm or Ø80 x 120 mm.");
     expect(question.options).toEqual([]);
     const answered = applyAnswer(plan([drawn()]), question, "23 x 23 x 16.4 in");
     if ("error" in answered) throw new Error(answered.error);
     expect(answered.said).toBe("Block 584.2 × 584.2 × 416.56 mm");
     expect(answered.plan.parts[0]?.shape).toEqual({ kind: "block", lengthMm: 584.2, widthMm: 584.2, heightMm: 416.56 });
     const refused = applyAnswer(plan([drawn()]), question, "big");
-    expect("error" in refused && refused.error.startsWith("Type three sizes")).toBe(true);
+    expect("error" in refused && refused.error.startsWith("That holds no size I can use.")).toBe(true);
   });
 
   it("goes on to the production life when the yearly quantity is skipped, and asks neither once the place is skipped: there is then no cost", () => {
@@ -108,7 +108,7 @@ describe("questionFor", () => {
     expect(casting.options.map(o => o.value)).toEqual(["Die Casting", "Sand Casting"]);
     expect(casting.pick).toBeNull();
     const none = questionFor({ kind: "process", part: "mirror.png" }, plan([part()]), LISTS, null);
-    expect(none.options.map(o => o.value)).toEqual(["Machining", "Sheet Metal", "Plastic Molding", "Die Casting", "Sand Casting"]);   // five at most
+    expect(none.options.map(o => o.value)).toEqual(["Stock Machining", "Sheet Metal", "Plastic Molding", "Die Casting", "Sand Casting"]);   // five at most
     expect(none.pick).toBeNull();
   });
 
@@ -123,16 +123,18 @@ describe("questionFor", () => {
     expect(moulded.pick).toBe("Plastic Molding");
   });
 
-  it("asks how many are made a year and for how long with what is suggested for the part first and recommended, else the usual ones with none picked", () => {
+  it("asks how many are made a year and for how long with the numbers suggested for the part, smallest first and the likeliest recommended, else the usual ones with none picked", () => {
     const job = plan([part({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })], { location: "India" });
     const usual = questionFor({ kind: "volume", part: null }, job, LISTS);
     expect(usual).toMatchObject({ text: "How many are made in a year?", pick: null, options: [{ value: "1,000" }, { value: "10,000" }, { value: "50,000" }, { value: "100,000" }, { value: "500,000" }] });
     expect(usual.skip).toBe("Skip, and it is costed with no yearly quantity: as a batch of one.");
     const car = questionFor({ kind: "volume", part: null }, job, LISTS, null, [{ choice: "100,000", why: "A car part." }, { choice: "50,000", why: "A smaller model." }, { choice: "7", why: "Not on the list." }]);
-    expect(car.options).toEqual([{ value: "100,000", why: "A car part." }, { value: "50,000", why: "A smaller model." }]);
+    // A number is offered by itself and in order: no sentence under it, and the recommended one is marked where it stands.
+    expect(car.options).toEqual([{ value: "50,000" }, { value: "100,000" }]);
     expect(car.pick).toBe("100,000");
-    const life = questionFor({ kind: "life", part: null }, job, LISTS, null, [{ choice: "5 years", why: "A car model's run." }]);
-    expect(life).toMatchObject({ text: "For how many years are they made?", pick: "5 years", options: [{ value: "5 years", why: "A car model's run." }] });
+    expect(car.hint).toBe("Choose a quantity, or type the number.");
+    const life = questionFor({ kind: "life", part: null }, job, LISTS, null, [{ choice: "5 years", why: "A car model's run." }, { choice: "7 years", why: "" }, { choice: "3 years", why: "" }]);
+    expect(life).toMatchObject({ text: "For how many years are they made?", pick: "5 years", options: [{ value: "3 years" }, { value: "5 years" }, { value: "7 years" }] });
     expect(questionFor({ kind: "life", part: null }, job, LISTS).options.map(o => o.value)).toEqual(["1 year", "3 years", "5 years", "7 years", "10 years"]);
   });
 
@@ -160,7 +162,7 @@ describe("questionFor", () => {
     const asked = questionFor({ kind: "grade", part: "mirror.png" }, moulded, lists, null, suggested);
     expect(asked.pick).toBe("ABS, High Impact");
     expect(asked.options).toEqual([{ value: "ABS, High Impact", why: "Suggested. Exterior trim takes knocks." }, { value: "PC/ABS Blend", why: "Suggested." }]);
-    expect(asked.hint).toBe("The drawing names no material. These are suggested from what the part is: choose one, or type one to search the Plastic Molding materials.");
+    expect(asked.hint).toBe("The drawing names no material. These are suggested: choose one, or type one to search the Plastic Molding materials.");
     expect(questionFor({ kind: "grade", part: "mirror.png" }, moulded, lists).hint).toBe("The drawing names no material. Type a grade to search the Plastic Molding materials.");
   });
 
@@ -202,6 +204,71 @@ describe("matchChoice", () => {
     expect(matchChoice("abs", LISTS.grades)).toEqual({ error: 'Several match "abs": ABS, General Purpose; ABS, High Impact; PC/ABS Blend. Type more of the name.' });
     expect(matchChoice("titanium", LISTS.grades)).toEqual({ error: 'Nothing here is called "titanium".' });
     expect(matchChoice("  ", LISTS.grades)).toEqual({ error: "Choose an answer, or type one." });
+  });
+});
+
+describe("the overall size a drawing does not state, worked out from it", () => {
+  const need = { kind: "overall", part: "mirror.png" } as const;
+  const none = { groups: [], grades: [], locations: [] };
+  const estimates = [
+    { choice: "120 x 80 x 40 mm", why: "Length from the 4 x 30 hole pitch; height scaled from the side view." },
+    { choice: "about a hand", why: "Not a size." },
+    { choice: "Ø80 x 120 mm", why: "The largest diameter and the stepped lengths." },
+  ];
+
+  it("offers the estimates that are sizes, the likeliest recommended, each said to be an estimate; a skip takes the recommended one", () => {
+    const question = questionFor(need, plan([drawn()]), none, null, estimates);
+    expect(question.options).toEqual([
+      { value: "120 x 80 x 40 mm", why: "Length from the 4 x 30 hole pitch; height scaled from the side view." },
+      { value: "Ø80 x 120 mm", why: "The largest diameter and the stepped lengths." },
+    ]);
+    expect(question.pick).toBe("120 x 80 x 40 mm");
+    expect(question.skip).toBe("Skip, and the recommended answer is used.");
+    expect(question.hint).toBe("The drawing does not state it, so these are estimated from the dimensions it does state. Choose one, or say the size in your own words.");
+  });
+
+  it("with no estimate asks for the size to be typed, and a skip leaves the part without a cost", () => {
+    const question = questionFor(need, plan([drawn()]), none);
+    expect(question).toMatchObject({ options: [], pick: null, skip: "Skip, and the part is created without a cost." });
+    expect(question.hint).toContain("Say it in your own words");
+  });
+
+  it("keeps an estimate that is taken with the part as a point to check, and a typed size as the person's own", () => {
+    const start = plan([drawn({ unsure: ["Overall length is not dimensioned."] })]);
+    const question = questionFor(need, start, none, null, estimates);
+    const taken = applyAnswer(start, question, "120 x 80 x 40 mm");
+    if ("error" in taken) throw new Error(taken.error);
+    expect(taken.said).toBe("Block 120 × 80 × 40 mm (estimated)");
+    expect(taken.plan.parts[0]).toMatchObject({
+      shape: { kind: "block", lengthMm: 120, widthMm: 80, heightMm: 40 }, sizeEstimated: true,
+      unsure: ["Overall length is not dimensioned.", "Overall size taken as Block 120 × 80 × 40 mm: an estimate, as the drawing does not state it. Length from the 4 x 30 hole pitch; height scaled from the side view."],
+    });
+    const typed = applyAnswer(start, question, "125 x 80 x 40 mm");
+    if ("error" in typed) throw new Error(typed.error);
+    expect(typed.said).toBe("Block 125 × 80 × 40 mm");
+    expect(typed.plan.parts[0]?.unsure).toEqual(["Overall length is not dimensioned."]);
+    expect(typed.plan.parts[0]).not.toHaveProperty("sizeEstimated");
+  });
+});
+
+describe("the form a value is read in", () => {
+  it("is told for a size, a yearly quantity and a production life, and not for an answer chosen from a list", () => {
+    const ready = plan([part({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]);
+    const of = (kind: "overall" | "volume" | "life" | "process" | "grade" | "location") => answerForm(questionFor({ kind, part: kind === "volume" || kind === "life" || kind === "location" ? null : "mirror.png" }, ready, LISTS));
+    expect(of("overall")).toContain('"L x W x H mm"');
+    expect(of("volume")).toContain("whole number");
+    expect(of("life")).toContain("number of years");
+    for (const listed of ["process", "grade", "location"] as const) expect(of(listed)).toBeNull();
+  });
+});
+
+describe("skipping a question", () => {
+  it("takes the recommended answer where there is one, and says so on the card; with none it keeps the question's own skip", () => {
+    const ready = plan([part({ processGroup: "Plastic Molding", grade: "ABS, General Purpose" })]);
+    expect(questionFor({ kind: "location", part: null }, ready, LISTS, null, [{ choice: "India", why: "Where your last parts were made." }])).toMatchObject({ pick: "India", skip: "Skip, and the recommended answer is used." });
+    expect(questionFor({ kind: "location", part: null }, ready, LISTS)).toMatchObject({ pick: null, skip: "Skip, and the parts are created without a cost." });
+    expect(questionFor({ kind: "volume", part: null }, ready, LISTS, null, [{ choice: "10,000", why: "" }])).toMatchObject({ pick: "10,000", skip: "Skip, and the recommended answer is used." });
+    expect(questionFor({ kind: "volume", part: null }, ready, LISTS).skip).toBe("Skip, and it is costed with no yearly quantity: as a batch of one.");
   });
 });
 
@@ -261,7 +328,10 @@ describe("narrative", () => {
         tolerance({ kind: "geometric", stated: "position Ø0.05 A B", characteristic: "position", bandMm: 0.05, count: 1, unsure: true }),
       ],
     }), "bracket.pdf");
-    expect(text).toContain(" Tolerances: Ø4.46 ±0.01 (×2), flatness 0.05; general ISO 2768-mK. To check: position Ø0.05 A B.");
+    // A geometric tolerance is told with the dimension it is on when its frame does not show it; a size is its dimension.
+    expect(text).toContain(" Tolerances: Ø4.46 ±0.01 (×2), flatness 0.05; general ISO 2768-mK. To check: position Ø0.05 A B (on Ø4.46 mm).");
+    const shown = tolerance({ kind: "geometric", stated: "⌖ 0.05 A B C (36X Ø4,46 - 15 DEEP)", characteristic: "position", bandMm: 0.05, count: 36 });
+    expect(narrative(reading({ tolerances: [shown] }), "bracket.pdf")).toContain(" Tolerances: ⌖ 0.05 A B C (36X Ø4,46 - 15 DEEP) (×36).");
     // A drawing that states none, and a reading made before tolerances were read, say nothing of them.
     expect(narrative(reading({ tolerances: [], generalTolerance: null }), "bracket.pdf")).not.toContain("Tolerances");
     expect(narrative(reading(), "bracket.pdf")).not.toContain("Tolerances");
@@ -409,8 +479,9 @@ describe("what the person's own words state", () => {
   it("takes how the person says the part is made over what the picture suggests, and does not ask the process", () => {
     const seen = plan([part({ processGroup: "Sand Casting", processReason: "The form is typical of a cast body." })]);
     const stated = withBrief(seen, { ...NO_BRIEF, process: "machining" }, LISTS.locations, LISTS.groups);
-    expect(stated.plan.parts[0]).toMatchObject({ processGroup: "Machining", processReason: "You wrote how it is made: Machining." });
-    expect(stated.taken).toEqual(["made by Machining"]);
+    // A machined part is Stock Machining where that is costed: plain Machining is its route, not a second choice.
+    expect(stated.plan.parts[0]).toMatchObject({ processGroup: "Stock Machining", processReason: "You wrote how it is made: Stock Machining." });
+    expect(stated.taken).toEqual(["made by Stock Machining"]);
     expect(nextNeed(withBrief(plan([part({ processGroup: null })]), { ...NO_BRIEF, process: "machining" }, LISTS.locations, LISTS.groups).plan, [])?.kind).not.toBe("process");
     // A way of making it that the platform has no group for is not taken, and a brief kept from before it was read states none.
     expect(withBrief(seen, { ...NO_BRIEF, process: "forging" }, LISTS.locations, ["Machining"]).plan).toEqual(seen);

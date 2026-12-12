@@ -1130,6 +1130,11 @@ class ApiClient {
         } catch (e) {
           data = { message: responseText };
         }
+        // The API answers errors as problem details (detail, title, code), like the ordinary request path reads them: without this
+        // every refused upload said only "Upload failed", and the reason (budget spent, AI off, file not a drawing) was lost.
+        if (!response.ok && isProblemContentType(response.headers.get('content-type')) && data && typeof data === 'object') {
+          data = fromProblemDetails(data);
+        }
 
         if (!response.ok) {
           tracker.recordError(response.status, data?.error?.code || 'UPLOAD_ERROR');

@@ -1,7 +1,8 @@
 import { Inject, Injectable, Logger, PayloadTooLargeException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import FormData from 'form-data';
 
-import { isDrawingName, PackDrawingsService, type PackDrawing } from './pack-drawings.service';
+import { isDrawingName, PackDrawingsService, type BomPartWithDrawing, type DrawingsToParts, type PackDrawing } from './pack-drawings.service';
+import { IN_BOM } from './pair-drawings';
 import { isZipName, NESTED_ARCHIVE_REASON, type ArchiveLimits, type ExpandedArchive } from '../../common/archive/expand-archive';
 import { expandArchiveInWorker } from '../../common/heavy-work/heavy-work';
 import { AuditService } from '../../common/audit/audit.service';
@@ -10,7 +11,7 @@ import { OBJECT_STORE, type ObjectStore } from '../../common/storage/object-stor
 import { DatabaseService } from '../../common/database/database.service';
 import { RESOURCE_LIMITS } from '../../common/resource-limits';
 import { MAX_CAD_FILE_BYTES } from '../../common/upload-limits';
-import { type CreateBOMItemDto } from '../bom-items/dto/bom-items.dto';
+import { BOMItemType, type CreateBOMItemDto } from '../bom-items/dto/bom-items.dto';
 import { BOMItemsService } from '../bom-items/bom-items.service';
 import { FileStorageService } from '../bom-items/services/file-storage.service';
 import { parseAssemblyReport, type AssemblyNode, type AssemblyReport } from './assembly-report';
@@ -427,6 +428,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     const parts = await this.drawings.partsOf(row.bom_id);
     if (parts.length === 0) throw new PermanentFailure('no_step_files', drawingsBeforePartsMessage(pack.others, pack.nested));
     const kept = await this.drawings.attachToParts(row, original, parts);
+    await this.addPartsForLooseDrawings(row, kept, parts);
     // The pack names drawings and none came back: they could not be unpacked just now (the worker's own limits), which another attempt may.
     if (kept.drawings.length === 0) throw new Error('the drawings of the pack could not be read');
     await this.drawings.save(row, kept.drawings);
@@ -447,6 +449,44 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
     });
     this.logger.log(`CAD upload ${row.id} done in ${Date.now() - startedAt} ms: ${row.file_name}, no model, ${kept.attached.length} of ${kept.drawings.length} drawing(s) kept with parts of the BOM`);
     return true;
+  }
+
+  /**
+   * A drawing that no part of the BOM answers to (its name matches none) is a part of its own: a 2D-only child part named after the
+   * file, with the drawing kept as its 2D file, so it can be read, sized from the drawing and costed. A drawing that fits several
+   * parts equally, or whose copy could not be read, stays loose as before. A part is made again for nothing already there: a file
+   * sent a second time is paired by name with the part it made, and keeps it.
+   */
+  private async addPartsForLooseDrawings(row: CadUploadRow, kept: DrawingsToParts, parts: readonly BomPartWithDrawing[]): Promise<void> {
+    if (!row.bom_id) return;
+    const loose = kept.drawings.filter((d) => !d.pairing.paired && d.bytes !== null && d.pairing.reason === IN_BOM.none);
+    if (loose.length === 0) return;
+    // Under the BOM's one assembly when it has exactly one; else at the top, as the other drawing-only parts are.
+    const roots = parts.filter((p) => p.parentId === null);
+    const parentItemId = roots.length === 1 && parts.some((p) => p.parentId === roots[0]?.id) ? roots[0]?.id : undefined;
+    const created: string[] = [];
+    for (const drawing of loose) {
+      const stem = (drawing.path.split('/').pop() ?? drawing.path).replace(/\.[^.]+$/, '');
+      let id: string | null = null;
+      try {
+        const made = await this.bomItems.createForUpload({
+          bomId: row.bom_id, name: stem, partNumber: stem, description: `Imported from ${row.file_name}: a drawing with no model`,
+          itemType: BOMItemType.CHILD_PART, parentItemId, quantity: 1, unitCost: 0, unit: 'pcs',
+        } as CreateBOMItemDto, row.created_by, row.organization_id);
+        id = made.id;
+        created.push(id);
+        await this.saveCreated(row.id, created);
+        if (!(await this.drawings.attach(row, drawing, { id, partNumber: stem }))) throw new Error(drawing.failed ?? 'its copy could not be kept with the part');
+        drawing.pairing = { path: drawing.path, paired: true, target: { file: null, definition: id, name: stem }, by: 'same_name' };
+        kept.unattached = kept.unattached.filter((u) => u.path !== drawing.path);
+        kept.attached.push({ path: drawing.path, part: stem, itemIds: [id] });
+      } catch (error) {
+        this.logger.warn(`CAD upload ${row.id}: ${drawing.path} was not made a part: ${error instanceof Error ? error.message : String(error)}`);
+        if (id !== null) { await this.removeItems([id]); created.splice(created.indexOf(id), 1); await this.saveCreated(row.id, created); }
+        drawing.itemPath = null;
+        drawing.bomItemId = null;
+      }
+    }
   }
 
   /**
@@ -735,6 +775,7 @@ export class CadUploadRunner implements OnModuleInit, OnModuleDestroy {
           itemType: item.itemType,
           parentItemId: item.parentKey ? idByKey.get(item.parentKey) : undefined,
           quantity: item.quantity,
+          ...(item.placements ? { instancePlacements: item.placements } : {}),
           unitCost: 0,
           unit: 'pcs',
           ...item.measured,
