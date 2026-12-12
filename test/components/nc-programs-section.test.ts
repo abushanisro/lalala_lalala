@@ -32,6 +32,7 @@ vi.mock('@/lib/api/hooks/useNcPrograms', () => ({
   useGenerateNcPrograms: () => ({ isPending: false, mutate: vi.fn() }),
   useRemoveNcProgram: () => ({ isPending: false, mutate: vi.fn(), variables: undefined }),
   useNcToolpath: () => ({ data: undefined, isLoading: false, error: null }),
+  useNcToolpaths: () => ({ data: undefined, isLoading: false, error: null }),
 }));
 
 const text = (markup: string) => markup.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
@@ -82,11 +83,26 @@ describe('programs generated from the 3D model', () => {
     expect(out).toContain('Generate again from 3D model');
     // Toolpaths already generated from the uploaded model need no explanation of where they come from.
     expect(out).not.toContain('That time sets its machining cost.');
-    expect(out).toContain('Generated from the 3D model: |2 programs, |12 min 00 s| on the machine|; about 6.5% of the material to remove is not reached by these 3-axis setups');
+    // All the setups together on top: one card with the whole part's values, each setup a row, and one player for them all.
+    expect(out).toContain('|All 2 setups together|Generated from the 3D model: 2 programs on Test Mill|; about 6.5% of the material to remove is not reached by these 3-axis setups');
+    expect(out).toContain('|Play all on model|');
+    expect(out).toContain('|Machine time (CAM), all setups|12 min 00 s|');
+    expect(out).toContain('|Length / feed (CAM screen)|1 min 49 s (+561% on the machine)|');
+    expect(out).toContain('|Cutting · rapid · tool change|1 min 34 s · 20.7 s · 10.8 s|');
+    expect(out).toContain('|Setups · operations · tools|2 · 6 · 1|');
+    expect(out).toContain('|1|SETUP 1 - TOP|3|900 mm|47.2 s|10.3 s|5.4 s|10 min 00 s|');
+    expect(out).toContain('|All setups|6|1.8 m|1 min 34 s|20.7 s|10.8 s|12 min 00 s|');
+    expect(out).toContain('6 operations and 1 tools over all setups');
     expect(out).toContain('|SETUP 1 - TOP|From the 3D model, program 1 of 2 · Test Mill|');
     expect(out).toContain('threads are not modelled as such in a 3D model');
     expect(out).toContain('Cut as cast iron with 1 tools');
     expect(out).toContain('|part.nc|Test Mill|');           // an uploaded program is shown as before
+  });
+
+  it('keeps the one-line total for a single setup: there is nothing to add up', () => {
+    const out = html([generated(1, 600)]);
+    expect(out).not.toContain('setups together');
+    expect(out).toContain('Generated from the 3D model: |1 program, |10 min 00 s| on the machine');
   });
 
   it('offers a first generation when none is kept', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { assumedValues, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, machineOverCam, operationColour, programOnRoute, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
+import { allSetups, assumedValues, formatSeconds, generatedTotal, isCurrentGenerated, isGeneratedProgram, joinToolpaths, machineOverCam, type NcProgram, operationColour, programOnRoute, toViewer, toolAt, type Toolpath } from '@/lib/cam/nc-programs';
 
 describe('an NC program on the part page', () => {
   it('times read as people read them', () => {
@@ -183,5 +183,71 @@ describe('isCurrentGenerated: a generated program still to cost by', () => {
     expect(isCurrentGenerated(p('cam-gen-2'))).toBe(true);
     expect(isCurrentGenerated(p('cam-turn-1'))).toBe(false);
     expect(isCurrentGenerated(p())).toBe(false);
+  });
+});
+
+describe('all the generated setups as one job', () => {
+  const op = (index: number, tool: string, totalS: number) => ({ index, tool, label: `OP ${tool}`, firstLine: 1, lastLine: 2, totalS, cuttingS: totalS / 2, rapidS: totalS / 4, toolChangeS: totalS / 4, dwellS: 0, cuttingMm: 100 });
+  const program = (i: number, ops: ReturnType<typeof op>[], tools: number[]): NcProgram => ({
+    id: `p${i.toString()}`, fileName: `model-setup-${i.toString()}.nc`, kind: 'mill', totalSeconds: 0, createdAt: '2026-12-13T00:00:00Z',
+    machine: { name: 'Mill', machineClass: '3_axis_mill', location: null, sources: {} },
+    result: {
+      version: 'nc-time-3', complete: true, units: 'mm', totalS: ops.reduce((n, o) => n + o.totalS, 0), cuttingS: ops.reduce((n, o) => n + o.cuttingS, 0),
+      rapidS: ops.reduce((n, o) => n + o.rapidS, 0), toolChangeS: ops.reduce((n, o) => n + o.toolChangeS, 0), dwellS: 0, spindleS: 0, nominalS: 10,
+      cuttingMm: ops.length * 100, rapidMm: 0, counts: { blocks: 1, moves: 1, arcs: 0, toolChanges: ops.length, holes: 0 }, operations: ops, assumptions: ['a'], warnings: [],
+      generated: {
+        version: 'cam-gen-18', setup: `SETUP ${i.toString()}`, frame: 'top', setupIndex: i, setups: 2, materialGroup: 'aluminum',
+        tools: tools.map((n) => ({ number: n, kind: 'end', diameterMm: n, teeth: 3, label: `END MILL D${n.toString()}`, rpm: 10000, feedMmMin: 1000 })),
+        stockMm: [1, 1, 1], unreachedPct: 0, holes: { drilled: 0, found: 0 }, assumptions: ['b'], warnings: [],
+      },
+    },
+  });
+  // Listed out of order, as the API may give them: setup 2 first.
+  const second = program(2, [op(0, '2', 20), op(1, '3', 40)], [2, 3]);
+  const first = program(1, [op(0, '1', 60), op(1, '2', 80)], [1, 2]);
+
+  it('adds up every setup and lists their operations in setup order, numbered on, each naming its setup', () => {
+    const all = allSetups([second, first]);
+    expect(all?.setups.map((e) => e.title)).toEqual(['SETUP 1', 'SETUP 2']);
+    expect(all?.result.totalS).toBe(200);
+    expect(all?.result.cuttingS).toBe(100);
+    expect(all?.result.nominalS).toBe(20);
+    expect(all?.result.counts.toolChanges).toBe(4);
+    expect(all?.result.operations.map((o) => [o.index, o.setup, o.tool])).toEqual([[0, 'SETUP 1', '1'], [1, 'SETUP 1', '2'], [2, 'SETUP 2', '2'], [3, 'SETUP 2', '3']]);
+    // A tool keeps its number from setup to setup: listed once.
+    expect(all?.result.generated?.tools.map((t) => t.number)).toEqual([1, 2, 3]);
+    expect(all?.result.assumptions).toEqual(['a']);
+    expect([...(all?.setups[1]?.ops ?? new Map<number, number>()).entries()]).toEqual([[0, 2], [1, 3]]);
+  });
+
+  it('is nothing without a generated program', () => {
+    expect(allSetups([{ ...first, result: { ...first.result, generated: undefined } }])).toBeNull();
+  });
+
+  const path = (totalS: number, axis: [number, number, number], x: number): Toolpath => ({
+    version: 'tp', frame: 'model', totalS, operations: [{ index: 0, tool: '1', label: 'A' }, { index: 1, tool: '2', label: 'B' }],
+    runs: [{ kind: 'cut', op: 0, tStart: 0, tEnd: totalS / 2, points: [x, 0, 0, x + 1, 0, 0], times: [totalS / 2] },
+      { kind: 'cut', op: 1, tStart: totalS / 2, tEnd: totalS, points: [x + 1, 0, 0, x + 2, 0, 0], times: [totalS] }],
+    points: 4, thinned: false, bounds: { min: [x, 0, 0], max: [x + 2, 0, 0] }, toolAxis: axis,
+  });
+
+  it('plays the setups one after another, each run from its own side and named by its operation in the joined list', () => {
+    const all = allSetups([second, first]);
+    if (!all) throw new Error('no setups');
+    const joined = joinToolpaths(all.setups.map((e, i) => ({ toolpath: path(i === 0 ? 140 : 60, i === 0 ? [0, 0, 1] : [1, 0, 0], i * 10), ops: e.ops })), all.result.operations);
+    expect(joined?.totalS).toBe(200);
+    expect(joined?.runs.map((r) => [r.op, r.tStart, r.tEnd])).toEqual([[0, 0, 70], [1, 70, 140], [2, 140, 170], [3, 170, 200]]);
+    expect(joined?.runs[3]?.times).toEqual([200]);
+    expect(joined?.runs.map((r) => r.toolAxis)).toEqual([[0, 0, 1], [0, 0, 1], [1, 0, 0], [1, 0, 0]]);
+    expect(joined?.operations.map((o) => o.setup)).toEqual(['SETUP 1', 'SETUP 1', 'SETUP 2', 'SETUP 2']);
+    expect(joined?.bounds).toEqual({ min: [0, 0, 0], max: [12, 0, 0] });
+    // In the middle of setup 2's first operation, the tool is on setup 2's path.
+    expect(toolAt(joined ?? { runs: [] }, 155)?.position[0]).toBeCloseTo(10.5);
+  });
+
+  it('does not join paths that are not drawn in the model\'s own coordinates', () => {
+    const all = allSetups([second, first]);
+    if (!all) throw new Error('no setups');
+    expect(joinToolpaths(all.setups.map((e) => ({ toolpath: { ...path(10, [0, 0, 1], 0), frame: 'xyz' as const }, ops: e.ops })), all.result.operations)).toBeNull();
   });
 });
