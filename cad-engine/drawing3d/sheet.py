@@ -815,8 +815,12 @@ _DIAMETER_SIGNS = "Ø⌀∅øΦφ"
 _THREAD = re.compile(
     rf"^{_COUNT}(?P<thread>M\s*(?:{_NUMBER})(?:\s*[xX×]\s*(?:{_NUMBER}))?"
     rf"|(?:\d+/\d+|#\d+)\s*-\s*\d+(?:\s*UN[A-Z]*)?|\d*\.\d+\s*-\s*\d+\s*UN[A-Z]*)(?P<rest>.*)$")
+# A size's count is written "6X" or "6 x", or, before a diameter sign only, "238-Ø12" (a bare "10-32" is a thread or a range).
+# A depth is written "DP 0.5", "DEPTH 0.5" or with the depth sign "↧0.5".
+_SIZED_COUNT = rf"(?:(?P<count>\d+)\s*(?:[xX×]\s*|-\s*(?=[{_DIAMETER_SIGNS}])))?"
 _SIZED = re.compile(
-    rf"^(?P<open>\()?{_COUNT}(?P<sign>[{_DIAMETER_SIGNS}]|S?R(?=\s*[\d.,]))?\s*(?P<value>{_NUMBER})\s*(?P<degrees>°)?"
+    rf"^(?P<open>\()?{_SIZED_COUNT}(?P<depth>(?:DP|DEPTH)\.?\s*|↧\s*)?"
+    rf"(?P<sign>[{_DIAMETER_SIGNS}]|S?R(?=\s*[\d.,]))?\s*(?P<value>{_NUMBER})\s*(?P<degrees>°)?"
     rf"\s*(?P<rest>.*?)(?P<close>\))?$")
 _SIGNED = rf"[+\-−–]\s*(?:{_NUMBER})"
 _TOLERANCE = re.compile(
@@ -851,7 +855,8 @@ def _token(at: int, line: TextLine) -> Token:
     token.count = int(sized.group("count")) if sized.group("count") else None
     token.reference = bool(sized.group("open")) or "REF" in sized.group("rest").upper()
     sign = sized.group("sign")
-    token.kind = "angle" if sized.group("degrees") else "linear" if not sign else "radius" if sign.endswith("R") else "diameter"
+    token.kind = ("depth" if sized.group("depth") else "angle" if sized.group("degrees") else "linear" if not sign
+                  else "radius" if sign.endswith("R") else "diameter")
     if tolerance.group("both"):  # the two deviations from the printed value, each with its sign
         token.tolerance = {"upper": _number(tolerance.group("both"))[0], "lower": -_number(tolerance.group("both"))[0]}
     elif tolerance.group("first"):
