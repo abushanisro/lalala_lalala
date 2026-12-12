@@ -138,12 +138,13 @@ def read_assembly(step_path: str, prefix: str = "") -> Assembly:
 
 def _placement(tool, label: TDF_Label) -> List[float]:
     """The instance's own location (its transformation inside its parent), as the 12 numbers Node.placements holds."""
-    trsf = tool.GetLocation(label).Transformation()
-    rows = [[trsf.Value(r, c) for c in (1, 2, 3)] for r in (1, 2, 3)]
-    # A mirrored or scaled placement has a scale factor: it multiplies the rotation, so it is folded in.
-    scale = trsf.ScaleFactor()
-    flat = [round(v * scale, 9) for row in rows for v in row]
-    return flat + [round(trsf.Value(r, 4), 6) for r in (1, 2, 3)]
+    return placement_numbers(tool.GetLocation(label).Transformation())
+
+
+def placement_numbers(trsf) -> List[float]:
+    """A transformation as 12 numbers: its matrix row by row, then its translation in mm. The kernel's matrix already carries
+    the scale factor of a mirrored or scaled placement (gp_Trsf.Value), so nothing is multiplied in again."""
+    return [round(trsf.Value(r, c), 9) for r in (1, 2, 3) for c in (1, 2, 3)] + [round(trsf.Value(r, 4), 6) for r in (1, 2, 3)]
 
 
 def _products_named_as_bodies(step_path: str) -> Set[str]:

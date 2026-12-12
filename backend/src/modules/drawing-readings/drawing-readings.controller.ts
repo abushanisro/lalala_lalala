@@ -30,6 +30,12 @@ import type { Response } from 'express';
  * before a project, a BOM or a part is created from it. A reading is facts about the part (its material, its stated size, its notes):
  * no 3D model is made from it. It spends the caller's AI budget (429 when used up, 503 when AI is off).
  */
+
+/**
+ * One event of a stream. `<` is written as its JSON escape (the value read back is the same), so a stream that is ever opened as a
+ * page holds no markup: what a person typed or a drawing printed is in these events.
+ */
+const eventLine = (event: unknown): string => `data: ${JSON.stringify(event).replace(/</g, '\\u003c')}\n\n`;
 @ApiTags('Drawing readings')
 @ApiBearerAuth()
 @OrgRole('member')
@@ -161,7 +167,7 @@ export class DrawingReadingsController {
     @Res() res: Response,
   ): Promise<void> {
     if (!file) throw new BadRequestException({ code: 'no_file', message: 'Attach the drawing as "file".' });
-    const emit = (event: Record<string, unknown>) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+    const emit = (event: Record<string, unknown>) => { if (!res.writableEnded) res.write(eventLine(event)); };
     const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15_000);
     try {
       res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -365,7 +371,7 @@ export class IntakePlansController {
   ): Promise<void> {
     const prepared = await this.plans.prepare(body.state, file, { userId: user.id, organizationId, accessToken: token, spentOn });
     const abort = new AbortController();
-    const emit = (event: PlanEvent) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+    const emit = (event: PlanEvent) => { if (!res.writableEnded) res.write(eventLine(event)); };
     const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, PLAN_PING_MS);
     try {
       res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
