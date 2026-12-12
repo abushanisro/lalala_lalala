@@ -129,6 +129,11 @@ export interface AppliedScenarioState {
   error?: string;
   /** The feature-graph version the analysis behind this apply was at. */
   analysisVersion?: number;
+  /**
+   * What the applied cost was worked out from: the analysis, the drawing and the NC programs (costedFromFingerprint). When the part's
+   * differ, the applied cost is out of date and the analysis run applies the scenario again (AnalysisRunService).
+   */
+  costedFrom?: string;
 }
 
 export interface ScenarioApplicationResult {

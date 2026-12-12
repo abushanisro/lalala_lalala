@@ -7,6 +7,7 @@ import { ExcelReportService } from './excel-report.service';
 import { AccessToken } from '../../common/decorators/access-token.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OrgRole } from '../../common/authz/authz-policy';
+import { CurrentOrganization } from '../../common/decorators/current-organization.decorator';
 
 @ApiTags('Cost Analysis')
 @ApiBearerAuth()
@@ -39,6 +40,7 @@ export class CostAnalysisController {
     @Query('batchSize') batchSize: string,
     @Query('location') location: string,
     @CurrentUser('id') userId: string,
+    @CurrentOrganization() organizationId: string,
     @AccessToken() token: string,
     @Res() res: Response,
   ): Promise<void> {
@@ -48,6 +50,7 @@ export class CostAnalysisController {
       token,
       batchSize ? parseInt(batchSize, 10) : undefined,
       location || undefined,
+      organizationId,
     );
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);

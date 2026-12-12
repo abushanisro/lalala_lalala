@@ -13,6 +13,7 @@ import { CostAggregationService } from '../costing/cost-aggregation.service';
 import { CopilotToolRunner, ResultCache, copilotTools, type ToolContext } from './copilot.tools';
 import { asksToChangeMemory, latestUserText } from './copilot-intent';
 import { COPILOT_MAX_USER_CHARS, type CopilotChatDto } from './dto/chat.dto';
+import { aiProviderError, refusedByAiService } from '../../common/ai/ai-service-errors';
 import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 import { copilotPartCard } from './copilot-context';
 import { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
@@ -202,8 +203,9 @@ export class CopilotService {
 
   private errorCode(err: unknown): CopilotErrorCode {
     if (err instanceof AiBudgetExceededException) return 'budget_exhausted';
-    if (err instanceof Anthropic.RateLimitError) return 'rate_limited';
-    if (err instanceof Anthropic.APIConnectionError || err instanceof Anthropic.InternalServerError) return 'upstream_unavailable';
+    const raw = aiProviderError(err);
+    if (raw instanceof Anthropic.RateLimitError) return 'rate_limited';
+    if (refusedByAiService(raw)) return 'upstream_unavailable';
     return 'internal';
   }
 

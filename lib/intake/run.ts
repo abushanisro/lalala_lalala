@@ -9,7 +9,7 @@ import type { WrittenAssemblyPlan } from "@/lib/api/intake-plans";
 import { moldingRoutePatch } from "@/lib/routing/molding-route-of-process";
 
 import { planForPart } from "./assembly";
-import { costable, fromDrawing, modelOnly, NO_CAD_FILE, type IntakePlan, type PlanPart } from "./plan";
+import { costable, fromDrawing, jobOf, modelOnly, NO_CAD_FILE, type IntakePlan, type Job, type PlanPart } from "./plan";
 import { placeSaid } from "./start-in";
 
 export interface IntakeApi {
@@ -28,10 +28,10 @@ export interface IntakeApi {
   readMachining?(itemId: string): Promise<{ features: number; questions: number }>;
   setProcessGroup(itemId: string, processGroup: string): Promise<unknown>;
   /** Makes the part's analysis current; ready is false while something is still missing. */
-  analyse(itemId: string): Promise<{ status: { ready: boolean; missing: string[] } }>;
-  applyScenario(itemId: string, request: {
-    location: string; route: { mode: "auto" }; materialGrade: string; annualVolume?: number; productionLifeYears?: number; batchSize?: number; scenarioPatch: Record<string, unknown>;
-  }): Promise<unknown>;
+  analyse(itemId: string): Promise<{ status: { ready: boolean; missing: string[]; failure?: string | null } }>;
+  applyScenario(itemId: string, request: ScenarioRequest): Promise<unknown>;
+  /** What a part in a BOM holds that it is costed with (costAgain). Absent: a part cannot be costed again from the chat. */
+  readItem?(itemId: string): Promise<HeldPart>;
   importCad(bomId: string, file: File): Promise<unknown>;
   /**
    * Where an import stands (GET /cad-uploads/:id): the parts it created once it is done, or why it failed (`errorCode` names the
@@ -76,6 +76,22 @@ async function showCosts(api: IntakeApi, bomId: string): Promise<void> {
 /** What a costing is sent for the plan's region: its key under the scenario's `costRegion`; nothing for the country's default region. */
 export const regionPatch = (plan: { region?: string }): Record<string, unknown> => (plan.region ? { costRegion: plan.region } : {});
 
+/** What a part is costed with (POST /bom-items/:id/scenario-applications). */
+export interface ScenarioRequest {
+  location: string; route: { mode: "auto" }; materialGrade: string; annualVolume?: number; productionLifeYears?: number; batchSize?: number; scenarioPatch: Record<string, unknown>;
+}
+
+/** A part as its BOM holds it: its name and what its cost is worked out with, each null where the part has none. */
+export interface HeldPart {
+  name: string; grade: string | null; processGroup: string | null; location: string | null; costRegion: string | null;
+  annualVolume: number | null; productionLifeYears: number | null; batchSize: number | null; hasFile: boolean;
+  /**
+   * A part with only a 2D drawing (no 3D model): what its kept reading states, which it is measured from. `shape` null: the drawing did not
+   * settle its overall size, so costing it again asks for the size first. Absent: the part has a 3D model.
+   */
+  drawingOnly?: { shape: DrawingShape | null; holes: DrawingHole[]; tolerances: DrawingTolerance[]; generalTolerance: string | null; unsure: string[]; material: string | null };
+}
+
 export interface Made { projectId: string; bomId: string; cad?: { file: string; uploadId: string } }
 
 export type StepState = "running" | "done" | "failed";
@@ -87,6 +103,11 @@ export interface IntakeResult {
   projectId: string; bomId: string; parts: PartOutcome[]; cadImported: number;
   /** The person stopped it before everything was made: `parts` holds only what was begun. */
   stopped?: boolean;
+  /**
+   * What the parts were costed with, or were to be: a part of these that has no cost holds none of it in its own record, so costing it
+   * again takes it from here and does not ask it a second time. Absent on a result kept from before this was.
+   */
+  job?: Job;
 }
 
 /** The page of the BOM that was made. */
@@ -106,15 +127,24 @@ const messageOf = (error: unknown): string => (error instanceof Error && error.m
 class Stopped extends Error {}
 
 const ANALYSIS_TRIES = 3;
+/** How many parts are made at once: the CAD engine analyses two models at a time (MAX_CONCURRENT_ANALYSES) and queues the others. */
+const PARTS_AT_ONCE = 2;
 
-/** Nothing an Apply needs is missing: at most the CAM programs, which the run could not generate (the cutting is then not costed). */
-const analysedEnough = (status: { missing: string[] }): boolean => status.missing.every((m) => m === "cam_programs");
+/**
+ * Nothing an Apply needs is missing: at most the CAM programs, which the run could not generate (the cutting is then not costed), and a
+ * saved cost of an earlier analysis, which the Apply that follows works out again.
+ */
+const analysedEnough = (status: { missing: string[] }): boolean => status.missing.every((m) => m === "cam_programs" || m === "applied_cost");
 const BUSY_TRIES = 4;
 
 /**
  * The server limits how fast files are uploaded and analyses started (HTTP 429). A batch of drawings meets that limit as a matter of
  * course, so a busy answer is waited out and asked again; anything else is a failure at once.
  */
+/** True when the server says the part is not there (404): it was removed from the BOM after the chat put it there. */
+const removed = (error: unknown): boolean => (error as { status?: unknown } | null)?.status === 404;
+const REMOVED = "It was removed from the BOM, so it is not costed.";
+
 async function patiently<T>(work: () => Promise<T>, wait: (ms: number) => Promise<void>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -127,20 +157,144 @@ async function patiently<T>(work: () => Promise<T>, wait: (ms: number) => Promis
 }
 
 /**
- * `own` is the part's own 3D model, a CAD file the person gave (beside its drawing, or by itself): it is attached as the part's model
- * as it is, and the part is analysed and costed from it. Without one, a part whose drawing dimensions its overall form is analysed
- * from the drawing itself (its volume and surface area worked out from the stated sizes) and costed from that; it has no 3D model.
- * Any other part is created with its drawing and what was read from it, and has no cost. Nothing is generated from a picture.
+ * A part in the BOM, with its files and its process, and what is left to do with it: `costing` analyses and costs it (run after every
+ * part of the plan is in the BOM, so a page reloaded meanwhile leaves no file out of it), or `outcome` when nothing is left to do (no
+ * cost can be made, or it stopped or failed on its way in).
  */
-async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawing: File | undefined, api: IntakeApi,
-  say: (state: StepState, detail: string) => void, wait: (ms: number) => Promise<void>, stopped: () => boolean, own?: File): Promise<PartOutcome> {
+type Placed = { outcome: PartOutcome } | { itemId: string; costing: () => Promise<PartOutcome>; stop: () => PartOutcome };
+
+/** Analyses a part until nothing a cost needs is missing, and costs it as `request` says. */
+async function analyseAndApply(item: string, request: ScenarioRequest, api: IntakeApi, wait: (ms: number) => Promise<void>, goOn: () => void, applying?: () => void): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const { status } = await patiently(() => api.analyse(item), wait);
+    // Applied once nothing but the CAM programs is missing: a part whose CAM could not be generated is costed without its cutting.
+    if (status.ready || analysedEnough(status)) break;
+    if (attempt === ANALYSIS_TRIES) throw new Error(status.failure ?? `The analysis is not complete (${status.missing.join(", ") || "still running"}).`);
+    await wait(6000);
+    goOn();
+  }
+  goOn();
+  applying?.();
+  await patiently(() => api.applyScenario(item, request), wait);
+}
+
+/**
+ * Works `work` on each of `items`, PARTS_AT_ONCE at a time, and answers in the items' order; an item not begun because of a stop is
+ * left undefined.
+ */
+async function inTurn<T, R>(items: readonly T[], stopped: () => boolean, work: (item: T) => Promise<R>): Promise<(R | undefined)[]> {
+  const done: (R | undefined)[] = [];
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let at = next++; at < items.length && !stopped(); at = next++) {
+      const item = items[at];
+      if (item !== undefined) done[at] = await work(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARTS_AT_ONCE, items.length) }, worker));
+  return done;
+}
+
+/** What a cost is asked with for a part of the plan: where, with which material, how many and for how long. */
+const requestFor = (plan: IntakePlan, part: PlanPart, grade: string, processGroup: string): ScenarioRequest => ({
+  // A process the plan named ("Vacuum Casting") is the part's route whatever costs least: the costing is told so.
+  location: plan.location, route: { mode: "auto" }, materialGrade: grade, scenarioPatch: { ...moldingRoutePatch(processGroup, part.process), ...regionPatch(plan) },
+  ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
+  ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
+  ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
+});
+
+/** Said with the cost of a part whose overall size is an estimate, so its cost is read as one that rests on it. */
+const ESTIMATED_SIZE = " Its overall size is an estimate, as the drawing does not state it: check it in the part's drawing reading, and cost it again with the right size if it differs.";
+
+/**
+ * A part in the BOM already: its process is set, and its costing is what is left, with the files it has (Cost again). `drawing` is
+ * the drawing sent for a part the chat made from its 3D model before: it is kept with the part first, with what it states.
+ */
+async function costedWhereItIs(part: PlanPart, item: string, plan: IntakePlan, api: IntakeApi, say: (state: StepState, detail: string) => void,
+  wait: (ms: number) => Promise<void>, goOn: () => void, ended: (error: unknown) => PartOutcome, costing: () => void, drawing?: File): Promise<Placed> {
+  const { grade, processGroup } = part;
+  if (drawing) {
+    say("running", "Adding the drawing to the part");
+    // What the drawing states goes with the part, as with a part made with its drawing: the part is not held up for it.
+    await api.keepDrawingReading?.(item, { tolerances: part.tolerances ?? [], generalTolerance: part.generalTolerance ?? null, holes: part.holes, unsure: part.unsure, material: part.materialRead, shape: part.shape })
+      .catch(() => { say("running", "The drawing's tolerances could not be kept with the part: enter them in its Tolerance Editor"); });
+    await patiently(() => api.uploadFiles(item, { file2d: drawing }), wait);
+    goOn();
+  }
+  if (!grade || !processGroup) {
+    const why = !processGroup ? "Choose the process to cost this part." : "Choose the material grade to cost this part.";
+    say("done", `Not costed. ${why}`);
+    return { outcome: { file: part.file, itemId: item, costed: false, detail: why } };
+  }
+  // A part with only its drawing is measured from the overall form kept with it: the size the drawing gave, or the person did, goes with it.
+  if (part.inBom?.drawingOnly && part.shape) {
+    say("running", "Keeping its overall size");
+    await api.keepDrawingReading?.(item, { tolerances: part.tolerances ?? [], generalTolerance: part.generalTolerance ?? null, holes: part.holes, unsure: part.unsure, material: part.materialRead, shape: part.shape });
+  }
+  say("running", "Setting its process");
+  await api.setProcessGroup(item, processGroup);
+  say("running", "In the BOM: to be costed again");
+  return {
+    itemId: item, stop: () => ended(new Stopped()),
+    costing: async () => {
+      try {
+        goOn();
+        say("running", `Analysing it for ${processGroup}`);
+        await analyseAndApply(item, requestFor(plan, part, grade, processGroup), api, wait, goOn, () => {
+          costing(); say("running", `Costing in ${placeSaid(plan.location, plan.region ? plan.regionName ?? plan.region : null)}`);
+        });
+        const detail = drawing
+          ? `Costed again from its 3D model, with ${drawing.name} added as its drawing. It is one part, with ${grade} by ${processGroup}.`
+          : `Costed again, with ${grade} by ${processGroup}.${part.sizeEstimated ? ESTIMATED_SIZE : ""}`;
+        say("done", detail);
+        return { file: part.file, itemId: item, costed: true, detail };
+      } catch (error) {
+        return ended(error);
+      }
+    },
+  };
+}
+
+/**
+ * Puts a part in the BOM. `own` is the part's own 3D model, a CAD file the person gave (beside its drawing, or by itself): it is
+ * attached as the part's model as it is, and the part is analysed and costed from it. Without one, a part whose drawing dimensions its
+ * overall form is analysed from the drawing itself (its volume and surface area worked out from the stated sizes) and costed from that;
+ * it has no 3D model. Any other part is created with its drawing and what was read from it, and has no cost. Nothing is generated from
+ * a picture. The part's process is set as it goes in, so a part whose costing does not happen now can be costed again from the BOM.
+ */
+async function placePart(part: PlanPart, plan: IntakePlan, bomId: string, drawing: File | undefined, api: IntakeApi,
+  say: (state: StepState, detail: string) => void, wait: (ms: number) => Promise<void>, stopped: () => boolean, own?: File): Promise<Placed> {
   let itemId: string | null = null;
   let doing = "creating the part";
   /** Before each step that follows the part's creation: a stop is honoured between steps, never in the middle of one. */
   const goOn = () => { if (stopped()) throw new Stopped(); };
+  const ended = (error: unknown): PartOutcome => {
+    if (error instanceof Stopped) {
+      say("done", "Created without a cost: stopped before it was costed.");
+      return { file: part.file, itemId, costed: false, detail: "Stopped before it was costed." };
+    }
+    // A part of the BOM the person removed while it waited for its cost: nothing failed.
+    if (part.inBom && removed(error)) {
+      say("done", REMOVED);
+      return { file: part.file, itemId, costed: false, detail: REMOVED };
+    }
+    const detail = `Stopped while ${doing}: ${messageOf(error)}`;
+    say("failed", detail);
+    return { file: part.file, itemId, costed: false, detail };
+  };
   try {
-    say("running", "Creating the part");
-    itemId = (await api.createItem({
+    // A part in the BOM already, costed again: it is costed where it is, with the files it has.
+    if (part.inBom) {
+      itemId = part.inBom.itemId;
+      // It is in the BOM: what can fail from here is its drawing being added, its analysis, or its costing.
+      doing = part.inBom.addDrawing && drawing ? "adding its drawing" : "analysing it";
+      return await costedWhereItIs(part, part.inBom.itemId, plan, api, say, wait, goOn, ended, () => { doing = "costing"; }, part.inBom.addDrawing ? drawing : undefined);
+    }
+    // A 3D model added to the part drawn earlier in this chat is that part's: it is not created again, and its drawing stays with it.
+    const addedTo = part.earlier?.attach ? part.earlier : undefined;
+    say("running", addedTo ? `Adding your 3D model to ${addedTo.name}` : "Creating the part");
+    itemId = addedTo ? addedTo.itemId : (await api.createItem({
       bomId, name: part.name.trim(), partNumber: part.partNumber.trim(), quantity: part.quantity,
       ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
       ...(part.materialRead ? { material: part.materialRead } : {}),
@@ -167,68 +321,62 @@ async function createPart(part: PlanPart, plan: IntakePlan, bomId: string, drawi
       const made = itemId;
       await patiently(() => api.uploadFiles(made, { ...(drawing ? { file2d: drawing } : {}), ...(own ? { file3d: own } : {}) }), wait);
     }
+    // Its process goes with it whether or not it is costed now: costing it again then asks only what is still missing.
+    if (part.processGroup && !own && !measured) await api.setProcessGroup(itemId, part.processGroup).catch(() => undefined);
     if (!own && !measured) {
       // No CAD file, so no 3D model and no cost. A model that was named but whose file is not here any more (a chat kept from before,
       // without the file's bytes) is said as that.
       const why = part.model !== undefined ? `Its 3D model (${part.model}) is not with this chat any more, so it has no cost. Add the file on the part's own page to cost it.` : NO_CAD_FILE;
       say("done", `Created without a cost. ${why}`);
-      return { file: part.file, itemId, costed: false, detail: why };
+      return { outcome: { file: part.file, itemId, costed: false, detail: why } };
     }
     const cost = costable(part);
     if (!cost.ok || !part.processGroup || !part.grade) {
       const why = cost.ok ? "" : cost.why;
       say("done", `Created without a cost. ${why}`);
-      return { file: part.file, itemId, costed: false, detail: why };
+      return { outcome: { file: part.file, itemId, costed: false, detail: why } };
     }
     goOn();
-    doing = measured ? "measuring the drawing" : "analysing the model";
-    say("running", measured ? `Measuring the part from its drawing's sizes for ${part.processGroup}` : `Analysing your 3D model for ${part.processGroup}`);
+    doing = "setting its process";
     const item = itemId, { grade, processGroup } = part;
     await api.setProcessGroup(item, processGroup);          // before the analysis: it extracts the features of the chosen process
-    // A part measured from its drawing: its pockets, slots and steps are read off the drawing and taken out of its measurement. A part goes
-    // on without them when they cannot be read, measured from its form and holes, and that is said.
-    let machined: { features: number; questions: number } | null = null;
-    const readMachining = measured ? api.readMachining?.bind(api) : undefined;
-    if (readMachining) {
-      say("running", "Reading the drawing's pockets, slots and steps");
-      machined = await patiently(() => readMachining(item), wait).catch(() => {
-        say("running", "The drawing's pockets, slots and steps could not be read: the part is measured from its form and holes");
-        return null;
-      });
-      goOn();
-    }
-    for (let attempt = 1; ; attempt++) {
-      const { status } = await patiently(() => api.analyse(item), wait);
-      // Applied once nothing but the CAM programs is missing: a part whose CAM could not be generated is costed without its cutting.
-      if (status.ready || analysedEnough(status)) break;
-      if (attempt === ANALYSIS_TRIES) throw new Error(`The analysis is not complete (${status.missing.join(", ") || "still running"}).`);
-      await wait(6000);
-      goOn();
-    }
-    goOn();
-    doing = "costing";
-    say("running", `Costing in ${placeSaid(plan.location, plan.region ? plan.regionName ?? plan.region : null)}`);
-    await patiently(() => api.applyScenario(item, {
-      // A process the plan named ("Vacuum Casting") is the part's route whatever costs least: the costing is told so.
-      location: plan.location, route: { mode: "auto" }, materialGrade: grade, scenarioPatch: { ...moldingRoutePatch(processGroup, part.process), ...regionPatch(plan) },
-      ...(plan.annualVolume != null ? { annualVolume: plan.annualVolume } : {}),
-      ...(plan.productionLifeYears != null ? { productionLifeYears: plan.productionLifeYears } : {}),
-      ...(plan.batchSize != null ? { batchSize: plan.batchSize } : {}),
-    }), wait);
-    // The drawing says what the model cannot (its material, its notes), and is kept with the part as its reference.
-    const source = !own
-      ? `Costed from ${drawing?.name ?? "the drawing"}: its volume and surface area are worked out from the sizes it states${part.holes.length > 0 ? ", holes taken out" : ""}${machined && machined.features > 0 ? `, ${machined.features === 1 ? "its machined feature" : `${machined.features} machined features`} taken out` : ""}, and no 3D model is made. Fillets, chamfers and any feature the drawing does not size are not in them: add the part's STEP file for a firmer cost.${machined && machined.questions > 0 ? ` ${machined.questions === 1 ? "One question on the drawing is" : `${machined.questions} questions on the drawing are`} open: see the part's drawing reading.` : ""}`
-      : `Costed from your 3D model (${own.name})${drawing ? `, with ${drawing.name} kept as its drawing` : ""}.`;
-    say("done", source);
-    return { file: part.file, itemId, costed: true, detail: source };
+    say("running", "In the BOM: to be costed");
+    const costing = async (): Promise<PartOutcome> => {
+      try {
+        goOn();
+        doing = measured ? "measuring the drawing" : "analysing the model";
+        say("running", measured ? `Measuring the part from its drawing's sizes for ${processGroup}` : `Analysing your 3D model for ${processGroup}`);
+        // A part measured from its drawing: its pockets, slots and steps are read off the drawing and taken out of its measurement. A
+        // part goes on without them when they cannot be read, measured from its form and holes, and that is said.
+        let machined: { features: number; questions: number } | null = null;
+        const readMachining = measured ? api.readMachining?.bind(api) : undefined;
+        if (readMachining) {
+          say("running", "Reading the drawing's pockets, slots and steps");
+          machined = await patiently(() => readMachining(item), wait).catch(() => {
+            say("running", "The drawing's pockets, slots and steps could not be read: the part is measured from its form and holes");
+            return null;
+          });
+          goOn();
+        }
+        await analyseAndApply(item, requestFor(plan, part, grade, processGroup), api, wait, goOn, () => { doing = "costing"; say("running", `Costing in ${placeSaid(plan.location, plan.region ? plan.regionName ?? plan.region : null)}`); });
+        // The drawing says what the model cannot (its material, its notes), and is kept with the part as its reference.
+        const source = part.earlier && own
+          ? part.earlier.attach
+            ? `Costed from your 3D model (${own.name}), added to ${part.earlier.name}: its cost from the drawing is replaced by the model's.`
+            : `Costed from your 3D model (${own.name}) with the material and process of ${part.earlier.name}, drawn earlier in this chat.`
+          : !own
+          ? `Costed from ${drawing?.name ?? "the drawing"}: its volume and surface area are worked out from the sizes it states${part.holes.length > 0 ? ", holes taken out" : ""}${machined && machined.features > 0 ? `, ${machined.features === 1 ? "its machined feature" : `${machined.features} machined features`} taken out` : ""}, and no 3D model is made. Fillets, chamfers and any feature the drawing does not size are not in them: add the part's STEP file for a firmer cost.${machined && machined.questions > 0 ? ` ${machined.questions === 1 ? "One question on the drawing is" : `${machined.questions} questions on the drawing are`} open: see the part's drawing reading.` : ""}`
+          : `Costed from your 3D model (${own.name})${drawing ? `, with ${drawing.name} kept as its drawing` : ""}.`;
+        const detail = part.sizeEstimated ? `${source}${ESTIMATED_SIZE}` : source;
+        say("done", detail);
+        return { file: part.file, itemId: item, costed: true, detail };
+      } catch (error) {
+        return ended(error);
+      }
+    };
+    return { itemId: item, costing, stop: () => ended(new Stopped()) };
   } catch (error) {
-    if (error instanceof Stopped) {
-      say("done", "Created without a cost: stopped before it was costed.");
-      return { file: part.file, itemId, costed: false, detail: "Stopped before it was costed." };
-    }
-    const detail = `Stopped while ${doing}: ${messageOf(error)}`;
-    say("failed", detail);
-    return { file: part.file, itemId, costed: false, detail };
+    return { outcome: ended(error) };
   }
 }
 
@@ -369,7 +517,9 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
   if (placed === null) { say("done", "Its parts are being put in the BOM and appear there as it finishes."); return []; }
   const own = placed.filter((item): item is { id: string; definition: string } => item.definition !== null);
   const outcomes: PartOutcome[] = [];
-  let costed = 0;
+  // `gone`: parts the person removed from the BOM before their turn came (a bought part, one that is not wanted). They are not costed
+  // and are no failure: the file's parts are the ones still in the BOM.
+  let costed = 0, gone = 0;
   // The BOM beside the chat shows the costs as they come: every few parts for a small file, a handful of times for a large one
   // (each asking computes the whole BOM again). The last one is asked for when everything is made (runIntake).
   const showEvery = Math.max(SHOW_COSTS_EVERY, Math.ceil(own.length / SHOW_COSTS_TIMES));
@@ -398,10 +548,12 @@ async function partsPlanned(file: string, uploadId: string, written: WrittenAsse
       outcomes.push({ file, itemId: item.id, costed: true, detail: `Costed from its own 3D model as ${chosen.processGroup}, ${chosen.materialGrade}.` });
       if (costed % showEvery === 0 && n + 1 < own.length) await showCosts(api, bomId);
     } catch (error) {
-      outcomes.push({ file, itemId: item.id, costed: false, detail: `Not costed: ${messageOf(error)}` });
+      if (removed(error)) gone++;
+      else outcomes.push({ file, itemId: item.id, costed: false, detail: `Not costed: ${messageOf(error)}` });
     }
   }
-  say(costed === own.length ? "done" : "failed", `${placed.length} ${placed.length === 1 ? "item" : "items"} in the BOM; ${costed} of ${own.length} ${own.length === 1 ? "part" : "parts"} costed${stopped() && costed < own.length ? " (stopped)" : ""}.`);
+  const left = own.length - gone;
+  say(costed === left ? "done" : "failed", `${placed.length - gone} ${placed.length - gone === 1 ? "item" : "items"} in the BOM; ${costed} of ${left} ${left === 1 ? "part" : "parts"} costed${gone > 0 ? ` (${gone} removed from the BOM ${gone === 1 ? "was" : "were"} left out)` : ""}${stopped() && costed < own.length ? " (stopped)" : ""}.`);
   return outcomes;
 }
 
@@ -463,7 +615,8 @@ export async function beginIntake(plan: IntakePlan, api: IntakeApi, onEvent: (ev
  * and neither is created twice.
  */
 export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, File>, api: IntakeApi, onEvent: (event: IntakeEvent) => void,
-  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => { setTimeout(resolve, ms); }), stopped: () => boolean = () => false, made?: Made): Promise<IntakeResult> {
+  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => { setTimeout(resolve, ms); }), stopped: () => boolean = () => false, made?: Made,
+  placed?: (sofar: IntakeResult) => void): Promise<IntakeResult> {
   const step = async <T>(key: string, title: string, doing: string, work: () => Promise<T>): Promise<T> => {
     onEvent({ key, title, state: "running", detail: doing });
     try {
@@ -476,24 +629,36 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
     }
   };
   const project = made ? { id: made.projectId } : await createProject(plan.projectName.trim(), descriptionOf(plan), api, onEvent);
+  // One chat is one project and one BOM: what is sent later (3D models after drawings, or the reverse) goes in the BOM the chat already made.
   const bom = made ? { id: made.bomId } : await step("bom", `BOM "${plan.bomName.trim()}"`, "Creating the BOM", () => api.createBom(project.id, plan.bomName.trim()));
   // The yearly quantity is the project's too, whether the project was made just now or before the questions. A help to the list
   // of projects: the parts are costed with it whatever comes of this.
   if (plan.annualVolume != null && api.setProjectVolume) await api.setProjectVolume(project.id, plan.annualVolume).catch(() => undefined);
 
-  const parts: PartOutcome[] = [];
-  for (const part of plan.parts) {            // one at a time: the CAD engine limits how many analyses run at once
-    if (stopped()) break;
-    const title = part.name.trim();
+  // What is made so far is told at once (`placed`), so the chat keeps it whatever comes next: a page reloaded while the parts are costed
+  // finds every one of them in its BOM.
+  const job = jobOf(plan);
+  const sofar = (parts: PartOutcome[]): IntakeResult => ({ projectId: project.id, bomId: bom.id, parts, cadImported: 0, stopped: true, job });
+  placed?.(sofar([]));
+  // First every part goes in the BOM with its files and its process, then each is analysed and costed. PARTS_AT_ONCE parts are worked
+  // on side by side (the CAD engine analyses that many models at once). A part's outcome keeps its place in the plan whichever finishes
+  // first. A stop begins no further part, and a part in the BOM whose costing had not begun stays there to be costed again.
+  const inBom = await inTurn(plan.parts, stopped, part => placePart(part, plan, bom.id, modelOnly(part) ? undefined : files.get(part.file), api,
     // A part that is only its own 3D model has no drawing: its file is the model, attached as the model and not as a 2D drawing.
-    parts.push(await createPart(part, plan, bom.id, modelOnly(part) ? undefined : files.get(part.file), api, (state, detail) => { onEvent({ key: `part:${part.file}`, title, state, detail }); }, wait, stopped,
-      ownModel(part, files)));
-  }
+    (state, detail) => { onEvent({ key: `part:${part.file}`, title: part.name.trim(), state, detail }); }, wait, stopped, ownModel(part, files)));
+  const waiting = (p: Placed | undefined, at: number): PartOutcome | null => {
+    const part = plan.parts[at];
+    if (!p || !part) return null;
+    return "outcome" in p ? p.outcome : { file: part.file, itemId: p.itemId, costed: false, detail: "In the BOM, to be costed." };
+  };
+  placed?.(sofar(inBom.flatMap((p, at) => waiting(p, at) ?? [])));
+  const costed = await inTurn(inBom, () => false, p => (!p ? Promise.resolve(undefined) : "outcome" in p ? Promise.resolve(p.outcome) : stopped() ? Promise.resolve(p.stop()) : p.costing()));
+  const parts: PartOutcome[] = costed.filter((outcome): outcome is PartOutcome => outcome !== undefined);
   let cadImported = 0;
+  const heldFiles: { name: string; file: File; say: (state: StepState, detail: string) => void; why: string }[] = [];
   // An assembly's models and its drawings are often two zips, in whatever order the file picker gave them. The zip of drawings is
   // attached to parts that are already in the BOM, so sent first it is refused: nothing in the browser says which zip holds the
   // models (that would mean opening them), but the server's refusal does. Such a zip waits here and is sent once more below.
-  const waiting: { name: string; file: File; say: (state: StepState, detail: string) => void; why: string }[] = [];
   const partsInBom = () => parts.some(part => part.itemId !== null);
   for (const [at, name] of plan.cadFiles.entries()) {
     const file = files.get(name);
@@ -526,12 +691,12 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
       const mayWait = /\.zip$/i.test(name) && !partsInBom() && plan.cadFiles.slice(at + 1).some(next => files.has(next));
       const took = await partsImported(name, uploadId, api, say, wait, stopped, mayWait);
       parts.push(...took.parts);
-      if (took.waits !== undefined) waiting.push({ name, file, say, why: took.waits });
+      if (took.waits !== undefined) heldFiles.push({ name, file, say, why: took.waits });
     } catch (error) {
       say("failed", messageOf(error));
     }
   }
-  for (const held of waiting) {
+  for (const held of heldFiles) {
     // The other files brought no part after all, or the person stopped: the refusal stands as it was given.
     if (stopped() || !partsInBom()) {
       held.say("failed", `The import failed: ${held.why}`);
@@ -546,5 +711,5 @@ export async function runIntake(plan: IntakePlan, files: ReadonlyMap<string, Fil
   }
   // Every cost that was made is shown in the BOM: each part's own, the assemblies' rolled up, and the total.
   if (parts.some(part => part.costed)) await showCosts(api, bom.id);
-  return { projectId: project.id, bomId: bom.id, parts, cadImported, ...(stopped() ? { stopped: true } : {}) };
+  return { projectId: project.id, bomId: bom.id, parts, cadImported, ...(stopped() ? { stopped: true } : {}), job };
 }

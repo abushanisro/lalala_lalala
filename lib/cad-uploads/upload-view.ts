@@ -60,6 +60,30 @@ export const isPackedArchive = (fileName: string): boolean => PACKED_ARCHIVES.in
 /** Whether the import reads the file: a .zip of STEP, Parasolid and STL files, or one such file. */
 export const isReadUpload = (fileName: string): boolean => /\.(zip|step|stp|x_t|x_b|stl)$/i.test(fileName);
 
+/** Whether a file is a drawing a CAD pack carries beside its models (the server's pack drawings: PDF, PNG, JPEG). */
+export const isDrawingFile = (fileName: string): boolean => /\.(pdf|png|jpe?g)$/i.test(fileName);
+
+/**
+ * How the files of one drop are sent. Drawings are paired with their parts by name only inside a pack (the server's
+ * pair-drawings.ts): beside the models of the same pack, or, in a pack of drawings alone, with the parts the BOM already holds.
+ * So when a drop holds drawings, they and the loose STEP / Parasolid files dropped with them are sent as one zip (`packed`), and
+ * each drawing goes inside the entry it names. A zip is sent as it is (`alone`); with no drawing in the drop every file is.
+ */
+export function sendingOf<T extends { name: string }>(files: readonly T[]): { packed: T[]; alone: T[] } {
+  if (!files.some((f) => isDrawingFile(f.name))) return { packed: [], alone: [...files] };
+  const packed = files.filter((f) => isDrawingFile(f.name) || (isReadUpload(f.name) && extensionOf(f.name) !== 'zip'));
+  return { packed, alone: files.filter((f) => !packed.includes(f)) };
+}
+
+/** The name the zip of a drop is sent under: the model's own name when the drop held one model, else what it holds. */
+export function packNameOf(files: readonly { name: string }[]): string {
+  const models = files.filter((f) => !isDrawingFile(f.name));
+  const drawings = files.length - models.length;
+  if (models.length === 1) return `${models[0]?.name.replace(/\.[^.]+$/, '') ?? 'model'} with drawings.zip`;
+  const drawingsWord = `${drawings} drawing${drawings === 1 ? '' : 's'}`;
+  return models.length === 0 ? `${drawingsWord}.zip` : `${models.length} models and ${drawingsWord}.zip`;
+}
+
 /**
  * What the upload card's file chooser offers: the files the import reads, and the native CAD files and other archives too, so they
  * are not greyed out in the chooser without a word. Those are refused on the card with the reason (rejectedFileMessage), as a dropped
@@ -67,6 +91,10 @@ export const isReadUpload = (fileName: string): boolean => /\.(zip|step|stp|x_t|
  */
 export const UPLOAD_CARD_ACCEPT: Readonly<Record<string, string[]>> = {
   'application/zip': ['.zip'],
+  // Drawings, sent in a zip with what was dropped beside them (sendingOf) and kept inside the entries they name.
+  'application/pdf': ['.pdf'],
+  'image/png': ['.png'],
+  'image/jpeg': ['.jpg', '.jpeg'],
   'application/step': ['.step', '.stp'],
   'model/stl': ['.stl'],
   'application/octet-stream': ['.step', '.stp', ...CONVERTED_EXTENSIONS, ...Object.keys(NATIVE_CAD_FORMATS).map(extension => `.${extension}`), ...PACKED_ARCHIVES.map(extension => `.${extension}`)],

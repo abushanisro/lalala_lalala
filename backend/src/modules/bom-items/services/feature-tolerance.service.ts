@@ -11,7 +11,7 @@ import { castingProcessLabel, castingProcessOfFamily } from '../costing/casting/
 import { resolveScenarioDieCastingProcess } from '../costing/casting/die-casting-process-choice';
 import { HPDC_PROCESS } from '../costing/casting/hpdc-engine';
 import { GDC_PROCESS } from '../costing/casting/gdc-engine';
-import { directionalHoleFormability, FORGED_HOLES, PRESSED_HOLES, type DirectionalHoleRule } from '../costing/forging/forging-hole-formability';
+import { directionalHoleFormability, FORGED_HOLES, nearNetFinishFormability, PRESSED_HOLES, type DirectionalHoleRule } from '../costing/forging/forging-hole-formability';
 import { evaluateMachiningNeed, type MachiningNeedResult } from '../costing/shared/tolerance/machining-need';
 import { evaluateToleranceDecisions, toleranceProfileOf, type ToleranceDecision, type ToleranceProcessProfile } from '../costing/shared/tolerance/process-profile';
 import { ToleranceReferenceService } from '../costing/shared/tolerance/tolerance-reference.service';
@@ -239,7 +239,7 @@ export class FeatureToleranceService {
     const { data, error } = await this.database.getUserClient(accessToken).from('cad_upload_drawings')
       .select('reading, read_at, reader').eq('bom_item_id', item.id).not('reading', 'is', null).order('read_at', { ascending: false }).limit(1);
     if (error) throw new InternalServerErrorException(`Failed to read the drawing's reading: ${error.message}`);
-    const row = (data as { reading: unknown; read_at: string | null; reader?: string | null }[] | null)?.[0];
+    const row = (data as Array<{ reading: unknown; read_at: string | null; reader?: string | null }> | null)?.[0];
     if (row?.reading == null) return null;
     try {
       const reading = readingFromAi(row.reading);
@@ -368,7 +368,7 @@ export class FeatureToleranceService {
    */
   private async assessDieDirection(
     item: Awaited<ReturnType<FeatureToleranceService['loadItem']>>, tolerances: FeatureTolerancesView, accessToken: string,
-    process: { primaryProcess: string; sourceVersion: string; rule: DirectionalHoleRule },
+    process: { primaryProcess: string; sourceVersion: string; rule: DirectionalHoleRule; nearNet?: boolean },
   ): Promise<Omit<MachiningNeedView, 'profile' | 'decisions'>> {
     const { reference, missing } = await this.toleranceReference.get(locationOf(item));
     if (!reference) return { assessed: false, reason: 'Tolerance reference data not staged.', missing, result: null, instances: [] };
@@ -377,13 +377,16 @@ export class FeatureToleranceService {
       .from('machining_reference_data').select('value')
       .eq('category', 'variable').eq('source_version', process.sourceVersion).eq('key', process.rule.minHoleVariable).maybeSingle();
     const minHole = Number((data as { value?: string } | null)?.value);
+    // A near-net process (a forging) leaves every feature that is not a hole to be machined to size, unless the part is set to "Machining required: No".
+    const finishNearNet = process.nearNet === true && item.scenario_overrides?.['requiresSecondaryMachining'] !== false;
     const die = (item.feature_graph as { summary?: { forgingDieDirection?: unknown } } | null)?.summary?.forgingDieDirection;
     const dieDir = Array.isArray(die) && die.length === 3 ? (die as number[]).map(Number) : null;
     const result = evaluateMachiningNeed({
       primaryProcess: process.primaryProcess,
       features: tolerances.instances,
       ...reference,
-      formability: ({ instance }) => directionalHoleFormability(process.rule, instance, Number.isFinite(minHole) ? minHole : null, dieDir),
+      formability: ({ instance }) => directionalHoleFormability(process.rule, instance, Number.isFinite(minHole) ? minHole : null, dieDir)
+        ?? (finishNearNet ? nearNetFinishFormability(process.primaryProcess, instance.featureType) : null),
     });
     return { assessed: true, reason: null, missing: [], result, instances: tolerances.instances.map((i) => i.instance) };
   }
@@ -411,7 +414,7 @@ export class FeatureToleranceService {
       });
       return { assessed: true, reason: null, missing: [], result, instances: tolerances.instances.map((i) => i.instance) };
     }
-    if (family === 'forged') return this.assessDieDirection(item, tolerances, accessToken, { primaryProcess: 'Forging', sourceVersion: '2026-Forging', rule: FORGED_HOLES });
+    if (family === 'forged') return this.assessDieDirection(item, tolerances, accessToken, { primaryProcess: 'Forging', sourceVersion: '2026-Forging', rule: FORGED_HOLES, nearNet: true });
     if (family === 'powder_metal') return this.assessDieDirection(item, tolerances, accessToken, { primaryProcess: 'Powder Metal', sourceVersion: '2026-PowderMetal', rule: PRESSED_HOLES });
     if (!casting) {
       return { assessed: false, reason: `No primary-process capability assessment for family ${family} yet.`, missing: [], result: null, instances: [] };

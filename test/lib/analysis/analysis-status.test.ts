@@ -37,6 +37,16 @@ describe('analysisPhase', () => {
     expect(analysisPhase(status({ ...needsCasting, casting: 'failed' }))).toBe('failed');
   });
 
+  it('is waiting, not failed, when the failure may pass by itself (the engine was busy or did not answer): it is started again, nobody retries', () => {
+    const busy = status({ ...needsCad, failure: 'The CAD engine is not answering.', retryable: true });
+    expect(analysisPhase(busy)).toBe('waiting');
+    expect(analysisActivity(busy)).toBe('Waiting for the CAD engine…');
+    // The part is not ready, so Apply waits; it is not sent to a Retry that is not there.
+    expect(applyGate(busy)).toMatchObject({ kind: 'wait' });
+    // A failure running again would not change stays failed, whatever else is said.
+    expect(analysisPhase(status({ ...needsCad, failure: 'The model has no solid.', retryable: false }))).toBe('failed');
+  });
+
   it('extracts missing features first even when an older casting analysis failed', () => {
     expect(analysisPhase(status({ cad: 'stale', casting: 'failed', ready: false, missing: ['cad_features', 'casting_analysis'] }))).toBe('needed');
   });

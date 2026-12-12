@@ -166,7 +166,7 @@ export function machiningCostDrivers(features: readonly FeatureNodeV2[]): CostDr
 
   const rounds = of('Edge', 'round');
   add('Edges', 'Rounded edges', rounds.length ? `${rounds.length}` : undefined, 'Each is a pass with a corner-rounding cutter along its length.');
-  const grooves = [...of('Slot', 'groove'), ...of('Ring', 'groove')];
+  const grooves = [...of('Slot', 'groove'), ...of('Slot', 'dovetail'), ...of('Ring', 'groove')];
   add('Edges', 'Grooves', grooves.length ? `${grooves.length}` : undefined, 'Each is a pass with a form cutter.');
   const slots = [...of('Slot', 'straight'), ...of('Slot', 'radial'), ...of('Keyway')];
   add('Edges', 'Slots and keyways', slots.length ? `${slots.length}` : undefined, 'Milled at the full width of the cutter, or broached.');

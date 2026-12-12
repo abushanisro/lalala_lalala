@@ -5,6 +5,9 @@ A result is kept under a key that names everything it depends on (see `analysis_
 and the engine's own code). The same key therefore always means the same result, and a result made by other code is under another key: nothing
 has to be invalidated by hand, and nothing out of date can be served.
 
+A result is also worked by one asker at a time (`once`): a caller that gave up waiting and asks again waits for the work already going,
+then reads what it kept, instead of starting the same work beside it.
+
 Kept as JSON files, so they survive a restart; the most recently used are also held in memory when the store is given room for that. Old
 files are dropped by age (`ttl_seconds`) and, when there are more than `max_files`, oldest first.
 """
@@ -17,9 +20,10 @@ import os
 import threading
 import time
 from collections import OrderedDict
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +44,29 @@ class KeptResults:
         self._clock = clock
         self._memory: "OrderedDict[str, Any]" = OrderedDict()
         self._lock = threading.Lock()
+        self._working: Dict[str, List[Any]] = {}  # key -> [its lock, how many hold or wait for it]
         self._drop_old_files()
+
+    @contextmanager
+    def once(self, key: str) -> Iterator[bool]:
+        """
+        One worker per key at a time. An asker that finds the key being worked waits for that work to end and is told so (True): the
+        result is then kept for it to read, unless the work failed, in which case it works it itself.
+        """
+        with self._lock:
+            held = self._working.setdefault(key, [threading.Lock(), 0])
+            held[1] += 1
+        waited = not held[0].acquire(blocking=False)
+        if waited:
+            held[0].acquire()
+        try:
+            yield waited
+        finally:
+            held[0].release()
+            with self._lock:
+                held[1] -= 1
+                if held[1] == 0:
+                    del self._working[key]
 
     def get(self, key: str) -> Optional[Any]:
         with self._lock:

@@ -163,6 +163,12 @@ function fromBar(
 }
 
 /** Said of a blank the standard plate cannot hold. */
+/** The three sizes (mm) of the piece cut for one part: a plate's length, width and thickness, or a bar's section then its length. */
+export function blankSizesMm(option: Pick<StockOption, 'blank' | 'saw'>): [number, number, number] {
+  const { blank, saw } = option;
+  return blank.widthMm != null && blank.thicknessMm != null ? [blank.lengthMm, blank.widthMm, blank.thicknessMm] : [saw.widthMm, saw.heightMm, blank.lengthMm];
+}
+
 export function virtualPlateNote(blank: { lengthMm: number; widthMm: number }, ref: StockReference): string {
   return `The ${r3(blank.lengthMm)} x ${r3(blank.widthMm)} mm blank is larger than the standard ${ref.plate.lengthMm} x ${ref.plate.widthMm} mm plate: priced as a plate cut to the blank.`;
 }

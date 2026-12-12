@@ -1,5 +1,5 @@
 """
-The raw stock a machined part is cut from, measured from the solid ("stock", stk_v2).
+The raw stock a machined part is cut from, measured from the solid ("stock", stk_v3).
 
 A machined part starts as a length of stock sawn from a bar, a plate or a tube: round bar, rectangular or square bar, hex bar, plate, round
 tube. Which stock, how much larger than the part and what it costs are decided in the backend from the reference data. This measures what
@@ -13,9 +13,11 @@ that rests on:
   axis_source     "turned" when that is the turning axis (round bar about it is no larger than any other stock); "box" otherwise: a side
                   of a box, the longest of those the smallest stock runs along (a block's rectangle is the same size along each side:
                   it is cut along its length), the model's own axes first; or, when that rectangle is wider than the part is long
-                  (a part lying askew in the model), the direction of its width. Where those stocks tie, a side with a bore through the
-                  whole part on its centre line comes first (stk_v2): tube is stock only along its bore, so a square block holding a
-                  ring's bore is measured along the bore, whatever its length.
+                  (a part lying askew in the model), the direction of its width. Where those stocks tie, a side along which a tube
+                  holds the part in no more stock than they do comes first (stk_v2): tube is stock only along its bore, so a block
+                  holding a ring's bore is measured along the bore, whatever its length. The tube is the circle around the part with
+                  the bore taken out of it (stk_v3): a hole on the centre line of a plate or a block is no such bore (a tube round a
+                  plate with a small hole through its middle is far more stock than the plate), and the part stays along its length.
   length_mm       the part's extent along the axis: the length sawn, before any allowance.
   round           the smallest circle around the part seen along the axis; centred on the turning axis when "turned".
   rect            the smallest rectangle around the part seen along the axis, width >= height. angle_deg is the direction of its width in
@@ -80,7 +82,8 @@ from shared.solid_measures import principal_axes
 
 logger = logging.getLogger(__name__)
 
-VERSION = "stk_v2"  # stk_v2 (2026-12-11): among stocks of one size, the axis with a through bore
+VERSION = "stk_v3"  # stk_v2 (2026-12-11): among stocks of one size, the axis with a through bore. stk_v3 (2026-12-12): only where a tube
+#                     round that bore is no more stock than they are (a plate with a hole through its middle was measured along the hole).
 # The plate block's own version. VERSION stays: the backend takes an analysis with another stock version for one made before the measurement.
 PLATE_VERSION = "plt_v1"
 
@@ -369,6 +372,12 @@ def _clear_bore(shape: Any, faces: Sequence[_Face], env: _Envelope) -> Optional[
     return 2.0 * clear if clear > ENVELOPE_TOLERANCE_MM else None
 
 
+def _tube_volume(shape: Any, faces: Sequence[_Face], env: _Envelope) -> float:
+    """The stock of the tube that holds the part along the envelope's axis: its circle with its clear bore taken out. Infinite with no bore."""
+    bore = _clear_bore(shape, faces, env)
+    return math.inf if bore is None else env.round_volume - math.pi / 4.0 * bore ** 2 * env.length
+
+
 def _hexagon_faces(env: _Envelope, faces: Sequence[_Face], hexagon: Dict[str, Any]) -> List[_Face]:
     """The planar faces on the hexagon's six flats."""
     corners: List[Pt] = hexagon["corners"]
@@ -447,9 +456,10 @@ def measure_stock(shape: Any) -> Dict[str, Any]:
     boxes = [_envelope(shape, faces, nodes, axis, "box", deflection) for axis in _box_axes(shape, nodes, deflection)]
     smallest = min(e.smallest_volume for e in boxes)
     tied = [e for e in boxes if e.smallest_volume <= smallest * (1.0 + _SAME_SIZE)]
-    # Among stocks of one size, the one along a bore through the whole part: tube is stock only along its bore, so only that axis lets
-    # tube be weighed beside the bars (a square block with a ring's bore is the same block along each side).
-    bored = [e for e in tied if _clear_bore(shape, faces, e) is not None]
+    # Among stocks of one size, the one along a bore through the whole part that a tube holds the part round in no more stock: tube is
+    # stock only along its bore, so only that axis lets tube be weighed beside the bars (a block with a ring's bore is the same block
+    # along each side). A hole through the middle of a plate is no tube's bore: the tube round it is many times the plate.
+    bored = [e for e in tied if _tube_volume(shape, faces, e) <= smallest * (1.0 + _SAME_SIZE)]
     pool = bored or tied
     longest = max(e.length for e in pool)
     env = next(e for e in pool if e.length >= longest * (1.0 - _SAME_SIZE))

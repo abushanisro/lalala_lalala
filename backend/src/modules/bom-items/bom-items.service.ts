@@ -4,6 +4,8 @@ import { DatabaseService } from '../../common/database/database.service';
 import { modelPreviewsChanged } from '../../common/model-preview-signal';
 import { quoteFilterValue } from '../../common/db/postgrest-filter';
 import { expandSearchTermSpellingVariants } from '../raw-materials/material-search-spelling';
+import { materialFromName, materialStatedInName } from '../raw-materials/material-in-name';
+import { rankableFromDbRow } from '../raw-materials/material-search-ranking';
 import { BOMItemType, CreateBOMItemDto, UpdateBOMItemDto } from './dto/bom-items.dto';
 import { BOM_ITEM_DTO_COLUMNS, BOMItemResponseDto, BOMItemListResponseDto } from './dto/bom-item-response.dto';
 
@@ -37,6 +39,16 @@ export function weightRecalcNeeds(dto: Pick<UpdateBOMItemDto, 'weight' | 'materi
   return { grade, volumeMm3: volumeSet ? dto.volume : undefined, family: dto.familyClassification ?? null };
 }
 
+/** The material group a part name's material is looked up in: the general metals, linked to machining and stock machining. */
+const NAMED_MATERIAL_GROUP = 'Ferrous & Non-Ferrous';
+const NAMED_MATERIAL_COLUMNS = 'id, name, grade, material_group, material_description, astm_standard, din_standard, en_standard, jis_standard, shape, density, density_kg_m3, cost, cost_india, cost_usa, material_type';
+
+
+/** One item of a BOM in outline (outlineOfBom): enough to name it, say what files it holds and what it is costed with. */
+export interface BomItemOutline {
+  id: string; name: string; partNumber: string; itemType: string; materialGrade: string | null; annualVolume: number | null;
+  scenarioOverrides: Record<string, unknown> | null; has3d: boolean; has2d: boolean;
+}
 @Injectable()
 export class BOMItemsService {
   private readonly logger = new Logger(BOMItemsService.name);
@@ -54,6 +66,7 @@ export class BOMItemsService {
     sortOrder: 'sort_order',
     file3dPath: 'file_3d_path',
     fileStepPath: 'file_step_path',
+    instancePlacements: 'instance_placements',
     file2dPath: 'file_2d_path',
     fileDxfPath: 'file_dxf_path',
     fileBoardPath: 'file_board_path',
@@ -280,6 +293,31 @@ export class BOMItemsService {
     return costs;
   }
 
+  /**
+   * The items of a BOM in outline: what each is called, what it holds and what it is costed with, and nothing of its analysis (a
+   * feature graph is megabytes a part, so a list of parts never reads it). The oldest first, at most `limit`. Read as the caller:
+   * another organization's BOM gives none.
+   */
+  async outlineOfBom(bomId: string, accessToken: string, limit: number): Promise<BomItemOutline[]> {
+    const { data, error } = await this.databaseService.getUserClient(accessToken)
+      .from('bom_items')
+      .select('id, name, part_number, item_type, material_grade, annual_volume, scenario_overrides, file_3d_path, file_2d_path')
+      .eq('bom_id', bomId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(limit);
+    if (error) throw new InternalServerErrorException(`Failed to fetch the BOM's items: ${error.message}`);
+    const rows = data as unknown as {
+      id: string; name: string | null; part_number: string | null; item_type: string | null; material_grade: string | null; annual_volume: number | string | null;
+      scenario_overrides: Record<string, unknown> | null; file_3d_path: string | null; file_2d_path: string | null;
+    }[];
+    return rows.map(row => ({
+      id: row.id, name: row.name ?? '', partNumber: row.part_number ?? '', itemType: row.item_type ?? '', materialGrade: row.material_grade?.trim() ? row.material_grade : null,
+      annualVolume: row.annual_volume != null && Number.isFinite(Number(row.annual_volume)) ? Number(row.annual_volume) : null,
+      scenarioOverrides: row.scenario_overrides, has3d: Boolean(row.file_3d_path), has2d: Boolean(row.file_2d_path),
+    }));
+  }
+
   async findOne(
     id: string,
     userId?: string,
@@ -390,12 +428,25 @@ export class BOMItemsService {
    * organization exactly as if they had created them.
    */
   async createForUpload(dto: CreateBOMItemDto, userId: string, organizationId: string | null): Promise<BOMItemResponseDto> {
-    return this.insertItem(
-      this.databaseService.getPrivilegedClient('cad-upload runner: create BOM items for a checked upload'),
-      dto,
-      userId,
-      organizationId,
-    );
+    const client = this.databaseService.getPrivilegedClient('cad-upload runner: create BOM items for a checked upload');
+    return this.insertItem(client, await this.withNamedMaterial(client, dto), userId, organizationId);
+  }
+
+  /**
+   * An imported part with no material is given the one its own name states ("AL ALY_6061-T6"; material-in-name.ts), from the general
+   * metals of the material database, so it has a weight and a cost; a name that states none, or that the database does not settle,
+   * leaves it without one, as before. A failed read never fails the import: the part is then made without a material.
+   */
+  private async withNamedMaterial(client: DbClient, dto: CreateBOMItemDto): Promise<CreateBOMItemDto> {
+    if (dto.materialGrade || dto.itemType !== BOMItemType.CHILD_PART || !materialStatedInName(dto.name)) return dto;
+    const { data, error } = await client.from('raw_materials').select(NAMED_MATERIAL_COLUMNS).eq('material_group', NAMED_MATERIAL_GROUP);
+    if (error) {
+      this.logger.warn(`The material stated in the name of "${dto.name}" was not looked up: ${error.message}`);
+      return dto;
+    }
+    const metals = (data as Record<string, unknown>[]).map((row) => ({ ...rankableFromDbRow(row), materialType: (row.material_type as string | null) ?? null }));
+    const found = materialFromName(dto.name, metals);
+    return found?.material.materialGrade ? Object.assign(new CreateBOMItemDto(), dto, { materialGrade: found.material.materialGrade, materialSource: 'cad' }) : dto;
   }
 
   async setFile3dPathForUpload(itemId: string, file3dPath: string): Promise<void> {

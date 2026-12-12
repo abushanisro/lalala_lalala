@@ -35,25 +35,26 @@ vi.mock('@/lib/api/hooks/useNcPrograms', () => ({
 }));
 
 const text = (markup: string) => markup.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
-const html = (programs: NcProgram[], quoteLines: { machineName: string; cycleTimeMin: number }[] = [], fromDrawing = false) => {
+const html = (programs: NcProgram[], fromDrawing = false) => {
   state.programs = programs;
-  return text(renderToStaticMarkup(createElement(NcProgramsSection, { itemId: 'item', quoteLines, fromDrawing })));
+  return text(renderToStaticMarkup(createElement(NcProgramsSection, { itemId: 'item', fromDrawing })));
 };
 
 describe('the NC Programs section of the part page', () => {
-  it('shows each program\'s machine time, the CAM-style time beside it, and the calculators\' time on the same machine', () => {
-    const out = html([PROGRAM], [{ machineName: 'Test Mill', cycleTimeMin: 1.5 }, { machineName: 'Deburr bench', cycleTimeMin: 4 }]);
+  it('shows each program\'s machine time and the CAM-style time beside it, and no time of the old calculators', () => {
+    const out = html([PROGRAM]);
     expect(out).toContain('|part.nc|Test Mill|');
     expect(out).toContain('|Machine time (CAM)|1 min 03 s|');
     expect(out).toContain('|Length / feed (CAM screen)|54.4 s (+16% on the machine)|');
-    expect(out).toContain('|Calculators, same machine|1 min 30 s|');
+    expect(out).not.toContain('Calculators');
     expect(out).toContain('2 machine values are defaults');
     expect(out).toContain('3 operations');
   });
 
-  it('says when the quote has no line on the program\'s machine, and offers the upload when there is no program', () => {
-    expect(html([PROGRAM])).toContain('no line of the quote on this machine');
+  it('offers the upload when there is no program, and explains itself only then or for a drawing\'s estimate', () => {
     expect(html([])).toContain('Upload NC program');
+    expect(html([])).toContain('That time sets its machining cost.');
+    expect(html([], true)).toContain('an estimate whose feature positions are assumed');
   });
 
   it('warns when the program has something it could not read', () => {
@@ -79,8 +80,10 @@ describe('programs generated from the 3D model', () => {
   it('offers the generation, adds up the generated setups and says what they do not reach', () => {
     const out = html([generated(1, 600), generated(2, 120), PROGRAM]);
     expect(out).toContain('Generate again from 3D model');
-    expect(out).toContain('Generated from the 3D model: |2 setups, |12 min 00 s| on the machine|; about 6.5% of the material to remove is not reached by these 3-axis setups');
-    expect(out).toContain('|SETUP 1 - TOP|From the 3D model, setup 1 of 2 · Test Mill|');
+    // Toolpaths already generated from the uploaded model need no explanation of where they come from.
+    expect(out).not.toContain('That time sets its machining cost.');
+    expect(out).toContain('Generated from the 3D model: |2 programs, |12 min 00 s| on the machine|; about 6.5% of the material to remove is not reached by these 3-axis setups');
+    expect(out).toContain('|SETUP 1 - TOP|From the 3D model, program 1 of 2 · Test Mill|');
     expect(out).toContain('threads are not modelled as such in a 3D model');
     expect(out).toContain('Cut as cast iron with 1 tools');
     expect(out).toContain('|part.nc|Test Mill|');           // an uploaded program is shown as before
@@ -105,16 +108,16 @@ describe('a part with only its 2D drawing', () => {
   };
 
   it('has no button to generate again once its toolpaths are planned: the estimate and the upload stay', () => {
-    const out = html([planned], [], true);
+    const out = html([planned], true);
     expect(out).not.toContain('Generate again');
     expect(out).not.toContain('Generate from 2D drawing');
-    expect(out).toContain('Estimated from the 2D drawing: |1 setup, |1 min 03 s| on the machine');
+    expect(out).toContain('Estimated from the 2D drawing: |1 program, |1 min 03 s| on the machine');
     expect(out).toContain('Upload NC program');
   });
 
   it('offers the planning while none is kept, which is also the way to retry one that failed', () => {
-    expect(html([], [], true)).toContain('|Generate from 2D drawing|');
-    expect(html([PROGRAM], [], true)).toContain('|Generate from 2D drawing|');     // an uploaded program is not a planned one
+    expect(html([], true)).toContain('|Generate from 2D drawing|');
+    expect(html([PROGRAM], true)).toContain('|Generate from 2D drawing|');     // an uploaded program is not a planned one
   });
 });
 

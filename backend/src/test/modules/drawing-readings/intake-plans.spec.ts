@@ -313,12 +313,22 @@ describe('what the planner is told the platform can cost', () => {
     'Plastic Molding': ['Compression Molding', 'Injection Molding', 'Reaction Injection Molding', 'Structural foam molding'],
   };
 
+  // A casting is costed with the machining it leaves: said, as the group's name and its rows do not.
+  const MAKES = ['What a group costs, where its name does not say it:', '- Die Casting is casting plus machining: cast, then machined where the casting cannot hold the drawing'];
+
+  it('says what a group costs where its rows do not: Stock Machining is the whole machining of a part, not a saw cut', () => {
+    const [, , , , stock, forging] = groupsCard({ processGroups: ['Stock Machining', 'Forging'], processesOf: { 'Stock Machining': ['Band Saw', 'Material Stock'] } });
+    expect(stock).toBe('- Stock Machining is machined from bar or plate: the stock, its saw cut and all of its machining on mills, lathes and grinders');
+    expect(forging).toMatch(/^- Forging is forging plus machining/);
+  });
+
   it('names the processes each group holds, so a process asked for under another name can be matched to the nearest one', () => {
     expect(groupsCard({ processGroups: groups, processesOf: held })).toEqual([
       "Process groups the platform can cost, each with the processes it holds. A part is planned by its group; the group's cost engine then chooses among its processes, unless the plan names one of them:",
       '- Die Casting: Gravity Die Casting, High Pressure Die Casting, Melting, Trim',         // the row that is no process is left out
       '- Plastic Molding: Compression Molding, Injection Molding, Reaction Injection Molding, Structural foam molding',
       '- Rapid Prototyping',                                                                 // a group whose processes were not read is still listed
+      ...MAKES,
     ]);
     expect(planCard({ ...state({ processGroups: groups }), processesOf: held })).toContain('- Plastic Molding: Compression Molding, Injection Molding, Reaction Injection Molding, Structural foam molding');
   });
@@ -330,7 +340,7 @@ describe('what the planner is told the platform can cost', () => {
   });
 
   it('tells the groups by name alone when the catalogue was not read, as before', () => {
-    const plain = ['Process groups the platform can cost: Die Casting, Plastic Molding, Rapid Prototyping'];
+    const plain = ['Process groups the platform can cost: Die Casting, Plastic Molding, Rapid Prototyping', ...MAKES];
     expect(groupsCard({ processGroups: groups })).toEqual(plain);
     expect(groupsCard({ processGroups: groups, processesOf: {} })).toEqual(plain);
     expect(groupsCard({ processGroups: groups, processesOf: { 'Sand Casting': ['Green Sand'] } })).toEqual(plain);   // of no listed group
@@ -379,7 +389,8 @@ describe('IntakePlansService', () => {
     expect(request.system[1].text).toContain("What the person's own words state: made by Machining");
     expect(request.system[1].text).toContain("The part's own 3D model: flange-boss.step");
     expect(request.messages[0].content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } });
-    expect(request.messages[0].content[1]).toEqual({ type: 'text', text: 'What would this part cost? It is made by machining.' });
+    // The only message is the last, so it carries the cache breakpoint: the next call of the turn reads the drawing from the cache.
+    expect(request.messages[0].content[1]).toEqual({ type: 'text', text: 'What would this part cost? It is made by machining.', cache_control: { type: 'ephemeral' } });
     expect(request.tools.map((tool: { name: string }) => tool.name)).toEqual([...PLAN_TOOLS.map(tool => tool.name), 'suggest_processes', 'search_web']);
     // Searching is the planner's own tool: the model API's web search is not among the planner's tools.
     expect(request.tools.at(-1)).toEqual(SEARCH_WEB_TOOL);
@@ -392,9 +403,9 @@ describe('IntakePlansService', () => {
     const { model, run } = planner([use('t1', 'ask_person', question)], {}, { ...AI_TEST_LIMITS, AI_SEND_FILES: 'false' });
     const events = await run();
     const first = (model.requests.at(0)?.messages as { role: string; content: unknown }[]).at(0);
-    expect(typeof first?.content).toBe('string');
-    expect(first?.content).toContain('What would this part cost? It is made by machining.');
-    expect(first?.content).toContain('A file was attached and not shown to you: This server does not send drawings or pictures to the AI service');
+    const sentText = JSON.stringify(first?.content);
+    expect(sentText).toContain('What would this part cost? It is made by machining.');
+    expect(sentText).toContain('A file was attached and not shown to you: This server does not send drawings or pictures to the AI service');
     expect(JSON.stringify(model.requests.at(0)?.messages)).not.toContain(PNG.toString('base64'));
     expect(kinds(events).at(-1)).toBe('done');
   });
@@ -656,7 +667,8 @@ describe('IntakePlansService', () => {
     const asked: string[] = [];
     const read = await build({ processesByGroup: (token: string) => { asked.push(token); return Promise.resolve(catalogue); } }).prepare(JSON.stringify(sent()), undefined, caller);
     expect(asked).toEqual(['t']);                                                          // read as the person
-    expect(read.state.processesOf).toEqual({ Machining: ['Milling', 'Turning'], 'Sand Casting': ['Green Sand', 'No Bake'] });   // the listed groups only
+    // The listed groups only, and plain Machining is no choice of its own: it is Stock Machining's route.
+    expect(read.state.processesOf).toEqual({ 'Sand Casting': ['Green Sand', 'No Bake'] });
     for (const processes of [{ processesByGroup: () => Promise.reject(new Error('the database is away')) }, {}]) {
       const plain = await build(processes).prepare(JSON.stringify(sent()), undefined, caller);
       expect(plain.state.processesOf).toEqual({});
@@ -666,7 +678,7 @@ describe('IntakePlansService', () => {
 
   describe('the processes it suggests before it plans', () => {
     const suggested = (options: { processGroup: string; why: string }[], refs = ['flange.pdf']) => ({ parts: [{ part: 'Flange', refs, understood: 'A round aluminium flange with a bolt circle and a bore.', options }] });
-    const good = [{ processGroup: 'Machining', why: 'The person wrote it is machined; turned faces and a bore.' }, { processGroup: 'Forging', why: 'A round blank suits a forging; the faces are machined after.' }];
+    const good = [{ processGroup: 'Stock Machining', why: 'The person wrote it is machined; turned faces and a bore.' }, { processGroup: 'Forging', why: 'A round blank suits a forging; the faces are machined after.' }];
     const before = process.env.PROCESS_GROUPS;
     afterEach(() => { if (before === undefined) delete process.env.PROCESS_GROUPS; else process.env.PROCESS_GROUPS = before; });
 
@@ -674,7 +686,7 @@ describe('IntakePlansService', () => {
       const { run, model } = planner([use('t1', 'suggest_processes', suggested(good))]);
       const events = await run();
       const review = events.find(event => event.type === 'processes');
-      expect(review).toMatchObject({ review: { suggestions: [{ part: 'Flange', refs: ['flange.pdf'], options: [{ processGroup: 'Machining', available: true }, { processGroup: 'Forging', available: false }] }], sources: [] } });
+      expect(review).toMatchObject({ review: { suggestions: [{ part: 'Flange', refs: ['flange.pdf'], options: [{ processGroup: 'Stock Machining', available: false }, { processGroup: 'Forging', available: false }] }], sources: [] } });
       expect(kinds(events).at(-1)).toBe('done');
       expect(model.requests).toHaveLength(1);                                                      // nothing more is asked of the model
       // Forging is costed by the platform and not among the groups this plan was sent: the model is told so.
@@ -694,7 +706,7 @@ describe('IntakePlansService', () => {
       process.env.PROCESS_GROUPS = 'Sand Casting';
       const { run } = planner([use('t1', 'suggest_processes', suggested(good))]);
       const review = (await run()).find(event => event.type === 'processes');
-      expect(review).toMatchObject({ review: { suggestions: [{ options: [{ processGroup: 'Machining', available: false }, { processGroup: 'Forging', available: false }] }] } });
+      expect(review).toMatchObject({ review: { suggestions: [{ options: [{ processGroup: 'Stock Machining', available: false }, { processGroup: 'Forging', available: false }] }] } });
     });
 
     it('is told to suggest in every plan, and not again once the person has approved', () => {
@@ -707,7 +719,7 @@ describe('IntakePlansService', () => {
   it('plans a part that is only its CAD file from the words and what is known of it: no picture is sent', async () => {
     const { model, run } = planner([use('t1', 'ask_person', question)]);
     await run({}, null);
-    expect(model.requests[0]?.messages[0]).toEqual({ role: 'user', content: 'What would this part cost? It is made by machining.' });
+    expect(model.requests[0]?.messages[0]).toEqual({ role: 'user', content: [{ type: 'text', text: 'What would this part cost? It is made by machining.', cache_control: { type: 'ephemeral' } }] });
   });
 });
 

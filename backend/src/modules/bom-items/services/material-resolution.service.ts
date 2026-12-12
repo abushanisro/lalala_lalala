@@ -6,7 +6,7 @@ import { DatabaseService } from '../../../common/database/database.service';
 import type { RateSnapshot } from '../../../common/exchange-rate/exchange-rate.service';
 import { resolveUtsMpa, isSheetFormableMaterial } from '../costing/shared/core/default-rates.constants';
 import { rawMaterialPricePerKg } from '../costing/shared/core/material-location-price';
-import { ASSEMBLY_FAMILY, CAD_FAMILY_TO_PROCESS_GROUP, familiesOfProcessGroup } from '../costing/shared/core/part-family-process-group';
+import { ASSEMBLY_FAMILY, CAD_FAMILY_TO_PROCESS_GROUP, familiesOfProcessGroup, processOfFamily } from '../costing/shared/core/part-family-process-group';
 import { isMaterialNamed, ownMaterialGroup, pricedGradeFor, type OwnMaterial, type PricedGrade, type ProcessMaterial } from '../costing/shared/core/process-materials';
 import { isPlasticGrade } from '../costing/plastic-molding/process/process-tree';
 import { isDiscouragedShapeForFamily } from '../../raw-materials/constants/material-shape-ranking';
@@ -683,8 +683,8 @@ export class MaterialResolutionService {
     const own: OwnMaterial[] = (match.row ? [match.row] : match.ambiguous ?? []).map((row) => ({
       name: row.materialGrade, grade: row.material, materialGroup: row.materialGroup, materialType: row.materialType, densityKgM3: row.densityKgM3,
     }));
-    // Named as the Process whose own materials these are (Rapid Prototyping), else as the family's process group.
-    const processLabel = processGroup && group !== ownMaterialGroup(family, null) ? processGroup : CAD_FAMILY_TO_PROCESS_GROUP[family] ?? group;
+    // Named as the Process whose own materials these are (Rapid Prototyping), else as the family's Process.
+    const processLabel = processGroup && group !== ownMaterialGroup(family, null) ? processGroup : processOfFamily(family) ?? group;
     return pricedGradeFor({ family, processGroup, processLabel, grade, own, materials });
   }
 
@@ -898,8 +898,13 @@ export class MaterialResolutionService {
           // material's price in the same form, named (closestStockPrice).
           const own = { name: best.materialGrade, grade: best.material, materialGroup: best.materialGroup, materialType: best.materialType, densityKgM3: best.densityKgM3 };
           const properties = await this.loadStockPriceMaterials(client, location, locationStockPrices);
+          // The material's own price at the location (its raw_materials row) is its own: a closest material's stock price is borrowed
+          // only where the material has none (user decision 2026-12-04, "India accurate cost": 6061 was priced as 7020).
+          const hasOwnLocationPrice = rawMaterialPricePerKg(best.locCost, locCurrencyCode, rates) != null
+            || rawMaterialPricePerKg(best.indiaCost, locCurrencyCode, rates) != null;
           const stockPriceIn = (form: StockPriceForm | null): StockPrice | null =>
-            stockPriceOfForm(locationStockPrices, best.material, form, location) ?? closestStockPrice(locationStockPrices, own, form, location, properties);
+            stockPriceOfForm(locationStockPrices, best.material, form, location)
+            ?? (hasOwnLocationPrice ? null : closestStockPrice(locationStockPrices, own, form, location, properties));
           const stock = stockPriceIn(priceForm);
           if (stock?.borrowed) {
             warnings.push(

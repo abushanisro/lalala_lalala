@@ -102,7 +102,10 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Dict, List, Optional, Tuple
+from dataclasses import replace
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
 
 # ── Extracted 2026-09-19 per the machining feature-extraction architecture
 # plan's layer-separation requirement: canonical feature data structures
@@ -921,6 +924,14 @@ class MachiningFeatureRecognizer:
                 face_ids=tor.get("face_indices", []),
             ))
 
+        # Undercut (dovetail) grooves: each is one Slot of its own, with its walls, the fillets at their feet and its floor. Read
+        # after the others, whose detectors see those faces one by one (the floor as a pocket's, a wall as a curved wall).
+        try:
+            from .undercut_groove import find_undercut_grooves, floor_directions
+            features = _with_undercut_grooves(features, find_undercut_grooves(shape, floor_directions(shape)))
+        except Exception:
+            warnings.append(report_failure("Undercut groove detection", logger))
+
         # ── General face classification (Phase 3) — PlanarFace / CurvedWall /
         # CurvedSurface, the single largest real coverage gap (41% of
         # operations_full__operations.csv by row count). Scoped to faces NOT
@@ -1482,6 +1493,45 @@ def _deduplicate_cylinders(raw: List[Dict]) -> List[Dict]:
 # (_classify_cone moved to shared/machining_geometry.py, re-exported above)
 
 
+def _with_undercut_grooves(features: List[MachiningFeature], grooves: List[Any]) -> List[MachiningFeature]:
+    """
+    The features with each undercut groove (undercut_groove.py) as a Slot of variant dovetail. A groove's walls, foot fillets and floor
+    are the groove's: a feature read from those faces alone was the groove read face by face and goes; any other gives them up.
+    """
+    out = list(features)
+    for n, g in enumerate(grooves):
+        own = set(g.faces) | set(g.floors)
+        kept: List[MachiningFeature] = []
+        for f in out:
+            rest = [i for i in f.face_ids if i not in own]
+            if len(rest) == len(f.face_ids):
+                kept.append(f)
+            elif rest:
+                kept.append(replace(f, face_ids=rest))
+        points = np.vstack(g.feet)
+        closed = math.isfinite(g.mouth)
+        kept.append(MachiningFeature(
+            id=f"dovetail_{n}",
+            type="Slot",
+            variant="dovetail",
+            params={
+                "depth_mm": round(g.depth, 3),
+                "width_mm": round(g.mouth, 3) if closed else None,                  # across its mouth; open on one side: none
+                "floor_width_mm": round(g.floor_width, 3) if closed else None,      # between its walls' feet
+                "undercut_mm": round(g.undercut, 3),                                # how far a wall's top stands in over its foot
+                "wall_angle_deg": round(g.lean_deg, 2),
+                "wall_length_mm": round(g.length, 3),                               # along the walls' feet, every wall
+                "entry_diameter_mm": round(g.entry, 3) if g.entry_point is not None else None,   # a hole on it wider than its mouth
+                "axis": [round(float(v), 6) for v in g.direction],                  # from its floor out through its mouth
+                "centroid": [round(float(v), 3) for v in points.mean(axis=0)],
+            },
+            confidence=0.85,
+            face_ids=sorted(own),
+        ))
+        out = kept
+    return out
+
+
 def _classify_prismatic(pocket: Dict, main_axis: Tuple[float, float, float]) -> Tuple[MachiningFeatureType, str, Dict]:
     """
     Classify a recess floor into (type, variant, params); dims are [depth, width, length].
@@ -1820,8 +1870,8 @@ def _angles_equally_spaced(angles: List[float], tolerance_deg: float = 8.0) -> b
 # occurrence fields are emitted. A (type, variant) missing from _SHAPE is a
 # programming error, raised loudly -- never silently dropped.
 
-_DIAMETER, _TOROID, _VOLUMETRIC, _PATTERN, _STEPPED, _REGION, _TOOTHED, _FLAT = (
-    "diameter", "toroid", "volumetric", "pattern", "stepped", "region", "toothed", "flat",
+_DIAMETER, _TOROID, _VOLUMETRIC, _PATTERN, _STEPPED, _REGION, _TOOTHED, _FLAT, _UNDERCUT = (
+    "diameter", "toroid", "volumetric", "pattern", "stepped", "region", "toothed", "flat", "undercut",
 )
 _SHAPE: Dict[Tuple[str, str], str] = {
     ("SimpleHole", "through"): _DIAMETER,
@@ -1837,6 +1887,7 @@ _SHAPE: Dict[Tuple[str, str], str] = {
     ("Ring", "outer_diameter"): _DIAMETER,
     ("Ring", "groove"): _TOROID,
     ("Slot", "groove"): _TOROID,
+    ("Slot", "dovetail"): _UNDERCUT,
     ("Slot", "straight"): _VOLUMETRIC,
     ("Slot", "radial"): _VOLUMETRIC,
     ("Keyway", "default"): _VOLUMETRIC,
@@ -1858,8 +1909,10 @@ _TOOTH_FIELDS = ("tooth_count", "tip_diameter_mm", "root_diameter_mm", "face_wid
 _KEYWAY_DIM_FIELDS = ("length_mm", "width_mm", "depth_mm")
 # A slot through the wall of a turned part (wall_openings.py): its own size, and whether it splits the ring (slit), reaches one end
 # of the wall (open) or neither (closed).
-_WALL_SLOT_FIELDS = ("length_mm", "width_mm", "depth_mm", "through_wall", "opening")
+_WALL_SLOT_FIELDS = ("length_mm", "width_mm", "depth_mm", "through_wall", "opening", "open_to_bore")
 _FLAT_FIELDS = ("length_mm", "width_mm", "depth_mm", "diameter_mm", "area_mm2", "walled_fraction")
+# An undercut groove's measured sizes (undercut_groove.py). The volume it takes off is not measured: a disclosed 0.0.
+_UNDERCUT_FIELDS = ("depth_mm", "width_mm", "floor_width_mm", "undercut_mm", "wall_angle_deg", "wall_length_mm", "entry_diameter_mm", "axis")
 
 
 def _flat_removed_mm3(diameter_mm: float, depth_mm: float, area_mm2: float) -> float:
@@ -2019,6 +2072,9 @@ def build_machining_feature_graph_v2(
             removed = _flat_removed_mm3(flat["diameter_mm"] or 0.0, flat["depth_mm"] or 0.0, flat["area_mm2"] or 0.0)
             buckets[(ftype, variant, None)].append({**base, **flat, "material_removed_mm3": round(removed, 2)})
 
+        elif shape == _UNDERCUT:
+            buckets[(ftype, variant, None)].append({**base, **{f: p.get(f) for f in _UNDERCUT_FIELDS}, "material_removed_mm3": 0.0})
+
         elif shape == _TOOTHED:
             # Teeth around the axis; removed volume is not derivable from the
             # face classification -- disclosed 0.0.
@@ -2080,6 +2136,9 @@ def build_machining_feature_graph_v2(
                     occ_entry[fld] = occ.get(fld)
             elif shape == _FLAT:
                 for fld in _FLAT_FIELDS:
+                    occ_entry[fld] = occ.get(fld)
+            elif shape == _UNDERCUT:
+                for fld in _UNDERCUT_FIELDS:
                     occ_entry[fld] = occ.get(fld)
             elif shape == _REGION:
                 occ_entry["area_mm2"] = occ["area_mm2"]

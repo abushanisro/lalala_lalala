@@ -26,6 +26,14 @@ describe('planItems', () => {
     ]);
   });
 
+  it('keeps where each instance of a part sits in its parent', () => {
+    const placements = [[1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, 0], [1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0, 0]];
+    const tree = node('0:1', 'Top', 'assembly', 1, [{ ...node('0:2', 'Insert', 'part', 2), placements }, node('0:3', 'Liner', 'part', 1)]);
+    const items = planItems(report([tree]), 'ab12');
+    expect(items.find((i) => i.name === 'Insert')?.placements).toEqual(placements);
+    expect(items.find((i) => i.name === 'Liner')?.placements).toBeNull();
+  });
+
   it('makes a product listed with no shape a specification line under its assembly: no file, no part, no measurement', () => {
     // NX lists an anodizing spec or a coating requirement in the product tree as a name only.
     const spec = node('0:5', 'ANODIZE COATING FOR', 'specification', 1, [], 'liner.step');

@@ -55,6 +55,20 @@ export function historyOf(thread: readonly Entry[]): StudioMessage[] {
   return said.slice(-MAX_MESSAGES).map(m => ({ ...m, content: m.content.slice(0, MAX_MESSAGE_CHARS) }));
 }
 
+/** What a retry adds to the message it repeats, for the agent only. */
+export const RETRY_HINT = "(This is a retry: the last attempt at this was interrupted or failed, and a change in it may already have been applied. First read the part as it is now with get_applied_cost. Do only what is not done yet, and never apply a change a second time.)";
+
+/**
+ * The message a retry repeats: the person's last message to the agent, when the turn after it ended with the agent saying why it
+ * could not answer (an error, a stop, a reload). Null when the last turn was answered, or has not ended.
+ */
+export function retryOf(thread: readonly Entry[]): string | null {
+  const last = thread.at(-1);
+  if (last?.kind !== "say") return null;
+  const sent = thread.filter(e => e.kind === "user").at(-1);
+  return sent?.kind === "user" && sent.agent === true && sent.text.trim() !== "" ? sent.text.replace(/^Try again: /, "") : null;
+}
+
 /** The turn under way, if any: Stop ends it. */
 let running: AbortController | null = null;
 
@@ -75,14 +89,14 @@ export function stopAgent(): boolean {
  * Sends the person's message about the part to the agent, and lets what comes back join the conversation. `selected` is what is lit
  * up in the 3D model as the message is sent: the message is about it, and says so under its bubble.
  */
-export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemId">, deps: AgentDeps, selected: ShownFeatures | null = null): Promise<void> {
+export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemId">, deps: AgentDeps, selected: ShownFeatures | null = null, retry = false): Promise<void> {
   const said = text.trim();
   if (said === "" || running || intakeDraft.get().working) return;
   const run = newId();
   // A question the agent asked is answered by this message, whatever way it was sent.
   intakeDraft.setThread(thread => thread.map(e => (e.kind === "ask" && !e.answered ? { ...e, answered: true } : e)));
   const about = aboutOf(selected);
-  push({ kind: "user", id: run, text: said, files: [], agent: true, ...(about ? { about: aboutWords(selected) } : {}) });
+  push({ kind: "user", id: run, text: retry ? `Try again: ${said}` : said, files: [], agent: true, ...(about ? { about: aboutWords(selected) } : {}) });
   intakeDraft.setNote("");
   intakeDraft.setWorking(true);
   const stop = new AbortController();
@@ -121,7 +135,11 @@ export async function sendToAgent(text: string, part: Pick<WorkspacePart, "itemI
     }
   };
   try {
-    await deps.turn({ bomItemId: part.itemId, messages: historyOf(intakeDraft.get().thread), ...(about ? { about } : {}) }, onEvent, stop.signal);
+    // A retry tells the agent what happened, so that it does not repeat what was done: the hint goes with the message, not into the bubble.
+    const messages = historyOf(intakeDraft.get().thread);
+    const last = messages.at(-1);
+    if (retry && last?.role === "user") messages[messages.length - 1] = { ...last, content: `${last.content}\n\n${RETRY_HINT}`.slice(0, MAX_MESSAGE_CHARS + RETRY_HINT.length + 2) };
+    await deps.turn({ bomItemId: part.itemId, messages, ...(about ? { about } : {}) }, onEvent, stop.signal);
   } catch (error) {
     if (!stop.signal.aborted) push({ kind: "say", id: newId(), text: messageOf(error) });
   } finally {

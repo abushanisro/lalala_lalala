@@ -31,6 +31,20 @@ export interface ScenarioApplicationResult {
   warnings: string[];
 }
 
+/** What an apply writes, read again after one: the item, its cost records and quote, and its analysis status (it records what it costed from). */
+export function appliedCostQueryKeys(bomItemId: string | undefined): readonly (readonly unknown[])[] {
+  return [
+    ['bom-items', 'detail', bomItemId],
+    ['bom-items', bomItemId],
+    ['process-costs'],
+    ['raw-material-costs'],
+    ['tooling-costs'],
+    ['bom-item-cost'],
+    ['quote-rates'],
+    analysisStatusKey(bomItemId),
+  ];
+}
+
 /**
  * Apply Scenario as one request: the backend makes the analysis current, writes the scenario, the material cost record and the route, and stores the
  * outcome on the item. The page no longer runs that sequence step by step. A refusal arrives as an ApiError with a code the caller can act on:
@@ -46,16 +60,7 @@ export function useApplyScenario(bomItemId: string | undefined) {
     },
     // Success or refusal, the server may have moved on (the analysis ran, earlier writes stay on a failure): read it again.
     onSettled: () => {
-      for (const key of [
-        ['bom-items', 'detail', bomItemId],
-        ['bom-items', bomItemId],
-        ['process-costs'],
-        ['raw-material-costs'],
-        ['tooling-costs'],
-        ['bom-item-cost'],
-        ['quote-rates'],
-        analysisStatusKey(bomItemId),
-      ]) void queryClient.invalidateQueries({ queryKey: key });
+      for (const key of appliedCostQueryKeys(bomItemId)) void queryClient.invalidateQueries({ queryKey: key });
     },
   });
 }

@@ -3,7 +3,9 @@ import * as ExcelJS from 'exceljs';
 import { DatabaseService } from '../../common/database/database.service';
 import { CostAggregationService, BomItemCostDto, ProcessLine, MaterialLine } from './cost-aggregation.service';
 import { BomItemCostingService } from '../bom-items/bom-item-costing.service';
-import type { CostSummaryDto, CalculationTraceStep, FeatureOp } from '../bom-items/dto/cost-breakdown.dto';
+import { QuoteRatesService, type FactoryQuoteRates } from '../../common/quote-rates/quote-rates.service';
+import { QUOTE_BASE_LABELS, QUOTE_LINES } from '../../common/quote-rates/ex-works-quote';
+import type { CostSummaryDto, CalculationTraceStep, FeatureOp, ProcessLineCost } from '../bom-items/dto/cost-breakdown.dto';
 
 interface BomItemHeaderFields {
   part_number: string | null;
@@ -30,6 +32,72 @@ interface BomItemHeaderFields {
   thumbnail_url: string | null;
 }
 
+/** The currency a workbook is written in: its ISO code, the symbol the labels carry, and the cell number format. */
+interface Money { code: string; symbol: string; fmt: string }
+function moneyOf(code: string, symbol: string): Money {
+  return { code, symbol, fmt: `"${symbol}"#,##0.00` };
+}
+
+/**
+ * The cost the screen shows, in the shape Sheet 1 is built from. A line's machine, labour and setup follow the engine's own rule
+ * (labour = cycle x labour rate x operators; setup = setup time x (machine rate + labour rate x operators) / batch), and what the line
+ * costs beyond those (tool wear, consumables, allowances) goes in its own row, so the sheet's total is the line's total exactly.
+ * Tooling, packaging and procured parts are stored in USD and are converted at the scenario's rate; the SG&A and profit rates are the
+ * saved ones. Amounts are in the scenario's currency.
+ */
+export function reportCostFromLive(saved: BomItemCostDto, live: CostSummaryDto, netKg?: number | null): { cost: BomItemCostDto; money: Money; source: 'live' } {
+  const money = moneyOf(live.currency ?? 'USD', live.currencySymbol ?? '$');
+  const fx = live.usdToDisplayRate ?? 1;
+  const batch = live.batchSize ?? saved.processLines[0]?.batchSize ?? 1;
+  const processLines: ProcessLine[] = (live.processLines ?? []).map((l: ProcessLineCost, i: number) => {
+    const cycleHr = (l.cycleTimeMin ?? 0) / 60;
+    const setupHr = (l.setupTimeMin ?? 0) / 60;
+    const operators = l.operators ?? 1;
+    const formula = cycleHr * l.hourlyRate + cycleHr * (l.labourRate ?? 0) * operators + (setupHr * (l.hourlyRate + (l.labourRate ?? 0) * operators)) / batch;
+    return {
+      opNbr: (i + 1) * 10,
+      operation: l.operation ?? l.process ?? null,
+      processGroup: l.processGroup ?? null,
+      processRoute: l.processRoute ?? null,
+      machineName: l.machineName ?? null,
+      machineClass: l.machineClass ?? null,
+      laborType: null,
+      location: saved.processLines.find((s) => s.location)?.location ?? null,
+      machineRate: l.hourlyRate,
+      laborRate: l.labourRate ?? 0,
+      cycleTimeSec: (l.cycleTimeMin ?? 0) * 60,
+      setupTimeMin: l.setupTimeMin ?? 0,
+      batchSize: batch,
+      heads: operators,
+      setupManning: operators,
+      partsPerCycle: 1,
+      scrap: 0,
+      setupCostPerPart: 0,
+      cycleCostPerPart: 0,
+      totalCostPerPart: l.totalCost,
+      featureType: null,
+      otherCostPerPart: Math.round((l.totalCost - formula) * 1e6) / 1e6 || 0,
+    };
+  });
+  const perKg = live.materialCostPerKg ?? 0;
+  const grossKg = perKg > 0 ? live.materialCost / perKg : live.grossWeightKg ?? 0;
+  const materialLines: MaterialLine[] = live.materialGrade || live.materialCost > 0 ? [{
+    materialName: live.materialGrade ?? 'Material', materialDescription: null, unitCost: perKg, netUsage: Math.min(netKg ?? grossKg, grossKg), grossUsage: grossKg,
+    scrap: 0, overhead: 0, reclaimRate: 0, grossMaterialCost: live.materialCost, reclaimValue: 0, netMaterialCost: live.materialCost,
+    scrapAdjustment: 0, overheadCost: 0, materialUtilizationRate: 1, effectiveCostPerUnit: perKg, totalCost: live.materialCost,
+  }] : [];
+  const processCost = processLines.reduce((sum, l) => sum + l.totalCostPerPart, 0);
+  const toolingCost = saved.toolingCost * fx, packagingCost = saved.packagingCost * fx, procuredPartCost = saved.procuredPartCost * fx;
+  const manufacturingCost = live.materialCost + processCost + toolingCost + packagingCost + procuredPartCost;
+  const rate = (part: number) => (saved.manufacturingCost > 0 ? part / saved.manufacturingCost : 0);
+  const sgaCost = manufacturingCost * rate(saved.sgaCost), profitCost = manufacturingCost * rate(saved.profitCost);
+  return {
+    cost: { ...saved, processLines, materialLines, rawMaterialCost: live.materialCost, processCost, toolingCost, packagingCost, procuredPartCost,
+      manufacturingCost, sgaCost, profitCost, sellingPrice: manufacturingCost + sgaCost + profitCost },
+    money, source: 'live',
+  };
+}
+
 // ── Style constants ─────────────────────────────────────────────────────────
 const HEADER_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A1A1A' } };
 const SECTION_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F4F6' } };
@@ -44,7 +112,7 @@ const TITLE_FONT: Partial<ExcelJS.Font> = { bold: true, size: 16 };
 const SECTION_FONT: Partial<ExcelJS.Font> = { bold: true, size: 10 };
 const LABEL_FONT: Partial<ExcelJS.Font> = { bold: true, color: { argb: 'FF4B5563' } };
 // All cost figures render at 2 decimal places — one consistent format everywhere.
-const CURRENCY_FMT = '$#,##0.00';
+const CURRENCY_FMT = '$#,##0.00'; // the Calculation Detail sheet's fallback; Sheet 1 uses the scenario's currency (Money.fmt)
 const THIN_BORDER: Partial<ExcelJS.Borders> = {
   top: { style: 'thin', color: { argb: 'FFE5E7EB' } },
   bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
@@ -58,6 +126,7 @@ export class ExcelReportService {
     private readonly databaseService: DatabaseService,
     private readonly costAggregation: CostAggregationService,
     private readonly costing: BomItemCostingService,
+    private readonly quoteRates: QuoteRatesService,
   ) {}
 
   async generateBomItemReport(
@@ -66,6 +135,7 @@ export class ExcelReportService {
     accessToken: string,
     batchSizeParam?: number,
     locationParam?: string,
+    organizationId?: string,
   ): Promise<{ buffer: Buffer; filename: string }> {
     const [cost, item] = await Promise.all([
       this.costAggregation.computeBomItemCost(bomItemId, accessToken),
@@ -99,8 +169,13 @@ export class ExcelReportService {
     wb.creator = 'EMITHRAN';
     wb.created = new Date();
 
-    this.buildReportSheet(wb, item, cost);
-    this.buildCalculationDetailSheet(wb, item, liveSummary, liveSummaryError);
+    // Sheet 1 is the cost the screen shows: built from the live computation when there is one, else from the saved route (said on the sheet).
+    const ready = liveSummary != null && liveSummary.scenarioReady !== false && (liveSummary.processLines?.length ?? 0) > 0;
+    const report = ready ? reportCostFromLive(cost, liveSummary!, Number(item.weight) > 0 ? Number(item.weight) : null) : { cost, money: moneyOf('USD', '$'), source: 'saved' as const };
+    // The ex-works quote the screen shows: this factory's rates, applied to this cost (ex-works-quote.ts). A factory with none has no quote.
+    const quote = location ? await this.quoteRates.forFactory(accessToken, organizationId ?? null, location).catch(() => null) : null;
+    this.buildReportSheet(wb, item, report.cost, report.money, report.source, quote);
+    this.buildCalculationDetailSheet(wb, item, liveSummary, liveSummaryError, report.money);
 
     const arrayBuffer = await wb.xlsx.writeBuffer();
     const rawName = item.name ?? item.description ?? item.part_number ?? bomItemId;
@@ -140,7 +215,8 @@ export class ExcelReportService {
   }
 
   // ── Sheet 1: Part Cost Report — fully formula-driven ─────────────────────────
-  private buildReportSheet(wb: ExcelJS.Workbook, item: BomItemHeaderFields, cost: BomItemCostDto) {
+  private buildReportSheet(wb: ExcelJS.Workbook, item: BomItemHeaderFields, cost: BomItemCostDto, money: Money, source: 'live' | 'saved', quote: FactoryQuoteRates | null) {
+    const CURRENCY_FMT = money.fmt;
     const ws = wb.addWorksheet('Part Cost Report');
     const lines = cost.processLines.slice().sort((a, b) => a.opNbr - b.opNbr);
     const colCount = 3 + lines.length; // Cost Element | Part Total | Material Stock | one per process
@@ -172,7 +248,8 @@ export class ExcelReportService {
     r++;
     ws.mergeCells(r, 3, r, 4);
     ws.getCell(r, 3).value = `Generated ${new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' })}  ·  `
-      + 'blue cells are inputs — edit them and the cost recalculates';
+      + 'blue cells are inputs — edit them and the cost recalculates  ·  '
+      + (source === 'live' ? 'figures are the cost shown on screen' : 'built from the saved route (no live cost was available)');
     ws.getCell(r, 3).font = { italic: true, size: 8, color: { argb: 'FF9CA3AF' } };
     r++;
 
@@ -202,11 +279,11 @@ export class ExcelReportService {
     labelValue(r, 5, 'Quantity', item.quantity ?? '—');
     r++;
     labelValue(r, 3, 'Weight (kg)', item.weight ?? '—');
-    labelValue(r, 5, 'Material Unit Cost ($/kg)', materialUnitCost != null ? materialUnitCost : '—');
+    labelValue(r, 5, `Material Unit Cost (${money.symbol}/kg)`, materialUnitCost != null ? materialUnitCost : '—');
     if (ws.getCell(r, 6).value != null) ws.getCell(r, 6).numFmt = CURRENCY_FMT;
     r++;
     labelValue(r, 3, 'Make / Buy', item.make_buy ?? '—');
-    labelValue(r, 5, 'Currency', 'USD');
+    labelValue(r, 5, 'Currency', money.code);
     r = Math.max(r + 1, IMAGE_ROWS + 2);
 
     ws.getRow(r).height = 8; // deliberate gap
@@ -215,35 +292,31 @@ export class ExcelReportService {
     // ── Part Geometry — the real physical drivers behind the cycle-time/cost
     // numbers below (why a laser-cut line costs what it does: cut length,
     // pierce count; why a bend line costs what it does: bend count, thickness).
-    const hasGeometry = [item.sheet_thickness_mm, item.cut_length_mm, item.bend_count, item.hole_count,
-      item.pierce_count, item.flat_pattern_area_mm2, item.volume, item.surface_area, item.max_length].some((v) => v != null);
-    if (hasGeometry) {
+    const envelope = [item.max_length, item.max_width, item.max_height].every((v) => v != null)
+      ? `${item.max_length} × ${item.max_width} × ${item.max_height}` : null;
+    // Only the drivers this part has: a machined part has no sheet thickness, bends or pierces, and a zero says nothing.
+    const drivers: [string, ExcelJS.CellValue][] = ([
+      ['Sheet Thickness (mm)', item.sheet_thickness_mm], ['Cut Length (mm)', item.cut_length_mm], ['Bend Count', item.bend_count],
+      ['Hole Count', item.hole_count], ['Pierce Count', item.pierce_count], ['Flat Pattern Area (mm²)', item.flat_pattern_area_mm2],
+      ['Volume (mm³)', item.volume], ['Surface Area (mm²)', item.surface_area], ['Envelope L × W × H (mm)', envelope],
+    ] as [string, ExcelJS.CellValue][]).filter(([, v]) => v != null && v !== 0 && v !== '');
+    if (drivers.length > 0) {
       ws.mergeCells(r, 1, r, colCount);
       ws.getCell(r, 1).value = 'Part Geometry (cost drivers)';
       ws.getCell(r, 1).font = SECTION_FONT;
       ws.getCell(r, 1).fill = SECTION_FILL;
       for (let c = 2; c <= colCount; c++) ws.getCell(r, c).fill = SECTION_FILL;
       r++;
-      const envelope = [item.max_length, item.max_width, item.max_height].every((v) => v != null)
-        ? `${item.max_length} × ${item.max_width} × ${item.max_height}` : null;
-      labelValue(r, 1, 'Sheet Thickness (mm)', item.sheet_thickness_mm ?? '—');
-      labelValue(r, 3, 'Cut Length (mm)', item.cut_length_mm ?? '—');
+      for (let k = 0; k < drivers.length; k += 2) {
+        labelValue(r, 1, drivers[k][0], drivers[k][1]);
+        if (drivers[k + 1]) labelValue(r, 3, drivers[k + 1][0], drivers[k + 1][1]);
+        r++;
+      }
       r++;
-      labelValue(r, 1, 'Bend Count', item.bend_count ?? '—');
-      labelValue(r, 3, 'Hole Count', item.hole_count ?? '—');
-      r++;
-      labelValue(r, 1, 'Pierce Count', item.pierce_count ?? '—');
-      labelValue(r, 3, 'Flat Pattern Area (mm²)', item.flat_pattern_area_mm2 ?? '—');
-      r++;
-      labelValue(r, 1, 'Volume (mm³)', item.volume ?? '—');
-      labelValue(r, 3, 'Surface Area (mm²)', item.surface_area ?? '—');
-      r++;
-      labelValue(r, 1, 'Envelope L × W × H (mm)', envelope ?? '—');
-      r += 2;
     }
 
     // ── Machine route ─────────────────────────────────────────────────────────
-    const route = lines.map((l) => l.machineName ?? l.operation ?? l.processGroup ?? '?').join('  >  ');
+    const route = lines.map((l) => l.machineName ?? l.operation ?? l.processGroup ?? '?').filter((m, i, all) => i === 0 || m !== all[i - 1]).join('  >  ');
     ws.getCell(r, 1).value = 'Machine Route';
     ws.getCell(r, 1).font = LABEL_FONT;
     ws.mergeCells(r, 2, r, colCount);
@@ -263,8 +336,9 @@ export class ExcelReportService {
       ws.getCell(r, 1).fill = SECTION_FILL;
       for (let c = 2; c <= colCount; c++) ws.getCell(r, c).fill = SECTION_FILL;
       r++;
-      const matHeaders = ['Material', 'Unit Cost ($/kg)', 'Gross Usage (kg)', 'Net Usage (kg)', 'Scrap %', 'Reclaim Rate ($/kg)', 'Overhead %',
-        'Gross Mat. Cost ($)', 'Reclaim Value ($)', 'Net Mat. Cost ($)', 'Scrap Adj. ($)', 'Overhead Cost ($)', 'Total Cost ($)'];
+      const u = money.symbol;
+      const matHeaders = ['Material', `Unit Cost (${u}/kg)`, 'Gross Usage (kg)', 'Net Usage (kg)', 'Scrap %', `Reclaim Rate (${u}/kg)`, 'Overhead %',
+        `Gross Mat. Cost (${u})`, `Reclaim Value (${u})`, `Net Mat. Cost (${u})`, `Scrap Adj. (${u})`, `Overhead Cost (${u})`, `Total Cost (${u})`];
       matHeaders.forEach((h, i) => {
         const cell = ws.getCell(r, i + 1);
         cell.value = h; cell.font = HEADER_FONT; cell.fill = HEADER_FILL;
@@ -411,12 +485,13 @@ export class ExcelReportService {
     inputRow('scrapPct', 'Scrap %', (l) => l.scrap, '0.00"%"', false);
     r++;
 
-    subHeader('Manufacturing Rates (USD / hr)');
-    inputRow('machineRate', 'Machine Rate ($/hr)', (l) => l.machineRate, CURRENCY_FMT, false);
-    inputRow('laborRate', 'Labour Rate ($/hr)', (l) => l.laborRate, CURRENCY_FMT, false);
+    subHeader(`Manufacturing Rates (${money.code} / hr)`);
+    inputRow('machineRate', `Machine Rate (${money.symbol}/hr)`, (l) => l.machineRate, CURRENCY_FMT, false);
+    inputRow('laborRate', `Labour Rate (${money.symbol}/hr)`, (l) => l.laborRate, CURRENCY_FMT, false);
+    inputRow('otherCost', 'Other per part (tool wear, consumables)', (l) => l.otherCostPerPart ?? 0, CURRENCY_FMT);
     r++;
 
-    subHeader('Cost Summary (USD)');
+    subHeader(`Cost Summary (${money.code})`);
     if (matTotalRange) {
       rows.rawMaterialCost = r;
       ws.getCell(r, 1).value = 'Raw Material Cost';
@@ -440,9 +515,9 @@ export class ExcelReportService {
     // Scrap/Yield Adjustment = (Labour + Machine + Setup) × Scrap%
     formulaRow('scrapAdj', 'Scrap / Yield Adjustment', (c) =>
       `(${c}${rows.laborCost}+${c}${rows.machineCost}+${c}${rows.setupCost})*(${c}${rows.scrapPct}/100)`, CURRENCY_FMT);
-    // Total Process Cost = sum of the four rows above
+    // Total Process Cost = labour + machine + setup + scrap adjustment + the line's other costs per part
     formulaRow('totalProcessCost', 'Total Process Cost / part', (c) =>
-      `${c}${rows.laborCost}+${c}${rows.machineCost}+${c}${rows.setupCost}+${c}${rows.scrapAdj}`, CURRENCY_FMT, { bold: true });
+      `${c}${rows.laborCost}+${c}${rows.machineCost}+${c}${rows.setupCost}+${c}${rows.scrapAdj}+${c}${rows.otherCost}`, CURRENCY_FMT, { bold: true });
     r++;
 
     // Part-level rollups — tooling/packaging/procured parts aren't broken into
@@ -475,37 +550,36 @@ export class ExcelReportService {
     for (let c = 1; c <= colCount; c++) { ws.getCell(r, c).border = THIN_BORDER; ws.getCell(r, c).font = { bold: true }; }
     r++;
 
-    // SGA% / Margin% — real effective rates (sgaCost/manufacturingCost), shown
-    // as editable inputs; SGA $ / Margin $ / Selling Price recalculate live.
-    const sgaPctReal    = cost.manufacturingCost > 0 ? (cost.sgaCost    / cost.manufacturingCost) * 100 : 0;
-    const marginPctReal = cost.manufacturingCost > 0 ? (cost.profitCost / cost.manufacturingCost) * 100 : 0;
-
-    rows.sgaPct = r;
-    ws.getCell(r, 1).value = 'SGA %';
-    ws.getCell(r, 2).value = sgaPctReal; ws.getCell(r, 2).numFmt = '0.00"%"';
-    ws.getCell(r, 2).fill = INPUT_FILL; ws.getCell(r, 2).font = INPUT_FONT;
-    r++;
-    rows.marginPct = r;
-    ws.getCell(r, 1).value = 'Margin %';
-    ws.getCell(r, 2).value = marginPctReal; ws.getCell(r, 2).numFmt = '0.00"%"';
-    ws.getCell(r, 2).fill = INPUT_FILL; ws.getCell(r, 2).font = INPUT_FONT;
-    r++;
-
-    ws.getCell(r, 1).value = 'SGA Cost';
-    ws.getCell(r, 2).value = { formula: `B${rows.manufacturingCost}*(B${rows.sgaPct}/100)` } as ExcelJS.CellFormulaValue;
-    ws.getCell(r, 2).numFmt = CURRENCY_FMT;
-    const sgaCostRow = r; r++;
-
-    ws.getCell(r, 1).value = 'Margin / Profit';
-    ws.getCell(r, 2).value = { formula: `B${rows.manufacturingCost}*(B${rows.marginPct}/100)` } as ExcelJS.CellFormulaValue;
-    ws.getCell(r, 2).numFmt = CURRENCY_FMT;
-    const marginCostRow = r; r++;
-
-    ws.getCell(r, 1).value = 'Selling Price';
-    ws.getCell(r, 2).value = { formula: `B${rows.manufacturingCost}+B${sgaCostRow}+B${marginCostRow}` } as ExcelJS.CellFormulaValue;
-    ws.getCell(r, 2).numFmt = CURRENCY_FMT;
-    for (let c = 1; c <= colCount; c++) { ws.getCell(r, c).border = THIN_BORDER; ws.getCell(r, c).font = { bold: true }; }
-    r++;
+    if (quote) {
+      // The ex-works quote as the screen builds it (ex-works-quote.ts): each rate on its own base, nothing compounding. Rates are inputs.
+      const baseAddr: Record<string, string> = {
+        material: rows.rawMaterialCost != null ? `B${rows.rawMaterialCost}` : '0',
+        process: `B${rows.totalProcessCost}`,
+        partCost: `B${rows.manufacturingCost}`,
+      };
+      ws.getCell(r, 1).value = `Ex-works quote — ${quote.location} rates (${quote.source === 'organization' ? "the organization's own" : 'default'}); blue rates are inputs`;
+      ws.getCell(r, 1).font = LABEL_FONT;
+      r++;
+      const first = r;
+      for (const line of QUOTE_LINES) {
+        ws.getCell(r, 1).value = `${line.label} (% of ${QUOTE_BASE_LABELS[line.base]})`;
+        ws.getCell(r, 3).value = quote.rates[line.rate]; ws.getCell(r, 3).numFmt = '0.00"%"';
+        ws.getCell(r, 3).fill = INPUT_FILL; ws.getCell(r, 3).font = INPUT_FONT;
+        ws.getCell(r, 2).value = { formula: `${baseAddr[line.base]}*(C${r}/100)` } as ExcelJS.CellFormulaValue;
+        ws.getCell(r, 2).numFmt = CURRENCY_FMT;
+        for (let c = 1; c <= 3; c++) ws.getCell(r, c).border = THIN_BORDER;
+        r++;
+      }
+      ws.getCell(r, 1).value = 'Ex-Works Quote';
+      ws.getCell(r, 2).value = { formula: `B${rows.manufacturingCost}+SUM(B${first}:B${r - 1})` } as ExcelJS.CellFormulaValue;
+      ws.getCell(r, 2).numFmt = CURRENCY_FMT;
+      for (let c = 1; c <= colCount; c++) { ws.getCell(r, c).border = THIN_BORDER; ws.getCell(r, c).font = { bold: true }; }
+      r++;
+    } else {
+      ws.getCell(r, 1).value = `No ex-works rates on file for ${cost.processLines.find((l) => l.location)?.location ?? 'this factory'}: no quote is made.`;
+      ws.getCell(r, 1).font = { italic: true, color: { argb: 'FF9CA3AF' } };
+      r++;
+    }
 
     // Freeze columns only — see prior note: freezing rows anchored this far
     // down the sheet pins a region tall enough to break scrolling entirely.
@@ -527,6 +601,7 @@ export class ExcelReportService {
     item: BomItemHeaderFields,
     liveSummary: CostSummaryDto | null,
     liveSummaryError: string | null,
+    money: Money,
   ) {
     const ws = wb.addWorksheet('Process Calculation Detail');
     ws.columns = [{ width: 32 }, { width: 14 }, { width: 12 }, { width: 46 }, { width: 30 }];
@@ -536,8 +611,8 @@ export class ExcelReportService {
     ws.getCell(1, 1).value = partLabel;
     ws.getCell(1, 1).font = { bold: true, size: 10, color: { argb: 'FF374151' } };
     ws.mergeCells(2, 1, 2, 5);
-    ws.getCell(2, 1).value = 'Live CAD calculation reference — recomputed fresh from geometry for verification. '
-      + 'May differ from Sheet 1 if the applied route was manually edited after costing.';
+    ws.getCell(2, 1).value = 'Live CAD calculation reference — recomputed fresh from geometry. '
+      + 'Sheet 1 is built from this same computation, so its process lines match.';
     ws.getCell(2, 1).font = { italic: true, size: 8, color: { argb: 'FF9CA3AF' } };
     ws.getRow(2).height = 24;
     ws.getCell(2, 1).alignment = { wrapText: true, vertical: 'middle' };
@@ -560,16 +635,16 @@ export class ExcelReportService {
       ws.mergeCells(r, 1, r, 5);
       const head = ws.getCell(r, 1);
       head.value = `${line.operation ?? line.process}  —  ${line.machineName ?? line.machineClass}  ·  `
-        + `${(line.cycleTimeMin * 60).toFixed(1)}s  ·  ${CURRENCY_FMT.replace('#,##0.00', '')}${line.totalCost.toFixed(2)}`;
+        + `${(line.cycleTimeMin * 60).toFixed(1)}s  ·  ${money.symbol}${line.totalCost.toFixed(2)}`;
       head.font = HEADER_FONT; head.fill = HEADER_FILL;
       for (let c = 2; c <= 5; c++) ws.getCell(r, c).fill = HEADER_FILL;
       r++;
 
       // Rate/confidence strip
       ws.getCell(r, 1).value = 'Machine Rate';
-      ws.getCell(r, 2).value = line.hourlyRate; ws.getCell(r, 2).numFmt = CURRENCY_FMT;
+      ws.getCell(r, 2).value = line.hourlyRate; ws.getCell(r, 2).numFmt = money.fmt;
       ws.getCell(r, 3).value = 'Labour Rate';
-      ws.getCell(r, 4).value = line.labourRate ?? null; if (ws.getCell(r, 4).value != null) ws.getCell(r, 4).numFmt = CURRENCY_FMT;
+      ws.getCell(r, 4).value = line.labourRate ?? null; if (ws.getCell(r, 4).value != null) ws.getCell(r, 4).numFmt = money.fmt;
       ws.getCell(r, 5).value = line.confidence ? `Confidence: ${line.confidence}` : '';
       r++;
 

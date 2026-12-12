@@ -12,6 +12,8 @@
  * time is outside any operation (start, end, the last retract).
  */
 /** The file-name prefix of programs generated from the 3D model (a new generation replaces them; an uploaded program is never touched). */
+import type { SetupApproach } from '../machining/setup-axis-rule';
+
 export const GENERATED_PREFIX = 'model-setup-';
 /** The file-name prefix of programs planned from the 2D drawing of a part with no 3D model (cad-engine cam/drawing_cam.py): an estimate. */
 export const DRAWING_PREFIX = 'drawing-setup-';
@@ -30,7 +32,20 @@ export interface MachineTiming {
   complete: boolean;
   /** Spindle speeds above the machine's top speed ran at it, their feeds slowed in proportion. */
   spindleHeld: boolean;
-  operations: { label?: string | null; tool?: string | null; total_s?: number | null; holes?: number | null }[];
+  operations: StoredNcOperation[];
+}
+
+/** One operation of a program as the engine times it (cad-engine cam/nc_time.py): its tool by number, its machine time, and of that the time at feed. */
+export interface StoredNcOperation { label?: string | null; tool?: string | null; total_s?: number | null; cutting_s?: number | null; holes?: number | null }
+
+/** A tool of a generated program, as the generation lists it (cad-engine cam/generate.py `tools`, cam/turning.py lathe_tools). */
+export interface CamTool {
+  /** What the tool is, as its planner says: end, drill, tap, turning... (tooling/tool-wear-operations.ts CAM_TOOLS). */
+  kind: string;
+  /** The tool as the setup sheet names it. */
+  label: string;
+  diameterMm: number | null;
+  teeth: number | null;
 }
 
 /** One NC program as kept (bom_item_nc_programs): the engine's answer is snake case, the generation's own block camel case. */
@@ -42,10 +57,16 @@ export interface StoredNcProgram {
   result: {
     total_s?: number | null;
     complete?: boolean | null;
-    operations?: { label?: string | null; tool?: string | null; total_s?: number | null; holes?: number | null }[] | null;
+    operations?: StoredNcOperation[] | null;
     generated?: {
+      /** The generation's tools, by the number its operations call them with. */
+      tools?: { number?: number | string | null; kind?: string | null; label?: string | null; diameter_mm?: number | null; teeth?: number | null }[] | null;
       version?: string | null; unreachedPct?: number | null; holes?: { drilled?: number; found?: number; tapped?: number } | null; warnings?: string[] | null;
       notGenerated?: string[] | null; estimated?: CamEstimate[] | null;
+      /** The setup's name as generated ("SETUP 1 - TOP", "OP 1 - FRONT", "LIVE TOOL 1 - SIDE +X"). */
+      setup?: string | null;
+      /** The side of the part the setup is cut from: its tool axis, from the part to the spindle (cad-engine cam/generate.py _approach). */
+      axis?: number[] | null;
     } | null;
     byMachine?: Partial<Record<string, MachineTiming>> | null;
   } | null;
@@ -65,6 +86,13 @@ export interface CamEstimate {
   process: 'mill' | 'edm';
   /** How the minutes were worked out. */
   basis: string;
+  /** The model's faces the work is on, where it is of faces (inside corners): the line lights them. */
+  faceIds?: number[];
+  /**
+   * The cut a wire EDM makes of it (inside corners open at both ends, cam-gen-16): each group of corners with the wire's path across
+   * one and the thickness it cuts through, and the openings the wire is threaded through. The wire machine's own table times it.
+   */
+  wire?: { cuts: { pathMm: number; thicknessMm: number; count: number }[]; starts: number };
 }
 
 export interface CamOperation {
@@ -77,6 +105,10 @@ export interface CamOperation {
   timeSec: number;
   /** The holes a drilling or tapping operation makes. */
   holes: number;
+  /** Of its time, the seconds its tool is at feed: what the tool's wear is costed by. */
+  cutSec?: number;
+  /** The tool it is cut with, where the program's generation lists its tools; null for the shop's own program, which names none. */
+  tool?: CamTool | null;
 }
 
 export interface CamTime {
@@ -99,6 +131,18 @@ export interface CamTime {
   estimated: CamEstimate[];
   /** Uploaded programs left out: the engine could not read them completely. */
   skipped: string[];
+  /**
+   * The sides of the part the generated setups cut from, one per setup: what a mill's clampings are counted from (setup-axis-rule.ts
+   * clampingsOnMill). Empty for uploaded programs, and when a setup states none (kept before it was recorded).
+   */
+  approaches: SetupApproach[];
+}
+
+/** The sides the generated setups cut from, when every one states its side; none otherwise (a count from some of them would be short). */
+function approachesOf(generated: readonly { axis?: number[] | null }[]): SetupApproach[] {
+  const sides = generated.map((g) => g.axis).filter((a): a is [number, number, number] => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite));
+  if (sides.length === 0 || sides.length !== generated.length) return [];
+  return sides.map((axis) => ({ axis, principal: axis.some((v) => Math.abs(Math.abs(v) - 1) < 1e-6) }));
 }
 
 const TAP = /\bTAP|TAPPING|\bG84\b/i;
@@ -110,13 +154,49 @@ export function lineOfOperation(label: string): CamLineKind {
   return 'mill';
 }
 
-/** The generation's estimates that are usable: a known process and a time. */
+/** The generation's estimates that are usable: a known process and a time. One of no time is of nothing left to make, and is no line. */
 function estimatesOf(list: readonly CamEstimate[] | null | undefined): CamEstimate[] {
-  return (list ?? []).filter((e) => (e.process === 'mill' || e.process === 'edm') && Number.isFinite(e.minutes) && e.minutes >= 0)
-    .map((e) => ({ what: String(e.what), minutes: e.minutes, process: e.process, basis: String(e.basis ?? '') }));
+  return (list ?? []).filter((e) => (e.process === 'mill' || e.process === 'edm') && Number.isFinite(e.minutes) && e.minutes > 0)
+    .map((e) => {
+      // As the engine writes them (face_ids), kept as the cost lines name faces.
+      const faces = (e as { face_ids?: unknown }).face_ids;
+      const faceIds = Array.isArray(faces) ? faces.filter((f): f is number => Number.isInteger(f)) : [];
+      const wire = wireCutOf((e as { wire?: unknown }).wire);
+      return {
+        what: String(e.what), minutes: e.minutes, process: e.process, basis: String(e.basis ?? ''),
+        ...(faceIds.length > 0 ? { faceIds } : {}), ...(wire ? { wire } : {}),
+      };
+    });
+}
+
+/** An estimate's wire cut as the engine writes it (path_mm, thickness_mm, count; starts), or null when it states none that is usable. */
+function wireCutOf(raw: unknown): CamEstimate['wire'] | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as { cuts?: unknown; starts?: unknown };
+  const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  const cuts = (Array.isArray(r.cuts) ? r.cuts : []).flatMap((c: unknown) => {
+    const cut = (c ?? {}) as { path_mm?: unknown; thickness_mm?: unknown; count?: unknown };
+    return positive(cut.path_mm) && positive(cut.thickness_mm) && positive(cut.count)
+      ? [{ pathMm: cut.path_mm, thicknessMm: cut.thickness_mm, count: cut.count }] : [];
+  });
+  return cuts.length > 0 ? { cuts, starts: positive(r.starts) ? r.starts : 1 } : null;
 }
 
 const seconds = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+
+/** What an operation's tool wears by: its seconds at feed, and the tool its program's generation lists under the operation's tool number. */
+function cutOf(result: NonNullable<StoredNcProgram['result']>, o: StoredNcOperation): { cutSec: number; tool: CamTool | null } {
+  const listed = o.tool == null ? undefined : (result.generated?.tools ?? []).find((t) => t.number != null && String(t.number) === String(o.tool));
+  const size = Number(listed?.diameter_mm);
+  const teeth = Number(listed?.teeth);
+  return {
+    cutSec: seconds(o.cutting_s),
+    tool: listed?.kind ? {
+      kind: listed.kind, label: (listed.label ?? '').trim() || `Tool ${String(listed.number)}`,
+      diameterMm: Number.isFinite(size) && size > 0 ? size : null, teeth: Number.isFinite(teeth) && teeth > 0 ? teeth : null,
+    } : null,
+  };
+}
 
 /** The part's time by its mill programs, or null when it has none to cost by. */
 export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
@@ -141,7 +221,7 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
       const line = lineOfOperation(name);
       const timeSec = seconds(o.total_s);
       inOps += timeSec;
-      operations.push({ name, program: p.file_name, line, timeSec, holes: Math.max(0, Math.round(Number(o.holes) || 0)) });
+      operations.push({ name, program: p.file_name, line, timeSec, holes: Math.max(0, Math.round(Number(o.holes) || 0)), ...cutOf(result, o) });
       if (line === 'tap') tapSec += timeSec;
       else if (line === 'drill') drillSec += timeSec;
       else millSec += timeSec;
@@ -164,6 +244,7 @@ export function camTimeOf(rows: readonly StoredNcProgram[]): CamTime | null {
     // One generation's: each of its setups' programs carries the same list.
     estimated: source === 'generated' ? estimatesOf(generated[0]?.estimated) : [],
     skipped,
+    approaches: source === 'generated' ? approachesOf(generated) : [],
   };
 }
 
@@ -197,15 +278,34 @@ export function camTimeOn(rows: readonly StoredNcProgram[], machineId: string): 
 // ── Lathes ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // A turned part's lathe programs (cad-engine cam/turning.py, or the shop's own) time its lathe lines the same way (user decision
 // 2026-12-09, "CAM for every machine"): each operation of the program sets the line that makes the same work, on every lathe that turns
-// the part, re-timed on that lathe. What the programs do not make (grooves, threads, knurls, the part-off, live-tool milling and cross
-// holes) keeps its calculators.
+// the part, re-timed on that lathe: its turning, and what its live tools drill, tap and mill off the turning axis (the LIVE TOOL
+// programs, planned from the turned piece: cad-engine cam/turning.py live_tool_work). What the programs do not make (turned grooves,
+// threads, knurls, the part-off) keeps its calculators.
 
-/** The lathe lines a lathe program's operations time, by the line's catalog name in the turning engine. */
-export type LatheCamLine = 'End Facing' | 'Rough Turning' | 'Finish Turning' | 'Drilling' | 'ID Turning';
-export const LATHE_CAM_LINES: readonly LatheCamLine[] = ['End Facing', 'Rough Turning', 'Finish Turning', 'Drilling', 'ID Turning'];
+/**
+ * The lathe lines a lathe program's operations time, by the line's catalog name in the turning engine. Bulk Milling is all the live
+ * tools mill (slots, flats, pockets, keyways): the programs cut the part's milled shape as one, not feature by feature.
+ */
+export type LatheCamLine =
+  | 'End Facing' | 'Rough Turning' | 'Finish Turning' | 'Drilling' | 'ID Turning' | 'Plunging' | 'Thread Turning' | 'Knurling'
+  | 'Tapping' | 'Bulk Milling';
+export const LATHE_CAM_LINES: readonly LatheCamLine[] = [
+  'End Facing', 'Rough Turning', 'Finish Turning', 'Drilling', 'ID Turning', 'Plunging', 'Thread Turning', 'Knurling', 'Tapping', 'Bulk Milling',
+];
+const LIVE_TOOL_LINE: Record<CamLineKind, LatheCamLine> = { drill: 'Drilling', tap: 'Tapping', mill: 'Bulk Milling' };
+/** A lathe's program that is its live tools' work, by its title (cad-engine cam/gcode.py LIVE_TOOL_TITLE): read and named as a mill's. */
+const LIVE_TOOL_PROGRAM = /^LIVE TOOL\b/i;
 
-/** The line an operation of a lathe program is, by its name (cam/turning.py: FACE, ROUGH OD, FINISH OD, DRILL Dn, ROUGH/FINISH BORE). */
-export function latheLineOf(label: string): LatheCamLine | null {
+/**
+ * The line an operation of a lathe program is, by its name (cam/turning.py: FACE, ROUGH OD, FINISH OD, DRILL Dn, ROUGH/FINISH BORE,
+ * GROOVE OD/BORE/FACE, THREAD <size>, THREAD BORE <size>, KNURL <size>). An operation of a live-tool program is named as a mill's (lineOfOperation): what it
+ * drills, taps or mills.
+ */
+export function latheLineOf(label: string, liveTool = false): LatheCamLine | null {
+  if (liveTool) return LIVE_TOOL_LINE[lineOfOperation(label)];
+  if (/\bGROOV/i.test(label)) return 'Plunging';          // before the bore: a groove in a bore is the grooving insert's
+  if (/^THREAD\b/i.test(label)) return 'Thread Turning';
+  if (/\bKNURL/i.test(label)) return 'Knurling';
   if (/\bBOR(?:E|ING)\b/i.test(label)) return 'ID Turning';
   if (/DRILL/i.test(label)) return 'Drilling';
   if (/\bFACE|FACING/i.test(label)) return 'End Facing';
@@ -220,6 +320,9 @@ export interface LatheCamOperation {
   /** The line it times; null: an operation no lathe line of the engine is (its time is named, not used). */
   line: LatheCamLine | null;
   timeSec: number;
+  /** As a mill program's operation states them (CamOperation). */
+  cutSec?: number;
+  tool?: CamTool | null;
 }
 
 export interface LatheCamTime {
@@ -231,14 +334,20 @@ export interface LatheCamTime {
   operations: LatheCamOperation[];
   notes: string[];
   skipped: string[];
+  /** What the generated live-tool programs leave uncut, as CamTime states it for a mill: not costed, or estimated and costed. */
+  notGenerated: string[];
+  estimated: CamEstimate[];
 }
 
 /**
- * Lathe programs generated before cam-turn-2 (cad-engine cam/turning.py) are not a time to cost by: their cutting data was assumed and
- * their facing was timed at the spindle limit (nc-time-1 took a G96 move's speed at its end). They stay on the part until it is generated
- * again (its CAM tab does that by itself), and are named.
+ * Lathe programs generated before cam-turn-5 (cad-engine cam/turning.py) are not a time to cost by: before cam-turn-2 their cutting data
+ * was assumed and their facing was timed at the spindle limit (nc-time-1 took a G96 move's speed at its end); before cam-turn-4 they hold
+ * none of the live tools' work (holes off the axis, slots, flats), so a part with any would be costed short; before cam-turn-5 each end
+ * was faced to the centre with its bore already open, a bore was cut short where the outside is split between the ops, and grooves,
+ * turned threads and knurls were left out. They stay on the part until
+ * it is generated again (its CAM tab does that by itself), and are named.
  */
-export const SUPERSEDED_LATHE_PLANNERS: ReadonlySet<string> = new Set(['cam-turn-1']);
+export const SUPERSEDED_LATHE_PLANNERS: ReadonlySet<string> = new Set(['cam-turn-1', 'cam-turn-2', 'cam-turn-3', 'cam-turn-4']);
 const supersededLathe = (r: StoredNcProgram): boolean =>
   isGeneratedProgram(r.file_name) && SUPERSEDED_LATHE_PLANNERS.has(String(r.result?.generated?.version ?? ''));
 
@@ -259,12 +368,13 @@ export function latheCamTimeOf(rows: readonly StoredNcProgram[]): LatheCamTime |
     if (!result) continue;
     let inOps = 0;
     let first: LatheCamLine | null = null;
+    const liveTool = LIVE_TOOL_PROGRAM.test(result.generated?.setup ?? '');
     for (const o of result.operations ?? []) {
       const name = (o.label ?? '').trim() || (o.tool ? `Tool ${o.tool}` : 'Operation');
-      const line = latheLineOf(name);
+      const line = latheLineOf(name, liveTool);
       const timeSec = seconds(o.total_s);
       inOps += timeSec;
-      operations.push({ name, program: p.file_name, line, timeSec });
+      operations.push({ name, program: p.file_name, line, timeSec, ...cutOf(result, o) });
       if (line) {
         add(line, timeSec);
         first ??= line;
@@ -283,6 +393,9 @@ export function latheCamTimeOf(rows: readonly StoredNcProgram[]): LatheCamTime |
     operations,
     notes: [...notes, ...(usable.length > 0 ? [] : [...new Set(generated.flatMap((g) => g.warnings ?? []))])],
     skipped,
+    // One generation's programs each carry the same lists: read once.
+    notGenerated: usable.length > 0 ? [] : [...(generated[0]?.notGenerated ?? [])],
+    estimated: usable.length > 0 ? [] : estimatesOf(generated[0]?.estimated),
   };
 }
 
@@ -305,11 +418,28 @@ export function latheCamTimeOn(rows: readonly StoredNcProgram[], machineId: stri
 }
 
 /**
- * The programs drill and bore on the turning centreline only. A part with holes a live tool makes (cross, off the centreline) has them in
- * the Drilling line too: that line and ID Turning keep their calculators, so no hole is left out of the time.
+ * A turned part's generated programs as a lathe with no live-tool spindle and a mill after it run them (user decision 2026-12-11, the
+ * lathe + mill route): the lathe's own ops timed on the lathe, and the LIVE TOOL programs (holes off the axis, their threads, slots,
+ * flats: the engine plans them as a mill does, cam/turning.py live_tool_work) timed on the mill as a mill's setups. Each on its own
+ * machine's time (result.byMachine), else on the programs' own machine with a note. Null when the part has no generated program for
+ * each machine: nothing off the axis to make, or the shop's own lathe programs are what it is costed by.
  */
-export function withoutHoleLines(cam: LatheCamTime, reason: string): LatheCamTime {
-  const { Drilling: _drill, 'ID Turning': _bore, ...minutes } = cam.minutes;
-  if (_drill == null && _bore == null) return cam;
-  return { ...cam, minutes, notes: [...cam.notes, `Drilling and ID Turning keep their calculators: ${reason}`] };
+export function latheAndMillCam(
+  rows: readonly StoredNcProgram[], latheId: string | null, millId: string | null,
+): { lathe: LatheCamTime; mill: CamTime } | null {
+  if (latheCamTimeOf(rows)?.source !== 'generated') return null;
+  const live = (r: StoredNcProgram) => r.kind === 'lathe' && isGeneratedProgram(r.file_name) && !supersededLathe(r)
+    && LIVE_TOOL_PROGRAM.test(r.result?.generated?.setup ?? '');
+  const turning = rows.filter((r) => !live(r));
+  const milling = rows.filter(live).map((r): StoredNcProgram => ({ ...r, kind: 'mill' }));
+  const latheOwn = latheCamTimeOf(turning);
+  const millOwn = camTimeOf(milling);
+  if (!latheOwn || !millOwn) return null;
+  const lathe = (latheId ? latheCamTimeOn(turning, latheId) : null)
+    ?? { ...latheOwn, notes: [...latheOwn.notes, `the lathe programs are not timed on this lathe: their time on ${latheOwn.machineName ?? 'their own lathe'} is used`] };
+  const mill = (millId ? camTimeOn(milling, millId) : null)
+    ?? { ...millOwn, notes: [`the programs of the work off the turning axis are not timed on this mill: their time on ${millOwn.machineName ?? 'their own machine'} is used`] };
+  // One generation's lists, said once on the route: what is estimated is the mill's work, what is not generated is named on the lathe.
+  return { lathe: { ...lathe, estimated: [] }, mill: { ...mill, notGenerated: [], notes: mill.notes.filter((n) => !lathe.notes.includes(n)) } };
 }
+

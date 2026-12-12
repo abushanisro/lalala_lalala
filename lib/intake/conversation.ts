@@ -6,7 +6,7 @@ import type { AskReport, DrawingReading, DrawingShape, IntakeBrief, IntakePick, 
 import type { AssemblyPartContext, PickedWork, WrittenAssemblyPlan, WrittenPlan } from "@/lib/api/intake-plans";
 import type { Place, ViewBlock } from "@/lib/workspace/view";
 
-import { hasOwnCad, processGroupFor, shapeSummary, sized, toleranceAsWritten, tolerancesSummary, type IntakePlan, type PlanPart } from "./plan";
+import { hasOwnCad, modelOnly, processGroupFor, shapeSummary, sized, toleranceAsWritten, tolerancesSummary, type IntakePlan, type PlanPart } from "./plan";
 
 import type { IntakeResult, StepState } from "./run";
 
@@ -66,7 +66,8 @@ export type Entry =
   | { kind: "view"; id: number; itemId: string; title: string; place?: Place; blocks: ViewBlock[]; revision: number }
   /** A question the chat beside a part asks, with answers to choose from; `answered` once the person replied. */
   | { kind: "ask"; id: number; text: string; options: string[]; answered?: boolean }
-  | { kind: "step"; id: number; key: string; title: string; state: StepState; detail: string }
+  /** `thought`: what the model reasoned while it did the step (its summarized thinking), when it was followed. */
+  | { kind: "step"; id: number; key: string; title: string; state: StepState; detail: string; thought?: string }
   /**
    * Kept from an earlier version only: a part that was created before the questions, so a 3D model could be generated from its
    * picture. Nothing writes one now (no model is made from a picture or a drawing), and none is shown; a chat kept in the browser
@@ -85,7 +86,7 @@ export type Entry =
    * says what its OK does: a build goes on to its questions, the planner is told, and after an Ask the parts are created and costed
    * as a build does. `approved`: the process approved for each suggestion, in their order (null where none is costed here).
    */
-  | { kind: "processes"; id: number; review: ProcessReview; from: "build" | "planner" | "ask"; approved?: (string | null)[] }
+  | { kind: "processes"; id: number; review: ProcessReview; from: "build" | "planner" | "ask"; approved?: (string | null)[]; removed?: string[] }
   | { kind: "question"; id: number; question: Question; answer: Answer | null }
   /** A plan the planner wrote, for the person to approve or correct. The last one in the conversation is the one that is created. */
   | { kind: "plan"; id: number; written: WrittenPlan }
@@ -101,26 +102,24 @@ const NEEDED_FOR_A_COST: readonly NeedKind[] = ["process", "grade"];
 /**
  * The next thing to ask, in the order a cost needs them: for each part, its overall size when it has only a drawing that did not settle
  * it, then its process and its material grade (a CAD file has the size and the walls in it; a drawing that states the size is measured
- * from it); then where the parts are made. A part whose size is skipped has nothing to be measured from and so no cost: nothing more
- * is asked about it, and it is created with its drawing. `closed` are the questions already skipped or settled without
- * changing the plan: a part with a skipped process or grade is created without a cost, so nothing more is asked about it. Once a part
- * can be costed, the job's own questions follow: how many are made a year and for how many years, as the cost of one part follows
- * from both. Null: nothing left to ask.
+ * from it); then where the parts are made. `closed` are the questions skipped with no recommended answer to take in their place
+ * (questionFor): a part whose size is closed has nothing to be measured from and so no cost, and it is created with its drawing; a part
+ * with a closed process or grade is created without a cost, so nothing more is asked about it. Once a part can be costed, the job's own
+ * questions follow: how many are made a year and for how many years, as the cost of one part follows from both. Null: nothing left
+ * to ask.
  */
 export function nextNeed(plan: IntakePlan, closed: readonly string[]): Need | null {
+  // Every size a drawing leaves open is asked first; a skipped size does not stop the questions, the part just stays uncosted.
   for (const part of plan.parts) {
-    if (!sized(part)) {
-      // Only its drawing, and the drawing did not settle its overall size: the person is asked, as nothing can be measured without it.
-      // Skipped, the part is created with its drawing and no cost.
-      const size: Need = { kind: "overall", part: part.file };
-      if (!hasOwnCad(part) && !closed.includes(needKey(size))) return size;
-      continue;
-    }
+    const size: Need = { kind: "overall", part: part.file };
+    if (!sized(part) && !hasOwnCad(part) && !closed.includes(needKey(size))) return size;
+  }
+  for (const part of plan.parts) {
     if (NEEDED_FOR_A_COST.some(kind => closed.includes(needKey({ kind, part: part.file })))) continue;
     if (!part.processGroup) return { kind: "process", part: part.file };
     if (!part.grade) return { kind: "grade", part: part.file };
   }
-  if (!plan.parts.some(p => sized(p) && p.processGroup && p.grade)) return null;
+  if (!plan.parts.some(p => p.processGroup && p.grade)) return null;
   const job = (kind: NeedKind): Need => ({ kind, part: null });
   const left = (kind: NeedKind): boolean => !closed.includes(needKey(job(kind)));
   // With no place there is no cost at all, so a skipped place ends the questions.
@@ -133,7 +132,7 @@ export function nextNeed(plan: IntakePlan, closed: readonly string[]): Need | nu
 const FAMILY_GROUPS: Partial<Record<ProcessFamily, RegExp>> = {
   machining: /machining/i, sheet_metal: /^sheet metal/i, casting: /casting/i, forging: /forging/i, plastic_molding: /mold/i,
 };
-const COMMON_GROUPS = ["Machining", "Sheet Metal", "Plastic Molding", "Die Casting", "Sand Casting", "Forging"];
+const COMMON_GROUPS = ["Stock Machining", "Sheet Metal", "Plastic Molding", "Die Casting", "Sand Casting", "Forging"];
 /** How many answers a question offers at once: the likeliest first, the rest found by typing. */
 const OFFERED = 5;
 /** The yearly quantities and the production lives a suggestion is made from; any other is typed. */
@@ -141,27 +140,38 @@ export const VOLUMES = ["1", "10", "100", "500", "1,000", "5,000", "10,000", "50
 export const LIVES = ["1 year", "2 years", "3 years", "5 years", "7 years", "10 years"];
 const USUAL = { volume: ["1,000", "10,000", "50,000", "100,000", "500,000"], life: ["1 year", "3 years", "5 years", "7 years", "10 years"] } as const;
 const NO_COST = "Skip, and the part is created without a cost.";
+const SKIP_TAKES_PICK = "Skip, and the recommended answer is used.";
 
 /** `stated`: what the database says of the material the part is stated to be made of, when it was looked up there and is not one grade of it. */
 export interface Lists { groups: readonly string[]; grades: readonly string[]; locations: readonly string[]; stated?: string }
 
 /**
  * The question for a need, with the answers to offer. `family` and `reason` are what the drawing itself indicated for the part;
- * `suggested` are what is likely: from the model, the processes that make the part or the material grades of a part whose drawing
- * does not name one; for where the parts are made, the place of the person's last parts.
+ * `suggested` are what is likely: from the model, the overall sizes a drawing that does not state one points to, the processes that
+ * make the part or the material grades of a part whose drawing does not name one; for where the parts are made, the place of the
+ * person's last parts.
+ *
+ * A question with a recommended answer is never a dead end: skipping it takes that answer (build.ts answerQuestion), and its card
+ * says so. Only a question nothing is known to answer keeps its own skip (the part without a cost, the engine's own figure).
  */
 export function questionFor(need: Need, plan: IntakePlan, lists: Lists, read?: { family: ProcessFamily; reason: string } | null, suggested: readonly IntakePick[] = []): Question {
+  const question = asked(need, plan, lists, read, suggested);
+  return question.pick === null ? question : { ...question, skip: SKIP_TAKES_PICK };
+}
+
+function asked(need: Need, plan: IntakePlan, lists: Lists, read: { family: ProcessFamily; reason: string } | null | undefined, suggested: readonly IntakePick[]): Question {
   const part = plan.parts.find(p => p.file === need.part);
   const named = part?.name.trim() ?? "";
   const name = named !== "" ? named : need.part ?? "the part";
   if (need.kind === "overall") {
-    // What the reading said of the size, in its own words: the sizes it found and why it could not settle them.
-    const notes = (part?.unsure ?? []).filter(line => SIZE_WORDS.test(line));
+    // The sizes worked out from the drawing's own dimensions come first, the likeliest recommended; then the ones its stated figures give.
+    const estimated = suggested.filter(s => sizeFrom(s.choice) !== null).map(s => ({ value: s.choice, ...(s.why ? { why: s.why } : {}) }));
+    const options = [...estimated, ...overallOptions(part).filter(o => !estimated.some(e => e.value === o.value))].slice(0, OFFERED);
     return {
       need, text: `What is the overall size of ${name}?`,
-      hint: (notes.length > 0 ? `The drawing does not settle it: ${notes.join(" ")} ` : "The drawing does not state it. ")
-        + "Type the length, width and height of the block it is machined from, like 584 x 584 x 417 mm or 23 x 23 x 16.4 in; a turned part as its diameter and length, like Ø80 x 120 mm. It is measured and costed from that and the drawing's holes.",
-      options: [], pick: null, choices: [], skip: NO_COST,
+      hint: options.length > 0 ? "The drawing does not state it, so these are estimated from the dimensions it does state. Choose one, or say the size in your own words."
+        : "The drawing does not state it. Say it in your own words, like 120 x 80 x 40 mm or Ø80 x 120 mm.",
+      options, pick: options[0]?.value ?? null, choices: [], skip: NO_COST,
     };
   }
   if (need.kind === "process") {
@@ -195,31 +205,27 @@ export function questionFor(need: Need, plan: IntakePlan, lists: Lists, read?: {
       return why === undefined ? undefined : lists.stated ? why : `Suggested. ${why}`.trim();
     };
     const search = `type one to search the ${part?.processGroup ?? "process"} materials`;
+    // A part that is only its 3D model has no drawing to name its material.
+    const source = part && modelOnly(part) ? "Its 3D model names no material." : "The drawing names no material.";
     return {
       need, text: `Which material is ${name} made of?`,
       hint: part?.materialRead ? `The drawing says "${part.materialRead}". ${lists.stated ?? "Choose the grade it means, or type one to search."}`
-        : likely.length > 0 ? `The drawing names no material. These are suggested from what the part is: choose one, or ${search}.`
-          : `The drawing names no material. Type a grade to search the ${part?.processGroup ?? "process"} materials.`,
+        : likely.length > 0 ? `${source} These are suggested: choose one, or ${search}.`
+          : `${source} Type a grade to search the ${part?.processGroup ?? "process"} materials.`,
       options: offered.map(value => { const why = whyOf(value); return { value, ...(why ? { why } : {}) }; }),
       pick, choices: [...lists.grades], skip: NO_COST,
     };
   }
   if (need.kind === "volume" || need.kind === "life") {
-    // What is suggested for this part, the likeliest first and picked; with no suggestion, the usual ones and nothing picked.
+    // The numbers suggested for this part, the likeliest picked; with no suggestion, the usual ones and nothing picked. They are
+    // offered smallest first and by themselves: a number needs no sentence under it, and out of order it reads as a mistake.
     const ladder = need.kind === "volume" ? VOLUMES : LIVES;
-    const likely = suggested.filter(s => ladder.includes(s.choice)).slice(0, OFFERED);
-    const offered: Option[] = likely.length > 0 ? likely.map(s => ({ value: s.choice, ...(s.why ? { why: s.why } : {}) })) : USUAL[need.kind].map(value => ({ value }));
-    return need.kind === "volume" ? {
-      need, text: "How many are made in a year?",
-      hint: "The cost of one part follows from it: the batch size, the tooling and how the tooling is spread. Choose a quantity, or type the number.",
-      options: offered, pick: likely[0]?.choice ?? null, choices: [...ladder],
-      skip: "Skip, and it is costed with no yearly quantity: as a batch of one.",
-    } : {
-      need, text: "For how many years are they made?",
-      hint: "The tooling is spread over the whole production life. Choose it, or type the number of years.",
-      options: offered, pick: likely[0]?.choice ?? null, choices: [...ladder],
-      skip: "Skip, and the engine's own production life is used.",
-    };
+    const likely = suggested.map(s => s.choice).filter(choice => ladder.includes(choice)).slice(0, OFFERED);
+    const offered = likely.length > 0 ? ladder.filter(value => likely.includes(value)) : USUAL[need.kind];
+    const asked = need.kind === "volume"
+      ? { text: "How many are made in a year?", hint: "Choose a quantity, or type the number.", skip: "Skip, and it is costed with no yearly quantity: as a batch of one." }
+      : { text: "For how many years are they made?", hint: "Choose it, or type the number of years.", skip: "Skip, and the engine's own production life is used." };
+    return { need, ...asked, options: offered.map(value => ({ value })), pick: likely[0] ?? null, choices: [...ladder] };
   }
   // The place of the person's last parts is offered first and picked: one press of Submit when it is the same again.
   const last = suggested.find(s => lists.locations.includes(s.choice));
@@ -248,6 +254,18 @@ export function matchChoice(typed: string, choices: readonly string[]): { value:
 }
 
 /** A question whose answers are a list, where words that match none by spelling may still mean one of them (asked of the model). */
+/**
+ * How the page reads the answer to a question that is answered with a value and not a name on a list: told to the model, which writes
+ * what a person's own words mean in it ("sixty by forty by twenty", "you decide", "the second one"). Null: the answer is one of a list.
+ */
+export function answerForm(question: Question): string | null {
+  const { kind } = question.need;
+  if (kind === "overall") return 'A size in millimetres, in digits: "L x W x H mm" for a block, largest first (like "120 x 80 x 40 mm"), or "ØD x L mm" for a part that is round about one axis (like "Ø80 x 120 mm").';
+  if (kind === "volume") return 'How many are made in a year: a whole number in digits, like "10000".';
+  if (kind === "life") return 'For how many years it is made: a number of years in digits, like "3" or "1.5".';
+  return null;
+}
+
 export const answeredFromList = (question: Question): boolean => ["process", "grade", "location"].includes(question.need.kind) && question.choices.length > 0;
 /** Typed words that are no listed answer and part of none: the case another spelling or an abbreviation makes ("aluminium", "PP"). */
 export const matchesNone = (typed: string, choices: readonly string[]): boolean => {
@@ -287,8 +305,18 @@ export function withBrief(plan: IntakePlan, brief: IntakeBrief, locations: reado
   };
 }
 
-/** The words of a reading's note about a part's overall size. */
-const SIZE_WORDS = /\b(overall|size|length|width|height|envelope|outline)\b/i;
+/**
+ * The overall sizes a ring or shaft drawing's own dimensions suggest, to pick from instead of typing: its largest stated diameter with
+ * each distinct stated length, the longest first. None when the drawing states no diameter (a block is typed).
+ */
+function overallOptions(part: PlanPart | undefined): Option[] {
+  const sizes = (part?.tolerances ?? []).filter(t => t.kind === "size" && t.nominalMm !== null && t.nominalMm > 0);
+  const across = Math.max(0, ...sizes.filter(t => t.diameter).map(t => t.nominalMm ?? 0));
+  if (across <= 0) return [];
+  const lengths = [...new Set(sizes.filter(t => !t.diameter).map(t => t.nominalMm ?? 0))].sort((a, b) => b - a).slice(0, 3);
+  return lengths.map(length => ({ value: `Ø${across} x ${length} mm`, why: `The largest diameter (Ø${across}) and a length (${length}) the drawing states.` }));
+}
+
 /** The longest side a part is taken to have, mm: a typed size past it is a mistake, not a part. */
 const SIZE_MAX_MM = 20_000;
 
@@ -318,9 +346,14 @@ export function applyAnswer(plan: IntakePlan, question: Question, value: string)
   const setPart = (change: Partial<PlanPart>): IntakePlan => ({ ...plan, parts: plan.parts.map(p => (p.file === need.part ? { ...p, ...change } : p)) });
   if (need.kind === "overall") {
     const shape = sizeFrom(value);
-    if (!shape) return { error: "Type three sizes, like 584 x 584 x 417 mm or 23 x 23 x 16.4 in, or a turned part's diameter and length, like Ø80 x 120 mm." };
+    if (!shape) return { error: "That holds no size I can use. Say it like 120 x 80 x 40 mm or Ø80 x 120 mm, or choose one above." };
     const part = plan.parts.find(p => p.file === need.part);
-    return { plan: setPart({ shape }), said: shapeSummary(shape, part?.holes ?? []) };
+    const said = shapeSummary(shape, part?.holes ?? []);
+    // An offered size is an estimate, not what the drawing states or the person measured: that goes with the part, to be checked.
+    const offered = question.options.find(option => option.value === value.trim());
+    if (!offered) return { plan: setPart({ shape }), said };
+    const note = `Overall size taken as ${said}: an estimate, as the drawing does not state it. ${offered.why ?? ""}`.trim();
+    return { plan: setPart({ shape, sizeEstimated: true, unsure: [...(part?.unsure ?? []), note] }), said: `${said} (estimated)` };
   }
   if (need.kind === "volume") {
     const annualVolume = quantityFrom(value);

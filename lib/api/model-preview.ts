@@ -24,6 +24,8 @@ export interface ModelPreview {
   /** A picture of the model. */
   posterUrl?: string;
   message?: string;
+  /** The file holds no 3D shape at all (a specification listed in an assembly as a name only): nothing to try again; add its 2D document. */
+  noShape?: boolean;
 }
 
 export const modelPreviewApi = {

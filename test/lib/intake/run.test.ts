@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { NO_CAD_FILE, type IntakePlan, type PlanPart } from "@/lib/intake/plan";
-import { beginIntake, bomPath, partPath, runIntake, type IntakeApi, type IntakeEvent, type PartOutcome } from "@/lib/intake/run";
+import { beginIntake, bomPath, partPath, runIntake, type IntakeApi, type IntakeEvent, type IntakeResult, type PartOutcome } from "@/lib/intake/run";
 
 /** A part with its drawing and no CAD file: it has no 3D model, so no cost. */
 const drawn = (file: string, over: Partial<PlanPart> = {}): PlanPart => ({
@@ -52,7 +52,7 @@ describe("runIntake", () => {
       "upload I1 a.png + a.step",
       "group I1 Machining", "analyse I1", "apply I1 India auto Aluminum, ANSI 6061 vol 5000 batch -",
     ]);
-    expect(result).toEqual({ projectId: "P", bomId: "B", cadImported: 0, parts: [{ file: "a.png", itemId: "I1", costed: true, detail: COSTED_A }] });
+    expect(result).toEqual({ projectId: "P", bomId: "B", cadImported: 0, parts: [{ file: "a.png", itemId: "I1", costed: true, detail: COSTED_A }], job: { location: "India", annualVolume: 5000, batchSize: null } });
     expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "done", detail: COSTED_A });
     expect(events.map(e => e.detail)).toContain("Analysing your 3D model for Machining");
   });
@@ -83,13 +83,13 @@ describe("runIntake", () => {
   it("creates a part that has only a drawing or a picture that does not dimension its form with that file kept, and no cost", async () => {
     const s = server();
     const { result, events } = await run(plan({ parts: [drawn("a.png", { shape: null }), drawn("sheet.pdf", { shape: null })] }), s, ["a.png", "sheet.pdf"]);
-    expect(s.calls).toEqual([
-      "project Bracket job", "bom P From drawings",
-      "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 a.png",
-      "item PN-sheet.pdf qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I2 sheet.pdf",
-    ]);
-    // nothing is measured, analysed or costed: there is no size to do it from
-    expect(s.calls.some(call => /^(group|analyse|apply|import)/.test(call))).toBe(false);
+    // The two parts are made side by side: each in its own order.
+    expect(s.calls.slice(0, 2)).toEqual(["project Bracket job", "bom P From drawings"]);
+    expect(s.calls.filter(c => /PN-a\.png|I1/.test(c))).toEqual(["item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 a.png", "group I1 Machining"]);
+    expect(s.calls.filter(c => /PN-sheet\.pdf|I2/.test(c))).toEqual(["item PN-sheet.pdf qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I2 sheet.pdf", "group I2 Machining"]);
+    expect(s.calls).toHaveLength(8);
+    // nothing is measured, analysed or costed: there is no size to do it from. Each keeps its process, so costing it again does not ask it.
+    expect(s.calls.some(call => /^(analyse|apply|import)/.test(call))).toBe(false);
     expect(result.parts).toEqual([
       { file: "a.png", itemId: "I1", costed: false, detail: NO_CAD_FILE },
       { file: "sheet.pdf", itemId: "I2", costed: false, detail: NO_CAD_FILE },
@@ -112,6 +112,19 @@ describe("runIntake", () => {
     const detail = "Costed from a.png: its volume and surface area are worked out from the sizes it states, holes taken out, and no 3D model is made. Fillets, chamfers and any feature the drawing does not size are not in them: add the part's STEP file for a firmer cost.";
     expect(result.parts).toEqual([{ file: "a.png", itemId: "I1", costed: true, detail }]);
     expect(events.map(e => e.detail)).toContain("Measuring the part from its drawing's sizes for Machining");
+  });
+
+  it("says with the cost that the overall size is an estimate, when the drawing did not state it", async () => {
+    const s = server();
+    const { result } = await run(plan({ parts: [drawn("a.png", { sizeEstimated: true })] }), s, ["a.png"]);
+    expect(result.parts[0]).toMatchObject({ costed: true });
+    expect(result.parts[0]?.detail).toMatch(/^Costed from a\.png: .* Its overall size is an estimate, as the drawing does not state it: check it in the part's drawing reading, and cost it again with the right size if it differs\.$/);
+  });
+
+  it("keeps with the result what the parts were costed with, so a part of these is costed again without being asked it", async () => {
+    const s = server();
+    const { result } = await run(plan({ region: "pune", regionName: "Pune (Maharashtra)", productionLifeYears: 3, batchSize: 250 }), s);
+    expect(result.job).toEqual({ location: "India", region: "pune", regionName: "Pune (Maharashtra)", annualVolume: 5000, productionLifeYears: 3, batchSize: 250 });
   });
 
   it("reads the drawing's machined features for a part measured from it, before it is measured, and says what was taken out and asked", async () => {
@@ -181,9 +194,9 @@ describe("runIntake", () => {
   it("creates a part it cannot cost yet with its files, and does not analyse or cost it", async () => {
     const s = server();
     const { result } = await run(plan({ parts: [part("a.png", { processGroup: null }), part("b.png", { grade: null })] }), s);
-    expect(s.calls.slice(2)).toEqual([
-      "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 a.png + a.step",
-      "item PN-b.png qty 2 vol 5000 grade -", "upload I2 b.png + b.step",
+    expect([...s.calls.slice(2)].sort()).toEqual([
+      "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "item PN-b.png qty 2 vol 5000 grade -",
+      "upload I1 a.png + a.step", "upload I2 b.png + b.step",
     ]);
     expect(result.parts.map(p => [p.costed, p.detail])).toEqual([[false, "Choose the process to cost this part."], [false, "Choose the material grade to cost this part."]]);
   });
@@ -281,14 +294,19 @@ describe("a stop while it runs", () => {
   const stoppingAt = (s: ReturnType<typeof server>, call: RegExp) => () => s.calls.some(c => call.test(c));
   const all = ["a.png", "a.step", "b.png", "b.step", "asm.zip"];
 
-  it("ends the part in hand after its step, begins no other part or file, and says it was stopped", async () => {
+  it("ends each part in hand after its step, begins no other part or file, and says it was stopped", async () => {
     const s = server();
     const events: IntakeEvent[] = [];
-    const result = await runIntake(plan({ parts: [part("a.png"), part("b.png")], cadFiles: ["asm.zip"] }), new Map(all.map(n => [n, file(n)])), s.api,
+    // Two parts are made side by side: both were begun when the stop came, and each ends after the step it was in.
+    const result = await runIntake(plan({ parts: [part("a.png"), part("b.png"), part("c.png")], cadFiles: ["asm.zip"] }), new Map(all.map(n => [n, file(n)])), s.api,
       e => events.push(e), () => Promise.resolve(), stoppingAt(s, /^upload I1/));
-    expect(s.calls).toEqual(["project Bracket job", "bom P From drawings", "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 a.png + a.step"]);
-    expect(result).toEqual({ projectId: "P", bomId: "B", cadImported: 0, stopped: true, parts: [{ file: "a.png", itemId: "I1", costed: false, detail: "Stopped before it was costed." }] });
-    expect(events.at(-1)).toEqual({ key: "part:a.png", title: "a", state: "done", detail: "Created without a cost: stopped before it was costed." });
+    expect(s.calls).toEqual(["project Bracket job", "bom P From drawings", "item PN-a.png qty 2 vol 5000 grade Aluminum, ANSI 6061",
+      "item PN-b.png qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 a.png + a.step"]);
+    expect(result).toEqual({ projectId: "P", bomId: "B", cadImported: 0, stopped: true, job: { location: "India", annualVolume: 5000, batchSize: null }, parts: [
+      { file: "a.png", itemId: "I1", costed: false, detail: "Stopped before it was costed." },
+      { file: "b.png", itemId: "I2", costed: false, detail: "Stopped before it was costed." },
+    ] });
+    expect(events.filter(e => e.detail === "Created without a cost: stopped before it was costed.").map(e => e.key)).toEqual(["part:b.png", "part:a.png"]);
   });
 
   it("does not ask for the analysis again once stopped, and is not marked stopped when no stop was asked", async () => {
@@ -357,7 +375,7 @@ describe("a part given its own 3D model with its drawing", () => {
     const stated = { ...own, shape: { kind: "block", lengthMm: 170, widthMm: 94, heightMm: 48 } as const };
     const events: IntakeEvent[] = [];
     const result = await runIntake(plan({ parts: [stated], cadFiles: [] }), new Map([["cover.pdf", file("cover.pdf")], ["Back cover.STEP", new File([], "Back cover.STEP")]]), s.api, e => events.push(e), () => Promise.resolve());
-    expect(s.calls.slice(2)).toEqual(["item PN-cover.pdf qty 2 vol 5000 grade ABS, General Purpose", "upload I1 cover.pdf"]);
+    expect(s.calls.slice(2)).toEqual(["item PN-cover.pdf qty 2 vol 5000 grade ABS, General Purpose", "upload I1 cover.pdf", "group I1 Plastic Molding"]);
     const why = "Its 3D model (Back cover.STEP) is not with this chat any more, so it has no cost. Add the file on the part's own page to cost it.";
     expect(result.parts).toEqual([{ file: "cover.pdf", itemId: "I1", costed: false, detail: why }]);
     expect(events.at(-1)?.detail).toBe(`Created without a cost. ${why}`);
@@ -609,6 +627,24 @@ describe("a zip planned before anything was created, on Create", () => {
     expect(events.filter(e => e.key === "cad:liner.zip").at(-1)).toMatchObject({ state: "done", detail: "3 items in the BOM; 2 of 2 parts costed." });
   });
 
+  it("leaves out a part the person removed from the BOM before its turn: it is no failure, and the others are costed", async () => {
+    const s = approving();
+    const group = s.api.setProcessGroup.bind(s.api);
+    s.api.setProcessGroup = (id, processGroup) => (id === "S1" ? Promise.reject(Object.assign(new Error("BOM item not found"), { status: 404 })) : group(id, processGroup));
+    const { result, events } = await run(planned(), s, ["liner.zip"]);
+    expect(result.parts).toEqual([{ file: "liner.zip", itemId: "F1", costed: true, detail: "Costed from its own 3D model as Machining, Aluminum, ANSI 6061." }]);
+    expect(events.filter(e => e.key === "cad:liner.zip").at(-1)).toMatchObject({ state: "done", detail: "2 items in the BOM; 1 of 1 part costed (1 removed from the BOM was left out)." });
+  });
+
+  it("says a part of the BOM that was removed before it was costed again is not costed, without calling it a failure", async () => {
+    const s = server();
+    s.api.setProcessGroup = () => Promise.reject(Object.assign(new Error("BOM item not found"), { status: 404 }));
+    const events: { state: string; detail: string }[] = [];
+    const result = await runIntake(plan({ parts: [{ ...part("Ring"), file: "Ring", name: "Ring", inBom: { itemId: "X" } }] }), new Map(), s.api, e => { events.push(e); }, () => Promise.resolve(), () => false, { projectId: "P0", bomId: "B0" });
+    expect(result.parts).toEqual([{ file: "Ring", itemId: "X", costed: false, detail: "It was removed from the BOM, so it is not costed." }]);
+    expect(events.some(e => e.state === "failed")).toBe(false);
+  });
+
   it("says why a part put in the BOM without a model of its own (too large to keep) is not costed, and costs the others", async () => {
     const s = approving();
     const ask = s.api.cadUpload?.bind(s.api);
@@ -707,5 +743,118 @@ describe("a zip planned before anything was created, on Create", () => {
     expect(s.calls.filter(call => call.startsWith("apply"))).toEqual([]);
     expect(result.cadImported).toBe(1);
     expect(result.parts.every(p => !p.costed && p.detail.includes("Name its material"))).toBe(true);
+  });
+});
+
+describe("3D models sent after the drawings", () => {
+  const model = (file: string, over: Partial<PlanPart> = {}): PlanPart =>
+    drawn(file, { model: file, name: file.replace(".step", ""), partNumber: file.replace(".step", ""), shape: null, ...over });
+  const names = ["P1-R2.step", "P2-R1.step"];
+  const made = { projectId: "P0", bomId: "B0" };
+
+  it("puts them in the BOM the chat already made, and costs each from its model with its drawn part's material and process", async () => {
+    const s = server();
+    const result = await runIntake(plan({ parts: [model("P1-R2.step", { earlier: { itemId: "D1", name: "Ring 1", attach: false } })] }),
+      new Map(names.map(n => [n, file(n)])), s.api, () => undefined, () => Promise.resolve(), () => false, made);
+    expect(s.calls.slice(0, 3)).toEqual(["item P1-R2 qty 2 vol 5000 grade Aluminum, ANSI 6061", "upload I1 P1-R2.step", "group I1 Machining"]);
+    expect(result).toMatchObject({ projectId: "P0", bomId: "B0", parts: [{ itemId: "I1", costed: true, detail: "Costed from your 3D model (P1-R2.step) with the material and process of Ring 1, drawn earlier in this chat." }] });
+  });
+
+  it("adds each to its drawn part when asked: the part is not made again, only its 3D model is sent, and it is costed again from it", async () => {
+    const s = server();
+    const result = await runIntake(plan({ parts: [model("P1-R2.step", { earlier: { itemId: "D1", name: "Ring 1", attach: true } })] }),
+      new Map(names.map(n => [n, file(n)])), s.api, () => undefined, () => Promise.resolve(), () => false, made);
+    expect(s.calls).toEqual(["upload D1 P1-R2.step", "group D1 Machining", "analyse D1", "apply D1 India auto Aluminum, ANSI 6061 vol 5000 batch -"]);
+    expect(result).toMatchObject({ bomId: "B0", parts: [{ itemId: "D1", costed: true, detail: "Costed from your 3D model (P1-R2.step), added to Ring 1: its cost from the drawing is replaced by the model's." }] });
+  });
+
+  it("makes no more than two parts at a time, and keeps each outcome in the plan's order", async () => {
+    let now = 0, most = 0;
+    const s = server();
+    const analysed = s.api;
+    const answer = (id: string) => analysed.analyse(id);
+    const api: IntakeApi = { ...analysed, analyse: async id => { now++; most = Math.max(most, now); await new Promise(resolve => { setTimeout(resolve, id === "I1" ? 20 : 1); }); now--; return answer(id); } };
+    const parts = ["a", "b", "c", "d"].map(n => part(`${n}.png`));
+    const result = await runIntake(plan({ parts }), new Map(["a", "b", "c", "d"].flatMap(n => [`${n}.png`, `${n}.step`]).map(n => [n, file(n)])), api, () => undefined, () => Promise.resolve());
+    expect(most).toBe(2);
+    expect(result.parts.map(p => p.file)).toEqual(["a.png", "b.png", "c.png", "d.png"]);
+  });
+});
+
+describe("every part in the BOM first, then each costed", () => {
+  const names = ["a", "b", "c"].flatMap(n => [`${n}.png`, `${n}.step`]);
+  const three = () => plan({ parts: ["a", "b", "c"].map(n => part(`${n}.png`)) });
+
+  it("puts every part in the BOM with its files and its process before any is analysed, and tells what is made as it goes", async () => {
+    const s = server();
+    const told: IntakeResult[] = [];
+    const result = await runIntake(three(), new Map(names.map(n => [n, file(n)])), s.api, () => undefined, () => Promise.resolve(), () => false, undefined, sofar => told.push(sofar));
+    const lastIn = Math.max(...s.calls.map((c, i) => (/^(upload|group)/.test(c) ? i : -1)));
+    expect(lastIn).toBeLessThan(s.calls.findIndex(c => c.startsWith("analyse")));
+    expect(told.map(t => t.parts.map(p => [p.itemId, p.detail]))).toEqual([
+      [],
+      [["I1", "In the BOM, to be costed."], ["I2", "In the BOM, to be costed."], ["I3", "In the BOM, to be costed."]],
+    ]);
+    expect(told.every(t => t.stopped === true && t.bomId === "B")).toBe(true);
+    expect(result.parts.map(p => p.costed)).toEqual([true, true, true]);
+  });
+
+  it("leaves a part whose costing a stop kept from beginning in the BOM, with its files, to be costed again", async () => {
+    const s = server();
+    const result = await runIntake(three(), new Map(names.map(n => [n, file(n)])), s.api, () => undefined, () => Promise.resolve(), () => s.calls.some(c => c.startsWith("analyse")));
+    expect(s.calls).toContain("upload I3 c.png + c.step");
+    expect(s.calls).toContain("group I3 Machining");
+    expect(result.parts[2]).toEqual({ file: "c.png", itemId: "I3", costed: false, detail: "Stopped before it was costed." });
+  });
+});
+
+describe("a part in the BOM already, costed again", () => {
+  const again = (over: Partial<PlanPart> = {}): PlanPart =>
+    drawn("Ring", { shape: null, partNumber: "Ring", grade: "Titanium, Ti-6Al-4V", processGroup: "Machining", inBom: { itemId: "X" }, ...over });
+
+  it("is not created and nothing is sent to it: its process is set, and it is analysed and costed where it is", async () => {
+    const s = server();
+    const result = await runIntake(plan({ parts: [again()], region: "pune" }), new Map(), s.api, () => undefined, () => Promise.resolve(), () => false, { projectId: "P0", bomId: "B0" });
+    expect(s.calls).toEqual(["group X Machining", "analyse X", "apply X India auto Titanium, Ti-6Al-4V vol 5000 batch -"]);
+    expect(result).toMatchObject({ bomId: "B0", parts: [{ file: "Ring", itemId: "X", costed: true, detail: "Costed again, with Titanium, Ti-6Al-4V by Machining." }] });
+  });
+
+  it("takes the drawing sent for a part made from its 3D model before: the drawing and what it states go to that part, no part is created, and it is costed again", async () => {
+    const s = server();
+    const drawing = again({ file: "ring.pdf", tolerances: [{ kind: "size", stated: "Ø20 H7" } as never], inBom: { itemId: "X", addDrawing: true }, earlier: { itemId: "X", name: "Ring", attach: true } });
+    const result = await runIntake(plan({ parts: [drawing] }), new Map([["ring.pdf", file("ring.pdf")]]), s.api, () => undefined, () => Promise.resolve(), () => false, { projectId: "P0", bomId: "B0" });
+    expect(s.calls).toEqual(["reading X Ø20 H7", "upload X ring.pdf", "group X Machining", "analyse X", "apply X India auto Titanium, Ti-6Al-4V vol 5000 batch -"]);
+    expect(result.parts).toEqual([{ file: "ring.pdf", itemId: "X", costed: true, detail: "Costed again from its 3D model, with ring.pdf added as its drawing. It is one part, with Titanium, Ti-6Al-4V by Machining." }]);
+  });
+
+  it("says a part of the BOM stopped at its analysis, not at its creation, and the other parts are still costed", async () => {
+    const down = "The CAD engine is not answering, so ring.step was not analysed. Nothing is wrong with the file: try again in a minute.";
+    const s = server(call => (call === "analyse X" ? down : null));
+    const result = await runIntake(plan({ parts: [again(), again({ file: "Spacer", name: "Spacer", inBom: { itemId: "Y" } })] }), new Map(), s.api, () => undefined, () => Promise.resolve(), () => false, { projectId: "P0", bomId: "B0" });
+    expect(result.parts[0]).toEqual({ file: "Ring", itemId: "X", costed: false, detail: `Stopped while analysing it: ${down}` });
+    expect(result.parts[1]).toMatchObject({ file: "Spacer", itemId: "Y", costed: true });
+  });
+
+  it("says where it stopped when the drawing could not be added, and names the part it is of", async () => {
+    const s = server(call => (call.startsWith("upload") ? "The file is too large." : null));
+    const drawing = again({ file: "ring.pdf", inBom: { itemId: "X", addDrawing: true } });
+    const result = await runIntake(plan({ parts: [drawing] }), new Map([["ring.pdf", file("ring.pdf")]]), s.api, () => undefined, () => Promise.resolve(), () => false, { projectId: "P0", bomId: "B0" });
+    expect(result.parts).toEqual([{ file: "ring.pdf", itemId: "X", costed: false, detail: "Stopped while adding its drawing: The file is too large." }]);
+    expect(s.calls.some(call => call.startsWith("apply"))).toBe(false);
+  });
+
+  it("keeps the size taken for a part that has only its drawing, and says when that size is an estimate", async () => {
+    const s = server();
+    const sized = again({ shape: { kind: "block", lengthMm: 120, widthMm: 80, heightMm: 40 }, sizeEstimated: true, inBom: { itemId: "X", drawingOnly: true } });
+    const result = await runIntake(plan({ parts: [sized] }), new Map(), s.api, () => undefined, () => Promise.resolve(), () => false, { projectId: "P0", bomId: "B0" });
+    expect(s.calls[0]).toMatch(/^reading X .*form block$/);
+    expect(result.parts[0]?.detail).toBe("Costed again, with Titanium, Ti-6Al-4V by Machining. Its overall size is an estimate, as the drawing does not state it: check it in the part's drawing reading, and cost it again with the right size if it differs.");
+  });
+
+  it("says what it still lacks when the person skipped it", async () => {
+    const s = server();
+    const result = await runIntake(plan({ parts: [again({ grade: null })] }), new Map(), s.api, () => undefined, () => Promise.resolve(), () => false, { projectId: "P0", bomId: "B0" });
+    expect(s.calls).toEqual([]);
+    expect(result.parts).toEqual([{ file: "Ring", itemId: "X", costed: false, detail: "Choose the material grade to cost this part." }]);
   });
 });

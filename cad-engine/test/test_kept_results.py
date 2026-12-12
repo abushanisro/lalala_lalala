@@ -1,6 +1,7 @@
 """Kept results: the same key always gives the same result, on disk across a restart, bounded in number and in age."""
 import json
 import os
+import threading
 import time
 
 from shared import kept_results
@@ -112,3 +113,46 @@ def test_a_test_file_is_not_engine_code(monkeypatch):
 def test_what_is_written_is_plain_json(tmp_path):
     _store(tmp_path).put("abc", {"a": 1})
     assert json.loads((tmp_path / "abc.json").read_text())["value"] == {"a": 1}
+
+
+def test_a_key_is_worked_by_one_asker_at_a_time_and_the_one_that_waited_reads_what_was_kept(tmp_path):
+    store = _store(tmp_path)
+    working, finish, seen = threading.Event(), threading.Event(), []
+
+    def first():
+        with store.once("model") as waited:
+            seen.append(("first", waited))
+            working.set()
+            finish.wait(5)
+            store.put("model", {"programs": 3})
+
+    def second():
+        working.wait(5)
+        with store.once("model") as waited:
+            seen.append(("second", waited, store.get("model")))
+
+    askers = [threading.Thread(target=first), threading.Thread(target=second)]
+    for asker in askers:
+        asker.start()
+    working.wait(5)
+    # Another model is not held up by the one being worked.
+    with store.once("another model") as waited:
+        assert waited is False
+    time.sleep(0.05)
+    assert seen == [("first", False)]
+    finish.set()
+    for asker in askers:
+        asker.join(5)
+    assert seen == [("first", False), ("second", True, {"programs": 3})]
+    assert store._working == {}
+
+
+def test_work_that_failed_leaves_the_key_free_for_the_next_asker(tmp_path):
+    store = _store(tmp_path)
+    try:
+        with store.once("model"):
+            raise ValueError("the model could not be read")
+    except ValueError:
+        pass
+    with store.once("model") as waited:
+        assert waited is False and store.get("model") is None

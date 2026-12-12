@@ -41,6 +41,8 @@ export interface CostChange {
    * value (mm; µm for a roughness; degrees for a bend angle). null returns it to what the drawing or the model states.
    */
   tolerances?: { featureKey: string; category: string; value: number | null }[];
+  /** Cost the part again with its inputs as they are: no input changes, the cost engines compute it once more on the route applied. */
+  recalculate?: boolean;
 }
 
 /** One of the part's own calculator values, as it is kept and written back. */
@@ -89,7 +91,7 @@ export function appliedRevision(overrides: Record<string, unknown> | null | unde
 /** True when the change changes nothing: no scenario field, no setting, no calculator value, no process, no route, no tolerance. */
 export function isEmpty(change: CostChange): boolean {
   return Object.values(change.scenario ?? {}).every(v => v === undefined) && (change.settings ?? []).length === 0 && (change.calculatorInputs ?? []).length === 0
-    && change.processGroup === undefined && change.routeId === undefined && (change.tolerances ?? []).length === 0;
+    && change.processGroup === undefined && change.routeId === undefined && (change.tolerances ?? []).length === 0 && change.recalculate !== true;
 }
 
 /** True when the route a checkpoint kept is not the route the part is costed on now. */
@@ -106,6 +108,7 @@ export function changedFields(change: CostChange): string[] {
     ...(change.processGroup !== undefined ? ['processGroup'] : []),
     ...(change.routeId !== undefined ? ['route'] : []),
     ...[...new Set((change.tolerances ?? []).map(t => `tolerance.${t.category}`))],
+    ...(change.recalculate === true ? ['recalculate'] : []),
   ];
 }
 

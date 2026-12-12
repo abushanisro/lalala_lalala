@@ -99,6 +99,14 @@ describe('a slot through the wall that is too deep for its width to mill easily 
     expect(tooDeepToMill({ width_mm: 0.8, depth_mm: 8, through_wall: true }, null)).toBe(false);
   });
 
+  it('mills a cut that gives onto a bore: its width is how far the cutter cuts out from the step, not what the cutter must fit', () => {
+    // A gap between the lugs of a ring, 2.8 mm out to the bore through an 8 mm step, and a lug cut back 1 mm: the cutter stands in the bore.
+    expect(tooDeepToMill({ width_mm: 2.8, depth_mm: 8, through_wall: true, open_to_bore: true }, reach)).toBe(false);
+    expect(tooDeepToMill({ width_mm: 1, depth_mm: 8, through_wall: true, open_to_bore: true }, reach)).toBe(false);
+    // The slit beside them lies between two walls 0.8 mm apart: wire EDM, as before.
+    expect(tooDeepToMill({ width_mm: 0.8, depth_mm: 8, through_wall: true, open_to_bore: false }, reach)).toBe(true);
+  });
+
   it('without a heat-treat callout, only those slots go to wire EDM; the rest of the feature stays milled', () => {
     const narrow = { width_mm: 0.8, depth_mm: 8, through_wall: true, length_mm: 26.4 };
     const shallow = { width_mm: 3, depth_mm: 1.9, through_wall: true, length_mm: 14.1 };

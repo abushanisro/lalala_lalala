@@ -9,9 +9,11 @@ const REGIONS = [PUNE, HOSUR, CHENNAI];
 const FACTORIES = [{ location: "India", code: "INR" }, { location: "USA", code: "USD" }];
 
 describe("where a new job starts", () => {
-  it("is India and Hosur, in rupees, unless a deployment configures another place", () => {
-    expect(CONFIGURED_START).toEqual({ location: "India", region: "Hosur" });
-    expect(startIn(FACTORIES, REGIONS)).toEqual({ location: "India", region: "Hosur", regionName: "Hosur (Tamil Nadu)", currency: "INR" });
+  it("is India in its default region (Pune, Maharashtra), in rupees, unless a deployment configures another place", () => {
+    expect(CONFIGURED_START).toEqual({ location: "India", region: "" });
+    expect(startIn(FACTORIES, REGIONS)).toEqual({ location: "India", region: "", regionName: "Pune (Maharashtra)", currency: "INR" });
+    // A deployment that names a region starts there.
+    expect(startIn(FACTORIES, REGIONS, { location: "India", region: "Hosur" })).toEqual({ location: "India", region: "Hosur", regionName: "Hosur (Tamil Nadu)", currency: "INR" });
   });
 
   it("names no region for the country's default region, or for a region the country does not have: the default's rates are the cost's", () => {

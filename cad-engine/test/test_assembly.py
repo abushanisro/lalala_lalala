@@ -19,6 +19,19 @@ def test_repeated_instances_collapse_into_quantities(nested_assembly):
     assert {c.name: c.quantity for c in by_name["Sub"].children} == {"Box": 2, "Cyl": 1}
 
 
+def test_each_instance_keeps_where_it_sits_in_its_parent(nested_assembly):
+    """The fixture places Sub at x = 0 and 500, and Cyl once at x = 900, in the top's frame; Sub's Boxes at 0 and 50."""
+    (top,) = read_assembly(nested_assembly).roots
+    by_name = {c.name: c for c in top.children}
+    assert len(by_name["Sub"].placements) == by_name["Sub"].quantity == 2
+    assert sorted(p[9] for p in by_name["Sub"].placements) == [0.0, 500.0]
+    assert [p[9] for p in by_name["Cyl"].placements] == [900.0]
+    box = next(c for c in by_name["Sub"].children if c.name == "Box")
+    assert sorted(p[9] for p in box.placements) == [0.0, 50.0]
+    # Not rotated: the identity, row by row.
+    assert by_name["Cyl"].placements[0][:9] == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+
+
 def test_total_quantities_multiply_down_the_tree(nested_assembly):
     assembly = read_assembly(nested_assembly)
     names = {n.definition: n.name for n in _leaves(assembly.roots)}

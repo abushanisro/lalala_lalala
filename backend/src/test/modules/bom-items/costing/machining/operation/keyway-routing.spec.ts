@@ -1,4 +1,4 @@
-import { broachWidthRangeMm, isClosedKeyway, splitKeywayOccurrences } from '../../../../../../modules/bom-items/costing/machining/operation/keyway-routing';
+import { broachLengthRangeMm, broachWidthRangeMm, isClosedKeyway, splitKeywayOccurrences } from '../../../../../../modules/bom-items/costing/machining/operation/keyway-routing';
 
 // Pure function, zero DB dependency — no mocking needed or used, per this
 // project's standing rule against mocked-database spec files.
@@ -45,6 +45,16 @@ describe('splitKeywayOccurrences', () => {
     ]);
     const result = splitKeywayOccurrences([feature]);
     expect(result.keywayCandidates).toEqual([{ lengthMm: 40, widthMm: 6, depthMm: 4, count: 2 }]);
+  });
+
+  it('names the occurrences it broaches, so the part\'s CAM programs are told another machine makes them', () => {
+    const open = { length_mm: 40, width_mm: 6, depth_mm: 4 };
+    const result = splitKeywayOccurrences([{ id: 'Keyway-default', ...keywayFeature([open, { length_mm: 40, width_mm: 6, depth_mm: null }, open]) }]);
+    // the first and the third are broached; the second, with no depth, stays for the mill
+    expect(result.keywayCandidates).toEqual([{
+      lengthMm: 40, widthMm: 6, depthMm: 4, count: 2,
+      occurrences: [{ featureId: 'Keyway-default', occurrenceIndex: 0 }, { featureId: 'Keyway-default', occurrenceIndex: 2 }],
+    }]);
   });
 
   it('keeps distinct-dimension keyway occurrences as separate candidates', () => {
@@ -158,5 +168,38 @@ describe('a keyway closed at an end is milled: a broach has to pass straight thr
     const r = splitKeywayOccurrences([both], range);
     expect(r.keywayCandidates).toEqual([{ lengthMm: 20, widthMm: 6, depthMm: 3, count: 1 }]);
     expect(r.filteredFeatures).toEqual([{ ...both, occurrences: [both.occurrences[0]] }]);
+  });
+});
+
+describe('a keyway longer or shorter than any broach of its width is milled', () => {
+  // The reference rows: a 1.61 mm broach cuts 9.5-31.8 mm; the longest broach of any width in the tables is 304.8 mm.
+  const ref = {
+    pullRows: [
+      { 'Keyway Width (mm)': 1.61, 'Min Keyway Length (mm)': 9.5, 'Max Keyway Length (mm)': 31.8 },
+      { 'Keyway Width (mm)': 1.61, 'Min Keyway Length (mm)': 12, 'Max Keyway Length (mm)': 40 },
+      { 'Keyway Width (mm)': 25.45, 'Min Keyway Length (mm)': 50, 'Max Keyway Length (mm)': 304.8 },
+    ],
+    shimRows: [] as any[],
+  };
+  const range = broachWidthRangeMm(ref);
+  const lengths = (width: number) => broachLengthRangeMm(ref, width);
+  const groove = (length_mm: number, width_mm = 1.753, walled_fraction: number | null = 0.995) => ({ feature_type: 'Keyway', variant: 'default', occurrences: [{ length_mm, width_mm, depth_mm: 4.351, ...(walled_fraction != null ? { walled_fraction } : {}) }] });
+
+  it('reads the lengths of the broach nearest the width, over every row of it', () => {
+    expect(broachLengthRangeMm(ref, 1.753)).toEqual({ min: 9.5, max: 40 });
+    expect(broachLengthRangeMm(ref, 24)).toEqual({ min: 50, max: 304.8 });
+    expect(broachLengthRangeMm({ pullRows: [], shimRows: [] }, 5)).toBeNull();
+  });
+  it('mills a 328 mm x 1.75 mm groove: no broach is that long, so it is not left unpriced', () => {
+    const r = splitKeywayOccurrences([groove(328.262)], range, lengths);
+    expect(r.keywayCandidates).toEqual([]);
+    expect(r.filteredFeatures).toHaveLength(1);
+  });
+  it('mills one shorter than the shortest broach', () => {
+    expect(splitKeywayOccurrences([groove(5)], range, lengths).keywayCandidates).toEqual([]);
+  });
+  it('still broaches one a broach of its width cuts, and keeps the old behaviour when no length is given', () => {
+    expect(splitKeywayOccurrences([groove(20, 1.753, null)], range, lengths).keywayCandidates).toEqual([{ lengthMm: 20, widthMm: 1.753, depthMm: 4.351, count: 1 }]);
+    expect(splitKeywayOccurrences([groove(328.262)], range).keywayCandidates).toHaveLength(1);
   });
 });

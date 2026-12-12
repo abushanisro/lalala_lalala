@@ -40,8 +40,8 @@ import { dropIntent, type DropIntent } from '@/lib/bom/drop-intent';
 import { BOM_TOTAL_CURRENCY, moneyOf, shownCostOf } from '@/lib/bom/item-cost';
 import { modelPartsOf } from '@/lib/bom/model-parts';
 import { rowFacts } from '@/lib/bom/row-summary';
-import { deletionOrder, namesInWords, selectionState, toggleAll, toggleOne } from '@/lib/bom/selection';
 import { foldSpecifications, isSpecGroupId, SPEC_GROUP, specGroupId } from '@/lib/bom/spec-group';
+import { deletionOrder, namesInWords, selectionState, toggleAll, toggleOne } from '@/lib/bom/selection';
 import { filterTree, highlightParts, matchesQuery, visibleTreeRows } from '@/lib/bom/tree-rows';
 
 import { useQueryClient } from '@tanstack/react-query';
@@ -63,6 +63,8 @@ interface BOMItemsFlatProps {
   totalCostCurrency?: string;
   /** The page's own buttons (add an item), shown at the right of the list's toolbar, as Gmail keeps its actions above the list. */
   toolbarActions?: React.ReactNode;
+  /** Open every branch as it arrives (a panel beside the chat, where the list is what is looked at). What the person then closes stays closed. */
+  expandAll?: boolean;
 }
 
 /** From how many open rows the list draws only those on screen (see `windowed` in the component). */
@@ -211,7 +213,7 @@ function getErrorMessage(error: unknown): string {
 const costOf = shownCostOf;
 const money = moneyOf;
 
-export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, totalCost, totalCostCurrency, toolbarActions }: BOMItemsFlatProps) {
+export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, totalCost, totalCostCurrency, toolbarActions, expandAll = false }: BOMItemsFlatProps) {
   const { data, isLoading, refetch } = useBOMItems(bomId);
   const queryClient = useQueryClient();
 
@@ -343,6 +345,16 @@ export function BOMItemsFlat({ bomId, onEditItem, onViewItem, onAddChildItem, to
   const branchIds = items.filter(i => parentIds.has(i.id)).map(i => i.id);
   const allExpanded = branchIds.length > 0 && branchIds.every(id => expandedItems.has(id));
   const toggleExpandAll = () => { setExpandedItems(allExpanded ? new Set() : new Set(branchIds)); };
+  // With expandAll, a branch opens the first time it is seen; one the person closed is not opened again.
+  const openedOnce = useRef<Set<string>>(new Set());
+  const branchKey = branchIds.join('|');
+  useEffect(() => {
+    if (!expandAll) return;
+    const fresh = branchKey.split('|').filter(id => id !== '' && !openedOnce.current.has(id));
+    if (fresh.length === 0) return;
+    fresh.forEach(id => openedOnce.current.add(id));
+    setExpandedItems(open => new Set([...open, ...fresh]));
+  }, [expandAll, branchKey]);
 
   const toggleExpand = (itemId: string) => {
     setExpandedItems(prev => {

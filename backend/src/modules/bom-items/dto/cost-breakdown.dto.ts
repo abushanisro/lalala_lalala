@@ -87,7 +87,7 @@ export interface FeatureOp {
   // entry machines, when it is one or some occurrences of an entry rather
   // than all of them (machining a cast part's toleranced features).
   occurrenceRefs?: Array<{ featureId: string; occurrenceIndex: number }>;
-  /** CAD faces (face_map ids) the entry acts on when no feature lists them (the faces meeting at the sharp edges deburred). */
+  /** CAD faces (face_map ids) the entry acts on: those no feature lists (the faces meeting at the sharp edges deburred), or those of the instances it is of where it is some of a feature's (the slots a line mills). */
   faceIds?: number[];
   /** An assembly row: the BOM items (parts, or sub-assemblies) it concerns, which the assembly view highlights: a component row's own, a joint's part. */
   componentIds?: string[];
@@ -553,7 +553,14 @@ export interface ProcessLineCost {
     source: 'uploaded' | 'generated';
     programs: string[];
     machineName: string | null;
-    operations: Array<{ name: string; program: string; timeSec: number; holes: number }>;
+    /**
+     * `cutSec`: of the operation's time, the seconds its tool is at feed. `tool`: the tool it is cut with, as the program's generation
+     * lists it; null for the shop's own program, which names none. The line's tool wear is these tools', each for its seconds at feed.
+     */
+    operations: Array<{
+      name: string; program: string; timeSec: number; holes: number;
+      cutSec?: number; tool?: { kind: string; label: string; diameterMm: number | null; teeth: number | null } | null;
+    }>;
     /** The calculators' time for the same line, for comparison (min); null when they had none. */
     calculatorMin: number | null;
     unreachedPct: number;
@@ -699,6 +706,12 @@ export interface CostSummaryDto {
    * normalizeCostSummaryToCurrency. A warning that merely mentions "not costed" (a scope note) is not a failed operation.
    */
   uncostedOperations?: string[];
+  /**
+   * What the quote leaves uncosted, in short lines (costing/shared/core/cost-gaps.ts costGapsOf): an operation that cannot be costed,
+   * one the route leaves out, a material with no price, an input it cannot be priced without. The only notes shown beside a cost (the
+   * cost panel, the chat); `warnings` keeps every engine note, a source or a rule disclosed included. Set by getCostSummary.
+   */
+  costGaps?: string[];
 
   // Does the 2D drawing describe the same part as the 3D CAD model? A
   // part-level fact (not per process line) — see

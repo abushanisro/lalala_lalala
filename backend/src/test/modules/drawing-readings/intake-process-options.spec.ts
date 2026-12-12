@@ -20,7 +20,7 @@ const suggestion = (over: Record<string, unknown> = {}) => ({
   parts: [{
     part: 'Flange', refs: ['flange.png'], understood: 'A round aluminium flange with a bolt circle, turned faces and a bore.',
     options: [
-      { processGroup: 'Machining', why: 'Turned faces and a toleranced bore; the quantity is small.' },
+      { processGroup: 'Stock Machining', why: 'Turned faces and a toleranced bore; the quantity is small.' },
       { processGroup: 'Forging', why: 'A round blank suits a forging, though the quantity is low for the dies.' },
       { processGroup: 'Die Casting', why: 'Aluminium casts well, but the die does not pay back at this quantity.' },
       { processGroup: 'Sand Casting', why: 'A cast blank saves stock; the faces would still be machined.' },
@@ -31,7 +31,7 @@ const suggestion = (over: Record<string, unknown> = {}) => ({
 /** The reply of the small call that searches the web: one page found, and a report of it. */
 const searched = { stop_reason: 'end_turn', content: [{ type: 'server_tool_use', name: 'web_search' }, { type: 'web_search_tool_result', content: [{ type: 'web_search_result', title: 'How flanges are made', url: 'https://example.com/flanges', page_age: null }] }, { type: 'text', text: 'Flanges are usually forged or machined from bar.' }] };
 
-function service(replies: unknown[], processes: object = { processesByGroup: () => Promise.resolve(new Map([['Machining', ['Milling', 'Turning']]])) }) {
+function service(replies: unknown[], processes: object = { processesByGroup: () => Promise.resolve(new Map([['Stock Machining', ['Band Saw', 'Material Stock']]])) }) {
   let n = 0;
   // Each call is kept as it was sent: the conversation is one list that grows, so a later look at it would show later messages too.
   const sent: Sent[] = [];
@@ -54,11 +54,11 @@ describe('IntakeProcessOptionsService', () => {
     const result = await options.suggest('  A flange, 50 a year.  ', 'Material: aluminium 6061', drawing, caller);
     expect(open).toHaveBeenCalledWith(caller, 'drawing_processes');
     expect(result).toMatchObject({ model: INTAKE_PROCESS_OPTIONS_MODEL, lookups: [], notRead: [] });
-    expect(result.review?.suggestions[0]?.options.map(option => [option.processGroup, option.available])).toEqual([['Machining', true], ['Forging', true], ['Die Casting', true], ['Sand Casting', true]]);
+    expect(result.review?.suggestions[0]?.options.map(option => [option.processGroup, option.available])).toEqual([['Stock Machining', true], ['Forging', true], ['Die Casting', true], ['Sand Casting', true]]);
     const [first] = sent;
     expect(first?.model).toBe('claude-sonnet-5-5');
     expect(first?.system[0]).toEqual({ type: 'text', text: PROCESS_OPTIONS_SYSTEM, cache_control: { type: 'ephemeral' } });
-    expect(first?.system[1]?.text).toContain('- Machining: Milling, Turning');                   // the catalogue, read as the person
+    expect(first?.system[1]?.text).toContain('- Stock Machining: Band Saw, Material Stock');                   // the catalogue, read as the person
     expect(first?.system[1]?.text).toContain('This installation costs all of them.');
     expect(first?.tools).toEqual([ASK_SEARCH_WEB_TOOL, SUGGEST_PROCESSES_TOOL]);
     expect(first?.output_config).toEqual({ effort: 'medium' });
@@ -74,8 +74,8 @@ describe('IntakeProcessOptionsService', () => {
     process.env.PROCESS_GROUPS = 'Machining,Forging';
     const { options, sent } = service([use('s1', 'suggest_processes', suggestion())]);
     const result = await options.suggest('', '', drawing, caller);
-    expect(result.review?.suggestions[0]?.options.map(option => [option.processGroup, option.available])).toEqual([['Machining', true], ['Forging', true], ['Die Casting', false], ['Sand Casting', false]]);
-    expect(sent[0]?.system[1]?.text).toMatch(/This installation costs only: .*Machining/);
+    expect(result.review?.suggestions[0]?.options.map(option => [option.processGroup, option.available])).toEqual([['Stock Machining', true], ['Forging', true], ['Die Casting', false], ['Sand Casting', false]]);
+    expect(sent[0]?.system[1]?.text).toMatch(/This installation costs only: .*Stock Machining/);
     expect(sent[0]?.messages[0]?.content.at(-1)?.text).toContain('The person wrote: nothing');
   });
 

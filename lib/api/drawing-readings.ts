@@ -1,6 +1,8 @@
 import { aiSubjectHeaders } from "@/lib/ai/subject";
 import { spendingAi } from "@/lib/ai/usage-events";
+import { BFF_PATH } from "@/lib/api/bff";
 import { apiClient } from "@/lib/api/client";
+import { sseFrames } from "@/lib/workspace/sse";
 
 export type ProcessFamily = "machining" | "sheet_metal" | "casting" | "forging" | "plastic_molding" | "other";
 
@@ -119,6 +121,8 @@ export interface AskReport {
 
 /** A choice the model picked from a list it was given, and why (backend intake-pick.ts). Always one of the choices sent. */
 export interface IntakePick { choice: string; why: string }
+/** An overall size a part most likely has, estimated from a drawing that does not dimension it, written as a size is typed ("120 x 80 x 40 mm"). */
+export interface DrawingSizeEstimate { size: string; why: string }
 /**
  * What the person's own words already state that a cost needs (backend intake-brief.ts): each value only when stated, else null.
  * `location` is one of the places sent.
@@ -130,10 +134,21 @@ export interface IntakeBrief {
 }
 export const NO_BRIEF: IntakeBrief = { annualVolume: null, productionLifeYears: null, location: null, process: null };
 
-/** What a pick is asked for: a part's likely process, material grades, yearly quantity or production life, or the listed answer a person's own words mean. */
+/**
+ * What a pick is asked for: a part's likely process, material grades, yearly quantity or production life; the listed answer a person's
+ * own words mean ("answer"); or, for a question answered with a value (a size, a number), those words written in the form the page
+ * reads ("meant": `choices` are the answers that were offered, `form` how an answer is read). `recommended`: the answer the question
+ * recommended, taken when the words leave the choice to the page ("you decide").
+ */
 export type IntakePickRequest =
   | { purpose: "process" | "material" | "volume" | "life"; choices: string[]; part: IntakePartFacts }
-  | { purpose: "answer"; choices: string[]; question: string; said: string };
+  | { purpose: "answer"; choices: string[]; question: string; said: string; recommended?: string }
+  | { purpose: "meant"; choices: string[]; question: string; said: string; recommended?: string; form: string };
+
+const READ_REFUSALS: Record<number, string> = {
+  401: "You are signed out. Sign in again.", 413: "This drawing is too large to read.", 415: "This file is not a drawing or a picture.",
+  429: "Too many requests just now. Try again in a moment.", 503: "The AI is not available just now.",
+};
 
 /** Every call here spends AI, and says what on: the chat of the New page it was sent in, and the BOM that chat has made (lib/ai/subject.ts). */
 export const drawingReadingsApi = {
@@ -144,6 +159,48 @@ export const drawingReadingsApi = {
     if (note?.trim()) form.append("note", note.trim());
     return spendingAi(apiClient.uploadFiles<DrawingReadingResult>("/drawing-readings", form, { timeout: 240_000, headers: aiSubjectHeaders() }));   // a dense drawing takes the reader up to three minutes
   },
+  /**
+   * POST /drawing-readings/sizes: the overall size the part on a drawing most likely has, when the drawing does not dimension it: up to
+   * three, the likeliest first; none is a valid answer. Spends the caller's AI budget.
+   */
+  sizes: (file: File, note?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (note?.trim()) form.append("note", note.trim());
+    return spendingAi(apiClient.uploadFiles<{ sizes: DrawingSizeEstimate[]; model: string }>("/drawing-readings/sizes", form, { timeout: 240_000, headers: aiSubjectHeaders() }));
+  },
+  /** POST /drawing-readings/parts/:id/sizes: the same estimates for a part in a BOM, from the drawing stored with it. Spends the caller's AI budget. */
+  partSizes: (itemId: string) =>
+    spendingAi(apiClient.post<{ sizes: DrawingSizeEstimate[]; model: string }>(`/drawing-readings/parts/${itemId}/sizes`, undefined, { timeout: 240_000, retry: false, headers: aiSubjectHeaders() })),
+  /**
+   * POST /drawing-readings/streams: the same reading, followed as it is made. `onThought` gets each piece of the model's summarized
+   * reasoning as it is written (what it looked at, what it made of it); the promise ends with the reading. Spends the caller's AI budget.
+   */
+  readFollowing: (file: File, note: string | undefined, onThought: (text: string) => void) => spendingAi((async () => {
+    const form = new FormData();
+    form.append("file", file);
+    if (note?.trim()) form.append("note", note.trim());
+    const response = await fetch(`${BFF_PATH}/drawing-readings/streams`, { method: "POST", headers: { Accept: "text/event-stream", ...aiSubjectHeaders() }, body: form, credentials: "same-origin" });
+    if (!response.ok || !response.body) {
+      const refused = (await response.json().catch(() => null)) as { error?: { message?: string }; message?: string } | null;
+      throw new Error(refused?.error?.message ?? refused?.message ?? READ_REFUSALS[response.status] ?? "The drawing could not be read.");
+    }
+    const reader = response.body.getReader(), decoder = new TextDecoder("utf-8");
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const read = sseFrames(buffer + decoder.decode(value, { stream: true }));
+      buffer = read.rest;
+      for (const raw of read.events) {
+        const event = raw as { type?: string; text?: string; result?: DrawingReadingResult; message?: string };
+        if (event.type === "thinking" && typeof event.text === "string") onThought(event.text);
+        else if (event.type === "reading" && event.result) return event.result;
+        else if (event.type === "error") throw new Error(event.message ?? "The drawing could not be read.");
+      }
+    }
+    throw new Error("The reading stopped before it was finished. Send the drawing again.");
+  })()),
   /** POST /intake-answers: one question, about what is attached: drawings, pictures, STEP files or a zip of them. Spends the caller's AI budget. */
   ask: (question: string, files: readonly File[] = [], picked: readonly { id: string; name: string }[] = []) => {
     const form = new FormData();

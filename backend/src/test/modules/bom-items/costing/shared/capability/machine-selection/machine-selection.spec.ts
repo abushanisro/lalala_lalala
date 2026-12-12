@@ -1488,6 +1488,37 @@ describe('selectMachine — why a machine was selected', () => {
 // Power requirements are rows of sm_lookup_laser_cut (memory Lookup Table 5):
 // Carbon Steel 8 mm -> lowest power with a row is 1000 W. Machines are real
 // machine_library.csv fiber lasers (bed, power_watts).
+// A machine holds the piece it is given: the one cut from the bought stock, larger and heavier than the part it leaves. Choosing by the
+// finished part put a heavy plate on a mill sized for the light part cut from it.
+describe('a machined part\'s machine is asked to take the piece cut from its bought stock', () => {
+  function requirementsOf(input: Record<string, unknown>) {
+    const svc = withNoLaserPowerData(Object.create(BomItemCostingService.prototype) as BomItemCostingService);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (svc as any).machineDiscoveryService = { getEligibleClasses: async (role: string) => (role === 'primary_milling' ? ['3_axis_mill'] : ['2_axis_lathe']) };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (svc as any).buildPartRequirements({
+      location: 'India', accessToken: 'test-token', grade: 'Aluminum, ANSI 6061', sheetThicknessMm: 0, bendCount: 0, flatPatternAreaMm2: 0,
+      flatLenMm: null, flatWidMm: null, utsMpa: 310, bboxXMm: 400, bboxYMm: 300, bboxZMm: 40, weightKg: 6, ...input,
+    });
+  }
+
+  it('a mill: the plate piece\'s sizes and weight, not the finished part\'s', async () => {
+    const piece = { sizesMm: [410, 310, 50], weightKg: 17.2, bar: null };
+    expect((await requirementsOf({ family: 'milled', machinedPiece: piece }))['3_axis_mill']).toMatchObject({ kind: 'vmc', xMm: 410, yMm: 310, zMm: 50, weightKg: 17.2 });
+    // No stock chosen for the part (one machined after a forging or a casting): the part itself.
+    expect((await requirementsOf({ family: 'forged' }))['3_axis_mill']).toMatchObject({ kind: 'vmc', xMm: 400, yMm: 300, zMm: 40, weightKg: 6 });
+    // The material's density is not known: the piece's sizes with the part's weight.
+    expect((await requirementsOf({ family: 'milled', machinedPiece: { ...piece, weightKg: null } }))['3_axis_mill']).toMatchObject({ xMm: 410, weightKg: 6 });
+  });
+
+  it('a lathe: the bar the part is turned down from, as bought and cut', async () => {
+    const turned = { family: 'turned', turnedGeometry: { diameterMm: 80, lengthMm: 20 } };
+    const bar = { sizesMm: [90, 90, 26], weightKg: 0.45, bar: { diameterMm: 90, lengthMm: 26 } };
+    expect((await requirementsOf({ ...turned, machinedPiece: bar }))['2_axis_lathe']).toEqual({ kind: 'lathe', diameterMm: 90, lengthMm: 26 });
+    expect((await requirementsOf(turned))['2_axis_lathe']).toEqual({ kind: 'lathe', diameterMm: 80, lengthMm: 20 });
+  });
+});
+
 describe('fiber laser selection by power and bed (Phase 2)', () => {
   const cs8 = { material: 'Carbon Steel', tableThicknessMm: 8, requiredW: 1000 };
   const req = (over: Partial<Parameters<typeof laserRequirement>[0]> = {}) => laserRequirement({

@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 
+import { aiProviderError } from '../../common/ai/ai-service-errors';
 import { AiBudgetExceededException, type AiSession } from '../../common/ai/ai-budget.service';
 import { INTAKE_SEARCH_MODEL, SEARCH_SYSTEM, SEARCH_WEB, SEARCH_WEB_TOOL, searchKey, searchPrompt, searchRefusal, searchResultFrom } from './intake-search';
 
@@ -67,7 +68,7 @@ export class AskWeb {
     } catch (error) {
       if (error instanceof AiBudgetExceededException) throw error;
       if (error instanceof Anthropic.BadRequestError && /web[ _]?search/i.test(error.message)) { this.off = true; return refused('Web search is not switched on for this AI account, so nothing was searched.'); }
-      return refused(error instanceof Anthropic.RateLimitError ? 'The AI is busy just now, so nothing was searched.' : 'The search could not be made just now.');
+      return refused(aiProviderError(error) instanceof Anthropic.RateLimitError ? 'The AI is busy just now, so nothing was searched.' : 'The search could not be made just now.');
     }
     const result = searchResultFrom(content);
     if (!result.ok) return refused(`The search did not work: ${result.why}.`);

@@ -99,25 +99,27 @@ describe('what the model is told it may suggest', () => {
 describe('the processes a suggestion may name', () => {
   const before = process.env.PROCESS_GROUPS;
   afterEach(() => { if (before === undefined) delete process.env.PROCESS_GROUPS; else process.env.PROCESS_GROUPS = before; });
-  const catalogue = { processesByGroup: jest.fn(() => Promise.resolve(new Map([['Machining', ['Milling', 'Turning']], ['Assembly', ['Bolting']], ['Not Costed', ['X']]]))) };
+  const catalogue = { processesByGroup: jest.fn(() => Promise.resolve(new Map([['Stock Machining', ['Band Saw', 'Material Stock']], ['Assembly', ['Bolting']], ['Not Costed', ['X']]]))) };
 
   it('are every process that makes one part, each with what the catalogue holds for it, read as the person', async () => {
     delete process.env.PROCESS_GROUPS;
     const all = await processChoices(catalogue, 'token');
     expect(catalogue.processesByGroup).toHaveBeenCalledWith('token');
-    expect(all.processGroups).toEqual(expect.arrayContaining(['Machining', 'Forging', 'Die Casting', 'Plastic Molding']));
+    expect(all.processGroups).toEqual(expect.arrayContaining(['Stock Machining', 'Forging', 'Die Casting', 'Plastic Molding']));
+    // The Machining group is Stock Machining's route, not a Process of its own.
+    expect(all.processGroups).not.toContain('Machining');
     // Putting parts together is not a way of making a part.
     expect(all.processGroups).not.toContain('Assembly');
     expect(all.processGroups).not.toContain('Part Assembly');
     expect(all.costedHere).toEqual(all.processGroups);                                     // nothing is switched off
-    expect(all.processesOf).toEqual({ Machining: ['Milling', 'Turning'] });
+    expect(all.processesOf).toEqual({ 'Stock Machining': ['Band Saw', 'Material Stock'] });
   });
 
   it('stay all of them where an installation costs only some, which are told apart', async () => {
     process.env.PROCESS_GROUPS = 'Machining, Forging';
     const some = await processChoices(catalogue, 'token');
     expect(some.processGroups).toEqual(expect.arrayContaining(['Die Casting', 'Plastic Molding']));
-    expect(some.costedHere).toEqual(expect.arrayContaining(['Machining', 'Forging']));
+    expect(some.costedHere).toEqual(expect.arrayContaining(['Stock Machining', 'Forging']));
     expect(some.costedHere).not.toContain('Die Casting');
     expect(some.costedHere.every(group => costedHere().includes(group))).toBe(true);
   });

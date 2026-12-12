@@ -45,6 +45,8 @@ interface WireEdmOccurrenceLike {
   width_mm?: number | null;
   depth_mm?: number | null;
   through_wall?: boolean | null;
+  /** A cut through a step inside a bore that gives onto the bore (cad-engine internal_step_cuts.py): the cutter is not held to its width. */
+  open_to_bore?: boolean | null;
   [key: string]: unknown;
 }
 
@@ -58,10 +60,11 @@ export interface MillingReach { easyL2DRatio: number; toolHolderClearanceMm: num
  * Whether a slot is cut through by wire EDM rather than milled for its shape: it goes through the wall (the wire passes through it),
  * and the cutter that fits it, no wider than the slot, would have to reach further than the reference calls easy: (depth + holder
  * clearance) / width > easyL2DRatio. A 0.8 mm slit through an 8 mm wall needs 11 times its diameter: wire EDM. A 3 mm slot 1.9 mm deep
- * needs about one: milled. A slot whose width or depth is not known stays milled.
+ * needs about one: milled. A slot whose width or depth is not known stays milled. So does a cut that gives onto a bore (a gap between
+ * the lugs of a ring, a lug cut back): the cutter stands in the bore, and the cut's width is how far it cuts, not what it must fit.
  */
 export function tooDeepToMill(occ: WireEdmOccurrenceLike, reach: MillingReach | null | undefined): boolean {
-  if (!reach || occ.through_wall !== true) return false;
+  if (!reach || occ.through_wall !== true || occ.open_to_bore === true) return false;
   const width = typeof occ.width_mm === 'number' ? occ.width_mm : null;
   const depth = typeof occ.depth_mm === 'number' ? occ.depth_mm : null;
   if (width == null || depth == null || !(width > 0) || !(depth > 0)) return false;

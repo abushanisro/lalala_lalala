@@ -38,3 +38,15 @@ describe('a powder metal hole: pressed or drilled', () => {
     expect(pressed(1, Z)!.detail).toMatch(/under the least pressable hole \(minPressableHoleDiameter 1.5 mm\): drilled after pressing/);
   });
 });
+
+describe('nearNetFinishFormability', () => {
+  const { nearNetFinishFormability } = require('../../../../../modules/bom-items/costing/forging/forging-hole-formability');
+  it('says a forged face, wall or slot is machined to size from the blank', () => {
+    for (const type of ['PlanarFace', 'CurvedWall', 'Slot', 'Ring']) {
+      expect(nearNetFinishFormability('Forging', type)).toMatchObject({ formable: false });
+    }
+  });
+  it('leaves a hole to the die direction and a sharp edge to the deburring', () => {
+    for (const type of ['SimpleHole', 'MultiStepHole', 'SharpEdge']) expect(nearNetFinishFormability('Forging', type)).toBeNull();
+  });
+});

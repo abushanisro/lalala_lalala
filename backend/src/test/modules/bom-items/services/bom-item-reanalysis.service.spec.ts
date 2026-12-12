@@ -4,11 +4,11 @@ import { BomItemReanalysisService } from '../../../../modules/bom-items/services
 
 import type { BOMItemsService } from '../../../../modules/bom-items/bom-items.service';
 import type { AutoFillService } from '../../../../modules/bom-items/services/auto-fill.service';
-import type { FeatureToleranceService } from '../../../../modules/bom-items/services/feature-tolerance.service';
 import type { FileStorageService } from '../../../../modules/bom-items/services/file-storage.service';
 import type { PartModelFileService } from '../../../../modules/bom-items/services/part-model-file.service';
 import type { PlasticPullDirectionService } from '../../../../modules/bom-items/services/plastic-pull-direction.service';
 import type { PcbBoardAnalysisService } from '../../../../modules/bom-items/costing/pcb/board-graph/pcb-board-analysis.service';
+import type { FeatureToleranceService } from '../../../../modules/bom-items/services/feature-tolerance.service';
 
 const NO_READING = { drawingReadingView: () => Promise.resolve(null) } as unknown as FeatureToleranceService;
 
@@ -104,7 +104,7 @@ describe('BomItemReanalysisService: the board files', () => {
 describe('BomItemReanalysisService: a part with only its drawing', () => {
   const RING = { kind: 'turned' as const, segments: [{ diameterMm: 74, lengthMm: 8 }], boreDiameterMm: 62 };
   function drawingService(processGroup: string | undefined, shape: unknown, hint?: string) {
-    const updates: Record<string, unknown>[] = [];
+    const updates: Array<Record<string, unknown>> = [];
     const item = { id: 'item-4', partNumber: 'P-4', scenarioOverrides: processGroup ? { processGroup } : {}, file2dPath: 'u/p/bom-items/item-4/2d/1_ring.pdf' };
     const items = { findOne: () => Promise.resolve(item), update: (_id: string, data: Record<string, unknown>) => { updates.push(data); return Promise.resolve(data); } } as unknown as BOMItemsService;
     const files = { download: () => Promise.reject(new Error('no file is read')) } as unknown as FileStorageService;

@@ -76,6 +76,41 @@ def test_the_same_model_asked_the_same_way_is_analysed_once(client, monkeypatch,
         assert ask("machined", force_reanalysis="true")["analysis"] == 5 and ask("machined")["analysis"] == 5
 
 
+def test_a_parts_nc_programs_are_planned_once_and_given_again_when_asked_again(client, monkeypatch, tmp_path):
+    """Planning a large part's programs takes minutes: a caller that stopped waiting and asks again must get them, not start them again."""
+    import cam.generate as cam_generate
+
+    planned = []
+
+    def plan(shape, material, max_rpm, *rest, **more):
+        planned.append((material, max_rpm))
+        return {"programs": [{"name": f"SETUP {len(planned)}"}], "material": material}
+
+    monkeypatch.setattr(main.config, "temp_dir", str(tmp_path))
+    monkeypatch.setattr(main.StepReader, "read", lambda self, path: object())
+    monkeypatch.setattr(cam_generate, "generate", plan)
+    key = {"X-API-Key": main._CAD_API_KEY}
+    with client:
+        monkeypatch.setattr(client.app.state.file_validator, "validate_file", lambda *a: (".step", 1))
+
+        def ask(**asked):
+            return client.post("/cam/generate", files=STEP, data={"material": "aluminium", **asked}, headers=key)
+
+        first = ask()
+        assert first.status_code == 200 and ask().json() == first.json()
+        assert planned == [("aluminium", 12000.0)]
+        # Anything asked differently is other programs: another material, another machine, another model.
+        assert ask(material="steel").json()["material"] == "steel"
+        assert ask(max_rpm="8000").json()["programs"] == [{"name": "SETUP 3"}]
+        other = client.post("/cam/generate", files={"file": ("part.step", b"ISO-10303-21; other", "application/step")}, data={"material": "aluminium"}, headers=key)
+        assert other.json()["programs"] == [{"name": "SETUP 4"}] and len(planned) == 4
+        # Programs that could not be planned are not kept: asked again, they are tried again.
+        monkeypatch.setattr(cam_generate, "generate", lambda *a, **k: (_ for _ in ()).throw(ValueError("the model has no surface to machine")))
+        assert ask(material="titanium").status_code == 422
+        monkeypatch.setattr(cam_generate, "generate", plan)
+        assert ask(material="titanium").json()["material"] == "titanium"
+
+
 def test_an_analysis_can_be_followed_by_its_run_id_while_it_runs(client, monkeypatch, tmp_path):
     seen = {}
     key = {"X-API-Key": main._CAD_API_KEY}

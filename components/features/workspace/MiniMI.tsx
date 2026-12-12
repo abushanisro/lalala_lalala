@@ -8,6 +8,7 @@ import { costStudioTurnsApi, type ShownFeatures } from '@/lib/api/cost-studio-tu
 import { useBOMItem } from '@/lib/api/hooks/useBOMItems';
 import { useCostTable } from '@/lib/api/hooks/useCostTable';
 import { useMHRRegions } from '@/lib/api/hooks/useMHR';
+import { operationDisplayName } from '@/lib/costing/operation-display-name';
 import { appliedRevision, currencyNote, cycle, miniInputs, miniMiFrom, money, type MiniMi, type MiniOperation, type MiniQuote, type MiniSplit } from '@/lib/workspace/mini-mi';
 import { madeBefore, viewTabs, type ViewEntry } from '@/lib/workspace/view';
 import { partPagePath, type WorkspacePart } from '@/lib/workspace/workspace';
@@ -37,8 +38,8 @@ const TONE: Record<MiniSplit['key'], string> = {
  * and zooms to: the chat sets it, and so does a click on a face of the model; a bar under the bill of material names it, steps
  * through its occurrences and clears it.
  */
-export function MiniMI({ part, others, shown, onShown, parts, onChoose, views = [], openView = null, onOpenView }: {
-  part: WorkspacePart; others?: React.ReactNode; shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void;
+export function MiniMI({ part, others, back, shown, onShown, parts, onChoose, views = [], openView = null, onOpenView }: {
+  part: WorkspacePart; others?: React.ReactNode; /** A button at the header's left corner, such as the way back to the BOM list. */ back?: React.ReactNode; shown: ShownFeatures | null; onShown: (shown: ShownFeatures | null) => void;
   /** The chat's parts, for the bill of material under the model, and what a press on one of them does. */
   parts?: readonly WorkspacePart[]; onChoose?: (itemId: string) => void;
   /** The views the chat composed for this part, the one that is open (null: the applied cost), and what a press on a tab does. */
@@ -79,7 +80,8 @@ export function MiniMI({ part, others, shown, onShown, parts, onChoose, views = 
   return (
     <section aria-label="Preview" className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
-        <div className="min-w-0">
+        {back}
+        <div className="min-w-0 flex-1">
           <p className="break-words text-sm font-semibold text-foreground" title={name}>{name}</p>
           <p className="break-words text-xs text-muted-foreground">{item?.partNumber ? `${item.partNumber} · ` : ''}Manufacturing Intelligence</p>
         </div>
@@ -224,7 +226,7 @@ function Cost({ mi, detail }: { mi: MiniMi; detail: string }) {
             {mi.operations.map(op => (
               <li key={op.id} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
                 <div className="min-w-0">
-                  <p className="break-words font-medium text-foreground">{op.name}</p>
+                  <p className="break-words font-medium text-foreground">{operationDisplayName(op.name)}</p>
                   <p className="break-words text-xs text-muted-foreground">{[op.machine, cycleWords(op)].filter(Boolean).join(' · ') || op.group}</p>
                   {op.phases.length > 0 && <p className="break-words text-xs text-muted-foreground">{op.phases.map(phase => `${phase.name} ${cycle(phase.seconds)}`).join(' · ')}</p>}
                   {op.attention && <p className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-warning" /> {op.attention}</p>}
@@ -251,7 +253,8 @@ function Cost({ mi, detail }: { mi: MiniMi; detail: string }) {
               </ul>
               {(mi.finishMassKg !== null || mi.materialUnitCost !== null) && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {[mi.finishMassKg !== null ? `${mi.finishMassKg.toLocaleString('en-US', { maximumFractionDigits: 3 })} kg` : '', mi.materialUnitCost !== null ? `${show(mi.materialUnitCost)} per kg` : ''].filter(Boolean).join(' · ')}
+                  {/* The mass is the finished part's; the cost above is of the material bought for it (the stock, less what its scrap returns), so the two are named apart. */}
+                  {[mi.finishMassKg !== null ? `Finished part ${mi.finishMassKg.toLocaleString('en-US', { maximumFractionDigits: 3 })} kg` : '', mi.materialUnitCost !== null ? `material at ${show(mi.materialUnitCost)} per kg` : ''].filter(Boolean).join(' · ')}
                 </p>
               )}
             </div>

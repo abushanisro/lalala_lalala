@@ -2,8 +2,8 @@ import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnav
 
 import { BOMItemsService } from '../bom-items.service';
 import { AutoFillService } from './auto-fill.service';
-import { FeatureToleranceService } from './feature-tolerance.service';
 import { FileStorageService } from './file-storage.service';
+import { FeatureToleranceService } from './feature-tolerance.service';
 import { PartModelFileService } from './part-model-file.service';
 import { PlasticPullDirectionService } from './plastic-pull-direction.service';
 import { convertibleFormatOf } from '../../cad-uploads/check-upload';

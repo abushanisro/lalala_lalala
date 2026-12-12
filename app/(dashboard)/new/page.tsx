@@ -82,7 +82,7 @@ export default function NewPage() {
   return (
     // The start: at least as tall as the screen below the header, less the layout's padding, so the backdrop reaches
     // the foot of the screen when there are few projects.
-    <div className={chatting ? 'relative isolate -m-4 h-[calc(100dvh-3.5rem)] animate-fade-in sm:-m-8' : 'relative isolate min-h-[calc(100dvh-5.5rem)] space-y-8 animate-fade-in sm:min-h-[calc(100dvh-7.5rem)]'}>
+    <div className={chatting ? 'relative isolate -m-4 h-[calc(100dvh-3.5rem)] overflow-hidden animate-fade-in sm:-m-8' : 'relative isolate min-h-[calc(100dvh-5.5rem)] space-y-8 animate-fade-in sm:min-h-[calc(100dvh-7.5rem)]'}>
       <div className={chatting ? 'h-full' : 'pb-8 pt-6 sm:pb-12 sm:pt-12'}>
         <IntakeBox title={<>What do you want to <span className="text-primary">cost</span>{firstName ? `, ${firstName}` : ''}?</>} />
       </div>

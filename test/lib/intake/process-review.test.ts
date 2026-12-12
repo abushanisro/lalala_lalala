@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { ProcessReview } from "@/lib/api/drawing-readings";
+import type { ProcessReview, ProcessSuggestion } from "@/lib/api/drawing-readings";
 import type { Entry } from "@/lib/intake/conversation";
 import type { IntakePlan, PlanPart } from "@/lib/intake/plan";
-import { approvedFrom, approvedInWords, passedBy, preselection, reviewInWords, suggestionFor, withApproved } from "@/lib/intake/process-review";
+import { approvedFrom, approvedInWords, fromFile, passedBy, planWithout, preselection, processName, processNamed, reviewFromReadings, reviewInWords, suggestionFor, withApproved, withProcess, withoutRemoved } from "@/lib/intake/process-review";
 
 const option = (processGroup: string, available = true) => ({ processGroup, why: `Why ${processGroup} fits.`, available });
 const review: ProcessReview = {
@@ -18,6 +18,49 @@ const part = (over: Partial<PlanPart> = {}): PlanPart => ({
   shape: null, holes: [], unsure: [], model: "sleeve.step", ...over,
 });
 const plan = (parts: PlanPart[]): IntakePlan => ({ projectName: "Liner", bomName: "Parts", location: "", annualVolume: null, batchSize: null, parts, cadFiles: [] });
+
+describe("a process the person typed for a part", () => {
+  const groups = ["Die Casting", "Forging", "Sheet Metal", "Stock Machining"];
+
+  it("is the process costed here that the words name outright, however they are written", () => {
+    expect(processNamed("stock machining", groups)).toBe("Stock Machining");
+    expect(processNamed("  Sheet-metal ", groups)).toBe("Sheet Metal");
+    expect(processNamed("forging + machining", groups)).toBe("Forging");                           // as the review itself names a forging
+    expect(processNamed("turned from bar", groups)).toBeNull();
+    expect(processNamed("machining", groups)).toBeNull();                                          // part of a name is not the name
+  });
+
+  it("joins the part's own processes, as one that can be approved; a process the part offers already is left as it is", () => {
+    const added = withProcess(review, 1, "Sheet Metal");
+    expect(added.suggestions[1]?.options.at(-1)).toEqual({ processGroup: "Sheet Metal", why: "The process you typed for this part.", available: true });
+    expect(added.suggestions[0]).toBe(review.suggestions[0]);
+    expect(approvedFrom(added, ["Machining", "Sheet Metal"])).toEqual(["Machining", "Sheet Metal"]);
+    expect(withProcess(review, 0, "Forging")).toBe(review);
+    expect(withProcess(review, 5, "Forging")).toBe(review);
+  });
+});
+
+describe("a part the person removed from a review", () => {
+  it("is taken out of the review by its place, and named; a review nothing was removed from is as it was", () => {
+    expect(withoutRemoved(review, [true, false])).toEqual({ review: { ...review, suggestions: [review.suggestions[1]] }, names: ["Sleeve"] });
+    expect(withoutRemoved(review, []).review).toBe(review);
+  });
+
+  it("is left out of the plan, by the file the review names it with; a part the review does not speak of stays", () => {
+    const cover = part({ file: "cover.pdf", name: "Cover", model: "cover.x_t" });
+    const again = part({ file: "sleeve-r2.step", name: "Sleeve R2", model: "sleeve-r2.step", earlier: { itemId: "I9", name: "Sleeve" } as never });
+    const sleeve = part({ model: "Sleeve.STEP" });
+    expect(planWithout(plan([sleeve, cover, again]), review, [true, false]).parts.map(p => p.name)).toEqual(["Cover", "Sleeve R2"]);
+    expect(planWithout(plan([sleeve, cover]), review, [false, false]).parts).toHaveLength(2);
+  });
+
+  it("is known by the file it came from, whatever folder the review names it in", () => {
+    const sleeve = review.suggestions[0];
+    if (!sleeve) throw new Error("no suggestion");
+    expect(fromFile(sleeve, "sleeve.step")).toBe(true);
+    expect(fromFile(sleeve, "cover.x_t")).toBe(false);
+  });
+});
 
 describe("a review of processes on the page", () => {
   it("preselects each part's first process that is costed here, and none where none is", () => {
@@ -66,5 +109,43 @@ describe("a review of processes on the page", () => {
   it("says the review and what was approved in words, for the planner and for the build that follows an Ask", () => {
     expect(reviewInWords(review)).toBe("I gave these processes to review, each part's first my recommendation:\n- Sleeve [liner/Sleeve.STEP]: Die Casting (not available here), Machining, Forging\n- Cover [cover.x_t (as STEP)]: Plastic Molding (not available here), Rapid Prototyping (not available here)");
     expect(approvedInWords(review, ["Forging", null])).toBe("I approve these processes:\n- Sleeve [liner/Sleeve.STEP]: Forging\n- Cover [cover.x_t (as STEP)]: none of them is costed here, so leave it without a cost");
+  });
+});
+
+describe("a process as the review names it", () => {
+  it("names a forging and a casting with the machining they are costed with, and any other process as it is", () => {
+    expect(["Stock Machining", "Forging", "Casting", "Sand Casting", "Sheet Metal"].map(processName))
+      .toEqual(["Stock Machining", "Forging + Machining", "Casting + Machining", "Sand Casting + Machining", "Sheet Metal"]);
+  });
+});
+
+describe("a review made without the AI when it cannot suggest", () => {
+  const COMMON = ["Stock Machining", "Forging", "Sheet Metal", "Plastic Molding"];
+  const groupsOf = (suggestion: ProcessSuggestion | undefined) => suggestion?.options.map(option => option.processGroup);
+
+  it("offers every part to cost the common processes, the one its drawing was read as first with the reader's reason", () => {
+    const got = reviewFromReadings([
+      part({ materialRead: "Ti 6Al 4V", processGroup: "Stock Machining" }),
+      part({ file: "cell.pdf", name: "Cell", model: undefined, processGroup: null, shape: { kind: "block", lengthMm: 10, widthMm: 10, heightMm: 5 } }),
+      part({ file: "plate.pdf", name: "Plate", model: "plate.step", processGroup: "Sand Casting", processReason: null }),
+      part({ file: "sheet.pdf", name: "Bracket", model: "sheet.step", processGroup: null, shape: { kind: "sheet", lengthMm: 80, widthMm: 40, thicknessMm: 2 } }),
+    ], [...COMMON]);
+    const [sleeve, cell, plate, bracket] = got?.suggestions ?? [];
+    expect(sleeve).toMatchObject({ part: "Sleeve", refs: ["sleeve.pdf", "sleeve.step"] });
+    expect(sleeve?.understood.startsWith("Ti 6Al 4V. No overall size on the drawing. ")).toBe(true);
+    expect(sleeve?.options[0]).toEqual({ processGroup: "Stock Machining", why: "The drawing says so.", available: true });
+    expect(groupsOf(sleeve)).toEqual(COMMON);                                                      // its own is one of them: offered once
+    expect(groupsOf(cell)).toEqual(COMMON);                                                        // nothing read: the common ones
+    expect(plate?.options[0]).toEqual({ processGroup: "Sand Casting", why: "Its drawing was read as made by Sand Casting.", available: false });
+    expect(groupsOf(bracket)?.[0]).toBe("Sheet Metal");                                            // sized as a sheet
+    // Approved as the AI's review is: each part gets the first one costed here unless the person chose another.
+    if (!got) throw new Error("no review");
+    const approved = withApproved(plan([part({ processGroup: null }), part({ file: "plate.pdf", model: "plate.step", processGroup: "Sand Casting" })]), got, approvedFrom(got, []));
+    expect(approved.plan.parts.map(p => p.processGroup)).toEqual(["Stock Machining", "Stock Machining"]);
+    expect(approved.left).toEqual([]);
+  });
+
+  it("is none only when there is no part to cost", () => {
+    expect(reviewFromReadings([part({ model: undefined })], COMMON)).toBeNull();                 // no CAD file and no size: not costed
   });
 });

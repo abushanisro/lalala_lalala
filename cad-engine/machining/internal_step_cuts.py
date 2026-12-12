@@ -27,7 +27,9 @@ adjoins it, and is no smaller than the step's own cylinders. A model may write t
 
 Each states what a slot is cut by, as an opening through the wall of the part does (wall_openings.py): length_mm, width_mm, depth_mm
 (the step's length along the axis: the cut goes through it) and opening, closed when material closes both its ends and open
-otherwise. A gap and a cut-back are open: they give onto the bore.
+otherwise. A gap and a cut-back are open: they give onto the bore. They also state open_to_bore: the cutter stands in the bore and is
+not held to the cut's width_mm (which is how far it cuts out from the step's inner diameter), so that width is no measure of how hard
+the cut is to reach. A slit lies between two walls, which hold the cutter to its width.
 
 The faces of a cut are its cylinders and the faces beside them that run along the axis within the step: the flat ends of the lugs, the
 rounds in the corners. A face that looks along the axis (the two sides of the step) belongs to none of them: it is turned.
@@ -285,6 +287,7 @@ def detect_internal_step_cuts(
                 "params": {
                     "length_mm": sweep * middle + sum(width / 2.0 for end in rounded if end),
                     "width_mm": width, "depth_mm": depth, "through_wall": True, "opening": "closed" if all(closed) else "open",
+                    "open_to_bore": False,
                 },
             })
 
@@ -307,7 +310,8 @@ def detect_internal_step_cuts(
                 found.append({
                     "kind": "gap", "start": start, "sweep": sweep, "radius": (bore + inner) / 2.0, "between": (inner, bore),
                     "faces": set(behind), "cylinder_faces": set(behind),
-                    "params": {"length_mm": sweep * inner, "width_mm": width, "depth_mm": depth, "through_wall": True, "opening": "open"},
+                    "params": {"length_mm": sweep * inner, "width_mm": width, "depth_mm": depth, "through_wall": True, "opening": "open",
+                               "open_to_bore": True},
                 })
 
             # ── Cut-backs: the inside of a lug, larger than the step's inner diameter ──
@@ -316,7 +320,8 @@ def detect_internal_step_cuts(
                 found.append({
                     "kind": "cut_back", "start": start, "sweep": sweep, "radius": (radius + inner) / 2.0, "between": (inner, radius),
                     "faces": set(own_faces), "cylinder_faces": set(own_faces),
-                    "params": {"length_mm": sweep * radius, "width_mm": radius - inner, "depth_mm": depth, "through_wall": True, "opening": "open"},
+                    "params": {"length_mm": sweep * radius, "width_mm": radius - inner, "depth_mm": depth, "through_wall": True, "opening": "open",
+                               "open_to_bore": True},
                 })
         if not found:
             continue

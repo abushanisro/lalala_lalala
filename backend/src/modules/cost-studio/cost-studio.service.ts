@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { aiProviderError, refusedByAiService } from '../../common/ai/ai-service-errors';
 import { AiBudgetExceededException, AiBudgetService, type AiCaller, type AiSession } from '../../common/ai/ai-budget.service';
 import { DatabaseService } from '../../common/database/database.service';
 import { BomItemCostingService } from '../bom-items/bom-item-costing.service';
@@ -25,7 +26,8 @@ import { PartDfmService } from './part-dfm.service';
 import { QuoteRatesService } from '../../common/quote-rates/quote-rates.service';
 import { partFeatures, selectionWords, type PartFeature } from './part-features';
 import { STUDIO_SYSTEM_PROMPT, studioPartCard, studioSelection } from './studio-prompt';
-import { STUDIO_TOOLS, TOOL_TITLES, StudioToolRunner, type StudioToolOutcome } from './studio-tools';
+import { StudioBomTools } from './studio-bom-tools';
+import { STUDIO_TOOLS, TOOL_TITLES, type StudioToolOutcome } from './studio-tools';
 import { MAX_ROUNDS, type StudioErrorCode, type StudioEvent, type StudioUsage } from './studio-turn';
 
 import type { StudioTurnDto } from './dto/studio-turn.dto';
@@ -35,12 +37,12 @@ const DEFAULT_MODEL = 'claude-sonnet-5-5';
 /** One Apply may take minutes on a large part; a turn makes at most two. */
 const TURN_TIMEOUT_MS = 280_000;
 
-export interface PreparedTurn { item: { name?: string | null; partNumber?: string | null; materialGrade?: string | null; scenarioOverrides?: Record<string, unknown> | null }; session: AiSession }
+export interface PreparedTurn { item: { bomId?: string | null; name?: string | null; partNumber?: string | null; materialGrade?: string | null; scenarioOverrides?: Record<string, unknown> | null }; session: AiSession }
 
 /**
  * The chat beside a part: one turn is a few model calls, each followed by the tools it asked for. The model reads the part and its
- * applied cost, looks things up in the Master Data, and changes the cost's INPUTS through CostChangeService (a checkpoint, the owning
- * services, one Apply). What it says is streamed as it is written; what its tools do is told to the page as steps, and a change with
+ * applied cost, and any other part of the part's BOM (studio-bom-tools.ts), looks things up in the Master Data, and changes the cost's
+ * INPUTS through CostChangeService (a checkpoint, the owning services, one Apply), of the part the person is looking at or of another. What it says is streamed as it is written; what its tools do is told to the page as steps, and a change with
  * the stored cost before and after. It never computes a cost.
  */
 @Injectable()
@@ -96,7 +98,7 @@ export class CostStudioService {
     const { userId, organizationId, accessToken } = session.caller;
     const messages = conversationOf(dto);
     const said = dto.messages[dto.messages.length - 1]?.content ?? '';
-    const tools = new StudioToolRunner(dto.bomItemId, {
+    const tools = new StudioBomTools(dto.bomItemId, prepared.item.bomId ?? null, {
       bomItems: this.bomItems, costTables: this.costTables, changes: this.changes, database: this.database, materials: this.materials, costing: this.costing, routes: this.scenarios,
       quoteRates: this.quoteRates, regions: this.regionRates, machines: this.rates, processes: this.processes, dfm: this.dfm, tolerances: this.tolerances,
       blankModels: this.blankModels, timeActuals: this.timeActuals, inspection: this.inspection, densities: this.densities,
@@ -160,7 +162,7 @@ export class CostStudioService {
   }
 
   /** One tool call, told to the page as a step: running, then done or failed, with a change or a question when it made one. */
-  private async runStep(tools: StudioToolRunner, call: Anthropic.ToolUseBlock, id: string, emit: (event: StudioEvent) => void, skip: boolean): Promise<StudioToolOutcome> {
+  private async runStep(tools: StudioBomTools, call: Anthropic.ToolUseBlock, id: string, emit: (event: StudioEvent) => void, skip: boolean): Promise<StudioToolOutcome> {
     if (skip) return { content: JSON.stringify({ skipped: true, error: 'Not run: the turn ended before it.' }), isError: true, title: call.name };
     emit({ type: 'step', id, tool: call.name, title: titleOf(call.name), state: 'running' });
     const outcome = await tools.run(call.name, call.input);
@@ -178,8 +180,9 @@ const titleOf = (name: string): string => TOOL_TITLES[name] ?? name;
 
 function errorCode(error: unknown): StudioErrorCode {
   if (error instanceof AiBudgetExceededException) return 'budget_exhausted';
-  if (error instanceof Anthropic.RateLimitError) return 'rate_limited';
-  if (error instanceof Anthropic.APIConnectionError || error instanceof Anthropic.InternalServerError) return 'upstream_unavailable';
+  const raw = aiProviderError(error);
+  if (raw instanceof Anthropic.RateLimitError) return 'rate_limited';
+  if (refusedByAiService(raw)) return 'upstream_unavailable';
   return 'internal';
 }
 

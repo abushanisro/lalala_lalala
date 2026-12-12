@@ -135,7 +135,7 @@ export function MithranAICreditsBar() {
 
         {/* The Claude account's spend this month against its limit; until the server can read it, today's tokens against the daily allowance. */}
         {claude ? (
-          <div className="hidden lg:flex items-center gap-2.5 w-52">
+          <div className="hidden min-[1440px]:flex items-center gap-2.5 w-48">
             <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-muted">
               <div
                 className="h-full rounded-full transition-all duration-700"
@@ -147,7 +147,7 @@ export function MithranAICreditsBar() {
             </span>
           </div>
         ) : (
-          <div className="hidden lg:flex items-center gap-2.5 w-52">
+          <div className="hidden min-[1440px]:flex items-center gap-2.5 w-48">
             <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-muted">
               <div
                 className="h-full rounded-full transition-all duration-700"
@@ -168,7 +168,7 @@ export function MithranAICreditsBar() {
           <span
             key={lastCall.id}
             title={`${callWhat(lastCall)} · ${callDetail(lastCall)}`}
-            className="hidden xl:inline text-[10px] tabular-nums text-muted-foreground whitespace-nowrap animate-in fade-in duration-700"
+            className="hidden 2xl:inline text-[10px] tabular-nums text-muted-foreground whitespace-nowrap animate-in fade-in duration-700"
           >
             Last call <span className="font-medium text-foreground">{tokenCount(lastCall.tokens)}</span> tokens · {callUsd(lastCall.costUsd)}
           </span>

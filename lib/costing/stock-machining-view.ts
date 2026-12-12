@@ -1,5 +1,6 @@
 import type { BOMItem, CostSummaryDto } from '@/lib/api/hooks/useBOMItems';
 import type { FieldCommit } from '@/lib/costing/sand-scenario';
+import { partProcessGroup } from '@/lib/features/part-status';
 import type { FeatureNodeV2 } from '@/lib/types/manufacturing';
 
 export type StockMachiningSummary = NonNullable<CostSummaryDto['stockMachining']>;
@@ -14,11 +15,12 @@ export type PlateCutOption = RoughingOption['processes'][number];
 export const STOCK_MACHINING_PROCESS_GROUP = 'Stock Machining';
 
 /**
- * Whether an item's Process is Stock Machining (the backend's isStockMachining): the one Process whose quote costs sawing the stock to
- * pieces. Every machined part is cut from the same stock model's stock, so its cost summary carries the stock section either way.
+ * Whether an item's Process is Stock Machining (the backend's isStockMachining), whose quote costs sawing the stock to pieces: chosen
+ * so, saved as Machining, or a machined part with none chosen (partProcessGroup). Every machined part is cut from the same stock
+ * model's stock, so its cost summary carries the stock section either way.
  */
-export function isStockMachiningItem(item: Pick<BOMItem, 'scenarioOverrides'> | null | undefined): boolean {
-  return item?.scenarioOverrides?.processGroup === STOCK_MACHINING_PROCESS_GROUP;
+export function isStockMachiningItem(item: BOMItem | null | undefined): boolean {
+  return !!item && partProcessGroup(item, null) === STOCK_MACHINING_PROCESS_GROUP;
 }
 
 /**

@@ -159,7 +159,7 @@ describe('a closed keyway on a turned shaft: milled on the lathe, as a line of t
 
   it('names the keyway as its row, so the Process tree lists it under the line and lights its faces', () => {
     expect(keyway.featureBreakdown).toEqual([
-      { name: 'Obround Slot Milling // Keyway', timeSec: expect.closeTo(KEYWAY_SEC, 4), featureType: 'Keyway', count: 1, featureIds: ['Keyway-default_c1'] },
+      { name: 'Obround Slot Milling // Keyway', timeSec: expect.closeTo(KEYWAY_SEC, 4), featureType: 'Keyway', count: 1, featureIds: ['Keyway-default_c1'], faceIds: [13, 14, 15, 25, 26] },
     ]);
   });
 
@@ -265,7 +265,7 @@ describe('flats on a turned part: roughed on the lathe, as a line of the lathe',
 
   it('names the flats as its row, so the Process tree lists them under the line and lights their faces', () => {
     expect(rough.featureBreakdown).toEqual([
-      { name: 'Rough Milling // Flat ×2', timeSec: FLATS_SEC, featureType: 'Flat', count: 2, featureIds: ['Flat-default_c2'] },
+      { name: 'Rough Milling // Flat ×2', timeSec: FLATS_SEC, featureType: 'Flat', count: 2, featureIds: ['Flat-default_c2'], faceIds: [4, 8] },
     ]);
   });
 
