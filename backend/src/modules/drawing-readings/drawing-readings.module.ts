@@ -4,6 +4,7 @@ import {
   DrawingReadingsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeProcessOptionsController,
   IntakeTitlesController,
 } from './drawing-readings.controller';
+import { DrawingInterpretationService } from './drawing-interpretation.service';
 import { DrawingReadingsService } from './drawing-readings.service';
 import { IntakeAnswersService } from './intake-answers.service';
 import { IntakeBriefsService } from './intake-briefs.service';
@@ -28,7 +29,7 @@ import { VendorsModule } from '../vendors/vendors.module';
 @Module({
   imports: [DatabaseModule, RawMaterialsModule, MHRModule, VendorsModule, ProcessesModule, CalculatorsModule, BOMsModule, BOMItemsModule],
   controllers: [DrawingReadingsController, IntakeAnswersController, IntakeBriefsController, IntakePicksController, IntakePlansController, IntakeProcessOptionsController, IntakeTitlesController],
-  providers: [DrawingReadingsService, PartDrawingReadService, IntakeAnswersService, IntakeBriefsService, IntakePicksService, IntakePlansService, IntakeProcessOptionsService, IntakeTitlesService],
+  providers: [DrawingReadingsService, DrawingInterpretationService, PartDrawingReadService, IntakeAnswersService, IntakeBriefsService, IntakePicksService, IntakePlansService, IntakeProcessOptionsService, IntakeTitlesService],
   // The drawings a CAD pack holds are read by the same reader (modules/cad-uploads).
   exports: [DrawingReadingsService],
 })
