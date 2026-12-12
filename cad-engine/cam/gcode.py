@@ -48,6 +48,8 @@ class Move:
     center: Optional[Tuple[float, float]] = None
     axes: Optional[Tuple[int, int, int]] = None
     sweep: Optional[float] = None
+    # The spindle speed the move is cut at (rpm; at the move's end on a lathe at constant surface speed), None for a rapid or no S.
+    rpm: Optional[float] = None
 
 
 @dataclass
@@ -193,7 +195,8 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
         if length > 1e-9:
             ensure_operation(line)
             d = _unit(delta)
-            prog.steps.append(Move(kind_, start, tuple(end), length, feed, line, d, d, None, op_index))
+            prog.steps.append(Move(kind_, start, tuple(end), length, feed, line, d, d, None, op_index,
+                                   rpm=None if kind_ == "rapid" else spindle_rpm(end[0])))
         s.pos = list(end)
 
     def add_arc(clockwise: bool, end: List[float], words: Dict[str, float], line: int, feed: Optional[float]) -> None:
@@ -245,7 +248,7 @@ def parse(text: str, kind: str = "mill", peck_clearance_mm: float = 0.5, tapping
             return _unit((t[0], t[1], t[2]))
 
         prog.steps.append(Move("arc", tuple(start), tuple(end), length, feed, line, tangent(a0), tangent(a0 + sweep), radius, op_index,
-                               (ca, cb), (a, b, h), sweep))
+                               (ca, cb), (a, b, h), sweep, spindle_rpm(end[0])))
         s.pos = list(end)
 
     def drill_cycle(code: int, x: float, y: float, words: Dict[str, float], line: int, feed: Optional[float]) -> None:

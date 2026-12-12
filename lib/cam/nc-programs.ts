@@ -20,6 +20,12 @@ export interface NcOperation {
   holes?: number;
   /** The setup it is cut in: set on the operations of all the part's setups listed together (allSetups), absent on one program's. */
   setup?: string;
+  /**
+   * The feed (mm/min) and spindle speed (rpm) it cuts most of its length at, as its program writes them (nc-time-4 on): what it runs
+   * at, where the tool sheet gives the tool's base data. Null with no cut; absent from a program timed before.
+   */
+  feedMmMin?: number | null;
+  rpm?: number | null;
 }
 
 export interface NcWarning { code: string; count: number; firstLine: number | null; text: string }

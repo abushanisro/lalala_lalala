@@ -476,6 +476,8 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
         <thead>
           <tr className="border-b border-border text-left text-muted-foreground">
             <th className="py-0.5 pr-2 font-normal">#</th><th className="pr-2 font-normal">Operation</th><th className="pr-2 font-normal">Tool</th>
+            <th className="pr-2 text-right font-normal" title="The feed the operation cuts most of its length at, as its program writes it: slower than the tool's base feed where the cutter reaches deep, faster on a semi-finish">Feed mm/min</th>
+            <th className="pr-2 text-right font-normal" title="The spindle speed the operation cuts most of its length at: slower than the tool's base speed where the cutter reaches deep">rpm</th>
             <th className="pr-2 text-right font-normal">Cut length</th><th className="pr-2 text-right font-normal">Cutting</th>
             <th className="pr-2 text-right font-normal">Rapid</th><th className="pr-2 text-right font-normal">Tool change</th>
             <th className="pr-2 text-right font-normal">Total</th><th className="w-20 font-normal">Share</th>
@@ -485,7 +487,7 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
           {r.operations.map((o, n) => [
             opensSetup(n) ? (
               <tr key={`setup-${o.index.toString()}`} className="border-b border-border bg-muted/40">
-                <td colSpan={9} className="py-0.5 font-medium">{o.setup}</td>
+                <td colSpan={11} className="py-0.5 font-medium">{o.setup}</td>
               </tr>
             ) : null,
             <tr
@@ -502,6 +504,8 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
                 </span>
               </td>
               <td className="pr-2">{o.tool ? `T${o.tool}` : "—"}</td>
+              <td className="pr-2 text-right">{o.feedMmMin != null ? Math.round(o.feedMmMin).toLocaleString() : "—"}</td>
+              <td className="pr-2 text-right">{o.rpm != null ? Math.round(o.rpm).toLocaleString() : "—"}</td>
               <td className="pr-2 text-right">{mm(o.cuttingMm)}</td>
               <td className="pr-2 text-right">{formatSeconds(o.cuttingS)}</td>
               <td className="pr-2 text-right">{formatSeconds(o.rapidS)}</td>
@@ -515,7 +519,7 @@ function OperationTable({ result: r, focus, onPick, totalLabel = "Setup total" }
         </tbody>
         <tfoot>
           <tr className="font-medium">
-            <td colSpan={3} className="pt-1">{totalLabel}</td>
+            <td colSpan={5} className="pt-1">{totalLabel}</td>
             <td className="pt-1 pr-2 text-right">{mm(r.cuttingMm)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.cuttingS)}</td>
             <td className="pt-1 pr-2 text-right">{formatSeconds(r.rapidS)}</td><td className="pt-1 pr-2 text-right">{formatSeconds(r.toolChangeS)}</td>
             <td className="pt-1 pr-2 text-right">{formatSeconds(r.totalS)}</td><td />
@@ -538,8 +542,8 @@ function ToolSheet({ result: r, caption = "Tools (setup sheet)" }: { result: NcP
           <tr className="border-b border-border text-left text-muted-foreground">
             <th className="py-0.5 pr-2 font-normal">Tool</th><th className="pr-2 font-normal">Cutter</th><th className="pr-2 text-right font-normal">Ø mm</th>
             <th className="pr-2 text-right font-normal">Teeth</th>
-            <th className="pr-2 text-right font-normal" title="A lathe tool at constant surface speed: from where its cut starts to where it ends">Spindle rpm</th>
-            <th className="pr-2 text-right font-normal">Feed mm/min</th>
+            <th className="pr-2 text-right font-normal" title="The tool's own cutting data. An operation where the cutter reaches deep turns slower: its own speed is in the operations table. A lathe tool at constant surface speed: from where its cut starts to where it ends">Base rpm</th>
+            <th className="pr-2 text-right font-normal" title="The tool's own feed. An operation runs slower where the cutter reaches deep and faster on a semi-finish: its own feed is in the operations table">Base feed mm/min</th>
             <th className="pr-2 text-right font-normal" title="Cutting speed at the spindle speed used">vc m/min</th>
             <th className="pr-2 text-right font-normal" title="Feed a tooth (end and face mills), a revolution (drills), or the pitch (taps)">fz / f mm</th>
             <th className="pr-2 text-right font-normal" title="Roughing depth of cut × stepover; a lathe tool's depth of cut a side">ap × ae mm</th>

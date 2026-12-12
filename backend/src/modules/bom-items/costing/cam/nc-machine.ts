@@ -139,5 +139,5 @@ export const NC_PROGRAM_EXTENSIONS = ['.nc', '.tap', '.txt', '.mpf', '.min', '.e
  * tools' wear is costed by; a time kept without them is asked again).
  */
 export function ncMachineFingerprint(machine: Pick<NcMachine, 'limits' | 'spindleLimitRpm'>): string {
-  return JSON.stringify({ timing: 'nc-time-3', keeps: 'cutting_s', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm });
+  return JSON.stringify({ timing: 'nc-time-4', keeps: 'cutting_s', ...machine.limits, spindleLimitRpm: machine.spindleLimitRpm });
 }
